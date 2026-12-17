@@ -1,0 +1,25 @@
+[package]
+name = "viareto"
+description = "Viareto desktop application: the default browser that sends each link to the right browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+viareto-core.workspace = true
+viareto-system.workspace = true
+viareto-ui-model.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+viareto-platform-macos.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+viareto-platform-linux.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+viareto-platform-windows.workspace = true
+
+[lints]
+workspace = true

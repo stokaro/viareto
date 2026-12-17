@@ -1,0 +1,21 @@
+[package]
+name = "viareto-platform-macos"
+description = "Viareto's native macOS shell: AppKit menu bar item, picker and settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+repository.workspace = true
+
+[dependencies]
+viareto-ui-model.workspace = true
+
+# The private macOS module will be this crate's only Objective-C boundary.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

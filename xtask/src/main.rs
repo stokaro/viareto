@@ -1,0 +1,270 @@
+//! Portable development commands for the Viareto workspace.
+
+mod layers;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+const HELP: &str = "Viareto workspace tooling
+
+Usage: cargo xtask <command> [options]
+
+  check        Check formatting, dependency layers, the parity page, Clippy, tests and builds
+  layers       Check workspace layering, licenses and headless core/CLI dependencies
+  parity       Check that docs/parity.md matches the feature ledger
+  parity-sync  Regenerate docs/parity.md from the feature ledger
+  build        Build the workspace with the committed dependency lockfile
+  test         Run workspace tests (requires a runnable target)
+  ci-matrix    Print the native target/runner matrix from release/targets.json
+
+check/build/test: [--target TARGET] [--release]
+Other commands take no options.
+
+Cross-compilation requires an installed target and its toolchain; test requires
+a native target or a configured runner.";
+
+#[derive(Debug, Default)]
+struct Options {
+    target: Option<String>,
+    release: bool,
+}
+
+fn main() -> ExitCode {
+    match execute() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("xtask: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn execute() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    let Some(command) = args.next() else {
+        println!("{HELP}");
+        return Ok(());
+    };
+    let command = command.to_str().unwrap_or("").to_owned();
+    if matches!(command.as_str(), "--help" | "-h" | "help") {
+        println!("{HELP}");
+        return Ok(());
+    }
+    let options = parse_options(args)?;
+    let takes_options = matches!(command.as_str(), "check" | "build" | "test");
+    if !takes_options && (options.target.is_some() || options.release) {
+        return Err(format!("{command} takes no options").into());
+    }
+    let root = workspace_root()?;
+    match command.as_str() {
+        "check" => check(&root, &options),
+        "layers" => layers::check(&root),
+        "parity" => parity(&root, false),
+        "parity-sync" => parity(&root, true),
+        "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
+        "test" => cargo(&root, &options, &["test", "--workspace", "--all-targets"]),
+        "ci-matrix" => ci_matrix(&root),
+        other => Err(format!("unknown command {other:?}; try cargo xtask --help").into()),
+    }
+}
+
+fn parse_options(mut args: impl Iterator<Item = OsString>) -> Result<Options> {
+    let mut options = Options::default();
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--target") => {
+                let target = args.next().ok_or("--target needs a target triple")?;
+                let target = target.into_string().map_err(|_| "--target is not UTF-8")?;
+                if target.is_empty() || target.starts_with('-') {
+                    return Err("--target needs a target triple".into());
+                }
+                options.target = Some(target);
+            }
+            Some("--release") => options.release = true,
+            _ => return Err(format!("unknown option {arg:?}").into()),
+        }
+    }
+    Ok(options)
+}
+
+fn workspace_root() -> Result<PathBuf> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest.parent().ok_or("xtask has no parent folder")?;
+    Ok(root.to_path_buf())
+}
+
+fn check(root: &Path, options: &Options) -> Result<()> {
+    run(root, cargo_command().args(["fmt", "--all", "--check"]))?;
+    layers::check(root)?;
+    parity(root, false)?;
+    cargo(
+        root,
+        options,
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    cargo(root, options, &["test", "--workspace", "--all-targets"])?;
+    cargo(root, options, &["build", "--workspace", "--all-targets"])
+}
+
+/// Runs a Cargo subcommand with the lockfile and the chosen target and profile.
+fn cargo(root: &Path, options: &Options, args: &[&str]) -> Result<()> {
+    let (subcommand, rest) = args.split_first().ok_or("no cargo subcommand")?;
+    let mut command = cargo_command();
+    command.arg(subcommand).arg("--locked");
+    if let Some(target) = &options.target {
+        command.args(["--target", target]);
+    }
+    if options.release {
+        command.arg("--release");
+    }
+    command.args(rest);
+    run(root, &mut command)
+}
+
+fn cargo_command() -> Command {
+    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+}
+
+fn run(root: &Path, command: &mut Command) -> Result<()> {
+    let status = command.current_dir(root).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{:?} failed with {status}", command.get_program()).into())
+    }
+}
+
+/// Compares `docs/parity.md` with the ledger the command-line program
+/// prints, or writes the page when `write` is set. The program is built for
+/// the host, whatever target the rest of the check uses.
+fn parity(root: &Path, write: bool) -> Result<()> {
+    let output = cargo_command()
+        .current_dir(root)
+        .args([
+            "run",
+            "--locked",
+            "--quiet",
+            "--package",
+            "viareto-cli",
+            "--",
+            "features",
+            "--markdown",
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "viareto-cli features --markdown failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let generated = String::from_utf8(output.stdout)?.replace("\r\n", "\n");
+    let generated = format!("{}\n", generated.trim_end());
+    let path = root.join("docs").join("parity.md");
+    if write {
+        std::fs::write(&path, generated)?;
+        println!("wrote {}", path.display());
+        return Ok(());
+    }
+    let committed = std::fs::read_to_string(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?
+        .replace("\r\n", "\n");
+    if committed == generated {
+        Ok(())
+    } else {
+        Err(
+            "docs/parity.md does not match crates/core/src/catalog.rs; run cargo xtask parity-sync"
+                .into(),
+        )
+    }
+}
+
+fn ci_matrix(root: &Path) -> Result<()> {
+    let path = root.join("release").join("targets.json");
+    let text =
+        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    println!("{}", matrix(&text)?);
+    Ok(())
+}
+
+/// The `strategy.matrix` value of the native CI job, on one line.
+fn matrix(targets_json: &str) -> Result<String> {
+    let document: serde_json::Value = serde_json::from_str(targets_json)?;
+    let targets = document["targets"]
+        .as_array()
+        .ok_or("release/targets.json has no targets array")?;
+    let mut include = Vec::new();
+    for entry in targets {
+        let target = entry["target"].as_str().ok_or("a target has no triple")?;
+        let runner = entry["runner"]
+            .as_str()
+            .ok_or_else(|| format!("{target} has no runner"))?;
+        include.push(serde_json::json!({ "target": target, "runner": runner }));
+    }
+    if include.is_empty() {
+        return Err("release/targets.json lists no target".into());
+    }
+    Ok(serde_json::json!({ "include": include }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(args: &[&str]) -> Result<Options> {
+        parse_options(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn options_take_a_target_and_a_profile() {
+        let parsed = options(&["--target", "x86_64-pc-windows-msvc", "--release"]).unwrap();
+        assert_eq!(parsed.target.as_deref(), Some("x86_64-pc-windows-msvc"));
+        assert!(parsed.release);
+    }
+
+    #[test]
+    fn a_target_without_a_triple_is_refused() {
+        assert!(options(&["--target"]).is_err());
+        assert!(options(&["--target", "--release"]).is_err());
+        assert!(options(&["--verbose"]).is_err());
+    }
+
+    #[test]
+    fn the_matrix_names_each_target_and_runner() {
+        let line = matrix(
+            r#"{"targets":[{"target":"aarch64-apple-darwin","runner":"macos-15","archive":"zip"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            line,
+            r#"{"include":[{"runner":"macos-15","target":"aarch64-apple-darwin"}]}"#
+        );
+    }
+
+    #[test]
+    fn a_matrix_without_targets_or_runners_is_refused() {
+        assert!(matrix(r#"{"targets":[]}"#).is_err());
+        assert!(matrix(r#"{"targets":[{"target":"aarch64-apple-darwin"}]}"#).is_err());
+        assert!(matrix("{}").is_err());
+    }
+
+    #[test]
+    fn the_committed_targets_form_a_matrix() {
+        let root = workspace_root().unwrap();
+        let text = std::fs::read_to_string(root.join("release").join("targets.json")).unwrap();
+        let line = matrix(&text).unwrap();
+        assert!(line.contains("x86_64-unknown-linux-gnu"));
+        assert!(line.contains("aarch64-pc-windows-msvc"));
+    }
+}

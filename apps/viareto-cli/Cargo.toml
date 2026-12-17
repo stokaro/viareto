@@ -1,0 +1,16 @@
+[package]
+name = "viareto-cli"
+description = "Viareto's command-line program over the shared core, without a display server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+viareto-core.workspace = true
+viareto-system.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

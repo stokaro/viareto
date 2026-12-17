@@ -1,0 +1,21 @@
+[package]
+name = "viareto-platform-windows"
+description = "Viareto's native Windows shell: notification area icon, picker and settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+repository.workspace = true
+
+[dependencies]
+viareto-ui-model.workspace = true
+
+# The private windows module will be this crate's only Win32 boundary.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

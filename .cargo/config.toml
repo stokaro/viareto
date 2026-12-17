@@ -1,0 +1,8 @@
+[alias]
+xtask = "run --locked --package xtask --"
+
+# Link the C runtime into every Windows executable, so Viareto needs no
+# Visual C++ Redistributable on a clean system. The launcher that Windows
+# starts for each clicked link must run before anything else is installed.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

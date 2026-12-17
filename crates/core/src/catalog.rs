@@ -1,0 +1,674 @@
+//! The records of the [feature ledger](crate::feature).
+//!
+//! Each record is one behavior of the reference application, described in
+//! Viareto's own words. `docs/reference/velja.md` has the evidence for it.
+//! Change a record in the same pull request that changes the behavior, then
+//! run `cargo xtask parity-sync`.
+
+use crate::feature::{Area, Feature, each, planned, shared, unavailable};
+
+/// How each platform notices a change of the clipboard.
+const CLIPBOARD_MACOS: &str = "Pasteboard change observation";
+const CLIPBOARD_WINDOWS: &str = "Clipboard format listener";
+const CLIPBOARD_LINUX: &str =
+    "Selection events on X11; the data-control protocol on Wayland where the compositor has it";
+
+pub const FEATURES: &[Feature] = &[
+    Feature {
+        key: "routing.default-browser",
+        area: Area::Routing,
+        title: "Receive every link as the default browser",
+        reference: "Registers as the system default browser and forwards every link. Shows a warning with a button while it is not the default.",
+        platforms: each(
+            13,
+            "Launch Services handler for http and https; macOS asks the user to confirm",
+            "Registered browser in Default apps; the user chooses it in Settings",
+            "Desktop entry for the http and https scheme handlers, set with xdg-settings",
+        ),
+    },
+    Feature {
+        key: "routing.primary-browser",
+        area: Area::Routing,
+        title: "Open links in a primary browser",
+        reference: "A primary browser receives the links that no rule handles. It can be a browser, a profile, a private window or the prompt.",
+        platforms: shared(18),
+    },
+    Feature {
+        key: "routing.alternative-browser",
+        area: Area::Routing,
+        title: "Open links in an alternative browser while a key is held",
+        reference: "An alternative browser receives the link while a modifier key is held during the click. The key is Fn by default and can be changed. The alternative is the prompt by default.",
+        platforms: each(
+            18,
+            "Modifier flags of the click; Fn by default",
+            "Key state when the link arrives; Windows reports no Fn key, so another key is the default",
+            "Key state from X11; on Wayland only where the compositor exposes it",
+        ),
+    },
+    Feature {
+        key: "routing.fallback",
+        area: Area::Routing,
+        title: "Open the link somewhere when its target fails",
+        reference: "When a profile, an app or a shortcut target cannot be used, the link opens in the default browser and a message says why.",
+        platforms: shared(12),
+    },
+    Feature {
+        key: "routing.several-links",
+        area: Area::Routing,
+        title: "Take several links in one request",
+        reference: "The services, the share extension, the URL scheme and the automation actions accept several links at once.",
+        platforms: shared(8),
+    },
+    Feature {
+        key: "routing.loop-guard",
+        area: Area::Routing,
+        title: "Never loop a link",
+        reference: "A link that an app hands over is not sent back to the same app, and the router never opens a link in itself.",
+        platforms: shared(8),
+    },
+    Feature {
+        key: "routing.web-files",
+        area: Area::Routing,
+        title: "Route local web pages like links",
+        reference: "Registers for HTML and XHTML documents and for file links, and forwards them like web links.",
+        platforms: each(
+            39,
+            "Document types for HTML and XHTML and the file scheme",
+            "File associations for .htm, .html and .xhtml",
+            "The HTML and XHTML media types in the desktop entry",
+        ),
+    },
+    Feature {
+        key: "picker.prompt",
+        area: Area::Picker,
+        title: "Ask with a picker of browsers",
+        reference: "A horizontal row of the shown browsers appears for a link when the primary or the alternative browser is the prompt, when a rule asks for it, or when a command forces it.",
+        platforms: each(
+            15,
+            "Floating panel at the pointer",
+            "Topmost popup window at the pointer",
+            "Popup at the pointer on X11; on Wayland where the compositor allows it",
+        ),
+    },
+    Feature {
+        key: "picker.keyboard",
+        area: Area::Picker,
+        title: "Choose from the keyboard",
+        reference: "A number key chooses a browser by position and a letter chooses the browser it is assigned to. Arrow keys or Control+Tab move, Return or Space choose, Escape cancels.",
+        platforms: shared(15),
+    },
+    Feature {
+        key: "picker.link-actions",
+        area: Area::Picker,
+        title: "Copy, share or redirect the link from the picker",
+        reference: "A modifier key shows copy and share buttons, and a shortcut copies the link. The context menu of a browser opens the link in a new window or a private window.",
+        platforms: each(
+            15,
+            "Copy and the system share menu",
+            "Copy and the Windows share dialog",
+            "Copy; a share menu only on desktops that have one",
+        ),
+    },
+    Feature {
+        key: "picker.background-key",
+        area: Area::Picker,
+        title: "Open in the background from the picker",
+        reference: "Holding a modifier key while choosing opens the link without bringing the browser to the front.",
+        platforms: shared(15),
+    },
+    Feature {
+        key: "picker.create-rule",
+        area: Area::Picker,
+        title: "Make a rule from a choice",
+        reference: "A modified click or the context menu of a browser creates a rule that always opens the link's domain there, and says so when the rule exists already.",
+        platforms: shared(15),
+    },
+    Feature {
+        key: "picker.appearance",
+        area: Area::Picker,
+        title: "Adjust what the picker shows",
+        reference: "Options set the icon size and show or hide browser names, the link itself and profile badges. Another option lists only browsers that are running.",
+        platforms: shared(15),
+    },
+    Feature {
+        key: "picker.skip-when-locked",
+        area: Area::Picker,
+        title: "Skip the picker while the screen is locked",
+        reference: "An option opens the link in the default browser instead of asking while the screen is locked.",
+        platforms: each(
+            15,
+            "Session lock notifications",
+            "Session change notifications",
+            "The login manager's lock signal on D-Bus",
+        ),
+    },
+    Feature {
+        key: "browsers.discover",
+        area: Area::Browsers,
+        title: "Find installed browsers",
+        reference: "Finds installed browsers without a manual list and identifies each by its application identifier, release channels included.",
+        platforms: each(
+            11,
+            "Launch Services: apps that handle https",
+            "Browsers registered with Windows",
+            "Desktop entries that handle https, with Flatpak and Snap exports",
+        ),
+    },
+    Feature {
+        key: "browsers.shown-list",
+        area: Area::Browsers,
+        title: "Choose and order the browsers on offer",
+        reference: "The user chooses which browsers, profiles and private targets appear in the prompt and the menu, orders them and can give each a letter.",
+        platforms: shared(17),
+    },
+    Feature {
+        key: "browsers.profiles",
+        area: Area::Browsers,
+        title: "Use a browser profile as a destination",
+        reference: "Profiles of Chromium-family browsers and new-style profiles of Firefox-family browsers appear as browsers of their own, with their pictures. A missing profile falls back to the browser without one.",
+        platforms: each(
+            21,
+            "Profile data in Application Support; a sandboxed build needs the user's grant for the folder",
+            "Profile data under the user's local application data",
+            "Profile data under the configuration folder, with Flatpak and Snap locations",
+        ),
+    },
+    Feature {
+        key: "browsers.private",
+        area: Area::Browsers,
+        title: "Use a private window as a destination",
+        reference: "A private window of a Chromium- or Firefox-family browser is a destination of its own. It takes no profile and no new-window option.",
+        platforms: shared(22),
+    },
+    Feature {
+        key: "browsers.new-window",
+        area: Area::Browsers,
+        title: "Force a new window",
+        reference: "A rule or the prompt can make Chromium- and Firefox-family browsers open the link in a new window instead of a tab.",
+        platforms: shared(22),
+    },
+    Feature {
+        key: "browsers.background",
+        area: Area::Browsers,
+        title: "Open a link without bringing the browser forward",
+        reference: "A rule, the prompt and the automation actions can open a link in the background. Chromium-family browsers ignore it.",
+        platforms: each(
+            12,
+            "Launch without activation",
+            "Best effort: Windows lets a started program take the foreground",
+            "Best effort: the compositor decides which window gets focus",
+        ),
+    },
+    Feature {
+        key: "browsers.launch-only",
+        area: Area::Browsers,
+        title: "Start a browser or profile without a link",
+        reference: "The menu, the automation actions and the URL scheme can bring a browser forward or start it without a new tab, or open an empty private window.",
+        platforms: shared(12),
+    },
+    Feature {
+        key: "browsers.web-apps",
+        area: Area::Browsers,
+        title: "Use an installed web app as a destination",
+        reference: "Installed web apps of Chromium browsers and Dock web apps can be rule targets, with a warning that they only take links of their own site.",
+        platforms: each(
+            12,
+            "The web app's application bundle",
+            "The browser's app-id launch for the installed web app",
+            "The desktop entry of the installed web app",
+        ),
+    },
+    Feature {
+        key: "rules.match-domain",
+        area: Area::Rules,
+        title: "Match a domain with its subdomains",
+        reference: "A rule matches a domain with any or no subdomain. One rule can list several domains.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.match-hostname",
+        area: Area::Rules,
+        title: "Match an exact hostname",
+        reference: "A rule matches the exact hostname and no other subdomain. One rule can list several hostnames.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.match-prefix",
+        area: Area::Rules,
+        title: "Match the beginning of a link",
+        reference: "A rule matches the start of the link, compared without the scheme and a leading www.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.match-contains",
+        area: Area::Rules,
+        title: "Match text anywhere in a link",
+        reference: "A rule matches text that occurs anywhere in the link.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.match-regex",
+        area: Area::Rules,
+        title: "Match a regular expression",
+        reference: "A rule matches a regular expression against the link without its scheme. An invalid expression is reported in the editor.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.source-apps",
+        area: Area::Rules,
+        title: "Match the app a click came from",
+        reference: "A rule can require that the click came from one of several apps. With link matchers in the same rule, both must match. Terminals and a few apps cannot be detected, and the editor says so.",
+        platforms: each(
+            23,
+            "Sender of the link's Apple event and its parent process",
+            "Foreground and parent process at the click, as far as Windows reveals them",
+            "Active window or portal caller, as far as the desktop reveals them",
+        ),
+    },
+    Feature {
+        key: "rules.airdrop",
+        area: Area::Rules,
+        title: "Match links that arrive from a nearby device",
+        reference: "A rule can apply only to links received through AirDrop. Link matchers are then optional.",
+        platforms: [
+            planned("Links that the system's sharing service delivers", 37),
+            unavailable(
+                "Windows has no AirDrop, and links from Nearby Sharing carry no mark of their origin",
+            ),
+            unavailable(
+                "No desktop service delivers links from nearby devices with a mark of their origin",
+            ),
+        ],
+    },
+    Feature {
+        key: "rules.order",
+        area: Area::Rules,
+        title: "Apply rules in the user's order",
+        reference: "Rules apply from top to bottom and the first match wins. Each rule runs before or after the built-in app rules.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.targets",
+        area: Area::Rules,
+        title: "Send a matched link to any destination",
+        reference: "A rule opens a browser, a profile, a private window, any app, the prompt or a shortcut, with options for a new window and for the background.",
+        platforms: shared(10),
+    },
+    Feature {
+        key: "rules.editor",
+        area: Area::Rules,
+        title: "Edit rules in the settings",
+        reference: "Rules are added, edited, duplicated, reordered, deleted and removed all at once. A sample link tests the matchers, and help text explains each matcher type.",
+        platforms: shared(20),
+    },
+    Feature {
+        key: "rules.import-export",
+        area: Area::Rules,
+        title: "Move rules between machines",
+        reference: "Rules are exported to a file and imported from one.",
+        platforms: shared(20),
+    },
+    Feature {
+        key: "rules.transform-script",
+        area: Area::Rules,
+        title: "Rewrite the link of a matched rule",
+        reference: "A rule can rewrite its link with a script after it matched. The script sees the link and the source app.",
+        platforms: shared(27),
+    },
+    Feature {
+        key: "rules.shortcut-target",
+        area: Area::Rules,
+        title: "Run an automation as a rule's destination",
+        reference: "A rule can run a shortcut instead of opening a browser. The shortcut gets a context file with the link, the source app, the held keys and the rule.",
+        platforms: each(
+            35,
+            "A shortcut of the Shortcuts app",
+            "A command or script the user names",
+            "A command or script the user names",
+        ),
+    },
+    Feature {
+        key: "apps.desktop-apps",
+        area: Area::Apps,
+        title: "Open web app links in the desktop app",
+        reference: "Links to about thirty services for meetings, chat, design, projects, music and social networks open in the service's desktop app. Each service has a chooser: its app, a specific browser, or off.",
+        platforms: each(
+            24,
+            "Apps found by bundle identifier",
+            "Apps found by their registered link scheme",
+            "Apps found by desktop entry or scheme handler",
+        ),
+    },
+    Feature {
+        key: "apps.alternatives",
+        area: Area::Apps,
+        title: "Send a service to an app of the user's choice",
+        reference: "A service without an app of its own, or with several clients, can go to a chosen app or browser: a meeting service to a Chromium browser, video and social links to third-party clients.",
+        platforms: shared(24),
+    },
+    Feature {
+        key: "links.unwrap",
+        area: Area::Links,
+        title: "Unwrap redirect and link-protection wrappers",
+        reference: "Resolves known redirect and link-protection wrappers to the link inside them, without a network request.",
+        platforms: shared(25),
+    },
+    Feature {
+        key: "links.expand",
+        area: Area::Links,
+        title: "Expand shortened links",
+        reference: "Follows shortened links and redirect services to their destination, with a deadline per step, a built-in list of services and the user's own list. It can be turned off.",
+        platforms: shared(25),
+    },
+    Feature {
+        key: "links.tracking",
+        area: Area::Links,
+        title: "Remove tracking parameters",
+        reference: "Removes more than 200 tracking parameters when a link opens, with special handling for a few sites. It is on by default.",
+        platforms: shared(26),
+    },
+    Feature {
+        key: "links.https",
+        area: Area::Links,
+        title: "Upgrade links to HTTPS",
+        reference: "An option upgrades http links that no rule handles to https, except local addresses.",
+        platforms: shared(26),
+    },
+    Feature {
+        key: "links.global-script",
+        area: Area::Links,
+        title: "Rewrite every link with a script",
+        reference: "A script can rewrite every link after cleanup and before the rules. When it fails or runs too long, routing continues with the link as it was.",
+        platforms: shared(27),
+    },
+    Feature {
+        key: "links.script-editor",
+        area: Area::Links,
+        title: "Test a script before using it",
+        reference: "The script editor runs the script on a test link, shows console output, and can copy or open the result.",
+        platforms: shared(27),
+    },
+    Feature {
+        key: "clipboard.open",
+        area: Area::Clipboard,
+        title: "Open the link on the clipboard",
+        reference: "A menu command opens the copied link. Two global shortcuts do it with the primary and with the alternative browser.",
+        platforms: shared(29),
+    },
+    Feature {
+        key: "clipboard.clean-links",
+        area: Area::Clipboard,
+        title: "Clean a link when it is copied",
+        reference: "An option removes tracking parameters from a link when the user copies it.",
+        platforms: each(29, CLIPBOARD_MACOS, CLIPBOARD_WINDOWS, CLIPBOARD_LINUX),
+    },
+    Feature {
+        key: "clipboard.mailto",
+        area: Area::Clipboard,
+        title: "Copy an email address without its scheme",
+        reference: "An option removes the leading mailto: from a copied email address.",
+        platforms: each(29, CLIPBOARD_MACOS, CLIPBOARD_WINDOWS, CLIPBOARD_LINUX),
+    },
+    Feature {
+        key: "clipboard.music-links",
+        area: Area::Clipboard,
+        title: "Make a copied music link work for every service",
+        reference: "An option converts copied song and album links of four music services to a link that opens in the recipient's own service.",
+        platforms: each(29, CLIPBOARD_MACOS, CLIPBOARD_WINDOWS, CLIPBOARD_LINUX),
+    },
+    Feature {
+        key: "tray.item",
+        area: Area::Tray,
+        title: "Control routing from the menu bar or tray",
+        reference: "A menu bar item lists the shown browsers to set the primary one, and opens the clipboard link, the history, the log and the settings.",
+        platforms: each(
+            16,
+            "Status item in the menu bar",
+            "Notification area icon",
+            "Status notifier item; on a desktop without a tray, the launcher opens the same commands",
+        ),
+    },
+    Feature {
+        key: "tray.launch-browsers",
+        area: Area::Tray,
+        title: "Start a browser from the menu",
+        reference: "With a modifier key, a click or a number shortcut in the menu starts the browser or profile instead of selecting it.",
+        platforms: shared(16),
+    },
+    Feature {
+        key: "tray.icon-style",
+        area: Area::Tray,
+        title: "Choose the icon",
+        reference: "The icon is one of several styles, or the icon of the current primary browser.",
+        platforms: shared(16),
+    },
+    Feature {
+        key: "tray.hide-icon",
+        area: Area::Tray,
+        title: "Hide the icon",
+        reference: "The icon can be hidden. Starting the app again shows it for a few seconds.",
+        platforms: shared(31),
+    },
+    Feature {
+        key: "tray.menu-shortcut",
+        area: Area::Tray,
+        title: "Open the menu with a shortcut",
+        reference: "A global shortcut opens the menu.",
+        platforms: shared(30),
+    },
+    Feature {
+        key: "history.recent",
+        area: Area::History,
+        title: "Keep a history of opened links",
+        reference: "An option keeps the last 100 opened links with their source app in a history window.",
+        platforms: shared(28),
+    },
+    Feature {
+        key: "history.log",
+        area: Area::History,
+        title: "Show why a link went where it went",
+        reference: "A log window shows each step for a link while it is open: received, expanded, cleaned, transformed, matched rule, prompt, opened, and errors.",
+        platforms: shared(28),
+    },
+    Feature {
+        key: "integration.launch-at-login",
+        area: Area::Integration,
+        title: "Start at login",
+        reference: "An option starts the app at login, so links are routed without a delay.",
+        platforms: each(
+            31,
+            "Login item service",
+            "Startup entry of the user",
+            "XDG autostart entry, or the Background portal in a sandbox",
+        ),
+    },
+    Feature {
+        key: "integration.handoff",
+        area: Area::Integration,
+        title: "Take a page handed over from another device",
+        reference: "A page handed over from an iPhone, iPad or another Mac opens through the router.",
+        platforms: [
+            planned("Web browsing user activity", 37),
+            unavailable("Handoff exists only between Apple devices"),
+            unavailable("Handoff exists only between Apple devices"),
+        ],
+    },
+    Feature {
+        key: "integration.share",
+        area: Area::Integration,
+        title: "Send a link from another app's share menu",
+        reference: "A share extension sends links from any app's share menu to the router.",
+        platforms: each(
+            38,
+            "Share extension",
+            "Share target, which needs a packaged app identity",
+            "A share plugin on KDE Plasma; other desktops have no share menu",
+        ),
+    },
+    Feature {
+        key: "integration.services",
+        area: Area::Integration,
+        title: "Open the links in selected text",
+        reference: "Two system services open the links in selected text: directly, and with the prompt.",
+        platforms: [
+            planned("Services menu entries", 37),
+            unavailable("Windows has no system menu that hands selected text to another app"),
+            unavailable("No desktop has a system menu that hands selected text to another app"),
+        ],
+    },
+    Feature {
+        key: "integration.browser-extension",
+        area: Area::Integration,
+        title: "Send a page or link from inside a browser",
+        reference: "A toolbar button and context menu items in a browser extension send the current page or a link to the router. An option forces the prompt for them.",
+        platforms: each(
+            34,
+            "Extensions for Safari and for Chromium and Firefox browsers",
+            "Extensions for Chromium and Firefox browsers",
+            "Extensions for Chromium and Firefox browsers",
+        ),
+    },
+    Feature {
+        key: "integration.url-scheme",
+        area: Area::Integration,
+        title: "Take commands through a URL scheme",
+        reference: "A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser.",
+        platforms: each(
+            32,
+            "Scheme in the application's property list",
+            "Protocol registration",
+            "Scheme handler in the desktop entry",
+        ),
+    },
+    Feature {
+        key: "integration.focus-filter",
+        area: Area::Integration,
+        title: "Change the primary browser with a focus mode",
+        reference: "A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards.",
+        platforms: [
+            planned("Focus filter", 36),
+            unavailable("Windows Focus has no interface for an app to change its settings with it"),
+            unavailable("No desktop has a focus mode that apps can join"),
+        ],
+    },
+    Feature {
+        key: "automation.shortcuts",
+        area: Area::Automation,
+        title: "Offer actions to the system's automation app",
+        reference: "Shortcuts actions open links in a chosen browser, get and set the primary and the alternative browser, start a browser or a profile, remove tracking parameters and read a rule's context file.",
+        platforms: [
+            planned("Shortcuts actions through App Intents", 36),
+            unavailable(
+                "Windows has no automation app that takes actions from other apps; the command-line program has the same operations",
+            ),
+            unavailable(
+                "No desktop has an automation app that takes actions from other apps; the command-line program has the same operations",
+            ),
+        ],
+    },
+    Feature {
+        key: "automation.command-line",
+        area: Area::Automation,
+        title: "Do the same from the command line",
+        reference: "The primary and the alternative browser can be changed from the command line through the system's settings tool.",
+        platforms: shared(33),
+    },
+    Feature {
+        key: "settings.window",
+        area: Area::Settings,
+        title: "Change everything in a native settings window",
+        reference: "A settings window has panes for browsers, apps, rules, extras and advanced options.",
+        platforms: each(
+            17,
+            "AppKit settings window",
+            "Windows settings window",
+            "libadwaita preferences window",
+        ),
+    },
+    Feature {
+        key: "settings.store",
+        area: Area::Settings,
+        title: "Keep, back up and reset settings",
+        reference: "Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data.",
+        platforms: shared(9),
+    },
+    Feature {
+        key: "settings.shortcuts",
+        area: Area::Settings,
+        title: "Record global shortcuts",
+        reference: "Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason.",
+        platforms: each(
+            30,
+            "System hot keys with a native recorder",
+            "System hot keys with a native recorder",
+            "Key grabs on X11; the GlobalShortcuts portal on Wayland",
+        ),
+    },
+    Feature {
+        key: "settings.first-run",
+        area: Area::Settings,
+        title: "Guide the first run",
+        reference: "A welcome window explains the app, offers start at login and asks to become the default browser.",
+        platforms: shared(19),
+    },
+    Feature {
+        key: "settings.support",
+        area: Area::Settings,
+        title: "Help with a support request",
+        reference: "A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service.",
+        platforms: shared(49),
+    },
+    Feature {
+        key: "distribution.packages",
+        area: Area::Distribution,
+        title: "Install like any other app",
+        reference: "Sold in the Mac App Store, with a trial as a direct download.",
+        platforms: [
+            planned("Signed and notarized disk image; the Mac App Store", 40),
+            planned("Installer that registers the browser", 41),
+            planned("deb and rpm packages and a portable format", 42),
+        ],
+    },
+    Feature {
+        key: "distribution.trial",
+        area: Area::Distribution,
+        title: "Try before buying",
+        reference: "The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version.",
+        platforms: shared(47),
+    },
+    Feature {
+        key: "distribution.updates",
+        area: Area::Distribution,
+        title: "Stay up to date",
+        reference: "The store version updates through the store. The trial does not update itself.",
+        platforms: each(
+            46,
+            "Store updates, and an updater for the direct download",
+            "An updater for the installer",
+            "Package repositories, and the portable format's own update",
+        ),
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::feature::{self, Platform};
+
+    #[test]
+    fn the_ledger_is_valid() {
+        assert_eq!(feature::problem(FEATURES), None);
+    }
+
+    #[test]
+    fn nothing_is_claimed_as_built_before_it_is() {
+        for platform in Platform::ALL {
+            assert_eq!(feature::totals(FEATURES, platform).implemented, 0);
+        }
+    }
+
+    #[test]
+    fn macos_has_every_reference_feature() {
+        assert_eq!(feature::totals(FEATURES, Platform::Macos).unavailable, 0);
+    }
+}
