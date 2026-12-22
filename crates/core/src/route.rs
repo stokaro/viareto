@@ -6,8 +6,6 @@
 //! the system. Two rules hold throughout: a link always opens somewhere, and
 //! it opens once.
 
-use std::time::Duration;
-
 use serde::Serialize;
 
 use crate::browsers::is_router;
@@ -16,15 +14,13 @@ use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
-use crate::ports::{App, Availability, NotOpened, Place, Ports, ScriptError, ScriptInput};
+use crate::ports::{App, Availability, NotOpened, Place, Ports};
 use crate::request::{Confidence, Request, RequestId, Source};
 use crate::rules::{Hit, Position, Rule, Rules, Subject};
+use crate::script;
 use crate::services::Service;
 use crate::settings::{Settings, Use, default_alternative_key};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target};
-
-/// How long one script may run.
-pub const SCRIPT_DEADLINE: Duration = Duration::from_millis(500);
 
 /// Where a decided link goes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -445,26 +441,11 @@ impl Router<'_> {
         if script.trim().is_empty() {
             return;
         }
-        let started = self.ports.clock.now();
-        let output = self.ports.scripts.run(ScriptInput {
-            script,
-            link,
-            source: request.source.app(),
-            deadline: SCRIPT_DEADLINE,
-        });
-        let late = self.ports.clock.now().saturating_sub(started) > SCRIPT_DEADLINE;
-        let result = match output {
-            Ok(_) if late => Err(ScriptError::TimedOut.to_string()),
-            Ok(output) => {
-                for line in output.console {
-                    trail.report(|| EventKind::Console { stage, line });
-                }
-                Link::parse(&output.link)
-                    .map_err(|error| format!("the script returned {:?}: {error}", output.link))
-            }
-            Err(error) => Err(error.to_string()),
-        };
-        match result {
+        let ran = script::run(self.ports, script, link, request.source.app());
+        for line in ran.console {
+            trail.report(|| EventKind::Console { stage, line });
+        }
+        match ran.link {
             Ok(after) => {
                 if after != *link {
                     changed(trail, stage, link, &after, String::new);

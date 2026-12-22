@@ -9,7 +9,7 @@ use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{App, Place};
-use viareto_core::request::{Channel, Source};
+use viareto_core::request::{Channel, Confidence, Source, SourceApp};
 use viareto_core::rules::{
     Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
 };
@@ -38,6 +38,8 @@ const LIKELY: &str = "accept-likely-source";
 const BACKGROUND: &str = "background";
 const NEW_WINDOW: &str = "new-window";
 const POSITION: &str = "position";
+const EDIT_SCRIPT: &str = "edit-script";
+const REMOVE_SCRIPT: &str = "remove-script";
 const SAMPLE: &str = "sample";
 const CANCEL: &str = "cancel";
 const SAVE: &str = "save";
@@ -58,6 +60,12 @@ pub enum Wish {
     Save(Box<Rule>),
     /// Finds out which app is at this path.
     NameApp(PathBuf),
+    EditScript,
+}
+
+/// Whether the control ends the work on the rule.
+pub fn ends(key: &Key) -> bool {
+    [CANCEL, DISCARD, SAVE, SAVE_FIRST].contains(&key.as_str())
 }
 
 /// What an app from the panel is for.
@@ -137,6 +145,7 @@ struct Draft {
     background: bool,
     new_window: bool,
     position: Position,
+    script: Option<String>,
 }
 
 pub struct Editor {
@@ -196,6 +205,7 @@ impl Editor {
             background: rule.background,
             new_window: rule.new_window,
             position: rule.position,
+            script: rule.script.clone(),
             conditions,
         };
         Editor {
@@ -224,6 +234,42 @@ impl Editor {
         };
         let sources = self.draft.sources.iter().map(|source| source.app.clone());
         target.into_iter().chain(sources).collect()
+    }
+
+    /// The script, for its own window.
+    pub fn script(&self) -> &str {
+        self.draft.script.as_deref().unwrap_or_default()
+    }
+
+    /// Without a text the rule has no script.
+    pub fn set_script(&mut self, script: String) {
+        self.draft.script = (!script.is_empty()).then_some(script);
+    }
+
+    /// The link in the test field.
+    pub fn sample(&self) -> &str {
+        &self.sample
+    }
+
+    /// The first app that the rule is for.
+    pub fn source(&self, seen: &Seen) -> Option<SourceApp> {
+        let source = self.draft.sources.first()?;
+        Some(SourceApp {
+            id: source.app.clone(),
+            name: app_name(&source.app, source.label.as_deref(), seen),
+            confidence: Confidence::Certain,
+        })
+    }
+
+    /// A rule that opens every clicked link where this one does and leaves
+    /// the link as it is.
+    pub fn opener(&self, seen: &Seen) -> Rule {
+        let rule = self.result(seen);
+        let mut opener = Rule::new("", "", rule.target);
+        opener.background = rule.background;
+        opener.new_window = rule.new_window;
+        opener.channel = Some(Channel::Click);
+        opener
     }
 
     pub fn fail(&mut self, problem: String) {
@@ -299,6 +345,7 @@ impl Editor {
             background: draft.background && takes.background,
             new_window: draft.new_window && takes.new_window,
             position: draft.position,
+            script: draft.script.clone(),
             ..self.rule.clone()
         }
     }
@@ -582,14 +629,21 @@ impl Editor {
                 "This window does not change that.",
             ));
         }
-        if self.rule.script.is_some() {
-            rows.push(note(
-                "script",
-                "A script changes the link".to_owned(),
-                Tone::Info,
-                "This window does not show it. It stays as it is.",
-            ));
+        let mut buttons = vec![Button::new(
+            EDIT_SCRIPT,
+            if self.draft.script.is_some() {
+                "Edit Script…"
+            } else {
+                "Write Script…"
+            },
+        )];
+        if self.draft.script.is_some() {
+            buttons.push(Button::new(REMOVE_SCRIPT, "Remove Script"));
         }
+        rows.push(
+            Row::new("script", "Script", Control::Buttons(buttons))
+                .help("It changes the link after the rule has matched."),
+        );
         Section::new(rows).title("Options")
     }
 
@@ -716,6 +770,8 @@ impl Editor {
                 });
                 self.numbers += 1;
             }
+            EDIT_SCRIPT => return Wish::EditScript,
+            REMOVE_SCRIPT => self.draft.script = None,
             SOURCE_ADD => self.open = Some(Open::App(Use::Source)),
             SOURCE_IDENTITY => {
                 self.open = Some(Open::Identity {
@@ -831,11 +887,17 @@ fn takes(target: &Target, seen: &Seen) -> OpenOptions {
 }
 
 /// People leave out the scheme when they type a link.
-fn read_link(typed: &str) -> Option<Link> {
+pub fn read_link(typed: &str) -> Option<Link> {
     Link::parse(typed)
         .ok()
         .filter(|link| link.host().is_some())
-        .or_else(|| Link::parse(&format!("https://{typed}")).ok())
+        .or_else(|| {
+            // https://http:// would be a link to a host named http.
+            let has_scheme = typed
+                .split_once("://")
+                .is_some_and(|(scheme, _)| scheme.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+            (!has_scheme).then(|| Link::parse(&format!("https://{typed}")).ok())?
+        })
 }
 
 fn source_key(index: usize) -> Key {
@@ -909,7 +971,7 @@ const fn hit_words(kind: &MatcherKind) -> &'static str {
     }
 }
 
-fn sentence(words: &str) -> String {
+pub fn sentence(words: &str) -> String {
     let mut letters = words.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
     let mut text: String = first.chain(letters).collect();

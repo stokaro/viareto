@@ -1,12 +1,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use serde_json::json;
 
 use super::*;
 use crate::event::Recorder;
-use crate::ports::ScriptOutput;
 use crate::ports::fake::{FakeSystem, Launched, app};
+use crate::ports::{ScriptError, ScriptInput, ScriptOutput};
 use crate::request::{Channel, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
 use crate::target::ProfilesUnknown;
@@ -97,11 +98,11 @@ fn opened(place: &str, links: &[&str]) -> (String, Vec<String>) {
 }
 
 /// An engine that appends the script's text to the path.
-fn appending(input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
-    Ok(ScriptOutput {
-        link: format!("{}{}", input.link, input.script),
+fn appending(input: ScriptInput<'_>) -> ScriptOutput {
+    ScriptOutput {
+        link: Ok(format!("{}{}", input.link, input.script)),
         console: vec![format!("ran {}", input.script)],
-    })
+    }
 }
 
 #[test]
@@ -218,16 +219,14 @@ fn a_failing_stage_is_skipped_and_the_link_goes_on() {
     let mut bench = Bench::new();
     bench.settings.links.run_script = true;
     bench.settings.links.script = "x".to_owned();
-    type Engine = fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>;
+    type Engine = fn(ScriptInput<'_>) -> ScriptOutput;
     let engines: [Engine; 4] = [
-        |_| Err(ScriptError::Threw("boom".to_owned())),
-        |_| Err(ScriptError::TimedOut),
-        |_| Err(ScriptError::Unavailable),
-        |_| {
-            Ok(ScriptOutput {
-                link: "not a link".to_owned(),
-                console: Vec::new(),
-            })
+        |_| ScriptOutput::failed(ScriptError::Threw("boom".to_owned())),
+        |_| ScriptOutput::failed(ScriptError::TimedOut),
+        |_| ScriptOutput::failed(ScriptError::Unavailable),
+        |_| ScriptOutput {
+            link: Ok("not a link".to_owned()),
+            console: Vec::new(),
         },
     ];
     for engine in engines {
@@ -539,11 +538,9 @@ fn viareto_never_opens_its_own_commands() {
     // A script cannot make one either.
     bench.settings.links.run_script = true;
     bench.settings.links.script = "x".to_owned();
-    bench.system.script_engine(|_| {
-        Ok(ScriptOutput {
-            link: "viareto:open?url=https://example.com".to_owned(),
-            console: Vec::new(),
-        })
+    bench.system.script_engine(|_| ScriptOutput {
+        link: Ok("viareto:open?url=https://example.com".to_owned()),
+        console: Vec::new(),
     });
     bench.route(&click(&["https://example.com/"]));
     assert!(bench.system.handed_over.borrow().is_empty());
@@ -554,11 +551,9 @@ fn a_link_with_its_own_scheme_goes_to_the_app_for_it() {
     let mut bench = Bench::new();
     bench.settings.links.run_script = true;
     bench.settings.links.script = "x".to_owned();
-    bench.system.script_engine(|_| {
-        Ok(ScriptOutput {
-            link: "tel:112".to_owned(),
-            console: Vec::new(),
-        })
+    bench.system.script_engine(|_| ScriptOutput {
+        link: Ok("tel:112".to_owned()),
+        console: Vec::new(),
     });
     let report = bench.route(&click(&["https://example.com/"]));
     assert_eq!(*bench.system.handed_over.borrow(), ["tel:112"]);

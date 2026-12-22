@@ -327,6 +327,12 @@ fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Ret
                 view.setAutomaticDashSubstitutionEnabled(false);
                 view.setAutomaticTextReplacementEnabled(false);
                 view.setAutomaticSpellingCorrectionEnabled(false);
+                view.setAutomaticLinkDetectionEnabled(false);
+                view.setAutomaticDataDetectionEnabled(false);
+                view.setAutomaticTextCompletionEnabled(false);
+                view.setContinuousSpellCheckingEnabled(false);
+                view.setGrammarCheckingEnabled(false);
+                view.setSmartInsertDeleteEnabled(false);
             }
             view.setRichText(false);
             view.setAllowsUndo(true);
@@ -335,7 +341,9 @@ fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Ret
             view.setDelegate(Some(ProtocolObject::from_ref(target)));
         }
         scroll.setBorderType(NSBorderType::BezelBorder);
-        fix_width(&scroll, 440.0);
+        // About 70 letters of code.
+        let is_wide = is_code && size == Size::Large;
+        fix_width(&scroll, if is_wide { 560.0 } else { 440.0 });
         scroll
             .heightAnchor()
             .constraintEqualToConstant(match size {

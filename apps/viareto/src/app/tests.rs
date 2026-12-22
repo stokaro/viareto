@@ -9,6 +9,7 @@ use viareto_ui_model::{Arrived, Control, Entry, Form, Item, Picker, Row, Sender,
 use crate::work::{self, Desk};
 
 mod rules;
+mod script;
 mod services;
 
 fn form(frame: &Frame) -> &Form {
@@ -44,6 +45,7 @@ struct Bench {
     options: Option<Frame>,
     welcome: Option<Frame>,
     editor: Option<Frame>,
+    script: Option<Frame>,
     /// How often the application asked to be woken.
     wakes: usize,
     /// How often the settings window was shown or drawn again.
@@ -96,6 +98,7 @@ impl Bench {
             options: None,
             welcome: None,
             editor: None,
+            script: None,
             wakes: 0,
             drawn: 0,
             told: Vec::new(),
@@ -134,6 +137,7 @@ impl Bench {
                         }
                         Surface::Welcome => self.welcome = Some(frame),
                         Surface::RuleEditor => self.editor = Some(frame),
+                        Surface::ScriptEditor => self.script = Some(frame),
                         other => panic!("{other:?} is not built"),
                     }
                 }
@@ -141,6 +145,7 @@ impl Bench {
                 Effect::Hide(Surface::Settings) => self.options = None,
                 Effect::Hide(Surface::Welcome) => self.welcome = None,
                 Effect::Hide(Surface::RuleEditor) => self.editor = None,
+                Effect::Hide(Surface::ScriptEditor) => self.script = None,
                 Effect::Hide(other) => panic!("{other:?} is not built"),
                 Effect::Do(job) if self.hold => self.held.push(job),
                 Effect::Do(job) => jobs.push(job),
@@ -188,6 +193,7 @@ impl Bench {
             Surface::Settings => &self.options,
             Surface::Welcome => &self.welcome,
             Surface::RuleEditor => &self.editor,
+            Surface::ScriptEditor => &self.script,
             _ => &self.picker,
         };
         let serial = frame.as_ref().expect("the surface is open").serial;

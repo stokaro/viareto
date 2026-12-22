@@ -380,6 +380,27 @@ impl Probe {
         event.is_some()
     }
 
+    /// Presses a shortcut in a window. Whether something took it.
+    pub fn shortcut(&self, surface: Surface, code: u16, typed: &str, held: &[Modifier]) -> bool {
+        let Some(window) = self.front(surface) else {
+            return false;
+        };
+        let typed = text(typed);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            flags(held),
+            0.0,
+            window.windowNumber(),
+            None,
+            &typed,
+            &typed,
+            false,
+            code,
+        );
+        event.is_some_and(|event| window.performKeyEquivalent(&event))
+    }
+
     /// Selects a line of a list.
     pub fn select_line(&self, surface: Surface, key: &str, row: usize) -> bool {
         let view = self.view(surface, key);

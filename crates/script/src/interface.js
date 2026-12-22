@@ -163,7 +163,6 @@
     get [Symbol.toStringTag]() { return "URL"; }
   }
 
-  const lines = [];
   const show = (value) => {
     if (typeof value === "string") return value;
     if (value instanceof Error) return `${value}`;
@@ -173,7 +172,7 @@
     }
     return String(value);
   };
-  const log = (...values) => { lines.push(text(values.map(show).join(" "))); };
+  const log = (...values) => { host("log", text(values.map(show).join(" "))); };
 
   const define = (name, value) => Object.defineProperty(globalThis, name, {
     configurable: true, writable: true, enumerable: false, value,
@@ -189,5 +188,5 @@
   define("crypto", { randomUUID: () => host("uuid") });
 
   // Called after the script. A text is as good as a URL.
-  return () => stringify([text(context.url), lines]);
+  return () => text(context.url);
 })

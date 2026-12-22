@@ -21,6 +21,8 @@ use rquickjs::function::{Func, Rest};
 use rquickjs::{Context, Ctx, Error, Function, Runtime, Value};
 use viareto_core::ports::{ScriptEngine, ScriptError, ScriptInput, ScriptOutput};
 
+use host::Console;
+
 /// What one script may take.
 const MEMORY: usize = 64 << 20;
 const STACK: usize = 512 << 10;
@@ -37,13 +39,15 @@ const INTERFACE: &str = include_str!("interface.js");
 pub struct Scripts;
 
 impl ScriptEngine for Scripts {
-    fn run(&self, input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
+    fn run(&self, input: ScriptInput<'_>) -> ScriptOutput {
+        let console = Console::default();
         let task = Task {
             script: input.script.to_owned(),
             link: input.link.as_str().to_owned(),
             app: input
                 .source
                 .map(|app| (app.id.as_str().to_owned(), app.name.clone())),
+            console: console.clone(),
             until: Instant::now() + input.deadline,
         };
         let (sender, receiver) = channel();
@@ -55,13 +59,17 @@ impl ScriptEngine for Scripts {
                 let _ = sender.send(run(&task));
             });
         if let Err(error) = started {
-            return Err(ScriptError::Threw(error.to_string()));
+            return ScriptOutput::failed(ScriptError::Threw(error.to_string()));
         }
         // The engine stops the script by itself. If it ever does not, the
         // link has to open all the same.
-        receiver
+        let link = receiver
             .recv_timeout(input.deadline + GRACE)
-            .unwrap_or(Err(ScriptError::TimedOut))
+            .unwrap_or(Err(ScriptError::TimedOut));
+        ScriptOutput {
+            link,
+            console: console.take(),
+        }
     }
 }
 
@@ -69,22 +77,20 @@ struct Task {
     script: String,
     link: String,
     app: Option<(String, String)>,
+    console: Console,
     until: Instant,
 }
 
-fn run(task: &Task) -> Result<ScriptOutput, ScriptError> {
+fn run(task: &Task) -> Result<String, ScriptError> {
     let is_late = Rc::new(Cell::new(false));
     let result = in_engine(task, &is_late);
     if is_late.get() {
         return Err(ScriptError::TimedOut);
     }
-    let json = result.map_err(ScriptError::Threw)?;
-    let (link, console) = serde_json::from_str(&json)
-        .map_err(|error| ScriptError::Threw(format!("the result cannot be read: {error}")))?;
-    Ok(ScriptOutput { link, console })
+    result.map_err(ScriptError::Threw)
 }
 
-/// Returns the link and the lines of the console as JSON, or what went wrong.
+/// Returns the link that the script left, or what went wrong.
 fn in_engine(task: &Task, is_late: &Rc<Cell<bool>>) -> Result<String, String> {
     let failed = |error: Error| error.to_string();
     let runtime = Runtime::new().map_err(failed)?;
@@ -115,7 +121,9 @@ fn in_engine(task: &Task, is_late: &Rc<Cell<bool>>) -> Result<String, String> {
 
 fn evaluate(ctx: &Ctx<'_>, task: &Task) -> rquickjs::Result<String> {
     let interface: Function<'_> = ctx.eval_with_options(INTERFACE, options("viareto.js"))?;
-    let host = Func::from(|arguments: Rest<Option<String>>| host::call(&arguments.0));
+    let console = task.console.clone();
+    let host =
+        Func::from(move |arguments: Rest<Option<String>>| host::call(&arguments.0, &console));
     let (id, name) = match &task.app {
         Some((id, name)) => (Some(id.as_str()), Some(name.as_str())),
         None => (None, None),

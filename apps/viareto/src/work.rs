@@ -8,10 +8,11 @@ use viareto_core::link::Link;
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, Files, NextStep, Place, Ports, Registration, Startup,
 };
-use viareto_core::request::{Channel, Keys, Request, Source};
+use viareto_core::request::{Channel, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
+use viareto_core::script::{self, Ran};
 use viareto_core::services::{SERVICES, Service};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, OpenOptions, Target};
@@ -163,6 +164,12 @@ pub enum Job {
         path: PathBuf,
         by: Asker,
     },
+    /// Runs a script on a link and opens nothing.
+    TryScript {
+        script: String,
+        link: Link,
+        source: Option<SourceApp>,
+    },
     /// Reads a file with rules.
     ReadRules(PathBuf),
     /// Writes the rules into a file.
@@ -187,6 +194,7 @@ pub enum Outcome {
         result: Result<App, String>,
         by: Asker,
     },
+    Tried(Ran),
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
     /// Nothing to report but a problem.
@@ -309,6 +317,11 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .ok_or_else(|| format!("{} is no app that takes links.", path.display())),
             by,
         },
+        Job::TryScript {
+            script,
+            link,
+            source,
+        } => Outcome::Tried(script::run(desk.ports, &script, &link, source.as_ref())),
         Job::ReadRules(path) => Outcome::RulesRead(read_rules(&path, desk.files)),
         Job::WriteRules { path, rules } => Outcome::RulesWritten(
             desk.files

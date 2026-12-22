@@ -11,7 +11,7 @@ use viareto_script::Scripts;
 
 const DEADLINE: Duration = Duration::from_millis(500);
 
-fn run(script: &str, link: &str, app: Option<(&str, &str)>) -> Result<ScriptOutput, ScriptError> {
+fn run(script: &str, link: &str, app: Option<(&str, &str)>) -> ScriptOutput {
     let link = Url::parse(link).expect("a link");
     let source = app.map(|(id, name)| SourceApp {
         id: AppId::new(id),
@@ -32,11 +32,9 @@ fn every_script_does_what_it_should() {
         let start = Instant::now();
         let output = run(case.script, case.link, case.app);
         let took = start.elapsed();
-        let is_right = match (case.expected, &output) {
-            (Expected::Link(link), Ok(output)) => output.link == link,
-            (Expected::Console(link, lines), Ok(output)) => {
-                output.link == link && output.console == lines
-            }
+        let is_right = match (case.expected, &output.link) {
+            (Expected::Link(link), Ok(left)) => left == link,
+            (Expected::Console(link, lines), Ok(left)) => left == link && output.console == lines,
             (Expected::Threw(part), Err(ScriptError::Threw(text))) => text.contains(part),
             (Expected::Stopped, Err(ScriptError::TimedOut)) => true,
             (Expected::Ended, _) => true,
@@ -70,13 +68,13 @@ fn the_examples_in_the_documentation_work() {
     assert_eq!(examples.len(), results.len());
     for (example, (link, expected)) in examples.iter().zip(results) {
         assert_eq!(
-            run(example, link, mail).unwrap().link,
+            run(example, link, mail).link.unwrap(),
             expected,
             "{example}"
         );
     }
     let other = run(examples[2], "https://help.example/faq", mail);
-    assert_eq!(other.unwrap().link, "https://help.example/faq");
+    assert_eq!(other.link.unwrap(), "https://help.example/faq");
 }
 
 #[test]
@@ -87,14 +85,15 @@ fn nothing_survives_a_run() {
         page,
         None,
     )
+    .link
     .expect("the first run");
     let output = run("console.log(typeof kept, $.url.kept, [].kept)", page, None);
-    assert_eq!(output.unwrap().console, ["undefined undefined undefined"]);
+    assert_eq!(output.console, ["undefined undefined undefined"]);
 }
 
 #[test]
 fn an_error_names_its_line() {
-    let failed = |script: &str| match run(script, "https://example.com/", None) {
+    let failed = |script: &str| match run(script, "https://example.com/", None).link {
         Err(ScriptError::Threw(text)) => text,
         other => panic!("{other:?}"),
     };
@@ -109,12 +108,35 @@ fn an_error_names_its_line() {
 }
 
 #[test]
+fn the_console_of_a_failed_script_is_there() {
+    let page = "https://example.com/";
+    let threw = run("console.log('a', 1); throw new Error('no')", page, None);
+    assert_eq!(threw.console, ["a 1"]);
+    assert!(matches!(threw.link, Err(ScriptError::Threw(_))));
+    let stopped = run("console.log('before'); for (;;) {}", page, None);
+    assert_eq!(stopped.console, ["before"]);
+    assert_eq!(stopped.link, Err(ScriptError::TimedOut));
+}
+
+#[test]
+fn the_console_does_not_grow_without_an_end() {
+    let page = "https://example.com/";
+    let many = run("for (let i = 0; i < 5000; i++) console.log(i)", page, None);
+    assert_eq!(many.link.as_deref(), Ok(page));
+    assert_eq!(many.console.len(), 1001);
+    assert_eq!(many.console[999], "999");
+    assert!(many.console[1000].contains("left out"), "{many:?}");
+    let long = run("console.log('é'.repeat(100000))", page, None);
+    assert_eq!(long.console[0].chars().count(), 4001);
+}
+
+#[test]
 fn scripts_can_run_at_the_same_time() {
     let threads: Vec<_> = (0..8)
         .map(|number| {
             std::thread::spawn(move || {
                 let script = format!("$.url.searchParams.set('n', {number})");
-                run(&script, "https://example.com/", None).unwrap().link
+                run(&script, "https://example.com/", None).link.unwrap()
             })
         })
         .collect();

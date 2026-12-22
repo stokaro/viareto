@@ -64,7 +64,7 @@ pub struct Launched {
     pub options: OpenOptions,
 }
 
-type ScriptFn = Box<dyn Fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>>;
+type ScriptFn = Box<dyn Fn(ScriptInput<'_>) -> ScriptOutput>;
 
 /// A whole system in memory.
 pub struct FakeSystem {
@@ -116,7 +116,7 @@ impl Default for FakeSystem {
             source: RefCell::new(Source::Unknown("a fake".to_owned())),
             answers: RefCell::default(),
             asked: RefCell::default(),
-            script: RefCell::new(Box::new(|_| Err(ScriptError::Unavailable))),
+            script: RefCell::new(Box::new(|_| ScriptOutput::failed(ScriptError::Unavailable))),
             now: Cell::default(),
             tick: Cell::default(),
             clipboard: RefCell::default(),
@@ -162,10 +162,7 @@ impl FakeSystem {
 
     /// Replaces the script engine. The function gets the script and the link
     /// and returns the new link.
-    pub fn script_engine(
-        &self,
-        engine: impl Fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> + 'static,
-    ) {
+    pub fn script_engine(&self, engine: impl Fn(ScriptInput<'_>) -> ScriptOutput + 'static) {
         *self.script.borrow_mut() = Box::new(engine);
     }
 
@@ -283,7 +280,7 @@ impl Network for FakeSystem {
 }
 
 impl ScriptEngine for FakeSystem {
-    fn run(&self, input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
+    fn run(&self, input: ScriptInput<'_>) -> ScriptOutput {
         (self.script.borrow())(input)
     }
 }

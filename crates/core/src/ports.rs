@@ -356,8 +356,19 @@ pub struct ScriptInput<'a> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScriptOutput {
     /// The link as the script wrote it, not checked yet.
-    pub link: String,
+    pub link: Result<String, ScriptError>,
+    /// The lines from before a failure count too: they help to find it.
     pub console: Vec<String>,
+}
+
+impl ScriptOutput {
+    /// A script that did not come to its end.
+    pub const fn failed(error: ScriptError) -> ScriptOutput {
+        ScriptOutput {
+            link: Err(error),
+            console: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -382,15 +393,15 @@ impl fmt::Display for ScriptError {
 
 /// Runs the user's link transformation scripts.
 pub trait ScriptEngine {
-    fn run(&self, input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>;
+    fn run(&self, input: ScriptInput<'_>) -> ScriptOutput;
 }
 
 /// An engine for a build without one.
 pub struct NoScripts;
 
 impl ScriptEngine for NoScripts {
-    fn run(&self, _: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
-        Err(ScriptError::Unavailable)
+    fn run(&self, _: ScriptInput<'_>) -> ScriptOutput {
+        ScriptOutput::failed(ScriptError::Unavailable)
     }
 }
 
