@@ -1,0 +1,1070 @@
+//! One filled description per surface, with every setting, command and action
+//! that Viareto plans. Tests use them, and a shell can be tried with them
+//! before the application behind it exists.
+//!
+//! The data is invented. The texts are drafts: the application brings the
+//! real ones.
+
+use std::path::PathBuf;
+
+use crate::{
+    Alert, Badge, Button, ButtonLook, ButtonRole, Cell, Choice, Column, Command, Content, Control,
+    Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items, Key,
+    KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder, Row,
+    Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField, TextKind, Tone,
+    Tray,
+};
+
+/// The sample of a surface.
+pub fn content(surface: Surface) -> Content {
+    match surface {
+        Surface::TrayMenu => Content::Tray(tray()),
+        Surface::Picker => Content::Picker(picker()),
+        Surface::Settings => Content::Form(settings()),
+        Surface::RuleEditor => Content::Form(rule_editor()),
+        Surface::ScriptEditor => Content::Form(script_editor()),
+        Surface::History => Content::Table(history()),
+        Surface::Log => Content::Table(log()),
+        Surface::Welcome => Content::Form(welcome()),
+    }
+}
+
+/// The dialogs, each with the surface it stands in front of.
+pub fn dialogs() -> Vec<(Surface, Dialog)> {
+    vec![
+        (
+            Surface::Settings,
+            Dialog::Alert(Alert {
+                title: "Remove all rules?".into(),
+                text: "Links then open in the primary browser. Export the rules first if you want to keep them.".into(),
+                tone: Tone::Warning,
+                buttons: vec![
+                    Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
+                    Button::new("confirm", "Remove All").role(ButtonRole::Destructive),
+                ],
+            }),
+        ),
+        (Surface::Settings, Dialog::Sheet(import_preview())),
+        (
+            Surface::Settings,
+            Dialog::File(FileDialog {
+                key: "rules-file".into(),
+                title: "Export Rules".into(),
+                accept: "Export".into(),
+                purpose: FileUse::Save {
+                    name: "Rules.viareto-rules".into(),
+                },
+                kinds: vec![FileKind {
+                    label: "Viareto Rules".into(),
+                    extensions: vec!["viareto-rules".into()],
+                }],
+            }),
+        ),
+        (
+            Surface::RuleEditor,
+            Dialog::File(FileDialog {
+                key: "app-file".into(),
+                title: "Choose an App".into(),
+                accept: "Choose".into(),
+                purpose: FileUse::Open,
+                kinds: Vec::new(),
+            }),
+        ),
+    ]
+}
+
+fn import_preview() -> Sheet {
+    let mut automation = Item::new("import/1", "Save for later");
+    automation.detail = Some("Runs the shortcut “Read Later”".into());
+    automation.problem = Some("Off until you allow it, because it runs a program.".into());
+    Sheet {
+        title: "Import 2 Rules".into(),
+        sections: vec![Section::new(vec![Row::new(
+            "import",
+            "Rules in the file",
+            Control::Items(Items {
+                items: vec![Item::new("import/0", "Work wiki"), automation],
+                empty: "The file has no rules.".into(),
+                ..Items::default()
+            }),
+        )])],
+        buttons: vec![
+            Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
+            Button::new("replace", "Replace All Rules").role(ButtonRole::Destructive),
+            Button::new("add", "Add").role(ButtonRole::Default),
+        ],
+    }
+}
+
+fn app(id: &str) -> Icon {
+    Icon::App {
+        id: id.into(),
+        path: PathBuf::from(format!("/apps/{id}")),
+    }
+}
+
+fn symbol(symbol: Symbol) -> Icon {
+    Icon::Symbol(symbol)
+}
+
+fn with(modifiers: &[Modifier], key: char) -> Shortcut {
+    Shortcut::new(modifiers, KeyName::Character(key))
+}
+
+fn command(key: char) -> Shortcut {
+    with(&[Modifier::Command], key)
+}
+
+fn switch(key: &str, label: &str, on: bool) -> Row {
+    Row::new(key, label, Control::Switch(on))
+}
+
+fn text(key: &str, label: &str, text: &str, example: &str, kind: TextKind) -> Row {
+    Row::new(
+        key,
+        label,
+        Control::Text(TextField {
+            text: text.into(),
+            example: example.into(),
+            kind,
+        }),
+    )
+}
+
+fn choice(key: &str, label: &str, options: Vec<Choice>, chosen: &str) -> Row {
+    Row::new(
+        key,
+        label,
+        Control::Choice {
+            options,
+            chosen: Some(chosen.into()),
+        },
+    )
+}
+
+fn options(options: &[(&str, &str)]) -> Vec<Choice> {
+    options
+        .iter()
+        .map(|&(key, label)| Choice::new(key, label))
+        .collect()
+}
+
+fn recorder(key: &str, label: &str, shortcut: Option<Shortcut>) -> Row {
+    Row::new(
+        key,
+        label,
+        Control::Shortcut(Recorder {
+            shortcut,
+            empty: "None".into(),
+            waiting: "Press the keys".into(),
+            clear: "Clear".into(),
+        }),
+    )
+}
+
+/// Everything a link can go to.
+fn destinations() -> Vec<Choice> {
+    vec![
+        Choice::new("prompt", "Ask every time").icon(symbol(Symbol::Ask)),
+        Choice::new("firefox", "Firefox")
+            .icon(app("firefox"))
+            .group("Browsers"),
+        Choice::new("chrome:work", "Chrome, Work")
+            .icon(app("chrome"))
+            .badge(Badge::Initials("W".into()))
+            .group("Browsers"),
+        Choice::new("private:firefox", "Firefox, private window")
+            .icon(symbol(Symbol::PrivateWindow))
+            .group("Private windows"),
+        Choice::new("other", "Another app").group("Other"),
+        Choice::new("automation", "A shortcut").group("Other"),
+    ]
+}
+
+fn tray() -> Tray {
+    let browser = |key: &str, label: &str, icon: Icon, digit: char| {
+        Command::new(key, label)
+            .icon(icon)
+            .checked(key == "primary/firefox")
+            .shortcut(command(digit))
+    };
+    let entries = vec![
+        Command::new("become-default", "Viareto Is Not the Default Browser…")
+            .icon(symbol(Symbol::Warning))
+            .tone(Tone::Warning)
+            .into(),
+        Entry::Separator,
+        Entry::Heading("Open Links In".into()),
+        browser("primary/firefox", "Firefox", app("firefox"), '1')
+            .alternate(Modifier::Alt, "Start Firefox")
+            .into(),
+        browser("primary/chrome:work", "Chrome, Work", app("chrome"), '2')
+            .alternate(Modifier::Alt, "Start Chrome, Work")
+            .into(),
+        browser("primary/prompt", "Ask Every Time", symbol(Symbol::Ask), '3').into(),
+        Entry::Separator,
+        Command::new("open-copied", "Open Copied Link")
+            .shortcut(command('v'))
+            .into(),
+        Command::new("history", "History").into(),
+        Command::new("settings", "Settings…")
+            .shortcut(command(','))
+            .into(),
+        Entry::Submenu(Submenu {
+            label: "More".into(),
+            icon: None,
+            enabled: true,
+            entries: vec![
+                Command::new("log", "Log").into(),
+                Command::new("feedback", "Send Feedback…").into(),
+                Command::new("updates", "Check for Updates…").into(),
+            ],
+        }),
+        Entry::Separator,
+        Command::new("quit", "Quit Viareto")
+            .shortcut(command('q'))
+            .into(),
+    ];
+    Tray {
+        icon: Icon::Viareto("tray-fork".into()),
+        label: "Viareto".into(),
+        visible: true,
+        entries,
+    }
+}
+
+fn picker() -> Picker {
+    let entry = |key: &str, name: &str, label: &str, icon: &str, digit: char| {
+        let command = |part: &str, label: &str| Command::new(Key::from(key).part(part), label);
+        PickerEntry {
+            key: key.into(),
+            name: name.into(),
+            label: label.into(),
+            icon: app(icon),
+            badge: None,
+            digit: Some(digit),
+            letter: None,
+            menu: vec![
+                command("new-window", "Open in New Window")
+                    .icon(symbol(Symbol::NewWindow))
+                    .into(),
+                command("private", "Open in Private Window")
+                    .icon(symbol(Symbol::PrivateWindow))
+                    .into(),
+                Entry::Separator,
+                command("rule", "Always Open links.example Here").into(),
+            ],
+        }
+    };
+    let mut firefox = entry("firefox", "Firefox", "Firefox", "firefox", '1');
+    firefox.letter = Some('f');
+    let mut work = entry("chrome:work", "Work", "Chrome, profile Work", "chrome", '2');
+    work.badge = Some(Badge::Picture(Icon::File("/profiles/work.png".into())));
+    let link = "https://links.example/page?id=1";
+    Picker {
+        label: "Open the link in".into(),
+        link: Some(link.into()),
+        note: Some((Tone::Plain, "2 links".into())),
+        entries: vec![firefox, work],
+        focus: Some("firefox".into()),
+        icon_size: Size::Medium,
+        show_names: true,
+        held: vec![
+            Held {
+                modifier: Modifier::Command,
+                label: "Opens in the background".into(),
+                shows_actions: false,
+            },
+            Held {
+                modifier: Modifier::Shift,
+                label: "Also creates a rule for links.example".into(),
+                shows_actions: false,
+            },
+            Held {
+                modifier: Modifier::Alt,
+                label: "Copy or share the link".into(),
+                shows_actions: true,
+            },
+        ],
+        actions: vec![
+            PickerAction {
+                button: Button::new("copy", "Copy Link")
+                    .icon(symbol(Symbol::Copy))
+                    .look(ButtonLook::Icon)
+                    .shortcut(command('c')),
+                share: None,
+            },
+            PickerAction {
+                button: Button::new("share", "Share Link")
+                    .icon(symbol(Symbol::Share))
+                    .look(ButtonLook::Icon),
+                share: Some(vec![link.into()]),
+            },
+        ],
+    }
+}
+
+fn settings() -> Form {
+    Form {
+        title: "Settings".into(),
+        page: "general".into(),
+        pages: vec![
+            general().icon(symbol(Symbol::Settings)),
+            browsers().icon(symbol(Symbol::Browser)),
+            picker_page().icon(symbol(Symbol::Ask)),
+            links().icon(symbol(Symbol::Link)),
+            apps().icon(symbol(Symbol::App)),
+            rules().icon(symbol(Symbol::Rule)),
+            shortcuts().icon(symbol(Symbol::Keyboard)),
+            advanced().icon(symbol(Symbol::Advanced)),
+        ],
+        buttons: Vec::new(),
+    }
+}
+
+fn general() -> Page {
+    let styles = [
+        ("fork", "Fork"),
+        ("arrow", "Arrow"),
+        ("browser", "Icon of the primary browser"),
+    ];
+    Page::new(
+        "general",
+        "General",
+        vec![
+            Section::new(vec![Row::new(
+                "not-default",
+                "Viareto is not the default browser",
+                Control::Note {
+                    tone: Tone::Warning,
+                    text: "Links do not reach it until you change that.".into(),
+                    buttons: vec![Button::new("become-default", "Make Default…")],
+                },
+            )]),
+            Section::new(vec![
+                switch("start-at-login", "Start at login", true).words(&["autostart", "boot"]),
+                switch("tray-visible", "Show the icon in the menu bar", true)
+                    .help("Start Viareto again to see the icon for a few seconds."),
+                choice("tray-style", "Icon", options(&styles), "fork"),
+            ]),
+            Section::new(vec![switch("updates", "Look for updates", false)]).title("Updates"),
+        ],
+    )
+}
+
+fn browsers() -> Page {
+    let mut firefox = Item::new("shown/firefox", "Firefox");
+    firefox.icon = Some(app("firefox"));
+    firefox.rows = vec![
+        switch("shown/firefox/on", "Show Firefox", true),
+        text(
+            "shown/firefox/letter",
+            "Letter for Firefox",
+            "f",
+            "",
+            TextKind::Letter,
+        ),
+    ];
+    let mut work = Item::new("shown/chrome:work", "Work");
+    work.detail = Some("Chrome".into());
+    work.icon = Some(app("chrome"));
+    work.badge = Some(Badge::Initials("W".into()));
+    work.problem = Some("The letter F already belongs to Firefox.".into());
+    work.rows = vec![
+        switch("shown/chrome:work/on", "Show Chrome, Work", true),
+        text(
+            "shown/chrome:work/letter",
+            "Letter for Chrome, Work",
+            "f",
+            "",
+            TextKind::Letter,
+        ),
+    ];
+    let keys = [("fn", "Fn"), ("shift", "Shift"), ("alt", "Option")];
+    Page::new(
+        "browsers",
+        "Browsers",
+        vec![
+            Section::new(vec![
+                choice("primary", "Primary browser", destinations(), "firefox")
+                    .help("Opens every link that no rule handles."),
+                choice(
+                    "alternative",
+                    "Alternative browser",
+                    destinations(),
+                    "prompt",
+                )
+                .help("Opens the link while the key below is held."),
+                choice(
+                    "alternative-key",
+                    "Key for the alternative",
+                    options(&keys),
+                    "fn",
+                )
+                .help("Many apps give Shift and Option a meaning of their own in a click."),
+                switch(
+                    "physical-key",
+                    "Read the key from the keyboard itself",
+                    false,
+                )
+                .help("For keyboards that do not report Fn with a click."),
+            ]),
+            Section::new(vec![Row::new(
+                "shown",
+                "Shown browsers",
+                Control::Items(Items {
+                    items: vec![firefox, work],
+                    selected: vec!["shown/firefox".into()],
+                    empty: "No browser was found.".into(),
+                    remove: None,
+                    reorder: Some(Reorder {
+                        up: "Move Up".into(),
+                        down: "Move Down".into(),
+                    }),
+                    buttons: Vec::new(),
+                }),
+            )])
+            .title("In the picker and the menu")
+            .note("Drag a browser to change the order."),
+            Section::new(vec![Row::new(
+                "profiles-hidden",
+                "The profiles of Chrome cannot be read",
+                Control::Note {
+                    tone: Tone::Info,
+                    text: "The system protects the data of other apps.".into(),
+                    buttons: vec![Button::new("allow-profiles", "Allow…")],
+                },
+            )]),
+        ],
+    )
+}
+
+fn picker_page() -> Page {
+    let sizes = [("small", "Small"), ("medium", "Medium"), ("large", "Large")];
+    Page::new(
+        "picker",
+        "Picker",
+        vec![Section::new(vec![
+            choice("icon-size", "Icon size", options(&sizes), "medium"),
+            switch("names", "Show names", true),
+            switch("link", "Show the link", true),
+            switch("badges", "Mark profiles with their picture", true),
+            switch("running-only", "Only browsers that are running", false),
+            switch(
+                "skip-when-locked",
+                "Do not ask while the screen is locked",
+                true,
+            )
+            .help("The link opens in the first browser of the list."),
+        ])],
+    )
+}
+
+fn links() -> Page {
+    let host = |key: &str, label: &str| Item::new(key, label);
+    Page::new(
+        "links",
+        "Links",
+        vec![
+            Section::new(vec![
+                switch("unwrap", "Take links out of redirect pages", true),
+                switch("open-protected", "Open protected links as they came", false),
+                switch("expand", "Follow shortened links", true)
+                    .help("Asks the shortening service. Without it, rules see the short link."),
+                Row::new(
+                    "expand-hosts",
+                    "More shortening services",
+                    Control::Items(Items {
+                        items: vec![host("expand-hosts/0", "go.example")],
+                        empty: "None".into(),
+                        remove: Some("Remove".into()),
+                        buttons: vec![Button::new("add-host", "Add…").icon(symbol(Symbol::Add))],
+                        ..Items::default()
+                    }),
+                ),
+                switch("clean", "Remove tracking parameters", true),
+                switch("https", "Prefer HTTPS", false)
+                    .help("For links that no rule handles, except local addresses."),
+            ]),
+            Section::new(vec![
+                switch("run-script", "Change every link with a script", false),
+                Row::new(
+                    "script",
+                    "Script",
+                    Control::Buttons(vec![Button::new("edit-script", "Edit…")]),
+                ),
+            ])
+            .title("Script"),
+            Section::new(vec![
+                switch("clean-copied", "Remove tracking from copied links", false),
+                switch(
+                    "strip-mailto",
+                    "Copy mail addresses without “mailto:”",
+                    false,
+                ),
+                switch("convert-music", "Convert copied music links", false)
+                    .help("Asks a service for a link that works in every music app."),
+            ])
+            .title("Clipboard"),
+        ],
+    )
+}
+
+fn apps() -> Page {
+    let targets = vec![
+        Choice::new("app", "Its app").icon(app("meetings")),
+        Choice::new("firefox", "Firefox").icon(app("firefox")),
+        Choice::new("off", "As any other link"),
+    ];
+    Page::new(
+        "apps",
+        "Apps",
+        vec![
+            Section::new(vec![
+                choice("app/meetings", "Meetings Example", targets.clone(), "app"),
+                choice("app/design", "Design Example", targets, "off")
+                    .help("The app is not installed."),
+            ])
+            .note("Links of these services can open in their own app."),
+        ],
+    )
+}
+
+fn rules() -> Page {
+    let mut wiki = Item::new("rule/wiki", "Work wiki");
+    wiki.detail = Some("wiki.example → Chrome, Work".into());
+    wiki.icon = Some(app("chrome"));
+    wiki.rows = vec![switch("rule/wiki/on", "Use the rule Work wiki", true)];
+    wiki.menu = vec![
+        Command::new("rule/wiki/edit", "Edit…").into(),
+        Command::new("rule/wiki/duplicate", "Duplicate").into(),
+    ];
+    let mut later = Item::new("rule/later", "Save for later");
+    later.detail = Some("from Chat → the shortcut “Read Later”".into());
+    later.rows = vec![switch(
+        "rule/later/on",
+        "Use the rule Save for later",
+        false,
+    )];
+    later.problem = Some("Confirm the shortcut in the editor first.".into());
+    Page::new(
+        "rules",
+        "Rules",
+        vec![Section::new(vec![Row::new(
+            "rule-list",
+            "Rules",
+            Control::Items(Items {
+                items: vec![wiki, later],
+                selected: vec!["rule/wiki".into()],
+                empty: "Links open in the primary browser. Add a rule for links that belong elsewhere.".into(),
+                remove: Some("Delete".into()),
+                reorder: Some(Reorder {
+                    up: "Move Up".into(),
+                    down: "Move Down".into(),
+                }),
+                buttons: vec![
+                    Button::new("rule-add", "Add…").icon(symbol(Symbol::Add)),
+                    Button::new("rule-edit", "Edit…").icon(symbol(Symbol::Edit)),
+                    Button::new("rule-duplicate", "Duplicate").icon(symbol(Symbol::Duplicate)),
+                    Button::new("rule-import", "Import…"),
+                    Button::new("rule-export", "Export…"),
+                    Button::new("rule-remove-all", "Remove All…").role(ButtonRole::Destructive),
+                ],
+            }),
+        )])
+        .note("The first rule that matches decides.")],
+    )
+}
+
+fn shortcuts() -> Page {
+    let open = with(&[Modifier::Control, Modifier::Alt], 'o');
+    Page::new(
+        "shortcuts",
+        "Shortcuts",
+        vec![Section::new(vec![
+            recorder("key-menu", "Open the menu", None),
+            recorder(
+                "key-open-copied",
+                "Open the copied link",
+                Some(open.clone()),
+            ),
+            recorder(
+                "key-open-copied-alternative",
+                "Open the copied link in the alternative browser",
+                Some(open),
+            )
+            .problem("Another shortcut of Viareto uses these keys."),
+        ])],
+    )
+}
+
+fn advanced() -> Page {
+    Page::new(
+        "advanced",
+        "Advanced",
+        vec![
+            Section::new(vec![
+                switch("keep-history", "Remember the last 100 links", false)
+                    .help("They stay on this computer."),
+                switch(
+                    "extension-asks",
+                    "Always ask for links from the browser extension",
+                    false,
+                ),
+                Row::new(
+                    "extension",
+                    "Browser extension",
+                    Control::Buttons(vec![
+                        Button::new("get-extension", "Install…").look(ButtonLook::Link),
+                    ]),
+                )
+                .help("Sends a page from inside a browser to Viareto."),
+                switch("crash-reports", "Send crash reports", false),
+            ]),
+            Section::new(vec![Row::new(
+                "data",
+                "Settings and data",
+                Control::Buttons(vec![
+                    Button::new("export-settings", "Export…"),
+                    Button::new("import-settings", "Import…"),
+                    Button::new("show-welcome", "Show Welcome Window"),
+                    Button::new("delete-data", "Delete Everything…").role(ButtonRole::Destructive),
+                ]),
+            )]),
+            Section::new(vec![
+                Row::new(
+                    "license",
+                    "License",
+                    Control::Value {
+                        text: "Trial".into(),
+                        tone: Tone::Secondary,
+                        code: false,
+                    },
+                ),
+                Row::new(
+                    "support",
+                    "Support",
+                    Control::Buttons(vec![
+                        Button::new("copy-report", "Copy Report"),
+                        Button::new("feedback", "Send Feedback").look(ButtonLook::Link),
+                    ]),
+                )
+                .help("The report has no links and no rules."),
+            ])
+            .title("About"),
+        ],
+    )
+}
+
+fn rule_editor() -> Form {
+    let kinds = [
+        ("domain", "Domain"),
+        ("hostname", "Host name"),
+        ("prefix", "Start of the link"),
+        ("contains", "Text in the link"),
+        ("regex", "Regular expression"),
+    ];
+    let matcher = |index: usize, kind: &str, value: &str, problem: Option<&str>| {
+        let key = |name: &str| format!("matcher/{index}{name}");
+        let mut item = Item::new(key("").as_str(), format!("Condition {}", index + 1));
+        let mut field = text(
+            &key("/value"),
+            "Value",
+            value,
+            "example.com",
+            TextKind::Line,
+        );
+        field.problem = problem.map(str::to_owned);
+        item.rows = vec![choice(&key("/kind"), "Kind", options(&kinds), kind), field];
+        item
+    };
+    let chat = {
+        let mut item = Item::new("source/chat", "Chat Example");
+        item.icon = Some(app("chat"));
+        item
+    };
+    let positions = [
+        ("before", "Before the app rules"),
+        ("after", "After the app rules"),
+    ];
+    let list = |items: Vec<Item>, empty: &str, button: Button| {
+        Control::Items(Items {
+            items,
+            empty: empty.into(),
+            remove: Some("Remove".into()),
+            buttons: vec![button.icon(symbol(Symbol::Add))],
+            ..Items::default()
+        })
+    };
+    let page = Page::new(
+        "rule",
+        "Rule",
+        vec![
+            Section::new(vec![
+                text("name", "Name", "Work wiki", "Work links", TextKind::Line),
+                choice("target", "Open in", destinations(), "chrome:work"),
+                Row::new(
+                    "target-app",
+                    "App",
+                    Control::App {
+                        apps: vec![Choice::new("reader", "Reader Example").icon(app("reader"))],
+                        chosen: None,
+                        manual: Some("Identity of the app".into()),
+                    },
+                )
+                .help("An app made from a web page only takes links of its own site."),
+                text(
+                    "target-automation",
+                    "Shortcut",
+                    "",
+                    "Read Later",
+                    TextKind::Line,
+                ),
+                switch("allow-automation", "Allow this rule to run it", false),
+            ]),
+            Section::new(vec![Row::new(
+                "matchers",
+                "Conditions",
+                list(
+                    vec![
+                        matcher(0, "domain", "wiki.example, docs.example", None),
+                        matcher(1, "regex", "(", Some("The bracket is not closed.")),
+                    ],
+                    "Every link matches.",
+                    Button::new("matcher-add", "Add Condition"),
+                ),
+            )])
+            .title("Links")
+            .note("One of the conditions must match."),
+            Section::new(vec![
+                Row::new(
+                    "sources",
+                    "Apps",
+                    list(
+                        vec![chat],
+                        "Links from every app match.",
+                        Button::new("source-add", "Add App…"),
+                    ),
+                ),
+                Row::new(
+                    "source-unsure",
+                    "Terminals are not always recognized",
+                    Control::Note {
+                        tone: Tone::Info,
+                        text: "The system reports another app for them.".into(),
+                        buttons: Vec::new(),
+                    },
+                ),
+                switch("airdrop", "Only links from AirDrop", false),
+            ])
+            .title("Clicked in"),
+            Section::new(vec![
+                switch("background", "Open in the background", false),
+                switch("new-window", "Open in a new window", false),
+                choice("position", "Order", options(&positions), "after"),
+                switch("rule-script-on", "Change the link with a script", false),
+                Row::new(
+                    "rule-script",
+                    "Script",
+                    Control::Buttons(vec![Button::new("rule-script-edit", "Edit…")]),
+                )
+                .enabled(false),
+            ])
+            .title("Options"),
+            Section::new(vec![
+                text(
+                    "sample",
+                    "Try a link",
+                    "https://wiki.example/start",
+                    "https://example.com/",
+                    TextKind::Line,
+                ),
+                Row::new(
+                    "sample-result",
+                    "The rule matches",
+                    Control::Note {
+                        tone: Tone::Success,
+                        text: "By the domain wiki.example.".into(),
+                        buttons: Vec::new(),
+                    },
+                ),
+            ])
+            .title("Test"),
+        ],
+    );
+    editor("Edit Rule", page)
+}
+
+fn editor(title: &str, page: Page) -> Form {
+    Form {
+        title: title.into(),
+        page: page.key.clone(),
+        pages: vec![page],
+        buttons: vec![
+            Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
+            Button::new("save", "Save").role(ButtonRole::Default),
+        ],
+    }
+}
+
+fn script_editor() -> Form {
+    let value = |key: &str, label: &str, text: &str, tone: Tone| {
+        Row::new(
+            key,
+            label,
+            Control::Value {
+                text: text.into(),
+                tone,
+                code: true,
+            },
+        )
+    };
+    let page = Page::new(
+        "script",
+        "Script",
+        vec![
+            Section::new(vec![
+                text(
+                    "code",
+                    "Script",
+                    "url.host = 'mirror.example';\nconsole.log(url.href);",
+                    "",
+                    TextKind::Code(Size::Large),
+                ),
+                Row::new(
+                    "help",
+                    "Help",
+                    Control::Buttons(vec![
+                        Button::new("open-help", "What a script can do").look(ButtonLook::Link),
+                    ]),
+                ),
+            ]),
+            Section::new(vec![
+                text(
+                    "test-link",
+                    "Test link",
+                    "https://news.example/today",
+                    "https://example.com/",
+                    TextKind::Line,
+                ),
+                Row::new(
+                    "test",
+                    "Test",
+                    Control::Buttons(vec![
+                        Button::new("run", "Run")
+                            .shortcut(Shortcut::new(&[Modifier::Command], KeyName::Return)),
+                        Button::new("copy-result", "Copy Result"),
+                        Button::new("open-result", "Open Result"),
+                    ]),
+                ),
+                value(
+                    "result",
+                    "Result",
+                    "https://mirror.example/today",
+                    Tone::Success,
+                ),
+                value(
+                    "console",
+                    "Console",
+                    "https://mirror.example/today",
+                    Tone::Plain,
+                ),
+            ])
+            .title("Test"),
+        ],
+    );
+    editor("Edit Script", page)
+}
+
+fn columns(labels: &[&str]) -> Vec<Column> {
+    labels
+        .iter()
+        .map(|&label| Column {
+            label: label.into(),
+            wide: label == "Link",
+        })
+        .collect()
+}
+
+fn history() -> Table {
+    let record = |index: usize, time: &str, link: &str, browser: &str| {
+        let key = Key::new(format!("opened/{index}"));
+        Record {
+            label: format!("{link}, opened in {browser} at {time}"),
+            cells: vec![
+                Cell::new(time).tone(Tone::Secondary),
+                Cell::new(link),
+                Cell::new("Chat Example").icon(app("chat")),
+                Cell::new(browser).icon(app("firefox")),
+            ],
+            menu: vec![
+                Entry::Submenu(Submenu {
+                    label: "Open In".into(),
+                    icon: None,
+                    enabled: true,
+                    entries: vec![Command::new(key.part("open/firefox"), "Firefox").into()],
+                }),
+                Command::new(key.part("copy"), "Copy Link").into(),
+                Command::new(key.part("remove"), "Remove").into(),
+            ],
+            key,
+        }
+    };
+    Table {
+        title: "History".into(),
+        key: "opened".into(),
+        label: "Opened links".into(),
+        tools: vec![text("search", "Search", "", "Search", TextKind::Search)],
+        notes: Vec::new(),
+        columns: columns(&["Time", "Link", "From", "Opened in"]),
+        groups: vec![Group {
+            label: Some("Today".into()),
+            records: vec![
+                record(0, "10:02", "https://wiki.example/start", "Firefox"),
+                record(1, "09:41", "https://news.example/today", "Firefox"),
+            ],
+        }],
+        selected: vec!["opened/0".into()],
+        empty: "No links yet.".into(),
+        follows: false,
+        buttons: vec![Button::new("clear", "Clear History…").role(ButtonRole::Destructive)],
+    }
+}
+
+fn log() -> Table {
+    let events = [
+        (
+            "Received",
+            "https://go.example/a?utm_source=mail",
+            "from Chat Example",
+            Tone::Plain,
+        ),
+        (
+            "Expanded",
+            "https://wiki.example/start?utm_source=mail",
+            "by go.example",
+            Tone::Plain,
+        ),
+        (
+            "Cleaned",
+            "https://wiki.example/start",
+            "utm_source",
+            Tone::Plain,
+        ),
+        (
+            "Script failed",
+            "https://wiki.example/start",
+            "x is not defined",
+            Tone::Error,
+        ),
+        (
+            "Rule matched",
+            "https://wiki.example/start",
+            "Work wiki",
+            Tone::Plain,
+        ),
+        (
+            "Opened",
+            "https://wiki.example/start",
+            "Chrome, Work",
+            Tone::Success,
+        ),
+    ];
+    let records = events
+        .into_iter()
+        .enumerate()
+        .map(|(index, (what, link, detail, tone))| Record {
+            key: Key::new(format!("event/{index}")),
+            label: format!("{what}: {link}, {detail}"),
+            cells: vec![
+                Cell::new(what).tone(tone),
+                Cell::new(link),
+                Cell::new(detail),
+            ],
+            menu: Vec::new(),
+        })
+        .collect();
+    let filters = [
+        ("all", "Everything"),
+        ("changes", "Changes"),
+        ("errors", "Errors"),
+    ];
+    Table {
+        title: "Log".into(),
+        key: "events".into(),
+        label: "What happened to each link".into(),
+        tools: vec![
+            choice("filter", "Show", options(&filters), "all"),
+            text("search", "Search", "", "Search", TextKind::Search),
+        ],
+        notes: vec![Row::new(
+            "log-note",
+            "The log is only kept while this window is open",
+            Control::Note {
+                tone: Tone::Info,
+                text: "Nothing is written to a file.".into(),
+                buttons: vec![Button::new("log-note-close", "Got It")],
+            },
+        )],
+        columns: columns(&["Event", "Link", "Details"]),
+        groups: vec![Group {
+            label: Some("10:02:31".into()),
+            records,
+        }],
+        selected: Vec::new(),
+        empty: "Click a link in another app.".into(),
+        follows: true,
+        buttons: vec![
+            Button::new("copy-log", "Copy as Text").icon(symbol(Symbol::Copy)),
+            Button::new("clear-log", "Clear"),
+        ],
+    }
+}
+
+fn welcome() -> Form {
+    let page = Page::new(
+        "welcome",
+        "Welcome",
+        vec![
+            Section::new(vec![Row::new(
+                "default",
+                "Make Viareto the default browser",
+                Control::Note {
+                    tone: Tone::Info,
+                    text: "Your system sends it every link then, and your rules decide where it opens.".into(),
+                    buttons: vec![Button::new("become-default", "Make Default…")],
+                },
+            )]),
+            Section::new(vec![
+                switch("start-at-login", "Start at login", true),
+                Row::new(
+                    "inside-browsers",
+                    "Links inside a browser stay there",
+                    Control::Note {
+                        tone: Tone::Plain,
+                        text: "Use the browser extension, or copy the link and open it from the menu.".into(),
+                        buttons: vec![
+                            Button::new("get-extension", "Browser Extension").look(ButtonLook::Link),
+                        ],
+                    },
+                ),
+                Row::new(
+                    "default-command",
+                    "Command for the terminal",
+                    Control::Value {
+                        text: "xdg-settings set default-web-browser com.stokaro.viareto.desktop".into(),
+                        tone: Tone::Plain,
+                        code: true,
+                    },
+                )
+                .help("Only where the desktop does not let an app ask."),
+            ]),
+        ],
+    );
+    Form {
+        title: "Welcome to Viareto".into(),
+        page: page.key.clone(),
+        pages: vec![page],
+        buttons: vec![Button::new("done", "Done").role(ButtonRole::Default)],
+    }
+}

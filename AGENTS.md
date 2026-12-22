@@ -29,6 +29,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | A fact about an operating system or a browser is verified or corrected | [docs/reference/platforms.md](docs/reference/platforms.md), with the source |
 | Crate boundaries, ports or the license of a crate | [docs/architecture.md](docs/architecture.md) and `xtask/src/layers.rs` |
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
+| A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
 | The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |
 | The CLI's commands or JSON | The contract in [docs/development.md](docs/development.md#command-line-contract) and `schema_version` |

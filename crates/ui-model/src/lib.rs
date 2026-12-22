@@ -7,11 +7,52 @@
 //! event and answers with a new description, so a window keeps no state of
 //! its own and all three shells behave the same.
 //!
-//! The crate has no dependencies. The shells know neither the core nor each
-//! other. `docs/architecture.md` has the boundary rules.
+//! The parts:
+//!
+//! - [`Content`] is what a surface shows: a [`Tray`], a [`Picker`], a [`Form`]
+//!   or a [`Table`].
+//! - [`Screen`] holds what one surface shows now and refuses events that do
+//!   not belong to it.
+//! - [`Frame`] is what a shell gets to draw, [`Event`] is what it reports.
+//! - [`audit`] finds what a shell could not draw or a screen reader could not
+//!   read.
+//! - `samples`, behind the feature of the same name, has one filled
+//!   description per surface for tests and for trying a shell.
+//!
+//! Every text arrives in the user's language and ready to show. The crate has
+//! no dependencies. The shells know neither the core nor each other.
+//! `docs/interface.md` has the contract of a shell, `docs/architecture.md`
+//! the boundary rules.
+
+mod audit;
+mod base;
+mod dialog;
+mod form;
+mod menu;
+mod part;
+mod picker;
+#[cfg(feature = "samples")]
+pub mod samples;
+mod screen;
+mod table;
+
+pub use audit::{Problem, audit};
+pub use base::{
+    Badge, Button, ButtonLook, ButtonRole, Icon, Key, KeyName, Modifier, Shortcut, Size, Symbol,
+    Tone,
+};
+pub use dialog::{Alert, Dialog, FileDialog, FileKind, FileUse, Sheet};
+pub use form::{
+    Choice, Control, Form, Item, Items, Page, Recorder, Reorder, Row, Section, TextField, TextKind,
+};
+pub use menu::{Alternate, Command, Entry, Submenu, Tray};
+pub use part::{Accepts, Part};
+pub use picker::{Held, Picker, PickerAction, PickerEntry};
+pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};
+pub use table::{Cell, Column, Group, Record, Table};
 
 /// A surface a shell draws.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Surface {
     /// The menu of the menu bar or tray icon.
     TrayMenu,
@@ -56,6 +97,27 @@ impl Surface {
             Surface::Welcome => "welcome",
         }
     }
+
+    /// Whether this surface is described by this kind of content.
+    pub const fn shows(self, content: &Content) -> bool {
+        match self {
+            Surface::TrayMenu => matches!(content, Content::Tray(_)),
+            Surface::Picker => matches!(content, Content::Picker(_)),
+            Surface::Settings | Surface::RuleEditor | Surface::ScriptEditor | Surface::Welcome => {
+                matches!(content, Content::Form(_))
+            }
+            Surface::History | Surface::Log => matches!(content, Content::Table(_)),
+        }
+    }
+}
+
+/// What a surface shows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Content {
+    Tray(Tray),
+    Picker(Picker),
+    Form(Form),
+    Table(Table),
 }
 
 #[cfg(test)]

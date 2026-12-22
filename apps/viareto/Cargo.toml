@@ -23,6 +23,7 @@ viareto-platform-windows.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+viareto-ui-model = { workspace = true, features = ["samples"] }
 
 [lints]
 workspace = true
