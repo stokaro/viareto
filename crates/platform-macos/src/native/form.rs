@@ -4,12 +4,12 @@
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSScreen,
-    NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
-    NSUserInterfaceItemIdentification as _, NSView,
+    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView,
+    NSLayoutConstraintOrientation, NSLayoutPriorityRequired, NSScreen, NSScrollView, NSStackView,
+    NSStackViewGravity, NSTextField, NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange};
-use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, Tone};
+use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, TextKind, Tone};
 
 use super::controls::{self, Late, button, column, control, find, heading, label, note, row};
 use super::text;
@@ -91,11 +91,12 @@ pub fn view(
         if let Some(title) = &section.title {
             whole(&grid, &heading(title, mtm), NSGridCellPlacement::Leading);
         }
-        // Without a label on the left the check boxes start at the edge.
-        let has_labels = section
-            .rows
-            .iter()
-            .any(|row| !matches!(row.control, Control::Switch(_)));
+        // Without a label on the left the check boxes start at the edge, and
+        // so do the buttons that belong to them.
+        let any = |is: fn(&Control) -> bool| section.rows.iter().any(|row| is(&row.control));
+        let has_labels =
+            any(|control| !matches!(control, Control::Switch(_) | Control::Buttons(_)))
+                || !any(|control| matches!(control, Control::Switch(_)));
         for row in &section.rows {
             add(&grid, row, has_labels, mtm);
         }
@@ -272,8 +273,8 @@ fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {
         Control::Items(_) | Control::Note { .. } => {
             whole(grid, &stack, NSGridCellPlacement::Leading);
         }
-        // A check box has its label itself.
-        Control::Switch(_) if !has_labels => {
+        // A check box has its label itself, and the buttons say what they do.
+        Control::Switch(_) | Control::Buttons(_) if !has_labels => {
             whole(grid, &stack, NSGridCellPlacement::Leading);
         }
         Control::Switch(_) => {
@@ -282,7 +283,21 @@ fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {
         }
         _ => {
             let name = label(&format!("{}:", row.label), mtm);
-            grid.addRowWithViews(&NSArray::from_slice(&[&*name as &NSView, &stack]));
+            // A wide list below makes the other column wider, not this one.
+            name.setContentHuggingPriority_forOrientation(
+                NSLayoutPriorityRequired - 1.0,
+                NSLayoutConstraintOrientation::Horizontal,
+            );
+            let line = grid.addRowWithViews(&NSArray::from_slice(&[&*name as &NSView, &stack]));
+            if let Control::Text(TextField {
+                kind: TextKind::Lines(_) | TextKind::Code(_),
+                ..
+            }) = row.control
+            {
+                // Such a field has no baseline. The label stands at the top.
+                line.setRowAlignment(NSGridRowAlignment::None);
+                line.setYPlacement(NSGridCellPlacement::Top);
+            }
         }
     }
 }

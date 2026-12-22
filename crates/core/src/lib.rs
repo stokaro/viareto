@@ -22,6 +22,7 @@ pub mod ports;
 pub mod request;
 pub mod route;
 pub mod rules;
+pub mod script;
 pub mod services;
 pub mod settings;
 pub mod target;

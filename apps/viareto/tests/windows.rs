@@ -32,13 +32,14 @@ mod mac {
     use viareto_core::feature::Platform;
     use viareto_core::memory::Memory;
     use viareto_core::ports::fake::{FakeStore, FakeSystem, app};
-    use viareto_core::ports::{Availability, DefaultBrowser};
+    use viareto_core::ports::{Availability, DefaultBrowser, ScriptEngine as _};
     use viareto_core::request::Keys;
     use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, Use, write};
     use viareto_core::target::{AutomationTarget, ProfilesUnknown, Target};
     use viareto_platform_macos::{MacShell, probe::Probe};
-    use viareto_ui_model::{Shell as _, Signal, Surface};
+    use viareto_script::Scripts;
+    use viareto_ui_model::{Modifier, Shell as _, Signal, Surface};
 
     use crate::app::{App, Effect, Message};
     use crate::work::{Desk, run};
@@ -46,6 +47,9 @@ mod mac {
     const SETTINGS: Surface = Surface::Settings;
     const WELCOME: Surface = Surface::Welcome;
     const EDITOR: Surface = Surface::RuleEditor;
+    const SCRIPT: Surface = Surface::ScriptEditor;
+    /// The key Return.
+    const RETURN: u16 = 36;
     const PAGES: [&str; 6] = ["general", "browsers", "picker", "links", "apps", "advanced"];
 
     struct Bench {
@@ -152,6 +156,7 @@ mod mac {
 
     fn system() -> FakeSystem {
         let system = FakeSystem::with_browsers();
+        system.script_engine(|input| Scripts.run(input));
         for browser in system.browsers.borrow_mut().iter_mut() {
             let app = match browser.name.as_str() {
                 "Chrome" => "Google Chrome",
@@ -527,6 +532,45 @@ mod mac {
         has(bench, "Google Meet = Chrome (Work)");
     }
 
+    fn a_script_is_typed_and_tried(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        bench.open();
+        bench.page("links");
+        bench.press("edit-script");
+        let (title, _) = bench.probe.read(SCRIPT);
+        assert_eq!(title, "Script for Every Link");
+        assert!(bench.probe.focus(SCRIPT, "code"));
+        // The system must not make the quotes curly or the dashes long.
+        let code = "// It's \"quoted\" -- once\nconsole.log('from', $.url.host)\n\
+                    $.url.hostname = 'b.example'";
+        bench.probe.write(SCRIPT, code);
+        bench.go();
+        assert_eq!(bench.probe.written(SCRIPT).as_deref(), Some(code));
+
+        assert!(
+            bench
+                .probe
+                .shortcut(SCRIPT, RETURN, "\r", &[Modifier::Command])
+        );
+        bench.go();
+        let lines = bench.probe.read(SCRIPT).1;
+        let has = |wanted: &str| lines.iter().any(|line| line == wanted);
+        assert!(has("https://b.example/page?id=1"), "{lines:#?}");
+        assert!(has("from example.com"), "{lines:#?}");
+        // The text and the cursor are where they were.
+        assert_eq!(bench.probe.written(SCRIPT).as_deref(), Some(code));
+        let (_, [_, height]) = bench.probe.areas(SCRIPT, &["code"]);
+        assert!(height <= bench.probe.room(), "{height}");
+
+        assert!(bench.probe.press(SCRIPT, "save"));
+        bench.go();
+        assert_eq!(bench.app.settings().links.script, code);
+        assert!(bench.app.settings().links.run_script);
+        let lines = bench.lines();
+        let on = "[x] Change every link with a script";
+        assert!(lines.iter().any(|line| line.contains(on)), "{lines:#?}");
+    }
+
     fn rules_go_into_a_file_and_back(bench: &mut Bench) {
         bench.restart(|settings| settings.rules = rules());
         add_apps(&bench.system);
@@ -554,7 +598,7 @@ mod mac {
     }
 
     fn pictures(bench: &mut Bench, folder: &Path) {
-        for surface in ["settings", "rules", "welcome"] {
+        for surface in ["settings", "rules", "welcome", "script-editor"] {
             std::fs::create_dir_all(folder.join(surface)).expect("the folder is there");
         }
         bench.start(false, |settings| {
@@ -585,6 +629,30 @@ mod mac {
             bench.page(page);
             shoot(bench, SETTINGS, &folder.join("settings"), page);
         }
+
+        bench.page("links");
+        bench.press("edit-script");
+        assert!(bench.probe.focus(SCRIPT, "code"));
+        let code = "// Read the wiki on the mirror.\n\
+                    if ($.url.hostname === 'wiki.example') {\n  \
+                      $.url.hostname = 'mirror.example'\n  \
+                      console.log('moved', $.url.pathname)\n\
+                    }";
+        bench.probe.write(SCRIPT, code);
+        bench.go();
+        assert!(bench.probe.focus(SCRIPT, "test-link"));
+        bench.probe.write(SCRIPT, "https://wiki.example/start");
+        bench.go();
+        assert!(bench.probe.press(SCRIPT, "run"));
+        bench.go();
+        let script_folder = folder.join("script-editor");
+        shoot(bench, SCRIPT, &script_folder, "result");
+        assert!(bench.probe.focus(SCRIPT, "code"));
+        bench.probe.write(SCRIPT, "\nmissing()");
+        bench.go();
+        assert!(bench.probe.press(SCRIPT, "run"));
+        bench.go();
+        shoot(bench, SCRIPT, &script_folder, "error");
 
         bench.restart(|settings| {
             settings.primary = Some(Target::browser("safari"));
@@ -763,6 +831,7 @@ mod mac {
                 "a_service_opens_where_the_user_wants",
                 a_service_opens_where_the_user_wants,
             ),
+            ("a_script_is_typed_and_tried", a_script_is_typed_and_tried),
             (
                 "rules_go_into_a_file_and_back",
                 rules_go_into_a_file_and_back,

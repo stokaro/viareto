@@ -43,6 +43,8 @@ const ICON_SIZE: &str = "icon-size";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
 const ADD_HOST: &str = "add-host";
+const RUN_SCRIPT: &str = "run-script";
+const EDIT_SCRIPT: &str = "edit-script";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
 const WELCOME: &str = "show-welcome";
@@ -208,6 +210,8 @@ pub enum Wish {
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
     EditRule(Option<String>),
+    /// Opens the editor for the script of every link.
+    EditScript,
     /// Finds out which app is at this path.
     NameApp(PathBuf),
     ReadRules(PathBuf),
@@ -483,6 +487,31 @@ impl Window {
                 row.enabled = settings.links.unwrap;
             }
         }
+        let has_script = !settings.links.script.trim().is_empty();
+        let script = Section::new(vec![
+            Row::new(
+                RUN_SCRIPT,
+                "Change every link with a script",
+                Control::Switch(settings.links.run_script && has_script),
+            )
+            .words(&["JavaScript", "transform", "rewrite"])
+            .enabled(has_script),
+            Row::new(
+                "script",
+                "Script",
+                Control::Buttons(vec![Button::new(
+                    EDIT_SCRIPT,
+                    if has_script {
+                        "Edit Script…"
+                    } else {
+                        "Write Script…"
+                    },
+                )]),
+            )
+            .words(&["JavaScript", "transform", "rewrite"]),
+        ])
+        .title("Script")
+        .note("It runs before the rules look at the link. A rule can have a script of its own.");
         let hosts = settings.links.expand_hosts.iter().enumerate();
         let hosts = Row::new(
             EXPAND_HOSTS,
@@ -509,6 +538,7 @@ impl Window {
             Section::new(vec![hosts])
                 .title("More Shortening Services")
                 .note("Your company may have its own, such as go.example.com."),
+            script,
         ]
     }
 
@@ -526,6 +556,10 @@ impl Window {
         match change {
             Change::Pressed(_) => self.pressed(key.as_str(), settings),
             Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
+            Change::Switched(on) if key.as_str() == RUN_SCRIPT => {
+                let on = *on;
+                self::change(move |settings| settings.links.run_script = on)
+            }
             Change::Switched(on) => match rules::find(settings, key, Some(rules::ON)) {
                 Some(rule) => {
                     let (id, on) = (rule.id.clone(), *on);
@@ -654,6 +688,7 @@ impl Window {
                 return Wish::DeleteAll;
             }
             ADD => return self.add_host(settings),
+            EDIT_SCRIPT => return Wish::EditScript,
             rules::ADD => return Wish::EditRule(None),
             rules::IMPORT => self.open = Some(Open::ImportFile),
             rules::EXPORT => self.open = Some(Open::ExportFile),
@@ -1147,10 +1182,8 @@ mod tests {
     use super::*;
 
     /// Settings without a row, each with the reason.
-    pub const NOT_IN_THE_WINDOW: [(&str, &str); 2] = [
-        ("links.run_script", "the script editor is issue 27"),
-        ("links.script", "the script editor is issue 27"),
-    ];
+    pub const NOT_IN_THE_WINDOW: [(&str, &str); 1] =
+        [("links.script", "the editor for scripts changes it")];
 
     #[test]
     fn every_row_belongs_to_a_record_of_the_ledger() {

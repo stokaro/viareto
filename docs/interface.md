@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws the tray menu, the picker, the settings window with the rule editor, and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws the tray menu, the picker, the settings window with the editors for rules and scripts, and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -90,9 +90,19 @@ The editor works on a copy, and nothing changes before "Save". Closing it with c
 
 An app comes from the system's own panel, as a destination and as the source of a click. The identity of a source app can be typed instead, for an app that is not installed here. The row for the source apps says where the system does not name the sender.
 
-The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The row "Order" decides whether the rule comes before the desktop apps of the services or after them. What a rule has and the editor has no row for yet, such as its script, stays as it is, and a note says so.
+The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The row "Order" decides whether the rule comes before the desktop apps of the services or after them. A script of the rule has [its own window](#the-script-editor). What a rule has and the editor has no row for, such as the way a link has to come, stays as it is, and a note says so.
 
 - **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
+
+## The script editor
+
+One window serves both kinds of scripts. For the script of every link, Save writes the settings. For the script of a rule, "Use Script" gives it back to the rule editor, and it is saved with the rule. The rule editor does not close over a script with changes: the question about them comes first. There is one script editor at a time, and one with changes stays until the user has decided about them.
+
+A test runs beside the thread of the windows, and only the answer to the last run counts. When the script or the link has changed since then, the result stays, gray and with the label "Earlier result", because the user may still read an error in it.
+
+The field for the code is a multi-line text control with a font of fixed widths and without corrections by the system. It has no syntax coloring and no line numbers; an error names its line.
+
+- **macOS.** An `NSTextView` with automatic quotes, dashes, spelling, completion and links off.
 
 ## Late events
 

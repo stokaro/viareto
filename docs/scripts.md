@@ -5,7 +5,7 @@ A script changes a link before it opens. There are two places for one:
 - `links.script` runs for every link when `links.run_script` is on. It runs after the cleanup and before the rules, so the rules match the link it leaves.
 - `script` of a rule runs after that rule matched. What it leaves is what opens.
 
-[settings.md](settings.md) has the fields. The editor for scripts is planned in [#27](https://github.com/stokaro/viareto/issues/27).
+[settings.md](settings.md) has the fields. On macOS the page Links of the settings and the rule editor open the editor for scripts. Its windows for Windows and Linux are part of [#27](https://github.com/stokaro/viareto/issues/27).
 
 A script is JavaScript. It changes `$.url` or puts another link there:
 
@@ -36,7 +36,7 @@ $.url.setAnyProtocol('tickets')
 | `$.sourceApp` | The app the link came from, with `id` and `name`. It is `undefined` when the app is not known |
 | `URL`, `URLSearchParams` | The classes of the web standard |
 | `crypto.randomUUID()` | A new random identifier |
-| `console.log()` | Writes a line for you to read. `info`, `debug`, `warn` and `error` do the same |
+| `console.log()` | Writes a line for you to read. `info`, `debug`, `warn` and `error` do the same. The first 1000 lines are kept, with 4000 letters each |
 
 The language is complete, with classes, regular expressions, dates and `async` functions. There are no timers, modules, files, processes, other programs or network. Each run starts from nothing: a script cannot keep anything for the next link.
 
@@ -51,7 +51,17 @@ The link continues as it was before the script, and the message says why. That h
 - runs longer than half a second. It is stopped;
 - needs more than 64 MB of memory or calls itself too deeply.
 
+What it wrote to the console before that is kept.
+
 ## Try a script
+
+The editor runs the script on a test link when you press Run, or Command+Return on macOS and Ctrl+Return elsewhere. It shows the link that the script leaves, or why it failed, and the console. Nothing opens and nothing is saved by that. "Open Result" opens the result as it would open after the script: by the rules, or in the destination of the script's rule.
+
+In a test for a rule, `$.sourceApp` is the first app of that rule. In other tests it is `undefined`.
+
+The first script for every link is switched on when you save it. The script of a rule is saved with the rule.
+
+The command line tries the whole way of a link:
 
 ```sh
 viareto-cli route --dry-run https://example.com/

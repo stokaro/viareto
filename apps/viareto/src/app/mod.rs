@@ -16,6 +16,7 @@ mod picker;
 mod place;
 mod registration;
 mod rules;
+mod script;
 mod services;
 #[cfg(test)]
 mod tests;
@@ -44,9 +45,12 @@ use menu::Entered;
 use options::Window;
 use picker::Wish;
 use registration::Attempt;
+use script::{Owner, ScriptEditor};
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
+/// Everything that a script gets, with examples.
+const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/scripts.md";
 
 /// Older messages go when there are more than this.
 const MOST_MESSAGES: usize = 20;
@@ -95,6 +99,8 @@ pub struct App<S> {
     options: Option<(Window, Screen)>,
     /// The window with one rule, while it is open.
     editor: Option<(Editor, Screen)>,
+    /// The window with one script, while it is open.
+    script: Option<(ScriptEditor, Screen)>,
     /// The welcome window, while it is open.
     welcome: Option<Screen>,
     /// The welcome window opens as soon as the system has been looked at.
@@ -131,6 +137,7 @@ impl<S: Store> App<S> {
             asked: None,
             options: None,
             editor: None,
+            script: None,
             welcome: None,
             is_first_start: false,
             welcome_failed: None,
@@ -267,6 +274,12 @@ impl<S: Store> App<S> {
                 self.look_for_apps();
                 self.draw_options();
                 self.draw_editor();
+            }
+            Outcome::Tried(ran) => {
+                if let Some((script, _)) = &mut self.script {
+                    script.ran(ran);
+                }
+                self.draw_script();
             }
             Outcome::RulesRead(result) => self.rules_read(result),
             Outcome::RulesWritten(Ok(())) => {}
@@ -471,6 +484,7 @@ impl<S: Store> App<S> {
             Surface::Settings => self.options.as_ref().map(|(_, screen)| screen),
             Surface::Welcome => self.welcome.as_ref(),
             Surface::RuleEditor => self.editor.as_ref().map(|(_, screen)| screen),
+            Surface::ScriptEditor => self.script.as_ref().map(|(_, screen)| screen),
             _ => None,
         };
         // A late click on something that has changed does nothing.
@@ -494,6 +508,8 @@ impl<S: Store> App<S> {
             (Surface::Welcome, Action::Used(key, change)) => self.welcome_used(key, change),
             (Surface::RuleEditor, Action::Dismissed) => self.dismiss_editor(),
             (Surface::RuleEditor, Action::Used(key, change)) => self.editor_used(key, change),
+            (Surface::ScriptEditor, Action::Dismissed) => self.dismiss_script(),
+            (Surface::ScriptEditor, Action::Used(key, change)) => self.script_used(key, change),
             _ => {}
         }
     }
@@ -522,7 +538,7 @@ impl<S: Store> App<S> {
                 self.start(Job::OpenCopied { settings, keys });
             }
             menu::SETTINGS => self.open_options(),
-            menu::FEEDBACK => self.send_feedback(),
+            menu::FEEDBACK => self.open_page(FEEDBACK_PAGE),
             menu::QUIT => self.leave(),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
                 Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
@@ -539,13 +555,9 @@ impl<S: Store> App<S> {
         }
     }
 
-    fn send_feedback(&mut self) {
-        self.route(Arrival {
-            texts: vec![FEEDBACK_PAGE.to_owned()],
-            channel: Channel::Click,
-            keys: Availability::Available(Keys::NONE),
-            source: Source::Unknown("Viareto itself".to_owned()),
-        });
+    /// Opens a page of Viareto like any other link.
+    fn open_page(&mut self, page: &str) {
+        self.route(own_arrival(page));
     }
 
     // The settings window.
@@ -630,9 +642,10 @@ impl<S: Store> App<S> {
             },
             options::Wish::BecomeDefault => self.claim(),
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
-            options::Wish::Feedback => self.send_feedback(),
+            options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
+            options::Wish::EditScript => self.open_script(Owner::EveryLink),
             options::Wish::NameApp(path) => self.start(Job::NameApp {
                 path,
                 by: Asker::Settings,
@@ -681,6 +694,9 @@ impl<S: Store> App<S> {
     /// Opens the editor for a rule, or for a new one. There is one editor,
     /// and one with changes stays until the user has saved or left them.
     fn open_editor(&mut self, id: Option<&str>) {
+        if self.asks_about_script() {
+            return;
+        }
         if let Some((editor, screen)) = &self.editor
             && editor.is_changed()
         {
@@ -720,6 +736,9 @@ impl<S: Store> App<S> {
     }
 
     fn dismiss_editor(&mut self) {
+        if self.asks_about_script() {
+            return;
+        }
         let stays = self
             .editor
             .as_mut()
@@ -735,9 +754,15 @@ impl<S: Store> App<S> {
         if self.editor.take().is_some() {
             self.effects.push(Effect::Hide(Surface::RuleEditor));
         }
+        if self.has_script_of_rule() {
+            self.close_script();
+        }
     }
 
     fn editor_used(&mut self, key: &Key, change: &Change) {
+        if editor::ends(key) && self.asks_about_script() {
+            return;
+        }
         let Some((editor, _)) = &mut self.editor else {
             return;
         };
@@ -749,6 +774,7 @@ impl<S: Store> App<S> {
                 path,
                 by: Asker::Editor,
             }),
+            editor::Wish::EditScript => self.open_script(Owner::Rule),
         }
         self.look_for_apps();
         if !self.draw_editor()
@@ -778,6 +804,172 @@ impl<S: Store> App<S> {
         }
         self.look_for_apps();
         self.draw_windows();
+    }
+
+    // The scripts.
+
+    fn has_script_of_rule(&self) -> bool {
+        self.script
+            .as_ref()
+            .is_some_and(|(script, _)| script.owner() == Owner::Rule)
+    }
+
+    /// The rule goes away or is saved, and its script has changes in the
+    /// other window. The user decides about them first.
+    fn asks_about_script(&mut self) -> bool {
+        let asks = self.has_script_of_rule()
+            && self
+                .script
+                .as_mut()
+                .is_some_and(|(script, _)| script.ask_about_changes());
+        if asks && !self.draw_script() {
+            self.show_script_again();
+        }
+        asks
+    }
+
+    /// Opens the window for a script. There is one, and one with changes
+    /// stays until the user has decided about them.
+    fn open_script(&mut self, owner: Owner) {
+        if let Some((script, _)) = &self.script
+            && (script.owner() == owner || script.is_changed())
+        {
+            return self.show_script_again();
+        }
+        self.close_script();
+        let script = match (owner, &self.editor) {
+            (Owner::EveryLink, _) => {
+                ScriptEditor::new(owner, &self.settings().links.script, "", None)
+            }
+            (Owner::Rule, Some((editor, _))) => ScriptEditor::new(
+                owner,
+                editor.script(),
+                editor.sample(),
+                editor.source(&self.seen),
+            ),
+            (Owner::Rule, None) => return,
+        };
+        let (content, _) = script.describe(self.platform);
+        self.script = Screen::new(Surface::ScriptEditor, content).map(|screen| (script, screen));
+        self.show_script_again();
+    }
+
+    fn show_script_again(&mut self) {
+        if let Some((_, screen)) = &self.script {
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
+        }
+    }
+
+    fn draw_script(&mut self) -> bool {
+        let Some((script, screen)) = &mut self.script else {
+            return false;
+        };
+        let (content, dialog) = script.describe(self.platform);
+        match screen.update(content, dialog) {
+            Some(frame) => {
+                self.effects.push(Effect::Show(Box::new(frame.clone())));
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn dismiss_script(&mut self) {
+        let stays = self
+            .script
+            .as_mut()
+            .is_some_and(|(script, _)| script.dismiss());
+        if stays {
+            self.draw_script();
+        } else {
+            self.close_script();
+        }
+    }
+
+    fn close_script(&mut self) {
+        if self.script.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::ScriptEditor));
+        }
+    }
+
+    fn script_used(&mut self, key: &Key, change: &Change) {
+        let Some((script, _)) = &mut self.script else {
+            return;
+        };
+        let owner = script.owner();
+        match script.used(key, change) {
+            script::Wish::Nothing => {}
+            script::Wish::Close => return self.close_script(),
+            script::Wish::Keep(text) => return self.keep_script(owner, text),
+            script::Wish::Run {
+                script,
+                link,
+                source,
+            } => self.start(Job::TryScript {
+                script,
+                link,
+                source,
+            }),
+            script::Wish::Copy(text) => self.start(Job::Copy(text)),
+            script::Wish::Open(link) => self.open_result(owner, link.as_str()),
+            script::Wish::Help => self.open_page(SCRIPTS_PAGE),
+        }
+        self.draw_script();
+    }
+
+    fn keep_script(&mut self, owner: Owner, text: String) {
+        match owner {
+            Owner::Rule => {
+                if let Some((editor, _)) = &mut self.editor {
+                    editor.set_script(text);
+                }
+                self.draw_editor();
+            }
+            Owner::EveryLink => {
+                let saved = self.file.update(|settings| {
+                    let links = &mut settings.links;
+                    // The first script starts to work at once. After that
+                    // the switch is the user's.
+                    if text.is_empty() {
+                        links.run_script = false;
+                    } else if links.script.trim().is_empty() {
+                        links.run_script = true;
+                    }
+                    links.script = text;
+                });
+                if let Err(error) = saved {
+                    if let Some((script, _)) = &mut self.script {
+                        script.fail(error.to_string());
+                    }
+                    self.draw_script();
+                    return;
+                }
+                self.draw_options();
+            }
+        }
+        self.close_script();
+    }
+
+    /// Opens the result of a test the way it would open after the script: by
+    /// the rules, or where the rule of the script opens its links. Nothing
+    /// changes the link again.
+    fn open_result(&mut self, owner: Owner, link: &str) {
+        self.refresh();
+        let mut settings = self.settings().clone();
+        settings.links.unwrap = false;
+        settings.links.expand = false;
+        settings.links.clean = false;
+        settings.links.run_script = false;
+        if owner == Owner::Rule
+            && let Some((editor, _)) = &self.editor
+        {
+            settings.rules = vec![editor.opener(&self.seen)];
+        }
+        self.start(Job::Route {
+            arrival: own_arrival(link),
+            settings: Box::new(settings),
+        });
     }
 
     fn login_changed(&mut self, result: Result<AtLogin, String>) {
@@ -1044,12 +1236,23 @@ impl<S: Store> App<S> {
             self.effects.push(Effect::Hide(Surface::Settings));
         }
         self.close_editor();
+        self.close_script();
         if self.welcome.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Welcome));
         }
         for question in std::mem::take(&mut self.waiting) {
             self.answer(question, None);
         }
+    }
+}
+
+/// A link that Viareto opens for itself.
+fn own_arrival(link: &str) -> Arrival {
+    Arrival {
+        texts: vec![link.to_owned()],
+        channel: Channel::Click,
+        keys: Availability::Available(Keys::NONE),
+        source: Source::Unknown("Viareto itself".to_owned()),
     }
 }
 
