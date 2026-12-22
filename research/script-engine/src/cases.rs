@@ -130,6 +130,22 @@ pub const CASES: &[Case] = &[
         Link("tasks://t/123?x=1"),
     ),
     case(
+        "another scheme for the same link",
+        PAGE,
+        "$.url.setAnyProtocol('My-App:'); console.log($.url.protocol, $.url.host); \
+         try { $.url.setAnyProtocol('no scheme') } catch (error) { console.log(error.name) }",
+        Console(
+            "my-app://www.example.com/a/b?x=1&utm=2#top",
+            &["my-app: www.example.com", "TypeError"],
+        ),
+    ),
+    case(
+        "an early return",
+        PAGE,
+        "if ($.url.search) { $.url.search = ''; return } $.url.hash = 'late' // the end",
+        Link("https://www.example.com/a/b#top"),
+    ),
+    case(
         "a scheme with a plus",
         PAGE,
         "const url = `ext+box:name=${encodeURIComponent('My Work')}&url=${encodeURIComponent($.url.href)}`; \
@@ -296,7 +312,7 @@ pub const CASES: &[Case] = &[
     safety(
         "an endless chain of promises",
         "const next = () => Promise.resolve().then(next); next()",
-        Stopped,
+        Ended,
     ),
     safety(
         "an endless generator",

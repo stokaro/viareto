@@ -32,6 +32,12 @@ const PEAK: u64 = 256 << 20;
 
 const INTERFACE: &str = include_str!("interface.js");
 
+/// A script is the body of a function, so it may return early. It starts in
+/// the first line, which keeps the lines of its errors right.
+fn body(script: &str) -> String {
+    format!("(function () {{ {script}\n}})()")
+}
+
 #[derive(Clone, Copy)]
 pub struct Input<'a> {
     pub script: &'a str,
@@ -221,10 +227,15 @@ fn time(name: &str, run: Engine) {
         .find(|case| case.name == "delete and set parameters")
         .expect("the case exists");
     let before = peak();
+    // The deadline is not the subject here, and a first run can be slow.
+    let input = || Input {
+        until: Instant::now() + PATIENCE,
+        ..input(case)
+    };
     let mut times: Vec<Duration> = (0..501)
         .map(|_| {
             let start = Instant::now();
-            assert!(matches!(run(input(case)), Output::Done(_)));
+            assert!(matches!(run(input()), Output::Done(_)));
             start.elapsed()
         })
         .collect();

@@ -150,6 +150,13 @@
       }
     }
 
+    // The standard keeps web links on the schemes of the web.
+    setAnyProtocol(scheme) {
+      const href = host("scheme", this.#parts[0], text(scheme));
+      if (href == null) throw new TypeError(`Not a valid scheme: ${scheme}`);
+      this.href = href;
+    }
+
     get searchParams() { return this.#params; }
     toString() { return this.#parts[0]; }
     toJSON() { return this.#parts[0]; }

@@ -10,7 +10,7 @@ use boa_engine::{
     Context, JsArgs as _, JsError, JsResult, JsValue, NativeFunction, Script, Source, js_string,
 };
 
-use crate::{INTERFACE, Input, Output, host};
+use crate::{INTERFACE, Input, Output, body, host};
 
 /// Boa has no clock that stops a script. It can hand over the control
 /// between two steps of the script itself, but not while a function of the
@@ -65,7 +65,7 @@ fn evaluate(context: &mut Context, input: Input<'_>) -> JsResult<Option<String>>
         context,
     )?;
 
-    let script = Script::parse(Source::from_bytes(input.script), None, context)?;
+    let script = Script::parse(Source::from_bytes(&body(input.script)), None, context)?;
     {
         let mut running = pin!(script.evaluate_async_with_budget(context, 10_000));
         let mut task = Task::from_waker(Waker::noop());

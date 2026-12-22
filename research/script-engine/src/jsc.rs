@@ -5,7 +5,7 @@ use std::ffi::{CString, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 use std::time::Instant;
 
-use crate::{INTERFACE, Input, Output, host};
+use crate::{INTERFACE, Input, Output, body, host};
 
 type Context = *mut c_void;
 type Value = *const c_void;
@@ -73,7 +73,7 @@ unsafe fn evaluate(context: Context, input: Input<'_>) -> Result<Output, String>
         ];
         let finish = call(context, interface, &arguments)?;
         JSValueProtect(context, finish);
-        script(context, input.script)?;
+        script(context, &body(input.script))?;
         let json = call(context, finish, &[])?;
         Ok(Output::Done(string(context, json).unwrap_or_default()))
     }

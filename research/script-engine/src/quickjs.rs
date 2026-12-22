@@ -8,7 +8,7 @@ use rquickjs::context::{EvalOptions, intrinsic};
 use rquickjs::function::{Func, Rest};
 use rquickjs::{Context, Ctx, Error, Function, Runtime, Value};
 
-use crate::{INTERFACE, Input, MEMORY, Output, STACK, host};
+use crate::{INTERFACE, Input, MEMORY, Output, STACK, body, host};
 
 pub fn run(input: Input<'_>) -> Output {
     let is_late = Rc::new(Cell::new(false));
@@ -60,9 +60,12 @@ fn evaluate(ctx: &Ctx<'_>, input: Input<'_>) -> rquickjs::Result<Output> {
     let host = Func::from(|arguments: Rest<Option<String>>| host::call(&arguments.0));
     let (id, name) = input.app.unzip();
     let finish: Function<'_> = interface.call((host, input.link, id, name))?;
-    ctx.eval_with_options::<Value<'_>, _>(input.script, options())?;
-    // A promise that fails is not an error of the script.
-    while Instant::now() < input.until && ctx.drain_jobs().is_err() {}
+    ctx.eval_with_options::<Value<'_>, _>(body(input.script), options())?;
+    // A promise that fails is not an error here. A job breaks only when the
+    // memory or the time is over.
+    if let Err(error) = ctx.drain_jobs() {
+        return Ok(Output::Threw(error.to_string()));
+    }
     Ok(Output::Done(finish.call(())?))
 }
 

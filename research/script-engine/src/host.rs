@@ -20,6 +20,15 @@ pub fn call(arguments: &[Option<String>]) -> Option<String> {
             set(&mut url, argument(2)?, argument(3)?)?;
             Some(parts(&url))
         }
+        "scheme" => {
+            let (_, rest) = argument(1)?.split_once(':')?;
+            let scheme = argument(2)?.trim_end_matches(':');
+            let is_scheme = scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+                && scheme
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte));
+            is_scheme.then(|| format!("{scheme}:{rest}"))
+        }
         "query" => {
             let pairs: Vec<_> = form_urlencoded::parse(argument(1)?.as_bytes()).collect();
             serde_json::to_string(&pairs).ok()
