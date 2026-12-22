@@ -1,0 +1,22 @@
+# A prototype for https://github.com/stokaro/viareto/issues/2. It is not part
+# of the workspace and of no package.
+[workspace]
+
+[package]
+name = "viareto-research-shell-macos"
+version = "0.0.0"
+edition = "2024"
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+
+[dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+viareto-ui-model = { path = "../../crates/ui-model", features = ["samples"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

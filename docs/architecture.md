@@ -38,6 +38,8 @@ flowchart TD
     X -.-> L
 ```
 
+[research](../research/README.md) has prototypes outside the workspace.
+
 `cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. The shells and the desktop program still hold only their boundary; the stories in the epic fill them.
 
 ## One click, start to end
