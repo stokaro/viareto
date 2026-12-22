@@ -197,7 +197,10 @@ impl Catalog for System {
     }
 
     fn app(&self, id: &AppId) -> Option<App> {
-        self.find(id).map(as_app)
+        match scheme_of(id) {
+            Some(scheme) => app_of(scheme),
+            None => self.find(id).map(as_app),
+        }
     }
 
     fn app_at(&self, path: &Path) -> Option<App> {
@@ -206,10 +209,41 @@ impl Catalog for System {
             .find(|app| app.found.path == path)
             .map(as_app)
     }
+
+    fn apps_for(&self, scheme: &str) -> Vec<App> {
+        app_of(scheme).into_iter().collect()
+    }
+}
+
+/// The app that Windows starts for a scheme. Other apps that take the scheme
+/// are not named by the system.
+fn app_of(scheme: &str) -> Option<App> {
+    let class = ffi::class_for(scheme)?;
+    let path = ffi::program_for(scheme).unwrap_or_default();
+    Some(App {
+        id: AppId::new(format!("{scheme}:")),
+        name: ffi::app_name_for(scheme)
+            .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))
+            .unwrap_or(class),
+        path,
+        is_web_app: false,
+    })
+}
+
+/// An app that takes only links with a scheme of its own is registered
+/// nowhere as an app. The scheme is its identity here, with a colon, which no
+/// registered name of an app ends with.
+fn scheme_of(id: &AppId) -> Option<&str> {
+    id.as_str()
+        .strip_suffix(':')
+        .filter(|scheme| !scheme.is_empty())
 }
 
 impl Launcher for System {
     fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        if let Some(scheme) = scheme_of(place.app_id()) {
+            return open_with_scheme(scheme, &place.name(), links);
+        }
         let app = self
             .find(place.app_id())
             .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
@@ -234,6 +268,29 @@ impl Launcher for System {
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
         ffi::open(link.as_str()).map_err(PortError::new)
     }
+}
+
+/// Opens links in the app that has registered this scheme. Windows starts it,
+/// because a packaged app has no program that could be started here.
+fn open_with_scheme(scheme: &str, name: &str, links: &[Link]) -> Result<(), NotOpened> {
+    if links.is_empty() {
+        return Ok(ffi::open(&format!("{scheme}:")).map_err(PortError::new)?);
+    }
+    for (opened, link) in links.iter().enumerate() {
+        let error = if link.url().scheme() == scheme {
+            match ffi::open(link.as_str()) {
+                Ok(()) => continue,
+                Err(error) => error,
+            }
+        } else {
+            format!("{name} takes only links that begin with {scheme}:")
+        };
+        return Err(NotOpened {
+            opened,
+            error: PortError::new(error),
+        });
+    }
+    Ok(())
 }
 
 /// Virtual key codes.

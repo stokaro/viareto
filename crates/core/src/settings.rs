@@ -4,6 +4,7 @@
 //! cannot be read falls back to its default and is reported, because a broken
 //! file must not stop links from opening.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::de::DeserializeOwned;
@@ -149,6 +150,47 @@ pub struct Tray {
     pub extra: Extra,
 }
 
+/// What happens to the links of a service that has a desktop app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Use {
+    /// They open in the service's app when it is installed.
+    #[default]
+    App,
+    /// They are links like any other.
+    Off,
+    /// They open where the user chose.
+    Target(Target),
+}
+
+const USE_APP: &str = "app";
+const USE_OFF: &str = "off";
+
+impl Serialize for Use {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Use::App => serializer.serialize_str(USE_APP),
+            Use::Off => serializer.serialize_str(USE_OFF),
+            Use::Target(target) => target.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Use {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Use, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        match value.as_str() {
+            Some(USE_APP) => Ok(Use::App),
+            Some(USE_OFF) => Ok(Use::Off),
+            Some(other) => Err(serde::de::Error::custom(format!(
+                "{other:?} is neither \"app\", \"off\" nor a destination"
+            ))),
+            None => Target::deserialize(value)
+                .map(Use::Target)
+                .map_err(serde::de::Error::custom),
+        }
+    }
+}
+
 /// Everything the user can set.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
@@ -167,6 +209,11 @@ pub struct Settings {
     pub tray: Tray,
     pub links: Links,
     pub rules: Vec<Rule>,
+    /// What happens to the links of a service, by its key in
+    /// [`crate::services`]. One that is not here opens in its app when that
+    /// is installed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub apps: BTreeMap<String, Use>,
     /// Sections of the file this version does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -183,6 +230,7 @@ impl Default for Settings {
             tray: Tray::default(),
             links: Links::default(),
             rules: Vec::new(),
+            apps: BTreeMap::new(),
             extra: Extra::new(),
         }
     }
@@ -206,7 +254,11 @@ impl Settings {
             .iter_mut()
             .map(|rule| &mut rule.target)
             .chain(self.primary.as_mut())
-            .chain([&mut self.alternative]);
+            .chain([&mut self.alternative])
+            .chain(self.apps.values_mut().filter_map(|chosen| match chosen {
+                Use::Target(target) => Some(target),
+                Use::App | Use::Off => None,
+            }));
         let mut count = 0;
         for target in targets {
             if let Target::Automation(automation) = target {
@@ -314,6 +366,15 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(links) = section(&mut fields, "links", &mut problems) {
         settings.links = links;
+    }
+    let apps: Map<String, Value> = section(&mut fields, "apps", &mut problems).unwrap_or_default();
+    for (service, chosen) in apps {
+        match serde_json::from_value(chosen) {
+            Ok(chosen) => {
+                settings.apps.insert(service, chosen);
+            }
+            Err(error) => problems.push(format!("apps, {service}: {error}")),
+        }
     }
     settings.browsers = list(&mut fields, "browsers", &mut problems);
     settings.rules = list(&mut fields, "rules", &mut problems);
@@ -627,6 +688,11 @@ mod tests {
             extra: Extra::new(),
         });
         settings.links.expand_hosts.push("s.example".to_owned());
+        settings.apps = BTreeMap::from([
+            ("zoom".to_owned(), Use::App),
+            ("slack".to_owned(), Use::Off),
+            ("figma".to_owned(), Use::Target(Target::browser("chrome"))),
+        ]);
         settings
     }
 
@@ -841,13 +907,30 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_choice_for_one_service_does_not_lose_the_others() {
+        let mut file = empty();
+        file["apps"] = json!({ "zoom": "off", "slack": "never", "a-new-one": "app" });
+        let loaded = read(file.to_string().as_bytes());
+        let FileState::Damaged { problems } = &loaded.state else {
+            panic!("{:?}", loaded.state);
+        };
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("apps, slack"), "{problems:?}");
+        assert_eq!(loaded.settings.apps.get("zoom"), Some(&Use::Off));
+        // A service that this version does not know stays in the file.
+        assert!(loaded.settings.apps.contains_key("a-new-one"));
+    }
+
+    #[test]
     fn automations_from_elsewhere_are_not_trusted() {
         let mut settings = sample();
         let target = json!({ "type": "automation", "run": "x", "confirmed": true });
         settings
             .rules
             .push(Rule::new("a", "A", serde_json::from_value(target).unwrap()));
-        assert_eq!(settings.distrust_automations(), 1);
+        let target = settings.rules[1].target.clone();
+        settings.apps.insert("zoom".to_owned(), Use::Target(target));
+        assert_eq!(settings.distrust_automations(), 2);
         assert!(matches!(
             &settings.rules[1].target,
             Target::Automation(automation) if !automation.confirmed

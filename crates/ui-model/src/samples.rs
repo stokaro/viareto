@@ -528,21 +528,45 @@ fn links() -> Page {
 }
 
 fn apps() -> Page {
-    let targets = vec![
-        Choice::new("app", "Its app").icon(app("meetings")),
-        Choice::new("firefox", "Firefox").icon(app("firefox")),
-        Choice::new("off", "As any other link"),
-    ];
+    let targets = |own: Option<Choice>| {
+        let mut targets = Vec::from_iter(own);
+        targets.push(Choice::new("off", "Like any other link"));
+        targets.extend(destinations());
+        targets.push(Choice::new("choose-app", "Another App…").icon(symbol(Symbol::App)));
+        targets
+    };
+    let meetings = Choice::new("own", "Meetings").icon(app("meetings"));
+    let missing = Choice::new("own", "Design Example (not installed)");
     Page::new(
         "apps",
         "Apps",
         vec![
             Section::new(vec![
-                choice("app/meetings", "Meetings Example", targets.clone(), "app"),
-                choice("app/design", "Design Example", targets, "off")
-                    .help("The app is not installed."),
+                choice(
+                    "app/meetings",
+                    "Meetings Example",
+                    targets(Some(meetings)),
+                    "own",
+                )
+                .help("The app cannot open every link. The others open in the browser."),
             ])
-            .note("Links of these services can open in their own app."),
+            .title("Installed Apps")
+            .note("Links of a service open in its app. Your own rules can come first."),
+            Section::new(vec![choice(
+                "app/videos",
+                "Videos Example",
+                targets(None),
+                "off",
+            )])
+            .title("Services Without an App"),
+            Section::new(vec![choice(
+                "app/design",
+                "Design Example",
+                targets(Some(missing)),
+                "own",
+            )])
+            .title("Apps That Are Not Installed")
+            .note("The links open like any other until the app is installed."),
         ],
     )
 }
@@ -709,8 +733,8 @@ fn rule_editor() -> Form {
         item
     };
     let positions = [
-        ("before", "Before the app rules"),
-        ("after", "After the app rules"),
+        ("before", "Before the desktop apps"),
+        ("after", "After the desktop apps"),
     ];
     let list = |items: Vec<Item>, empty: &str, buttons: Vec<Button>| {
         Control::Items(Items {

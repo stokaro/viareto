@@ -26,6 +26,7 @@ use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
 
 use crate::desktop::{self, Entry};
 use crate::found::{self, Found};
+use crate::mimeapps;
 use crate::profiles::DataFolder;
 
 const WEB: &str = "x-scheme-handler/https";
@@ -223,6 +224,23 @@ impl System {
         entries
     }
 
+    /// The app for a kind of link, by the rules of the specification.
+    fn default_app(&self, kind: &str) -> Option<String> {
+        let lists: Vec<String> = self
+            .lists
+            .iter()
+            .filter_map(|file| fs::read_to_string(file).ok())
+            .collect();
+        let entries = self.entries();
+        mimeapps::default_app(&lists, kind, &|app| {
+            let id = app.strip_suffix(".desktop").unwrap_or(app);
+            entries
+                .iter()
+                .any(|(found, _, entry)| found == id && self.is_installed(entry))
+        })
+        .map(|app| app.strip_suffix(".desktop").unwrap_or(&app).to_owned())
+    }
+
     /// The installed app with this identity.
     fn entry(&self, id: &AppId) -> Option<Entry> {
         self.entries()
@@ -231,11 +249,11 @@ impl System {
             .map(|(_, _, entry)| entry)
     }
 
-    /// The first installed app whose identity and file fit.
-    fn installed(&self, fits: impl Fn(&str, &Path) -> bool) -> Option<App> {
+    /// The installed apps that fit.
+    fn installed(&self, fits: impl Fn(&str, &Path, &Entry) -> bool) -> Vec<App> {
         self.entries()
             .into_iter()
-            .find(|(id, path, entry)| fits(id, path) && self.is_installed(entry))
+            .filter(|(id, path, entry)| fits(id, path, entry) && self.is_installed(entry))
             .map(|(id, path, entry)| App {
                 id: AppId::new(id),
                 // Chromium starts a page as an app with this switch.
@@ -243,6 +261,7 @@ impl System {
                 name: entry.name,
                 path,
             })
+            .collect()
     }
 
     fn is_installed(&self, entry: &Entry) -> bool {
@@ -398,11 +417,21 @@ impl Catalog for System {
     }
 
     fn app(&self, id: &AppId) -> Option<App> {
-        self.installed(|found, _| *id == AppId::new(found))
+        self.installed(|found, _, _| *id == AppId::new(found)).pop()
     }
 
     fn app_at(&self, path: &Path) -> Option<App> {
-        self.installed(|_, found| found == path)
+        self.installed(|_, found, _| found == path).pop()
+    }
+
+    fn apps_for(&self, scheme: &str) -> Vec<App> {
+        let kind = format!("x-scheme-handler/{scheme}");
+        let default = self.default_app(&kind);
+        let is_default = |id: &str| default.as_deref() == Some(id);
+        // A list can name an app that does not declare the scheme itself.
+        let mut apps = self.installed(|id, _, entry| is_default(id) || entry.opens(&kind));
+        apps.sort_by_key(|app| !is_default(app.id.as_str()));
+        apps
     }
 }
 
@@ -631,6 +660,47 @@ mod tests {
         assert!(system.app_at(&page).unwrap().is_web_app);
         assert_eq!(system.app_at(&elsewhere), None);
         assert_eq!(system.app_at(&apps.join("gone.desktop")), None);
+    }
+
+    #[test]
+    fn the_apps_for_a_scheme_begin_with_the_default_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("config");
+        let apps = folder.path().join("applications");
+        let entry = |name: &str, command: &str, kinds: &str| {
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nTryExec={command}\nExec={command} %u\n\
+                 MimeType={kinds}\n"
+            );
+            write(&apps.join(format!("{name}.desktop")), &text);
+        };
+        entry("Chat", "/bin/true", "x-scheme-handler/chat;text/plain;");
+        entry("Other", "/bin/true", "text/plain;x-scheme-handler/chat;");
+        entry("Gone", "/no/such/program", "x-scheme-handler/chat;");
+        entry("Mail", "/bin/true", "x-scheme-handler/mailto;");
+        let system = system(&[
+            ("XDG_DATA_DIRS", folder.path().to_str().unwrap()),
+            ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+            ("XDG_CONFIG_DIRS", "/none"),
+        ]);
+        let names = |scheme: &str| -> Vec<String> {
+            let apps = system.apps_for(scheme);
+            apps.into_iter().map(|app| app.name).collect()
+        };
+        assert_eq!(names("chat").len(), 2);
+        assert!(names("tg").is_empty());
+
+        for first in ["Other", "Chat"] {
+            write(
+                &config.join("mimeapps.list"),
+                &format!("[Default Applications]\nx-scheme-handler/chat={first}.desktop\n"),
+            );
+            assert_eq!(names("chat")[0], first);
+            assert_eq!(names("chat").len(), 2);
+        }
+        for app in system.apps_for("chat") {
+            assert_eq!(system.app(&app.id), Some(app));
+        }
     }
 
     #[test]

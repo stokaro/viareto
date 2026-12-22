@@ -131,6 +131,9 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
             EventKind::RuleSkipped { name, why, .. } => {
                 let _ = write!(text, "\n  rule \"{name}\" passed over: {why}");
             }
+            EventKind::ServiceSkipped { name, why, .. } => {
+                let _ = write!(text, "\n  the app of {name} passed over: {why}");
+            }
             EventKind::OptionDropped { option, why } => {
                 let _ = write!(text, "\n  {option} left out: {why}");
             }
@@ -180,6 +183,7 @@ fn reason(reason: &Reason) -> String {
         Reason::Primary => "no rule matches and this is the primary browser".to_owned(),
         Reason::Alternative { key } => format!("{} is held", key.key()),
         Reason::Rule { name, .. } => format!("the rule \"{name}\" matches"),
+        Reason::Service { name, .. } => format!("it is a link of {name}"),
         Reason::Requested => "the sender asked for it".to_owned(),
         Reason::Chosen => "it was chosen".to_owned(),
         Reason::Fallback { from, error } => format!("{from} cannot be used: {error}"),

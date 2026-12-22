@@ -1,11 +1,12 @@
 //! How a place looks in the menu, the picker and the settings.
 
+use viareto_core::browsers::is_router;
 use viareto_core::choice::{self, Choice};
-use viareto_core::ports::Place;
+use viareto_core::ports::{App, Place};
 use viareto_core::route::{Destination, resolve};
 use viareto_core::settings::Settings;
-use viareto_core::target::{AppId, Browser, Target};
-use viareto_ui_model::{Badge, Choice as Offered, Icon, Key, Symbol};
+use viareto_core::target::{AppId, AppTarget, Browser, Extra, Target};
+use viareto_ui_model::{Badge, Choice as Offered, FileDialog, FileUse, Icon, Key, Symbol};
 
 use crate::work::Seen;
 
@@ -13,6 +14,11 @@ use crate::work::Seen;
 const PROMPT: &str = "prompt";
 /// The choice for a destination that is set and not in the list.
 const OTHER: &str = "other";
+
+/// The choice that opens the panel for an app.
+pub const CHOOSE_APP: &str = "choose-app";
+/// The title of an alert after the user chose an app there.
+pub const NOT_USABLE: &str = "This app cannot be used";
 
 /// The name of a place that stays the same while the list changes.
 pub fn key(place: &Place) -> String {
@@ -190,6 +196,40 @@ pub fn chosen(list: &[Choice], chosen: &Key) -> Option<Target> {
     list.iter()
         .find(|choice| key(&choice.place) == chosen.as_str())
         .map(|choice| choice.place.target())
+}
+
+/// The last choice of a list, for an app that is not in it.
+pub fn another_app() -> Offered {
+    Offered::new(CHOOSE_APP, "Another App…").icon(Icon::Symbol(Symbol::App))
+}
+
+/// The panel in which the user finds an app.
+pub fn app_panel(key: &str, title: &str) -> FileDialog {
+    FileDialog {
+        key: key.into(),
+        title: title.to_owned(),
+        accept: "Choose".to_owned(),
+        purpose: FileUse::App,
+        kinds: Vec::new(),
+    }
+}
+
+/// The destination for an app from the panel, or why it cannot be one.
+pub fn target_for(app: App, seen: &Seen) -> Result<Target, String> {
+    if is_router(&app.id) {
+        return Err(format!(
+            "{} is a link router, and the link would come back from there.",
+            app.name
+        ));
+    }
+    if seen.browsers.iter().any(|browser| browser.id == app.id) {
+        return Ok(Target::browser(app.id));
+    }
+    Ok(Target::App(AppTarget {
+        app: app.id,
+        label: Some(app.name),
+        extra: Extra::new(),
+    }))
 }
 
 /// A text from a file in one line of at most this many letters.

@@ -21,6 +21,9 @@ const MARGIN: f64 = 24.0;
 /// What a window has above and below its rows: the title, the toolbar and the
 /// buttons.
 const AROUND: f64 = 170.0;
+/// The most that a page of the settings shows without scrolling, so that the
+/// window does not jump to the height of the screen for the longest one.
+const TALLEST_PAGE: f64 = 600.0;
 /// The distance between a check box and its title.
 const INDENT: f64 = 20.0;
 
@@ -109,8 +112,12 @@ pub fn view(
     content.addArrangedSubview(&grid);
     let page = NSView::new(mtm);
     // The buttons do not scroll, and they have room above them at any time.
-    let below = if buttons.is_empty() { 20.0 } else { 4.0 };
-    let rows = scrolling(&content, below, mtm);
+    let (below, tallest) = if buttons.is_empty() {
+        (20.0, TALLEST_PAGE)
+    } else {
+        (4.0, f64::INFINITY)
+    };
+    let rows = scrolling(&content, below, tallest, mtm);
     page.addSubview(&rows);
     for constraint in [
         rows.leadingAnchor()
@@ -173,7 +180,12 @@ define_class!(
 
 /// The rows with a margin. They scroll when the screen has no room for all of
 /// them, so that the buttons below stay on it.
-fn scrolling(content: &NSView, below: f64, mtm: MainThreadMarker) -> Retained<NSScrollView> {
+fn scrolling(
+    content: &NSView,
+    below: f64,
+    tallest: f64,
+    mtm: MainThreadMarker,
+) -> Retained<NSScrollView> {
     let page = FromTheTop::alloc(mtm).set_ivars(());
     // SAFETY: `init` is an initializer that the class has from NSView.
     let page: Retained<FromTheTop> = unsafe { msg_send![super(page), init] };
@@ -210,7 +222,7 @@ fn scrolling(content: &NSView, below: f64, mtm: MainThreadMarker) -> Retained<NS
             .constraintEqualToAnchor(&scroll.widthAnchor()),
         scroll
             .heightAnchor()
-            .constraintLessThanOrEqualToConstant(room.max(300.0)),
+            .constraintLessThanOrEqualToConstant(room.min(tallest).max(300.0)),
         whole,
     ] {
         constraint.setActive(true);

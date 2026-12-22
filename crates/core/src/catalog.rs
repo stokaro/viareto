@@ -333,9 +333,9 @@ pub const FEATURES: &[Feature] = &[
         reference: "Links to about thirty services for meetings, chat, design, projects, music and social networks open in the service's desktop app. Each service has a chooser: its app, a specific browser, or off.",
         platforms: each(
             24,
-            "Apps found by bundle identifier",
+            "Apps found by the link scheme they declare",
             "Apps found by their registered link scheme",
-            "Apps found by desktop entry or scheme handler",
+            "Apps found by the link scheme in their desktop entry",
         ),
     },
     Feature {

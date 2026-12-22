@@ -85,24 +85,6 @@ impl Registrar {
             .any(|folder| folder.join(ENTRY).is_file())
     }
 
-    /// The app for a kind of link, by the rules of the specification.
-    fn default_app(&self, kind: &str) -> Option<String> {
-        let lists: Vec<String> = self
-            .system
-            .lists
-            .iter()
-            .filter_map(|file| fs::read_to_string(file).ok())
-            .collect();
-        let entries = self.system.entries();
-        mimeapps::default_app(&lists, kind, &|app| {
-            let id = app.strip_suffix(".desktop").unwrap_or(app);
-            entries
-                .iter()
-                .any(|(found, _, entry)| found == id && self.system.is_installed(entry))
-        })
-        .map(|app| app.strip_suffix(".desktop").unwrap_or(&app).to_owned())
-    }
-
     fn current(&self) -> DefaultBrowser {
         let is_viareto = |app: &Option<String>| {
             app.as_ref().is_some_and(|app| {
@@ -110,8 +92,8 @@ impl Registrar {
                 browsers::OWN_IDS.iter().any(|own| app == AppId::new(*own))
             })
         };
-        let http = self.default_app(HTTP);
-        let https = self.default_app(HTTPS);
+        let http = self.system.default_app(HTTP);
+        let https = self.system.default_app(HTTPS);
         DefaultBrowser {
             http: is_viareto(&http),
             https: is_viareto(&https),
@@ -195,6 +177,7 @@ impl Registration for Registrar {
 
     fn remove(&self, successor: Option<&AppId>) -> Result<(), PortError> {
         let was_default = self
+            .system
             .default_app(HTTPS)
             .is_some_and(|app| ENTRY.strip_suffix(".desktop") == Some(app.as_str()));
         let own = self.own_entry()?;
@@ -215,7 +198,7 @@ impl Registration for Registrar {
         if let Some(successor) = successor.filter(|_| was_default) {
             let entry = format!("{successor}.desktop");
             self.tell_desktop(&entry);
-            if self.default_app(HTTPS).as_deref() != Some(successor.as_str()) {
+            if self.system.default_app(HTTPS).as_deref() != Some(successor.as_str()) {
                 let list = self.own_list()?;
                 let text = fs::read_to_string(&list).unwrap_or_default();
                 replace(&list, &mimeapps::with_default(&text, KINDS, &entry))?;

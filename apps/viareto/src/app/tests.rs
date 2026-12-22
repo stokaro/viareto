@@ -9,6 +9,7 @@ use viareto_ui_model::{Arrived, Control, Entry, Form, Item, Picker, Row, Sender,
 use crate::work::{self, Desk};
 
 mod rules;
+mod services;
 
 fn form(frame: &Frame) -> &Form {
     match &frame.content {
@@ -122,6 +123,7 @@ impl Bench {
         for effect in effects {
             match effect {
                 Effect::Show(frame) => {
+                    let frame = *frame;
                     assert_eq!(audit(&frame), [], "{frame:?}");
                     match frame.surface {
                         Surface::TrayMenu => self.tray = Some(frame),

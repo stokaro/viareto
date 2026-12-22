@@ -5,31 +5,28 @@
 
 use std::path::PathBuf;
 
-use viareto_core::browsers::is_router;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{App, Place};
 use viareto_core::request::{Channel, Source};
 use viareto_core::rules::{
-    Hit, Matcher, MatcherKind, Rule, RuleProblem, Rules, SourceMatch, Subject,
+    Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
 };
 use viareto_core::settings::Settings;
-use viareto_core::target::{AppId, AppTarget, Extra, OpenOptions, Target};
+use viareto_core::target::{AppId, Extra, OpenOptions, Target};
 use viareto_ui_model::{
-    Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, FileDialog, FileUse, Form,
-    Icon, Item, Items, Key, Page, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
+    Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon, Item, Items,
+    Key, Page, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
 };
 
 use super::options::{CLOSE, failure};
-use super::place::{self, short};
+use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, arrival};
 use crate::work::Seen;
 
 const NAME: &str = "name";
 const TARGET: &str = "target";
-/// The choice that opens the panel for an app.
-const CHOOSE_APP: &str = "choose-app";
 const MATCHERS: &str = "matchers";
 const MATCHER_ADD: &str = "matcher-add";
 const KIND: &str = "kind";
@@ -40,6 +37,7 @@ const SOURCE_IDENTITY: &str = "source-identity";
 const LIKELY: &str = "accept-likely-source";
 const BACKGROUND: &str = "background";
 const NEW_WINDOW: &str = "new-window";
+const POSITION: &str = "position";
 const SAMPLE: &str = "sample";
 const CANCEL: &str = "cancel";
 const SAVE: &str = "save";
@@ -138,6 +136,7 @@ struct Draft {
     accept_likely_source: bool,
     background: bool,
     new_window: bool,
+    position: Position,
 }
 
 pub struct Editor {
@@ -196,6 +195,7 @@ impl Editor {
             accept_likely_source: rule.accept_likely_source,
             background: rule.background,
             new_window: rule.new_window,
+            position: rule.position,
             conditions,
         };
         Editor {
@@ -255,7 +255,7 @@ impl Editor {
             Ok(app) => app,
             Err(text) => {
                 self.open = Some(Open::Failed {
-                    title: "This app cannot be used",
+                    title: NOT_USABLE,
                     text,
                 });
                 return;
@@ -263,27 +263,15 @@ impl Editor {
         };
         match wanted {
             Use::Source => self.add_source(app.id, Some(app.name)),
-            Use::Target if is_router(&app.id) => {
-                self.open = Some(Open::Failed {
-                    title: "This app cannot be used",
-                    text: format!(
-                        "{} is a link router, and the link would come back from there.",
-                        app.name
-                    ),
-                });
-            }
-            Use::Target => {
-                let is_browser = seen.browsers.iter().any(|browser| browser.id == app.id);
-                self.draft.target = if is_browser {
-                    Target::browser(app.id)
-                } else {
-                    Target::App(AppTarget {
-                        app: app.id,
-                        label: Some(app.name),
-                        extra: Extra::new(),
-                    })
-                };
-            }
+            Use::Target => match place::target_for(app, seen) {
+                Ok(target) => self.draft.target = target,
+                Err(text) => {
+                    self.open = Some(Open::Failed {
+                        title: NOT_USABLE,
+                        text,
+                    });
+                }
+            },
         }
     }
 
@@ -310,6 +298,7 @@ impl Editor {
             accept_likely_source: draft.accept_likely_source,
             background: draft.background && takes.background,
             new_window: draft.new_window && takes.new_window,
+            position: draft.position,
             ..self.rule.clone()
         }
     }
@@ -362,7 +351,7 @@ impl Editor {
         let list = choice::all(settings, &seen.browsers);
         let target = &self.draft.target;
         let (mut options, chosen) = place::choices(&list, Some(target), seen);
-        options.push(Choice::new(CHOOSE_APP, "Another App…").icon(Icon::Symbol(Symbol::App)));
+        options.push(place::another_app());
         let mut row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
         let stored = place::stored(target, seen);
         row.problem = stored.problem;
@@ -567,6 +556,22 @@ impl Editor {
                 "Open in a new window",
                 self.draft.new_window,
                 takes.new_window,
+            ),
+            Row::new(
+                POSITION,
+                "Order",
+                Control::Choice {
+                    options: POSITIONS
+                        .map(|position| {
+                            Choice::new(position_key(position), position_name(position))
+                        })
+                        .to_vec(),
+                    chosen: Some(position_key(self.draft.position).into()),
+                },
+            )
+            .help(
+                "Links of a service such as Zoom open in its desktop app. A rule for the same \
+                 links has to come before that.",
             ),
         ];
         if let Some(channel) = self.rule.channel {
@@ -784,6 +789,13 @@ impl Editor {
             }
             return;
         }
+        if key.as_str() == POSITION {
+            let mut positions = POSITIONS.into_iter();
+            if let Some(position) = positions.find(|one| position_key(*one) == chosen.as_str()) {
+                self.draft.position = position;
+            }
+            return;
+        }
         let mut conditions = self.draft.conditions.iter_mut();
         let condition = conditions.find(|condition| condition.key().part(KIND) == *key);
         let kind = MatcherKind::from(chosen.as_str().to_owned());
@@ -838,6 +850,22 @@ fn kind_name(kind: &MatcherKind) -> &str {
         MatcherKind::Contains => "Text in the link",
         MatcherKind::Regex => "Regular expression",
         MatcherKind::Unknown(kind) => kind,
+    }
+}
+
+const POSITIONS: [Position; 2] = [Position::BeforeApps, Position::AfterApps];
+
+const fn position_key(position: Position) -> &'static str {
+    match position {
+        Position::BeforeApps => "before",
+        Position::AfterApps => "after",
+    }
+}
+
+const fn position_name(position: Position) -> &'static str {
+    match position {
+        Position::BeforeApps => "Before the desktop apps",
+        Position::AfterApps => "After the desktop apps",
     }
 }
 
@@ -918,17 +946,13 @@ fn note(key: &str, label: String, tone: Tone, text: &str) -> Row {
 fn dialog(open: &Open, name: &str, platform: Platform) -> Dialog {
     let cancel = || Button::new(DIALOG_CANCEL, "Cancel").role(ButtonRole::Cancel);
     match open {
-        Open::App(wanted) => Dialog::File(FileDialog {
-            key: APP_FILE.into(),
-            title: match wanted {
+        Open::App(wanted) => Dialog::File(place::app_panel(
+            APP_FILE,
+            match wanted {
                 Use::Target => "Choose the app that opens the links.",
                 Use::Source => "Choose the app that the links come from.",
-            }
-            .to_owned(),
-            accept: "Choose".to_owned(),
-            purpose: FileUse::App,
-            kinds: Vec::new(),
-        }),
+            },
+        )),
         Open::Identity { typed, problem } => {
             let (example, help) = match platform {
                 Platform::Macos => (

@@ -754,6 +754,8 @@ mod tests {
             let host = match site.hosts {
                 Hosts::Below(domains) => format!("www.{}", domains[0]),
                 Hosts::SitesOf(company) => format!("www.{company}.co.uk"),
+                Hosts::Only(hosts) => hosts[0].to_owned(),
+                Hosts::Any => "any.example".to_owned(),
             };
             for name in site.names {
                 let name = name.replace('*', "x");
