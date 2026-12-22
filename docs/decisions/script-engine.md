@@ -26,7 +26,7 @@ QuickJS is C code, about 1 MB in the program. The binding needs no unsafe code i
 
 | | QuickJS-ng, `rquickjs` 0.15 | Boa 0.22 | JavaScriptCore of macOS |
 | --- | --- | --- | --- |
-| Scripts that do what they should | 51 | 45 on macOS, 46 on Linux and Windows | 37 |
+| Scripts that do what they should | 51 on every target | 46, on the M3 Pro 45 | 37, the x86_64 build 36 |
 | Endless loop | Stopped | Stopped | Not stopped |
 | Endless work without a loop in a callback of the engine | Stopped | Not stopped | Not stopped |
 | Slow regular expression | Stopped | Not stopped | Ends by itself |
@@ -35,14 +35,14 @@ QuickJS is C code, about 1 MB in the program. The binding needs no unsafe code i
 | Deeply nested code | Error in the script | Ends the whole program | Error in the script |
 | Reaches something outside | No | No | No, but has WebAssembly |
 | Platforms | All six targets | All six targets | macOS only |
-| A new engine and a short script, median | 0.3 to 0.9 ms | 0.9 to 4.9 ms | 0.4 to 0.9 ms |
-| The first run of a program | 1 to 19 ms | 3 to 96 ms | 3 to 14 ms |
+| A new engine and a short script, median | 0.3 to 1.3 ms | 0.9 to 4.6 ms | 0.4 to 4.1 ms |
+| The first run of a program | 1 to 29 ms | 2 to 106 ms | 3 to 498 ms |
 | Added size, without the URL classes | 1.0 MB | 6.8 MB | None |
 | Packages it adds, build tools included | 10 | 96 | None |
 | License | MIT | MIT or Unlicense | Part of macOS |
 | Language | C, with a Rust binding | Rust | Part of macOS |
 
-The times are the range over the six targets in CI and an M3 Pro, release build. The slowest values are from the x86_64 build for macOS, which runs under Rosetta. The memory was measured on macOS: 2 to 3 MB more for QuickJS after 500 runs, 8 to 13 MB for Boa, 3 to 5 MB for JavaScriptCore.
+The times are the range over the six targets in CI and an M3 Pro, release build. The slowest values are from the x86_64 build for macOS, which ran under Rosetta; the other targets need at most 7 ms for the first run of QuickJS. The memory was measured on macOS: 2 to 3 MB more for QuickJS after 500 runs, 8 to 13 MB for Boa, 3 to 7 MB for JavaScriptCore.
 
 **Boa** would be the choice between equals, because it has no C code. They are not equal. Its limits count loops and calls, and it can pause a script only between two steps of the script itself. A script that a function of the engine calls back runs to its end. Code that is nested too deeply overflows the stack, which ends Viareto and loses the link. The endless chain of promises, which it also failed, could be solved with a job queue of our own; the other cases need changes in the engine.
 
