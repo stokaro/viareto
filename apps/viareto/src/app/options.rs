@@ -7,6 +7,7 @@
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
 use viareto_core::feature::{Platform, Support};
 use viareto_core::links::expand::ShortHost;
+use viareto_core::ports::AtLogin;
 use viareto_core::request::Key as HeldKey;
 use viareto_core::settings::{IconSize, Settings, TrayIcon, default_alternative_key};
 use viareto_core::target::Target;
@@ -28,6 +29,7 @@ const PAGES: [&str; 5] = [GENERAL, BROWSERS, PICKER, LINKS, ADVANCED];
 const PRIMARY: &str = "primary";
 const ALTERNATIVE: &str = "alternative";
 const ALTERNATIVE_KEY: &str = "alternative-key";
+const START_AT_LOGIN: &str = "start-at-login";
 const TRAY_STYLE: &str = "tray-style";
 const ICON_SIZE: &str = "icon-size";
 const SHOWN: &str = "shown";
@@ -61,7 +63,19 @@ struct Toggle {
     set: fn(&mut Settings, bool),
 }
 
-const TOGGLES: [Toggle; 10] = [
+const TOGGLES: [Toggle; 11] = [
+    Toggle {
+        page: GENERAL,
+        feature: "tray.hide-icon",
+        key: "tray-visible",
+        label: "Show the icon",
+        help: Some(
+            "Without the icon, start Viareto again to open the settings. The icon comes back when there is a problem.",
+        ),
+        words: &["tray", "status", "menu bar", "hide"],
+        get: |settings| !settings.tray.hidden,
+        set: |settings, on| settings.tray.hidden = !on,
+    },
     Toggle {
         page: PICKER,
         feature: "picker.appearance",
@@ -181,6 +195,7 @@ pub enum Wish {
     Nothing,
     Change(Edit),
     BecomeDefault,
+    StartAtLogin(bool),
     DeleteAll,
     Feedback,
 }
@@ -437,6 +452,7 @@ impl Window {
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
         match change {
             Change::Pressed(_) => self.pressed(key.as_str(), settings),
+            Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
             Change::Switched(on) => switched(key, *on, settings, seen),
             Change::Chosen(chosen) => choose(key.as_str(), chosen, settings, seen),
             Change::Typed(text) => self.typed(key, text, settings, seen),
@@ -572,7 +588,10 @@ fn general(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section>
             Tone::Secondary,
         ),
     };
-    let mut sections = vec![Section::new(vec![status.words(&["default", "links"])])];
+    let mut rows = Vec::new();
+    if let Some(state) = seen.at_login {
+        rows.push(start_at_login(state, platform));
+    }
     if is_possible("tray.icon-style", platform) {
         let label = match platform {
             Platform::Macos => "Icon in the menu bar",
@@ -584,7 +603,7 @@ fn general(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section>
             TrayIcon::Filled,
             TrayIcon::PrimaryBrowser,
         ];
-        sections.push(Section::new(vec![
+        rows.push(
             Row::new(
                 TRAY_STYLE,
                 label,
@@ -596,9 +615,32 @@ fn general(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section>
                 },
             )
             .words(&["tray", "status", "menu bar"]),
-        ]));
+        );
     }
-    sections
+    rows.extend(toggles(GENERAL, settings, platform));
+    vec![
+        Section::new(vec![status.words(&["default", "links"])]),
+        Section::new(rows),
+    ]
+}
+
+fn start_at_login(state: AtLogin, platform: Platform) -> Row {
+    let row = Row::new(
+        START_AT_LOGIN,
+        "Start at login",
+        Control::Switch(state == AtLogin::On),
+    )
+    .words(&["startup", "autostart", "boot", "log in"]);
+    row.help(match (state, platform) {
+        (AtLogin::Refused, Platform::Macos) => {
+            "Viareto is switched off in System Settings, under General, Login Items."
+        }
+        (AtLogin::Refused, Platform::Windows) => {
+            "Viareto is switched off in Settings, under Apps, Startup."
+        }
+        (AtLogin::Refused, Platform::Linux) => "The desktop does not start Viareto.",
+        _ => "The first link then opens without a delay.",
+    })
 }
 
 fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {

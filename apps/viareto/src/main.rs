@@ -21,13 +21,9 @@ mod work;
 use std::process::ExitCode;
 
 use viareto_core::link::Link;
-use viareto_core::ports::OPEN_SWITCH;
+use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
 use viareto_core::{PRODUCT_NAME, VERSION};
 use viareto_ui_model::Surface;
-
-/// Runs without a window and opens the links of every click. The shells will
-/// do this in the application with the tray icon.
-const STAY_SWITCH: &str = "--resident";
 
 /// The exit status of a build that cannot do what was asked yet.
 const NOT_BUILT: u8 = 2;

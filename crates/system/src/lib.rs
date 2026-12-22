@@ -1,8 +1,8 @@
 //! The operating system services Viareto needs without a window.
 //!
 //! Finding installed browsers and their profiles, starting a browser with a
-//! link, registering as the default browser, naming the app a click came
-//! from, reading the clipboard and storing settings all go through this
+//! link, registering as the default browser, starting at login, naming the app
+//! a click came from, reading the clipboard and storing settings all go through this
 //! crate. The command-line program uses it too, so it never depends on a
 //! toolkit or a display server.
 //!
@@ -30,11 +30,11 @@ mod windows;
 use viareto_core::feature::Platform;
 
 #[cfg(target_os = "linux")]
-pub use linux::{Registrar, System};
+pub use linux::{LoginItem, Registrar, System};
 #[cfg(target_os = "macos")]
-pub use macos::{Registrar, System};
+pub use macos::{LoginItem, Registrar, System};
 #[cfg(windows)]
-pub use windows::{Registrar, System};
+pub use windows::{LoginItem, Registrar, System};
 
 pub use network::Web;
 

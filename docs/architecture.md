@@ -101,7 +101,7 @@ A program that gets no answer within half a second opens the links itself and sa
 
 The channel is a Unix domain socket on every platform. Windows has had them since Windows 10 version 1803, and a socket in a folder of the user needs no check of who made it, while any user can create a named pipe with a name that is known. The folder is `XDG_RUNTIME_DIR/viareto` on Linux, `%LOCALAPPDATA%\Viareto\run` on Windows and `run` below the settings on macOS.
 
-On macOS the application with the menu is the resident one. On Windows and Linux there is no shell yet that stays resident; `viareto --resident` does so without a window, for development. There a link for the picker opens in the primary browser, with a message on standard error.
+On macOS the application with the menu is the resident one. On Windows and Linux there is no shell yet that stays resident; `viareto --resident` does so without a window. The entry for the start at login uses it on both. There a link for the picker opens in the primary browser, with a message on standard error.
 
 ### The running application
 
@@ -130,6 +130,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Launcher | Start a target with links and options; report a failure and how many links were open before it |
 | Automations | Run a shortcut, a command or a script of the user as a rule's destination |
 | Default-browser registration | Whether Viareto is the default, how to become it, and the system's own default before Viareto |
+| Login item | Whether the system starts Viareto at login, how to change it, and whether the user switched it off in the system's own list |
 | Source app | The app a link came from, when the system can tell |
 | Keys | The modifier keys held at the click |
 | Session | Whether the screen is locked, which apps are running |

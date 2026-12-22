@@ -1,6 +1,6 @@
 use super::*;
-use viareto_core::ports::DefaultBrowser;
 use viareto_core::ports::fake::{FakeStore, FakeSystem};
+use viareto_core::ports::{AtLogin, DefaultBrowser, PortError};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
@@ -63,6 +63,8 @@ impl Bench {
 
     fn send(&mut self, message: Message) {
         let effects = self.app.handle(message);
+        // A job answers after everything else of the message has happened.
+        let mut jobs = Vec::new();
         for effect in effects {
             match effect {
                 Effect::Show(frame) => {
@@ -81,11 +83,14 @@ impl Bench {
                 Effect::Hide(Surface::Settings) => self.options = None,
                 Effect::Hide(other) => panic!("{other:?} is not built"),
                 Effect::Do(job) if self.hold => self.held.push(job),
-                Effect::Do(job) => self.run(job),
+                Effect::Do(job) => jobs.push(job),
                 Effect::Claim => self.claims += 1,
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
             }
+        }
+        for job in jobs {
+            self.run(job);
         }
     }
 
@@ -94,6 +99,7 @@ impl Bench {
             ports: self.system.ports(),
             clipboard: &self.system,
             registration: &self.system,
+            startup: &self.system,
             platform: self.app.platform,
         };
         let outcome = work::run(job, desk);
@@ -808,4 +814,94 @@ fn a_control_that_changed_nothing_is_drawn_again() {
     bench.set("clean", Change::Switched(true));
     assert_eq!(bench.drawn, drawn + 1);
     assert_eq!(bench.options.as_ref().unwrap().serial, serial);
+}
+
+#[test]
+fn starting_at_login_follows_what_the_system_says() {
+    let mut bench = Bench::new(|_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let is_on =
+        |bench: &Bench| matches!(bench.row("start-at-login").control, Control::Switch(true));
+    assert!(!is_on(&bench));
+
+    // The box is on while the system still thinks.
+    bench.hold = true;
+    bench.set("start-at-login", Change::Switched(true));
+    assert!(is_on(&bench));
+    bench.hold = false;
+    for job in std::mem::take(&mut bench.held) {
+        bench.run(job);
+    }
+    assert!(is_on(&bench));
+    assert_eq!(
+        *bench.system.at_login.borrow(),
+        Availability::Available(AtLogin::On)
+    );
+
+    // Somebody else changed it: the next look shows it.
+    *bench.system.at_login.borrow_mut() = Availability::Available(AtLogin::Refused);
+    bench.signal(Signal::Reopened);
+    assert!(!is_on(&bench));
+    let help = bench.row("start-at-login").help.clone().unwrap();
+    assert!(help.contains("System Settings"), "{help}");
+
+    // The user's choice in the system counts more than the box.
+    *bench.system.refuses_login.borrow_mut() = Some(Ok(AtLogin::Refused));
+    bench.set("start-at-login", Change::Switched(true));
+    assert!(!is_on(&bench));
+    assert!(bench.dialog().is_none());
+
+    *bench.system.refuses_login.borrow_mut() = Some(Err(PortError::new("no permission")));
+    bench.set("start-at-login", Change::Switched(true));
+    assert!(!is_on(&bench));
+    let Some(Dialog::Alert(alert)) = bench.dialog() else {
+        panic!("the window says why");
+    };
+    assert!(alert.text.contains("no permission"), "{}", alert.text);
+}
+
+#[test]
+fn a_system_without_a_login_item_has_no_row_for_it() {
+    let mut bench = Bench::new(|_| {});
+    *bench.system.at_login.borrow_mut() = Availability::Unavailable("a sandbox".into());
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let has_row = bench
+        .form()
+        .pages
+        .iter()
+        .flat_map(|page| &page.sections)
+        .flat_map(|section| &section.rows)
+        .any(|row| row.key.as_str() == "start-at-login");
+    assert!(!has_row);
+}
+
+#[test]
+fn a_hidden_icon_comes_back_for_a_problem_only() {
+    let mut bench = Bench::asking();
+    let is_visible = |bench: &Bench| match &bench.tray.as_ref().unwrap().content {
+        Content::Tray(tray) => tray.visible,
+        other => panic!("{other:?}"),
+    };
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("tray-visible", Change::Switched(false));
+    assert!(!is_visible(&bench));
+
+    // Starting Viareto again leads back to the settings.
+    bench.act(Surface::Settings, Action::Dismissed);
+    bench.signal(Signal::Reopened);
+    assert!(bench.options.is_some());
+    assert!(!is_visible(&bench));
+
+    // News is no reason to show the icon, and a problem is one.
+    bench.app.inform("A new rule".to_owned());
+    bench.signal(Signal::Reopened);
+    assert!(!is_visible(&bench));
+    bench.signal(Signal::Failed("Something broke".to_owned()));
+    assert!(is_visible(&bench));
+    bench.press(Surface::TrayMenu, "messages", &[]);
+    bench.press(Surface::TrayMenu, "close", &[]);
+    assert!(!is_visible(&bench));
+
+    bench.set("tray-visible", Change::Switched(true));
+    assert!(is_visible(&bench));
 }

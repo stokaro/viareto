@@ -2,6 +2,7 @@
 //! them.
 
 mod ffi;
+mod login;
 mod registration;
 
 use std::path::{Path, PathBuf};
@@ -27,6 +28,7 @@ use crate::registered::{self, Registered, Tree};
 const EARLY_FAILURE: Duration = Duration::from_millis(500);
 
 pub(crate) use ffi::give_foreground;
+pub use login::LoginItem;
 pub use registration::Registrar;
 
 /// The services of this Windows session.

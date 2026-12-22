@@ -3,7 +3,9 @@
 
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
-use viareto_core::ports::{Availability, Clipboard, NextStep, Place, Ports, Registration};
+use viareto_core::ports::{
+    AtLogin, Availability, Clipboard, NextStep, Place, Ports, Registration, Startup,
+};
 use viareto_core::request::{Channel, Keys, Request, Source};
 use viareto_core::route::{Question, Report, Router};
 use viareto_core::rules::Rules;
@@ -116,7 +118,8 @@ pub fn answer(
 /// Something the application wants done beside its own thread.
 #[derive(Debug)]
 pub enum Job {
-    /// Looks at the browsers and at the registration, for the menu.
+    /// Looks at the browsers, the registration and the login item, for the
+    /// menu and the settings.
     Look,
     Route {
         arrival: Arrival,
@@ -138,6 +141,8 @@ pub enum Job {
     Copy(String),
     /// Asks the system to make Viareto the default browser.
     Register,
+    /// Asks the system to start Viareto at login, or not to.
+    StartAtLogin(bool),
 }
 
 /// The answer to one job. Every job gets one.
@@ -145,16 +150,20 @@ pub enum Job {
 pub enum Outcome {
     Seen(Seen),
     Routed(Routed),
+    /// What the system says about the login item after a change.
+    AtLogin(Result<AtLogin, String>),
     /// Nothing to report but a problem.
     Done(Result<(), String>),
 }
 
-/// What the menu shows of the system.
+/// What the menu and the settings show of the system.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     pub browsers: Vec<viareto_core::target::Browser>,
     /// `None` when the system does not say.
     pub is_default: Option<bool>,
+    /// `None` where Viareto cannot start at login.
+    pub at_login: Option<AtLogin>,
     pub problem: Option<String>,
 }
 
@@ -164,6 +173,7 @@ pub struct Desk<'a> {
     pub ports: Ports<'a>,
     pub clipboard: &'a dyn Clipboard,
     pub registration: &'a dyn Registration,
+    pub startup: &'a dyn Startup,
     pub platform: Platform,
 }
 
@@ -228,6 +238,11 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             )),
             Err(error) => Err(error.to_string()),
         }),
+        Job::StartAtLogin(on) => Outcome::AtLogin(
+            desk.startup
+                .start_at_login(on)
+                .map_err(|error| error.to_string()),
+        ),
     }
 }
 
@@ -245,9 +260,15 @@ fn look(desk: Desk<'_>) -> Seen {
         .ok()
         .and_then(Availability::available)
         .map(|status| status.is_viareto());
+    let at_login = desk
+        .startup
+        .at_login()
+        .ok()
+        .and_then(Availability::available);
     Seen {
         browsers,
         is_default,
+        at_login,
         problem,
     }
 }

@@ -50,6 +50,10 @@ No platform has a control for the picker, so each shell composes it.
 
 Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered.
 
+## The hidden icon
+
+The user can hide the icon in the menu bar or the tray. Starting Viareto again then opens the settings, on every platform, and does not show the icon for a few seconds as the reference does: a window is easier to notice than an icon that goes away, and it has the switch that brings the icon back. When something goes wrong, the icon shows until the user has read the message.
+
 ## The settings window
 
 The window has the pages General, Browsers, Picker, Links and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.

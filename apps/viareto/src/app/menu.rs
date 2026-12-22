@@ -34,7 +34,14 @@ fn asks(settings: &Settings) -> bool {
     settings.primary == Some(Target::Prompt)
 }
 
-pub fn describe(settings: &Settings, seen: &Seen, messages: usize, platform: Platform) -> Tray {
+/// `has_problem` brings a hidden icon back until the user has read why.
+pub fn describe(
+    settings: &Settings,
+    seen: &Seen,
+    messages: usize,
+    has_problem: bool,
+    platform: Platform,
+) -> Tray {
     let choices = choice::shown(settings, &seen.browsers);
     let primary = place::primary(settings, &seen.browsers);
     let asks = asks(settings);
@@ -121,7 +128,7 @@ pub fn describe(settings: &Settings, seen: &Seen, messages: usize, platform: Pla
     Tray {
         icon,
         label: "Viareto".into(),
-        visible: true,
+        visible: !settings.tray.hidden || has_problem,
         entries,
     }
 }

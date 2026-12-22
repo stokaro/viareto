@@ -71,6 +71,12 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - Windows: a program gets its arguments as one line of text and splits it itself. Links with quotes, backslashes, `%PATH%`, `^` and `|` arrived unchanged in a test program on Windows Server 2022. Firefox 162 got ordinary links, a private window, a new window and links for two profiles there, closed and running; the history of each profile has its own links. Chrome 159 was found and not opened: it does not start on Server Core, which has no Media Foundation and no Direct3D.
 - Firefox without a window (`MOZ_HEADLESS`) takes no links from a second process on Windows, so an automatic check needs a window session.
 
+## Starting at login
+
+- macOS: `SMAppService.mainApp` puts the bundle that asks on the list of login items, from macOS 13. The user sees it in System Settings, under General, Login Items, and can switch it off there; the status is then "requires approval", and only the user can change that. <https://developer.apple.com/documentation/servicemanagement/smappservice> A program that never asked has the status "not found", and so does one without a bundle. Observed on macOS 27.3 with a test program. Registering was not tried, because it changes the list of the Mac it runs on.
+- Windows: the user's key `Software\Microsoft\Windows\CurrentVersion\Run` has a command for each program, of at most 260 characters. <https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys> What Task Manager and Settings switch off stands in `Explorer\StartupApproved\Run` beside it, as 12 bytes. Microsoft does not document the format. According to people who examined it, the first byte is 2 or 6 for an entry that is on and 3 for one that is off. <https://windowsir.blogspot.com/2022/07/does-autostart-really-mean-autostart.html> Viareto reads it and never writes it.
+- Linux: a desktop entry in `$XDG_CONFIG_HOME/autostart`. `Hidden=true` switches it off. <https://specifications.freedesktop.org/autostart/latest/> GNOME's tools write `X-GNOME-Autostart-enabled=false` instead. A sandbox has to ask the Background portal. <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Background.html>
+
 ## Held keys and the locked screen
 
 - macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.

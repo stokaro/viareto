@@ -91,6 +91,7 @@ mod mac {
                             ports: self.system.ports(),
                             clipboard: &self.system,
                             registration: &self.system,
+                            startup: &self.system,
                             platform: Platform::Macos,
                         };
                         outcomes.push(run(job, desk));

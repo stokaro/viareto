@@ -14,7 +14,7 @@ use viareto_core::request::{Channel, Source};
 use viareto_script::Scripts;
 use viareto_system::handover::{Click, Resident};
 use viareto_system::store::FileStore;
-use viareto_system::{Registrar, System, Web};
+use viareto_system::{LoginItem, Registrar, System, Web};
 use viareto_ui_model::{Shell, Signal};
 
 use crate::app::{App, Effect, Message};
@@ -117,6 +117,7 @@ fn start_job(job: Job, platform: Platform, sender: Sender<Message>) {
 fn run(job: Job, platform: Platform) -> Outcome {
     let system = System::default();
     let program = std::env::current_exe().unwrap_or_default();
+    let login_item = LoginItem::new(program.clone());
     let desk = Desk {
         ports: Ports {
             catalog: &system,
@@ -129,6 +130,7 @@ fn run(job: Job, platform: Platform) -> Outcome {
         },
         clipboard: &system,
         registration: &Registrar::new(program),
+        startup: &login_item,
         platform,
     };
     work::run(job, desk)
