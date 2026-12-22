@@ -17,6 +17,7 @@ pub mod event;
 pub mod feature;
 pub mod link;
 pub mod links;
+pub mod memory;
 pub mod ports;
 pub mod request;
 pub mod route;

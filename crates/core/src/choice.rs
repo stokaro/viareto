@@ -2,13 +2,15 @@
 //!
 //! The settings keep the order, the letters and what is hidden. The machine
 //! says what is installed. This module joins the two for the picker, the menu
-//! and the settings.
+//! and the settings, and it makes the user's changes to the list.
+
+use std::fmt;
 
 use serde::Serialize;
 
 use crate::ports::Place;
-use crate::settings::Settings;
-use crate::target::{Browser, Family, Profile, ProfilesUnknown, Target};
+use crate::settings::{Settings, Shown};
+use crate::target::{Browser, Extra, Family, Profile, ProfilesUnknown, Target};
 
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -128,6 +130,142 @@ pub fn why_no_profiles(browser: &Browser) -> Option<&'static str> {
     })
 }
 
+/// Writes the list into the settings the way the user sees it, so that a
+/// change of one entry leaves the others where they are.
+fn settle(settings: &mut Settings, browsers: &[Browser]) {
+    for choice in all(settings, browsers) {
+        let target = choice.place.target();
+        if !settings
+            .browsers
+            .iter()
+            .any(|entry| entry.target.is_same(&target))
+        {
+            settings.browsers.push(Shown {
+                target,
+                shown: choice.shown,
+                letter: None,
+                extra: Extra::new(),
+            });
+        }
+    }
+}
+
+fn entry<'a>(settings: &'a mut Settings, target: &Target) -> Option<&'a mut Shown> {
+    settings
+        .browsers
+        .iter_mut()
+        .find(|entry| entry.target.is_same(target))
+}
+
+/// Shows a destination in the picker and the menu, or hides it.
+pub fn set_shown(settings: &mut Settings, browsers: &[Browser], target: &Target, shown: bool) {
+    settle(settings, browsers);
+    if let Some(entry) = entry(settings, target) {
+        entry.shown = shown;
+    }
+}
+
+/// Puts a destination before another one, or at the end.
+pub fn move_before(
+    settings: &mut Settings,
+    browsers: &[Browser],
+    target: &Target,
+    before: Option<&Target>,
+) {
+    settle(settings, browsers);
+    let position = |list: &[Shown], target: &Target| {
+        list.iter()
+            .position(|candidate| candidate.target.is_same(target))
+    };
+    if before.is_some_and(|before| before.is_same(target)) {
+        return;
+    }
+    let Some(from) = position(&settings.browsers, target) else {
+        return;
+    };
+    let moved = settings.browsers.remove(from);
+    let to = before
+        .and_then(|before| position(&settings.browsers, before))
+        .unwrap_or(settings.browsers.len());
+    settings.browsers.insert(to, moved);
+}
+
+/// Why a letter cannot choose a destination in the picker.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LetterProblem {
+    /// The digits belong to the positions, and other characters are not on
+    /// every keyboard.
+    NotALetter,
+    Taken {
+        letter: char,
+        by: String,
+    },
+}
+
+impl fmt::Display for LetterProblem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LetterProblem::NotALetter => formatter.write_str("Type one letter."),
+            LetterProblem::Taken { letter, by } => write!(
+                formatter,
+                "The letter {} already belongs to {by}.",
+                letter.to_uppercase()
+            ),
+        }
+    }
+}
+
+/// Reads the letter that the user typed for a destination. `None` takes the
+/// letter away.
+pub fn read_letter(
+    settings: &Settings,
+    browsers: &[Browser],
+    target: &Target,
+    typed: &str,
+) -> Result<Option<char>, LetterProblem> {
+    let mut lower = typed.trim().chars().flat_map(char::to_lowercase);
+    let letter = match (lower.next(), lower.next()) {
+        (None, _) => return Ok(None),
+        (Some(letter), None) if letter.is_alphabetic() => letter,
+        _ => return Err(LetterProblem::NotALetter),
+    };
+    let other = all(settings, browsers).into_iter().find(|choice| {
+        choice
+            .letter
+            .is_some_and(|taken| taken.to_lowercase().eq([letter]))
+            && !choice.place.target().is_same(target)
+    });
+    match other {
+        Some(other) => Err(LetterProblem::Taken {
+            letter,
+            by: other.name,
+        }),
+        None => Ok(Some(letter)),
+    }
+}
+
+/// Gives a destination a letter from [`read_letter`]. A destination that is
+/// not installed now loses the same letter, because the user cannot see it
+/// there.
+pub fn set_letter(
+    settings: &mut Settings,
+    browsers: &[Browser],
+    target: &Target,
+    letter: Option<char>,
+) {
+    settle(settings, browsers);
+    if letter.is_some() {
+        for entry in &mut settings.browsers {
+            if entry.letter == letter {
+                entry.letter = None;
+            }
+        }
+    }
+    if let Some(entry) = entry(settings, target) {
+        entry.letter = letter;
+    }
+}
+
 /// The position of a target in the user's list, for a message or a check
 /// mark.
 pub fn find<'a>(choices: &'a [Choice], target: &Target) -> Option<&'a Choice> {
@@ -141,10 +279,8 @@ mod tests {
     use super::*;
     use crate::ports::Catalog as _;
     use crate::ports::fake::{FakeSystem, profile};
-    use crate::settings::Shown;
-    use crate::target::Extra;
 
-    fn entry(target: Target, shown: bool, letter: Option<char>) -> Shown {
+    fn placed(target: Target, shown: bool, letter: Option<char>) -> Shown {
         Shown {
             target,
             shown,
@@ -179,10 +315,10 @@ mod tests {
         let browsers = FakeSystem::with_browsers().browsers().unwrap();
         let settings = Settings {
             browsers: vec![
-                entry(Target::browser("safari"), true, Some('s')),
-                entry(Target::browser("gone"), true, Some('g')),
-                entry(Target::browser("chrome"), false, None),
-                entry(Target::private("firefox"), true, None),
+                placed(Target::browser("safari"), true, Some('s')),
+                placed(Target::browser("gone"), true, Some('g')),
+                placed(Target::browser("chrome"), false, None),
+                placed(Target::private("firefox"), true, None),
             ],
             ..Settings::default()
         };
@@ -207,7 +343,7 @@ mod tests {
         let mut browsers = FakeSystem::with_browsers().browsers().unwrap();
         browsers.truncate(1);
         let settings = Settings {
-            browsers: vec![entry(Target::browser("firefox"), false, None)],
+            browsers: vec![placed(Target::browser("firefox"), false, None)],
             ..Settings::default()
         };
         assert_eq!(
@@ -224,6 +360,99 @@ mod tests {
         let settings = Settings::default();
         assert!(!names(&shown(&settings, &browsers)).contains(&"Safari"));
         assert!(names(&all(&settings, &browsers)).contains(&"Safari"));
+    }
+
+    #[test]
+    fn a_change_of_one_entry_leaves_the_others_in_place() {
+        let browsers = FakeSystem::with_browsers().browsers().unwrap();
+        let mut settings = Settings::default();
+        set_shown(&mut settings, &browsers, &Target::browser("chrome"), false);
+        assert_eq!(
+            names(&shown(&settings, &browsers)),
+            ["Firefox", "Chrome (Home)", "Chrome (Work)", "Safari"]
+        );
+        let private = Target::private("firefox");
+        set_shown(&mut settings, &browsers, &private, true);
+        move_before(&mut settings, &browsers, &private, None);
+        move_before(
+            &mut settings,
+            &browsers,
+            &Target::browser("safari"),
+            Some(&Target::browser("firefox")),
+        );
+        assert_eq!(
+            names(&shown(&settings, &browsers)),
+            [
+                "Safari",
+                "Firefox",
+                "Chrome (Home)",
+                "Chrome (Work)",
+                "Firefox (private window)"
+            ]
+        );
+        // Neither of these is a move.
+        let before = settings.clone();
+        let safari = Target::browser("safari");
+        move_before(&mut settings, &browsers, &safari, Some(&safari));
+        move_before(&mut settings, &browsers, &Target::browser("gone"), None);
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn an_entry_that_is_not_installed_keeps_its_place() {
+        let browsers = FakeSystem::with_browsers().browsers().unwrap();
+        let mut settings = Settings {
+            browsers: vec![
+                placed(Target::browser("gone"), true, None),
+                placed(Target::browser("safari"), true, None),
+            ],
+            ..Settings::default()
+        };
+        let firefox = Target::browser("firefox");
+        let safari = Target::browser("safari");
+        move_before(&mut settings, &browsers, &firefox, Some(&safari));
+        let targets: Vec<String> = settings.browsers[..3]
+            .iter()
+            .map(|entry| entry.target.label())
+            .collect();
+        assert_eq!(targets, ["gone", "firefox", "safari"]);
+    }
+
+    #[test]
+    fn a_letter_belongs_to_one_destination() {
+        let browsers = FakeSystem::with_browsers().browsers().unwrap();
+        let mut settings = Settings {
+            browsers: vec![placed(Target::browser("gone"), true, Some('f'))],
+            ..Settings::default()
+        };
+        let firefox = Target::browser("firefox");
+        let safari = Target::browser("safari");
+        // The browser that is gone does not stand in the way.
+        let letter = read_letter(&settings, &browsers, &firefox, " F").unwrap();
+        assert_eq!(letter, Some('f'));
+        set_letter(&mut settings, &browsers, &firefox, letter);
+        assert_eq!(settings.browsers[0].letter, None);
+        assert_eq!(read_letter(&settings, &browsers, &firefox, "f"), Ok(letter));
+
+        let taken = read_letter(&settings, &browsers, &safari, "f").unwrap_err();
+        assert_eq!(
+            taken.to_string(),
+            "The letter F already belongs to Firefox."
+        );
+        for typed in ["1", "ab", "-", "🦊"] {
+            assert_eq!(
+                read_letter(&settings, &browsers, &safari, typed),
+                Err(LetterProblem::NotALetter),
+                "{typed}"
+            );
+        }
+        assert_eq!(
+            read_letter(&settings, &browsers, &safari, "ž"),
+            Ok(Some('ž'))
+        );
+        assert_eq!(read_letter(&settings, &browsers, &firefox, ""), Ok(None));
+        set_letter(&mut settings, &browsers, &firefox, None);
+        assert_eq!(read_letter(&settings, &browsers, &safari, "f"), Ok(letter));
     }
 
     #[test]

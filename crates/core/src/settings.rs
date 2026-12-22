@@ -509,6 +509,16 @@ impl<S: Store> SettingsFile<S> {
         }
     }
 
+    /// Deletes every file Viareto created and goes on with the defaults.
+    /// Returns what was deleted.
+    pub fn reset(&mut self) -> Result<Vec<String>, PortError> {
+        let removed = self.store.remove_all()?;
+        self.settings = Settings::default();
+        self.newer = None;
+        self.stamp = self.store.stamp(Record::Settings);
+        Ok(removed)
+    }
+
     fn load(&mut self) -> Option<String> {
         match load_from(&self.store) {
             Ok(loaded) => {
@@ -604,6 +614,22 @@ mod tests {
         });
         settings.links.expand_hosts.push("s.example".to_owned());
         settings
+    }
+
+    #[test]
+    fn a_reset_deletes_the_files_and_goes_on_with_the_defaults() {
+        let store =
+            FakeStore::with_settings(r#"{"schema_version": 99, "primary": {"type": "prompt"}}"#);
+        store.replace(Record::History, b"[]").unwrap();
+        let (mut file, _) = SettingsFile::open(store);
+        assert_eq!(file.newer_version(), Some(99));
+        assert_eq!(file.reset().unwrap().len(), 2);
+        assert_eq!(file.settings(), &Settings::default());
+        assert_eq!(file.refresh(), (false, None));
+        // The file of the newer version is gone, so this one can write again.
+        file.update(|settings| settings.links.clean = false)
+            .unwrap();
+        assert!(!file.settings().links.clean);
     }
 
     #[test]
