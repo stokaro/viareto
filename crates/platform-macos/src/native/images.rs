@@ -68,6 +68,9 @@ pub fn image(icon: &Icon, size: f64) -> Option<Retained<NSImage>> {
     let size = NSSize::new(size, size);
     match icon {
         Icon::App { path, .. } => {
+            // Safari is a link to another volume, and the icon of a link has
+            // an arrow.
+            let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
             let image = NSWorkspace::sharedWorkspace().iconForFile(&text(&path.to_string_lossy()));
             // The workspace hands out one object for all, so change a copy.
             let image: Retained<NSImage> = objc2_foundation::NSCopying::copy(&*image);

@@ -1,7 +1,7 @@
 //! The menu of the menu bar or tray item, described from the settings and
 //! from what the system has.
 
-use viareto_core::choice::{self, Choice};
+use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
 use viareto_core::settings::{Settings, TrayIcon};
@@ -10,11 +10,13 @@ use viareto_ui_model::{
     Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Symbol, Tone, Tray,
 };
 
+use super::place;
 use crate::work::Seen;
 
 pub const BECOME_DEFAULT: &str = "become-default";
 pub const MESSAGES: &str = "messages";
 pub const OPEN_COPIED: &str = "open-copied";
+pub const SETTINGS: &str = "settings";
 pub const FEEDBACK: &str = "feedback";
 pub const QUIT: &str = "quit";
 const PRIMARY: &str = "primary";
@@ -28,55 +30,13 @@ const fn command(platform: Platform) -> Modifier {
     }
 }
 
-/// The name of a place that stays the same while the list changes.
-pub fn place_key(place: &Place) -> String {
-    match place {
-        Place::Browser {
-            browser,
-            profile: Some(profile),
-        } => format!("profile:{}:{}", browser.id.as_str(), profile.as_str()),
-        Place::Browser { browser, .. } => format!("browser:{}", browser.id.as_str()),
-        Place::Private { browser } => format!("private:{}", browser.id.as_str()),
-        Place::App { app } => format!("app:{}", app.id.as_str()),
-    }
-}
-
-/// The icon of the browser behind a place.
-pub fn icon(place: &Place) -> Icon {
-    match place {
-        Place::Browser { browser, .. } | Place::Private { browser } => Icon::App {
-            id: browser.id.as_str().to_owned(),
-            path: browser.path.clone(),
-        },
-        Place::App { app } => Icon::App {
-            id: app.id.as_str().to_owned(),
-            path: Default::default(),
-        },
-    }
-}
-
-/// The place that links without a rule go to. Before the user chose one, it
-/// is the first in the list, as the router does it.
-fn primary<'a>(settings: &Settings, choices: &'a [Choice]) -> Option<&'a Choice> {
-    settings
-        .primary
-        .as_ref()
-        .and_then(|target| choice::find(choices, target))
-        .or_else(|| choices.first())
-}
-
 fn asks(settings: &Settings) -> bool {
     settings.primary == Some(Target::Prompt)
 }
 
 pub fn describe(settings: &Settings, seen: &Seen, messages: usize, platform: Platform) -> Tray {
     let choices = choice::shown(settings, &seen.browsers);
-    // A primary browser that is hidden from the list is still the primary one.
-    let all = choice::all(settings, &seen.browsers);
-    let primary = match &settings.primary {
-        Some(target) => choice::find(&all, target).or_else(|| primary(settings, &choices)),
-        None => primary(settings, &choices),
-    };
+    let primary = place::primary(settings, &seen.browsers);
     let asks = asks(settings);
     let shortcut = |digit: char| Shortcut::new(&[command(platform)], KeyName::Character(digit));
 
@@ -108,10 +68,13 @@ pub fn describe(settings: &Settings, seen: &Seen, messages: usize, platform: Pla
     entries.push(Entry::Heading("Open Links In".into()));
     let digits = ('1'..='9').map(Some).chain(std::iter::repeat(None));
     for (choice, digit) in choices.iter().zip(digits) {
-        let checked = !asks && primary.is_some_and(|primary| primary.place == choice.place);
-        let key = Key::from(PRIMARY).part(&place_key(&choice.place));
+        let checked = !asks
+            && primary
+                .as_ref()
+                .is_some_and(|primary| primary.place == choice.place);
+        let key = Key::from(PRIMARY).part(&place::key(&choice.place));
         let mut entry = Command::new(key, &choice.name)
-            .icon(icon(&choice.place))
+            .icon(place::icon(&choice.place))
             .checked(checked)
             .alternate(Modifier::Alt, format!("Start {}", choice.name));
         entry.shortcut = digit.map(shortcut);
@@ -134,6 +97,11 @@ pub fn describe(settings: &Settings, seen: &Seen, messages: usize, platform: Pla
             .shortcut(shortcut('v'))
             .into(),
     );
+    entries.push(
+        Command::new(SETTINGS, "Settings…")
+            .shortcut(shortcut(','))
+            .into(),
+    );
     entries.push(Command::new(FEEDBACK, "Send Feedback…").into());
     entries.push(Entry::Separator);
     entries.push(
@@ -142,9 +110,9 @@ pub fn describe(settings: &Settings, seen: &Seen, messages: usize, platform: Pla
             .into(),
     );
 
-    let icon = match (settings.tray.icon, primary) {
+    let icon = match (settings.tray.icon, &primary) {
         (TrayIcon::PrimaryBrowser, _) if asks => Icon::Symbol(Symbol::Ask),
-        (TrayIcon::PrimaryBrowser, Some(primary)) => icon(&primary.place),
+        (TrayIcon::PrimaryBrowser, Some(primary)) => place::icon(&primary.place),
         (TrayIcon::PrimaryBrowser, None) | (TrayIcon::Outline, _) => {
             Icon::Viareto("tray-outline".into())
         }
@@ -172,6 +140,6 @@ pub fn entered(key: &Key, settings: &Settings, seen: &Seen) -> Option<Entered> {
     let name = key.as_str().strip_prefix(PRIMARY)?.strip_prefix('/')?;
     choice::shown(settings, &seen.browsers)
         .into_iter()
-        .find(|choice| place_key(&choice.place) == name)
+        .find(|choice| place::key(&choice.place) == name)
         .map(|choice| Entered::Place(choice.place))
 }

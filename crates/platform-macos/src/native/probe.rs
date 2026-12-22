@@ -8,13 +8,18 @@ use std::time::{Duration, Instant};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSBitmapImageFileType, NSEvent, NSEventType, NSImageView, NSMenu, NSMenuItem, NSScreen, NSView,
+    NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType, NSButton,
+    NSControl, NSEvent, NSEventType, NSImageView, NSMenu, NSMenuItem, NSPopUpButton, NSScreen,
+    NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView, NSWindow,
+    NSWindowDelegate as _,
 };
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSDictionary, NSPoint, NSRunLoop, NSSize};
-use viareto_ui_model::{Icon, Modifier, Signal};
+use objc2_foundation::{
+    NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange, NSRunLoop, NSSize,
+};
+use viareto_ui_model::{Dialog, Icon, Modifier, Signal, Surface};
 
-use super::{flags, images, menu, text, with};
+use super::{controls, flags, images, list, menu, text, with};
 
 /// The shell without a screen. It stays on the main thread.
 #[derive(Debug)]
@@ -162,6 +167,308 @@ impl Probe {
             .is_some_and(|menu| choose(&menu, title))
     }
 
+    // The windows with a form.
+
+    fn window(&self, surface: Surface) -> Option<Retained<NSWindow>> {
+        with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            Some(window.window())
+        })
+    }
+
+    /// The sheet of the window, or the window itself.
+    fn front(&self, surface: Surface) -> Option<Retained<NSWindow>> {
+        let sheet = with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            window.sheet()
+        });
+        sheet
+            .map(|(_, window)| window)
+            .or_else(|| self.window(surface))
+    }
+
+    fn view(&self, surface: Surface, key: &str) -> Option<Retained<NSView>> {
+        controls::find(&*self.front(surface)?.contentView()?, key)
+    }
+
+    /// The title of the window and everything in it as text, one line per
+    /// control: its label for the screen reader and its value.
+    pub fn read(&self, surface: Surface) -> (String, Vec<String>) {
+        let Some(window) = self.front(surface) else {
+            return Default::default();
+        };
+        let mut lines = Vec::new();
+        if let Some(view) = window.contentView() {
+            read(&view, &mut lines);
+        }
+        (window.title().to_string(), lines)
+    }
+
+    /// Where the views with these keys are, as left, bottom, width and
+    /// height, and the size of the content.
+    pub fn areas(&self, surface: Surface, keys: &[&str]) -> (Vec<[f64; 4]>, [f64; 2]) {
+        let areas = keys
+            .iter()
+            .filter_map(|key| self.view(surface, key))
+            .map(|view| {
+                let area = view.convertRect_toView(view.bounds(), None);
+                [
+                    area.origin.x,
+                    area.origin.y,
+                    area.size.width,
+                    area.size.height,
+                ]
+            })
+            .collect();
+        let size = self
+            .front(surface)
+            .and_then(|window| window.contentView())
+            .map(|view| view.frame().size)
+            .unwrap_or(NSSize::ZERO);
+        (areas, [size.width, size.height])
+    }
+
+    /// Where the names of the lines of a list begin.
+    pub fn name_edges(&self, surface: Surface, key: &str) -> Vec<f64> {
+        let view = self.view(surface, key);
+        let Some(table) = view
+            .as_ref()
+            .and_then(|view| view.downcast_ref::<NSTableView>())
+        else {
+            return Vec::new();
+        };
+        (0..table.numberOfRows())
+            .filter_map(|row| table.viewAtColumn_row_makeIfNecessary(0, row, true))
+            .filter_map(|line| first_text(&line))
+            .map(|name| name.convertRect_toView(name.bounds(), None).origin.x)
+            .collect()
+    }
+
+    /// The upper left corner of the window.
+    pub fn corner(&self, surface: Surface) -> Option<[f64; 2]> {
+        let frame = self.window(surface)?.frame();
+        Some([frame.origin.x, frame.origin.y + frame.size.height])
+    }
+
+    /// Clicks a button or a check box.
+    pub fn press(&self, surface: Surface, key: &str) -> bool {
+        let view = self.view(surface, key);
+        let Some(button) = view
+            .as_ref()
+            .and_then(|view| view.downcast_ref::<NSButton>())
+        else {
+            return false;
+        };
+        // SAFETY: no sender is passed.
+        unsafe { button.performClick(None) };
+        true
+    }
+
+    /// Clicks a pane of the toolbar.
+    pub fn choose_pane(&self, surface: Surface, key: &str) -> bool {
+        let Some(toolbar) = self.window(surface).and_then(|window| window.toolbar()) else {
+            return false;
+        };
+        let item = toolbar
+            .items()
+            .iter()
+            .find(|item| item.itemIdentifier().to_string() == key);
+        let Some(item) = item else { return false };
+        let app = NSApplication::sharedApplication(self.mtm);
+        match item.action() {
+            // SAFETY: the action and its target are the ones of the item.
+            Some(action) => unsafe {
+                app.sendAction_to_from(action, item.target().as_deref(), Some(&item))
+            },
+            None => false,
+        }
+    }
+
+    /// Takes the entry with this title in a pop-up button.
+    pub fn select(&self, surface: Surface, key: &str, title: &str) -> bool {
+        let view = self.view(surface, key);
+        let popup = view
+            .as_ref()
+            .and_then(|view| view.downcast_ref::<NSPopUpButton>());
+        let Some(popup) = popup else { return false };
+        popup.selectItemWithTitle(&text(title));
+        if popup.selectedItem().is_none() {
+            return false;
+        }
+        // SAFETY: the action and its target are the ones of the control.
+        unsafe { popup.sendAction_to(popup.action(), popup.target().as_deref()) }
+    }
+
+    /// Gives the control the focus.
+    pub fn focus(&self, surface: Surface, key: &str) -> bool {
+        match (self.front(surface), self.view(surface, key)) {
+            (Some(window), Some(view)) => window.makeFirstResponder(Some(&view)),
+            _ => false,
+        }
+    }
+
+    /// Types into the control that has the focus.
+    pub fn write(&self, surface: Surface, typed: &str) {
+        let first = self
+            .front(surface)
+            .and_then(|window| window.firstResponder());
+        if let Some(editor) = first
+            .as_ref()
+            .and_then(|first| first.downcast_ref::<NSTextView>())
+        {
+            let all = NSRange::new(
+                editor.selectedRange().location,
+                editor.selectedRange().length,
+            );
+            // SAFETY: the text is a string, as the method wants it.
+            unsafe { editor.insertText_replacementRange(&text(typed), all) };
+        }
+    }
+
+    /// The text of the field with the focus.
+    pub fn written(&self, surface: Surface) -> Option<String> {
+        let first = self.front(surface)?.firstResponder()?;
+        let editor = first.downcast_ref::<NSTextView>()?;
+        Some(editor.string().to_string())
+    }
+
+    /// Presses a key while a list has the focus.
+    pub fn key_in_list(&self, surface: Surface, key: &str, code: u16, held: &[Modifier]) -> bool {
+        let Some(view) = self.view(surface, key) else {
+            return false;
+        };
+        let nothing = text("");
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            flags(held),
+            0.0,
+            view.window().map_or(0, |window| window.windowNumber()),
+            None,
+            &nothing,
+            &nothing,
+            false,
+            code,
+        );
+        if let Some(event) = &event {
+            view.keyDown(event);
+        }
+        event.is_some()
+    }
+
+    /// Selects a line of a list.
+    pub fn select_line(&self, surface: Surface, key: &str, row: usize) -> bool {
+        let view = self.view(surface, key);
+        let table = view
+            .as_ref()
+            .and_then(|view| view.downcast_ref::<NSTableView>());
+        let Some(table) = table else { return false };
+        table.selectRowIndexes_byExtendingSelection(&NSIndexSet::indexSetWithIndex(row), false);
+        true
+    }
+
+    /// Drags a line of a list before another one.
+    pub fn drag(&self, surface: Surface, key: &str, from: isize, to: isize) -> bool {
+        self.view(surface, key)
+            .is_some_and(|view| list::drag(&view, from, to))
+    }
+
+    /// Chooses an entry of the context menu of a line, or only reads the menu.
+    pub fn line_menu(
+        &self,
+        surface: Surface,
+        key: &str,
+        row: usize,
+        title: Option<&str>,
+    ) -> Vec<String> {
+        let menu = self
+            .view(surface, key)
+            .and_then(|view| list::context_menu(&view, row));
+        let Some(menu) = menu else { return Vec::new() };
+        if let Some(title) = title {
+            let item = menu.itemWithTitle(&text(title));
+            let app = NSApplication::sharedApplication(self.mtm);
+            if let Some(item) = item
+                && let Some(action) = item.action()
+            {
+                // SAFETY: the action and its target are the ones of the item.
+                unsafe { app.sendAction_to_from(action, item.target().as_deref(), Some(&item)) };
+            }
+        }
+        lines(&menu)
+    }
+
+    /// The title and the buttons of the alert in front of the window, with
+    /// their keys.
+    pub fn alert(&self, surface: Surface) -> Option<(String, Vec<(String, String)>)> {
+        let front = with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            window.sheet()
+        });
+        let (Dialog::Alert(wanted), _) = front? else {
+            return None;
+        };
+        let alert = super::alert::describe(&wanted, self.mtm);
+        let buttons = alert
+            .buttons()
+            .iter()
+            .map(|button| {
+                (
+                    button.title().to_string(),
+                    button.keyEquivalent().to_string(),
+                )
+            })
+            .collect();
+        Some((alert.messageText().to_string(), buttons))
+    }
+
+    /// Answers the alert in front of the window with one of its buttons.
+    pub fn answer(&self, surface: Surface, button: isize) -> bool {
+        let front = with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            window.sheet()
+        });
+        let Some((Dialog::Alert(wanted), window)) = front else {
+            return false;
+        };
+        let answer = NSAlertFirstButtonReturn + button;
+        super::window::answered(surface, &window, &wanted, answer);
+        true
+    }
+
+    /// Closes the window the way its red button does.
+    pub fn close(&self, surface: Surface) {
+        if let Some(window) = self.window(surface)
+            && let Some(delegate) = window.delegate()
+        {
+            delegate.windowShouldClose(&window);
+        }
+    }
+
+    /// The shortcuts that work while a window is in front.
+    pub fn shortcuts(&self) -> Vec<(String, String)> {
+        super::commands::shortcuts(self.mtm)
+    }
+
+    /// Draws a window with its title bar into a PNG file, or its sheet.
+    pub fn picture_of(&self, surface: Surface, file: &Path, dark: bool) -> std::io::Result<()> {
+        let missing = || std::io::Error::other("the window cannot be drawn");
+        let window = self.front(surface).ok_or_else(missing)?;
+        window.setAppearance(look(dark).as_deref());
+        self.wait(Duration::from_millis(50));
+        let content = window.contentView().ok_or_else(missing)?;
+        // SAFETY: the superview is used while the window lives.
+        let view = unsafe { content.superview() }.unwrap_or(content);
+        view.layoutSubtreeIfNeeded();
+        let written = write(&view, file);
+        window.setAppearance(None);
+        written
+    }
+
     fn tray_menu(&self) -> Option<Retained<NSMenu>> {
         with(|state| state.tray.as_ref().map(|tray| tray.menu.clone()))
     }
@@ -182,20 +489,88 @@ impl Probe {
         let missing = || std::io::Error::other("the picker cannot be drawn");
         let window = with(|state| state.picker.as_ref().map(|panel| panel.window.clone()))
             .ok_or_else(missing)?;
-        // SAFETY: both names are constants of the system.
-        let look = unsafe {
-            if dark {
-                NSAppearanceNameDarkAqua
-            } else {
-                NSAppearanceNameAqua
-            }
-        };
-        window.setAppearance(NSAppearance::appearanceNamed(look).as_deref());
+        window.setAppearance(look(dark).as_deref());
         self.wait(Duration::from_millis(50));
         let view: Retained<NSView> = window.contentView().ok_or_else(missing)?;
         let written = write(&view, file);
         window.setAppearance(None);
         written
+    }
+}
+
+fn look(dark: bool) -> Option<Retained<NSAppearance>> {
+    // SAFETY: both names are constants of the system.
+    let name = unsafe {
+        if dark {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    NSAppearance::appearanceNamed(name)
+}
+
+fn first_text(view: &NSView) -> Option<Retained<NSView>> {
+    view.subviews().iter().find_map(|view| {
+        let is_text = view
+            .downcast_ref::<NSTextField>()
+            .is_some_and(|field| !field.isEditable());
+        if is_text {
+            Some(view)
+        } else {
+            first_text(&view)
+        }
+    })
+}
+
+/// What a user sees and a screen reader says, in the order of the views.
+fn read(view: &NSView, lines: &mut Vec<String>) {
+    if view.isHidden() {
+        return;
+    }
+    let label = NSAccessibility::accessibilityLabel(view)
+        .map(|label| label.to_string())
+        .unwrap_or_default();
+    let is_enabled = view
+        .downcast_ref::<NSControl>()
+        .is_none_or(|control| control.isEnabled());
+    let end = if is_enabled { "" } else { " (disabled)" };
+    if let Some(popup) = view.downcast_ref::<NSPopUpButton>() {
+        let chosen = popup.titleOfSelectedItem();
+        let chosen = chosen.map(|title| title.to_string()).unwrap_or_default();
+        lines.push(format!("{label} = {chosen}{end}"));
+        return;
+    }
+    if let Some(button) = view.downcast_ref::<NSButton>() {
+        // The tag of a check box.
+        lines.push(if button.tag() == 1 {
+            let is_on = button.state() == objc2_app_kit::NSControlStateValueOn;
+            format!("[{}] {label}{end}", if is_on { "x" } else { " " })
+        } else {
+            format!("({label}){end}")
+        });
+        return;
+    }
+    if let Some(field) = view.downcast_ref::<NSTextField>() {
+        let value = field.stringValue();
+        lines.push(if field.isEditable() {
+            format!("{label} = \"{value}\"{end}")
+        } else {
+            value.to_string()
+        });
+        return;
+    }
+    if let Some(table) = view.downcast_ref::<NSTableView>() {
+        lines.push(format!("list {label}{end}"));
+        for row in 0..table.numberOfRows() {
+            if let Some(view) = table.viewAtColumn_row_makeIfNecessary(0, row, true) {
+                read(&view, lines);
+            }
+        }
+        return;
+    }
+    for view in view.subviews() {
+        read(&view, lines);
     }
 }
 

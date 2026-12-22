@@ -1,0 +1,1088 @@
+//! The settings window: its pages, and what a change in it means.
+//!
+//! Every setting of the file has one row here, except those that
+//! `tests::NOT_IN_THE_WINDOW` names. A row that needs something the platform
+//! does not have is left out; the feature ledger knows which.
+
+use viareto_core::choice::{self, Choice as Listed, LetterProblem};
+use viareto_core::feature::{Platform, Support};
+use viareto_core::links::expand::ShortHost;
+use viareto_core::request::Key as HeldKey;
+use viareto_core::settings::{IconSize, Settings, TrayIcon, default_alternative_key};
+use viareto_core::target::Target;
+use viareto_ui_model::{
+    Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
+    Item, Items, Key, Page, Reorder, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
+};
+
+use super::place;
+use crate::work::Seen;
+
+pub const GENERAL: &str = "general";
+const BROWSERS: &str = "browsers";
+const PICKER: &str = "picker";
+const LINKS: &str = "links";
+const ADVANCED: &str = "advanced";
+const PAGES: [&str; 5] = [GENERAL, BROWSERS, PICKER, LINKS, ADVANCED];
+
+const PRIMARY: &str = "primary";
+const ALTERNATIVE: &str = "alternative";
+const ALTERNATIVE_KEY: &str = "alternative-key";
+const TRAY_STYLE: &str = "tray-style";
+const ICON_SIZE: &str = "icon-size";
+const SHOWN: &str = "shown";
+const EXPAND_HOSTS: &str = "expand-hosts";
+const BECOME_DEFAULT: &str = "become-default";
+const ADD_HOST: &str = "add-host";
+const DELETE_DATA: &str = "delete-data";
+const FEEDBACK: &str = "feedback";
+/// The choice that opens the picker.
+const PROMPT: &str = "prompt";
+/// The choice for a destination that is set and not on this computer.
+const OTHER: &str = "other";
+
+// The dialogs.
+const CANCEL: &str = "cancel";
+const DELETE: &str = "delete";
+const HOST: &str = "host";
+const ADD: &str = "add";
+const CLOSE: &str = "close";
+
+/// A setting that is on or off.
+struct Toggle {
+    page: &'static str,
+    /// Its record in the feature ledger.
+    feature: &'static str,
+    key: &'static str,
+    label: &'static str,
+    help: Option<&'static str>,
+    words: &'static [&'static str],
+    get: fn(&Settings) -> bool,
+    set: fn(&mut Settings, bool),
+}
+
+const TOGGLES: [Toggle; 10] = [
+    Toggle {
+        page: PICKER,
+        feature: "picker.appearance",
+        key: "names",
+        label: "Show names",
+        help: None,
+        words: &["title", "label"],
+        get: |settings| settings.picker.names,
+        set: |settings, on| settings.picker.names = on,
+    },
+    Toggle {
+        page: PICKER,
+        feature: "picker.appearance",
+        key: "link",
+        label: "Show the link",
+        help: None,
+        words: &["address", "URL"],
+        get: |settings| settings.picker.link,
+        set: |settings, on| settings.picker.link = on,
+    },
+    Toggle {
+        page: PICKER,
+        feature: "browsers.profiles",
+        key: "badges",
+        label: "Mark profiles with their picture",
+        help: None,
+        words: &["badge", "avatar", "initials"],
+        get: |settings| settings.picker.badges,
+        set: |settings, on| settings.picker.badges = on,
+    },
+    Toggle {
+        page: PICKER,
+        feature: "picker.prompt",
+        key: "running-only",
+        label: "Offer only browsers that are running",
+        help: Some("When none is running, all are offered."),
+        words: &["open", "active"],
+        get: |settings| settings.picker.running_only,
+        set: |settings, on| settings.picker.running_only = on,
+    },
+    Toggle {
+        page: PICKER,
+        feature: "picker.skip-when-locked",
+        key: "skip-when-locked",
+        label: "Do not ask while the screen is locked",
+        help: Some("The link opens in the first browser of the list."),
+        words: &["lock"],
+        get: |settings| settings.picker.skip_when_locked,
+        set: |settings, on| settings.picker.skip_when_locked = on,
+    },
+    Toggle {
+        page: LINKS,
+        feature: "links.unwrap",
+        key: "unwrap",
+        label: "Take links out of redirect pages",
+        help: Some("Opens the destination directly. Nothing is sent for this."),
+        words: &["redirect", "safe links", "protection"],
+        get: |settings| settings.links.unwrap,
+        set: |settings, on| settings.links.unwrap = on,
+    },
+    Toggle {
+        page: LINKS,
+        feature: "links.unwrap",
+        key: "open-protected",
+        label: "Use the destination for the rules only",
+        help: Some("The link opens the way it came, through the redirect page."),
+        words: &["redirect", "safe links", "protection"],
+        get: |settings| settings.links.open_protected,
+        set: |settings, on| settings.links.open_protected = on,
+    },
+    Toggle {
+        page: LINKS,
+        feature: "links.expand",
+        key: "expand",
+        label: "Follow shortened links",
+        help: Some(
+            "Asks the shortening service where the link leads. Without it, rules see the short link.",
+        ),
+        words: &["short", "expand", "network"],
+        get: |settings| settings.links.expand,
+        set: |settings, on| settings.links.expand = on,
+    },
+    Toggle {
+        page: LINKS,
+        feature: "links.tracking",
+        key: "clean",
+        label: "Remove tracking parameters",
+        help: None,
+        words: &["privacy", "clean", "utm"],
+        get: |settings| settings.links.clean,
+        set: |settings, on| settings.links.clean = on,
+    },
+    Toggle {
+        page: LINKS,
+        feature: "links.https",
+        key: "https",
+        label: "Prefer HTTPS",
+        help: Some("For links that no rule handles, except local addresses."),
+        words: &["secure", "http", "encryption"],
+        get: |settings| settings.links.https,
+        set: |settings, on| settings.links.https = on,
+    },
+];
+
+/// Whether the platform can have a feature at all.
+fn is_possible(feature: &str, platform: Platform) -> bool {
+    viareto_core::catalog::FEATURES
+        .iter()
+        .find(|record| record.key == feature)
+        .is_none_or(|record| !matches!(record.support(platform), Support::Unavailable { .. }))
+}
+
+pub type Edit = Box<dyn FnOnce(&mut Settings)>;
+
+/// What the user wants beyond the window itself.
+pub enum Wish {
+    Nothing,
+    Change(Edit),
+    BecomeDefault,
+    DeleteAll,
+    Feedback,
+}
+
+fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
+    Wish::Change(Box::new(edit))
+}
+
+enum Open {
+    DeleteAll,
+    /// The host that the user types.
+    Host {
+        typed: String,
+        problem: Option<&'static str>,
+    },
+    Failed(String),
+}
+
+/// What the window knows beside the settings.
+pub struct Window {
+    page: Key,
+    selected: Vec<(&'static str, Vec<Key>)>,
+    /// Letters that were refused, as the user typed them, by the place.
+    refused: Vec<(String, String, LetterProblem)>,
+    open: Option<Open>,
+}
+
+impl Window {
+    /// `page` is the one that was open last.
+    pub fn new(page: Option<&str>) -> Window {
+        let page = page
+            .filter(|page| PAGES.contains(page))
+            .unwrap_or(GENERAL)
+            .into();
+        Window {
+            page,
+            selected: Vec::new(),
+            refused: Vec::new(),
+            open: None,
+        }
+    }
+
+    pub fn page(&self) -> &str {
+        self.page.as_str()
+    }
+
+    /// Tells the user that a change was not saved.
+    pub fn fail(&mut self, problem: String) {
+        self.open = Some(Open::Failed(problem));
+    }
+
+    /// Closes the dialog in front. `false` when there is none, so the window
+    /// itself closes.
+    pub fn dismiss(&mut self) -> bool {
+        self.open.take().is_some()
+    }
+
+    // The description.
+
+    pub fn describe(
+        &self,
+        settings: &Settings,
+        seen: &Seen,
+        platform: Platform,
+    ) -> (Content, Option<Dialog>) {
+        let page = |key: &str, label: &str, symbol, sections| {
+            Page::new(key, label, sections).icon(Icon::Symbol(symbol))
+        };
+        let form = Form {
+            title: "Settings".to_owned(),
+            page: self.page.clone(),
+            pages: vec![
+                page(
+                    GENERAL,
+                    "General",
+                    Symbol::Settings,
+                    general(settings, seen, platform),
+                ),
+                page(
+                    BROWSERS,
+                    "Browsers",
+                    Symbol::Browser,
+                    self.browsers(settings, seen, platform),
+                ),
+                page(PICKER, "Picker", Symbol::Ask, picker(settings, platform)),
+                page(LINKS, "Links", Symbol::Link, self.links(settings, platform)),
+                page(ADVANCED, "Advanced", Symbol::Advanced, advanced()),
+            ],
+            buttons: Vec::new(),
+        };
+        (Content::Form(form), self.open.as_ref().map(dialog))
+    }
+
+    fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
+        let list = choice::all(settings, &seen.browsers);
+        let asks = settings.primary == Some(Target::Prompt);
+        let primary = place::primary(settings, &seen.browsers).map(|choice| choice.place.target());
+        let primary = if asks {
+            Some(Target::Prompt)
+        } else {
+            // A destination that is gone is shown as such.
+            settings.primary.clone().or(primary)
+        };
+        let mut sections = vec![Section::new(vec![
+            destination(PRIMARY, "Primary browser", &list, primary.as_ref(), seen)
+                .help("Opens every link that no rule handles.")
+                .words(&["default", "main"]),
+            destination(
+                ALTERNATIVE,
+                "Alternative browser",
+                &list,
+                Some(&settings.alternative),
+                seen,
+            )
+            .help("Opens the link while you hold the key below.")
+            .words(&["second", "modifier"]),
+            alternative_key(settings, platform),
+        ])];
+        let reorder = match platform {
+            Platform::Macos => {
+                "Drag a browser to change the order, or press Option and an arrow key."
+            }
+            Platform::Windows | Platform::Linux => {
+                "Drag a browser to change the order, or press Alt and an arrow key."
+            }
+        };
+        let shown = Row::new(
+            SHOWN,
+            "Shown browsers",
+            Control::Items(Items {
+                items: list.iter().map(|choice| self.line(choice)).collect(),
+                selected: self.selected(SHOWN),
+                empty: "No browser was found.".to_owned(),
+                reorder: Some(Reorder {
+                    up: "Move Up".to_owned(),
+                    down: "Move Down".to_owned(),
+                }),
+                ..Items::default()
+            }),
+        )
+        .words(&["order", "hide", "letter", "profile", "private"]);
+        sections.push(
+            Section::new(vec![shown])
+                .title("In the Picker and the Menu")
+                .note(format!(
+                    "A letter chooses the browser in the picker. {reorder}"
+                )),
+        );
+        let mut notes: Vec<Row> = Vec::new();
+        if let Some(problem) = &seen.problem {
+            notes.push(note(
+                "no-browsers",
+                "The browsers cannot be listed",
+                Tone::Error,
+                problem,
+            ));
+        }
+        for browser in &seen.browsers {
+            if browser.profiles_unknown.is_some()
+                && let Some(why) = choice::why_no_profiles(browser)
+            {
+                notes.push(note(
+                    &format!("profiles-unknown/{}", browser.id.as_str()),
+                    &format!("The profiles of {} are not listed", browser.name),
+                    Tone::Info,
+                    why,
+                ));
+            }
+        }
+        if !notes.is_empty() {
+            sections.push(Section::new(notes));
+        }
+        sections
+    }
+
+    fn line(&self, listed: &Listed) -> Item {
+        let place = place::key(&listed.place);
+        let refused = self.refused.iter().find(|(key, ..)| *key == place);
+        let key = Key::from(SHOWN).part(&place);
+        let letter = match refused {
+            Some((_, typed, _)) => typed.clone(),
+            None => listed.letter.map(String::from).unwrap_or_default(),
+        };
+        let mut item = Item::new(key.clone(), &listed.name);
+        item.icon = Some(place::icon(&listed.place));
+        item.badge = place::badge(&listed.place);
+        item.problem = refused.map(|(.., problem)| problem.to_string());
+        item.rows = vec![
+            Row::new(
+                key.part("on"),
+                format!("Show {}", listed.name),
+                Control::Switch(listed.shown),
+            ),
+            Row::new(
+                key.part("letter"),
+                format!("Letter for {}", listed.name),
+                Control::Text(TextField {
+                    text: letter,
+                    example: String::new(),
+                    kind: TextKind::Letter,
+                }),
+            ),
+        ];
+        item
+    }
+
+    fn links(&self, settings: &Settings, platform: Platform) -> Vec<Section> {
+        let mut rows = toggles(LINKS, settings, platform);
+        for row in &mut rows {
+            // Without the first one there is nothing the second could change.
+            if row.key.as_str() == "open-protected" {
+                row.enabled = settings.links.unwrap;
+            }
+        }
+        let hosts = settings.links.expand_hosts.iter().enumerate();
+        let hosts = Row::new(
+            EXPAND_HOSTS,
+            "More shortening services",
+            Control::Items(Items {
+                items: hosts
+                    .map(|(index, host)| Item::new(host_key(index), host))
+                    .collect(),
+                selected: self.selected(EXPAND_HOSTS),
+                empty: "Viareto knows the common services.".to_owned(),
+                remove: Some("Remove".to_owned()),
+                buttons: vec![
+                    Button::new(ADD_HOST, "Add…")
+                        .icon(Icon::Symbol(Symbol::Add))
+                        .enabled(settings.links.expand),
+                ],
+                ..Items::default()
+            }),
+        )
+        .words(&["short", "host", "domain"])
+        .enabled(settings.links.expand);
+        vec![
+            Section::new(rows),
+            Section::new(vec![hosts])
+                .title("More Shortening Services")
+                .note("Your company may have its own, such as go.example.com."),
+        ]
+    }
+
+    fn selected(&self, list: &str) -> Vec<Key> {
+        self.selected
+            .iter()
+            .find(|(of, _)| *of == list)
+            .map(|(_, keys)| keys.clone())
+            .unwrap_or_default()
+    }
+
+    // The changes. The application has checked that the control is there.
+
+    pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
+        match change {
+            Change::Pressed(_) => self.pressed(key.as_str(), settings),
+            Change::Switched(on) => switched(key, *on, settings, seen),
+            Change::Chosen(chosen) => choose(key.as_str(), chosen, settings, seen),
+            Change::Typed(text) => self.typed(key, text, settings, seen),
+            Change::Selected(keys) => {
+                for list in [SHOWN, EXPAND_HOSTS] {
+                    if key.as_str() == list {
+                        self.selected.retain(|(of, _)| *of != list);
+                        self.selected.push((list, keys.clone()));
+                    }
+                }
+                Wish::Nothing
+            }
+            Change::Moved { item, before } => moved(item, before.as_ref(), settings, seen),
+            Change::Removed(keys) => {
+                self.selected.retain(|(of, _)| *of != EXPAND_HOSTS);
+                let mut gone: Vec<String> = Vec::new();
+                for (index, host) in settings.links.expand_hosts.iter().enumerate() {
+                    if keys.contains(&host_key(index)) {
+                        gone.push(host.clone());
+                    }
+                }
+                self::change(move |settings| {
+                    settings
+                        .links
+                        .expand_hosts
+                        .retain(|host| !gone.contains(host));
+                })
+            }
+            Change::Opened(_) | Change::Recorded(_) | Change::Files(_) => Wish::Nothing,
+        }
+    }
+
+    fn pressed(&mut self, key: &str, settings: &Settings) -> Wish {
+        if PAGES.contains(&key) {
+            self.page = key.into();
+            self.refused.clear();
+            return Wish::Nothing;
+        }
+        match key {
+            BECOME_DEFAULT => return Wish::BecomeDefault,
+            FEEDBACK => return Wish::Feedback,
+            DELETE_DATA => self.open = Some(Open::DeleteAll),
+            ADD_HOST => {
+                self.open = Some(Open::Host {
+                    typed: String::new(),
+                    problem: None,
+                });
+            }
+            CANCEL | CLOSE => self.open = None,
+            DELETE => {
+                self.open = None;
+                self.refused.clear();
+                self.selected.clear();
+                return Wish::DeleteAll;
+            }
+            ADD => return self.add_host(settings),
+            _ => {}
+        }
+        Wish::Nothing
+    }
+
+    fn add_host(&mut self, settings: &Settings) -> Wish {
+        let Some(Open::Host { typed, problem }) = &mut self.open else {
+            return Wish::Nothing;
+        };
+        let host = typed.trim().to_lowercase();
+        if ShortHost::parse(&host).is_none() {
+            *problem = Some("Type a host such as go.example.com, or *.example.com.");
+            return Wish::Nothing;
+        }
+        self.open = None;
+        if settings.links.expand_hosts.contains(&host) {
+            return Wish::Nothing;
+        }
+        self::change(move |settings| settings.links.expand_hosts.push(host))
+    }
+
+    fn typed(&mut self, key: &Key, text: &str, settings: &Settings, seen: &Seen) -> Wish {
+        if key.as_str() == HOST {
+            self.open = Some(Open::Host {
+                typed: text.to_owned(),
+                problem: None,
+            });
+            return Wish::Nothing;
+        }
+        let Some(choice) = listed(key, Some("letter"), settings, seen) else {
+            return Wish::Nothing;
+        };
+        let place = place::key(&choice.place);
+        let target = choice.place.target();
+        self.refused.retain(|(refused, ..)| *refused != place);
+        match choice::read_letter(settings, &seen.browsers, &target, text) {
+            Ok(letter) if letter == choice.letter => Wish::Nothing,
+            Ok(letter) => {
+                let browsers = seen.browsers.clone();
+                self::change(move |settings| {
+                    choice::set_letter(settings, &browsers, &target, letter);
+                })
+            }
+            Err(problem) => {
+                self.refused.push((place, text.to_owned(), problem));
+                Wish::Nothing
+            }
+        }
+    }
+}
+
+fn general(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
+    let status = |text: &str, tone| {
+        Row::new(
+            "default-browser",
+            "Default browser",
+            Control::Value {
+                text: text.to_owned(),
+                tone,
+                code: false,
+            },
+        )
+    };
+    let status = match seen.is_default {
+        Some(true) => status("Viareto receives the links you click.", Tone::Plain),
+        Some(false) => Row::new(
+            "not-default",
+            "Viareto is not the default browser",
+            Control::Note {
+                tone: Tone::Warning,
+                text: "The links you click do not reach it.".to_owned(),
+                buttons: vec![Button::new(BECOME_DEFAULT, "Make Default…")],
+            },
+        ),
+        None => status(
+            "The system does not say which browser is the default one.",
+            Tone::Secondary,
+        ),
+    };
+    let mut sections = vec![Section::new(vec![status.words(&["default", "links"])])];
+    if is_possible("tray.icon-style", platform) {
+        let label = match platform {
+            Platform::Macos => "Icon in the menu bar",
+            Platform::Windows => "Icon in the notification area",
+            Platform::Linux => "Icon in the panel",
+        };
+        let styles = [
+            TrayIcon::Outline,
+            TrayIcon::Filled,
+            TrayIcon::PrimaryBrowser,
+        ];
+        sections.push(Section::new(vec![
+            Row::new(
+                TRAY_STYLE,
+                label,
+                Control::Choice {
+                    options: styles
+                        .map(|style| Choice::new(style_key(style), style_name(style)))
+                        .to_vec(),
+                    chosen: Some(style_key(settings.tray.icon).into()),
+                },
+            )
+            .words(&["tray", "status", "menu bar"]),
+        ]));
+    }
+    sections
+}
+
+fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
+    let sizes = [IconSize::Small, IconSize::Medium, IconSize::Large];
+    let mut rows = Vec::new();
+    if is_possible("picker.appearance", platform) {
+        rows.push(Row::new(
+            ICON_SIZE,
+            "Icon size",
+            Control::Choice {
+                options: sizes
+                    .map(|size| Choice::new(size_key(size), size_name(size)))
+                    .to_vec(),
+                chosen: Some(size_key(settings.picker.icon_size).into()),
+            },
+        ));
+    }
+    rows.extend(toggles(PICKER, settings, platform));
+    vec![Section::new(rows)]
+}
+
+fn advanced() -> Vec<Section> {
+    vec![Section::new(vec![
+        Row::new(
+            "data",
+            "Settings and data",
+            Control::Buttons(vec![
+                Button::new(DELETE_DATA, "Delete Everything…").role(ButtonRole::Destructive),
+            ]),
+        )
+        .words(&["reset", "erase", "remove"]),
+        Row::new(
+            "support",
+            "Support",
+            Control::Buttons(vec![
+                Button::new(FEEDBACK, "Send Feedback").look(ButtonLook::Link),
+            ]),
+        )
+        .words(&["help", "contact", "bug"]),
+    ])]
+}
+
+fn dialog(open: &Open) -> Dialog {
+    let cancel = || Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel);
+    match open {
+        Open::DeleteAll => Dialog::Alert(Alert {
+            title: "Delete all settings, rules and history?".to_owned(),
+            text: "Viareto then behaves as if it had just been installed. This cannot be undone."
+                .to_owned(),
+            tone: Tone::Warning,
+            buttons: vec![
+                Button::new(DELETE, "Delete Everything").role(ButtonRole::Destructive),
+                cancel(),
+            ],
+        }),
+        Open::Host { typed, problem } => {
+            let mut row = Row::new(
+                HOST,
+                "Host",
+                Control::Text(TextField {
+                    text: typed.clone(),
+                    example: "go.example.com".to_owned(),
+                    kind: TextKind::Line,
+                }),
+            )
+            .help("Viareto asks this host where its links lead. *.example.com includes every host below it.");
+            row.problem = problem.map(str::to_owned);
+            Dialog::Sheet(Sheet {
+                title: "Add a Shortening Service".to_owned(),
+                sections: vec![Section::new(vec![row])],
+                buttons: vec![cancel(), Button::new(ADD, "Add").role(ButtonRole::Default)],
+            })
+        }
+        Open::Failed(problem) => Dialog::Alert(Alert {
+            title: "The change was not saved".to_owned(),
+            text: problem.clone(),
+            tone: Tone::Error,
+            buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
+        }),
+    }
+}
+
+fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {
+    Row::new(
+        key,
+        label,
+        Control::Note {
+            tone,
+            text: text.to_owned(),
+            buttons: Vec::new(),
+        },
+    )
+}
+
+fn toggles(page: &str, settings: &Settings, platform: Platform) -> Vec<Row> {
+    TOGGLES
+        .iter()
+        .filter(|toggle| toggle.page == page && is_possible(toggle.feature, platform))
+        .map(|toggle| {
+            let row = Row::new(
+                toggle.key,
+                toggle.label,
+                Control::Switch((toggle.get)(settings)),
+            )
+            .words(toggle.words);
+            match toggle.help {
+                Some(help) => row.help(help),
+                None => row,
+            }
+        })
+        .collect()
+}
+
+/// A row that chooses a browser, a profile, a private window or the picker.
+fn destination(
+    key: &str,
+    label: &str,
+    list: &[Listed],
+    target: Option<&Target>,
+    seen: &Seen,
+) -> Row {
+    let mut options: Vec<Choice> = list
+        .iter()
+        .map(|choice| {
+            let mut option = Choice::new(Key::new(place::key(&choice.place)), &choice.name)
+                .icon(place::icon(&choice.place));
+            option.badge = place::badge(&choice.place);
+            option
+        })
+        .collect();
+    options.push(Choice::new(PROMPT, "Ask every time").icon(Icon::Symbol(Symbol::Ask)));
+    let chosen = target.map(|target| {
+        if *target == Target::Prompt {
+            return Key::from(PROMPT);
+        }
+        if let Some(choice) = choice::find(list, target) {
+            return Key::new(place::key(&choice.place));
+        }
+        // It stays set until the user chooses another one.
+        let is_browser = matches!(target, Target::Browser(_) | Target::Private(_));
+        let name = if is_browser && seen.problem.is_none() {
+            format!("{} (not installed)", target.label())
+        } else {
+            target.label()
+        };
+        options.push(Choice::new(OTHER, name));
+        OTHER.into()
+    });
+    Row::new(key, label, Control::Choice { options, chosen })
+}
+
+fn alternative_key(settings: &Settings, platform: Platform) -> Row {
+    let (keys, help): (&[HeldKey], &str) = match platform {
+        Platform::Macos => (
+            &HeldKey::ALL,
+            "In most browsers the other keys mean something in a click already: Command opens a \
+             tab in the background, Shift a new window, Option downloads the link, and Control \
+             opens a menu.",
+        ),
+        Platform::Windows | Platform::Linux => (
+            &[
+                HeldKey::Shift,
+                HeldKey::Control,
+                HeldKey::Alt,
+                HeldKey::Meta,
+            ],
+            "In most browsers these keys mean something in a click already: Ctrl opens a tab in \
+             the background, Shift a new window, and Alt downloads the link.",
+        ),
+    };
+    let chosen = settings
+        .alternative_key
+        .unwrap_or_else(|| default_alternative_key(platform));
+    let mut options: Vec<Choice> = keys
+        .iter()
+        .map(|&key| Choice::new(key.key(), key_name(key, platform)))
+        .collect();
+    if !keys.contains(&chosen) {
+        // Settings from another platform.
+        let mut foreign = Choice::new(chosen.key(), key_name(chosen, platform));
+        foreign.enabled = false;
+        options.push(foreign);
+    }
+    Row::new(
+        ALTERNATIVE_KEY,
+        "Key for the alternative",
+        Control::Choice {
+            options,
+            chosen: Some(chosen.key().into()),
+        },
+    )
+    .help(help)
+    .words(&["modifier", "hold", "shortcut"])
+}
+
+const fn key_name(key: HeldKey, platform: Platform) -> &'static str {
+    match (key, platform) {
+        (HeldKey::Fn, _) => "Fn",
+        (HeldKey::Shift, _) => "Shift",
+        (HeldKey::Control, Platform::Macos) => "Control",
+        (HeldKey::Control, _) => "Ctrl",
+        (HeldKey::Alt, Platform::Macos) => "Option",
+        (HeldKey::Alt, _) => "Alt",
+        (HeldKey::Meta, Platform::Macos) => "Command",
+        (HeldKey::Meta, Platform::Windows) => "Windows key",
+        (HeldKey::Meta, Platform::Linux) => "Super",
+    }
+}
+
+const fn style_key(style: TrayIcon) -> &'static str {
+    match style {
+        TrayIcon::Outline => "outline",
+        TrayIcon::Filled => "filled",
+        TrayIcon::PrimaryBrowser => "primary-browser",
+    }
+}
+
+const fn style_name(style: TrayIcon) -> &'static str {
+    match style {
+        TrayIcon::Outline => "Outline",
+        TrayIcon::Filled => "Filled",
+        TrayIcon::PrimaryBrowser => "Icon of the primary browser",
+    }
+}
+
+const fn size_key(size: IconSize) -> &'static str {
+    match size {
+        IconSize::Small => "small",
+        IconSize::Medium => "medium",
+        IconSize::Large => "large",
+    }
+}
+
+const fn size_name(size: IconSize) -> &'static str {
+    match size {
+        IconSize::Small => "Small",
+        IconSize::Medium => "Medium",
+        IconSize::Large => "Large",
+    }
+}
+
+fn host_key(index: usize) -> Key {
+    Key::from(EXPAND_HOSTS).part(&index.to_string())
+}
+
+/// The browser behind an item of the list, or behind a control in its line.
+fn listed(key: &Key, part: Option<&str>, settings: &Settings, seen: &Seen) -> Option<Listed> {
+    choice::all(settings, &seen.browsers)
+        .into_iter()
+        .find(|choice| {
+            let item = Key::from(SHOWN).part(&place::key(&choice.place));
+            match part {
+                Some(part) => *key == item.part(part),
+                None => *key == item,
+            }
+        })
+}
+
+fn switched(key: &Key, on: bool, settings: &Settings, seen: &Seen) -> Wish {
+    if let Some(toggle) = TOGGLES.iter().find(|toggle| toggle.key == key.as_str()) {
+        let set = toggle.set;
+        return change(move |settings| set(settings, on));
+    }
+    let Some(choice) = listed(key, Some("on"), settings, seen) else {
+        return Wish::Nothing;
+    };
+    let target = choice.place.target();
+    let browsers = seen.browsers.clone();
+    change(move |settings| choice::set_shown(settings, &browsers, &target, on))
+}
+
+fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
+    let target = || {
+        if chosen.as_str() == PROMPT {
+            return Some(Target::Prompt);
+        }
+        choice::all(settings, &seen.browsers)
+            .iter()
+            .find(|choice| place::key(&choice.place) == chosen.as_str())
+            .map(|choice| choice.place.target())
+    };
+    match key {
+        PRIMARY => match target() {
+            Some(target) => change(move |settings| settings.primary = Some(target)),
+            None => Wish::Nothing,
+        },
+        ALTERNATIVE => match target() {
+            Some(target) => change(move |settings| settings.alternative = target),
+            None => Wish::Nothing,
+        },
+        ALTERNATIVE_KEY => match HeldKey::from_key(chosen.as_str()) {
+            Some(key) => change(move |settings| settings.alternative_key = Some(key)),
+            None => Wish::Nothing,
+        },
+        TRAY_STYLE => [
+            TrayIcon::Outline,
+            TrayIcon::Filled,
+            TrayIcon::PrimaryBrowser,
+        ]
+        .into_iter()
+        .find(|style| style_key(*style) == chosen.as_str())
+        .map_or(Wish::Nothing, |style| {
+            change(move |settings| settings.tray.icon = style)
+        }),
+        ICON_SIZE => [IconSize::Small, IconSize::Medium, IconSize::Large]
+            .into_iter()
+            .find(|size| size_key(*size) == chosen.as_str())
+            .map_or(Wish::Nothing, |size| {
+                change(move |settings| settings.picker.icon_size = size)
+            }),
+        _ => Wish::Nothing,
+    }
+}
+
+fn moved(item: &Key, before: Option<&Key>, settings: &Settings, seen: &Seen) -> Wish {
+    let Some(choice) = listed(item, None, settings, seen) else {
+        return Wish::Nothing;
+    };
+    let target = choice.place.target();
+    let before = before
+        .and_then(|before| listed(before, None, settings, seen))
+        .map(|choice| choice.place.target());
+    let browsers = seen.browsers.clone();
+    change(move |settings| choice::move_before(settings, &browsers, &target, before.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Settings without a row, each with the reason.
+    pub const NOT_IN_THE_WINDOW: [(&str, &str); 3] = [
+        ("rules", "the page for rules is issue 20"),
+        ("links.run_script", "the script editor is issue 27"),
+        ("links.script", "the script editor is issue 27"),
+    ];
+
+    #[test]
+    fn every_row_belongs_to_a_record_of_the_ledger() {
+        for feature in TOGGLES
+            .iter()
+            .map(|toggle| toggle.feature)
+            .chain(["tray.icon-style", "picker.appearance"])
+        {
+            assert!(
+                viareto_core::catalog::FEATURES
+                    .iter()
+                    .any(|record| record.key == feature),
+                "{feature}"
+            );
+        }
+        assert!(!is_possible("rules.airdrop", Platform::Linux));
+        assert!(is_possible("rules.airdrop", Platform::Macos));
+    }
+
+    /// The names of all settings, with the objects opened up.
+    fn names(value: &serde_json::Value, path: &str, found: &mut Vec<(String, String)>) {
+        match value {
+            // A destination is one setting.
+            serde_json::Value::Object(fields) if !["primary", "alternative"].contains(&path) => {
+                for (name, value) in fields {
+                    let path = if path.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{path}.{name}")
+                    };
+                    names(value, &path, found);
+                }
+            }
+            value => found.push((path.to_owned(), value.to_string())),
+        }
+    }
+
+    fn all_settings(settings: &Settings) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        names(
+            &serde_json::to_value(settings).expect("settings are JSON"),
+            "",
+            &mut found,
+        );
+        found
+    }
+
+    /// Something else than what the control shows.
+    fn other_values(control: &Control) -> Vec<Change> {
+        match control {
+            Control::Switch(on) => vec![Change::Switched(!on)],
+            Control::Choice { options, chosen } => options
+                .iter()
+                .filter(|option| Some(&option.key) != chosen.as_ref())
+                .map(|option| Change::Chosen(option.key.clone()))
+                .collect(),
+            Control::Text(_) => vec![Change::Typed("q".to_owned())],
+            Control::Items(items) => {
+                let mut changes = Vec::new();
+                if items.remove.is_some() && !items.items.is_empty() {
+                    changes.push(Change::Removed(vec![items.items[0].key.clone()]));
+                }
+                if items.reorder.is_some() && items.items.len() > 1 {
+                    changes.push(Change::Moved {
+                        item: items.items[0].key.clone(),
+                        before: None,
+                    });
+                }
+                changes
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_setting_has_exactly_one_row() {
+        use viareto_core::ports::Catalog as _;
+        use viareto_core::ports::fake::FakeSystem;
+
+        for platform in Platform::ALL {
+            let settings = Settings {
+                primary: Some(Target::browser("firefox")),
+                alternative_key: Some(HeldKey::Shift),
+                links: viareto_core::settings::Links {
+                    expand_hosts: vec!["go.example".to_owned()],
+                    ..Default::default()
+                },
+                ..Settings::default()
+            };
+            let seen = Seen {
+                browsers: FakeSystem::with_browsers().browsers().unwrap(),
+                ..Seen::default()
+            };
+            let mut window = Window::new(None);
+            let (Content::Form(form), None) = window.describe(&settings, &seen, platform) else {
+                panic!("the settings are a form");
+            };
+            let before = all_settings(&settings);
+            let mut rows: Vec<(String, String)> = Vec::new();
+            let all = form
+                .pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.rows);
+            for row in all {
+                let inner: Vec<&Row> = match &row.control {
+                    Control::Items(items) => {
+                        items.items.iter().flat_map(|item| &item.rows).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                for part in std::iter::once(row).chain(inner) {
+                    for change in other_values(&part.control) {
+                        let Wish::Change(edit) = window.used(&part.key, &change, &settings, &seen)
+                        else {
+                            panic!("{} does nothing with {change:?}", part.key);
+                        };
+                        let mut changed = settings.clone();
+                        edit(&mut changed);
+                        let after = all_settings(&changed);
+                        assert_eq!(before.len(), after.len(), "{}", part.key);
+                        for (old, new) in before.iter().zip(&after) {
+                            if old != new {
+                                rows.push((old.0.clone(), row.key.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            rows.sort();
+            rows.dedup();
+            let mut missing: Vec<&str> = Vec::new();
+            for (setting, _) in &before {
+                let of: Vec<&str> = rows
+                    .iter()
+                    .filter(|(name, _)| name == setting)
+                    .map(|(_, row)| row.as_str())
+                    .collect();
+                match of.as_slice() {
+                    [] => missing.push(setting),
+                    [_] => {}
+                    several => panic!("{setting} has several rows: {several:?}"),
+                }
+            }
+            missing.sort_unstable();
+            let mut expected = NOT_IN_THE_WINDOW.map(|(name, _)| name);
+            expected.sort_unstable();
+            assert_eq!(missing, expected, "{}", platform.name());
+        }
+    }
+}

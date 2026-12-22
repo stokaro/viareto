@@ -4,7 +4,7 @@ use viareto_core::ports::fake::{FakeStore, FakeSystem};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
-use viareto_ui_model::{Arrived, Entry, Picker, Sender, Tray, audit};
+use viareto_ui_model::{Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Tray, audit};
 
 use crate::work::{self, Desk};
 
@@ -15,6 +15,9 @@ struct Bench {
     /// What the shell shows now.
     tray: Option<Frame>,
     picker: Option<Frame>,
+    options: Option<Frame>,
+    /// How often the settings window was shown or drawn again.
+    drawn: usize,
     told: Vec<String>,
     claims: usize,
     quits: usize,
@@ -38,6 +41,8 @@ impl Bench {
             app: App::new(FakeStore::with_settings(&content), platform),
             tray: None,
             picker: None,
+            options: None,
+            drawn: 0,
             told: Vec::new(),
             claims: 0,
             quits: 0,
@@ -65,10 +70,15 @@ impl Bench {
                     match frame.surface {
                         Surface::TrayMenu => self.tray = Some(frame),
                         Surface::Picker => self.picker = Some(frame),
+                        Surface::Settings => {
+                            self.drawn += 1;
+                            self.options = Some(frame);
+                        }
                         other => panic!("{other:?} is not built"),
                     }
                 }
                 Effect::Hide(Surface::Picker) => self.picker = None,
+                Effect::Hide(Surface::Settings) => self.options = None,
                 Effect::Hide(other) => panic!("{other:?} is not built"),
                 Effect::Do(job) if self.hold => self.held.push(job),
                 Effect::Do(job) => self.run(job),
@@ -98,16 +108,62 @@ impl Bench {
     }
 
     fn press(&mut self, surface: Surface, key: &str, held: &[Modifier]) {
+        self.act(
+            surface,
+            Action::Used(key.into(), Change::Pressed(held.to_vec())),
+        );
+    }
+
+    fn act(&mut self, surface: Surface, action: Action) {
         let frame = match surface {
             Surface::TrayMenu => &self.tray,
+            Surface::Settings => &self.options,
             _ => &self.picker,
         };
         let serial = frame.as_ref().expect("the surface is open").serial;
         self.signal(Signal::Used(Event {
             surface,
             serial,
-            action: Action::Used(key.into(), Change::Pressed(held.to_vec())),
+            action,
         }));
+    }
+
+    /// Changes a control of the settings window.
+    fn set(&mut self, key: &str, change: Change) {
+        self.act(Surface::Settings, Action::Used(key.into(), change));
+    }
+
+    fn form(&self) -> &Form {
+        match &self
+            .options
+            .as_ref()
+            .expect("the settings are open")
+            .content
+        {
+            Content::Form(form) => form,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn dialog(&self) -> Option<&Dialog> {
+        self.options.as_ref()?.dialog.as_ref()
+    }
+
+    fn row(&self, key: &str) -> &Row {
+        self.form()
+            .pages
+            .iter()
+            .flat_map(|page| &page.sections)
+            .flat_map(|section| &section.rows)
+            .find(|row| row.key.as_str() == key)
+            .unwrap_or_else(|| panic!("there is no row {key}"))
+    }
+
+    fn items(&self, key: &str) -> &[Item] {
+        match &self.row(key).control {
+            Control::Items(items) => &items.items,
+            other => panic!("{other:?}"),
+        }
     }
 
     fn choose(&mut self, key: &str) {
@@ -431,6 +487,7 @@ fn the_menu_sets_the_primary_browser_and_starts_browsers() {
             "primary/browser:safari",
             "primary/prompt",
             "open-copied",
+            "settings",
             "feedback",
             "quit",
         ]
@@ -585,4 +642,170 @@ fn a_machine_without_a_browser_still_says_what_is_wrong() {
     bench.click(&["https://a.example/"]);
     assert!(bench.picker.is_none());
     assert!(!bench.told.is_empty());
+}
+
+#[test]
+fn the_menu_opens_the_settings_at_the_page_of_the_last_time() {
+    let mut bench = Bench::new(|_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert_eq!(bench.form().page.as_str(), "general");
+    bench.press(Surface::Settings, "links", &[]);
+    assert_eq!(bench.form().page.as_str(), "links");
+
+    // The open window comes to the front, and stays as it is.
+    let serial = bench.options.as_ref().unwrap().serial;
+    let drawn = bench.drawn;
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert!(bench.drawn > drawn);
+    assert_eq!(bench.options.as_ref().unwrap().serial, serial);
+
+    bench.act(Surface::Settings, Action::Dismissed);
+    assert!(bench.options.is_none());
+    // A program that is started again shows its window as well.
+    bench.signal(Signal::Reopened);
+    assert_eq!(bench.form().page.as_str(), "links");
+
+    // The page is remembered beside the settings, for the next start.
+    let memory = Memory::read(bench.app.file.store());
+    assert_eq!(memory.settings_page.as_deref(), Some("links"));
+}
+
+#[test]
+fn a_change_in_the_settings_takes_effect_at_once_and_is_saved() {
+    let mut bench = Bench::new(|_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("primary", Change::Chosen("browser:safari".into()));
+    bench.set("names", Change::Switched(false));
+    let stored = |bench: &Bench| {
+        let content = viareto_core::ports::Store::read(
+            bench.app.file.store(),
+            viareto_core::ports::Record::Settings,
+        );
+        viareto_core::settings::read(&content.unwrap().unwrap()).settings
+    };
+    assert_eq!(stored(&bench).primary, Some(Target::browser("safari")));
+    assert!(!stored(&bench).picker.names);
+    // The menu shows the same primary browser.
+    assert_eq!(bench.commands().1, ["primary/browser:safari"]);
+
+    // And the other way round.
+    bench.press(Surface::TrayMenu, "primary/prompt", &[]);
+    let Control::Choice { chosen, .. } = &bench.row("primary").control else {
+        panic!("the primary browser is a choice");
+    };
+    assert_eq!(chosen.as_ref().unwrap().as_str(), "prompt");
+}
+
+#[test]
+fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
+    let mut bench = Bench::new(|_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let names = |bench: &Bench| -> Vec<String> {
+        bench
+            .items("shown")
+            .iter()
+            .map(|item| item.label.clone())
+            .collect()
+    };
+    let before = names(&bench);
+    assert_eq!(before[0], "Firefox");
+    bench.set(
+        "shown",
+        Change::Moved {
+            item: "shown/browser:safari".into(),
+            before: Some("shown/browser:firefox".into()),
+        },
+    );
+    assert_eq!(names(&bench)[..2], ["Safari", "Firefox"]);
+    bench.set("shown/browser:chrome/on", Change::Switched(false));
+    assert!(
+        !bench
+            .commands()
+            .0
+            .contains(&"primary/browser:chrome".to_owned())
+    );
+
+    bench.set("shown/browser:firefox/letter", Change::Typed("F".into()));
+    bench.set("shown/browser:safari/letter", Change::Typed("f".into()));
+    let safari = &bench.items("shown")[0];
+    assert_eq!(
+        safari.problem.as_deref(),
+        Some("The letter F already belongs to Firefox.")
+    );
+    // What the user typed stays until it is right.
+    let Control::Text(field) = &safari.rows[1].control else {
+        panic!("the letter is a text field");
+    };
+    assert_eq!(field.text, "f");
+    assert_eq!(bench.app.settings().browsers[0].letter, None);
+    bench.set("shown/browser:safari/letter", Change::Typed("s".into()));
+    assert_eq!(bench.items("shown")[0].problem, None);
+    assert_eq!(bench.app.settings().browsers[0].letter, Some('s'));
+}
+
+#[test]
+fn a_shortening_service_is_added_and_removed() {
+    let mut bench = Bench::new(|settings| settings.links.expand = true);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.press(Surface::Settings, "add-host", &[]);
+    bench.set("host", Change::Typed("not a host".into()));
+    bench.press(Surface::Settings, "add", &[]);
+    let Some(Dialog::Sheet(sheet)) = bench.dialog() else {
+        panic!("the sheet stays open");
+    };
+    assert!(sheet.sections[0].rows[0].problem.is_some());
+    bench.set("host", Change::Typed(" Go.Example.com ".into()));
+    bench.press(Surface::Settings, "add", &[]);
+    assert_eq!(bench.dialog(), None);
+    assert_eq!(bench.app.settings().links.expand_hosts, ["go.example.com"]);
+    bench.set(
+        "expand-hosts",
+        Change::Removed(vec!["expand-hosts/0".into()]),
+    );
+    assert!(bench.app.settings().links.expand_hosts.is_empty());
+}
+
+#[test]
+fn everything_is_deleted_after_a_question_only() {
+    let mut bench = Bench::new(|settings| settings.links.clean = false);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.press(Surface::Settings, "delete-data", &[]);
+    assert!(matches!(bench.dialog(), Some(Dialog::Alert(_))));
+    // Escape closes the question and not the window.
+    bench.act(Surface::Settings, Action::Dismissed);
+    assert_eq!(bench.dialog(), None);
+    assert!(!bench.app.settings().links.clean);
+
+    bench.press(Surface::Settings, "delete-data", &[]);
+    bench.press(Surface::Settings, "delete", &[]);
+    assert_eq!(bench.app.settings(), &Settings::default());
+    assert_eq!(bench.dialog(), None);
+    assert!(bench.options.is_some());
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_goes_back_and_says_why() {
+    let mut bench = Bench::new(|_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    *bench.app.file.store().refuse_writes.borrow_mut() = Some("the disk is full".to_owned());
+    bench.set("clean", Change::Switched(false));
+    assert!(matches!(bench.row("clean").control, Control::Switch(true)));
+    let Some(Dialog::Alert(alert)) = bench.dialog() else {
+        panic!("the user has to know");
+    };
+    assert!(alert.text.contains("the disk is full"), "{}", alert.text);
+    bench.press(Surface::Settings, "close", &[]);
+    assert_eq!(bench.dialog(), None);
+}
+
+#[test]
+fn a_control_that_changed_nothing_is_drawn_again() {
+    let mut bench = Bench::new(|_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let (drawn, serial) = (bench.drawn, bench.options.as_ref().unwrap().serial);
+    // The switch is on already, so the shell must not be left with another
+    // state than the settings have.
+    bench.set("clean", Change::Switched(true));
+    assert_eq!(bench.drawn, drawn + 1);
+    assert_eq!(bench.options.as_ref().unwrap().serial, serial);
 }

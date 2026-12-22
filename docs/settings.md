@@ -1,18 +1,20 @@
 # Settings file
 
-Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own.
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last.
 
 ## Locations
 
-| System | Settings | History |
+| System | Settings | History and memory |
 | --- | --- | --- |
-| macOS | `~/Library/Application Support/Viareto/settings.json` | `history.json` in the same folder |
-| Windows | `%APPDATA%\Viareto\settings.json` | `history.json` in the same folder |
-| Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `$XDG_STATE_HOME/viareto/history.json`, by default in `~/.local/state` |
+| macOS | `~/Library/Application Support/Viareto/settings.json` | `history.json` and `memory.json` in the same folder |
+| Windows | `%APPDATA%\Viareto\settings.json` | `history.json` and `memory.json` in the same folder |
+| Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `history.json` and `memory.json` in `$XDG_STATE_HOME/viareto`, by default in `~/.local/state` |
 
 `VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
 
-Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below. `viareto-cli settings reset` deletes all of these, the history and the folder. Files that Viareto did not create stay, and so does their folder.
+Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below. `viareto-cli settings reset` deletes all of these, the history, the memory and the folder. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder.
+
+`memory.json` is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset does not delete that.
 
 On macOS and Linux only the user can read the files.
 

@@ -4,18 +4,19 @@
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSControlStateValueOff,
-    NSControlStateValueOn, NSEventModifierFlags, NSFont, NSFontAttributeName,
-    NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
-    NSUserInterfaceItemIdentification as _, NSVariableStatusItemLength,
+    NSAlert, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags,
+    NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSStatusBar,
+    NSStatusItem, NSUserInterfaceItemIdentification as _, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
 use viareto_ui_model::{
-    Alert, ButtonRole, Command, Content, Dialog, Entry, Frame, KeyName, Modifier, Surface, Tone,
+    Alert, Command, Content, Dialog, Entry, Frame, KeyName, Modifier, Surface, Tone,
 };
 
 use super::events::Delegate;
-use super::{flags, held, images, modifiers, on_main, press, text, with};
+use super::{
+    alert, commands, flags, held, images, is_hidden, modifiers, on_main, press, text, with,
+};
 
 pub struct Tray {
     pub frame: Frame,
@@ -26,8 +27,9 @@ pub struct Tray {
     alert: Option<Retained<NSAlert>>,
 }
 
-/// What an entry of a menu belongs to, in its `tag` beside the modifiers.
-const PICKER: isize = 1 << 32;
+/// What an entry of a menu belongs to is in its `tag`, above the modifiers:
+/// the position of the surface in the list of all.
+const SURFACE: u32 = 32;
 
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Content::Tray(tray) = &frame.content else {
@@ -48,6 +50,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     };
     menu.removeAllItems();
     fill(&menu, &tray.entries, Surface::TrayMenu, &delegate, mtm);
+    commands::follow(&tray.entries, &delegate, mtm);
 
     let item = if tray.visible && !is_hidden() {
         let item = item.unwrap_or_else(|| {
@@ -84,7 +87,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
             Some(open)
         }
         (Some(wanted), None) => {
-            let alert = describe(&wanted, mtm);
+            let alert = alert::describe(&wanted, mtm);
             opens = Some(wanted);
             Some(alert)
         }
@@ -108,43 +111,11 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
 }
 
-#[cfg(feature = "probe")]
-fn is_hidden() -> bool {
-    with(|state| state.hidden)
-}
-
-#[cfg(not(feature = "probe"))]
-const fn is_hidden() -> bool {
-    false
-}
-
 pub fn hide(_: MainThreadMarker) {
     let item = with(|state| state.tray.take()).and_then(|tray| tray.item);
     if let Some(item) = item {
         NSStatusBar::systemStatusBar().removeStatusItem(&item);
     }
-}
-
-fn describe(wanted: &Alert, mtm: MainThreadMarker) -> Retained<NSAlert> {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&text(&wanted.title));
-    alert.setInformativeText(&text(&wanted.text));
-    alert.setAlertStyle(match wanted.tone {
-        Tone::Error => NSAlertStyle::Critical,
-        Tone::Warning => NSAlertStyle::Warning,
-        _ => NSAlertStyle::Informational,
-    });
-    for button in &wanted.buttons {
-        let view = alert.addButtonWithTitle(&text(&button.label));
-        view.setEnabled(button.enabled);
-        match button.role {
-            ButtonRole::Default => view.setKeyEquivalent(&text("\r")),
-            ButtonRole::Cancel => view.setKeyEquivalent(&text("\u{1b}")),
-            ButtonRole::Destructive => view.setHasDestructiveAction(true),
-            ButtonRole::Normal => {}
-        }
-    }
-    alert
 }
 
 fn run_alert(wanted: &Alert, mtm: MainThreadMarker) {
@@ -153,18 +124,14 @@ fn run_alert(wanted: &Alert, mtm: MainThreadMarker) {
     // An alert behind the windows of another app would go unnoticed.
     #[expect(deprecated, reason = "its replacement needs macOS 14")]
     NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-    let answer = alert.runModal() - NSAlertFirstButtonReturn;
+    let answer = alert.runModal();
     with(|state| {
         if let Some(tray) = &mut state.tray {
             tray.alert = None;
         }
     });
-    // An alert that the application closed itself has no answer.
-    let button = usize::try_from(answer)
-        .ok()
-        .and_then(|index| wanted.buttons.get(index));
-    if let Some(button) = button {
-        press(Surface::TrayMenu, button.key.as_str(), Vec::new());
+    if let Some(key) = alert::pressed(wanted, answer) {
+        press(Surface::TrayMenu, key.as_str(), Vec::new());
     }
 }
 
@@ -205,7 +172,7 @@ pub fn fill(
 }
 
 /// Before macOS 14 a heading is an entry that cannot be chosen.
-fn heading(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+pub fn heading(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     if objc2::available!(macos = 14.0) {
         return NSMenuItem::sectionHeaderWithTitle(&text(title), mtm);
     }
@@ -256,12 +223,11 @@ fn item(
     let held = alternate.map_or(NSEventModifierFlags::empty(), |(modifier, _)| {
         flags(&[modifier])
     });
-    let picker = if surface == Surface::Picker {
-        PICKER
-    } else {
-        0
-    };
-    item.setTag(held.0.cast_signed() | picker);
+    let of = Surface::ALL
+        .iter()
+        .position(|other| *other == surface)
+        .unwrap_or_default();
+    item.setTag((held.0 | of << SURFACE).cast_signed());
     // SAFETY: the delegate lives as long as the program and has the method.
     unsafe {
         item.setTarget(Some(delegate));
@@ -271,7 +237,7 @@ fn item(
 }
 
 /// The key of a shortcut the way a menu wants it.
-fn equivalent(key: KeyName) -> Option<Retained<NSString>> {
+pub fn equivalent(key: KeyName) -> Option<Retained<NSString>> {
     let character = match key {
         KeyName::Character(character) => character,
         KeyName::Return => '\r',
@@ -315,11 +281,9 @@ fn colored(label: &str, tone: Tone) -> Retained<NSAttributedString> {
 /// The user chose an entry.
 pub fn chosen(item: &NSMenuItem) {
     let Some(key) = item.identifier() else { return };
-    let tag = item.tag();
-    let surface = if tag & PICKER == 0 {
-        Surface::TrayMenu
-    } else {
-        Surface::Picker
+    let tag = item.tag().cast_unsigned();
+    let Some(&surface) = Surface::ALL.get(tag >> SURFACE) else {
+        return;
     };
     // The modifiers of the shortcut itself say nothing about the choice.
     let own = item.keyEquivalentModifierMask();
@@ -327,8 +291,6 @@ pub fn chosen(item: &NSMenuItem) {
         .into_iter()
         .filter(|modifier| !own.contains(flags(&[*modifier])))
         .collect();
-    held.extend(modifiers(NSEventModifierFlags(
-        (tag & !PICKER).cast_unsigned(),
-    )));
+    held.extend(modifiers(NSEventModifierFlags(tag & ((1 << SURFACE) - 1))));
     press(surface, &key.to_string(), held);
 }

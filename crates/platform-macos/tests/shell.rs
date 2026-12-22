@@ -21,8 +21,8 @@ mod mac {
 
     use viareto_platform_macos::{MacShell, probe::Probe};
     use viareto_ui_model::{
-        Action, Change, Content, Event, Modifier, Picker, Screen, Shell as _, Signal, Surface,
-        samples,
+        Action, Button, ButtonRole, Change, Content, Control, Dialog, Event, Form, Items, Modifier,
+        Picker, Row, Screen, Section, Sheet, Shell as _, Signal, Surface, TextField, samples,
     };
 
     const RETURN: u16 = 36;
@@ -245,6 +245,358 @@ mod mac {
         }
     }
 
+    const SETTINGS: Surface = Surface::Settings;
+
+    impl Bench {
+        /// Opens the sample of the settings window at a page.
+        fn settings(&mut self, page: &str, change: impl FnOnce(&mut Form)) {
+            let Content::Form(mut form) = samples::content(SETTINGS) else {
+                unreachable!("the sample of the settings is a form");
+            };
+            form.page = page.into();
+            change(&mut form);
+            MacShell.hide(SETTINGS);
+            self.show(SETTINGS, Content::Form(form));
+        }
+
+        /// Brings the open window up to date, as the application does.
+        fn update(&mut self, change: impl FnOnce(&mut Form), dialog: Option<Dialog>) {
+            let screen = self.screen.as_mut().expect("a window is open");
+            let Content::Form(mut form) = screen.frame().content.clone() else {
+                unreachable!("the window has a form");
+            };
+            change(&mut form);
+            if let Some(frame) = screen.update(Content::Form(form), dialog) {
+                MacShell.show(frame);
+            }
+            self.wait();
+        }
+
+        /// What the user changed since the last call.
+        fn changes(&self) -> Vec<(String, Change)> {
+            let signals = std::mem::take(&mut *self.signals.borrow_mut());
+            signals
+                .into_iter()
+                .filter_map(|signal| match signal {
+                    Signal::Used(event) => Some(event),
+                    _ => None,
+                })
+                .map(|event| {
+                    let screen = self.screen.as_ref().expect("a surface is open");
+                    assert_eq!(screen.check(&event), Ok(()), "{event:?}");
+                    match event.action {
+                        Action::Used(key, change) => (key.to_string(), change),
+                        Action::Dismissed => ("dismissed".to_owned(), Change::Pressed(Vec::new())),
+                    }
+                })
+                .collect()
+        }
+
+        fn lines(&self) -> Vec<String> {
+            self.probe.read(SETTINGS).1
+        }
+    }
+
+    fn row<'a>(form: &'a mut Form, key: &str) -> &'a mut Row {
+        form.pages
+            .iter_mut()
+            .flat_map(|page| &mut page.sections)
+            .flat_map(|section| &mut section.rows)
+            .find(|row| row.key.as_str() == key)
+            .expect("the row is in the sample")
+    }
+
+    fn items<'a>(form: &'a mut Form, key: &str) -> &'a mut Items {
+        match &mut row(form, key).control {
+            Control::Items(items) => items,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn change(key: &str, change: Change) -> Vec<(String, Change)> {
+        vec![(key.to_owned(), change)]
+    }
+
+    fn the_settings_are_a_window_with_panes(bench: &mut Bench) {
+        bench.settings("general", |_| {});
+        let (title, lines) = bench.probe.read(SETTINGS);
+        assert_eq!(title, "General");
+        for line in [
+            "Viareto is not the default browser",
+            "(Make Default…)",
+            "[x] Start at login",
+            "Icon = Fork",
+            "[ ] Look for updates",
+        ] {
+            assert!(lines.contains(&line.to_owned()), "{line}: {lines:#?}");
+        }
+        assert!(bench.probe.press(SETTINGS, "become-default"));
+        assert!(bench.probe.press(SETTINGS, "updates"));
+        assert!(bench.probe.select(SETTINGS, "tray-style", "Arrow"));
+        assert_eq!(
+            bench.changes(),
+            [
+                ("become-default".to_owned(), Change::Pressed(Vec::new())),
+                ("updates".to_owned(), Change::Switched(true)),
+                ("tray-style".to_owned(), Change::Chosen("arrow".into())),
+            ]
+        );
+
+        assert!(bench.probe.choose_pane(SETTINGS, "picker"));
+        assert_eq!(
+            bench.changes(),
+            change("picker", Change::Pressed(Vec::new()))
+        );
+        let corner = bench.probe.corner(SETTINGS);
+        bench.update(|form| form.page = "picker".into(), None);
+        assert_eq!(bench.probe.read(SETTINGS).0, "Picker");
+        assert_eq!(bench.probe.corner(SETTINGS), corner);
+
+        // The window closes when the application says so.
+        bench.probe.close(SETTINGS);
+        assert_eq!(bench.changes()[0].0, "dismissed");
+        assert!(!bench.lines().is_empty());
+        MacShell.hide(SETTINGS);
+        bench.wait();
+        assert!(bench.lines().is_empty());
+    }
+
+    fn an_update_puts_the_controls_back(bench: &mut Bench) {
+        bench.settings("links", |_| {});
+        assert!(bench.probe.press(SETTINGS, "clean"));
+        assert!(
+            bench
+                .lines()
+                .contains(&"[ ] Remove tracking parameters".to_owned())
+        );
+        // The application did not take the change and shows the same frame.
+        MacShell.show(bench.screen.as_ref().unwrap().frame());
+        bench.wait();
+        assert!(
+            bench
+                .lines()
+                .contains(&"[x] Remove tracking parameters".to_owned())
+        );
+        bench.changes();
+
+        bench.update(
+            |form| {
+                row(form, "unwrap").control = Control::Switch(false);
+                row(form, "open-protected").enabled = false;
+                row(form, "https").problem = Some("Not now.".into());
+            },
+            None,
+        );
+        let lines = bench.lines();
+        for line in [
+            "[ ] Take links out of redirect pages",
+            "[ ] Open protected links as they came (disabled)",
+            "Not now.",
+        ] {
+            assert!(lines.contains(&line.to_owned()), "{line}: {lines:#?}");
+        }
+        // Changes that come from the application are not the user's.
+        assert_eq!(bench.changes(), []);
+    }
+
+    fn a_field_keeps_what_the_user_types(bench: &mut Bench) {
+        let letter = "shown/chrome:work/letter";
+        bench.settings("browsers", |form| items(form, "shown").selected.clear());
+        assert!(bench.probe.focus(SETTINGS, letter));
+        bench.probe.write(SETTINGS, "g");
+        assert_eq!(bench.changes(), change(letter, Change::Typed("g".into())));
+        // A letter takes the place of the one before it.
+        bench.update(
+            |form| {
+                let line = &mut items(form, "shown").items[1];
+                line.problem = None;
+                let Control::Text(field) = &mut line.rows[1].control else {
+                    unreachable!("the letter is a text");
+                };
+                field.text = "g".into();
+            },
+            None,
+        );
+        bench.probe.focus(SETTINGS, "shown/firefox/on");
+        bench.probe.focus(SETTINGS, letter);
+        bench.probe.write(SETTINGS, "h");
+        assert_eq!(bench.probe.written(SETTINGS).as_deref(), Some("h"));
+        assert_eq!(bench.changes(), change(letter, Change::Typed("h".into())));
+
+        // The answer to an older letter arrives late. The field reports what
+        // it has, with the new serial number.
+        bench.update(
+            |form| items(form, "shown").items[1].problem = Some("Late.".into()),
+            None,
+        );
+        assert_eq!(bench.probe.written(SETTINGS).as_deref(), Some("h"));
+        assert_eq!(bench.changes(), change(letter, Change::Typed("h".into())));
+
+        // The lines are drawn again, because one of them has another name.
+        bench.update(
+            |form| items(form, "shown").items[0].label = "Fox".into(),
+            None,
+        );
+        assert_eq!(bench.probe.written(SETTINGS).as_deref(), Some("h"));
+        bench.changes();
+        assert!(bench.lines().contains(&"Fox".to_owned()));
+
+        // Without the focus the field shows what the application has.
+        bench.probe.focus(SETTINGS, "shown");
+        bench.wait();
+        let line = "Letter for Chrome, Work = \"g\"".to_owned();
+        assert!(bench.lines().contains(&line), "{:#?}", bench.lines());
+    }
+
+    fn a_list_is_ordered_by_mouse_and_keyboard(bench: &mut Bench) {
+        const UP: u16 = 126;
+        const DOWN: u16 = 125;
+        let moved = |item: &str, before: Option<&str>| {
+            change(
+                "shown",
+                Change::Moved {
+                    item: item.into(),
+                    before: before.map(Into::into),
+                },
+            )
+        };
+        bench.settings("browsers", |form| items(form, "shown").selected.clear());
+        assert!(bench.probe.drag(SETTINGS, "shown", 1, 0));
+        assert_eq!(
+            bench.changes(),
+            moved("shown/chrome:work", Some("shown/firefox"))
+        );
+
+        assert!(bench.probe.select_line(SETTINGS, "shown", 0));
+        let selected = Change::Selected(vec!["shown/firefox".into()]);
+        assert_eq!(bench.changes(), change("shown", selected));
+        let alt = [Modifier::Alt];
+        bench.probe.key_in_list(SETTINGS, "shown", DOWN, &alt);
+        assert_eq!(bench.changes(), moved("shown/firefox", None));
+        // It is the first one already.
+        bench.probe.key_in_list(SETTINGS, "shown", UP, &alt);
+        assert_eq!(bench.changes(), []);
+        bench.probe.key_in_list(SETTINGS, "shown", SPACE, &[]);
+        assert_eq!(
+            bench.changes(),
+            change("shown/firefox/on", Change::Switched(false))
+        );
+
+        let menu = bench.probe.line_menu(SETTINGS, "shown", 1, Some("Move Up"));
+        assert_eq!(menu, ["Move Up", "Move Down (disabled)"]);
+        assert_eq!(
+            bench.changes(),
+            moved("shown/chrome:work", Some("shown/firefox"))
+        );
+    }
+
+    fn lines_are_removed_from_a_list(bench: &mut Bench) {
+        bench.settings("links", |_| {});
+        assert!(bench.lines().contains(&"(Remove) (disabled)".to_owned()));
+        assert!(bench.probe.select_line(SETTINGS, "expand-hosts", 0));
+        bench.changes();
+        assert!(bench.lines().contains(&"(Remove)".to_owned()));
+        bench.probe.key_in_list(SETTINGS, "expand-hosts", 51, &[]);
+        let removed = Change::Removed(vec!["expand-hosts/0".into()]);
+        assert_eq!(bench.changes(), change("expand-hosts", removed));
+        bench.update(|form| items(form, "expand-hosts").items.clear(), None);
+        let lines = bench.lines();
+        assert!(lines.contains(&"None".to_owned()), "{lines:#?}");
+        assert!(lines.contains(&"(Remove) (disabled)".to_owned()));
+    }
+
+    fn dialogs_are_sheets_and_alerts(bench: &mut Bench) {
+        bench.settings("advanced", |_| {});
+        let dialogs = samples::dialogs();
+        let alert = dialogs
+            .iter()
+            .find(|(_, dialog)| matches!(dialog, Dialog::Alert(_)))
+            .map(|(_, dialog)| dialog.clone());
+        bench.update(|_| {}, alert);
+        let (title, buttons) = bench.probe.alert(SETTINGS).expect("the alert is there");
+        assert_eq!(title, "Remove all rules?");
+        // Return must not delete anything.
+        let expected = [("Cancel", "\u{1b}"), ("Remove All", "")];
+        assert_eq!(
+            buttons,
+            expected.map(|(title, key)| (title.to_owned(), key.to_owned()))
+        );
+        assert!(bench.probe.answer(SETTINGS, 1));
+        assert_eq!(
+            bench.changes(),
+            change("confirm", Change::Pressed(Vec::new()))
+        );
+        bench.update(|_| {}, None);
+
+        let field = |typed: &str, problem: Option<&str>| {
+            let text = TextField {
+                text: typed.into(),
+                ..TextField::default()
+            };
+            let mut row = Row::new("host", "Host", Control::Text(text));
+            row.problem = problem.map(str::to_owned);
+            Dialog::Sheet(Sheet {
+                title: "Add".into(),
+                sections: vec![Section::new(vec![row])],
+                buttons: vec![Button::new("add", "Add").role(ButtonRole::Default)],
+            })
+        };
+        bench.update(|_| {}, Some(field("", None)));
+        assert_eq!(bench.lines(), ["Add", "Host:", "Host = \"\"", "(Add)"]);
+        assert!(bench.probe.focus(SETTINGS, "host"));
+        bench.probe.write(SETTINGS, "x");
+        assert_eq!(bench.changes(), change("host", Change::Typed("x".into())));
+        bench.update(|_| {}, Some(field("x", Some("That is no host."))));
+        // The field is the same one, so the user goes on typing.
+        bench.probe.write(SETTINGS, "y");
+        assert_eq!(bench.changes(), change("host", Change::Typed("xy".into())));
+        assert!(bench.lines().contains(&"That is no host.".to_owned()));
+        bench.probe.press(SETTINGS, "add");
+        assert_eq!(bench.changes(), change("add", Change::Pressed(Vec::new())));
+        bench.update(|_| {}, None);
+        assert!(bench.lines().len() > 4, "the window is in front again");
+    }
+
+    fn nothing_in_the_settings_is_cut_off(bench: &mut Bench) {
+        for page in ["general", "browsers", "picker", "links", "advanced"] {
+            bench.settings(page, |_| {});
+            let Content::Form(form) = &bench.screen.as_ref().unwrap().frame().content else {
+                unreachable!("the window has a form");
+            };
+            let page = form.pages.iter().find(|other| other.key.as_str() == page);
+            let rows = page
+                .unwrap()
+                .sections
+                .iter()
+                .flat_map(|section| &section.rows);
+            let keys: Vec<&str> = rows
+                .filter(|row| !matches!(row.control, Control::Buttons(_) | Control::Note { .. }))
+                .map(|row| row.key.as_str())
+                .collect();
+            let (areas, [width, height]) = bench.probe.areas(SETTINGS, &keys);
+            assert_eq!(areas.len(), keys.len(), "{keys:?}");
+            for (key, [x, y, w, h]) in keys.iter().zip(&areas) {
+                assert!(
+                    *x >= 20.0 && *y >= 10.0 && *w > 10.0 && *h > 10.0,
+                    "{key}: {areas:?}"
+                );
+                assert!(x + w <= width - 20.0 && y + h <= height - 10.0, "{key}");
+            }
+        }
+    }
+
+    fn a_window_has_the_shortcuts_of_the_system(bench: &mut Bench) {
+        bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
+        let shortcuts = bench.probe.shortcuts();
+        let has = |key: &str, title: &str| shortcuts.contains(&(key.to_owned(), title.to_owned()));
+        assert!(
+            has(",", "Settings…") && has("q", "Quit Viareto"),
+            "{shortcuts:?}"
+        );
+        assert!(has("v", "Paste") && has("w", "Close") && has("a", "Select All"));
+        assert!(!has("v", "Open Copied Link"));
+    }
+
     fn six(picker: &mut Picker) {
         let icons = ["Calendar", "Preview", "TextEdit", "Mail", "Maps", "Notes"];
         let first = picker.entries[0].clone();
@@ -357,6 +709,38 @@ mod mac {
             (
                 "the_menu_is_the_one_of_the_system",
                 the_menu_is_the_one_of_the_system,
+            ),
+            (
+                "the_settings_are_a_window_with_panes",
+                the_settings_are_a_window_with_panes,
+            ),
+            (
+                "an_update_puts_the_controls_back",
+                an_update_puts_the_controls_back,
+            ),
+            (
+                "a_field_keeps_what_the_user_types",
+                a_field_keeps_what_the_user_types,
+            ),
+            (
+                "a_list_is_ordered_by_mouse_and_keyboard",
+                a_list_is_ordered_by_mouse_and_keyboard,
+            ),
+            (
+                "lines_are_removed_from_a_list",
+                lines_are_removed_from_a_list,
+            ),
+            (
+                "dialogs_are_sheets_and_alerts",
+                dialogs_are_sheets_and_alerts,
+            ),
+            (
+                "nothing_in_the_settings_is_cut_off",
+                nothing_in_the_settings_is_cut_off,
+            ),
+            (
+                "a_window_has_the_shortcuts_of_the_system",
+                a_window_has_the_shortcuts_of_the_system,
             ),
         ] {
             test(&mut bench);

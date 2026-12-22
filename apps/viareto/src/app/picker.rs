@@ -9,11 +9,11 @@ use viareto_core::rules::{host_for_rule, opens_host};
 use viareto_core::settings::{IconSize, Settings};
 use viareto_core::target::{OpenOptions, Target};
 use viareto_ui_model::{
-    Badge, Button, ButtonLook, Command, Entry, Held, Icon, Key, KeyName, Modifier, Picker,
-    PickerAction, PickerEntry, Shortcut, Size, Symbol, Tone,
+    Button, ButtonLook, Command, Entry, Held, Icon, Key, KeyName, Modifier, Picker, PickerAction,
+    PickerEntry, Shortcut, Size, Symbol, Tone,
 };
 
-use super::menu::{icon, place_key};
+use super::place;
 
 const COPY: &str = "copy";
 const SHARE: &str = "share";
@@ -51,34 +51,25 @@ pub fn asking_rule(question: &Question) -> Option<&str> {
 }
 
 fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settings) -> PickerEntry {
-    let key = Key::new(place_key(&choice.place));
-    let (name, badge) = match &choice.place {
+    let key = Key::new(place::key(&choice.place));
+    let name = match &choice.place {
         Place::Browser {
             browser,
             profile: Some(id),
-        } => match browser.profile(id) {
-            Some(profile) => {
-                let badge = match &profile.picture {
-                    Some(picture) => Badge::Picture(Icon::File(picture.clone())),
-                    None => Badge::Initials(choice::initials(profile)),
-                };
-                let badge = match badge {
-                    Badge::Initials(letters) if letters.is_empty() => None,
-                    badge => Some(badge),
-                };
-                (
-                    profile.name.clone(),
-                    badge.filter(|_| settings.picker.badges),
-                )
-            }
-            None => (choice.name.clone(), None),
-        },
-        Place::Private { browser } => (
-            browser.name.clone(),
-            Some(Badge::Picture(Icon::Symbol(Symbol::PrivateWindow))),
-        ),
-        Place::Browser { .. } | Place::App { .. } => (choice.name.clone(), None),
+        } => browser
+            .profile(id)
+            .map_or_else(|| choice.name.clone(), |profile| profile.name.clone()),
+        Place::Private { browser } => browser.name.clone(),
+        Place::Browser { .. } | Place::App { .. } => choice.name.clone(),
     };
+    let is_profile = matches!(
+        &choice.place,
+        Place::Browser {
+            profile: Some(_),
+            ..
+        }
+    );
+    let badge = place::badge(&choice.place).filter(|_| settings.picker.badges || !is_profile);
     let mut menu: Vec<Entry> = Vec::new();
     if let Place::Browser { browser, .. } = &choice.place {
         if browser.capabilities.new_window {
@@ -112,7 +103,7 @@ fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settin
         key,
         name,
         label: choice.name.clone(),
-        icon: icon(&choice.place),
+        icon: place::icon(&choice.place),
         badge,
         digit: (position < 9)
             .then(|| char::from_digit(position as u32 + 1, 10))
@@ -141,7 +132,7 @@ pub fn describe(
         .primary
         .as_ref()
         .and_then(|primary| choice::find(&question.choices, primary))
-        .map(|choice| Key::new(place_key(&choice.place)))
+        .map(|choice| Key::new(place::key(&choice.place)))
         .or_else(|| Some(entries.first()?.key.clone()));
     let links: Vec<String> = question
         .decisions
@@ -244,7 +235,7 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
         new_window: false,
     };
     question.choices.iter().find_map(|choice| {
-        let entry = Key::new(place_key(&choice.place));
+        let entry = Key::new(place::key(&choice.place));
         let mut target = choice.place.target();
         let mut always = held.contains(&Modifier::Shift);
         if *key == entry.part(NEW_WINDOW) {

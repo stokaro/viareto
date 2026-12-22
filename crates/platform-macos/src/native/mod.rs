@@ -16,12 +16,18 @@
 //!   event handler of ours, because each of them can call back.
 #![allow(unsafe_code)]
 
+mod alert;
+mod commands;
+mod controls;
 mod events;
+mod form;
 mod images;
+mod list;
 mod menu;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
+mod window;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -48,6 +54,8 @@ struct State {
     delegate: Option<Retained<Delegate>>,
     tray: Option<menu::Tray>,
     picker: Option<picker::Panel>,
+    /// The open windows with a form.
+    windows: Vec<window::Window>,
     /// The application has finished and agrees to end.
     may_quit: bool,
     /// The system waits for an answer to its request to end.
@@ -63,6 +71,16 @@ thread_local! {
 
 fn with<T>(work: impl FnOnce(&mut State) -> T) -> T {
     STATE.with_borrow_mut(work)
+}
+
+#[cfg(feature = "probe")]
+fn is_hidden() -> bool {
+    with(|state| state.hidden)
+}
+
+#[cfg(not(feature = "probe"))]
+const fn is_hidden() -> bool {
+    false
 }
 
 fn text(string: &str) -> Retained<NSString> {
@@ -113,7 +131,11 @@ fn serial(surface: Surface) -> Option<Serial> {
             .frame
             .as_ref()
             .map(|frame| frame.serial),
-        _ => None,
+        _ => state
+            .windows
+            .iter()
+            .find(|window| window.frame.surface == surface)
+            .map(|window| window.frame.serial),
     })
 }
 
@@ -162,8 +184,9 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     match &frame.content {
         Content::Tray(_) => menu::show(frame, mtm),
         Content::Picker(_) => picker::show(frame, mtm),
+        Content::Form(_) => window::show(frame, mtm),
         // Not built yet, see `surfaces`.
-        Content::Form(_) | Content::Table(_) => {}
+        Content::Table(_) => {}
     }
 }
 
@@ -171,7 +194,7 @@ pub fn hide(surface: Surface, mtm: MainThreadMarker) {
     match surface {
         Surface::Picker => picker::hide(mtm),
         Surface::TrayMenu => menu::hide(mtm),
-        _ => {}
+        _ => window::hide(surface),
     }
 }
 
@@ -194,6 +217,7 @@ fn start(report: impl Fn(Signal) + 'static, mtm: MainThreadMarker) -> Retained<N
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let delegate = Delegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    commands::install(mtm);
     with(|state| {
         state.report = Some(Rc::new(report));
         state.delegate = Some(delegate);

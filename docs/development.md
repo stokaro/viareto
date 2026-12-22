@@ -52,7 +52,9 @@ open -a target/bundle/Viareto.app --env VIARETO_DATA_DIR=/tmp/viareto-trial http
 
 The first command signs the bundle for this machine only. The second one starts it with settings of its own and sends it a link, without a change of the default browser. Without `--env` it uses your real settings. A bundle that ran is known to the system and appears among the browsers in System Settings; `lsregister -u` with its path takes it out.
 
-`cargo test -p viareto-platform-macos --all-features` draws the menu and the picker with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures, `--test shell -- time` measures the picker.
+`cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker, `--test shell -- time` measures it.
+
+`cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures FOLDER` writes a picture of every page of the settings.
 
 ## Command-line contract
 

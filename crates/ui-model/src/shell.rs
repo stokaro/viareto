@@ -51,7 +51,9 @@ pub struct Sender {
 /// The way from the application to its windows. The calls return at once and
 /// can come from any thread.
 pub trait Shell {
-    /// Draws a frame, and shows its surface if it was hidden.
+    /// Draws a frame, and shows its surface if it was hidden. The frame that
+    /// is there already, with the same serial number, puts the controls back
+    /// to what the description says and brings the window to the front.
     fn show(&self, frame: &Frame);
 
     fn hide(&self, surface: Surface);
