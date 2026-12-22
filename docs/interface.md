@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws the tray menu, the picker, the settings window and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws the tray menu, the picker, the settings window with the rule editor, and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -62,7 +62,7 @@ The user can hide the icon in the menu bar or the tray. Starting Viareto again t
 
 ## The settings window
 
-The window has the pages General, Browsers, Picker, Links and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
+The window has the pages General, Browsers, Picker, Links, Rules and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
 
 A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back.
 
@@ -71,6 +71,20 @@ A letter that is taken stays in its field with the reason below it, and the sett
 The order of a list changes by drag, with Option and an arrow key, and from the context menu of a line. Space switches a line on or off, and Delete removes it where lines can be removed.
 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
+
+A page that is taller than the screen scrolls. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top.
+
+## The rules
+
+The page Rules has the list of all rules in their order, each with a switch, its destination's icon and one line that says when it applies and where the link goes. A rule whose destination cannot be used says so in the list. "Add…" and "Edit…", a double click and Return open the editor. It is a window of its own, so that the user can look up another rule or copy a link while it is open.
+
+The editor works on a copy, and nothing changes before "Save". Closing it with changes asks whether to save them. It refuses a rule without a name or without a condition, and a regular expression that is not valid has the reason below its field while the user types. The explanation below the conditions covers the types that the rule uses. The sample link shows with every letter whether the rule matches and by which condition.
+
+An app comes from the system's own panel, as a destination and as the source of a click. The identity of a source app can be typed instead, for an app that is not installed here. The row for the source apps says where the system does not name the sender.
+
+The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. What a rule has and the editor has no row for yet, such as its script, stays as it is, and a note says so.
+
+- **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
 
 ## Late events
 

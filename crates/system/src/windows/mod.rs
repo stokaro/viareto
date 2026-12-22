@@ -172,6 +172,16 @@ fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), P
     Ok(())
 }
 
+fn as_app(app: Registered) -> App {
+    App {
+        id: app.found.id,
+        name: app.found.name,
+        path: app.found.path,
+        // The apps that a browser makes from pages register for no links.
+        is_web_app: false,
+    }
+}
+
 impl Catalog for System {
     fn browsers(&self) -> Result<Vec<Browser>, PortError> {
         let found = self
@@ -187,10 +197,14 @@ impl Catalog for System {
     }
 
     fn app(&self, id: &AppId) -> Option<App> {
-        self.find(id).map(|app| App {
-            id: app.found.id,
-            name: app.found.name,
-        })
+        self.find(id).map(as_app)
+    }
+
+    fn app_at(&self, path: &Path) -> Option<App> {
+        self.registered()
+            .into_iter()
+            .find(|app| app.found.path == path)
+            .map(as_app)
     }
 }
 

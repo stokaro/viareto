@@ -386,18 +386,6 @@ pub fn control(
             .into_super()
             .into_super()
             .into_super(),
-        Control::App { apps, manual, .. } => {
-            let list = popup(key, name, apps, mtm);
-            let Some(manual) = manual else {
-                return list.into_super().into_super().into_super();
-            };
-            let typed = TextField {
-                example: manual.clone(),
-                ..TextField::default()
-            };
-            let typed = field(key, manual, &typed, mtm);
-            row(&[&list, &typed], 8.0, mtm).into_super()
-        }
         Control::Text(value) => field(key, name, value, mtm),
         Control::Value { code, .. } => {
             let field = NSTextField::wrappingLabelWithString(&text(""), mtm);
@@ -507,7 +495,7 @@ pub fn set(root: &NSView, key: &Key, enabled: bool, control: &Control, late: &mu
                 });
             }
         }
-        Control::Choice { chosen, .. } | Control::App { chosen, .. } => {
+        Control::Choice { chosen, .. } => {
             if let Some(popup) = view.downcast_ref::<NSPopUpButton>() {
                 choose(popup, chosen.as_ref());
             }

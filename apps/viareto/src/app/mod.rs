@@ -9,31 +9,36 @@
 //! No link is lost on the way: every question ends in an answer, in the
 //! user's Escape, or, when the program ends, in the default browser.
 
+mod editor;
 mod menu;
 mod options;
 mod picker;
 mod place;
 mod registration;
+mod rules;
 #[cfg(test)]
 mod tests;
 mod welcome;
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 use viareto_core::feature::Platform;
 use viareto_core::memory::Memory;
 use viareto_core::ports::{AtLogin, Availability, NextStep, Store};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::route::Question;
-use viareto_core::rules::{HostRule, add_for_host};
+use viareto_core::rules::file::{EXTENSION, Import};
+use viareto_core::rules::{HostRule, Rule, add_for_host, put};
 use viareto_core::settings::{Settings, SettingsFile};
-use viareto_core::target::{OpenOptions, Target};
+use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Frame, Key, Modifier,
     Screen, Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Job, Outcome, Routed, Seen, Standing};
+use editor::Editor;
 use menu::Entered;
 use options::Window;
 use picker::Wish;
@@ -87,6 +92,8 @@ pub struct App<S> {
     asked: Option<Asked>,
     /// The settings window, while it is open.
     options: Option<(Window, Screen)>,
+    /// The window with one rule, while it is open.
+    editor: Option<(Editor, Screen)>,
     /// The welcome window, while it is open.
     welcome: Option<Screen>,
     /// The welcome window opens as soon as the system has been looked at.
@@ -122,6 +129,7 @@ impl<S: Store> App<S> {
             tray: None,
             asked: None,
             options: None,
+            editor: None,
             welcome: None,
             is_first_start: false,
             welcome_failed: None,
@@ -184,16 +192,26 @@ impl<S: Store> App<S> {
                     }),
                     None => Source::Unknown("the system did not name the sender".to_owned()),
                 };
-                let files = arrived
-                    .files
-                    .iter()
-                    .map(|file| file.to_string_lossy().into_owned());
-                self.route(Arrival {
-                    texts: arrived.links.into_iter().chain(files).collect(),
-                    channel: Channel::Click,
-                    keys,
-                    source,
-                });
+                let (rules, files): (Vec<PathBuf>, Vec<PathBuf>) =
+                    arrived.files.into_iter().partition(|file| {
+                        file.extension()
+                            .is_some_and(|name| name.eq_ignore_ascii_case(EXTENSION))
+                    });
+                // One preview is open at a time.
+                if let Some(file) = rules.into_iter().next() {
+                    self.open_options();
+                    self.start(Job::ReadRules(file));
+                }
+                let files = files.iter().map(|file| file.to_string_lossy().into_owned());
+                let texts: Vec<String> = arrived.links.into_iter().chain(files).collect();
+                if !texts.is_empty() {
+                    self.route(Arrival {
+                        texts,
+                        channel: Channel::Click,
+                        keys,
+                        source,
+                    });
+                }
             }
             Signal::Opening(_) => {
                 self.refresh();
@@ -229,6 +247,18 @@ impl<S: Store> App<S> {
             Outcome::Registered(result) => self.registered(result),
             Outcome::Routed(routed) => self.routed(routed),
             Outcome::AtLogin(result) => self.login_changed(result),
+            Outcome::Named(result) => {
+                if let Some((editor, _)) = &mut self.editor {
+                    editor.named(result, &self.seen);
+                }
+                self.look_for_apps();
+                self.draw_editor();
+            }
+            Outcome::RulesRead(result) => self.rules_read(result),
+            Outcome::RulesWritten(Ok(())) => {}
+            Outcome::RulesWritten(Err(problem)) => {
+                self.rules_failed("The rules were not exported", problem);
+            }
             Outcome::Done(Ok(())) => self.draw_tray(),
             Outcome::Done(Err(problem)) => self.tell(problem),
         }
@@ -241,7 +271,34 @@ impl<S: Store> App<S> {
 
     fn look(&mut self) {
         if !self.leaving {
-            self.start(Job::Look);
+            let apps = self.apps();
+            self.start(Job::Look { apps });
+        }
+    }
+
+    /// The apps that the rules and the open windows name.
+    fn apps(&self) -> Vec<AppId> {
+        let mut apps: Vec<AppId> = rules::apps(&self.settings().rules).cloned().collect();
+        if let Some((window, _)) = &self.options {
+            apps.extend(window.apps());
+        }
+        if let Some((editor, _)) = &self.editor {
+            apps.extend(editor.apps());
+        }
+        let mut once = Vec::with_capacity(apps.len());
+        for app in apps {
+            if !once.contains(&app) {
+                once.push(app);
+            }
+        }
+        once
+    }
+
+    /// Looks again when a window names an app that nobody has looked for.
+    fn look_for_apps(&mut self) {
+        let is_known = |app: &AppId| self.seen.apps.iter().any(|(known, _)| known == app);
+        if !self.apps().iter().all(is_known) {
+            self.look();
         }
     }
 
@@ -396,6 +453,7 @@ impl<S: Store> App<S> {
             Surface::Picker => self.asked.as_ref().map(|asked| &asked.screen),
             Surface::Settings => self.options.as_ref().map(|(_, screen)| screen),
             Surface::Welcome => self.welcome.as_ref(),
+            Surface::RuleEditor => self.editor.as_ref().map(|(_, screen)| screen),
             _ => None,
         };
         // A late click on something that has changed does nothing.
@@ -417,6 +475,8 @@ impl<S: Store> App<S> {
             (Surface::Settings, Action::Used(key, change)) => self.options_used(key, change),
             (Surface::Welcome, Action::Dismissed) => self.close_welcome(),
             (Surface::Welcome, Action::Used(key, change)) => self.welcome_used(key, change),
+            (Surface::RuleEditor, Action::Dismissed) => self.dismiss_editor(),
+            (Surface::RuleEditor, Action::Used(key, change)) => self.editor_used(key, change),
             _ => {}
         }
     }
@@ -554,20 +614,142 @@ impl<S: Store> App<S> {
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.send_feedback(),
             options::Wish::Welcome => self.open_welcome(),
+            options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
+            options::Wish::ReadRules(file) => self.start(Job::ReadRules(file)),
+            options::Wish::WriteRules(path) => {
+                let rules = self.settings().rules.clone();
+                self.start(Job::WriteRules { path, rules });
+            }
         }
         self.remember_page();
+        self.look_for_apps();
         self.draw_tray();
         let is_drawn = self.draw_options();
         // The control has changed on the screen already. When the setting has
         // not, the window has to go back to it. A text field is different: it
         // keeps what the user types.
-        let changes_itself = matches!(
-            change,
-            Change::Switched(_) | Change::Chosen(_) | Change::Moved { .. } | Change::Removed(_)
-        );
-        if changes_itself && !is_drawn {
+        if changes_itself(change) && !is_drawn {
             self.show_options_again();
         }
+    }
+
+    // The rules.
+
+    fn rules_read(&mut self, result: Result<Import, String>) {
+        match result {
+            Ok(import) => {
+                if let Some((window, _)) = &mut self.options {
+                    window.preview(import);
+                    self.look_for_apps();
+                    self.draw_options();
+                }
+            }
+            Err(problem) => self.rules_failed("The rules were not imported", problem),
+        }
+    }
+
+    fn rules_failed(&mut self, title: &'static str, problem: String) {
+        match &mut self.options {
+            Some((window, _)) => window.fail_with(title, problem),
+            None => self.tell(format!("{title}: {problem}")),
+        }
+        self.draw_options();
+    }
+
+    /// Opens the editor for a rule, or for a new one. There is one editor,
+    /// and one with changes stays until the user has saved or left them.
+    fn open_editor(&mut self, id: Option<&str>) {
+        if let Some((editor, screen)) = &self.editor
+            && editor.is_changed()
+        {
+            self.effects.push(Effect::Show(screen.frame().clone()));
+            return;
+        }
+        self.close_editor();
+        let rule = match id {
+            Some(id) => match self.settings().rules.iter().find(|rule| rule.id == id) {
+                Some(rule) => Some(rule),
+                None => return,
+            },
+            None => None,
+        };
+        let editor = Editor::new(rule, self.settings(), &self.seen);
+        let (content, _) = editor.describe(self.settings(), &self.seen, self.platform);
+        if let Some(screen) = Screen::new(Surface::RuleEditor, content) {
+            self.effects.push(Effect::Show(screen.frame().clone()));
+            self.editor = Some((editor, screen));
+        }
+    }
+
+    fn draw_editor(&mut self) -> bool {
+        let Some((editor, screen)) = &mut self.editor else {
+            return false;
+        };
+        let (content, dialog) = editor.describe(self.file.settings(), &self.seen, self.platform);
+        match screen.update(content, dialog) {
+            Some(frame) => {
+                self.effects.push(Effect::Show(frame.clone()));
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn dismiss_editor(&mut self) {
+        let stays = self
+            .editor
+            .as_mut()
+            .is_some_and(|(editor, _)| editor.dismiss());
+        if stays {
+            self.draw_editor();
+        } else {
+            self.close_editor();
+        }
+    }
+
+    fn close_editor(&mut self) {
+        if self.editor.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::RuleEditor));
+        }
+    }
+
+    fn editor_used(&mut self, key: &Key, change: &Change) {
+        let Some((editor, _)) = &mut self.editor else {
+            return;
+        };
+        match editor.used(key, change, self.file.settings(), &self.seen) {
+            editor::Wish::Nothing => {}
+            editor::Wish::Close => return self.close_editor(),
+            editor::Wish::Save(rule) => return self.save_rule(*rule),
+            editor::Wish::NameApp(path) => self.start(Job::NameApp(path)),
+        }
+        self.look_for_apps();
+        if !self.draw_editor()
+            && changes_itself(change)
+            && let Some((_, screen)) = &self.editor
+        {
+            self.effects.push(Effect::Show(screen.frame().clone()));
+        }
+    }
+
+    fn save_rule(&mut self, rule: Rule) {
+        let mut id = String::new();
+        if let Err(error) = self
+            .file
+            .update(|settings| id = put(&mut settings.rules, rule))
+        {
+            if let Some((editor, _)) = &mut self.editor {
+                editor.fail(error.to_string());
+            }
+            self.draw_editor();
+            return;
+        }
+        self.close_editor();
+        if let Some((window, _)) = &mut self.options {
+            window.select_rule(&id);
+        }
+        self.look_for_apps();
+        self.draw_windows();
     }
 
     fn login_changed(&mut self, result: Result<AtLogin, String>) {
@@ -659,6 +841,7 @@ impl<S: Store> App<S> {
 
     fn draw_windows(&mut self) {
         self.draw_options();
+        self.draw_editor();
         self.draw_welcome();
     }
 
@@ -831,6 +1014,7 @@ impl<S: Store> App<S> {
         if self.options.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Settings));
         }
+        self.close_editor();
         if self.welcome.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Welcome));
         }
@@ -838,4 +1022,13 @@ impl<S: Store> App<S> {
             self.answer(question, None);
         }
     }
+}
+
+/// Whether a control shows the change on the screen before the application
+/// has taken it.
+const fn changes_itself(change: &Change) -> bool {
+    matches!(
+        change,
+        Change::Switched(_) | Change::Chosen(_) | Change::Moved { .. } | Change::Removed(_)
+    )
 }

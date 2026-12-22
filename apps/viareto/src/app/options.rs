@@ -4,13 +4,17 @@
 //! `tests::NOT_IN_THE_WINDOW` names. A row that needs something the platform
 //! does not have is left out; the feature ledger knows which.
 
+use std::path::PathBuf;
+
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
 use viareto_core::feature::{Platform, Support};
 use viareto_core::links::expand::ShortHost;
 use viareto_core::ports::AtLogin;
 use viareto_core::request::Key as HeldKey;
+use viareto_core::rules::file::{self, Import};
+use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::settings::{IconSize, Settings, TrayIcon, default_alternative_key};
-use viareto_core::target::Target;
+use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
     Item, Items, Key, Page, Reorder, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
@@ -18,6 +22,7 @@ use viareto_ui_model::{
 
 use super::place;
 use super::registration::{self, Attempt, BECOME_DEFAULT};
+use super::rules::{self, RULES};
 use crate::work::Seen;
 
 pub const GENERAL: &str = "general";
@@ -25,7 +30,7 @@ const BROWSERS: &str = "browsers";
 const PICKER: &str = "picker";
 const LINKS: &str = "links";
 const ADVANCED: &str = "advanced";
-const PAGES: [&str; 5] = [GENERAL, BROWSERS, PICKER, LINKS, ADVANCED];
+const PAGES: [&str; 6] = [GENERAL, BROWSERS, PICKER, LINKS, RULES, ADVANCED];
 
 const PRIMARY: &str = "primary";
 const ALTERNATIVE: &str = "alternative";
@@ -39,16 +44,13 @@ const ADD_HOST: &str = "add-host";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
 const WELCOME: &str = "show-welcome";
-/// The choice that opens the picker.
-const PROMPT: &str = "prompt";
-/// The choice for a destination that is set and not on this computer.
-const OTHER: &str = "other";
 
 // The dialogs.
 const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 const HOST: &str = "host";
 const ADD: &str = "add";
+const REMOVE_RULES: &str = "remove-rules";
 pub const CLOSE: &str = "close";
 
 /// A setting that is on or off.
@@ -201,6 +203,10 @@ pub enum Wish {
     Feedback,
     /// Shows the window of the first start.
     Welcome,
+    /// Opens the editor for the rule with this identity, or for a new one.
+    EditRule(Option<String>),
+    ReadRules(PathBuf),
+    WriteRules(PathBuf),
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -214,7 +220,15 @@ enum Open {
         typed: String,
         problem: Option<&'static str>,
     },
-    Failed(String),
+    RemoveRules,
+    ImportFile,
+    ExportFile,
+    /// The rules of a file, before the user has agreed.
+    Import(Import),
+    Failed {
+        title: &'static str,
+        text: String,
+    },
 }
 
 /// What the window knows beside the settings.
@@ -247,7 +261,34 @@ impl Window {
 
     /// Tells the user that a change was not saved.
     pub fn fail(&mut self, problem: String) {
-        self.open = Some(Open::Failed(problem));
+        self.fail_with(NOT_SAVED, problem);
+    }
+
+    pub fn fail_with(&mut self, title: &'static str, text: String) {
+        self.open = Some(Open::Failed { title, text });
+    }
+
+    /// Shows the rules from a file on their page.
+    pub fn preview(&mut self, import: Import) {
+        self.show_rules();
+        self.open = Some(Open::Import(import));
+    }
+
+    pub fn show_rules(&mut self) {
+        self.page = RULES.into();
+        self.refused.clear();
+    }
+
+    pub fn select_rule(&mut self, id: &str) {
+        self.select(rules::LIST, vec![rules::key(id)]);
+    }
+
+    /// The apps that a dialog names, to be looked for.
+    pub fn apps(&self) -> Vec<AppId> {
+        match &self.open {
+            Some(Open::Import(import)) => rules::apps(&import.rules).cloned().collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// Closes the dialog in front. `false` when there is none, so the window
@@ -286,11 +327,21 @@ impl Window {
                 ),
                 page(PICKER, "Picker", Symbol::Ask, picker(settings, platform)),
                 page(LINKS, "Links", Symbol::Link, self.links(settings, platform)),
+                page(
+                    RULES,
+                    "Rules",
+                    Symbol::Rule,
+                    rules::describe(settings, seen, self.selected(rules::LIST), platform),
+                ),
                 page(ADVANCED, "Advanced", Symbol::Advanced, advanced()),
             ],
             buttons: Vec::new(),
         };
-        (Content::Form(form), self.open.as_ref().map(dialog))
+        let dialog = self
+            .open
+            .as_ref()
+            .map(|open| dialog(open, settings, seen, platform));
+        (Content::Form(form), dialog)
     }
 
     fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
@@ -447,21 +498,43 @@ impl Window {
         match change {
             Change::Pressed(_) => self.pressed(key.as_str(), settings),
             Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
-            Change::Switched(on) => switched(key, *on, settings, seen),
+            Change::Switched(on) => match rules::find(settings, key, Some(rules::ON)) {
+                Some(rule) => {
+                    let (id, on) = (rule.id.clone(), *on);
+                    edit_rules(move |rules| {
+                        if let Some(rule) = rules.iter_mut().find(|rule| rule.id == id) {
+                            rule.enabled = on;
+                        }
+                    })
+                }
+                None => switched(key, *on, settings, seen),
+            },
             Change::Chosen(chosen) => choose(key.as_str(), chosen, settings, seen),
             Change::Typed(text) => self.typed(key, text, settings, seen),
             Change::Selected(keys) => {
-                for list in [SHOWN, EXPAND_HOSTS] {
+                for list in [SHOWN, EXPAND_HOSTS, rules::LIST] {
                     if key.as_str() == list {
-                        self.selected.retain(|(of, _)| *of != list);
-                        self.selected.push((list, keys.clone()));
+                        self.select(list, keys.clone());
                     }
                 }
                 Wish::Nothing
             }
+            Change::Moved { item, before } if key.as_str() == rules::LIST => {
+                let id = |key: &Key| rules::find(settings, key, None).map(|rule| rule.id.clone());
+                let Some(rule) = id(item) else {
+                    return Wish::Nothing;
+                };
+                let before = before.as_ref().and_then(id);
+                edit_rules(move |rules| move_before(rules, &rule, before.as_deref()))
+            }
             Change::Moved { item, before } => moved(item, before.as_ref(), settings, seen),
+            Change::Removed(keys) if key.as_str() == rules::LIST => {
+                self.select(rules::LIST, Vec::new());
+                let gone = keys.clone();
+                edit_rules(move |rules| rules.retain(|rule| !gone.contains(&rules::key(&rule.id))))
+            }
             Change::Removed(keys) => {
-                self.selected.retain(|(of, _)| *of != EXPAND_HOSTS);
+                self.select(EXPAND_HOSTS, Vec::new());
                 let mut gone: Vec<String> = Vec::new();
                 for (index, host) in settings.links.expand_hosts.iter().enumerate() {
                     if keys.contains(&host_key(index)) {
@@ -475,8 +548,42 @@ impl Window {
                         .retain(|host| !gone.contains(host));
                 })
             }
-            Change::Opened(_) | Change::Recorded(_) | Change::Files(_) => Wish::Nothing,
+            Change::Opened(item) => match rules::find(settings, item, None) {
+                Some(rule) => Wish::EditRule(Some(rule.id.clone())),
+                None => Wish::Nothing,
+            },
+            Change::Files(files) => {
+                self.open = None;
+                match (key.as_str(), files.first()) {
+                    (rules::IMPORT_FILE, Some(file)) => Wish::ReadRules(file.clone()),
+                    (rules::EXPORT_FILE, Some(file)) => Wish::WriteRules(file.clone()),
+                    _ => Wish::Nothing,
+                }
+            }
+            Change::Recorded(_) => Wish::Nothing,
         }
+    }
+
+    fn select(&mut self, list: &'static str, keys: Vec<Key>) {
+        self.selected.retain(|(of, _)| *of != list);
+        self.selected.push((list, keys));
+    }
+
+    /// The rule for a button below the list, or for an entry of the context
+    /// menu.
+    fn rule_for(&self, key: &str, entry: &str, settings: &Settings) -> Option<String> {
+        let rule = match rules::find(settings, &key.into(), Some(entry)) {
+            Some(rule) => rule,
+            None => rules::find(settings, self.selected(rules::LIST).first()?, None)?,
+        };
+        Some(rule.id.clone())
+    }
+
+    fn duplicate(&mut self, id: String, settings: &Settings) -> Wish {
+        self.select_rule(&fresh_id(&settings.rules));
+        edit_rules(move |rules| {
+            duplicate(rules, &id);
+        })
     }
 
     fn pressed(&mut self, key: &str, settings: &Settings) -> Wish {
@@ -504,6 +611,31 @@ impl Window {
                 return Wish::DeleteAll;
             }
             ADD => return self.add_host(settings),
+            rules::ADD => return Wish::EditRule(None),
+            rules::IMPORT => self.open = Some(Open::ImportFile),
+            rules::EXPORT => self.open = Some(Open::ExportFile),
+            rules::REMOVE_ALL => self.open = Some(Open::RemoveRules),
+            REMOVE_RULES => {
+                self.open = None;
+                return edit_rules(Vec::clear);
+            }
+            rules::IMPORT_ADD => {
+                if let Some(Open::Import(import)) = self.open.take() {
+                    return edit_rules(move |rules| {
+                        file::add(rules, import.rules);
+                    });
+                }
+            }
+            key if key.ends_with(rules::EDIT_ONE) => {
+                if let Some(id) = self.rule_for(key, rules::EDIT_ONE, settings) {
+                    return Wish::EditRule(Some(id));
+                }
+            }
+            key if key.ends_with(rules::DUPLICATE_ONE) => {
+                if let Some(id) = self.rule_for(key, rules::DUPLICATE_ONE, settings) {
+                    return self.duplicate(id, settings);
+                }
+            }
             _ => {}
         }
         Wish::Nothing
@@ -657,7 +789,11 @@ fn advanced() -> Vec<Section> {
     ])]
 }
 
-fn dialog(open: &Open) -> Dialog {
+fn edit_rules(edit: impl FnOnce(&mut Vec<Rule>) + 'static) -> Wish {
+    change(move |settings| edit(&mut settings.rules))
+}
+
+fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> Dialog {
     let cancel = || Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel);
     match open {
         Open::DeleteAll => Dialog::Alert(Alert {
@@ -688,15 +824,41 @@ fn dialog(open: &Open) -> Dialog {
                 buttons: vec![cancel(), Button::new(ADD, "Add").role(ButtonRole::Default)],
             })
         }
-        Open::Failed(problem) => failure(problem),
+        Open::RemoveRules => {
+            let count = settings.rules.len();
+            Dialog::Alert(Alert {
+                title: if count == 1 {
+                    "Remove the rule?".to_owned()
+                } else {
+                    format!("Remove all {count} rules?")
+                },
+                text: "Every link then opens in the primary browser. This cannot be undone. \
+                       Export the rules first to keep them."
+                    .to_owned(),
+                tone: Tone::Warning,
+                buttons: vec![
+                    Button::new(REMOVE_RULES, "Remove All").role(ButtonRole::Destructive),
+                    cancel(),
+                ],
+            })
+        }
+        Open::ImportFile => Dialog::File(rules::import_panel()),
+        Open::ExportFile => Dialog::File(rules::export_panel()),
+        Open::Import(import) => {
+            Dialog::Sheet(rules::preview(import, settings, seen, platform, cancel()))
+        }
+        Open::Failed { title, text } => failure(title, text),
     }
 }
 
-/// Says that a change was not saved.
-pub fn failure(problem: &str) -> Dialog {
+/// The title of an alert when the settings could not be written.
+pub const NOT_SAVED: &str = "The change was not saved";
+
+/// Says that something did not work.
+pub fn failure(title: &str, text: &str) -> Dialog {
     Dialog::Alert(Alert {
-        title: "The change was not saved".to_owned(),
-        text: problem.to_owned(),
+        title: title.to_owned(),
+        text: text.to_owned(),
         tone: Tone::Error,
         buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
     })
@@ -750,33 +912,7 @@ fn destination(
     target: Option<&Target>,
     seen: &Seen,
 ) -> Row {
-    let mut options: Vec<Choice> = list
-        .iter()
-        .map(|choice| {
-            let mut option = Choice::new(Key::new(place::key(&choice.place)), &choice.name)
-                .icon(place::icon(&choice.place));
-            option.badge = place::badge(&choice.place);
-            option
-        })
-        .collect();
-    options.push(Choice::new(PROMPT, "Ask every time").icon(Icon::Symbol(Symbol::Ask)));
-    let chosen = target.map(|target| {
-        if *target == Target::Prompt {
-            return Key::from(PROMPT);
-        }
-        if let Some(choice) = choice::find(list, target) {
-            return Key::new(place::key(&choice.place));
-        }
-        // It stays set until the user chooses another one.
-        let is_browser = matches!(target, Target::Browser(_) | Target::Private(_));
-        let name = if is_browser && seen.problem.is_none() {
-            format!("{} (not installed)", target.label())
-        } else {
-            target.label()
-        };
-        options.push(Choice::new(OTHER, name));
-        OTHER.into()
-    });
+    let (options, chosen) = place::choices(list, target, seen);
     Row::new(key, label, Control::Choice { options, chosen })
 }
 
@@ -913,15 +1049,7 @@ fn switched(key: &Key, on: bool, settings: &Settings, seen: &Seen) -> Wish {
 }
 
 fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
-    let target = || {
-        if chosen.as_str() == PROMPT {
-            return Some(Target::Prompt);
-        }
-        choice::all(settings, &seen.browsers)
-            .iter()
-            .find(|choice| place::key(&choice.place) == chosen.as_str())
-            .map(|choice| choice.place.target())
-    };
+    let target = || place::chosen(&choice::all(settings, &seen.browsers), chosen);
     match key {
         PRIMARY => match target() {
             Some(target) => change(move |settings| settings.primary = Some(target)),
@@ -972,8 +1100,7 @@ mod tests {
     use super::*;
 
     /// Settings without a row, each with the reason.
-    pub const NOT_IN_THE_WINDOW: [(&str, &str); 3] = [
-        ("rules", "the page for rules is issue 20"),
+    pub const NOT_IN_THE_WINDOW: [(&str, &str); 2] = [
         ("links.run_script", "the script editor is issue 27"),
         ("links.script", "the script editor is issue 27"),
     ];
@@ -1060,6 +1187,9 @@ mod tests {
             let settings = Settings {
                 primary: Some(Target::browser("firefox")),
                 alternative_key: Some(HeldKey::Shift),
+                rules: ["a", "b"]
+                    .map(|id| Rule::new(id, id, Target::Prompt))
+                    .to_vec(),
                 links: viareto_core::settings::Links {
                     expand_hosts: vec!["go.example".to_owned()],
                     ..Default::default()

@@ -32,7 +32,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::PrivateWindow => "eyeglasses",
         Symbol::NewWindow => "macwindow.badge.plus",
         Symbol::Browser => "globe",
-        Symbol::App => "app",
+        Symbol::App => "app.dashed",
         Symbol::Rule => "arrow.triangle.branch",
         Symbol::Script => "curlybraces",
         Symbol::Link => "link",

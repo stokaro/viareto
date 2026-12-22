@@ -41,6 +41,9 @@ pub struct FileDialog {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FileUse {
     Open,
+    /// An installed app. The shell offers the apps the way its platform does:
+    /// the folder with the applications, or a list of them.
+    App,
     /// With the name the file gets unless the user changes it.
     Save {
         name: String,

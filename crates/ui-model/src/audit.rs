@@ -62,7 +62,7 @@ pub fn audit(frame: &Frame) -> Vec<Problem> {
             audit.found(Problem::KeyTwice(part.key.clone()));
         }
         audit.label(part.label, part.key);
-        if let Accepts::Choice(options) | Accepts::App { apps: options, .. } = part.accepts {
+        if let Accepts::Choice(options) = part.accepts {
             audit.options(part.key, options);
         }
     }
@@ -205,12 +205,7 @@ impl Audit {
     fn rows(&mut self, rows: &[Row], in_item: bool) {
         for row in rows {
             match &row.control {
-                Control::Choice { options, chosen }
-                | Control::App {
-                    apps: options,
-                    chosen,
-                    ..
-                } => {
+                Control::Choice { options, chosen } => {
                     self.known(&row.key, chosen, |key| {
                         options.iter().any(|option| option.key == *key)
                     });

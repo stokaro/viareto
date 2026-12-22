@@ -10,12 +10,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::browsers::is_router;
 use crate::choice::{self, Choice};
 use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
-use crate::ports::{Availability, NotOpened, Place, Ports, ScriptError, ScriptInput};
+use crate::ports::{App, Availability, NotOpened, Place, Ports, ScriptError, ScriptInput};
 use crate::request::{Confidence, Request, RequestId, Source};
 use crate::rules::{Hit, Position, Rule, Rules, Subject};
 use crate::settings::{Settings, default_alternative_key};
@@ -137,9 +138,91 @@ pub struct Router<'a> {
 }
 
 /// A target that was found, and what was lost on the way.
-struct Resolved {
-    destination: Destination,
-    notice: Option<String>,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    pub destination: Destination,
+    pub notice: Option<String>,
+}
+
+/// Finds a target on this machine, or says why no link can go there. `app`
+/// finds an app that is not in the list of browsers.
+pub fn resolve(
+    target: &Target,
+    browsers: &[Browser],
+    app: impl FnOnce(&AppId) -> Option<App>,
+) -> Result<Resolved, String> {
+    let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
+    let found = |destination| {
+        Ok(Resolved {
+            destination,
+            notice: None,
+        })
+    };
+    let missing = || Err("it is not installed".to_owned());
+    match target {
+        Target::Browser(target) => {
+            let Some(browser) = find(&target.browser) else {
+                return missing();
+            };
+            let mut profile = target.profile.clone();
+            let mut notice = None;
+            if let Some(id) = &profile
+                && !browser.takes_profile(id)
+            {
+                let name = target.label.as_deref().unwrap_or(id.as_str());
+                notice = Some(format!(
+                    "The profile {name} of {} does not exist. The link opens in {} without it.",
+                    browser.name, browser.name
+                ));
+                profile = None;
+            }
+            Ok(Resolved {
+                destination: Destination::Place {
+                    place: Place::Browser {
+                        browser: browser.clone(),
+                        profile,
+                    },
+                },
+                notice,
+            })
+        }
+        Target::Private(target) => match find(&target.app) {
+            Some(browser) if browser.capabilities.private_window => found(Destination::Place {
+                place: Place::Private {
+                    browser: browser.clone(),
+                },
+            }),
+            Some(_) => Err("it cannot open a private window for a link".to_owned()),
+            None => missing(),
+        },
+        Target::App(target) => {
+            if let Some(browser) = find(&target.app) {
+                return found(Destination::Place {
+                    place: Place::Browser {
+                        browser: browser.clone(),
+                        profile: None,
+                    },
+                });
+            }
+            if is_router(&target.app) {
+                return Err("it is a link router, and the link would come back".to_owned());
+            }
+            match app(&target.app) {
+                Some(app) => found(Destination::Place {
+                    place: Place::App { app },
+                }),
+                None => missing(),
+            }
+        }
+        Target::Prompt => found(Destination::Prompt),
+        Target::Automation(automation) if !automation.confirmed => {
+            Err("it was not confirmed in the rule editor".to_owned())
+        }
+        Target::Automation(automation) => found(Destination::Automation {
+            automation: automation.clone(),
+        }),
+        Target::Unknown(_) => Err("this version of Viareto does not know it".to_owned()),
+    }
 }
 
 /// Where a link goes before the last checks.
@@ -573,77 +656,8 @@ impl Router<'_> {
         Choosing::plain(Destination::Prompt, options, reason)
     }
 
-    /// Finds a target on this machine.
     fn resolve(&self, target: &Target, browsers: &[Browser]) -> Result<Resolved, String> {
-        let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
-        let found = |destination| {
-            Ok(Resolved {
-                destination,
-                notice: None,
-            })
-        };
-        let missing = || Err("it is not installed".to_owned());
-        match target {
-            Target::Browser(target) => {
-                let Some(browser) = find(&target.browser) else {
-                    return missing();
-                };
-                let mut profile = target.profile.clone();
-                let mut notice = None;
-                if let Some(id) = &profile
-                    && !browser.takes_profile(id)
-                {
-                    let name = target.label.as_deref().unwrap_or(id.as_str());
-                    notice = Some(format!(
-                        "The profile {name} of {} does not exist. The link opens in {} without it.",
-                        browser.name, browser.name
-                    ));
-                    profile = None;
-                }
-                Ok(Resolved {
-                    destination: Destination::Place {
-                        place: Place::Browser {
-                            browser: browser.clone(),
-                            profile,
-                        },
-                    },
-                    notice,
-                })
-            }
-            Target::Private(target) => match find(&target.app) {
-                Some(browser) if browser.capabilities.private_window => found(Destination::Place {
-                    place: Place::Private {
-                        browser: browser.clone(),
-                    },
-                }),
-                Some(_) => Err("it cannot open a private window for a link".to_owned()),
-                None => missing(),
-            },
-            Target::App(target) => {
-                if let Some(browser) = find(&target.app) {
-                    return found(Destination::Place {
-                        place: Place::Browser {
-                            browser: browser.clone(),
-                            profile: None,
-                        },
-                    });
-                }
-                match self.ports.catalog.app(&target.app) {
-                    Some(app) => found(Destination::Place {
-                        place: Place::App { app },
-                    }),
-                    None => missing(),
-                }
-            }
-            Target::Prompt => found(Destination::Prompt),
-            Target::Automation(automation) if !automation.confirmed => {
-                Err("it was not confirmed in the rule editor".to_owned())
-            }
-            Target::Automation(automation) => found(Destination::Automation {
-                automation: automation.clone(),
-            }),
-            Target::Unknown(_) => Err("this version of Viareto does not know it".to_owned()),
-        }
+        resolve(target, browsers, |id| self.ports.catalog.app(id))
     }
 
     /// The primary browser if it can be used, or the first shown browser.
@@ -694,21 +708,13 @@ impl Router<'_> {
 
     /// Takes away what the destination cannot do, and says so.
     fn drop_options(&self, destination: &Destination, options: &mut OpenOptions, trail: Trail<'_>) {
-        let (background, new_window) = match destination {
-            Destination::Place {
-                place: Place::Browser { browser, .. },
-            } => (
-                browser.capabilities.background,
-                browser.capabilities.new_window,
-            ),
-            Destination::Place {
-                place: Place::Private { browser },
-            } => (browser.capabilities.background, false),
-            Destination::Place {
-                place: Place::App { .. },
-            }
-            | Destination::Automation { .. } => (true, false),
-            Destination::Handler => (false, false),
+        let takes = match destination {
+            Destination::Place { place } => place.takes(),
+            Destination::Automation { .. } => OpenOptions {
+                background: true,
+                new_window: false,
+            },
+            Destination::Handler => OpenOptions::default(),
             // The choice in the picker decides later.
             Destination::Prompt | Destination::Nowhere { .. } => return,
         };
@@ -722,8 +728,8 @@ impl Router<'_> {
                 });
             }
         };
-        check(&mut options.background, background, "background");
-        check(&mut options.new_window, new_window, "new window");
+        check(&mut options.background, takes.background, "background");
+        check(&mut options.new_window, takes.new_window, "new window");
     }
 
     /// Opens decided links. Links for the same place open in one launch.

@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -60,6 +61,12 @@ impl std::error::Error for PortError {}
 pub struct App {
     pub id: AppId,
     pub name: String,
+    /// The application bundle, program or desktop entry.
+    #[serde(skip)]
+    pub path: PathBuf,
+    /// A browser made it from a web page, so it takes links of that site only.
+    #[serde(skip)]
+    pub is_web_app: bool,
 }
 
 /// The installed browsers and apps.
@@ -70,6 +77,11 @@ pub trait Catalog {
 
     /// The app with this identity, if it is installed.
     fn app(&self, id: &AppId) -> Option<App>;
+
+    /// The app that the user chose by its file: an application bundle, a
+    /// program or a desktop entry. `None` when a link could not be sent there
+    /// later, because the system does not know the app.
+    fn app_at(&self, path: &Path) -> Option<App>;
 }
 
 /// A destination that was found on this machine.
@@ -112,6 +124,24 @@ impl Place {
             Place::Browser { browser, .. } => browser.name.clone(),
             Place::Private { browser } => format!("{} (private window)", browser.name),
             Place::App { app } => app.name.clone(),
+        }
+    }
+
+    /// The options that have an effect here.
+    pub fn takes(&self) -> OpenOptions {
+        match self {
+            Place::Browser { browser, .. } => OpenOptions {
+                background: browser.capabilities.background,
+                new_window: browser.capabilities.new_window,
+            },
+            Place::Private { browser } => OpenOptions {
+                background: browser.capabilities.background,
+                new_window: false,
+            },
+            Place::App { .. } => OpenOptions {
+                background: true,
+                new_window: false,
+            },
         }
     }
 
@@ -264,6 +294,16 @@ pub trait Clipboard {
     fn text(&self) -> Result<Option<String>, PortError>;
 
     fn set_text(&self, text: &str) -> Result<(), PortError>;
+}
+
+/// Files that the user names in a panel or opens with Viareto.
+pub trait Files {
+    /// The content of a file. When there is more than `most` bytes, one byte
+    /// more than that comes back.
+    fn read(&self, path: &Path, most: usize) -> Result<Vec<u8>, PortError>;
+
+    /// Creates the file or replaces its content.
+    fn write(&self, path: &Path, content: &[u8]) -> Result<(), PortError>;
 }
 
 /// What a server answered to a request for a shortened link.

@@ -81,6 +81,8 @@ Raise `SCHEMA_VERSION` in `crates/core/src/settings.rs` when a field changes its
 
 ## Moving settings
 
+This moves all settings. To carry only the rules to another machine, use a [rules file](rules.md#rules-in-a-file).
+
 `viareto-cli settings export` prints the file with the name of its platform, and `settings import FILE` replaces the settings with it. A file that cannot be read completely changes nothing.
 
 Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message.

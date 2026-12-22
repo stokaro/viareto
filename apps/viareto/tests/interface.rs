@@ -102,7 +102,10 @@ const MAP: &[(&str, Shown)] = &[
         "browsers.launch-only",
         At(&[(TrayMenu, &["primary/firefox"])]),
     ),
-    ("browsers.web-apps", At(&[(RuleEditor, &["target-app"])])),
+    (
+        "browsers.web-apps",
+        At(&[(RuleEditor, &["target", "web-app"])]),
+    ),
     (
         "rules.match-domain",
         At(&[(RuleEditor, &["matcher/0/kind", "matcher/0/value"])]),
@@ -125,17 +128,17 @@ const MAP: &[(&str, Shown)] = &[
     ),
     (
         "rules.source-apps",
-        At(&[(RuleEditor, &["sources", "source-add", "source-unsure"])]),
+        At(&[(
+            RuleEditor,
+            &["sources", "source-add", "source-identity", "source-unsure"],
+        )]),
     ),
     ("rules.airdrop", At(&[(RuleEditor, &["airdrop"])])),
     (
         "rules.order",
         At(&[(Settings, &["rule-list"]), (RuleEditor, &["position"])]),
     ),
-    (
-        "rules.targets",
-        At(&[(RuleEditor, &["target", "target-app"])]),
-    ),
+    ("rules.targets", At(&[(RuleEditor, &["target"])])),
     (
         "rules.editor",
         At(&[

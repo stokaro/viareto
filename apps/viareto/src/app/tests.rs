@@ -8,6 +8,8 @@ use viareto_ui_model::{Arrived, Control, Entry, Form, Item, Picker, Row, Sender,
 
 use crate::work::{self, Desk};
 
+mod rules;
+
 fn form(frame: &Frame) -> &Form {
     match &frame.content {
         Content::Form(form) => form,
@@ -39,10 +41,11 @@ struct Bench {
     tray: Option<Frame>,
     picker: Option<Frame>,
     options: Option<Frame>,
-    /// How often the settings window was shown or drawn again.
     welcome: Option<Frame>,
+    editor: Option<Frame>,
     /// How often the application asked to be woken.
     wakes: usize,
+    /// How often the settings window was shown or drawn again.
     drawn: usize,
     told: Vec<String>,
     claims: usize,
@@ -91,6 +94,7 @@ impl Bench {
             picker: None,
             options: None,
             welcome: None,
+            editor: None,
             wakes: 0,
             drawn: 0,
             told: Vec::new(),
@@ -127,12 +131,14 @@ impl Bench {
                             self.options = Some(frame);
                         }
                         Surface::Welcome => self.welcome = Some(frame),
+                        Surface::RuleEditor => self.editor = Some(frame),
                         other => panic!("{other:?} is not built"),
                     }
                 }
                 Effect::Hide(Surface::Picker) => self.picker = None,
                 Effect::Hide(Surface::Settings) => self.options = None,
                 Effect::Hide(Surface::Welcome) => self.welcome = None,
+                Effect::Hide(Surface::RuleEditor) => self.editor = None,
                 Effect::Hide(other) => panic!("{other:?} is not built"),
                 Effect::Do(job) if self.hold => self.held.push(job),
                 Effect::Do(job) => jobs.push(job),
@@ -151,6 +157,7 @@ impl Bench {
         let desk = Desk {
             ports: self.system.ports(),
             clipboard: &self.system,
+            files: &self.system,
             registration: &self.system,
             startup: &self.system,
             platform: self.app.platform,
@@ -178,6 +185,7 @@ impl Bench {
             Surface::TrayMenu => &self.tray,
             Surface::Settings => &self.options,
             Surface::Welcome => &self.welcome,
+            Surface::RuleEditor => &self.editor,
             _ => &self.picker,
         };
         let serial = frame.as_ref().expect("the surface is open").serial;

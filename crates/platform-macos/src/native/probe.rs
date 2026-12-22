@@ -11,8 +11,8 @@ use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType,
     NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImageView, NSMenu, NSMenuItem,
-    NSPopUpButton, NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView,
-    NSWindow, NSWindowDelegate as _,
+    NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField, NSTextInputClient as _,
+    NSTextView, NSView, NSWindow, NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
@@ -22,7 +22,7 @@ use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange, NSRect, NSRunLoop,
     NSSize,
 };
-use viareto_ui_model::{Dialog, Icon, Modifier, Signal, Surface};
+use viareto_ui_model::{Dialog, Icon, Key, Modifier, Signal, Surface};
 
 use super::{controls, flags, images, list, menu, text, with};
 
@@ -235,6 +235,23 @@ impl Probe {
         (areas, [size.width, size.height])
     }
 
+    /// The height that the screen has for a window.
+    pub fn room(&self) -> f64 {
+        NSScreen::mainScreen(self.mtm)
+            .map_or(f64::INFINITY, |screen| screen.visibleFrame().size.height)
+    }
+
+    /// Scrolls the rows of the window, and returns where they are then.
+    pub fn scroll(&self, surface: Surface, down: f64) -> f64 {
+        let Some(root) = self.front(surface).and_then(|window| window.contentView()) else {
+            return 0.0;
+        };
+        if down != 0.0 {
+            super::form::scroll_to(&root, NSPoint::new(0.0, down));
+        }
+        super::form::scrolled(&root).map_or(0.0, |place| place.y)
+    }
+
     /// Where the names of the lines of a list begin.
     pub fn name_edges(&self, surface: Surface, key: &str) -> Vec<f64> {
         let view = self.view(surface, key);
@@ -443,6 +460,37 @@ impl Probe {
         let answer = NSAlertFirstButtonReturn + button;
         super::window::answered(surface, &window, &wanted, answer);
         true
+    }
+
+    /// What the panel for a file in front of the window says: its text, its
+    /// button and the name of the file to save.
+    pub fn file_panel(&self, surface: Surface) -> Option<[String; 3]> {
+        let panel = self.panel(surface)?.1;
+        Some([
+            panel.message().to_string(),
+            panel.prompt().to_string(),
+            panel.nameFieldStringValue().to_string(),
+        ])
+    }
+
+    /// Chooses a file in the panel in front of the window, or cancels it.
+    pub fn pick(&self, surface: Surface, file: Option<&Path>) -> bool {
+        let Some((key, panel)) = self.panel(surface) else {
+            return false;
+        };
+        super::window::picked(surface, &panel, &key, file.map(Path::to_path_buf));
+        true
+    }
+
+    fn panel(&self, surface: Surface) -> Option<(Key, Retained<NSSavePanel>)> {
+        with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            let (Dialog::File(file), sheet) = window.sheet()? else {
+                return None;
+            };
+            Some((file.key, sheet.downcast().ok()?))
+        })
     }
 
     /// Closes the window the way its red button does.

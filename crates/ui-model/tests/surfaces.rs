@@ -32,9 +32,7 @@ fn change_for(accepts: Accepts<'_>) -> Option<Change> {
         Accepts::Press => Change::Pressed(vec![Modifier::Alt]),
         Accepts::Switch => Change::Switched(true),
         Accepts::Text => Change::Typed("text".into()),
-        Accepts::Choice(options) | Accepts::App { apps: options, .. } => {
-            Change::Chosen(options.first()?.key.clone())
-        }
+        Accepts::Choice(options) => Change::Chosen(options.first()?.key.clone()),
         Accepts::Shortcut => Change::Recorded(None),
         Accepts::Items(items) => Change::Selected(vec![items.items.first()?.key.clone()]),
         Accepts::Records(groups) => Change::Opened(groups.first()?.records.first()?.key.clone()),

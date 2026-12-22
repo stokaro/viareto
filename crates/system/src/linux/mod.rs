@@ -231,6 +231,20 @@ impl System {
             .map(|(_, _, entry)| entry)
     }
 
+    /// The first installed app whose identity and file fit.
+    fn installed(&self, fits: impl Fn(&str, &Path) -> bool) -> Option<App> {
+        self.entries()
+            .into_iter()
+            .find(|(id, path, entry)| fits(id, path) && self.is_installed(entry))
+            .map(|(id, path, entry)| App {
+                id: AppId::new(id),
+                // Chromium starts a page as an app with this switch.
+                is_web_app: entry.exec.iter().any(|word| word.starts_with("--app-id=")),
+                name: entry.name,
+                path,
+            })
+    }
+
     fn is_installed(&self, entry: &Entry) -> bool {
         !entry.hidden
             && entry
@@ -384,11 +398,11 @@ impl Catalog for System {
     }
 
     fn app(&self, id: &AppId) -> Option<App> {
-        let entry = self.entry(id)?;
-        Some(App {
-            id: id.clone(),
-            name: entry.name,
-        })
+        self.installed(|found, _| *id == AppId::new(found))
+    }
+
+    fn app_at(&self, path: &Path) -> Option<App> {
+        self.installed(|_, found| found == path)
     }
 }
 
@@ -588,6 +602,35 @@ mod tests {
             ]
             .map(PathBuf::from)
         );
+    }
+
+    #[test]
+    fn an_app_is_found_by_its_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let apps = folder.path().join("applications");
+        let entry = |name: &str, command: &str| {
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n")
+        };
+        let chat = apps.join("org.example.Chat.desktop");
+        write(&chat, &entry("Chat", "/bin/true %u"));
+        let page = apps.join("chrome-abc-Default.desktop");
+        write(
+            &page,
+            &entry(
+                "Mail",
+                "/bin/true --profile-directory=Default --app-id=abc %U",
+            ),
+        );
+        let elsewhere = folder.path().join("other/org.example.Chat.desktop");
+        write(&elsewhere, &entry("Chat", "/bin/true"));
+
+        let system = system(&[("XDG_DATA_DIRS", folder.path().to_str().unwrap())]);
+        let found = system.app_at(&chat).expect("the app is installed");
+        assert_eq!(found.id.as_str(), "org.example.Chat");
+        assert_eq!((found.name.as_str(), found.is_web_app), ("Chat", false));
+        assert!(system.app_at(&page).unwrap().is_web_app);
+        assert_eq!(system.app_at(&elsewhere), None);
+        assert_eq!(system.app_at(&apps.join("gone.desktop")), None);
     }
 
     #[test]

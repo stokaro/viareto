@@ -3,12 +3,12 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{
     Answer, App, AtLogin, Automations, Availability, Catalog, Clipboard, Clock, DefaultBrowser,
-    HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place, PortError, Ports,
+    Files, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place, PortError, Ports,
     Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session,
     SourceApps, Stamp, Startup, Store,
 };
@@ -36,6 +36,15 @@ pub fn browser(id: &str, name: &str, family: Family) -> Browser {
         profiles: Vec::new(),
         data: None,
         profiles_unknown: None,
+    }
+}
+
+pub fn app(id: &str, name: &str) -> App {
+    App {
+        id: id.into(),
+        name: name.to_owned(),
+        path: PathBuf::from(format!("/Applications/{name}.app")),
+        is_web_app: false,
     }
 }
 
@@ -80,6 +89,8 @@ pub struct FakeSystem {
     /// How far the clock moves whenever it is read.
     pub tick: Cell<Duration>,
     pub clipboard: RefCell<Option<String>>,
+    /// The files. Nothing can be written below `/read-only`.
+    pub files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
     pub default_browser: RefCell<Availability<DefaultBrowser>>,
     pub at_login: RefCell<Availability<AtLogin>>,
     /// What a change of `at_login` ends with instead of what was asked.
@@ -106,6 +117,7 @@ impl Default for FakeSystem {
             now: Cell::default(),
             tick: Cell::default(),
             clipboard: RefCell::default(),
+            files: RefCell::default(),
             default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
             at_login: RefCell::new(Availability::Available(AtLogin::Off)),
             refuses_login: RefCell::default(),
@@ -171,6 +183,11 @@ impl Catalog for FakeSystem {
 
     fn app(&self, id: &AppId) -> Option<App> {
         self.apps.borrow().iter().find(|app| &app.id == id).cloned()
+    }
+
+    fn app_at(&self, path: &Path) -> Option<App> {
+        let apps = self.apps.borrow();
+        apps.iter().find(|app| app.path == path).cloned()
     }
 }
 
@@ -266,6 +283,25 @@ impl Clock for FakeSystem {
     fn now(&self) -> Duration {
         self.now.set(self.now.get() + self.tick.get());
         self.now.get()
+    }
+}
+
+impl Files for FakeSystem {
+    fn read(&self, path: &Path, most: usize) -> Result<Vec<u8>, PortError> {
+        let files = self.files.borrow();
+        let content = files
+            .get(path)
+            .ok_or_else(|| PortError::new("no such file"))?;
+        Ok(content.iter().copied().take(most + 1).collect())
+    }
+
+    fn write(&self, path: &Path, content: &[u8]) -> Result<(), PortError> {
+        if path.starts_with("/read-only") {
+            return Err(PortError::new("read-only"));
+        }
+        let mut files = self.files.borrow_mut();
+        files.insert(path.to_owned(), content.to_owned());
+        Ok(())
     }
 }
 

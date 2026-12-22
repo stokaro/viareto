@@ -1,14 +1,17 @@
 //! What takes time: asking the system, following a short link, starting a
 //! browser. None of it runs on the thread of the windows.
 
+use std::path::{Path, PathBuf};
+
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
-    AtLogin, Availability, Clipboard, NextStep, Place, Ports, Registration, Startup,
+    App, AtLogin, Availability, Clipboard, Files, NextStep, Place, Ports, Registration, Startup,
 };
 use viareto_core::request::{Channel, Keys, Request, Source};
 use viareto_core::route::{Question, Report, Router};
-use viareto_core::rules::Rules;
+use viareto_core::rules::file::{self, Import};
+use viareto_core::rules::{Rule, Rules};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, OpenOptions, Target};
 
@@ -119,8 +122,10 @@ pub fn answer(
 #[derive(Debug)]
 pub enum Job {
     /// Looks at the browsers, the registration and the login item, for the
-    /// menu and the settings.
-    Look,
+    /// menu and the settings, and at the apps that the rules name.
+    Look {
+        apps: Vec<AppId>,
+    },
     /// Looks at the registration only.
     LookAtDefault,
     Route {
@@ -145,6 +150,15 @@ pub enum Job {
     Register,
     /// Asks the system to start Viareto at login, or not to.
     StartAtLogin(bool),
+    /// Looks which app is at this path.
+    NameApp(PathBuf),
+    /// Reads a file with rules.
+    ReadRules(PathBuf),
+    /// Writes the rules into a file.
+    WriteRules {
+        path: PathBuf,
+        rules: Vec<Rule>,
+    },
 }
 
 /// The answer to one job. Every job gets one.
@@ -158,6 +172,9 @@ pub enum Outcome {
     Registered(Result<NextStep, String>),
     /// What the system says about the login item after a change.
     AtLogin(Result<AtLogin, String>),
+    Named(Result<App, String>),
+    RulesRead(Result<Import, String>),
+    RulesWritten(Result<(), String>),
     /// Nothing to report but a problem.
     Done(Result<(), String>),
 }
@@ -174,6 +191,8 @@ pub struct Standing {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     pub browsers: Vec<viareto_core::target::Browser>,
+    /// The apps that were looked for, with what was found.
+    pub apps: Vec<(AppId, Option<App>)>,
     pub standing: Standing,
     /// `None` where Viareto cannot start at login.
     pub at_login: Option<AtLogin>,
@@ -185,6 +204,7 @@ pub struct Seen {
 pub struct Desk<'a> {
     pub ports: Ports<'a>,
     pub clipboard: &'a dyn Clipboard,
+    pub files: &'a dyn Files,
     pub registration: &'a dyn Registration,
     pub startup: &'a dyn Startup,
     pub platform: Platform,
@@ -193,7 +213,7 @@ pub struct Desk<'a> {
 /// Does one job.
 pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
     match job {
-        Job::Look => Outcome::Seen(look(desk)),
+        Job::Look { apps } => Outcome::Seen(look(apps, desk)),
         Job::LookAtDefault => Outcome::Default(standing(desk)),
         Job::Route { arrival, settings } => {
             Outcome::Routed(route(arrival, &settings, desk.ports, desk.platform))
@@ -255,7 +275,27 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .start_at_login(on)
                 .map_err(|error| error.to_string()),
         ),
+        Job::NameApp(path) => Outcome::Named(
+            desk.ports
+                .catalog
+                .app_at(&path)
+                .ok_or_else(|| format!("{} is no app that takes links.", path.display())),
+        ),
+        Job::ReadRules(path) => Outcome::RulesRead(read_rules(&path, desk.files)),
+        Job::WriteRules { path, rules } => Outcome::RulesWritten(
+            desk.files
+                .write(&path, &file::write(&rules, Some(desk.platform)))
+                .map_err(|error| format!("{} was not written: {error}.", path.display())),
+        ),
     }
+}
+
+fn read_rules(path: &Path, files: &dyn Files) -> Result<Import, String> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let content = files
+        .read(path, file::MOST_BYTES)
+        .map_err(|error| format!("{} cannot be read: {error}.", name.display()))?;
+    file::read(&content).map_err(|problem| problem.to_string())
 }
 
 fn standing(desk: Desk<'_>) -> Standing {
@@ -269,7 +309,7 @@ fn standing(desk: Desk<'_>) -> Standing {
     }
 }
 
-fn look(desk: Desk<'_>) -> Seen {
+fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
     let (browsers, problem) = match desk.ports.catalog.browsers() {
         Ok(browsers) => (browsers, None),
         Err(error) => (
@@ -282,8 +322,13 @@ fn look(desk: Desk<'_>) -> Seen {
         .at_login()
         .ok()
         .and_then(Availability::available);
+    let apps = apps.into_iter().map(|id| {
+        let app = desk.ports.catalog.app(&id);
+        (id, app)
+    });
     Seen {
         browsers,
+        apps: apps.collect(),
         standing: standing(desk),
         at_login,
         problem,

@@ -20,6 +20,7 @@ mod alert;
 mod commands;
 mod controls;
 mod events;
+mod files;
 mod form;
 mod images;
 mod list;
@@ -175,8 +176,12 @@ fn flags(modifiers: &[Modifier]) -> NSEventModifierFlags {
         .fold(NSEventModifierFlags::empty(), |all, (flag, _)| all | flag)
 }
 
-/// The modifiers that are down now.
+/// The modifiers that are down now. A test has a keyboard of its own: the
+/// person at this computer may be typing.
 fn held() -> Vec<Modifier> {
+    if is_hidden() {
+        return Vec::new();
+    }
     modifiers(NSEvent::modifierFlags_class())
 }
 

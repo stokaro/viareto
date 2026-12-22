@@ -15,7 +15,7 @@ use viareto_core::request::{Channel, Source};
 use viareto_script::Scripts;
 use viareto_system::handover::{Click, Resident};
 use viareto_system::store::FileStore;
-use viareto_system::{LoginItem, Registrar, System, Web};
+use viareto_system::{Disk, LoginItem, Registrar, System, Web};
 use viareto_ui_model::{Shell, Signal};
 
 use crate::app::{App, Effect, Message};
@@ -140,6 +140,7 @@ fn run(job: Job, platform: Platform) -> Outcome {
             clock: &ProcessClock::default(),
         },
         clipboard: &system,
+        files: &Disk,
         registration: &Registrar::new(program),
         startup: &login_item,
         platform,
