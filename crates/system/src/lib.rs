@@ -2,8 +2,8 @@
 //!
 //! Finding installed browsers and their profiles, starting a browser with a
 //! link, registering as the default browser, starting at login, naming the app
-//! a click came from, reading the clipboard and storing settings all go through this
-//! crate. The command-line program uses it too, so it never depends on a
+//! a click came from, reading the clipboard, storing settings and reading a file that the user names
+//! all go through this crate. The command-line program uses it too, so it never depends on a
 //! toolkit or a display server.
 //!
 //! Each platform gets a private module here. Code that only a platform's
@@ -11,6 +11,7 @@
 
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
+mod files;
 mod found;
 pub mod handover;
 #[cfg(target_os = "linux")]
@@ -36,6 +37,7 @@ pub use macos::{LoginItem, Registrar, System};
 #[cfg(windows)]
 pub use windows::{LoginItem, Registrar, System};
 
+pub use files::Disk;
 pub use network::Web;
 
 /// The platform this build runs on, or `None` on a system Viareto has no

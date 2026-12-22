@@ -2,9 +2,17 @@
 
 use viareto_core::choice::{self, Choice};
 use viareto_core::ports::Place;
+use viareto_core::route::{Destination, resolve};
 use viareto_core::settings::Settings;
-use viareto_core::target::Browser;
-use viareto_ui_model::{Badge, Icon, Symbol};
+use viareto_core::target::{AppId, Browser, Target};
+use viareto_ui_model::{Badge, Choice as Offered, Icon, Key, Symbol};
+
+use crate::work::Seen;
+
+/// The choice that opens the picker.
+const PROMPT: &str = "prompt";
+/// The choice for a destination that is set and not in the list.
+const OTHER: &str = "other";
 
 /// The name of a place that stays the same while the list changes.
 pub fn key(place: &Place) -> String {
@@ -28,7 +36,7 @@ pub fn icon(place: &Place) -> Icon {
         },
         Place::App { app } => Icon::App {
             id: app.id.as_str().to_owned(),
-            path: Default::default(),
+            path: app.path.clone(),
         },
     }
 }
@@ -62,4 +70,138 @@ pub fn primary(settings: &Settings, browsers: &[Browser]) -> Option<Choice> {
         .as_ref()
         .and_then(|target| choice::find(&choice::all(settings, browsers), target).cloned())
         .or_else(|| choice::shown(settings, browsers).into_iter().next())
+}
+
+/// How a stored destination looks on this computer.
+pub struct Stored {
+    pub name: String,
+    pub icon: Option<Icon>,
+    pub badge: Option<Badge>,
+    /// Where a link goes, if there is such a place.
+    pub place: Option<Place>,
+    /// Why a link goes elsewhere, as a sentence.
+    pub problem: Option<String>,
+}
+
+pub fn stored(target: &Target, seen: &Seen) -> Stored {
+    let mut stored = Stored {
+        name: target.label(),
+        icon: None,
+        badge: None,
+        place: None,
+        problem: None,
+    };
+    match target {
+        Target::Prompt => {
+            stored.name = "Ask every time".to_owned();
+            stored.icon = Some(Icon::Symbol(Symbol::Ask));
+            return stored;
+        }
+        Target::Automation(automation) => {
+            stored.name = format!("the automation “{}”", short(&automation.run, 40));
+            stored.icon = Some(Icon::Symbol(Symbol::Script));
+            stored.problem = Some(
+                "This version cannot run automations. The link opens in the primary browser."
+                    .to_owned(),
+            );
+            return stored;
+        }
+        _ => {}
+    }
+    let looked = |id: &AppId| seen.apps.iter().find(|(app, _)| app == id);
+    match resolve(target, &seen.browsers, |id| looked(id)?.1.clone()) {
+        Ok(found) => {
+            if let Destination::Place { place } = found.destination {
+                stored.icon = Some(icon(&place));
+                stored.badge = badge(&place);
+                if found.notice.is_none() {
+                    stored.name = place.name();
+                }
+                stored.place = Some(place);
+            }
+            stored.problem = found.notice;
+        }
+        Err(why) => {
+            // Nobody has looked yet, or the list could not be read.
+            let is_known = match target {
+                Target::App(app) => looked(&app.app).is_some(),
+                _ => seen.problem.is_none(),
+            };
+            stored.problem = is_known.then(|| {
+                format!(
+                    "{} cannot be used: {why}. The link opens in the primary browser.",
+                    stored.name
+                )
+            });
+        }
+    }
+    stored
+}
+
+/// The choices for a destination, and the chosen one.
+pub fn choices(
+    list: &[Choice],
+    target: Option<&Target>,
+    seen: &Seen,
+) -> (Vec<Offered>, Option<Key>) {
+    let mut options: Vec<Offered> = list
+        .iter()
+        .map(|choice| {
+            let mut option =
+                Offered::new(Key::new(key(&choice.place)), &choice.name).icon(icon(&choice.place));
+            option.badge = badge(&choice.place);
+            option
+        })
+        .collect();
+    options.push(Offered::new(PROMPT, "Ask every time").icon(Icon::Symbol(Symbol::Ask)));
+    let chosen = target.map(|target| {
+        if *target == Target::Prompt {
+            return Key::from(PROMPT);
+        }
+        if let Some(choice) = choice::find(list, target) {
+            return Key::new(key(&choice.place));
+        }
+        // It stays set until the user chooses another one.
+        let stored = stored(target, seen);
+        let is_missing = stored.place.is_none()
+            && stored.problem.is_some()
+            && !matches!(target, Target::Automation(_) | Target::Unknown(_));
+        let mut other = Offered::new(
+            OTHER,
+            if is_missing {
+                format!("{} (not installed)", stored.name)
+            } else {
+                stored.name
+            },
+        );
+        other.icon = stored.icon;
+        other.badge = stored.badge;
+        options.push(other);
+        OTHER.into()
+    });
+    (options, chosen)
+}
+
+/// The destination behind a choice. `None` for the one that is set already.
+pub fn chosen(list: &[Choice], chosen: &Key) -> Option<Target> {
+    if chosen.as_str() == PROMPT {
+        return Some(Target::Prompt);
+    }
+    list.iter()
+        .find(|choice| key(&choice.place) == chosen.as_str())
+        .map(|choice| choice.place.target())
+}
+
+/// A text from a file in one line of at most this many letters.
+pub fn short(text: &str, most: usize) -> String {
+    let mut line: String = text
+        .chars()
+        .take(most + 1)
+        .map(|letter| if letter.is_control() { ' ' } else { letter })
+        .collect();
+    if line.chars().count() > most {
+        line.pop();
+        line.push('…');
+    }
+    line
 }

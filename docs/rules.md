@@ -43,7 +43,7 @@ When a destination cannot be used, because it was removed or does not start, the
 
 ## Links do not go in circles
 
-A link never goes back to the app it came from. A rule whose destination is the sender is passed over. When the sender is the primary browser, the picker asks. For a browser this only holds when the system is certain about the sender. Viareto and other link routers are never offered as a destination.
+A link never goes back to the app it came from. A rule whose destination is the sender is passed over. When the sender is the primary browser, the picker asks. For a browser this only holds when the system is certain about the sender. Viareto and other link routers are never offered as a destination. A rule that names one anyway, because the user picked it as an app or edited the file, is refused like a destination that is not installed: the link opens in the primary browser with a message.
 
 ## Speed
 
@@ -52,3 +52,35 @@ A link never goes back to the app it came from. A rule whose destination is the 
 ## Rules made from a choice
 
 Shift with a choice in the picker, or the context menu of an entry, adds a rule that always opens the link's host there. The rule has one domain matcher with the host, without a leading `www.`, so it covers the subdomains as well. It goes to the end of the list. When a rule sent the link to the picker, the new rule goes before that one, because the first match wins. If a rule for the host and the browser exists, nothing is added.
+
+## Rules in a file
+
+"Export…" on the page Rules writes all rules to a file with the ending `.viareto-rules`, and "Import…" reads one. On macOS a double click on such a file opens the same import. The file is JSON:
+
+```json
+{
+  "format": "viareto-rules",
+  "version": 1,
+  "platform": "macos",
+  "rules": [
+    {
+      "id": "5f0c",
+      "name": "Work in Chrome",
+      "matchers": [{ "type": "domain", "values": ["example.com"] }],
+      "target": { "type": "browser", "browser": "com.google.Chrome" }
+    }
+  ]
+}
+```
+
+A rule has the fields it has in the [settings file](settings.md#format). `platform` is `macos`, `windows` or `linux` and can be missing. Raise `VERSION` in `crates/core/src/rules/file.rs` when a field changes its meaning; a new field does not raise it.
+
+A file can come from anybody, so the import is careful:
+
+- A file of more than 4 MB, with more than 1000 rules, in a newer version or of another kind is refused as a whole, and the message says why.
+- The user sees what the file would add before anything is added. New rules go to the end of the list, so the user's own rules decide first. No rule is replaced. A rule that is there already is left out and counted.
+- A rule that cannot be used stays out and is listed with the reason, such as a type of matcher that this version does not know.
+- A rule that runs an automation is added switched off, and its automation is not confirmed.
+- When the file comes from another platform, the preview says so, because browsers and apps have other identities there.
+
+The rules files of the reference application are not supported yet: the format is not documented, and no export was available to read it from.

@@ -3,6 +3,8 @@
 //! `docs/rules.md` describes the semantics for users. The tests here are its
 //! table of cases.
 
+pub mod file;
+
 use std::fmt;
 
 use regex::Regex;
@@ -233,6 +235,58 @@ impl Rule {
     }
 }
 
+/// An identity that no rule has yet.
+pub fn fresh_id(rules: &[Rule]) -> String {
+    (1..)
+        .map(|number| format!("rule-{number}"))
+        .find(|id| rules.iter().all(|rule| rule.id != *id))
+        .unwrap_or_default()
+}
+
+/// Puts a rule before another one, or at the end.
+pub fn move_before(rules: &mut Vec<Rule>, id: &str, before: Option<&str>) {
+    let position = |rules: &[Rule], id: &str| rules.iter().position(|rule| rule.id == id);
+    if before == Some(id) {
+        return;
+    }
+    let Some(from) = position(rules, id) else {
+        return;
+    };
+    let rule = rules.remove(from);
+    let to = before.and_then(|before| position(rules, before));
+    rules.insert(to.unwrap_or(rules.len()), rule);
+}
+
+/// Stores what an editor made of a rule, and returns the rule's identity. A
+/// new rule has none yet and goes to the end, and so does one that was
+/// deleted in the meantime. The switch and the place in the list are not the
+/// editor's, so they stay as they are.
+pub fn put(rules: &mut Vec<Rule>, mut rule: Rule) -> String {
+    if rule.id.is_empty() {
+        rule.id = fresh_id(rules);
+    }
+    let id = rule.id.clone();
+    match rules.iter_mut().find(|stored| stored.id == id) {
+        Some(stored) => {
+            rule.enabled = stored.enabled;
+            *stored = rule;
+        }
+        None => rules.push(rule),
+    }
+    id
+}
+
+/// Puts a copy of a rule after it and returns the identity of the copy.
+pub fn duplicate(rules: &mut Vec<Rule>, id: &str) -> Option<String> {
+    let at = rules.iter().position(|rule| rule.id == id)?;
+    let mut copy = rules[at].clone();
+    copy.id = fresh_id(rules);
+    copy.name = format!("{} copy", copy.name);
+    let id = copy.id.clone();
+    rules.insert(at + 1, copy);
+    Some(id)
+}
+
 /// What a rule made from a choice came to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostRule {
@@ -280,11 +334,7 @@ pub fn add_for_host(
     if opens_host(rules, host, &target) {
         return HostRule::Exists;
     }
-    let id = (1..)
-        .map(|number| format!("rule-{number}"))
-        .find(|id| rules.iter().all(|rule| rule.id != *id))
-        .unwrap_or_default();
-    let mut rule = Rule::new(id, host, target);
+    let mut rule = Rule::new(fresh_id(rules), host, target);
     rule.matchers = vec![Matcher::new(MatcherKind::Domain, &[host])];
     let matched = matched.and_then(|id| rules.iter().position(|rule| rule.id == id));
     let at = matched.unwrap_or(rules.len());
@@ -377,7 +427,7 @@ impl Pattern {
                 .size_limit(REGEX_SIZE_LIMIT)
                 .build()
                 .map(Pattern::Regex)
-                .map_err(|error| error.to_string()),
+                .map_err(|error| in_words(&error)),
             MatcherKind::Unknown(kind) => Err(format!("unknown matcher type {kind:?}")),
         }
     }
@@ -392,6 +442,19 @@ impl Pattern {
                 regex.is_match(link.ascii())
                     || (link.unicode() != link.ascii() && regex.is_match(link.unicode()))
             }
+        }
+    }
+}
+
+/// What is wrong with an expression, in one line. The engine draws the
+/// expression with a mark below it, which needs a font with fixed widths.
+fn in_words(error: &regex::Error) -> String {
+    match error {
+        regex::Error::CompiledTooBig(_) => "the expression is too large".to_owned(),
+        error => {
+            let text = error.to_string();
+            let last = text.lines().last().unwrap_or_default();
+            last.strip_prefix("error: ").unwrap_or(last).to_owned()
         }
     }
 }
@@ -868,6 +931,51 @@ mod tests {
         let safari = Target::browser("safari");
         add_for_host(&mut rules, host, safari.clone(), Some("rule-2"));
         assert_eq!(rules[1].target, safari);
+    }
+
+    #[test]
+    fn rules_are_moved_and_copied() {
+        let names = |rules: &[Rule]| -> Vec<String> {
+            rules.iter().map(|rule| rule.name.clone()).collect()
+        };
+        let mut rules: Vec<Rule> = ["a", "b", "c"]
+            .map(|name| Rule::new(name, name, Target::Prompt))
+            .to_vec();
+        move_before(&mut rules, "c", Some("a"));
+        assert_eq!(names(&rules), ["c", "a", "b"]);
+        move_before(&mut rules, "c", None);
+        assert_eq!(names(&rules), ["a", "b", "c"]);
+        for (id, before) in [("a", Some("a")), ("a", Some("b")), ("gone", None)] {
+            move_before(&mut rules, id, before);
+            assert_eq!(names(&rules), ["a", "b", "c"]);
+        }
+        // The other one is gone in the meantime.
+        move_before(&mut rules, "a", Some("gone"));
+        assert_eq!(names(&rules), ["b", "c", "a"]);
+
+        assert_eq!(duplicate(&mut rules, "b").as_deref(), Some("rule-1"));
+        assert_eq!(names(&rules), ["b", "b copy", "c", "a"]);
+        assert_eq!(rules[1].id, "rule-1");
+        assert_eq!(duplicate(&mut rules, "gone"), None);
+    }
+
+    #[test]
+    fn an_edited_rule_keeps_its_place_and_its_switch() {
+        let mut rules: Vec<Rule> = ["a", "b"]
+            .map(|name| Rule::new(name, name, Target::Prompt))
+            .to_vec();
+        rules[0].enabled = false;
+        let edited = Rule::new("a", "changed", Target::browser("firefox"));
+        assert_eq!(put(&mut rules, edited), "a");
+        assert_eq!(rules[0].name, "changed");
+        assert!(!rules[0].enabled);
+        let new = Rule::new("", "new", Target::Prompt);
+        assert_eq!(put(&mut rules, new), "rule-1");
+        // It was deleted while the editor was open.
+        let gone = Rule::new("gone", "gone", Target::Prompt);
+        assert_eq!(put(&mut rules, gone), "gone");
+        let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "rule-1", "gone"]);
     }
 
     #[test]

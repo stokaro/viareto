@@ -5,8 +5,8 @@ use serde_json::json;
 
 use super::*;
 use crate::event::Recorder;
-use crate::ports::fake::{FakeSystem, Launched};
-use crate::ports::{App, ScriptOutput};
+use crate::ports::ScriptOutput;
+use crate::ports::fake::{FakeSystem, Launched, app};
 use crate::request::{Channel, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
 use crate::target::ProfilesUnknown;
@@ -448,8 +448,15 @@ fn a_primary_browser_that_fails_gives_way_to_the_first_other_one() {
 fn a_rule_with_a_missing_destination_falls_back_and_names_itself() {
     let mut bench = Bench::new();
     bench.rule("work", "example.com", Target::browser("gone"));
+    bench
+        .system
+        .apps
+        .borrow_mut()
+        .push(app("viareto", "Viareto"));
     for (target, why) in [
         (Target::browser("gone"), "not installed"),
+        // It would send the link back for ever.
+        (Target::app("viareto"), "link router"),
         (Target::private("safari"), "private window"),
         (Target::app("gone"), "not installed"),
         (Target::Unknown(json!({ "type": "x" })), "does not know"),
@@ -481,10 +488,7 @@ fn a_missing_profile_opens_the_browser_without_it() {
 #[test]
 fn a_link_does_not_go_back_to_the_app_that_sent_it() {
     let mut bench = Bench::new();
-    bench.system.apps.borrow_mut().push(App {
-        id: "chat".into(),
-        name: "Chat".to_owned(),
-    });
+    bench.system.apps.borrow_mut().push(app("chat", "Chat"));
     bench.rule("chat", "example.com", Target::app("chat"));
     bench.rule("work", "example.com", Target::browser("chrome"));
     let place = |request: &Request| {

@@ -75,5 +75,8 @@ pub fn describe(
         pages: vec![page],
         buttons: vec![Button::new(DONE, "Done").role(ButtonRole::Default)],
     };
-    (Content::Form(form), failed.map(options::failure))
+    (
+        Content::Form(form),
+        failed.map(|text| options::failure(options::NOT_SAVED, text)),
+    )
 }

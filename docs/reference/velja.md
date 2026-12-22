@@ -56,7 +56,7 @@ A rule has a name, a destination, link matchers, source apps and options (Site, 
 - Rules apply from top to bottom (App). They are added, edited, duplicated, deleted and removed all at once in the settings; a sample link tests the matchers (Site, App). Rules are exported to and imported from a file (Site).
 - A shortcut destination gets a context file: the link, when it was opened, the source app, the held keys, the rule, whether it came from AirDrop and whether to open in the background. A Shortcuts action reads it (App).
 
-Open: whether a rule can be disabled without deleting it, and the exact format of the export file.
+Open: whether a rule can be disabled without deleting it, and the exact format of the export file. Reading the format needs a file that a user exported.
 
 ## Desktop apps
 

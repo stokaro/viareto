@@ -66,8 +66,25 @@ pub fn dialogs() -> Vec<(Surface, Dialog)> {
                 key: "app-file".into(),
                 title: "Choose an App".into(),
                 accept: "Choose".into(),
-                purpose: FileUse::Open,
+                purpose: FileUse::App,
                 kinds: Vec::new(),
+            }),
+        ),
+        (
+            Surface::RuleEditor,
+            Dialog::Sheet(Sheet {
+                title: "Add an App by Its Identity".into(),
+                sections: vec![Section::new(vec![text(
+                    "identity",
+                    "Identity",
+                    "",
+                    "com.example.chat",
+                    TextKind::Line,
+                )])],
+                buttons: vec![
+                    Button::new("identity-cancel", "Cancel").role(ButtonRole::Cancel),
+                    Button::new("identity-add", "Add").role(ButtonRole::Default),
+                ],
             }),
         ),
     ]
@@ -550,7 +567,8 @@ fn rules() -> Page {
     Page::new(
         "rules",
         "Rules",
-        vec![Section::new(vec![Row::new(
+        vec![Section::new(vec![
+            Row::new(
             "rule-list",
             "Rules",
             Control::Items(Items {
@@ -566,12 +584,19 @@ fn rules() -> Page {
                     Button::new("rule-add", "Add…").icon(symbol(Symbol::Add)),
                     Button::new("rule-edit", "Edit…").icon(symbol(Symbol::Edit)),
                     Button::new("rule-duplicate", "Duplicate").icon(symbol(Symbol::Duplicate)),
+                ],
+            }),
+        ),
+            Row::new(
+                "all-rules",
+                "All rules",
+                Control::Buttons(vec![
                     Button::new("rule-import", "Import…"),
                     Button::new("rule-export", "Export…"),
                     Button::new("rule-remove-all", "Remove All…").role(ButtonRole::Destructive),
-                ],
-            }),
-        )])
+                ]),
+            ),
+        ])
         .note("The first rule that matches decides.")],
     )
 }
@@ -687,12 +712,12 @@ fn rule_editor() -> Form {
         ("before", "Before the app rules"),
         ("after", "After the app rules"),
     ];
-    let list = |items: Vec<Item>, empty: &str, button: Button| {
+    let list = |items: Vec<Item>, empty: &str, buttons: Vec<Button>| {
         Control::Items(Items {
             items,
             empty: empty.into(),
             remove: Some("Remove".into()),
-            buttons: vec![button.icon(symbol(Symbol::Add))],
+            buttons,
             ..Items::default()
         })
     };
@@ -702,17 +727,26 @@ fn rule_editor() -> Form {
         vec![
             Section::new(vec![
                 text("name", "Name", "Work wiki", "Work links", TextKind::Line),
-                choice("target", "Open in", destinations(), "chrome:work"),
-                Row::new(
-                    "target-app",
-                    "App",
-                    Control::App {
-                        apps: vec![Choice::new("reader", "Reader Example").icon(app("reader"))],
-                        chosen: None,
-                        manual: Some("Identity of the app".into()),
+                choice(
+                    "target",
+                    "Open in",
+                    {
+                        let mut options = destinations();
+                        options.push(Choice::new("app", "Reader Example").icon(app("reader")));
+                        options.push(Choice::new("choose-app", "Another App…"));
+                        options
                     },
-                )
-                .help("An app made from a web page only takes links of its own site."),
+                    "app",
+                ),
+                Row::new(
+                    "web-app",
+                    "Reader Example is an app made from a web page",
+                    Control::Note {
+                        tone: Tone::Warning,
+                        text: "It only takes links of its own site.".into(),
+                        buttons: Vec::new(),
+                    },
+                ),
                 text(
                     "target-automation",
                     "Shortcut",
@@ -731,7 +765,7 @@ fn rule_editor() -> Form {
                         matcher(1, "regex", "(", Some("The bracket is not closed.")),
                     ],
                     "Every link matches.",
-                    Button::new("matcher-add", "Add Condition"),
+                    vec![Button::new("matcher-add", "Add Condition").icon(symbol(Symbol::Add))],
                 ),
             )])
             .title("Links")
@@ -743,7 +777,10 @@ fn rule_editor() -> Form {
                     list(
                         vec![chat],
                         "Links from every app match.",
-                        Button::new("source-add", "Add App…"),
+                        vec![
+                            Button::new("source-add", "Add App…").icon(symbol(Symbol::Add)),
+                            Button::new("source-identity", "Add by Identity…"),
+                        ],
                     ),
                 ),
                 Row::new(
@@ -781,11 +818,11 @@ fn rule_editor() -> Form {
                 ),
                 Row::new(
                     "sample-result",
-                    "The rule matches",
-                    Control::Note {
+                    "Result",
+                    Control::Value {
+                        text: "The rule matches by the domain wiki.example.".into(),
                         tone: Tone::Success,
-                        text: "By the domain wiki.example.".into(),
-                        buttons: Vec::new(),
+                        code: false,
                     },
                 ),
             ])

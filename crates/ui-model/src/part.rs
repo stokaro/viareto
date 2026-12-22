@@ -26,11 +26,6 @@ pub enum Accepts<'a> {
     Switch,
     Text,
     Choice(&'a [Choice]),
-    /// A choice, or the identity of an app that is not in the list.
-    App {
-        apps: &'a [Choice],
-        manual: bool,
-    },
     Shortcut,
     Items(&'a Items),
     /// A list to read, with its lines.
@@ -160,10 +155,6 @@ impl<'a> Walk<'a> {
                 }
                 Control::Shortcut(_) => Accepts::Shortcut,
                 Control::Items(items) => Accepts::Items(items),
-                Control::App { apps, manual, .. } => Accepts::App {
-                    apps,
-                    manual: manual.is_some(),
-                },
             };
             self.add(&row.key, &row.label, enabled, accepts);
             match &row.control {

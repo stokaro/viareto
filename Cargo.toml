@@ -23,11 +23,12 @@ block2 = "0.6"
 getrandom = "0.3"
 idna = "1"
 objc2 = "0.6"
-objc2-app-kit = "0.3"
+objc2-app-kit = { version = "0.3", features = ["objc2-uniform-type-identifiers"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFError", "CFNumber", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGSession"] }
 objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "LaunchServices", "LSConstants", "LSInfo"] }
 objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
+objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 percent-encoding = "2.3"
 plist = { version = "1.11", default-features = false }

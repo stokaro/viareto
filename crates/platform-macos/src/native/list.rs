@@ -429,7 +429,16 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
     );
     let words = column(&[&name], 1.0, mtm);
     if let Some(detail) = &item.detail {
-        words.addArrangedSubview(&note(detail, Tone::Secondary, mtm));
+        let detail = note(detail, Tone::Secondary, mtm);
+        let is_alone = item
+            .rows
+            .iter()
+            .all(|row| matches!(row.control, Control::Switch(_)));
+        if is_alone {
+            // There is nothing on the right that needs the room.
+            detail.setPreferredMaxLayoutWidth(WIDTH - 90.0);
+        }
+        words.addArrangedSubview(&detail);
     }
     words.addArrangedSubview(&form::problem(&item.key, mtm));
     let line = row(&[], 8.0, mtm);
@@ -651,7 +660,11 @@ pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
     if let Some(empty) = lines.empty.get() {
         empty.setHidden(!items.items.is_empty());
     }
-    // The lines have the height of what is in them, so it is measured.
+    // The lines have the height of what is in them, so they are made and
+    // measured.
+    for row in 0..items.items.len().min(LINES).cast_signed() {
+        table.viewAtColumn_row_makeIfNecessary(0, row, true);
+    }
     table.layoutSubtreeIfNeeded();
     let lines = match items.items.len().min(LINES).cast_signed() {
         0 => LINE + GAP,

@@ -1,0 +1,977 @@
+//! The window that changes one rule.
+//!
+//! The editor works on a copy. Nothing reaches the settings before the user
+//! saves, and a rule with a problem is not saved.
+
+use std::path::PathBuf;
+
+use viareto_core::browsers::is_router;
+use viareto_core::choice;
+use viareto_core::feature::Platform;
+use viareto_core::link::Link;
+use viareto_core::ports::{App, Place};
+use viareto_core::request::{Channel, Source};
+use viareto_core::rules::{
+    Hit, Matcher, MatcherKind, Rule, RuleProblem, Rules, SourceMatch, Subject,
+};
+use viareto_core::settings::Settings;
+use viareto_core::target::{AppId, AppTarget, Extra, OpenOptions, Target};
+use viareto_ui_model::{
+    Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, FileDialog, FileUse, Form,
+    Icon, Item, Items, Key, Page, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
+};
+
+use super::options::{CLOSE, failure};
+use super::place::{self, short};
+use super::rules::{app_name, arrival};
+use crate::work::Seen;
+
+const NAME: &str = "name";
+const TARGET: &str = "target";
+/// The choice that opens the panel for an app.
+const CHOOSE_APP: &str = "choose-app";
+const MATCHERS: &str = "matchers";
+const MATCHER_ADD: &str = "matcher-add";
+const KIND: &str = "kind";
+const VALUE: &str = "value";
+const SOURCES: &str = "sources";
+const SOURCE_ADD: &str = "source-add";
+const SOURCE_IDENTITY: &str = "source-identity";
+const LIKELY: &str = "accept-likely-source";
+const BACKGROUND: &str = "background";
+const NEW_WINDOW: &str = "new-window";
+const SAMPLE: &str = "sample";
+const CANCEL: &str = "cancel";
+const SAVE: &str = "save";
+
+// The dialogs.
+const APP_FILE: &str = "app-file";
+const IDENTITY: &str = "identity";
+const IDENTITY_ADD: &str = "identity-add";
+const DIALOG_CANCEL: &str = "dialog-cancel";
+const SAVE_FIRST: &str = "save-first";
+const DISCARD: &str = "discard";
+
+/// What the user wants beyond the window itself.
+#[derive(Debug, PartialEq)]
+pub enum Wish {
+    Nothing,
+    Close,
+    Save(Box<Rule>),
+    /// Finds out which app is at this path.
+    NameApp(PathBuf),
+}
+
+/// What an app from the panel is for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Use {
+    Target,
+    Source,
+}
+
+enum Open {
+    App(Use),
+    Identity {
+        typed: String,
+        problem: Option<&'static str>,
+    },
+    /// The window closes, and there are changes.
+    Unsaved,
+    Failed {
+        title: &'static str,
+        text: String,
+    },
+}
+
+/// One line of the conditions. It stands for a matcher with one value, or
+/// with several hosts.
+#[derive(Clone, Debug, PartialEq)]
+struct Condition {
+    /// Names the line while the window is open.
+    number: usize,
+    kind: MatcherKind,
+    text: String,
+    extra: Extra,
+}
+
+impl Condition {
+    fn key(&self) -> Key {
+        Key::from("matcher").part(&self.number.to_string())
+    }
+
+    fn matcher(&self) -> Matcher {
+        let text = self.text.trim();
+        let values = if takes_several(&self.kind) {
+            text.split(|letter: char| letter.is_whitespace() || [',', ';'].contains(&letter))
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+                .collect()
+        } else if text.is_empty() {
+            Vec::new()
+        } else if self.kind == MatcherKind::Regex {
+            // A space at the end can be meant.
+            vec![self.text.clone()]
+        } else {
+            vec![text.to_owned()]
+        };
+        Matcher {
+            kind: self.kind.clone(),
+            values,
+            extra: self.extra.clone(),
+        }
+    }
+}
+
+/// Hosts have no space and no comma, so several fit into one field. The
+/// other kinds can have both.
+fn takes_several(kind: &MatcherKind) -> bool {
+    matches!(kind, MatcherKind::Domain | MatcherKind::Hostname)
+}
+
+/// What the user changes.
+#[derive(Clone, Debug, PartialEq)]
+struct Draft {
+    name: String,
+    target: Target,
+    conditions: Vec<Condition>,
+    sources: Vec<SourceMatch>,
+    accept_likely_source: bool,
+    background: bool,
+    new_window: bool,
+}
+
+pub struct Editor {
+    /// The rule with everything that the window does not show. A new one has
+    /// no identity yet.
+    rule: Rule,
+    /// The draft of the beginning.
+    start: Draft,
+    draft: Draft,
+    /// How many lines the conditions have had.
+    numbers: usize,
+    /// The user has tried to save, so empty fields are problems now.
+    tried: bool,
+    sample: String,
+    selected_conditions: Vec<Key>,
+    selected_sources: Vec<Key>,
+    /// What the app is for that the user has just chosen.
+    naming: Option<Use>,
+    open: Option<Open>,
+}
+
+impl Editor {
+    /// An editor for this rule, or for a new one.
+    pub fn new(rule: Option<&Rule>, settings: &Settings, seen: &Seen) -> Editor {
+        let is_new = rule.is_none();
+        let rule = rule
+            .cloned()
+            .unwrap_or_else(|| Rule::new("", "", first_target(settings, seen)));
+        let mut conditions = Vec::new();
+        let mut add = |kind: &MatcherKind, text: String, extra: &Extra| {
+            conditions.push(Condition {
+                number: conditions.len(),
+                kind: kind.clone(),
+                text,
+                extra: extra.clone(),
+            });
+        };
+        for matcher in &rule.matchers {
+            if takes_several(&matcher.kind) || matcher.values.len() < 2 {
+                add(&matcher.kind, matcher.values.join(", "), &matcher.extra);
+            } else {
+                // One of the values has to fit, and one of the matchers has
+                // to as well. So a line for each value means the same.
+                for value in &matcher.values {
+                    add(&matcher.kind, value.clone(), &matcher.extra);
+                }
+            }
+        }
+        if is_new {
+            add(&MatcherKind::Domain, String::new(), &Extra::new());
+        }
+        let draft = Draft {
+            name: rule.name.clone(),
+            target: rule.target.clone(),
+            sources: rule.sources.clone(),
+            accept_likely_source: rule.accept_likely_source,
+            background: rule.background,
+            new_window: rule.new_window,
+            conditions,
+        };
+        Editor {
+            rule,
+            start: draft.clone(),
+            numbers: draft.conditions.len(),
+            draft,
+            tried: false,
+            sample: String::new(),
+            selected_conditions: Vec::new(),
+            selected_sources: Vec::new(),
+            naming: None,
+            open: None,
+        }
+    }
+
+    pub fn is_changed(&self) -> bool {
+        self.draft != self.start
+    }
+
+    /// The apps in the window, to be looked for.
+    pub fn apps(&self) -> Vec<AppId> {
+        let target = match &self.draft.target {
+            Target::App(target) => Some(target.app.clone()),
+            _ => None,
+        };
+        let sources = self.draft.sources.iter().map(|source| source.app.clone());
+        target.into_iter().chain(sources).collect()
+    }
+
+    pub fn fail(&mut self, problem: String) {
+        self.open = Some(Open::Failed {
+            title: "The rule was not saved",
+            text: problem,
+        });
+    }
+
+    /// Closes the dialog in front, or asks about changes. `false` when the
+    /// window itself closes.
+    pub fn dismiss(&mut self) -> bool {
+        if self.open.take().is_some() {
+            return true;
+        }
+        if self.is_changed() {
+            self.open = Some(Open::Unsaved);
+            return true;
+        }
+        false
+    }
+
+    /// The app that the user has chosen in the panel.
+    pub fn named(&mut self, found: Result<App, String>, seen: &Seen) {
+        let Some(wanted) = self.naming.take() else {
+            return;
+        };
+        let app = match found {
+            Ok(app) => app,
+            Err(text) => {
+                self.open = Some(Open::Failed {
+                    title: "This app cannot be used",
+                    text,
+                });
+                return;
+            }
+        };
+        match wanted {
+            Use::Source => self.add_source(app.id, Some(app.name)),
+            Use::Target if is_router(&app.id) => {
+                self.open = Some(Open::Failed {
+                    title: "This app cannot be used",
+                    text: format!(
+                        "{} is a link router, and the link would come back from there.",
+                        app.name
+                    ),
+                });
+            }
+            Use::Target => {
+                let is_browser = seen.browsers.iter().any(|browser| browser.id == app.id);
+                self.draft.target = if is_browser {
+                    Target::browser(app.id)
+                } else {
+                    Target::App(AppTarget {
+                        app: app.id,
+                        label: Some(app.name),
+                        extra: Extra::new(),
+                    })
+                };
+            }
+        }
+    }
+
+    fn add_source(&mut self, app: AppId, label: Option<String>) {
+        if self.draft.sources.iter().any(|source| source.app == app) {
+            return;
+        }
+        self.draft.sources.push(SourceMatch {
+            app,
+            label,
+            extra: Extra::new(),
+        });
+    }
+
+    /// The rule as the window has it now.
+    fn result(&self, seen: &Seen) -> Rule {
+        let draft = &self.draft;
+        let takes = takes(&draft.target, seen);
+        Rule {
+            name: draft.name.trim().to_owned(),
+            target: draft.target.clone(),
+            matchers: draft.conditions.iter().map(Condition::matcher).collect(),
+            sources: draft.sources.clone(),
+            accept_likely_source: draft.accept_likely_source,
+            background: draft.background && takes.background,
+            new_window: draft.new_window && takes.new_window,
+            ..self.rule.clone()
+        }
+    }
+
+    // The description.
+
+    pub fn describe(
+        &self,
+        settings: &Settings,
+        seen: &Seen,
+        platform: Platform,
+    ) -> (Content, Option<Dialog>) {
+        let problems = self.result(seen).problems();
+        let page = Page::new(
+            "rule",
+            "Rule",
+            vec![
+                self.what(settings, seen, &problems),
+                self.links(&problems),
+                self.apps_section(seen, platform),
+                self.options(seen),
+                self.test(),
+            ],
+        );
+        let form = Form {
+            title: if self.rule.id.is_empty() {
+                "New Rule".to_owned()
+            } else {
+                "Edit Rule".to_owned()
+            },
+            page: page.key.clone(),
+            pages: vec![page],
+            buttons: vec![
+                Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
+                Button::new(SAVE, "Save").role(ButtonRole::Default),
+            ],
+        };
+        let dialog = self
+            .open
+            .as_ref()
+            .map(|open| dialog(open, &self.draft.name, platform));
+        (Content::Form(form), dialog)
+    }
+
+    fn what(&self, settings: &Settings, seen: &Seen, problems: &[RuleProblem]) -> Section {
+        let mut name = line(NAME, "Name", &self.draft.name, "Work links");
+        if self.tried && problems.contains(&RuleProblem::NoName) {
+            name = name.problem("Type a name.");
+        }
+        let list = choice::all(settings, &seen.browsers);
+        let target = &self.draft.target;
+        let (mut options, chosen) = place::choices(&list, Some(target), seen);
+        options.push(Choice::new(CHOOSE_APP, "Another App…").icon(Icon::Symbol(Symbol::App)));
+        let mut row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
+        let stored = place::stored(target, seen);
+        row.problem = stored.problem;
+        let mut rows = vec![name, row];
+        if let Some(Place::App { app }) = stored.place
+            && app.is_web_app
+        {
+            rows.push(note(
+                "web-app",
+                format!("{} is an app made from a web page", app.name),
+                Tone::Warning,
+                "It takes links of its own site only.",
+            ));
+        }
+        Section::new(rows)
+    }
+
+    fn links(&self, problems: &[RuleProblem]) -> Section {
+        let items = self
+            .draft
+            .conditions
+            .iter()
+            .enumerate()
+            .map(|(index, condition)| self.condition(index, condition, problems))
+            .collect();
+        let mut row = Row::new(
+            MATCHERS,
+            "Conditions",
+            Control::Items(Items {
+                items,
+                selected: self.selected_conditions.clone(),
+                empty: if self.draft.sources.is_empty() {
+                    "Add a condition, or an app below."
+                } else {
+                    "Every link from the apps below matches."
+                }
+                .to_owned(),
+                remove: Some("Remove".to_owned()),
+                buttons: vec![
+                    Button::new(MATCHER_ADD, "Add Condition").icon(Icon::Symbol(Symbol::Add)),
+                ],
+                ..Items::default()
+            }),
+        );
+        if self.tried && problems.contains(&RuleProblem::NoCondition) {
+            row = row.problem("A rule needs a condition or an app.");
+        }
+        Section::new(vec![row]).title("Links").note(self.explain())
+    }
+
+    fn condition(&self, index: usize, condition: &Condition, problems: &[RuleProblem]) -> Item {
+        let key = condition.key();
+        let label = format!("Condition {}", index + 1);
+        let mut options: Vec<Choice> = MatcherKind::KNOWN
+            .iter()
+            .map(|kind| Choice::new(kind.key(), kind_name(kind)))
+            .collect();
+        if let MatcherKind::Unknown(kind) = &condition.kind {
+            let mut unknown = Choice::new("unknown", short(kind, 40));
+            unknown.enabled = false;
+            options.push(unknown);
+        }
+        let chosen = match &condition.kind {
+            MatcherKind::Unknown(_) => "unknown",
+            kind => kind.key(),
+        };
+        let mut value = line(
+            key.part(VALUE),
+            &format!("Value of condition {}", index + 1),
+            &condition.text,
+            example(&condition.kind),
+        );
+        value.problem = problems.iter().find_map(|problem| match problem {
+            RuleProblem::NoValue { matcher } if *matcher == index && self.tried => {
+                Some("Type a value, or remove the condition.".to_owned())
+            }
+            RuleProblem::BadValue { matcher, why, .. } if *matcher == index => {
+                Some(sentence(&short(why, 160)))
+            }
+            RuleProblem::UnknownMatcher { matcher, .. } if *matcher == index => {
+                Some("This version does not know this kind of condition.".to_owned())
+            }
+            _ => None,
+        });
+        let mut item = Item::new(key.clone(), &label);
+        item.rows = vec![
+            Row::new(
+                key.part(KIND),
+                format!("Kind of condition {}", index + 1),
+                Control::Choice {
+                    options,
+                    chosen: Some(chosen.into()),
+                },
+            ),
+            value,
+        ];
+        item
+    }
+
+    /// What the kinds of conditions in the window mean.
+    fn explain(&self) -> String {
+        let kinds = MatcherKind::KNOWN;
+        let used = kinds.iter().filter(|kind| {
+            let mut conditions = self.draft.conditions.iter();
+            conditions.any(|condition| condition.kind == **kind)
+        });
+        let mut words: Vec<String> = used
+            .map(|kind| format!("{}: {}", kind_name(kind), meaning(kind)))
+            .collect();
+        if self.draft.conditions.len() > 1 {
+            words.insert(0, "One of the conditions has to match.".to_owned());
+        }
+        words.join("\n")
+    }
+
+    fn apps_section(&self, seen: &Seen, platform: Platform) -> Section {
+        let items = self
+            .draft
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                let id = source.app.as_str();
+                let name = app_name(&source.app, source.label.as_deref(), seen);
+                let browser = seen
+                    .browsers
+                    .iter()
+                    .find(|browser| browser.id == source.app);
+                let app = seen.apps.iter().find(|(app, _)| *app == source.app);
+                let path = browser
+                    .map(|browser| browser.path.clone())
+                    .or_else(|| Some(app?.1.as_ref()?.path.clone()));
+                let mut item = Item::new(source_key(index), &name);
+                item.icon = Some(match path {
+                    Some(path) => Icon::App {
+                        id: id.to_owned(),
+                        path,
+                    },
+                    None => Icon::Symbol(Symbol::App),
+                });
+                item.detail = (name != id).then(|| short(id, 80));
+                item
+            })
+            .collect();
+        let mut rows = vec![Row::new(
+            SOURCES,
+            "Apps",
+            Control::Items(Items {
+                items,
+                selected: self.selected_sources.clone(),
+                empty: "A click in any app counts.".to_owned(),
+                remove: Some("Remove".to_owned()),
+                buttons: vec![
+                    Button::new(SOURCE_ADD, "Add App…").icon(Icon::Symbol(Symbol::Add)),
+                    Button::new(SOURCE_IDENTITY, "Add by Identity…"),
+                ],
+                ..Items::default()
+            }),
+        )];
+        // On macOS the system names the app or says nothing.
+        if platform != Platform::Macos || self.draft.accept_likely_source {
+            rows.push(
+                Row::new(
+                    LIKELY,
+                    "Also when the system only guesses the app",
+                    Control::Switch(self.draft.accept_likely_source),
+                )
+                .enabled(!self.draft.sources.is_empty()),
+            );
+        }
+        let words = match platform {
+            Platform::Macos => {
+                "The rule then applies only to clicks in these apps. macOS does not name \
+                 terminals, or a program that opens a link with the open command."
+            }
+            Platform::Windows => {
+                "The rule then applies only to clicks in these apps. Windows does not name the \
+                 app that a link comes from, so Viareto can only guess it."
+            }
+            Platform::Linux => {
+                "The rule then applies only to clicks in these apps. Most desktops do not name \
+                 the app that a link comes from, so Viareto can only guess it."
+            }
+        };
+        Section::new(rows).title("Clicked In").note(words)
+    }
+
+    fn options(&self, seen: &Seen) -> Section {
+        let takes = takes(&self.draft.target, seen);
+        let switch = |key: &str, label: &str, on: bool, is_possible: bool| {
+            Row::new(key, label, Control::Switch(on && is_possible)).enabled(is_possible)
+        };
+        let mut rows = vec![
+            switch(
+                BACKGROUND,
+                "Open in the background",
+                self.draft.background,
+                takes.background,
+            ),
+            switch(
+                NEW_WINDOW,
+                "Open in a new window",
+                self.draft.new_window,
+                takes.new_window,
+            ),
+        ];
+        if let Some(channel) = self.rule.channel {
+            rows.push(note(
+                "channel",
+                format!("Only for links {}", arrival(channel)),
+                Tone::Info,
+                "This window does not change that.",
+            ));
+        }
+        if self.rule.script.is_some() {
+            rows.push(note(
+                "script",
+                "A script changes the link".to_owned(),
+                Tone::Info,
+                "This window does not show it. It stays as it is.",
+            ));
+        }
+        Section::new(rows).title("Options")
+    }
+
+    fn test(&self) -> Section {
+        let (text, tone) = self.tried_link();
+        Section::new(vec![
+            line(SAMPLE, "Try a link", &self.sample, "https://example.com/"),
+            Row::new(
+                "sample-result",
+                "Result",
+                Control::Value {
+                    text,
+                    tone,
+                    code: false,
+                },
+            ),
+        ])
+        .title("Test")
+    }
+
+    /// What the conditions say about the link in the test field.
+    fn tried_link(&self) -> (String, Tone) {
+        let typed = self.sample.trim();
+        if typed.is_empty() {
+            let text = "Type a link to see whether the rule matches it.";
+            return (text.to_owned(), Tone::Secondary);
+        }
+        let Some(link) = read_link(typed) else {
+            return ("This is not a link.".to_owned(), Tone::Error);
+        };
+        let from = if self.draft.sources.is_empty() {
+            ""
+        } else {
+            " The click has to come from one of the apps, too."
+        };
+        if self.draft.conditions.is_empty() {
+            return if self.draft.sources.is_empty() {
+                let text = "The rule has no condition.";
+                (text.to_owned(), Tone::Secondary)
+            } else {
+                let text = "The rule matches every link from the apps above.";
+                (text.to_owned(), Tone::Success)
+            };
+        }
+        let source = Source::Unknown("this is a test".to_owned());
+        let subject = Subject::new(&link, &source, Channel::Click);
+        // Each condition alone, so that a mistake in one does not hide what
+        // the others do.
+        for condition in &self.draft.conditions {
+            let matcher = condition.matcher();
+            let mut rule = Rule::new("", "", Target::Prompt);
+            rule.matchers = vec![matcher.clone()];
+            let rules = Rules::compile(&[rule]);
+            let hit = rules.explain(&subject).next();
+            if let Some((_, Ok(Hit::Link { value, .. }))) = hit {
+                let value = short(&matcher.values[value], 60);
+                let by = hit_words(&matcher.kind);
+                return (
+                    format!("The rule matches by {by} {value}.{from}"),
+                    Tone::Success,
+                );
+            }
+        }
+        let text = "The rule does not match this link.";
+        (text.to_owned(), Tone::Plain)
+    }
+
+    // The changes. The application has checked that the control is there.
+
+    pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
+        match change {
+            Change::Pressed(_) => return self.pressed(key.as_str(), seen),
+            Change::Typed(text) => self.typed(key, text),
+            Change::Chosen(chosen) => self.choose(key, chosen, settings, seen),
+            Change::Switched(on) => match key.as_str() {
+                LIKELY => self.draft.accept_likely_source = *on,
+                BACKGROUND => self.draft.background = *on,
+                NEW_WINDOW => self.draft.new_window = *on,
+                _ => {}
+            },
+            Change::Selected(keys) => match key.as_str() {
+                MATCHERS => self.selected_conditions.clone_from(keys),
+                SOURCES => self.selected_sources.clone_from(keys),
+                _ => {}
+            },
+            Change::Removed(keys) if key.as_str() == MATCHERS => {
+                self.draft
+                    .conditions
+                    .retain(|condition| !keys.contains(&condition.key()));
+                self.selected_conditions.clear();
+            }
+            Change::Removed(keys) if key.as_str() == SOURCES => {
+                let mut index = 0;
+                self.draft.sources.retain(|_| {
+                    index += 1;
+                    !keys.contains(&source_key(index - 1))
+                });
+                self.selected_sources.clear();
+            }
+            Change::Files(files) => {
+                if let Some(Open::App(wanted)) = self.open.take()
+                    && let Some(file) = files.first()
+                {
+                    self.naming = Some(wanted);
+                    return Wish::NameApp(file.clone());
+                }
+            }
+            _ => {}
+        }
+        Wish::Nothing
+    }
+
+    fn pressed(&mut self, key: &str, seen: &Seen) -> Wish {
+        match key {
+            CANCEL | DISCARD => return Wish::Close,
+            SAVE | SAVE_FIRST => return self.save(seen),
+            DIALOG_CANCEL | CLOSE => self.open = None,
+            MATCHER_ADD => {
+                self.draft.conditions.push(Condition {
+                    number: self.numbers,
+                    kind: MatcherKind::Domain,
+                    text: String::new(),
+                    extra: Extra::new(),
+                });
+                self.numbers += 1;
+            }
+            SOURCE_ADD => self.open = Some(Open::App(Use::Source)),
+            SOURCE_IDENTITY => {
+                self.open = Some(Open::Identity {
+                    typed: String::new(),
+                    problem: None,
+                });
+            }
+            IDENTITY_ADD => {
+                if let Some(Open::Identity { typed, problem }) = &mut self.open {
+                    let id = typed.trim();
+                    if id.is_empty() {
+                        *problem = Some("Type the identity of an app.");
+                    } else {
+                        let id = AppId::new(id);
+                        self.open = None;
+                        self.add_source(id, None);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Wish::Nothing
+    }
+
+    fn save(&mut self, seen: &Seen) -> Wish {
+        self.open = None;
+        let mut rule = self.result(seen);
+        if !rule.problems().is_empty() {
+            self.tried = true;
+            return Wish::Nothing;
+        }
+        for source in &mut rule.sources {
+            // The name helps when the app is gone.
+            let found = seen.apps.iter().find(|(app, _)| *app == source.app);
+            if let Some((_, Some(app))) = found {
+                source.label = Some(app.name.clone());
+            }
+        }
+        Wish::Save(Box::new(rule))
+    }
+
+    fn typed(&mut self, key: &Key, text: &str) {
+        match key.as_str() {
+            NAME => text.clone_into(&mut self.draft.name),
+            SAMPLE => text.clone_into(&mut self.sample),
+            IDENTITY => {
+                self.open = Some(Open::Identity {
+                    typed: text.to_owned(),
+                    problem: None,
+                });
+            }
+            _ => {
+                let mut conditions = self.draft.conditions.iter_mut();
+                if let Some(condition) =
+                    conditions.find(|condition| condition.key().part(VALUE) == *key)
+                {
+                    text.clone_into(&mut condition.text);
+                }
+            }
+        }
+    }
+
+    fn choose(&mut self, key: &Key, chosen: &Key, settings: &Settings, seen: &Seen) {
+        if key.as_str() == TARGET {
+            if chosen.as_str() == CHOOSE_APP {
+                self.open = Some(Open::App(Use::Target));
+            } else if let Some(target) =
+                place::chosen(&choice::all(settings, &seen.browsers), chosen)
+            {
+                self.draft.target = target;
+            }
+            return;
+        }
+        let mut conditions = self.draft.conditions.iter_mut();
+        let condition = conditions.find(|condition| condition.key().part(KIND) == *key);
+        let kind = MatcherKind::from(chosen.as_str().to_owned());
+        if let Some(condition) = condition
+            && MatcherKind::KNOWN.contains(&kind)
+        {
+            condition.kind = kind;
+        }
+    }
+}
+
+/// A new rule starts with a browser that is not the primary one, because
+/// links go to that one without a rule.
+fn first_target(settings: &Settings, seen: &Seen) -> Target {
+    let primary = place::primary(settings, &seen.browsers);
+    let shown = choice::shown(settings, &seen.browsers);
+    shown
+        .iter()
+        .find(|choice| Some(&choice.place) != primary.as_ref().map(|primary| &primary.place))
+        .map_or(Target::Prompt, |choice| choice.place.target())
+}
+
+/// The options that the destination has. Where that is not known, all of
+/// them can be set, and the ones without an effect are left out later.
+fn takes(target: &Target, seen: &Seen) -> OpenOptions {
+    match place::stored(target, seen).place {
+        Some(place) => place.takes(),
+        None => OpenOptions {
+            background: true,
+            new_window: matches!(target, Target::Browser(_) | Target::Prompt),
+        },
+    }
+}
+
+/// People leave out the scheme when they type a link.
+fn read_link(typed: &str) -> Option<Link> {
+    Link::parse(typed)
+        .ok()
+        .filter(|link| link.host().is_some())
+        .or_else(|| Link::parse(&format!("https://{typed}")).ok())
+}
+
+fn source_key(index: usize) -> Key {
+    Key::from("source").part(&index.to_string())
+}
+
+fn kind_name(kind: &MatcherKind) -> &str {
+    match kind {
+        MatcherKind::Domain => "Domain",
+        MatcherKind::Hostname => "Exact host",
+        MatcherKind::Prefix => "Start of the link",
+        MatcherKind::Contains => "Text in the link",
+        MatcherKind::Regex => "Regular expression",
+        MatcherKind::Unknown(kind) => kind,
+    }
+}
+
+const fn example(kind: &MatcherKind) -> &'static str {
+    match kind {
+        MatcherKind::Domain => "example.com, example.org",
+        MatcherKind::Hostname => "www.example.com",
+        MatcherKind::Prefix => "example.com/docs/",
+        MatcherKind::Contains => "/issues/",
+        MatcherKind::Regex => r"example\.com/\d+",
+        MatcherKind::Unknown(_) => "",
+    }
+}
+
+const fn meaning(kind: &MatcherKind) -> &'static str {
+    match kind {
+        MatcherKind::Domain => {
+            "example.com matches the site and everything below it, such as docs.example.com. \
+             Put a comma between several domains."
+        }
+        MatcherKind::Hostname => "example.com matches this host, but not docs.example.com.",
+        MatcherKind::Prefix => {
+            "example.com/docs/ matches every page below it. Leave out https:// and www."
+        }
+        MatcherKind::Contains => "/issues/ matches anywhere in the link.",
+        MatcherKind::Regex => {
+            r"example\.com/\d+ matches a page with a number. Upper and lower case differ, unless the expression starts with (?i)."
+        }
+        MatcherKind::Unknown(_) => "",
+    }
+}
+
+const fn hit_words(kind: &MatcherKind) -> &'static str {
+    match kind {
+        MatcherKind::Domain => "the domain",
+        MatcherKind::Hostname => "the host",
+        MatcherKind::Prefix => "the start",
+        MatcherKind::Contains => "the text",
+        MatcherKind::Regex => "the expression",
+        MatcherKind::Unknown(_) => "",
+    }
+}
+
+fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    let mut text: String = first.chain(letters).collect();
+    if !text.ends_with(['.', '…']) {
+        text.push('.');
+    }
+    text
+}
+
+fn line(key: impl Into<Key>, label: &str, text: &str, example: &str) -> Row {
+    Row::new(
+        key,
+        label,
+        Control::Text(TextField {
+            text: text.to_owned(),
+            example: example.to_owned(),
+            kind: TextKind::Line,
+        }),
+    )
+}
+
+fn note(key: &str, label: String, tone: Tone, text: &str) -> Row {
+    Row::new(
+        key,
+        label,
+        Control::Note {
+            tone,
+            text: text.to_owned(),
+            buttons: Vec::new(),
+        },
+    )
+}
+
+fn dialog(open: &Open, name: &str, platform: Platform) -> Dialog {
+    let cancel = || Button::new(DIALOG_CANCEL, "Cancel").role(ButtonRole::Cancel);
+    match open {
+        Open::App(wanted) => Dialog::File(FileDialog {
+            key: APP_FILE.into(),
+            title: match wanted {
+                Use::Target => "Choose the app that opens the links.",
+                Use::Source => "Choose the app that the links come from.",
+            }
+            .to_owned(),
+            accept: "Choose".to_owned(),
+            purpose: FileUse::App,
+            kinds: Vec::new(),
+        }),
+        Open::Identity { typed, problem } => {
+            let (example, help) = match platform {
+                Platform::Macos => (
+                    "com.example.chat",
+                    "The bundle identifier of the app, as its Info.plist has it.",
+                ),
+                Platform::Windows => (
+                    "chat.exe",
+                    "The name that the app registers for links, or its program.",
+                ),
+                Platform::Linux => (
+                    "org.example.Chat",
+                    "The name of the app's desktop entry, without .desktop at the end.",
+                ),
+            };
+            let mut row = line(IDENTITY, "Identity", typed, example).help(help);
+            row.problem = problem.map(str::to_owned);
+            Dialog::Sheet(Sheet {
+                title: "Add an App by Its Identity".to_owned(),
+                sections: vec![Section::new(vec![row])],
+                buttons: vec![
+                    cancel(),
+                    Button::new(IDENTITY_ADD, "Add").role(ButtonRole::Default),
+                ],
+            })
+        }
+        Open::Unsaved => {
+            let name = name.trim();
+            Dialog::Alert(Alert {
+                title: if name.is_empty() {
+                    "Save the new rule?".to_owned()
+                } else {
+                    format!("Save the changes to “{}”?", short(name, 60))
+                },
+                text: "Without saving, your changes are lost.".to_owned(),
+                tone: Tone::Warning,
+                buttons: vec![
+                    Button::new(SAVE_FIRST, "Save").role(ButtonRole::Default),
+                    cancel(),
+                    Button::new(DISCARD, "Don’t Save").role(ButtonRole::Destructive),
+                ],
+            })
+        }
+        Open::Failed { title, text } => failure(title, text),
+    }
+}

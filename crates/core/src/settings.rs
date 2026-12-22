@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::feature::Platform;
 use crate::ports::{PortError, Record, Stamp, Store};
 use crate::request::Key;
-use crate::rules::{Rule, RuleProblem};
+use crate::rules::{Rule, RuleProblem, fresh_id};
 use crate::target::{Extra, Target};
 
 /// The version of the file this program writes. Raise it when a field changes
@@ -317,8 +317,20 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     settings.browsers = list(&mut fields, "browsers", &mut problems);
     settings.rules = list(&mut fields, "rules", &mut problems);
+    tell_apart(&mut settings.rules);
     settings.extra = fields;
     (settings, problems)
+}
+
+/// Gives a rule another identity when one before it has the same, as it
+/// happens when a file is edited by hand.
+fn tell_apart(rules: &mut [Rule]) {
+    for index in 0..rules.len() {
+        let id = &rules[index].id;
+        if id.is_empty() || rules[..index].iter().any(|rule| rule.id == *id) {
+            rules[index].id = fresh_id(rules);
+        }
+    }
 }
 
 fn section<T: DeserializeOwned>(
@@ -772,6 +784,22 @@ mod tests {
         assert!(problems[1].starts_with("rules, entry 1:"));
         assert!(loaded.settings.links.https);
         assert_eq!(loaded.settings.rules.len(), 1);
+    }
+
+    #[test]
+    fn every_rule_has_an_identity_of_its_own() {
+        let rule = |id: &str| json!({ "id": id, "name": "n", "target": { "type": "prompt" } });
+        let mut file = empty();
+        file["rules"] = json!([rule("a"), rule(""), rule("a"), rule("rule-1")]);
+        let loaded = read(file.to_string().as_bytes());
+        assert_eq!(loaded.state, FileState::Current);
+        let ids: Vec<&str> = loaded
+            .settings
+            .rules
+            .iter()
+            .map(|rule| rule.id.as_str())
+            .collect();
+        assert_eq!(ids, ["a", "rule-2", "rule-3", "rule-1"]);
     }
 
     #[test]

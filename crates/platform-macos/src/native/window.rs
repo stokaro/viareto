@@ -2,14 +2,15 @@
 //! pages are a toolbar of panes. A dialog is a sheet of the window.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSBackingStoreType, NSModalResponse, NSResponder, NSTextField,
-    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem,
+    NSAlert, NSApplication, NSBackingStoreType, NSModalResponse, NSResponder, NSSavePanel,
+    NSTextField, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem,
     NSUserInterfaceItemIdentification as _, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
     NSWindowToolbarStyle,
 };
@@ -17,11 +18,11 @@ use objc2_foundation::{
     NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
 };
 use viareto_ui_model::{
-    Action, Change, Content, Control, Dialog, Form, Frame, Page, Section, Signal, Surface,
+    Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Section, Signal, Surface,
 };
 
 use super::controls::{Late, find};
-use super::{act, alert, form, images, is_hidden, list, press, report, text, with};
+use super::{act, alert, files, form, images, is_hidden, list, press, report, text, with};
 
 pub struct Window {
     pub frame: Frame,
@@ -324,6 +325,8 @@ impl Window {
             )
         };
         let focus = Focus::of(&self.window);
+        let old_root = self.window.contentView();
+        let scrolled = old_root.and_then(|root| form::scrolled(&root));
         let is_new = old.is_none_or(|old| shape(old) != shape(form));
         if is_new {
             let view = form::view(None, sections(form), &form.buttons, mtm);
@@ -335,10 +338,15 @@ impl Window {
             root.layoutSubtreeIfNeeded();
             list::make_lines(&root);
             // Another page starts at its beginning.
-            if old.is_some_and(|old| old.page == form.page) {
+            let is_same = old.is_some_and(|old| old.page == form.page);
+            if is_same {
                 focus.restore(&self.window, late);
             }
             fit(&self.window, root.fittingSize());
+            if let Some(scrolled) = scrolled.filter(|_| is_new && is_same) {
+                root.layoutSubtreeIfNeeded();
+                form::scroll_to(&root, scrolled);
+            }
         }
     }
 
@@ -424,8 +432,15 @@ impl Window {
                 };
                 (front, Opens::Sheet(window))
             }
-            // No window asks for a file yet.
-            Dialog::File(_) => return None,
+            Dialog::File(file) => {
+                let panel = files::describe(file, mtm);
+                let front = Front {
+                    dialog: wanted.clone(),
+                    window: Retained::into_super(panel.clone()).into_super(),
+                    _alert: None,
+                };
+                (front, Opens::File(panel, file.key.clone()))
+            }
         };
         self.front = Some(front);
         Some(opens)
@@ -445,6 +460,7 @@ impl Window {
 enum Opens {
     Alert(Retained<NSAlert>, viareto_ui_model::Alert),
     Sheet(Retained<NSWindow>),
+    File(Retained<NSSavePanel>, Key),
 }
 
 impl Opens {
@@ -458,6 +474,20 @@ impl Opens {
                 alert.beginSheetModalForWindow_completionHandler(over, Some(&done));
             }
             Opens::Sheet(sheet) => over.beginSheet_completionHandler(&sheet, None),
+            // Another process of the system draws this panel, and it would come
+            // to the user's screen from a window beside it. A test answers
+            // the panel without that.
+            Opens::File(..) if is_hidden() => {}
+            Opens::File(panel, key) => {
+                let shown = panel.clone();
+                let done = RcBlock::new(move |answer: NSModalResponse| {
+                    let file = files::chosen(&shown, answer);
+                    // It is on the screen still, and the next sheet waits.
+                    shown.orderOut(None);
+                    picked(surface, &shown, &key, file);
+                });
+                panel.beginSheetModalForWindow_completionHandler(over, &done);
+            }
         }
     }
 }
@@ -469,18 +499,37 @@ pub fn answered(
     wanted: &viareto_ui_model::Alert,
     answer: NSModalResponse,
 ) {
-    let was_open = with(|state| {
+    if ends(surface, shown)
+        && let Some(key) = alert::pressed(wanted, answer)
+    {
+        press(surface, key.as_str(), Vec::new());
+    }
+}
+
+/// The user chose a file, or canceled the panel.
+pub fn picked(surface: Surface, shown: &NSWindow, key: &Key, file: Option<PathBuf>) {
+    if ends(surface, shown) {
+        act(
+            surface,
+            match file {
+                Some(file) => Action::Used(key.clone(), Change::Files(vec![file])),
+                None => Action::Dismissed,
+            },
+        );
+    }
+}
+
+/// Forgets the dialog in front. `false` when the application has closed it
+/// itself, so that its answer does not count.
+fn ends(surface: Surface, shown: &NSWindow) -> bool {
+    let front = with(|state| {
         let mut windows = state.windows.iter_mut();
         let window = windows.find(|window| window.frame.surface == surface)?;
         window
             .front
             .take_if(|front| std::ptr::eq(&*front.window, shown))
     });
-    if was_open.is_some()
-        && let Some(key) = alert::pressed(wanted, answer)
-    {
-        press(surface, key.as_str(), Vec::new());
-    }
+    front.is_some()
 }
 
 /// Changes the content and leaves the upper left corner where it is.

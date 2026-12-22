@@ -2,7 +2,7 @@
 //! memory. Run it with `--all-features`.
 //!
 //! `windows -- pictures FOLDER` writes a picture of every page into the
-//! folders `settings` and `welcome` there.
+//! folders `settings`, `rules` and `welcome` there.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -31,11 +31,12 @@ mod mac {
 
     use viareto_core::feature::Platform;
     use viareto_core::memory::Memory;
-    use viareto_core::ports::fake::{FakeStore, FakeSystem};
+    use viareto_core::ports::fake::{FakeStore, FakeSystem, app};
     use viareto_core::ports::{Availability, DefaultBrowser};
     use viareto_core::request::Keys;
+    use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, write};
-    use viareto_core::target::{ProfilesUnknown, Target};
+    use viareto_core::target::{AutomationTarget, ProfilesUnknown, Target};
     use viareto_platform_macos::{MacShell, probe::Probe};
     use viareto_ui_model::{Shell as _, Signal, Surface};
 
@@ -44,6 +45,7 @@ mod mac {
 
     const SETTINGS: Surface = Surface::Settings;
     const WELCOME: Surface = Surface::Welcome;
+    const EDITOR: Surface = Surface::RuleEditor;
     const PAGES: [&str; 5] = ["general", "browsers", "picker", "links", "advanced"];
 
     struct Bench {
@@ -65,6 +67,7 @@ mod mac {
         fn start(&mut self, welcomed: bool, change: impl FnOnce(&mut Settings)) {
             MacShell.hide(SETTINGS);
             MacShell.hide(WELCOME);
+            MacShell.hide(EDITOR);
             self.probe.wait(Duration::from_millis(20));
             self.signals.borrow_mut().clear();
             let mut settings = Settings::default();
@@ -104,6 +107,7 @@ mod mac {
                         let desk = Desk {
                             ports: self.system.ports(),
                             clipboard: &self.system,
+                            files: &self.system,
                             registration: &self.system,
                             startup: &self.system,
                             platform: Platform::Macos,
@@ -339,8 +343,175 @@ mod mac {
         assert!(lines(bench).is_empty());
     }
 
+    fn a_rule_is_written_and_changed_with_the_keyboard(bench: &mut Bench) {
+        bench.restart(|_| {});
+        add_apps(&bench.system);
+        bench.open();
+        bench.page("rules");
+        bench.press("rule-add");
+        let type_into = |bench: &mut Bench, key: &str, typed: &str| {
+            assert!(bench.probe.focus(EDITOR, key), "{key}");
+            bench.probe.write(EDITOR, typed);
+            bench.go();
+        };
+        let press = |bench: &mut Bench, key: &str| {
+            assert!(bench.probe.press(EDITOR, key), "{key}");
+            bench.go();
+        };
+        let has = |bench: &Bench, line: &str| {
+            bench.probe.read(EDITOR).1.iter().any(|other| other == line)
+        };
+        press(bench, "save");
+        assert!(has(bench, "Type a name."));
+        type_into(bench, "name", "Wiki");
+        assert!(bench.probe.select(EDITOR, "target", "Safari"));
+        bench.go();
+        assert!(has(bench, "[ ] Open in a new window (disabled)"));
+        assert!(
+            bench
+                .probe
+                .select(EDITOR, "matcher/0/kind", "Regular expression")
+        );
+        bench.go();
+        // The field keeps the text and the focus while the problem comes and
+        // goes below it.
+        type_into(bench, "matcher/0/value", "(wiki");
+        assert!(has(bench, "Unclosed group."));
+        bench.probe.write(EDITOR, r")\.example");
+        bench.go();
+        assert!(!has(bench, "Unclosed group."));
+        type_into(bench, "sample", "wiki.example/start");
+        assert!(has(
+            bench,
+            r"The rule matches by the expression (wiki)\.example."
+        ));
+
+        // Another app comes from the panel of the system.
+        assert!(bench.probe.select(EDITOR, "target", "Another App…"));
+        bench.go();
+        let [message, accept, _] = bench.probe.file_panel(EDITOR).expect("the panel is open");
+        assert_eq!(accept, "Choose");
+        assert_eq!(message, "Choose the app that opens the links.");
+        assert!(bench.probe.pick(EDITOR, None));
+        bench.go();
+        assert!(has(bench, "Open in = Safari"));
+        assert!(bench.probe.select(EDITOR, "target", "Another App…"));
+        bench.go();
+        let facetime = Path::new("/System/Applications/FaceTime.app");
+        assert!(bench.probe.pick(EDITOR, Some(facetime)));
+        bench.go();
+        assert!(has(bench, "Open in = FaceTime"));
+        press(bench, "save");
+        assert!(bench.probe.read(EDITOR).1.is_empty());
+        assert_eq!(bench.app.settings().rules[0].name, "Wiki");
+        assert!(
+            bench.has(r"(wiki)\.example → FaceTime"),
+            "{:#?}",
+            bench.lines()
+        );
+
+        // Return opens the selected rule again.
+        assert!(bench.probe.key_in_list(SETTINGS, "rule-list", 36, &[]));
+        bench.go();
+        assert_eq!(bench.probe.read(EDITOR).0, "Edit Rule");
+        type_into(bench, "name", "Work wiki");
+        bench.probe.close(EDITOR);
+        bench.go();
+        let (question, _) = bench
+            .probe
+            .alert(EDITOR)
+            .expect("the changes would be lost");
+        assert!(question.contains("Work wiki"), "{question}");
+        assert!(bench.probe.answer(EDITOR, 0));
+        bench.go();
+        assert!(bench.probe.read(EDITOR).1.is_empty());
+        assert_eq!(bench.app.settings().rules[0].name, "Work wiki");
+    }
+
+    fn a_long_rule_stays_on_the_screen(bench: &mut Bench) {
+        let hosts: Vec<Matcher> = (0..12)
+            .map(|index| Matcher::new(MatcherKind::Prefix, &[&format!("{index}.example/")]))
+            .collect();
+        bench.restart(|settings| {
+            let mut rule = Rule::new("long", "Long", Target::Prompt);
+            rule.matchers = hosts;
+            rule.sources = (0..9)
+                .map(|index| SourceMatch {
+                    app: format!("org.example.App{index}").as_str().into(),
+                    label: Some(format!("App {index}")),
+                    extra: Default::default(),
+                })
+                .collect();
+            settings.rules = vec![rule];
+        });
+        bench
+            .system
+            .apps
+            .borrow_mut()
+            .push(viareto_core::ports::App {
+                is_web_app: true,
+                ..app("mail.page", "Mail")
+            });
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
+        bench.go();
+        bench.press("rule-edit");
+        let (save, [_, height]) = bench.probe.areas(EDITOR, &["save"]);
+        assert!(height <= bench.probe.room(), "{height}");
+        assert!(save[0][1] > 0.0 && save[0][1] < 60.0, "{save:?}");
+        // The page starts at its top and stays where the user has scrolled
+        // it, also when a row is added.
+        assert!(bench.probe.scroll(EDITOR, 0.0).abs() < 1.0);
+        let place = bench.probe.scroll(EDITOR, 40.0);
+        assert!(bench.probe.select(EDITOR, "target", "Another App…"));
+        bench.go();
+        assert!(
+            bench
+                .probe
+                .pick(EDITOR, Some(Path::new("/Applications/Mail.app")))
+        );
+        bench.go();
+        let lines = bench.probe.read(EDITOR).1;
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("made from a web page"))
+        );
+        let now = bench.probe.scroll(EDITOR, 0.0);
+        assert!((now - place).abs() < 1.0, "{place} {now}");
+        assert!(bench.probe.press(EDITOR, "cancel"));
+        bench.go();
+    }
+
+    fn rules_go_into_a_file_and_back(bench: &mut Bench) {
+        bench.restart(|settings| settings.rules = rules());
+        add_apps(&bench.system);
+        bench.open();
+        bench.page("rules");
+        bench.press("rule-export");
+        let [_, accept, name] = bench.probe.file_panel(SETTINGS).expect("the panel is open");
+        assert_eq!(
+            (accept.as_str(), name.as_str()),
+            ("Export", "Rules.viareto-rules")
+        );
+        let file = Path::new("/Users/me/Rules.viareto-rules");
+        assert!(bench.probe.pick(SETTINGS, Some(file)));
+        bench.go();
+        bench.press("rule-remove-all");
+        assert!(bench.probe.answer(SETTINGS, 0));
+        bench.go();
+        assert_eq!(bench.app.settings().rules, []);
+        bench.press("rule-import");
+        assert!(bench.probe.pick(SETTINGS, Some(file)));
+        bench.go();
+        assert!(bench.has("Work wiki"), "{:#?}", bench.lines());
+        bench.press("import-add");
+        assert_eq!(bench.app.settings().rules.len(), 4);
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
-        for surface in ["settings", "welcome"] {
+        for surface in ["settings", "rules", "welcome"] {
             std::fs::create_dir_all(folder.join(surface)).expect("the folder is there");
         }
         bench.start(false, |settings| {
@@ -366,19 +537,128 @@ mod mac {
         bench.go();
         bench.probe.focus(SETTINGS, "shown");
         bench.go();
-        let shoot = |bench: &Bench, name: &str| {
-            for (look, dark) in [("light", false), ("dark", true)] {
-                let file = folder.join(format!("settings/macos-{name}-{look}.png"));
-                bench
-                    .probe
-                    .photograph(SETTINGS, &file, dark)
-                    .expect("the picture is written");
-                println!("{}", file.display());
-            }
-        };
         for page in PAGES {
             bench.page(page);
-            shoot(bench, page);
+            shoot(bench, SETTINGS, &folder.join("settings"), page);
+        }
+
+        bench.restart(|settings| {
+            settings.primary = Some(Target::browser("safari"));
+            settings.rules = rules();
+        });
+        add_apps(&bench.system);
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
+        bench.go();
+        let folder = folder.join("rules");
+        shoot(bench, SETTINGS, &folder, "list");
+        bench.press("rule-edit");
+        assert!(bench.probe.focus(EDITOR, "sample"));
+        bench.probe.write(EDITOR, "https://docs.example/start");
+        bench.go();
+        shoot(bench, EDITOR, &folder, "editor");
+
+        let file = Path::new("/Users/me/Rules.viareto-rules");
+        bench.restart(|settings| settings.rules = rules()[2..3].to_vec());
+        add_apps(&bench.system);
+        let content = viareto_core::rules::file::write(&imported(), Some(Platform::Windows));
+        let mut files = bench.system.files.borrow_mut();
+        files.insert(file.to_owned(), content);
+        drop(files);
+        bench.open();
+        bench.page("rules");
+        bench.press("rule-import");
+        assert!(bench.probe.pick(SETTINGS, Some(file)));
+        bench.go();
+        shoot(bench, SETTINGS, &folder, "import");
+    }
+
+    fn shoot(bench: &Bench, surface: Surface, folder: &Path, name: &str) {
+        for (look, dark) in [("light", false), ("dark", true)] {
+            let file = folder.join(format!("macos-{name}-{look}.png"));
+            bench
+                .probe
+                .photograph(surface, &file, dark)
+                .expect("the picture is written");
+            println!("{}", file.display());
+        }
+    }
+
+    /// The rules of the pictures.
+    fn rules() -> Vec<Rule> {
+        let rule = |name: &str, matchers: Vec<Matcher>, target: Target| {
+            let mut rule = Rule::new(name, name, target);
+            rule.matchers = matchers;
+            rule
+        };
+        let mut wiki = rule(
+            "Work wiki",
+            vec![
+                Matcher::new(MatcherKind::Domain, &["wiki.example", "docs.example"]),
+                Matcher::new(MatcherKind::Prefix, &["code.example/work/"]),
+            ],
+            Target::profile("chrome", "Profile 1"),
+        );
+        wiki.sources = vec![SourceMatch {
+            app: "com.apple.mail".into(),
+            label: Some("Mail".to_owned()),
+            extra: Default::default(),
+        }];
+        let mut old = rule(
+            "Old tickets",
+            vec![Matcher::new(MatcherKind::Regex, &[r"tickets\.example/\d+"])],
+            Target::browser("gone"),
+        );
+        old.enabled = false;
+        vec![
+            wiki,
+            rule(
+                "Meetings",
+                vec![Matcher::new(MatcherKind::Domain, &["meet.example"])],
+                Target::app("com.apple.FaceTime"),
+            ),
+            rule(
+                "Shops",
+                vec![Matcher::new(MatcherKind::Contains, &["/checkout/"])],
+                Target::Prompt,
+            ),
+            old,
+        ]
+    }
+
+    /// The rules of the file in the picture. One is there already, one runs
+    /// something and one needs a newer version.
+    fn imported() -> Vec<Rule> {
+        let mut rules = rules()[..3].to_vec();
+        let mut later = rules[1].clone();
+        later.name = "Read later".to_owned();
+        later.target = Target::Automation(AutomationTarget {
+            run: "read-later.exe".to_owned(),
+            arguments: Vec::new(),
+            confirmed: true,
+            extra: Default::default(),
+        });
+        rules.push(later);
+        let mut newer = rules[1].clone();
+        newer.name = "Weekend".to_owned();
+        newer.matchers = vec![Matcher::new(
+            MatcherKind::Unknown("weekday".to_owned()),
+            &["6"],
+        )];
+        rules.push(newer);
+        rules
+    }
+
+    /// Apps that every Mac has.
+    fn add_apps(system: &FakeSystem) {
+        for (id, name) in [
+            ("com.apple.mail", "Mail"),
+            ("com.apple.FaceTime", "FaceTime"),
+        ] {
+            let mut app = app(id, name);
+            app.path = format!("/System/Applications/{name}.app").into();
+            system.apps.borrow_mut().push(app);
         }
     }
 
@@ -410,6 +690,18 @@ mod mac {
                 letters_are_typed_and_refused,
             ),
             ("browsers_are_dragged", browsers_are_dragged),
+            (
+                "a_rule_is_written_and_changed_with_the_keyboard",
+                a_rule_is_written_and_changed_with_the_keyboard,
+            ),
+            (
+                "a_long_rule_stays_on_the_screen",
+                a_long_rule_stays_on_the_screen,
+            ),
+            (
+                "rules_go_into_a_file_and_back",
+                rules_go_into_a_file_and_back,
+            ),
             (
                 "the_first_start_leads_to_the_default_browser",
                 the_first_start_leads_to_the_default_browser,

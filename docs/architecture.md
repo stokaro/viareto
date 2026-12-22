@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The core has the whole link pipeline except the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar and asks with the picker. The shells for Windows and Linux and the other surfaces do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
+The core has the whole link pipeline except the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar, asks with the picker, and has a settings window with an editor for the rules. The shells for Windows and Linux and the other surfaces do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
@@ -126,7 +126,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 
 | Port | Purpose |
 | --- | --- |
-| Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background) |
+| Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background). Any other app by its identity or by the file the user chose, and whether it was made from a web page |
 | Launcher | Start a target with links and options; report a failure and how many links were open before it |
 | Automations | Run a shortcut, a command or a script of the user as a rule's destination |
 | Default-browser registration | Whether Viareto is the default, how to become it, and the system's own default before Viareto |
@@ -138,6 +138,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Network | Follow a redirect of a shortened link, with a deadline |
 | Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
 | Clock | The time for deadlines and the log |
+| Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
 
 [rules.md](rules.md) has the order of a decision, the matchers and the fallback.

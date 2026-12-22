@@ -1,13 +1,14 @@
 //! The rows of a window: a grid with the labels on the left and the controls
 //! on the right, the way the settings of macOS apps have it.
 
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSStackView,
-    NSStackViewGravity, NSTextField, NSUserInterfaceItemIdentification as _, NSView,
+    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSScreen,
+    NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
+    NSUserInterfaceItemIdentification as _, NSView,
 };
-use objc2_foundation::{NSArray, NSEdgeInsets, NSRange};
+use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange};
 use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, Tone};
 
 use super::controls::{self, Late, button, column, control, find, heading, label, note, row};
@@ -17,6 +18,9 @@ use super::text;
 /// user goes from one to the other.
 const WIDTH: f64 = 640.0;
 const MARGIN: f64 = 24.0;
+/// What a window has above and below its rows: the title, the toolbar and the
+/// buttons.
+const AROUND: f64 = 170.0;
 /// The distance between a check box and its title.
 const INDENT: f64 = 20.0;
 
@@ -41,7 +45,7 @@ pub fn forget(row: &mut Row) {
     };
     match &mut row.control {
         Control::Switch(on) => *on = false,
-        Control::Choice { chosen, .. } | Control::App { chosen, .. } => *chosen = None,
+        Control::Choice { chosen, .. } => *chosen = None,
         Control::Text(TextField { text, .. }) => text.clear(),
         Control::Value { text, tone, .. } => {
             text.clear();
@@ -103,19 +107,92 @@ pub fn view(
         content.addArrangedSubview(&heading(title, mtm));
     }
     content.addArrangedSubview(&grid);
-    if !buttons.is_empty() {
+    let page = NSView::new(mtm);
+    // The buttons do not scroll, and they have room above them at any time.
+    let below = if buttons.is_empty() { 20.0 } else { 4.0 };
+    let rows = scrolling(&content, below, mtm);
+    page.addSubview(&rows);
+    for constraint in [
+        rows.leadingAnchor()
+            .constraintEqualToAnchor(&page.leadingAnchor()),
+        rows.trailingAnchor()
+            .constraintEqualToAnchor(&page.trailingAnchor()),
+        rows.topAnchor().constraintEqualToAnchor(&page.topAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    if buttons.is_empty() {
+        rows.bottomAnchor()
+            .constraintEqualToAnchor(&page.bottomAnchor())
+            .setActive(true);
+    } else {
         let bar = row(&[], 8.0, mtm);
         for description in buttons {
             bar.addView_inGravity(&button(description, mtm), NSStackViewGravity::Trailing);
         }
-        content.addArrangedSubview(&bar);
-        bar.widthAnchor()
-            .constraintEqualToAnchor(&grid.widthAnchor())
+        bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        page.addSubview(&bar);
+        for constraint in [
+            bar.widthAnchor()
+                .constraintEqualToAnchor(&grid.widthAnchor()),
+            bar.centerXAnchor()
+                .constraintEqualToAnchor(&page.centerXAnchor()),
+            bar.topAnchor()
+                .constraintEqualToAnchor_constant(&rows.bottomAnchor(), 12.0),
+            bar.bottomAnchor()
+                .constraintEqualToAnchor_constant(&page.bottomAnchor(), -20.0),
+        ] {
+            constraint.setActive(true);
+        }
+    }
+    if title.is_none() {
+        page.widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(WIDTH)
             .setActive(true);
     }
-    let page = NSView::new(mtm);
+    page
+}
+
+define_class!(
+    // SAFETY: NSView allows subclasses to override this method. The class has
+    // no `Drop`.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    struct FromTheTop;
+
+    unsafe impl NSObjectProtocol for FromTheTop {}
+
+    impl FromTheTop {
+        /// A page starts at its top, also when it is longer than the window.
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+/// The rows with a margin. They scroll when the screen has no room for all of
+/// them, so that the buttons below stay on it.
+fn scrolling(content: &NSView, below: f64, mtm: MainThreadMarker) -> Retained<NSScrollView> {
+    let page = FromTheTop::alloc(mtm).set_ivars(());
+    // SAFETY: `init` is an initializer that the class has from NSView.
+    let page: Retained<FromTheTop> = unsafe { msg_send![super(page), init] };
+    page.setTranslatesAutoresizingMaskIntoConstraints(false);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
-    page.addSubview(&content);
+    page.addSubview(content);
+    let scroll = NSScrollView::new(mtm);
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setDocumentView(Some(&page));
+    let room = NSScreen::mainScreen(mtm)
+        .map_or(700.0, |screen| screen.visibleFrame().size.height - AROUND);
+    let whole = scroll
+        .heightAnchor()
+        .constraintEqualToAnchor(&page.heightAnchor());
+    // Below everything that keeps a control from being squeezed.
+    whole.setPriority(200.0);
     for constraint in [
         content
             .centerXAnchor()
@@ -128,16 +205,35 @@ pub fn view(
             .constraintEqualToAnchor_constant(&page.topAnchor(), 20.0),
         content
             .bottomAnchor()
-            .constraintEqualToAnchor_constant(&page.bottomAnchor(), -20.0),
+            .constraintEqualToAnchor_constant(&page.bottomAnchor(), -below),
+        page.widthAnchor()
+            .constraintEqualToAnchor(&scroll.widthAnchor()),
+        scroll
+            .heightAnchor()
+            .constraintLessThanOrEqualToConstant(room.max(300.0)),
+        whole,
     ] {
         constraint.setActive(true);
     }
-    if title.is_none() {
-        page.widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(WIDTH)
-            .setActive(true);
+    scroll
+}
+
+/// How far the rows of a page are scrolled.
+pub fn scrolled(root: &NSView) -> Option<NSPoint> {
+    rows_of(root).map(|rows| rows.contentView().bounds().origin)
+}
+
+pub fn scroll_to(root: &NSView, place: NSPoint) {
+    if let Some(page) = rows_of(root).and_then(|rows| rows.documentView()) {
+        page.scrollPoint(place);
     }
-    page
+}
+
+fn rows_of(root: &NSView) -> Option<Retained<NSScrollView>> {
+    let views = root.subviews();
+    views
+        .iter()
+        .find_map(|view| view.downcast::<NSScrollView>().ok())
 }
 
 /// A line of the grid with one view across both columns.

@@ -51,7 +51,7 @@ pub enum Change {
     Pressed(Vec<Modifier>),
     Switched(bool),
     Chosen(Key),
-    /// The whole text of a field, or the identity of an app.
+    /// The whole text of a field.
     Typed(String),
     /// `None` when the user emptied the field.
     Recorded(Option<Shortcut>),
@@ -65,7 +65,8 @@ pub enum Change {
         item: Key,
         before: Option<Key>,
     },
-    /// The files from the panel.
+    /// The files from the panel, or the bundle, the program or the desktop
+    /// entry of an app.
     Files(Vec<PathBuf>),
 }
 
@@ -177,10 +178,7 @@ fn fits(accepts: Accepts<'_>, change: &Change) -> bool {
         | (Accepts::Switch, Change::Switched(_))
         | (Accepts::Text, Change::Typed(_))
         | (Accepts::Shortcut, Change::Recorded(_)) => true,
-        (Accepts::Choice(options) | Accepts::App { apps: options, .. }, Change::Chosen(key)) => {
-            offers(options, key)
-        }
-        (Accepts::App { manual, .. }, Change::Typed(_)) => manual,
+        (Accepts::Choice(options), Change::Chosen(key)) => offers(options, key),
         (Accepts::Files, Change::Files(files)) => !files.is_empty(),
         (Accepts::Items(items), change) => fits_items(items, change),
         (Accepts::Records(groups), change) => fits_records(groups, change),

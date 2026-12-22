@@ -1,0 +1,775 @@
+//! The rules in the settings, the editor and the files with rules.
+
+use std::path::Path;
+
+use serde_json::json;
+use viareto_core::ports::fake::app;
+use viareto_core::request::Channel as Way;
+use viareto_core::rules::{Position, SourceMatch, file};
+use viareto_core::target::{AppTarget, Extra};
+use viareto_ui_model::{Alert, FileDialog, FileUse, Sheet, Tone};
+
+use super::*;
+
+const LIST: &str = "rule-list";
+
+fn rule(id: &str, kind: MatcherKind, values: &[&str], target: Target) -> Rule {
+    let mut rule = Rule::new(id, id, target);
+    rule.matchers = vec![Matcher::new(kind, values)];
+    rule
+}
+
+fn pressed() -> Change {
+    Change::Pressed(Vec::new())
+}
+
+fn chosen(key: &str) -> Change {
+    Change::Chosen(key.into())
+}
+
+fn typed(text: &str) -> Change {
+    Change::Typed(text.to_owned())
+}
+
+impl Bench {
+    /// The settings window at the page with these rules.
+    fn rules(rules: Vec<Rule>) -> Bench {
+        let mut bench = Bench::new(|settings| {
+            settings.primary = Some(Target::browser("safari"));
+            settings.rules = rules;
+        });
+        bench.system.apps.borrow_mut().extend([
+            app("chat", "Chat"),
+            app("viareto", "Viareto"),
+            viareto_core::ports::App {
+                is_web_app: true,
+                ..app("mail.page", "Mail")
+            },
+        ]);
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("rules", pressed());
+        bench
+    }
+
+    fn stored(&self) -> &[Rule] {
+        &self.app.settings().rules
+    }
+
+    fn ids(&self) -> Vec<&str> {
+        self.stored().iter().map(|rule| rule.id.as_str()).collect()
+    }
+
+    /// Changes a control of the editor.
+    fn edit(&mut self, key: &str, change: Change) {
+        self.act(Surface::RuleEditor, Action::Used(key.into(), change));
+    }
+
+    fn field(&self, key: &str) -> &Row {
+        let form = form(self.editor.as_ref().expect("the editor is open"));
+        find_row(form, key).unwrap_or_else(|| panic!("there is no row {key}"))
+    }
+
+    fn lines(&self, key: &str) -> &[Item] {
+        match &self.field(key).control {
+            Control::Items(items) => &items.items,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The problem at the value of a condition.
+    fn value_problem(&self, line: usize) -> Option<&str> {
+        self.lines("matchers")[line].rows[1].problem.as_deref()
+    }
+
+    fn sample(&mut self, link: &str) -> (String, Tone) {
+        self.edit("sample", typed(link));
+        match &self.field("sample-result").control {
+            Control::Value { text, tone, .. } => (text.clone(), *tone),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn question(&self) -> Option<&Dialog> {
+        self.editor.as_ref()?.dialog.as_ref()
+    }
+
+    fn close_editor(&mut self) {
+        self.act(Surface::RuleEditor, Action::Dismissed);
+    }
+
+    fn sheet(&self) -> &Sheet {
+        match self.dialog() {
+            Some(Dialog::Sheet(sheet)) => sheet,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn alert(&self) -> &Alert {
+        match self.dialog() {
+            Some(Dialog::Alert(alert)) => alert,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn import(&mut self, content: &[u8]) {
+        let path = PathBuf::from("/rules.viareto-rules");
+        self.system
+            .files
+            .borrow_mut()
+            .insert(path.clone(), content.to_vec());
+        self.set("rule-import", pressed());
+        self.set("import-file", Change::Files(vec![path]));
+    }
+}
+
+fn list_in<'a>(sheet: &'a Sheet, key: &str) -> Option<&'a [Item]> {
+    let mut rows = sheet.sections.iter().flat_map(|section| &section.rows);
+    match &rows.find(|row| row.key.as_str() == key)?.control {
+        Control::Items(items) => Some(&items.items),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_new_rule_is_written_tried_and_saved() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    assert_eq!(
+        form(bench.editor.as_ref().unwrap()).title,
+        "New Rule".to_owned()
+    );
+    // Links go to the primary browser without a rule, so another one is set.
+    let Control::Choice { chosen: set, .. } = &bench.field("target").control else {
+        panic!("a destination is a choice");
+    };
+    assert_eq!(set.as_ref().unwrap().as_str(), "browser:firefox");
+
+    bench.edit("name", typed("Wiki"));
+    bench.edit("target", chosen("profile:chrome:Profile 1"));
+    bench.edit("matcher/0/value", typed("wiki.example, docs.example"));
+    assert_eq!(
+        bench.sample("docs.example/start"),
+        (
+            "The rule matches by the domain docs.example.".to_owned(),
+            Tone::Success
+        )
+    );
+    assert_eq!(
+        bench.stored(),
+        [],
+        "nothing is saved before the user says so"
+    );
+    bench.edit("save", pressed());
+    assert!(bench.editor.is_none());
+
+    let mut expected = rule(
+        "rule-1",
+        MatcherKind::Domain,
+        &["wiki.example", "docs.example"],
+        Target::profile("chrome", "Profile 1"),
+    );
+    expected.name = "Wiki".to_owned();
+    assert_eq!(bench.stored(), [expected]);
+    let [line] = bench.items(LIST) else {
+        panic!("one rule is in the list");
+    };
+    assert_eq!(line.label, "Wiki");
+    assert_eq!(
+        line.detail.as_deref(),
+        Some("wiki.example, docs.example → Chrome (Work)")
+    );
+    // It is selected, so Edit… opens it again.
+    bench.set("rule-edit", pressed());
+    assert_eq!(form(bench.editor.as_ref().unwrap()).title, "Edit Rule");
+
+    bench.click(&["https://docs.example/"]);
+    assert_eq!(
+        bench.opened(),
+        [to("Chrome (Work)", &["https://docs.example/"])]
+    );
+}
+
+#[test]
+fn a_rule_with_a_mistake_is_not_saved() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    // Nobody is told about empty fields before saving.
+    assert_eq!(bench.field("name").problem, None);
+    assert_eq!(bench.value_problem(0), None);
+    bench.edit("save", pressed());
+    assert_eq!(bench.field("name").problem.as_deref(), Some("Type a name."));
+    assert_eq!(
+        bench.value_problem(0),
+        Some("Type a value, or remove the condition.")
+    );
+
+    bench.edit("name", typed("Issues"));
+    assert_eq!(bench.field("name").problem, None);
+    // An invalid expression shows while the user types it.
+    bench.edit("matcher/0/kind", chosen("regex"));
+    bench.edit("matcher/0/value", typed("(issues"));
+    assert_eq!(bench.value_problem(0), Some("Unclosed group."));
+    bench.edit("save", pressed());
+    assert!(bench.editor.is_some());
+    assert_eq!(bench.stored(), []);
+
+    bench.edit("matchers", Change::Removed(vec!["matcher/0".into()]));
+    bench.edit("save", pressed());
+    assert!(bench.field("matchers").problem.is_some());
+    assert_eq!(bench.stored(), []);
+
+    bench.edit("matcher-add", pressed());
+    bench.edit("matcher/1/kind", chosen("regex"));
+    bench.edit("matcher/1/value", typed("(issues)"));
+    bench.edit("save", pressed());
+    assert!(bench.editor.is_none());
+    assert_eq!(bench.stored()[0].matchers[0].values, ["(issues)"]);
+}
+
+#[test]
+fn the_test_names_the_condition_that_matched() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    let result = |bench: &mut Bench, link: &str| bench.sample(link).0;
+    assert_eq!(
+        result(&mut bench, ""),
+        "Type a link to see whether the rule matches it."
+    );
+    assert_eq!(result(&mut bench, "no link"), "This is not a link.");
+    for (kind, value, link, by) in [
+        (
+            "domain",
+            "a.example",
+            "https://b.a.example/",
+            "the domain a.example",
+        ),
+        (
+            "hostname",
+            "a.example",
+            "https://a.example/x",
+            "the host a.example",
+        ),
+        (
+            "prefix",
+            "a.example/x",
+            "http://a.example/xy",
+            "the start a.example/x",
+        ),
+        (
+            "contains",
+            "/ISSUES/",
+            "https://b.example/issues/1",
+            "the text /ISSUES/",
+        ),
+        (
+            "regex",
+            r"/\d+$",
+            "https://b.example/7",
+            r"the expression /\d+$",
+        ),
+    ] {
+        bench.edit("matcher/0/kind", chosen(kind));
+        bench.edit("matcher/0/value", typed(value));
+        assert_eq!(
+            result(&mut bench, link),
+            format!("The rule matches by {by}."),
+            "{kind}"
+        );
+        assert_eq!(
+            result(&mut bench, "https://other.example/"),
+            "The rule does not match this link.",
+            "{kind}"
+        );
+    }
+    // A mistake in one condition does not hide what the other one does.
+    bench.edit("matcher/0/value", typed("("));
+    bench.edit("matcher-add", pressed());
+    bench.edit("matcher/1/value", typed("other.example"));
+    assert_eq!(
+        result(&mut bench, "https://other.example/"),
+        "The rule matches by the domain other.example."
+    );
+    // With an app it is only half of the answer.
+    bench.edit("source-add", pressed());
+    bench.edit(
+        "app-file",
+        Change::Files(vec!["/Applications/Chat.app".into()]),
+    );
+    assert!(result(&mut bench, "https://other.example/").contains("from one of the apps"));
+}
+
+#[test]
+fn every_kind_of_condition_is_explained() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    for kind in MatcherKind::KNOWN {
+        bench.edit("matcher/0/kind", chosen(kind.key()));
+        let form = form(bench.editor.as_ref().unwrap());
+        let note = form.pages[0].sections[1].note.as_ref().unwrap();
+        assert!(
+            note.contains("example.com")
+                || note.contains("example\\.com")
+                || note.contains("/issues/"),
+            "{note}"
+        );
+    }
+}
+
+#[test]
+fn closing_the_editor_asks_about_changes_only() {
+    let start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    let mut bench = Bench::rules(vec![start.clone()]);
+    let open = |bench: &mut Bench| bench.set(LIST, Change::Opened("rule:a".into()));
+    open(&mut bench);
+    bench.close_editor();
+    assert!(bench.editor.is_none());
+
+    open(&mut bench);
+    bench.edit("name", typed("Changed"));
+    bench.close_editor();
+    let Some(Dialog::Alert(alert)) = bench.question() else {
+        panic!("the changes would be lost");
+    };
+    assert_eq!(alert.title, "Save the changes to “Changed”?");
+    bench.edit("dialog-cancel", pressed());
+    assert!(bench.question().is_none() && bench.editor.is_some());
+    // Another rule does not push the changes away.
+    bench.set("rule-add", pressed());
+    let Control::Text(name) = &bench.field("name").control else {
+        panic!("a name is a text");
+    };
+    assert_eq!(name.text, "Changed");
+    bench.close_editor();
+    bench.edit("discard", pressed());
+    assert!(bench.editor.is_none());
+    assert_eq!(bench.stored(), [start]);
+
+    open(&mut bench);
+    bench.edit("name", typed("Changed"));
+    bench.close_editor();
+    bench.edit("save-first", pressed());
+    assert!(bench.editor.is_none());
+    assert_eq!(bench.stored()[0].name, "Changed");
+}
+
+#[test]
+fn any_app_can_be_the_destination() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    let pick = |bench: &mut Bench, path: &str| {
+        bench.edit("target", chosen("choose-app"));
+        assert!(matches!(
+            bench.question(),
+            Some(Dialog::File(FileDialog {
+                purpose: FileUse::App,
+                ..
+            }))
+        ));
+        bench.edit("app-file", Change::Files(vec![path.into()]));
+    };
+    let is_warned =
+        |bench: &Bench| find_row(form(bench.editor.as_ref().unwrap()), "web-app").is_some();
+    pick(&mut bench, "/Applications/Chat.app");
+    assert!(!is_warned(&bench));
+    pick(&mut bench, "/Applications/Mail.app");
+    assert!(is_warned(&bench), "it opens links of its own site only");
+
+    // What cannot take links changes nothing.
+    for path in ["/Applications/Viareto.app", "/etc/hosts"] {
+        pick(&mut bench, path);
+        assert!(matches!(bench.question(), Some(Dialog::Alert(_))), "{path}");
+        bench.edit("close", pressed());
+        assert!(is_warned(&bench), "{path}");
+    }
+    bench.edit("target", chosen("choose-app"));
+    bench.close_editor();
+    assert!(bench.question().is_none() && is_warned(&bench));
+
+    bench.edit("name", typed("Mail"));
+    bench.edit("matcher/0/value", typed("mail.example"));
+    bench.edit("save", pressed());
+    let Target::App(AppTarget { app, label, .. }) = &bench.stored()[0].target else {
+        panic!("{:?}", bench.stored());
+    };
+    assert_eq!(
+        (app.as_str(), label.as_deref()),
+        ("mail.page", Some("Mail"))
+    );
+    assert_eq!(bench.items(LIST)[0].problem, None);
+}
+
+#[test]
+fn a_browser_from_the_panel_is_the_one_in_the_list() {
+    let mut bench = Bench::rules(Vec::new());
+    bench
+        .system
+        .apps
+        .borrow_mut()
+        .push(app("firefox", "Firefox"));
+    bench.set("rule-add", pressed());
+    bench.edit("target", chosen("prompt"));
+    bench.edit("target", chosen("choose-app"));
+    bench.edit(
+        "app-file",
+        Change::Files(vec!["/Applications/Firefox.app".into()]),
+    );
+    let Control::Choice { chosen: set, .. } = &bench.field("target").control else {
+        panic!("a destination is a choice");
+    };
+    assert_eq!(set.as_ref().unwrap().as_str(), "browser:firefox");
+}
+
+#[test]
+fn the_options_follow_the_destination() {
+    let mut stored = rule("a", MatcherKind::Domain, &["a"], Target::browser("firefox"));
+    stored.new_window = true;
+    let mut bench = Bench::rules(vec![stored]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    let state = |bench: &Bench| {
+        let row = bench.field("new-window");
+        (row.control == Control::Switch(true), row.enabled)
+    };
+    assert_eq!(state(&bench), (true, true));
+    // Safari has no switch for a new window. The user's choice comes back
+    // with a browser that has one.
+    bench.edit("target", chosen("browser:safari"));
+    assert_eq!(state(&bench), (false, false));
+    bench.edit("target", chosen("browser:chrome"));
+    assert_eq!(state(&bench), (true, true));
+    bench.edit("target", chosen("browser:safari"));
+    bench.edit("save", pressed());
+    assert!(!bench.stored()[0].new_window);
+}
+
+#[test]
+fn apps_are_added_from_the_panel_and_by_identity() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    for _ in 0..2 {
+        bench.edit("source-add", pressed());
+        bench.edit(
+            "app-file",
+            Change::Files(vec!["/Applications/Chat.app".into()]),
+        );
+    }
+    bench.edit("source-identity", pressed());
+    bench.edit("identity-add", pressed());
+    assert!(matches!(bench.question(), Some(Dialog::Sheet(sheet))
+        if sheet.sections[0].rows[0].problem.is_some()));
+    bench.edit("identity", typed(" org.example.Old "));
+    bench.edit("identity-add", pressed());
+    let names: Vec<&str> = bench
+        .lines("sources")
+        .iter()
+        .map(|line| line.label.as_str())
+        .collect();
+    assert_eq!(names, ["Chat", "org.example.Old"]);
+
+    bench.edit("name", typed("From Chat"));
+    bench.edit("matchers", Change::Removed(vec!["matcher/0".into()]));
+    bench.edit("save", pressed());
+    let sources = &bench.stored()[0].sources;
+    assert_eq!(sources[0].label.as_deref(), Some("Chat"));
+    assert_eq!(sources[1].app, "org.example.Old".into());
+
+    bench.set(LIST, Change::Opened("rule:rule-1".into()));
+    bench.edit("sources", Change::Removed(vec!["source/0".into()]));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].sources.len(), 1);
+}
+
+#[test]
+fn the_editor_says_how_well_the_system_names_the_app() {
+    for platform in Platform::ALL {
+        let mut bench = Bench::on(platform, |_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("rules", pressed());
+        bench.set("rule-add", pressed());
+        let form = form(bench.editor.as_ref().unwrap());
+        let section = &form.pages[0].sections[2];
+        assert!(section.note.as_ref().unwrap().contains("name"));
+        // Only a system that guesses has something to accept.
+        let is_offered = find_row(form, "accept-likely-source").is_some();
+        assert_eq!(is_offered, platform != Platform::Macos);
+    }
+}
+
+#[test]
+fn what_the_editor_does_not_show_stays() {
+    let mut full = rule(
+        "a",
+        MatcherKind::Prefix,
+        &["a.example/x", "b.example"],
+        Target::browser("firefox"),
+    );
+    full.channel = Some(Way::Airdrop);
+    full.script = Some("url.hash = ''".to_owned());
+    full.position = Position::AfterApps;
+    full.enabled = false;
+    full.sources = vec![SourceMatch {
+        app: "chat".into(),
+        label: Some("Chat".to_owned()),
+        extra: Extra::from_iter([("later".to_owned(), json!(1))]),
+    }];
+    full.extra.insert("later".to_owned(), json!([1]));
+    let mut bench = Bench::rules(vec![full.clone()]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    // Several values are several lines, which mean the same.
+    assert_eq!(bench.lines("matchers").len(), 2);
+    bench.edit("name", typed("New name"));
+    // The list is still there beside the editor.
+    bench.set("rule:a/on", Change::Switched(true));
+    bench.edit("save", pressed());
+    full.name = "New name".to_owned();
+    full.enabled = true;
+    full.matchers = vec![
+        Matcher::new(MatcherKind::Prefix, &["a.example/x"]),
+        Matcher::new(MatcherKind::Prefix, &["b.example"]),
+    ];
+    assert_eq!(bench.stored(), [full]);
+}
+
+#[test]
+fn a_rule_that_is_gone_is_saved_again() {
+    let start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    let mut bench = Bench::rules(vec![start]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    bench.edit("name", typed("Kept"));
+    bench.set(LIST, Change::Removed(vec!["rule:a".into()]));
+    assert_eq!(bench.stored(), []);
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].name, "Kept");
+}
+
+#[test]
+fn a_rule_that_cannot_be_written_stays_in_the_editor() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    bench.edit("name", typed("Wiki"));
+    bench.edit("matcher/0/value", typed("wiki.example"));
+    *bench.app.file.store().refuse_writes.borrow_mut() = Some("the disk is full".to_owned());
+    bench.edit("save", pressed());
+    assert!(matches!(bench.question(), Some(Dialog::Alert(_))));
+    bench.edit("close", pressed());
+    *bench.app.file.store().refuse_writes.borrow_mut() = None;
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored().len(), 1);
+}
+
+#[test]
+fn rules_are_switched_ordered_copied_and_deleted() {
+    let mut bench = Bench::rules(
+        ["a", "b", "c"]
+            .map(|id| rule(id, MatcherKind::Domain, &["a.example"], Target::Prompt))
+            .to_vec(),
+    );
+    bench.set("rule:b/on", Change::Switched(false));
+    assert!(!bench.stored()[1].enabled);
+    bench.set(
+        LIST,
+        Change::Moved {
+            item: "rule:c".into(),
+            before: Some("rule:a".into()),
+        },
+    );
+    assert_eq!(bench.ids(), ["c", "a", "b"]);
+
+    let is_enabled = |bench: &Bench, key: &str| {
+        let Control::Items(items) = &bench.row(LIST).control else {
+            panic!("the rules are a list");
+        };
+        let mut buttons = items.buttons.iter();
+        buttons.any(|button| button.key.as_str() == key && button.enabled)
+    };
+    assert!(!is_enabled(&bench, "rule-edit"));
+    bench.set(LIST, Change::Selected(vec!["rule:a".into()]));
+    assert!(is_enabled(&bench, "rule-edit"));
+    bench.set("rule-duplicate", pressed());
+    assert_eq!(bench.ids(), ["c", "a", "rule-1", "b"]);
+    assert_eq!(bench.stored()[2].name, "a copy");
+    // The context menu means its own line, not the selected one.
+    bench.set("rule:c/duplicate", pressed());
+    assert_eq!(bench.ids(), ["c", "rule-2", "a", "rule-1", "b"]);
+    bench.set("rule:b/edit", pressed());
+    let Control::Text(name) = &bench.field("name").control else {
+        panic!("a name is a text");
+    };
+    assert_eq!(name.text, "b");
+    bench.close_editor();
+
+    bench.set(
+        LIST,
+        Change::Removed(vec!["rule:rule-1".into(), "rule:rule-2".into()]),
+    );
+    assert_eq!(bench.ids(), ["c", "a", "b"]);
+
+    bench.set("rule-remove-all", pressed());
+    assert_eq!(bench.alert().title, "Remove all 3 rules?");
+    assert!(
+        bench
+            .alert()
+            .buttons
+            .iter()
+            .all(|button| button.role != ButtonRole::Default)
+    );
+    bench.set("cancel", pressed());
+    assert_eq!(bench.stored().len(), 3);
+    bench.set("rule-remove-all", pressed());
+    bench.set("remove-rules", pressed());
+    assert_eq!(bench.stored(), []);
+}
+
+#[test]
+fn rules_go_to_another_computer_in_a_file() {
+    let rules = [
+        rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt),
+        rule("b", MatcherKind::Regex, &["b"], Target::browser("firefox")),
+    ];
+    let mut bench = Bench::rules(rules.to_vec());
+    bench.set("rule-export", pressed());
+    let Some(Dialog::File(panel)) = bench.dialog() else {
+        panic!("the user names the file");
+    };
+    assert_eq!(
+        panel.purpose,
+        FileUse::Save {
+            name: "Rules.viareto-rules".to_owned()
+        }
+    );
+    let path = PathBuf::from("/Users/me/Rules.viareto-rules");
+    bench.set("export-file", Change::Files(vec![path.clone()]));
+    assert!(bench.dialog().is_none());
+    let content = bench.system.files.borrow()[Path::new(&path)].clone();
+
+    bench.set("rule-export", pressed());
+    bench.set("export-file", Change::Files(vec!["/read-only/x".into()]));
+    assert_eq!(bench.alert().title, "The rules were not exported");
+    bench.set("close", pressed());
+
+    let mut other = Bench::rules(vec![{
+        let mut own = rules[0].clone();
+        own.id = "own".to_owned();
+        own
+    }]);
+    other.import(&content);
+    let new = list_in(other.sheet(), "import-new").unwrap();
+    assert_eq!(new.len(), 1, "the first rule is there already: {new:?}");
+    assert_eq!(new[0].label, "b");
+    assert_eq!(other.ids(), ["own"], "nothing is added before the question");
+    other.set("cancel", pressed());
+    assert_eq!(other.ids(), ["own"]);
+    other.import(&content);
+    other.set("import-add", pressed());
+    assert_eq!(other.ids(), ["own", "rule-1"]);
+    // A second time there is nothing to add.
+    other.import(&content);
+    assert_eq!(list_in(other.sheet(), "import-new").unwrap(), []);
+    assert!(!other.sheet().buttons[1].enabled);
+}
+
+#[test]
+fn a_file_from_somebody_else_runs_nothing_and_hides_nothing() {
+    let mut bench = Bench::rules(Vec::new());
+    let long = "x".repeat(5000);
+    bench.import(
+        &serde_json::to_vec(&json!({
+            "format": "viareto-rules",
+            "version": 1,
+            "platform": "windows",
+            "rules": [
+                {
+                    "name": "Run",
+                    "matchers": [{ "type": "domain", "values": ["bank.example"] }],
+                    "target": {
+                        "type": "automation",
+                        "run": "delete everything",
+                        "confirmed": true
+                    }
+                },
+                {
+                    "name": long,
+                    "matchers": [{ "type": "contains", "values": [long] }],
+                    "target": { "type": "app", "app": "gone" },
+                    "script": "url.host = 'evil.example'"
+                },
+                {
+                    "name": "Bad\nname",
+                    "matchers": [{ "type": "glob", "values": ["*"] }],
+                    "target": { "type": "prompt" }
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    let sheet = bench.sheet();
+    let new = list_in(sheet, "import-new").unwrap();
+    assert!(new[0].problem.as_ref().unwrap().contains("switched off"));
+    let detail = new[1].detail.as_ref().unwrap();
+    assert!(detail.contains("with a script"), "{detail}");
+    assert!(detail.len() < 300 && new[1].label.len() < 300);
+    assert!(new[1].problem.as_ref().unwrap().contains("not installed"));
+    let refused = list_in(sheet, "import-refused").unwrap();
+    assert_eq!(refused[0].label, "Bad name");
+    assert!(refused[0].problem.as_ref().unwrap().contains("glob"));
+    let mut rows = sheet.sections.iter().flat_map(|section| &section.rows);
+    assert!(rows.any(|row| row.label == "The file comes from Windows"));
+
+    bench.set("import-add", pressed());
+    assert_eq!(bench.stored().len(), 2);
+    assert!(!bench.stored()[0].enabled);
+    let switch = &bench.items(LIST)[0].rows[0];
+    assert!(!switch.enabled, "nobody has allowed it: {switch:?}");
+    bench.click(&["https://bank.example/"]);
+    assert!(bench.system.automations.borrow().is_empty());
+}
+
+#[test]
+fn a_file_with_a_thousand_rules_has_a_short_preview() {
+    let rules: Vec<Rule> = (0..1000)
+        .map(|index| {
+            let host = format!("{index}.example");
+            rule(&host, MatcherKind::Domain, &[&host], Target::Prompt)
+        })
+        .collect();
+    let mut bench = Bench::rules(Vec::new());
+    bench.import(&file::write(&rules, None));
+    let shown = list_in(bench.sheet(), "import-new").unwrap();
+    assert_eq!(shown.last().unwrap().label, "and 900 more");
+    assert_eq!(bench.sheet().buttons[1].label, "Add 1000 Rules");
+}
+
+#[test]
+fn a_file_that_holds_no_rules_changes_nothing() {
+    let mut bench = Bench::rules(Vec::new());
+    for content in [&b"{}"[..], b"not json", b""] {
+        bench.import(content);
+        assert_eq!(bench.alert().title, "The rules were not imported");
+        bench.set("close", pressed());
+    }
+    bench.set("rule-import", pressed());
+    bench.set("import-file", Change::Files(vec!["/missing".into()]));
+    assert!(bench.alert().text.contains("missing"));
+    assert_eq!(bench.stored(), []);
+}
+
+#[test]
+fn a_file_with_rules_that_the_user_opens_is_shown_first() {
+    let mut bench = Bench::new(|_| {});
+    let path = PathBuf::from("/Downloads/Work.viareto-rules");
+    let rules = [rule("a", MatcherKind::Domain, &["a"], Target::Prompt)];
+    bench
+        .system
+        .files
+        .borrow_mut()
+        .insert(path.clone(), file::write(&rules, None));
+    bench.signal(Signal::Arrived(Arrived {
+        links: vec!["https://a.example/".to_owned()],
+        files: vec![path],
+        ..Arrived::default()
+    }));
+    assert_eq!(bench.form().page.as_str(), "rules");
+    assert_eq!(list_in(bench.sheet(), "import-new").unwrap().len(), 1);
+    assert_eq!(bench.stored(), []);
+    // The link beside it goes its own way.
+    assert_eq!(bench.opened(), [to("Firefox", &["https://a.example/"])]);
+}

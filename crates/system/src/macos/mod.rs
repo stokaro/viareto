@@ -48,6 +48,24 @@ fn describe(bundle: &Path) -> Option<Found> {
     from_info(info.as_dictionary()?, bundle)
 }
 
+fn app_from(bundle: &Path) -> Option<App> {
+    let info = Value::from_file(bundle.join("Contents/Info.plist")).ok()?;
+    let info = info.as_dictionary()?;
+    let found = from_info(info, bundle)?;
+    Some(App {
+        is_web_app: is_web_app(info, &found.id),
+        id: found.id,
+        name: found.name,
+        path: found.path,
+    })
+}
+
+/// Chromium writes the address of the page into the app, and Safari gives it
+/// an identifier below its own.
+fn is_web_app(info: &Dictionary, id: &AppId) -> bool {
+    info.contains_key("CrAppModeShortcutURL") || id.as_str().starts_with("com.apple.Safari.WebApp.")
+}
+
 fn from_info(info: &Dictionary, bundle: &Path) -> Option<Found> {
     let text = |key: &str| {
         info.get(key)
@@ -130,11 +148,13 @@ impl Catalog for System {
     }
 
     fn app(&self, id: &AppId) -> Option<App> {
-        let found = self.find(id)?;
-        Some(App {
-            id: found.id,
-            name: found.name,
-        })
+        ffi::apps_with_id(id.as_str())
+            .iter()
+            .find_map(|bundle| app_from(bundle))
+    }
+
+    fn app_at(&self, path: &Path) -> Option<App> {
+        app_from(path)
     }
 }
 
@@ -378,6 +398,37 @@ mod tests {
     }
 
     #[test]
+    fn an_app_made_from_a_page_is_recognized() {
+        let id = "<key>CFBundleIdentifier</key>";
+        for (body, expected) in [
+            (format!("{id}<string>com.example.app</string>"), false),
+            (format!("{id}<string>com.apple.Safari</string>"), false),
+            (
+                format!("{id}<string>com.apple.Safari.WebApp.0A1B</string>"),
+                true,
+            ),
+            (
+                format!(
+                    "{id}<string>com.google.Chrome.app.abc</string>\
+                     <key>CrAppModeShortcutURL</key><string>https://example.com/</string>"
+                ),
+                true,
+            ),
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            let bundle = folder.path().join("Page.app");
+            std::fs::create_dir_all(bundle.join("Contents")).unwrap();
+            let content = format!("<plist version=\"1.0\"><dict>{body}</dict></plist>");
+            std::fs::write(bundle.join("Contents/Info.plist"), content).unwrap();
+            let app = System::default().app_at(&bundle).unwrap();
+            assert_eq!(app.is_web_app, expected, "{body}");
+            assert_eq!(app.name, "Page");
+            assert_eq!(app.path, bundle);
+        }
+        assert_eq!(System::default().app_at(Path::new("/etc/hosts")), None);
+    }
+
+    #[test]
     fn a_bundle_is_named_by_its_display_name_first() {
         let read = |body: &str| from_info(&info(body), Path::new("/Applications/On Disk.app"));
         let name = |body: &str| read(&format!("{ID}{body}")).unwrap().name;
@@ -450,6 +501,8 @@ mod tests {
             app: App {
                 id: "com.example.gone".into(),
                 name: "Gone".to_owned(),
+                path: PathBuf::new(),
+                is_web_app: false,
             },
         };
         assert_eq!(

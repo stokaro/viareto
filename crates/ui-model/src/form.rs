@@ -64,13 +64,6 @@ pub enum Control {
     Buttons(Vec<Button>),
     Shortcut(Recorder),
     Items(Items),
-    /// An installed app, chosen from a list or named by its identity.
-    App {
-        apps: Vec<Choice>,
-        chosen: Option<Key>,
-        /// The label of the field for an identity, when one can be typed.
-        manual: Option<String>,
-    },
     /// Information or a warning. The label is its first line.
     Note {
         tone: Tone,
