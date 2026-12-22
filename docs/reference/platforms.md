@@ -100,6 +100,8 @@ None of the conversions has been tried in the app itself yet. Zoom's staff call 
 
 The scheme finds the app: Launch Services on macOS, `AssocQueryString` on Windows and `x-scheme-handler/…` in the desktop entries on Linux know who takes it. An identity per platform and per edition of an app is not necessary, and an app that does not declare the scheme could not open the link anyway. Windows names only the app that it would start. The others that take the scheme are not listed there.
 
+Windows changes a link without a path on its way to the app: `scheme://join?id=1` arrives as `scheme://join/?id=1`. The CI showed it on Windows Server 2025 and Windows 11. Telegram Desktop accepts both. The links to Slack and Todoist have the same shape, and whether these apps accept the slash is not verified. <https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/SourceFiles/core/local_url_handlers.cpp>
+
 Looked at and left out:
 
 - No link for the app is known: Google Meet, Webex, YouTube, X, Reddit, Bluesky, Airtable, monday.com, Craft, Framer, Pitch, Loom, 1Password, Jira, Confluence, GitHub Desktop, Zoho, Obsidian. The first six are in the catalog without an app, so the user can choose one.

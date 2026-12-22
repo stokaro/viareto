@@ -116,15 +116,35 @@ mod on {
         assert_eq!(system.app(&app.id).as_ref(), Some(app));
 
         let link = |text: &str| Link::parse(text).expect("a link");
-        let own = link(&format!("{scheme}://join?id=1&name=a%20b"));
         let place = Place::App { app: app.clone() };
-        let _ = fs::remove_file(log);
-        system
-            .open(&place, std::slice::from_ref(&own), OpenOptions::default())
-            .unwrap();
-        assert_eq!(lines(log, 2), ["--own", own.as_str()]);
+        for (sent, arrives) in [
+            (
+                "//team/room/1?id=1&name=a%20b",
+                "//team/room/1?id=1&name=a%20b",
+            ),
+            (
+                "track:4uLU6hMCjMI75M1A2tKUQC",
+                "track:4uLU6hMCjMI75M1A2tKUQC",
+            ),
+            // Windows writes the empty path out.
+            ("//join?id=1&name=a%20b", "//join/?id=1&name=a%20b"),
+        ] {
+            let _ = fs::remove_file(log);
+            system
+                .open(
+                    &place,
+                    &[link(&format!("{scheme}:{sent}"))],
+                    OpenOptions::default(),
+                )
+                .unwrap();
+            assert_eq!(
+                lines(log, 2),
+                ["--own".to_owned(), format!("{scheme}:{arrives}")]
+            );
+        }
 
         // It never gets a link that it did not register for.
+        let own = link(&format!("{scheme}://join/1"));
         let web = link("https://a.example/");
         let error = system.open(&place, &[own, web], OpenOptions::default());
         assert_eq!(error.unwrap_err().opened, 1);
