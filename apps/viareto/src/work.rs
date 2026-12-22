@@ -1,12 +1,5 @@
 //! What takes time: asking the system, following a short link, starting a
 //! browser. None of it runs on the thread of the windows.
-#![cfg_attr(
-    not(any(test, target_os = "macos")),
-    allow(
-        dead_code,
-        reason = "the shells that ask for the jobs are not built yet"
-    )
-)]
 
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;

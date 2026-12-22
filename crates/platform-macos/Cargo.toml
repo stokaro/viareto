@@ -12,17 +12,16 @@ repository.workspace = true
 # Drives the shell without anything on the screen, for the tests.
 probe = []
 
-[dependencies]
-viareto-ui-model.workspace = true
-
+# The crate is empty on the other systems.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
 objc2-foundation.workspace = true
+viareto-ui-model.workspace = true
 
-[dev-dependencies]
+[target.'cfg(target_os = "macos")'.dev-dependencies]
 viareto-ui-model = { workspace = true, features = ["samples"] }
 
 # AppKit needs the main thread, which the usual test harness keeps to itself.

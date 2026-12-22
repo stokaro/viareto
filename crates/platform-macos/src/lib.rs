@@ -12,6 +12,10 @@
 //!
 //! License: PolyForm Strict 1.0.0, see `LICENSE` in this folder and
 //! `docs/decisions/licensing.md`.
+//!
+//! On the other systems the crate is empty, so that the whole workspace
+//! builds everywhere.
+#![cfg(target_os = "macos")]
 
 mod native;
 

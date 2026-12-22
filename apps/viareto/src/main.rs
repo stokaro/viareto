@@ -8,11 +8,14 @@
 // A click would open a console window otherwise.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[cfg(any(test, target_os = "macos"))]
+// The application is the same on every system, but only macOS has a shell
+// that runs it so far.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod app;
 mod click;
 #[cfg(target_os = "macos")]
 mod desktop;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod work;
 
 use std::process::ExitCode;
