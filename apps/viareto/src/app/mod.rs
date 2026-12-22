@@ -1,0 +1,456 @@
+//! The running application without its windows.
+//!
+//! [`App`] holds the settings, the open surfaces and the links that wait for
+//! an answer. It gets one [`Message`] after the other and answers with
+//! [`Effect`]s. It never waits: whatever takes time is a [`Job`] that somebody
+//! else does, so the whole behavior can be tested without a window, a browser
+//! or a thread.
+//!
+//! No link is lost on the way: every question ends in an answer, in the
+//! user's Escape, or, when the program ends, in the default browser.
+
+mod menu;
+mod picker;
+#[cfg(test)]
+mod tests;
+
+use std::collections::VecDeque;
+
+use viareto_core::feature::Platform;
+use viareto_core::ports::{Availability, Store};
+use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
+use viareto_core::route::Question;
+use viareto_core::rules::{HostRule, add_for_host};
+use viareto_core::settings::{Settings, SettingsFile};
+use viareto_core::target::{OpenOptions, Target};
+use viareto_ui_model::{
+    Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Frame, Key, Modifier,
+    Screen, Signal, Surface, Tone,
+};
+
+use crate::work::{Arrival, Job, Outcome, Routed, Seen};
+use menu::Entered;
+use picker::Wish;
+
+/// Where feedback goes. The page opens like any other link.
+const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
+
+/// Older messages go when there are more than this.
+const MOST_MESSAGES: usize = 20;
+
+/// Something the application has to react to.
+#[derive(Debug)]
+pub enum Message {
+    /// From the shell, with the keys that were held then.
+    Signal(Signal, Availability<Keys>),
+    /// From a program that the system started for a click.
+    Arrived(Arrival),
+    /// A job is done.
+    Done(Outcome),
+}
+
+/// Something the application wants.
+#[derive(Debug)]
+pub enum Effect {
+    Show(Frame),
+    Hide(Surface),
+    Do(Job),
+    /// The shell asks the system for the default browser. If it cannot, the
+    /// job [`Job::Register`] does.
+    Claim,
+    /// For the log. The user sees it in the menu as well.
+    Tell(String),
+    Quit,
+}
+
+struct Asked {
+    question: Question,
+    screen: Screen,
+}
+
+pub struct App<S> {
+    file: SettingsFile<S>,
+    platform: Platform,
+    seen: Seen,
+    tray: Option<Screen>,
+    asked: Option<Asked>,
+    /// Questions that came while another one was open.
+    waiting: VecDeque<Question>,
+    messages: Vec<String>,
+    /// The messages are in front of the user now.
+    shows_messages: bool,
+    /// Jobs without an answer yet.
+    jobs: usize,
+    leaving: bool,
+    effects: Vec<Effect>,
+}
+
+impl<S: Store> App<S> {
+    pub fn new(store: S, platform: Platform) -> App<S> {
+        let (file, problem) = SettingsFile::open(store);
+        let mut app = App {
+            file,
+            platform,
+            seen: Seen::default(),
+            tray: None,
+            asked: None,
+            waiting: VecDeque::new(),
+            messages: Vec::new(),
+            shows_messages: false,
+            jobs: 0,
+            leaving: false,
+            effects: Vec::new(),
+        };
+        if let Some(problem) = problem {
+            app.tell(problem);
+        }
+        app
+    }
+
+    pub fn settings(&self) -> &Settings {
+        self.file.settings()
+    }
+
+    /// Takes one message and returns what has to happen, in this order.
+    pub fn handle(&mut self, message: Message) -> Vec<Effect> {
+        match message {
+            Message::Signal(signal, keys) => self.signal(signal, keys),
+            Message::Arrived(arrival) => self.route(arrival),
+            Message::Done(outcome) => {
+                self.jobs = self.jobs.saturating_sub(1);
+                self.done(outcome);
+            }
+        }
+        if self.leaving && self.jobs == 0 {
+            self.effects.push(Effect::Quit);
+        }
+        std::mem::take(&mut self.effects)
+    }
+
+    fn signal(&mut self, signal: Signal, keys: Availability<Keys>) {
+        match signal {
+            Signal::Started => {
+                self.draw_tray();
+                self.look();
+            }
+            Signal::Arrived(arrived) => {
+                let source = match arrived.sender {
+                    Some(sender) => Source::Known(SourceApp {
+                        id: sender.id.as_str().into(),
+                        name: sender.name,
+                        confidence: Confidence::Certain,
+                    }),
+                    None => Source::Unknown("the system did not name the sender".to_owned()),
+                };
+                let files = arrived
+                    .files
+                    .iter()
+                    .map(|file| file.to_string_lossy().into_owned());
+                self.route(Arrival {
+                    texts: arrived.links.into_iter().chain(files).collect(),
+                    channel: Channel::Click,
+                    keys,
+                    source,
+                });
+            }
+            Signal::Opening(_) | Signal::Reopened => {
+                self.refresh();
+                self.look();
+            }
+            Signal::Used(event) => self.used(&event, keys),
+            Signal::Ending => self.leave(),
+            Signal::Failed(problem) => self.tell(problem),
+        }
+    }
+
+    fn done(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Seen(seen) => {
+                self.seen = seen;
+                self.draw_tray();
+            }
+            Outcome::Routed(routed) => self.routed(routed),
+            Outcome::Done(Ok(())) => self.draw_tray(),
+            Outcome::Done(Err(problem)) => self.tell(problem),
+        }
+    }
+
+    fn start(&mut self, job: Job) {
+        self.jobs += 1;
+        self.effects.push(Effect::Do(job));
+    }
+
+    fn look(&mut self) {
+        if !self.leaving {
+            self.start(Job::Look);
+        }
+    }
+
+    /// Reads the settings again if another program changed them.
+    fn refresh(&mut self) {
+        let (_, problem) = self.file.refresh();
+        if let Some(problem) = problem {
+            self.tell(problem);
+        }
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut Settings)) {
+        if let Err(error) = self.file.update(change) {
+            self.tell(format!("The settings were not saved: {error}"));
+        }
+        self.draw_tray();
+    }
+
+    fn tell(&mut self, message: String) {
+        self.effects.push(Effect::Tell(message.clone()));
+        if !self.messages.contains(&message) {
+            self.messages.push(message);
+        }
+        if self.messages.len() > MOST_MESSAGES {
+            self.messages.remove(0);
+        }
+        self.draw_tray();
+    }
+
+    fn draw_tray(&mut self) {
+        let content = Content::Tray(menu::describe(
+            self.file.settings(),
+            &self.seen,
+            self.messages.len(),
+            self.platform,
+        ));
+        let dialog = self.shows_messages.then(|| {
+            Dialog::Alert(Alert {
+                title: "Messages from Viareto".to_owned(),
+                text: self.messages.join("\n\n"),
+                tone: Tone::Info,
+                buttons: vec![Button::new("close", "OK").role(ButtonRole::Default)],
+            })
+        });
+        if self.tray.is_none() {
+            self.tray = Screen::new(Surface::TrayMenu, content.clone());
+            if let Some(screen) = &self.tray {
+                self.effects.push(Effect::Show(screen.frame().clone()));
+            }
+        }
+        if let Some(screen) = &mut self.tray
+            && let Some(frame) = screen.update(content, dialog)
+        {
+            self.effects.push(Effect::Show(frame.clone()));
+        }
+    }
+
+    // Links.
+
+    fn route(&mut self, arrival: Arrival) {
+        self.refresh();
+        let settings = self.settings().clone();
+        self.start(Job::Route { arrival, settings });
+    }
+
+    fn routed(&mut self, routed: Routed) {
+        for message in routed.messages {
+            self.tell(message);
+        }
+        if let Some(question) = routed.question {
+            self.ask(question);
+        }
+    }
+
+    fn ask(&mut self, question: Question) {
+        // Without a choice there is nothing to ask, and a program that ends
+        // cannot wait for an answer.
+        if self.leaving || question.choices.is_empty() {
+            self.answer(question, None);
+            return;
+        }
+        if self.asked.is_some() {
+            self.waiting.push_back(question);
+            self.draw_picker();
+            return;
+        }
+        let content = Content::Picker(picker::describe(
+            &question,
+            self.waiting.len(),
+            self.file.settings(),
+            self.platform,
+        ));
+        match Screen::new(Surface::Picker, content) {
+            Some(screen) => {
+                self.effects.push(Effect::Show(screen.frame().clone()));
+                self.asked = Some(Asked { question, screen });
+            }
+            None => self.answer(question, None),
+        }
+    }
+
+    fn draw_picker(&mut self) {
+        let Some(asked) = &mut self.asked else {
+            return;
+        };
+        let content = Content::Picker(picker::describe(
+            &asked.question,
+            self.waiting.len(),
+            self.file.settings(),
+            self.platform,
+        ));
+        if let Some(frame) = asked.screen.update(content, None) {
+            self.effects.push(Effect::Show(frame.clone()));
+        }
+    }
+
+    fn answer(&mut self, question: Question, chosen: Option<(Target, OpenOptions)>) {
+        let settings = self.settings().clone();
+        self.start(Job::Answer {
+            question,
+            chosen,
+            settings,
+        });
+    }
+
+    /// Takes the question off the screen and brings the next one.
+    fn close_picker(&mut self) -> Option<Question> {
+        let asked = self.asked.take()?;
+        // The next question is a new window for the user: it appears at the
+        // pointer and starts with its own focus.
+        self.effects.push(Effect::Hide(Surface::Picker));
+        if let Some(next) = self.waiting.pop_front() {
+            self.ask(next);
+        }
+        Some(asked.question)
+    }
+
+    // What the user does.
+
+    fn used(&mut self, event: &Event, keys: Availability<Keys>) {
+        let screen = match event.surface {
+            Surface::TrayMenu => self.tray.as_ref(),
+            Surface::Picker => self.asked.as_ref().map(|asked| &asked.screen),
+            _ => None,
+        };
+        // A late click on something that has changed does nothing.
+        if screen.is_none_or(|screen| screen.check(event).is_err()) {
+            return;
+        }
+        match (event.surface, &event.action) {
+            (Surface::TrayMenu, Action::Dismissed) => self.close_messages(),
+            (Surface::TrayMenu, Action::Used(key, Change::Pressed(held))) => {
+                self.menu_used(key, held, keys);
+            }
+            (Surface::Picker, Action::Dismissed) => {
+                self.close_picker();
+            }
+            (Surface::Picker, Action::Used(key, Change::Pressed(held))) => {
+                self.picker_used(key, held);
+            }
+            _ => {}
+        }
+    }
+
+    fn close_messages(&mut self) {
+        if self.shows_messages {
+            self.shows_messages = false;
+            self.messages.clear();
+            self.draw_tray();
+        }
+    }
+
+    fn menu_used(&mut self, key: &Key, held: &[Modifier], keys: Availability<Keys>) {
+        match key.as_str() {
+            menu::BECOME_DEFAULT => self.effects.push(Effect::Claim),
+            menu::MESSAGES => {
+                self.shows_messages = true;
+                self.draw_tray();
+            }
+            // The only button of the messages.
+            "close" => self.close_messages(),
+            menu::OPEN_COPIED => {
+                self.refresh();
+                let settings = self.settings().clone();
+                self.start(Job::OpenCopied { settings, keys });
+            }
+            menu::FEEDBACK => self.route(Arrival {
+                texts: vec![FEEDBACK_PAGE.to_owned()],
+                channel: Channel::Click,
+                keys: Availability::Available(Keys::NONE),
+                source: Source::Unknown("Viareto's own menu".to_owned()),
+            }),
+            menu::QUIT => self.leave(),
+            _ => match menu::entered(key, self.file.settings(), &self.seen) {
+                Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
+                    self.start(Job::Start(place));
+                }
+                Some(Entered::Place(place)) => {
+                    self.change(|settings| settings.primary = Some(place.target()));
+                }
+                Some(Entered::Ask) => {
+                    self.change(|settings| settings.primary = Some(Target::Prompt));
+                }
+                None => {}
+            },
+        }
+    }
+
+    fn picker_used(&mut self, key: &Key, held: &[Modifier]) {
+        let Some(asked) = &self.asked else { return };
+        match picker::wish(&asked.question, key, held, self.platform) {
+            Some(Wish::Open {
+                target,
+                options,
+                always,
+            }) => {
+                if always {
+                    self.make_rule(&target);
+                }
+                if let Some(question) = self.close_picker() {
+                    self.answer(question, Some((target, options)));
+                }
+            }
+            Some(Wish::Copy(text)) => {
+                self.start(Job::Copy(text));
+                self.close_picker();
+            }
+            Some(Wish::Nothing) | None => {}
+        }
+    }
+
+    fn make_rule(&mut self, target: &Target) {
+        let Some(asked) = &self.asked else { return };
+        let Some(host) = picker::host(&asked.question).map(str::to_owned) else {
+            return;
+        };
+        let matched = picker::asking_rule(&asked.question).map(str::to_owned);
+        let place = picker::name_of(&asked.question, target);
+        let mut result = HostRule::Exists;
+        let saved = self.file.update(|settings| {
+            result = add_for_host(
+                &mut settings.rules,
+                &host,
+                target.clone(),
+                matched.as_deref(),
+            );
+        });
+        self.tell(match (saved, result) {
+            (Err(error), _) => format!("The rule for {host} was not saved: {error}"),
+            (Ok(()), HostRule::Added) => {
+                format!("A new rule opens links to {host} in {place}.")
+            }
+            (Ok(()), HostRule::Exists) => {
+                format!("A rule opens links to {host} in {place} already.")
+            }
+        });
+    }
+
+    /// Ends the program once every job is done. Links that still wait for a
+    /// choice open without one, except the one the user looks at: that is
+    /// closed like with Escape.
+    fn leave(&mut self) {
+        self.leaving = true;
+        if self.asked.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Picker));
+        }
+        for question in std::mem::take(&mut self.waiting) {
+            self.answer(question, None);
+        }
+    }
+}

@@ -1,0 +1,68 @@
+//! What a shell and the application say to each other.
+//!
+//! The application runs beside the thread of the windows, so a slow browser
+//! list or a short link that is being followed never freezes a menu. Both
+//! directions are messages, and none of them waits for an answer.
+
+use std::path::PathBuf;
+
+use crate::{Event, Frame, Surface};
+
+/// What a shell tells the application.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Signal {
+    /// The shell can draw. This is the first signal, except that links which
+    /// started the program can come before it.
+    Started,
+    /// The system handed over links, on platforms where it gives them to the
+    /// application and not to a new process.
+    Arrived(Arrived),
+    /// The user used a control.
+    Used(Event),
+    /// The surface is about to appear because the user asked for it. The
+    /// application can bring it up to date.
+    Opening(Surface),
+    /// The user started the application while it runs.
+    Reopened,
+    /// The system or the user ends the program. It goes on until the
+    /// application calls [`Shell::quit`].
+    Ending,
+    /// Something the application asked for did not work.
+    Failed(String),
+}
+
+/// Links or files from the system.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Arrived {
+    /// As the system passed them, not checked.
+    pub links: Vec<String>,
+    pub files: Vec<PathBuf>,
+    /// The program that sent them, if the system named it.
+    pub sender: Option<Sender>,
+}
+
+/// The program a link came from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Sender {
+    pub id: String,
+    pub name: String,
+}
+
+/// The way from the application to its windows. The calls return at once and
+/// can come from any thread.
+pub trait Shell {
+    /// Draws a frame, and shows its surface if it was hidden.
+    fn show(&self, frame: &Frame);
+
+    fn hide(&self, surface: Surface);
+
+    /// Asks the system to make Viareto the default browser, where only the
+    /// application with the windows can ask. `false` where it is done another
+    /// way.
+    fn claim_links(&self) -> bool {
+        false
+    }
+
+    /// Ends the program.
+    fn quit(&self);
+}

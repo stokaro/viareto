@@ -19,6 +19,7 @@ cargo xtask parity-sync           # regenerate docs/parity.md
 cargo xtask build --release
 cargo xtask test
 cargo xtask ci-matrix             # the CI matrix, from release/targets.json
+cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
 ```
 
 `check` is the gate before a code PR. Every Cargo command it starts uses `--locked`. `check`, `build` and `test` take `--target` and `--release`; a target other than the host needs its Rust target and linker, and its tests need a machine that can run them.
@@ -38,7 +39,20 @@ cargo bench -p viareto-core
 cargo run --locked -p viareto
 ```
 
-`viareto LINK...` opens links where the rules say. Without a link the desktop program reports that it has no windows yet and exits with status 2. `viareto --resident` stays and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
+`viareto LINK...` opens links where the rules say. Without a link it runs as an application on macOS; on Windows and Linux it reports that it has no windows yet and exits with status 2. `viareto --resident` stays and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
+
+### Trying the macOS application
+
+macOS gives links only to a bundle that declares them:
+
+```sh
+cargo xtask bundle
+open -a target/bundle/Viareto.app --env VIARETO_DATA_DIR=/tmp/viareto-trial https://example.com/
+```
+
+The first command signs the bundle for this machine only. The second one starts it with settings of its own and sends it a link, without a change of the default browser. Without `--env` it uses your real settings. A bundle that ran is known to the system and appears among the browsers in System Settings; `lsregister -u` with its path takes it out.
+
+`cargo test -p viareto-platform-macos --all-features` draws the menu and the picker with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures, `--test shell -- time` measures the picker.
 
 ## Command-line contract
 

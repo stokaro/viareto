@@ -48,3 +48,7 @@ A link never goes back to the app it came from. A rule whose destination is the 
 ## Speed
 
 `cargo bench -p viareto-core` measures a link against a thousand rules when none matches. The limit is one millisecond. On an Apple silicon Mac on 22 December 2026 the median was between 6 and 49 microseconds, depending on the type of matcher.
+
+## Rules made from a choice
+
+Shift with a choice in the picker, or the context menu of an entry, adds a rule that always opens the link's host there. The rule has one domain matcher with the host, without a leading `www.`, so it covers the subdomains as well. It goes to the end of the list. When a rule sent the link to the picker, the new rule goes before that one, because the first match wins. If a rule for the host and the browser exists, nothing is added.

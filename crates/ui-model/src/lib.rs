@@ -14,6 +14,8 @@
 //! - [`Screen`] holds what one surface shows now and refuses events that do
 //!   not belong to it.
 //! - [`Frame`] is what a shell gets to draw, [`Event`] is what it reports.
+//! - [`Shell`] is the way from the application to the windows, [`Signal`] the
+//!   way back.
 //! - [`audit`] finds what a shell could not draw or a screen reader could not
 //!   read.
 //! - `samples`, behind the feature of the same name, has one filled
@@ -34,6 +36,7 @@ mod picker;
 #[cfg(feature = "samples")]
 pub mod samples;
 mod screen;
+mod shell;
 mod table;
 
 pub use audit::{Problem, audit};
@@ -49,6 +52,7 @@ pub use menu::{Alternate, Command, Entry, Submenu, Tray};
 pub use part::{Accepts, Part};
 pub use picker::{Held, Picker, PickerAction, PickerEntry};
 pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};
+pub use shell::{Arrived, Sender, Shell, Signal};
 pub use table::{Cell, Column, Group, Record, Table};
 
 /// A surface a shell draws.

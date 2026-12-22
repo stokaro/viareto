@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-No shell draws a surface yet. The texts in the samples are drafts.
+The macOS shell draws the tray menu and the picker. The texts in the samples are drafts.
 
 ## Surfaces
 
@@ -33,6 +33,20 @@ Every text is in the user's language and ready to show, including texts that a c
 - It owns what the platform owns: the focus, the size and position of a window, the order of the buttons in an alert, the way a shortcut is written.
 
 A field that has the focus keeps what the user typed. When its text differs from the one in a new frame, the shell reports the text again with the new serial number. Otherwise a slow answer would take back the last letters.
+
+## Shell and application
+
+A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the system wants it to end. No call in either direction waits for an answer.
+
+When the system asks the application to end, the shell reports it and keeps running until the application calls `quit`, so that links on their way still open.
+
+## The picker
+
+No platform has a control for the picker, so each shell composes it.
+
+- **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` in an `NSBox` that marks the focus. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The panel appears below the pointer, or above it where there is no room, so that the second half of a double click hits nothing.
+
+Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered.
 
 ## Late events
 

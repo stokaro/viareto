@@ -1,0 +1,217 @@
+//! Pictures: app icons, symbols of the system, Viareto's own sign and the
+//! badge of a profile.
+
+use block2::RcBlock;
+use objc2::AnyThread as _;
+use objc2::rc::Retained;
+use objc2::runtime::Bool;
+use objc2_app_kit::{
+    NSBezierPath, NSColor, NSCompositingOperation, NSFont, NSFontAttributeName,
+    NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageSymbolConfiguration,
+    NSStringDrawing as _, NSWorkspace,
+};
+use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+use viareto_ui_model::{Badge, Icon, Symbol, Tone};
+
+use super::text;
+
+/// The size of a picture in a menu and in the menu bar.
+pub const MENU: f64 = 16.0;
+const BAR: f64 = 18.0;
+
+const fn name(symbol: Symbol) -> &'static str {
+    match symbol {
+        Symbol::Add => "plus",
+        Symbol::Remove => "minus",
+        Symbol::Edit => "pencil",
+        Symbol::Duplicate => "plus.square.on.square",
+        Symbol::Copy => "doc.on.doc",
+        Symbol::Share => "square.and.arrow.up",
+        Symbol::Open => "arrow.up.forward.app",
+        Symbol::Ask => "questionmark.circle",
+        Symbol::PrivateWindow => "eyeglasses",
+        Symbol::NewWindow => "macwindow.badge.plus",
+        Symbol::Browser => "globe",
+        Symbol::App => "app",
+        Symbol::Rule => "arrow.triangle.branch",
+        Symbol::Script => "curlybraces",
+        Symbol::Link => "link",
+        Symbol::Keyboard => "keyboard",
+        Symbol::History => "clock",
+        Symbol::Log => "list.bullet.rectangle",
+        Symbol::Settings => "gearshape",
+        Symbol::Advanced => "slider.horizontal.3",
+        Symbol::Info => "info.circle",
+        Symbol::Success => "checkmark.circle",
+        Symbol::Warning => "exclamationmark.triangle",
+        Symbol::Error => "xmark.octagon",
+    }
+}
+
+pub fn symbol(symbol: Symbol) -> Option<Retained<NSImage>> {
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(name(symbol)), None)
+}
+
+pub fn color(tone: Tone) -> Retained<NSColor> {
+    match tone {
+        Tone::Plain => NSColor::labelColor(),
+        Tone::Secondary | Tone::Info => NSColor::secondaryLabelColor(),
+        Tone::Success => NSColor::systemGreenColor(),
+        Tone::Warning => NSColor::systemOrangeColor(),
+        Tone::Error => NSColor::systemRedColor(),
+    }
+}
+
+/// A picture of this size. The one of an app has all its resolutions, so it
+/// is sharp on every display.
+pub fn image(icon: &Icon, size: f64) -> Option<Retained<NSImage>> {
+    let size = NSSize::new(size, size);
+    match icon {
+        Icon::App { path, .. } => {
+            let image = NSWorkspace::sharedWorkspace().iconForFile(&text(&path.to_string_lossy()));
+            // The workspace hands out one object for all, so change a copy.
+            let image: Retained<NSImage> = objc2_foundation::NSCopying::copy(&*image);
+            image.setSize(size);
+            Some(image)
+        }
+        Icon::File(file) => {
+            let file = text(&file.to_string_lossy());
+            let image = NSImage::initWithContentsOfFile(NSImage::alloc(), &file)?;
+            image.setSize(size);
+            Some(image)
+        }
+        Icon::Symbol(meaning) => symbol(*meaning),
+        Icon::Viareto(name) => Some(sign(size, name.ends_with("filled"))),
+    }
+}
+
+/// The picture in the menu bar.
+pub fn bar(icon: &Icon) -> Option<Retained<NSImage>> {
+    image(icon, BAR)
+}
+
+/// A line that splits in two. The system colors it for the menu bar.
+fn sign(size: NSSize, filled: bool) -> Retained<NSImage> {
+    let draw = RcBlock::new(move |area: NSRect| {
+        // The drawing is made for a square of 18.
+        let unit = area.size.width / 18.0;
+        let point = |x: f64, y: f64| NSPoint::new(x * unit, y * unit);
+        NSColor::blackColor().set();
+        if filled {
+            let radius = 4.5 * unit;
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(area, radius, radius).fill();
+            if let Some(context) = NSGraphicsContext::currentContext() {
+                context.setCompositingOperation(NSCompositingOperation::DestinationOut);
+            }
+        }
+        let path = NSBezierPath::bezierPath();
+        path.setLineWidth(1.6 * unit);
+        path.moveToPoint(point(9.0, 3.0));
+        path.lineToPoint(point(9.0, 7.0));
+        path.curveToPoint_controlPoint1_controlPoint2(
+            point(4.5, 13.0),
+            point(9.0, 10.0),
+            point(4.5, 9.5),
+        );
+        path.moveToPoint(point(9.0, 7.0));
+        path.curveToPoint_controlPoint1_controlPoint2(
+            point(13.5, 13.0),
+            point(9.0, 10.0),
+            point(13.5, 9.5),
+        );
+        path.stroke();
+        for (x, y) in [(9.0, 3.0), (4.5, 13.8), (13.5, 13.8)] {
+            let corner = point(x - 1.7, y - 1.7);
+            let size = NSSize::new(3.4 * unit, 3.4 * unit);
+            NSBezierPath::bezierPathWithOvalInRect(NSRect::new(corner, size)).fill();
+        }
+        Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    image.setTemplate(true);
+    image
+}
+
+/// The icon of a browser with the picture or the initials of a profile in the
+/// corner.
+pub fn with_badge(icon: Retained<NSImage>, badge: &Badge) -> Retained<NSImage> {
+    let size = icon.size();
+    let side = (size.width * 0.44).round();
+    let sticker = match badge {
+        Badge::Picture(picture) => match image(picture, side * 0.7) {
+            Some(image) => match picture {
+                Icon::File(_) => Sticker::Picture(image, true),
+                // Drawn by hand, a symbol is black in the dark appearance too.
+                _ => Sticker::Picture(in_text_color(image), false),
+            },
+            None => return icon,
+        },
+        Badge::Initials(letters) => Sticker::Letters(text(letters)),
+    };
+    let draw = RcBlock::new(move |area: NSRect| {
+        icon.drawInRect(area);
+        let corner = NSPoint::new(area.size.width - side, 0.0);
+        let place = NSRect::new(corner, NSSize::new(side, side));
+        let disc = NSBezierPath::bezierPathWithOvalInRect(place);
+        NSColor::windowBackgroundColor().set();
+        disc.fill();
+        match &sticker {
+            Sticker::Picture(image, true) => {
+                NSGraphicsContext::saveGraphicsState_class();
+                disc.addClip();
+                image.drawInRect(place);
+                NSGraphicsContext::restoreGraphicsState_class();
+            }
+            Sticker::Picture(image, false) => {
+                // A symbol keeps its own proportions.
+                let own = image.size();
+                let scale = side * 0.7 / own.width.max(own.height).max(1.0);
+                let fit = NSSize::new(own.width * scale, own.height * scale);
+                image.drawInRect(centered(place, fit));
+            }
+            Sticker::Letters(letters) => draw_letters(letters, place),
+        }
+        Bool::YES
+    });
+    NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw)
+}
+
+fn in_text_color(symbol: Retained<NSImage>) -> Retained<NSImage> {
+    let color =
+        NSImageSymbolConfiguration::configurationWithHierarchicalColor(&NSColor::labelColor());
+    symbol
+        .imageWithSymbolConfiguration(&color)
+        .unwrap_or(symbol)
+}
+
+enum Sticker {
+    /// `true` for a picture that fills the disc.
+    Picture(Retained<NSImage>, bool),
+    Letters(Retained<NSString>),
+}
+
+fn centered(area: NSRect, size: NSSize) -> NSRect {
+    let corner = NSPoint::new(
+        area.origin.x + (area.size.width - size.width) / 2.0,
+        area.origin.y + (area.size.height - size.height) / 2.0,
+    );
+    NSRect::new(corner, size)
+}
+
+fn draw_letters(letters: &NSString, place: NSRect) {
+    let font = NSFont::boldSystemFontOfSize(place.size.height * 0.48);
+    let color = NSColor::labelColor();
+    // SAFETY: both names are constants of the system, and each value has the
+    // type that its name asks for.
+    unsafe {
+        let attributes = NSDictionary::from_slices(
+            &[NSFontAttributeName, NSForegroundColorAttributeName],
+            &[
+                &*font as &objc2::runtime::AnyObject,
+                &*color as &objc2::runtime::AnyObject,
+            ],
+        );
+        let size = letters.sizeWithAttributes(Some(&attributes));
+        letters.drawInRect_withAttributes(centered(place, size), Some(&attributes));
+    }
+}

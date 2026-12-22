@@ -18,10 +18,14 @@ viareto-platform-macos = { path = "crates/platform-macos" }
 viareto-platform-windows = { path = "crates/platform-windows" }
 viareto-platform-linux = { path = "crates/platform-linux" }
 base64 = "0.23"
+block2 = "0.6"
 idna = "1"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFError", "CFNumber", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGSession"] }
 objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "LaunchServices", "LSConstants", "LSInfo"] }
+objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
 percent-encoding = "2.3"
 plist = { version = "1.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }

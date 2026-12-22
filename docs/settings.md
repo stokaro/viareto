@@ -29,6 +29,7 @@ On macOS and Linux only the user can read the files.
     { "target": { "type": "private", "app": "com.google.Chrome" }, "shown": true }
   ],
   "picker": { "icon_size": "large", "running_only": false },
+  "tray": { "icon": "primary-browser" },
   "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
   "rules": [
     {
@@ -55,6 +56,8 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 | `app` | `app` |
 | `prompt` | none |
 | `automation` | `run`, `arguments`, `confirmed` |
+
+`tray.icon` is `outline`, `filled` or `primary-browser`.
 
 `label` can keep the name the user saw, for the message when the destination is gone.
 

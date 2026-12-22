@@ -1,0 +1,134 @@
+//! Ties the application to a shell and to the system.
+//!
+//! Three kinds of threads: the shell's own, which only passes signals on; the
+//! application's, which takes one message after the other; and one for each
+//! job, so that a slow short link holds up neither a menu nor another link.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+
+use viareto_core::feature::Platform;
+use viareto_core::ports::{HeldKeys as _, NoAutomations, NoScripts, Ports, ProcessClock};
+use viareto_core::request::{Channel, Source};
+use viareto_system::handover::{Click, Resident};
+use viareto_system::store::FileStore;
+use viareto_system::{Registrar, System, Web};
+use viareto_ui_model::{Shell, Signal};
+
+use crate::app::{App, Effect, Message};
+use crate::work::{self, Arrival, Desk, Job, Outcome};
+
+/// The way into the application's thread.
+#[derive(Clone)]
+pub struct Inbox(Sender<Message>);
+
+impl Inbox {
+    /// Passes on what the shell says. It does not wait.
+    pub fn signal(&self, signal: Signal) {
+        let keys = System::default().held();
+        // The application has ended when nobody listens.
+        let _ = self.0.send(Message::Signal(signal, keys));
+    }
+
+    /// Takes over the clicks of programs that the system starts.
+    pub fn listen(&self, resident: Resident) {
+        let inbox = self.0.clone();
+        thread::spawn(move || {
+            let why = resident.run(move |click| {
+                let _ = inbox.send(Message::Arrived(arrival(&click)));
+            });
+            eprintln!("viareto: links from other programs do not arrive any more: {why}");
+        });
+    }
+}
+
+fn arrival(click: &Click) -> Arrival {
+    Arrival {
+        texts: click.links.clone(),
+        channel: Channel::Click,
+        keys: click.keys(),
+        source: Source::Unknown("the link came through a program of Viareto".to_owned()),
+    }
+}
+
+/// Starts the application's thread. It ends the program through the shell.
+pub fn start<S: Shell + Clone + Send + 'static>(
+    store: FileStore,
+    platform: Platform,
+    shell: S,
+) -> Inbox {
+    let (sender, receiver) = channel();
+    let inbox = Inbox(sender.clone());
+    thread::spawn(move || {
+        serve(
+            App::new(store, platform),
+            platform,
+            &shell,
+            &sender,
+            &receiver,
+        )
+    });
+    inbox
+}
+
+fn serve<S: Shell>(
+    mut app: App<FileStore>,
+    platform: Platform,
+    shell: &S,
+    sender: &Sender<Message>,
+    receiver: &Receiver<Message>,
+) {
+    while let Ok(message) = receiver.recv() {
+        for effect in app.handle(message) {
+            match effect {
+                Effect::Show(frame) => shell.show(&frame),
+                Effect::Hide(surface) => shell.hide(surface),
+                Effect::Do(job) => start_job(job, platform, sender.clone()),
+                Effect::Claim => {
+                    if !shell.claim_links() {
+                        start_job(Job::Register, platform, sender.clone());
+                    }
+                }
+                Effect::Tell(message) => eprintln!("viareto: {message}"),
+                Effect::Quit => {
+                    shell.quit();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn start_job(job: Job, platform: Platform, sender: Sender<Message>) {
+    thread::spawn(move || {
+        // The application counts the answers, so a job that breaks has one
+        // as well.
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(job, platform))).unwrap_or_else(|_| {
+            Outcome::Done(Err(
+                "Viareto made a mistake. The link may not be open.".to_owned()
+            ))
+        });
+        let _ = sender.send(Message::Done(outcome));
+    });
+}
+
+fn run(job: Job, platform: Platform) -> Outcome {
+    let system = System::default();
+    let program = std::env::current_exe().unwrap_or_default();
+    let desk = Desk {
+        ports: Ports {
+            catalog: &system,
+            launcher: &system,
+            automations: &NoAutomations,
+            session: &system,
+            network: &Web::default(),
+            scripts: &NoScripts,
+            clock: &ProcessClock::default(),
+        },
+        clipboard: &system,
+        registration: &Registrar::new(program),
+        platform,
+    };
+    work::run(job, desk)
+}

@@ -1,5 +1,6 @@
 //! Portable development commands for the Viareto workspace.
 
+mod bundle;
 mod layers;
 
 use std::ffi::OsString;
@@ -7,6 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// With every feature, because some tests need the fakes of another crate or
+/// a shell without a screen.
+const TESTS: &[&str] = &["test", "--workspace", "--all-targets", "--all-features"];
 
 const HELP: &str = "Viareto workspace tooling
 
@@ -18,9 +23,10 @@ Usage: cargo xtask <command> [options]
   parity-sync  Regenerate docs/parity.md from the feature ledger
   build        Build the workspace with the committed dependency lockfile
   test         Run workspace tests (requires a runnable target)
+  bundle       Make Viareto.app for development in target/bundle (macOS only)
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
-check/build/test: [--target TARGET] [--release]
+check/build/test/bundle: [--target TARGET] [--release]
 Other commands take no options.
 
 Cross-compilation requires an installed target and its toolchain; test requires
@@ -54,7 +60,7 @@ fn execute() -> Result<()> {
         return Ok(());
     }
     let options = parse_options(args)?;
-    let takes_options = matches!(command.as_str(), "check" | "build" | "test");
+    let takes_options = matches!(command.as_str(), "check" | "build" | "test" | "bundle");
     if !takes_options && (options.target.is_some() || options.release) {
         return Err(format!("{command} takes no options").into());
     }
@@ -65,7 +71,8 @@ fn execute() -> Result<()> {
         "parity" => parity(&root, false),
         "parity-sync" => parity(&root, true),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
-        "test" => cargo(&root, &options, &["test", "--workspace", "--all-targets"]),
+        "test" => cargo(&root, &options, TESTS),
+        "bundle" => bundle::bundle(&root, &options),
         "ci-matrix" => ci_matrix(&root),
         other => Err(format!("unknown command {other:?}; try cargo xtask --help").into()),
     }
@@ -113,7 +120,7 @@ fn check(root: &Path, options: &Options) -> Result<()> {
             "warnings",
         ],
     )?;
-    cargo(root, options, &["test", "--workspace", "--all-targets"])?;
+    cargo(root, options, TESTS)?;
     cargo(root, options, &["build", "--workspace", "--all-targets"])
 }
 
