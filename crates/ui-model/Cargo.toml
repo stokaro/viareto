@@ -7,5 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# One filled description per surface, for tests and for trying a shell.
+samples = []
+
 [lints]
 workspace = true

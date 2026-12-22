@@ -126,7 +126,7 @@ A port returns "not available on this system" as a value, not as an error, and t
 
 Viareto has no interface of its own design. Its surfaces are a menu, a picker, a settings window, two editors, two lists and a welcome window, and every one is drawn with the platform's controls. [The UI decision](decisions/ui-toolkit.md) has the comparison that led here.
 
-The application describes a surface as data from `viareto-ui-model`: pages, rows, labeled controls, tables, menu items, the picker's entries. A shell draws it with AppKit, Windows controls, or GTK and libadwaita, and reports what the user did as an event. The application applies the event and answers with a new description. A window keeps no state of its own, so the three shells cannot drift apart in behavior, and a fourth shell (Qt for KDE Plasma) costs a renderer, not a second application.
+The application describes a surface as data from `viareto-ui-model`: pages, rows, labeled controls, tables, menu items, the picker's entries. A shell draws it with AppKit, Windows controls, or GTK and libadwaita, and reports what the user did as an event. The application applies the event and answers with a new description. A window keeps no state of its own, so the three shells cannot drift apart in behavior, and a fourth shell (Qt for KDE Plasma) costs a renderer, not a second application. [interface.md](interface.md) has the contract.
 
 What the platform draws, Viareto does not: menus, alerts, file panels, tables, switches, text fields, the settings window's navigation, the tray or menu bar item. The picker is the one surface without a ready-made control; each shell composes it from native parts (a panel with image buttons on macOS, and so on) and records the composition.
 

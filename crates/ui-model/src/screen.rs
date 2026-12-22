@@ -1,0 +1,216 @@
+//! What a surface shows now, and which events still belong to it.
+
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::{Accepts, Choice, Content, Dialog, Group, Items, Key, Modifier, Shortcut, Surface};
+
+/// The number of one description. No two descriptions of a running program
+/// have the same one, not even those of a window that closed and opened again.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Serial(u64);
+
+impl Serial {
+    fn next() -> Serial {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Serial(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// What a shell draws.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Frame {
+    pub surface: Surface,
+    pub serial: Serial,
+    pub content: Content,
+    pub dialog: Option<Dialog>,
+}
+
+/// What the user did.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Event {
+    pub surface: Surface,
+    /// The serial number of the frame the user saw.
+    pub serial: Serial,
+    pub action: Action,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Action {
+    /// The user closed the dialog in front, or the window if there is none.
+    Dismissed,
+    /// The user used the control with this key.
+    Used(Key, Change),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Change {
+    /// A button, a menu entry, an entry of the picker or the name of a page,
+    /// with the keys held at that moment.
+    Pressed(Vec<Modifier>),
+    Switched(bool),
+    Chosen(Key),
+    /// The whole text of a field, or the identity of an app.
+    Typed(String),
+    /// `None` when the user emptied the field.
+    Recorded(Option<Shortcut>),
+    /// The selected items of a list.
+    Selected(Vec<Key>),
+    /// An item was opened, by a double click or by Return.
+    Opened(Key),
+    Removed(Vec<Key>),
+    /// The item goes before another one, or to the end.
+    Moved {
+        item: Key,
+        before: Option<Key>,
+    },
+    /// The files from the panel.
+    Files(Vec<PathBuf>),
+}
+
+/// Why an event does not count.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Refused {
+    /// The surface shows something newer than what the user saw.
+    Late,
+    /// The event belongs to another surface.
+    OtherSurface,
+    UnknownKey(Key),
+    Disabled(Key),
+    /// A dialog is in front of the control.
+    Covered(Key),
+    /// The control cannot do this.
+    Unfit(Key),
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refused::Late => formatter.write_str("the window has changed since"),
+            Refused::OtherSurface => formatter.write_str("the event is for another window"),
+            Refused::UnknownKey(key) => write!(formatter, "there is no control {key}"),
+            Refused::Disabled(key) => write!(formatter, "the control {key} is disabled"),
+            Refused::Covered(key) => write!(formatter, "a dialog is in front of {key}"),
+            Refused::Unfit(key) => write!(formatter, "the control {key} cannot do this"),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// One open surface, held by the application.
+#[derive(Clone, Debug)]
+pub struct Screen {
+    frame: Frame,
+}
+
+impl Screen {
+    /// `None` when this surface is described by another kind of content.
+    pub fn new(surface: Surface, content: Content) -> Option<Screen> {
+        surface.shows(&content).then(|| Screen {
+            frame: Frame {
+                surface,
+                serial: Serial::next(),
+                content,
+                dialog: None,
+            },
+        })
+    }
+
+    pub fn frame(&self) -> &Frame {
+        &self.frame
+    }
+
+    /// Takes a new state and returns the frame to draw. `None` means that
+    /// there is nothing to draw: the state is the same, or it belongs to
+    /// another kind of surface.
+    pub fn update(&mut self, content: Content, dialog: Option<Dialog>) -> Option<&Frame> {
+        let is_same = self.frame.content == content && self.frame.dialog == dialog;
+        if is_same || !self.frame.surface.shows(&content) {
+            return None;
+        }
+        self.frame.serial = Serial::next();
+        self.frame.content = content;
+        self.frame.dialog = dialog;
+        Some(&self.frame)
+    }
+
+    /// Checks an event. Only one that this returns `Ok` for may be applied.
+    pub fn check(&self, event: &Event) -> Result<(), Refused> {
+        if event.surface != self.frame.surface {
+            return Err(Refused::OtherSurface);
+        }
+        if event.serial != self.frame.serial {
+            return Err(Refused::Late);
+        }
+        let Action::Used(key, change) = &event.action else {
+            return Ok(());
+        };
+        let parts = self.frame.parts();
+        let part = parts
+            .iter()
+            .find(|part| part.key == key)
+            .ok_or_else(|| Refused::UnknownKey(key.clone()))?;
+        if self.frame.dialog.is_some() && !part.in_dialog {
+            return Err(Refused::Covered(key.clone()));
+        }
+        if !part.enabled {
+            return Err(Refused::Disabled(key.clone()));
+        }
+        if fits(part.accepts, change) {
+            Ok(())
+        } else {
+            Err(Refused::Unfit(key.clone()))
+        }
+    }
+}
+
+fn fits(accepts: Accepts<'_>, change: &Change) -> bool {
+    let offers = |options: &[Choice], key: &Key| {
+        options
+            .iter()
+            .any(|option| option.key == *key && option.enabled)
+    };
+    match (accepts, change) {
+        (Accepts::Press, Change::Pressed(_))
+        | (Accepts::Switch, Change::Switched(_))
+        | (Accepts::Text, Change::Typed(_))
+        | (Accepts::Shortcut, Change::Recorded(_)) => true,
+        (Accepts::Choice(options) | Accepts::App { apps: options, .. }, Change::Chosen(key)) => {
+            offers(options, key)
+        }
+        (Accepts::App { manual, .. }, Change::Typed(_)) => manual,
+        (Accepts::Files, Change::Files(files)) => !files.is_empty(),
+        (Accepts::Items(items), change) => fits_items(items, change),
+        (Accepts::Records(groups), change) => fits_records(groups, change),
+        _ => false,
+    }
+}
+
+fn fits_items(items: &Items, change: &Change) -> bool {
+    let has = |key: &Key| items.items.iter().any(|item| item.key == *key);
+    match change {
+        Change::Selected(keys) => keys.iter().all(has),
+        Change::Opened(key) => has(key),
+        Change::Removed(keys) => items.remove.is_some() && !keys.is_empty() && keys.iter().all(has),
+        Change::Moved { item, before } => {
+            items.reorder.is_some() && has(item) && before.as_ref().is_none_or(has)
+        }
+        _ => false,
+    }
+}
+
+fn fits_records(groups: &[Group], change: &Change) -> bool {
+    let has = |key: &Key| {
+        groups
+            .iter()
+            .flat_map(|group| &group.records)
+            .any(|record| record.key == *key)
+    };
+    match change {
+        Change::Selected(keys) => keys.iter().all(has),
+        Change::Opened(key) => has(key),
+        _ => false,
+    }
+}
