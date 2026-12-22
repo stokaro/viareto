@@ -1,0 +1,212 @@
+//! Everything that talks to AppKit.
+//!
+//! # Safety
+//!
+//! This is the only module of the crate that may use unsafe code. It keeps to
+//! these rules:
+//!
+//! - Every AppKit object lives in [`State`], in a variable of the main thread,
+//!   and is touched there only. Other threads hand over a closure with
+//!   [`on_main`] and share no object.
+//! - The classes defined here have no `Drop`, override only methods that
+//!   AppKit documents for overriding, and use the signatures of the headers.
+//! - The object that controls report to lives as long as the program, because
+//!   a control does not keep it alive.
+//! - [`STATE`] is never borrowed while AppKit runs a menu, an alert or an
+//!   event handler of ours, because each of them can call back.
+#![allow(unsafe_code)]
+
+mod events;
+mod images;
+mod menu;
+mod picker;
+#[cfg(feature = "probe")]
+pub mod probe;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use block2::RcBlock;
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventModifierFlags};
+use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
+use objc2_foundation::NSString;
+use viareto_ui_model::{
+    Action, Change, Content, Event, Frame, Key, Modifier, Serial, Signal, Surface,
+};
+
+use events::Delegate;
+
+type Report = Rc<dyn Fn(Signal)>;
+
+/// What the shell has on the screen.
+#[derive(Default)]
+struct State {
+    report: Option<Report>,
+    delegate: Option<Retained<Delegate>>,
+    tray: Option<menu::Tray>,
+    picker: Option<picker::Panel>,
+    /// The application has finished and agrees to end.
+    may_quit: bool,
+    /// The system waits for an answer to its request to end.
+    asked_to_quit: bool,
+    /// Keeps everything off the screen.
+    #[cfg(feature = "probe")]
+    hidden: bool,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+}
+
+fn with<T>(work: impl FnOnce(&mut State) -> T) -> T {
+    STATE.with_borrow_mut(work)
+}
+
+fn text(string: &str) -> Retained<NSString> {
+    NSString::from_str(string)
+}
+
+/// Runs the closure on the main thread, also while a menu or an alert is
+/// open. The main dispatch queue would not do: it stands still as long as one
+/// of its own blocks shows an alert.
+pub fn on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
+    let Some(main) = CFRunLoop::main() else {
+        return;
+    };
+    let work = std::sync::Mutex::new(Some(work));
+    let block = RcBlock::new(move || {
+        let work = work.lock().ok().and_then(|mut work| work.take());
+        if let (Some(work), Some(mtm)) = (work, MainThreadMarker::new()) {
+            work(mtm);
+        }
+    });
+    // SAFETY: the mode is a constant of the system and a string, the block
+    // takes nothing, and what it owns is `Send`. Core Foundation documents
+    // this call for use from any thread, and copies the block.
+    unsafe {
+        main.perform_block(
+            kCFRunLoopCommonModes.map(|mode| mode.as_ref()),
+            Some(&block),
+        )
+    };
+    main.wake_up();
+}
+
+/// Tells the application something.
+fn report(signal: Signal) {
+    let report = with(|state| state.report.clone());
+    if let Some(report) = report {
+        report(signal);
+    }
+}
+
+/// The number of the frame that the user sees.
+fn serial(surface: Surface) -> Option<Serial> {
+    with(|state| match surface {
+        Surface::TrayMenu => state.tray.as_ref().map(|tray| tray.frame.serial),
+        Surface::Picker => state
+            .picker
+            .as_ref()?
+            .frame
+            .as_ref()
+            .map(|frame| frame.serial),
+        _ => None,
+    })
+}
+
+fn act(surface: Surface, action: Action) {
+    if let Some(serial) = serial(surface) {
+        report(Signal::Used(Event {
+            surface,
+            serial,
+            action,
+        }));
+    }
+}
+
+fn press(surface: Surface, key: &str, held: Vec<Modifier>) {
+    act(surface, Action::Used(Key::new(key), Change::Pressed(held)));
+}
+
+const MODIFIERS: [(NSEventModifierFlags, Modifier); 4] = [
+    (NSEventModifierFlags::Control, Modifier::Control),
+    (NSEventModifierFlags::Option, Modifier::Alt),
+    (NSEventModifierFlags::Shift, Modifier::Shift),
+    (NSEventModifierFlags::Command, Modifier::Command),
+];
+
+fn modifiers(flags: NSEventModifierFlags) -> Vec<Modifier> {
+    MODIFIERS
+        .into_iter()
+        .filter(|(flag, _)| flags.contains(*flag))
+        .map(|(_, modifier)| modifier)
+        .collect()
+}
+
+fn flags(modifiers: &[Modifier]) -> NSEventModifierFlags {
+    MODIFIERS
+        .into_iter()
+        .filter(|(_, modifier)| modifiers.contains(modifier))
+        .fold(NSEventModifierFlags::empty(), |all, (flag, _)| all | flag)
+}
+
+/// The modifiers that are down now.
+fn held() -> Vec<Modifier> {
+    modifiers(NSEvent::modifierFlags_class())
+}
+
+pub fn show(frame: Frame, mtm: MainThreadMarker) {
+    match &frame.content {
+        Content::Tray(_) => menu::show(frame, mtm),
+        Content::Picker(_) => picker::show(frame, mtm),
+        // Not built yet, see `surfaces`.
+        Content::Form(_) | Content::Table(_) => {}
+    }
+}
+
+pub fn hide(surface: Surface, mtm: MainThreadMarker) {
+    match surface {
+        Surface::Picker => picker::hide(mtm),
+        Surface::TrayMenu => menu::hide(mtm),
+        _ => {}
+    }
+}
+
+pub fn quit(mtm: MainThreadMarker) {
+    let was_asked = with(|state| {
+        state.may_quit = true;
+        std::mem::take(&mut state.asked_to_quit)
+    });
+    let app = NSApplication::sharedApplication(mtm);
+    if was_asked {
+        app.replyToApplicationShouldTerminate(true);
+    } else {
+        app.terminate(None);
+    }
+}
+
+/// Prepares the application object. Nothing is on the screen after it.
+fn start(report: impl Fn(Signal) + 'static, mtm: MainThreadMarker) -> Retained<NSApplication> {
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let delegate = Delegate::new(mtm);
+    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    with(|state| {
+        state.report = Some(Rc::new(report));
+        state.delegate = Some(delegate);
+        // The panel is made now, so that the first link does not wait for it.
+        state.picker = Some(picker::Panel::new(mtm));
+    });
+    app
+}
+
+pub fn run(report: impl Fn(Signal) + 'static, mtm: MainThreadMarker) {
+    start(report, mtm).run();
+}
+
+pub fn claim_links(mtm: MainThreadMarker) {
+    events::claim_links(mtm);
+}

@@ -125,6 +125,28 @@ impl Default for Links {
     }
 }
 
+/// The icon in the menu bar or the tray.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrayIcon {
+    /// Viareto's sign as an outline.
+    #[default]
+    Outline,
+    /// Viareto's sign on a filled shape.
+    Filled,
+    /// The icon of the primary browser.
+    PrimaryBrowser,
+}
+
+/// The item in the menu bar or the tray.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Tray {
+    pub icon: TrayIcon,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// Everything the user can set.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
@@ -140,6 +162,7 @@ pub struct Settings {
     pub alternative_key: Option<Key>,
     pub browsers: Vec<Shown>,
     pub picker: Picker,
+    pub tray: Tray,
     pub links: Links,
     pub rules: Vec<Rule>,
     /// Sections of the file this version does not know.
@@ -155,6 +178,7 @@ impl Default for Settings {
             alternative_key: None,
             browsers: Vec::new(),
             picker: Picker::default(),
+            tray: Tray::default(),
             links: Links::default(),
             rules: Vec::new(),
             extra: Extra::new(),
@@ -282,6 +306,9 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(picker) = section(&mut fields, "picker", &mut problems) {
         settings.picker = picker;
+    }
+    if let Some(tray) = section(&mut fields, "tray", &mut problems) {
+        settings.tray = tray;
     }
     if let Some(links) = section(&mut fields, "links", &mut problems) {
         settings.links = links;

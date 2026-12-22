@@ -1,14 +1,19 @@
 //! The Viareto desktop application.
 //!
 //! This entry point stays thin: it connects the platform's shell and the
-//! system's links to the core. The shells are not built yet. A link that the
-//! system passes on the command line takes the whole way without a window.
-//! macOS passes links as events, which needs the shell.
+//! system's links to the core. On macOS it runs as an application with a menu
+//! and the picker. The other shells are not built yet, and there a link that
+//! the system passes on the command line takes the whole way without a window.
 
 // A click would open a console window otherwise.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(any(test, target_os = "macos"))]
+mod app;
 mod click;
+#[cfg(target_os = "macos")]
+mod desktop;
+mod work;
 
 use std::process::ExitCode;
 
@@ -59,6 +64,70 @@ fn open(links: &[String]) -> ExitCode {
     }
 }
 
+/// Runs the application with its menu and its picker.
+#[cfg(target_os = "macos")]
+fn run_application() -> ExitCode {
+    use viareto_core::feature::Platform;
+    use viareto_system::{handover, store::FileStore};
+
+    let failed = |error: &dyn std::fmt::Display| {
+        report(&[error.to_string()]);
+        ExitCode::FAILURE
+    };
+    let resident = match handover::folder().and_then(|folder| handover::Resident::start(&folder)) {
+        Ok(Some(resident)) => resident,
+        Ok(None) => return run_beside(),
+        Err(error) => return failed(&error),
+    };
+    let store = match FileStore::standard() {
+        Ok(store) => store,
+        Err(error) => return failed(&error),
+    };
+    let inbox = desktop::start(store, Platform::Macos, shell::MacShell);
+    inbox.listen(resident);
+    match shell::run(move |signal| inbox.signal(signal)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => failed(&error),
+    }
+}
+
+/// Another Viareto runs. macOS can still start this copy for a link, when
+/// the two are in different places. It passes its links on and ends.
+#[cfg(target_os = "macos")]
+fn run_beside() -> ExitCode {
+    use std::thread;
+    use std::time::Duration;
+    use viareto_ui_model::{Shell as _, Signal};
+
+    report(&["another Viareto is running, so this one ends".to_owned()]);
+    let result = shell::run(|signal| match signal {
+        Signal::Started => {
+            // The link comes within this time, if there is one.
+            thread::spawn(|| {
+                thread::sleep(Duration::from_secs(2));
+                shell::MacShell.quit();
+            });
+        }
+        Signal::Arrived(arrived) => {
+            let files = arrived
+                .files
+                .iter()
+                .map(|file| file.to_string_lossy().into_owned());
+            let links: Vec<String> = arrived.links.iter().cloned().chain(files).collect();
+            report(&click::arrived(&links).messages);
+        }
+        Signal::Ending => shell::MacShell.quit(),
+        _ => {}
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            report(&[error.to_string()]);
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     // A link can have any character, and a text that is not one is passed
     // through as far as it can be read.
@@ -89,6 +158,8 @@ fn main() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
+        #[cfg(target_os = "macos")]
+        None => run_application(),
         _ => {
             let (toolkit, surfaces) = shell_report();
             let platform =

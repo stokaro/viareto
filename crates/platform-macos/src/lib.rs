@@ -1,26 +1,79 @@
 //! Viareto's shell on macOS.
 //!
-//! The menu bar item, the browser picker panel, the settings window and the
-//! alerts are AppKit objects, driven by the descriptions in
-//! `viareto-ui-model`. Link events from Launch Services, Handoff, the Services
-//! menu and the extensions enter the application here.
+//! The menu bar item and the browser picker are AppKit objects, driven by the
+//! descriptions in `viareto-ui-model`. Links from Launch Services enter the
+//! application here. The settings window, the editors, the lists and the
+//! welcome window are not built yet.
 //!
 //! This crate is the only place for Objective-C interoperation of the
-//! window. Keep it in a private module with a documented safety contract; the
-//! rest of the workspace forbids unsafe code. Calls the command-line program
-//! also needs go to `viareto-system`.
+//! window. It is confined to the private module `native`, which documents its
+//! safety contract; the rest of the workspace forbids unsafe code. Calls the
+//! command-line program also needs go to `viareto-system`.
 //!
 //! License: PolyForm Strict 1.0.0, see `LICENSE` in this folder and
 //! `docs/decisions/licensing.md`.
 
-use viareto_ui_model::Surface;
+mod native;
+
+use std::fmt;
+
+use objc2::MainThreadMarker;
+use viareto_ui_model::{Frame, Shell, Signal, Surface};
+
+/// Drives the shell without anything on the screen, for the tests.
+#[cfg(feature = "probe")]
+pub use native::probe;
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "AppKit";
 
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
-    &[]
+    &[Surface::TrayMenu, Surface::Picker]
+}
+
+/// The way to the windows, from any thread.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MacShell;
+
+impl Shell for MacShell {
+    fn show(&self, frame: &Frame) {
+        let frame = frame.clone();
+        native::on_main(move |mtm| native::show(frame, mtm));
+    }
+
+    fn hide(&self, surface: Surface) {
+        native::on_main(move |mtm| native::hide(surface, mtm));
+    }
+
+    fn claim_links(&self) -> bool {
+        native::on_main(native::claim_links);
+        true
+    }
+
+    fn quit(&self) {
+        native::on_main(native::quit);
+    }
+}
+
+/// AppKit runs only on the thread that started the program.
+#[derive(Clone, Copy, Debug)]
+pub struct NotMainThread;
+
+impl fmt::Display for NotMainThread {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the windows of macOS need the main thread")
+    }
+}
+
+impl std::error::Error for NotMainThread {}
+
+/// Runs the shell until the program ends. `report` gets the signals on the
+/// main thread, so it must not wait for anything.
+pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), NotMainThread> {
+    let mtm = MainThreadMarker::new().ok_or(NotMainThread)?;
+    native::run(report, mtm);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -28,8 +81,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_surface_is_claimed_before_it_is_built() {
-        assert!(surfaces().is_empty());
+    fn only_built_surfaces_are_claimed() {
+        assert_eq!(surfaces(), [Surface::TrayMenu, Surface::Picker]);
         assert!(!TOOLKIT.is_empty());
+    }
+
+    #[test]
+    fn another_thread_cannot_run_the_windows() {
+        let result = std::thread::spawn(|| run(|_| {}).is_err()).join();
+        assert!(result.unwrap());
     }
 }

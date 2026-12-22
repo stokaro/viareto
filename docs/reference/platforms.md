@@ -10,6 +10,8 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - Chromium sets http first and https only after the user agreed, because a declined dialog otherwise appears twice. The dialog can open behind the application's window. On macOS 26.4 and later, claiming the HTML type asks a second time. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/shell_integration_mac.mm>
 - A router declares http and https in `CFBundleURLTypes`, HTML documents in `CFBundleDocumentTypes` and `NSUserActivityTypeBrowsingWeb` for Handoff. Links arrive as a `GetURL` Apple event, which carries the sender's process. <https://raw.githubusercontent.com/johnste/finicky/main/apps/finicky/assets/Info.plist>
 - The event that launched the application can arrive before its setup has run; buffer links until startup completes. <https://bugzilla.mozilla.org/show_bug.cgi?id=2036237>
+- The `GetURL` event names the sending app when another app opened the link through `NSWorkspace`. A link from the command `open` has no app as its sender. Observed on macOS 27.3 on 22 December 2026.
+- Launch Services did not find an app by its identifier while the bundle was in `/private/tmp`, although `open -a` started it from there. Observed on macOS 27.3 on 22 December 2026.
 - A sandboxed application cannot pass launch arguments through `NSWorkspace`, so a Mac App Store edition needs another way to pass a profile to a browser. <https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/arguments>
 
 ### Windows

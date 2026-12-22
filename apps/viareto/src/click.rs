@@ -4,15 +4,14 @@
 //! A mistake in the settings or a missing service never keeps a link from
 //! opening. It becomes a message.
 
-use viareto_core::link::Link;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, NoScripts, Ports, ProcessClock};
-use viareto_core::request::{Channel, Request};
-use viareto_core::route::Router;
-use viareto_core::rules::Rules;
+use viareto_core::request::{Channel, Source};
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_system::handover::{self, Click, Resident, Sent};
 use viareto_system::store::FileStore;
 use viareto_system::{System, Web};
+
+use crate::work::{self, Arrival};
 
 /// What the user has to know, and whether every link opened.
 pub struct Outcome {
@@ -78,15 +77,6 @@ fn system(_: &Click) -> System {
 
 fn open(click: &Click) -> Outcome {
     let mut messages = Vec::new();
-    let (mut files, mut links) = (Vec::new(), Vec::new());
-    for argument in &click.links {
-        match Link::from_argument(argument) {
-            Ok(link) if link.is_file() => files.push(link),
-            Ok(link) => links.push(link),
-            Err(error) => messages.push(format!("{argument}: {error}")),
-        }
-    }
-    let mut is_complete = messages.is_empty();
     let Some(platform) = viareto_system::host() else {
         messages.push("this system is not supported".to_owned());
         return Outcome {
@@ -95,43 +85,34 @@ fn open(click: &Click) -> Outcome {
         };
     };
     let settings = settings(&mut messages);
-    let rules = Rules::compile(&settings.rules);
     let system = system(click);
-    let router = Router {
-        settings: &settings,
-        rules: &rules,
-        ports: Ports {
-            catalog: &system,
-            launcher: &system,
-            automations: &NoAutomations,
-            session: &system,
-            network: &Web::default(),
-            scripts: &NoScripts,
-            clock: &ProcessClock::default(),
-        },
-        platform,
-        listener: None,
+    let ports = Ports {
+        catalog: &system,
+        launcher: &system,
+        automations: &NoAutomations,
+        session: &system,
+        network: &Web::default(),
+        scripts: &NoScripts,
+        clock: &ProcessClock::default(),
     };
-    for (channel, links) in [(Channel::Click, links), (Channel::File, files)] {
-        if links.is_empty() {
-            continue;
-        }
-        let count = links.len();
-        let mut request = Request::new(channel, links);
-        request.keys = click.keys();
-        let mut report = router.route(&request);
-        let mut opened = report.opened.len();
-        messages.append(&mut report.notices);
-        if let Some(question) = report.question {
-            let mut report = router.open_without_picker(question);
-            opened += report.opened.len();
-            messages.append(&mut report.notices);
-        }
-        is_complete &= opened == count;
+    let arrival = Arrival {
+        texts: click.links.clone(),
+        channel: Channel::Click,
+        keys: click.keys(),
+        source: Source::Unknown("the sender did not say".to_owned()),
+    };
+    let mut routed = work::route(arrival, &settings, ports, platform);
+    messages.append(&mut routed.messages);
+    let mut handled = routed.handled;
+    if let Some(question) = routed.question {
+        let asked = question.decisions.len();
+        let mut opened = work::answer(question, None, &settings, ports, platform);
+        messages.append(&mut opened.messages);
+        handled = handled - asked + opened.handled;
     }
     Outcome {
         messages,
-        is_complete,
+        is_complete: handled == click.links.len(),
     }
 }
 

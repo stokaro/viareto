@@ -233,6 +233,68 @@ impl Rule {
     }
 }
 
+/// What a rule made from a choice came to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostRule {
+    Added,
+    /// A rule does the same already.
+    Exists,
+}
+
+/// The host that a rule made from a choice names. A leading `www.` is left
+/// out, because the rule covers the subdomains.
+pub fn host_for_rule(link: &Link) -> Option<&str> {
+    let host = link.host().filter(|host| !host.is_empty())?;
+    Some(
+        host.strip_prefix("www.")
+            .filter(|rest| rest.contains('.'))
+            .unwrap_or(host),
+    )
+}
+
+/// Whether a rule for this host and nothing else opens its links there.
+pub fn opens_host(rules: &[Rule], host: &str, target: &Target) -> bool {
+    rules.iter().any(|rule| {
+        rule.enabled
+            && rule.sources.is_empty()
+            && rule.channel.is_none()
+            && rule.target.is_same(target)
+            && rule.matchers.iter().any(|matcher| {
+                matcher.kind == MatcherKind::Domain
+                    && matcher
+                        .values
+                        .iter()
+                        .any(|value| value.trim().eq_ignore_ascii_case(host))
+            })
+    })
+}
+
+/// Adds the rule "always open this host here". It goes before the rule that
+/// matched the link, if one did, because that one would win otherwise.
+pub fn add_for_host(
+    rules: &mut Vec<Rule>,
+    host: &str,
+    target: Target,
+    matched: Option<&str>,
+) -> HostRule {
+    if opens_host(rules, host, &target) {
+        return HostRule::Exists;
+    }
+    let id = (1..)
+        .map(|number| format!("rule-{number}"))
+        .find(|id| rules.iter().all(|rule| rule.id != *id))
+        .unwrap_or_default();
+    let mut rule = Rule::new(id, host, target);
+    rule.matchers = vec![Matcher::new(MatcherKind::Domain, &[host])];
+    let matched = matched.and_then(|id| rules.iter().position(|rule| rule.id == id));
+    let at = matched.unwrap_or(rules.len());
+    if let Some(matched) = matched {
+        rule.position = rules[matched].position;
+    }
+    rules.insert(at, rule);
+    HostRule::Added
+}
+
 /// Something that keeps a rule from being saved.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RuleProblem {
@@ -782,5 +844,44 @@ mod tests {
         };
         assert_eq!(at(Position::BeforeApps), ["first", "second"]);
         assert_eq!(at(Position::AfterApps), ["late"]);
+    }
+
+    #[test]
+    fn a_rule_from_a_choice_wins_over_the_rule_that_asked() {
+        let link = Link::parse("https://www.docs.example/page").unwrap();
+        let host = host_for_rule(&link).unwrap();
+        assert_eq!(host, "docs.example");
+        let mut ask = Rule::new("rule-1", "Ask", Target::Prompt);
+        ask.matchers = vec![Matcher::new(MatcherKind::Contains, &["example"])];
+        let mut rules = vec![Rule::new("other", "Other", Target::browser("safari")), ask];
+        let firefox = Target::browser("firefox");
+
+        let added = add_for_host(&mut rules, host, firefox.clone(), Some("rule-1"));
+        assert_eq!(added, HostRule::Added);
+        let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
+        assert_eq!(ids, ["other", "rule-2", "rule-1"]);
+        assert!(rules[1].problems().is_empty());
+
+        let again = add_for_host(&mut rules, host, firefox, Some("rule-1"));
+        assert_eq!((again, rules.len()), (HostRule::Exists, 3));
+        // Another place is another rule, and it has to win as well.
+        let safari = Target::browser("safari");
+        add_for_host(&mut rules, host, safari.clone(), Some("rule-2"));
+        assert_eq!(rules[1].target, safari);
+    }
+
+    #[test]
+    fn a_rule_from_a_choice_needs_a_host() {
+        let host = |text: &str| {
+            Link::parse(text)
+                .ok()
+                .and_then(|link| host_for_rule(&link).map(str::to_owned))
+        };
+        assert_eq!(host("https://www.com/").as_deref(), Some("www.com"));
+        assert_eq!(
+            host("https://a.www.example/").as_deref(),
+            Some("a.www.example")
+        );
+        assert_eq!(host("file:///tmp/page.html"), None);
     }
 }

@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The core has the whole link pipeline except the script engine and the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. The entry on macOS, the shells and the resident application do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
+The core has the whole link pipeline except the script engine and the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar and asks with the picker. The shells for Windows and Linux and the other surfaces do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
@@ -40,7 +40,7 @@ flowchart TD
 
 [research](../research/README.md) has prototypes outside the workspace.
 
-`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. The shells and the desktop program still hold only their boundary; the stories in the epic fill them.
+`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. The shells for Windows and Linux still hold only their boundary; the stories in the epic fill them.
 
 ## One click, start to end
 
@@ -97,7 +97,22 @@ A program that gets no answer within half a second opens the links itself and sa
 
 The channel is a Unix domain socket on every platform. Windows has had them since Windows 10 version 1803, and a socket in a folder of the user needs no check of who made it, while any user can create a named pipe with a name that is known. The folder is `XDG_RUNTIME_DIR/viareto` on Linux, `%LOCALAPPDATA%\Viareto\run` on Windows and `run` below the settings on macOS.
 
-There is no shell yet that stays resident. `viareto --resident` does so without a window, for development. A link for the picker opens in the primary browser, with a message on standard error.
+On macOS the application with the menu is the resident one. On Windows and Linux there is no shell yet that stays resident; `viareto --resident` does so without a window, for development. There a link for the picker opens in the primary browser, with a message on standard error.
+
+### The running application
+
+```mermaid
+flowchart LR
+    S[shell<br/>main thread] -->|signals| A[application<br/>its own thread]
+    A -->|frames| S
+    A -->|jobs| J[one thread per job]
+    J -->|one answer each| A
+    R[hand-over] -->|clicks| A
+```
+
+`apps/viareto/src/app` holds the state: the settings, the open surfaces and the questions that wait for the user. It takes one message after the other and returns what has to happen. It never waits. Routing a link, starting a browser and listing the browsers are jobs with a thread of their own, so a slow short link holds up neither the menu nor the next link. The tests run the same code with a system in memory and without threads.
+
+The application counts the jobs, and it ends only when each has answered. When the user quits, the picker that is open closes like with Escape. Links that still wait behind it open in the primary browser.
 
 The resident application owns the tray icon, the picker and the settings window. Forwarding, single-instance behavior and what happens when the resident application is not running are part of the entry contract, not of a shell.
 

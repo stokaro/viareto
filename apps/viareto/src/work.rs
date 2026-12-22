@@ -1,0 +1,260 @@
+//! What takes time: asking the system, following a short link, starting a
+//! browser. None of it runs on the thread of the windows.
+#![cfg_attr(
+    not(any(test, target_os = "macos")),
+    allow(
+        dead_code,
+        reason = "the shells that ask for the jobs are not built yet"
+    )
+)]
+
+use viareto_core::feature::Platform;
+use viareto_core::link::Link;
+use viareto_core::ports::{Availability, Clipboard, NextStep, Place, Ports, Registration};
+use viareto_core::request::{Channel, Keys, Request, Source};
+use viareto_core::route::{Question, Report, Router};
+use viareto_core::rules::Rules;
+use viareto_core::settings::Settings;
+use viareto_core::target::{OpenOptions, Target};
+
+/// Links on their way in, with what the system said about them.
+#[derive(Clone, Debug)]
+pub struct Arrival {
+    /// The texts as they came: links, or paths of files.
+    pub texts: Vec<String>,
+    pub channel: Channel,
+    pub keys: Availability<Keys>,
+    pub source: Source,
+}
+
+/// What came of an arrival.
+#[derive(Debug, Default)]
+pub struct Routed {
+    /// How many texts opened or wait in the question.
+    pub handled: usize,
+    pub question: Option<Question>,
+    pub messages: Vec<String>,
+}
+
+impl Routed {
+    fn add(&mut self, mut report: Report) {
+        self.handled += report.opened.len();
+        for notice in report.notices.drain(..) {
+            if !self.messages.contains(&notice) {
+                self.messages.push(notice);
+            }
+        }
+        let Some(question) = report.question else {
+            return;
+        };
+        self.handled += question.decisions.len();
+        match &mut self.question {
+            Some(asked) => asked.decisions.extend(question.decisions),
+            None => self.question = Some(question),
+        }
+    }
+}
+
+fn router<'a>(
+    settings: &'a Settings,
+    rules: &'a Rules,
+    ports: Ports<'a>,
+    platform: Platform,
+) -> Router<'a> {
+    Router {
+        settings,
+        rules,
+        ports,
+        platform,
+        listener: None,
+    }
+}
+
+/// Decides where the links go and opens them. A text that is no link becomes
+/// a message.
+pub fn route(
+    arrival: Arrival,
+    settings: &Settings,
+    ports: Ports<'_>,
+    platform: Platform,
+) -> Routed {
+    let mut routed = Routed::default();
+    let (mut files, mut links) = (Vec::new(), Vec::new());
+    for text in &arrival.texts {
+        match Link::from_argument(text) {
+            Ok(link) if link.is_file() => files.push(link),
+            Ok(link) => links.push(link),
+            Err(error) => routed.messages.push(format!("{text}: {error}")),
+        }
+    }
+    let rules = Rules::compile(&settings.rules);
+    let router = router(settings, &rules, ports, platform);
+    for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
+        if links.is_empty() {
+            continue;
+        }
+        let mut request = Request::new(channel, links);
+        request.keys = arrival.keys.clone();
+        request.source = arrival.source.clone();
+        routed.add(router.route(&request));
+    }
+    routed
+}
+
+/// Opens the links of a question where the user chose, or without asking
+/// when nobody can be asked.
+pub fn answer(
+    question: Question,
+    chosen: Option<(&Target, OpenOptions)>,
+    settings: &Settings,
+    ports: Ports<'_>,
+    platform: Platform,
+) -> Routed {
+    let rules = Rules::compile(&settings.rules);
+    let router = router(settings, &rules, ports, platform);
+    let mut routed = Routed::default();
+    routed.add(match chosen {
+        Some((target, options)) => router.answer(question, target, options),
+        None => router.open_without_picker(question),
+    });
+    routed
+}
+
+/// Something the application wants done beside its own thread.
+#[derive(Debug)]
+pub enum Job {
+    /// Looks at the browsers and at the registration, for the menu.
+    Look,
+    Route {
+        arrival: Arrival,
+        settings: Settings,
+    },
+    Answer {
+        question: Question,
+        /// `None` when nobody can be asked.
+        chosen: Option<(Target, OpenOptions)>,
+        settings: Settings,
+    },
+    /// Opens the link on the clipboard.
+    OpenCopied {
+        settings: Settings,
+        keys: Availability<Keys>,
+    },
+    /// Starts a browser without a link.
+    Start(Place),
+    Copy(String),
+    /// Asks the system to make Viareto the default browser.
+    Register,
+}
+
+/// The answer to one job. Every job gets one.
+#[derive(Debug)]
+pub enum Outcome {
+    Seen(Seen),
+    Routed(Routed),
+    /// Nothing to report but a problem.
+    Done(Result<(), String>),
+}
+
+/// What the menu shows of the system.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub browsers: Vec<viareto_core::target::Browser>,
+    /// `None` when the system does not say.
+    pub is_default: Option<bool>,
+    pub problem: Option<String>,
+}
+
+/// The services a job can use.
+#[derive(Clone, Copy)]
+pub struct Desk<'a> {
+    pub ports: Ports<'a>,
+    pub clipboard: &'a dyn Clipboard,
+    pub registration: &'a dyn Registration,
+    pub platform: Platform,
+}
+
+/// Does one job.
+pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
+    match job {
+        Job::Look => Outcome::Seen(look(desk)),
+        Job::Route { arrival, settings } => {
+            Outcome::Routed(route(arrival, &settings, desk.ports, desk.platform))
+        }
+        Job::Answer {
+            question,
+            chosen,
+            settings,
+        } => {
+            let chosen = chosen.as_ref().map(|(target, options)| (target, *options));
+            Outcome::Routed(answer(
+                question,
+                chosen,
+                &settings,
+                desk.ports,
+                desk.platform,
+            ))
+        }
+        Job::OpenCopied { settings, keys } => {
+            let text = match desk.clipboard.text() {
+                Ok(text) => text.unwrap_or_default(),
+                Err(error) => return Outcome::Done(Err(error.to_string())),
+            };
+            let text = text.trim();
+            if Link::parse(text).is_err() {
+                return Outcome::Done(Err("There is no link on the clipboard.".to_owned()));
+            }
+            let arrival = Arrival {
+                texts: vec![text.to_owned()],
+                channel: Channel::Clipboard,
+                keys,
+                source: Source::Unknown("the link came from the clipboard".to_owned()),
+            };
+            Outcome::Routed(route(arrival, &settings, desk.ports, desk.platform))
+        }
+        Job::Start(place) => {
+            let result = desk
+                .ports
+                .launcher
+                .open(&place, &[], OpenOptions::default());
+            Outcome::Done(
+                result.map_err(|failure| {
+                    format!("{} did not start: {}", place.name(), failure.error)
+                }),
+            )
+        }
+        Job::Copy(text) => Outcome::Done(
+            desk.clipboard
+                .set_text(&text)
+                .map_err(|error| format!("The link was not copied: {error}")),
+        ),
+        Job::Register => Outcome::Done(match desk.registration.request() {
+            Ok(NextStep::Done | NextStep::Consent | NextStep::Settings) => Ok(()),
+            Ok(NextStep::Command(command)) => Err(format!(
+                "Run this command to make Viareto the default browser: {command}"
+            )),
+            Err(error) => Err(error.to_string()),
+        }),
+    }
+}
+
+fn look(desk: Desk<'_>) -> Seen {
+    let (browsers, problem) = match desk.ports.catalog.browsers() {
+        Ok(browsers) => (browsers, None),
+        Err(error) => (
+            Vec::new(),
+            Some(format!("The browsers cannot be listed: {error}")),
+        ),
+    };
+    let is_default = desk
+        .registration
+        .status()
+        .ok()
+        .and_then(Availability::available)
+        .map(|status| status.is_viareto());
+    Seen {
+        browsers,
+        is_default,
+        problem,
+    }
+}

@@ -2,6 +2,7 @@
 
 mod ffi;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -11,8 +12,8 @@ use viareto_core::browsers::{self, Known};
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
-    App, Availability, Catalog, DefaultBrowser, HeldKeys, Launcher, NextStep, NotOpened, Place,
-    PortError, Registration, Session,
+    App, Availability, Catalog, Clipboard, DefaultBrowser, HeldKeys, Launcher, NextStep, NotOpened,
+    Place, PortError, Registration, Session,
 };
 use viareto_core::request::{Key, Keys};
 use viareto_core::target::{AppId, Browser, OpenOptions};
@@ -204,6 +205,41 @@ impl Launcher for System {
     }
 }
 
+/// The clipboard through the tools of the system, which need no window.
+impl Clipboard for System {
+    fn text(&self) -> Result<Option<String>, PortError> {
+        let result = Command::new("/usr/bin/pbpaste")
+            .env("LC_CTYPE", "UTF-8")
+            .args(["-Prefer", "txt"])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| PortError::new(format!("/usr/bin/pbpaste: {error}")))?;
+        let text = String::from_utf8_lossy(&result.stdout).into_owned();
+        Ok(Some(text).filter(|text| !text.is_empty()))
+    }
+
+    fn set_text(&self, text: &str) -> Result<(), PortError> {
+        let failed = |error: std::io::Error| PortError::new(format!("/usr/bin/pbcopy: {error}"));
+        let mut copy = Command::new("/usr/bin/pbcopy")
+            .env("LC_CTYPE", "UTF-8")
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(failed)?;
+        // The pipe closes at the end of the statement, which ends the tool.
+        let written = match copy.stdin.take() {
+            Some(mut pipe) => pipe.write_all(text.as_bytes()),
+            None => Ok(()),
+        };
+        let status = copy.wait().map_err(failed)?;
+        written.map_err(failed)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(PortError::new(format!("pbcopy ended with {status}")))
+        }
+    }
+}
+
 /// The registration on macOS. Only the application itself can ask for it,
 /// because the system shows its question in the name of the bundle.
 #[derive(Clone, Debug)]
@@ -222,7 +258,7 @@ impl Registration for Registrar {
 
     fn request(&self) -> Result<NextStep, PortError> {
         Err(PortError::new(
-            "macOS only takes this from the Viareto application, which is not built yet",
+            "macOS asks for this only in the name of the application: use its menu",
         ))
     }
 

@@ -1,0 +1,212 @@
+//! What the system tells the application: links, files, a second start, the
+//! end. And the question for the default browser.
+
+use std::path::PathBuf;
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, ProtocolObject};
+use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
+    NSMenuItem, NSRunningApplication, NSWorkspace,
+};
+use objc2_foundation::{
+    NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSBundle, NSError, NSNotification,
+    NSObjectProtocol, NSString, NSURL,
+};
+use viareto_ui_model::{Arrived, Sender, Signal, Surface};
+
+use super::{menu, on_main, report, text, with};
+
+/// Four letters as the number that Apple events use.
+const fn code(letters: &[u8; 4]) -> u32 {
+    u32::from_be_bytes(*letters)
+}
+
+const GET_URL: u32 = code(b"GURL");
+const DIRECT_OBJECT: u32 = code(b"----");
+const SENDER_PROCESS: u32 = code(b"spid");
+
+define_class!(
+    // SAFETY: NSObject has no rules for subclasses, and the class has no
+    // `Drop`. The methods have the signatures of their protocols, and the one
+    // for Apple events the signature that NSAppleEventManager documents.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ()]
+    pub struct Delegate;
+
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl NSApplicationDelegate for Delegate {
+        /// Before this, the event with the link that started the program has
+        /// not been handled yet, so it is not too late.
+        #[unsafe(method(applicationWillFinishLaunching:))]
+        fn will_finish_launching(&self, _: &NSNotification) {
+            let manager = NSAppleEventManager::sharedAppleEventManager();
+            // SAFETY: the delegate lives as long as the program and has the
+            // method.
+            unsafe {
+                manager.setEventHandler_andSelector_forEventClass_andEventID(
+                    self,
+                    sel!(openLink:reply:),
+                    GET_URL,
+                    GET_URL,
+                );
+            }
+        }
+
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _: &NSNotification) {
+            report(Signal::Started);
+        }
+
+        /// Files, and links from a caller that does not send the event above.
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
+            let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent();
+            let mut arrived = Arrived {
+                sender: event.as_deref().and_then(sender),
+                ..Arrived::default()
+            };
+            for url in urls {
+                let path = url.isFileURL().then(|| url.path()).flatten();
+                if let Some(path) = path {
+                    arrived.files.push(PathBuf::from(path.to_string()));
+                } else if let Some(link) = url.absoluteString() {
+                    arrived.links.push(link.to_string());
+                }
+            }
+            report(Signal::Arrived(arrived));
+        }
+
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_reopen(&self, _: &NSApplication, _: bool) -> bool {
+            report(Signal::Reopened);
+            false
+        }
+
+        /// The user or the system ends the program. Links that are on their
+        /// way open first.
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
+            let may_quit = with(|state| {
+                state.asked_to_quit = !state.may_quit;
+                state.may_quit
+            });
+            if may_quit {
+                return NSApplicationTerminateReply::TerminateNow;
+            }
+            report(Signal::Ending);
+            NSApplicationTerminateReply::TerminateLater
+        }
+    }
+
+    unsafe impl NSMenuDelegate for Delegate {
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, _: &NSMenu) {
+            report(Signal::Opening(Surface::TrayMenu));
+        }
+    }
+
+    impl Delegate {
+        #[unsafe(method(openLink:reply:))]
+        fn open_link(&self, event: &NSAppleEventDescriptor, _: &NSAppleEventDescriptor) {
+            let links = event
+                .paramDescriptorForKeyword(DIRECT_OBJECT)
+                .map(|links| strings(&links))
+                .unwrap_or_default();
+            report(Signal::Arrived(Arrived {
+                links,
+                files: Vec::new(),
+                sender: sender(event),
+            }));
+        }
+
+        #[unsafe(method(chooseEntry:))]
+        fn choose_entry(&self, item: &NSMenuItem) {
+            menu::chosen(item);
+        }
+    }
+);
+
+impl Delegate {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Delegate> {
+        let this = Delegate::alloc(mtm).set_ivars(());
+        // SAFETY: `init` is the designated initializer of NSObject.
+        let this: Retained<Delegate> = unsafe { msg_send![super(this), init] };
+        let () = this.ivars();
+        this
+    }
+
+    pub fn as_menu_delegate(&self) -> &ProtocolObject<dyn NSMenuDelegate> {
+        ProtocolObject::from_ref(self)
+    }
+}
+
+/// One text, or the texts of a list.
+fn strings(descriptor: &NSAppleEventDescriptor) -> Vec<String> {
+    let count = descriptor.numberOfItems();
+    if count > 0 {
+        return (1..=count)
+            .filter_map(|index| descriptor.descriptorAtIndex(index)?.stringValue())
+            .map(|link| link.to_string())
+            .collect();
+    }
+    descriptor
+        .stringValue()
+        .map(|link| link.to_string())
+        .into_iter()
+        .collect()
+}
+
+/// The app that sent an event. `None` when its process is gone or is no app,
+/// such as a command in a terminal.
+fn sender(event: &NSAppleEventDescriptor) -> Option<Sender> {
+    let process = event
+        .attributeDescriptorForKeyword(SENDER_PROCESS)?
+        .int32Value();
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(process)?;
+    let id = app.bundleIdentifier()?.to_string();
+    let name = app
+        .localizedName()
+        .map_or_else(|| id.clone(), |name| name.to_string());
+    Some(Sender { id, name })
+}
+
+/// Asks for http first and for https after the user agreed. A refusal would
+/// bring the question a second time otherwise.
+pub fn claim_links(_: MainThreadMarker) {
+    ask_for("http", || on_main(|_| ask_for("https", || {})));
+}
+
+fn ask_for(scheme: &str, then: fn()) {
+    let bundle = NSBundle::mainBundle();
+    if bundle.bundleIdentifier().is_none() {
+        report(Signal::Failed(
+            "macOS makes only an app bundle the default browser. This program runs without one."
+                .to_owned(),
+        ));
+        return;
+    }
+    let done = RcBlock::new(move |error: *mut NSError| {
+        // SAFETY: the system passes null or an error that lives for the call.
+        let problem = unsafe { error.as_ref() }.map(|error| error.localizedDescription());
+        match problem {
+            None => then(),
+            Some(problem) => {
+                let problem = format!("Viareto is not the default browser: {problem}");
+                on_main(move |_| report(Signal::Failed(problem)));
+            }
+        }
+        on_main(|_| report(Signal::Opening(Surface::TrayMenu)));
+    });
+    let scheme: Retained<NSString> = text(scheme);
+    NSWorkspace::sharedWorkspace()
+        .setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(
+            &bundle.bundleURL(),
+            &scheme,
+            Some(&done),
+        );
+}
