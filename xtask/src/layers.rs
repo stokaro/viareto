@@ -48,9 +48,15 @@ const CRATES: &[Layer] = &[
         headless: true,
     },
     Layer {
+        name: "viareto-script",
+        license: MIT,
+        may_use: &["viareto-core"],
+        headless: true,
+    },
+    Layer {
         name: "viareto-cli",
         license: MIT,
-        may_use: &["viareto-core", "viareto-system"],
+        may_use: &["viareto-core", "viareto-script", "viareto-system"],
         headless: true,
     },
     Layer {
@@ -76,6 +82,7 @@ const CRATES: &[Layer] = &[
         license: MIT,
         may_use: &[
             "viareto-core",
+            "viareto-script",
             "viareto-system",
             "viareto-ui-model",
             "viareto-platform-macos",

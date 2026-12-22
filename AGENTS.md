@@ -8,6 +8,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 
 - Keep the link pipeline, rules, catalogs, settings, history and the feature ledger in `crates/core`. The core has no toolkit, makes no system call and reaches the operating system only through ports.
 - Keep system calls that need no window in `crates/system`: installed browsers and profiles, starting a browser, default-browser registration, the source app of a click, the clipboard, settings storage. Each platform has a private module there.
+- Keep the engine for the users' scripts in `crates/script`. A script reaches nothing but the link it changes, and it is always stopped at its deadline.
 - Keep `apps/viareto` and `apps/viareto-cli` thin. The CLI must work without a display server or a toolkit, and it uses the same core operations as the desktop application.
 - Describe every window and menu in `crates/ui-model`, without a toolkit. A shell draws the description with the platform's controls and reports what the user did as an event. A window keeps no state of its own.
 - Keep the AppKit shell in `crates/platform-macos`, the Windows shell in `crates/platform-windows` and the GTK and libadwaita shell in `crates/platform-linux`. A shell depends on `viareto-ui-model` only: not on the core, not on another shell. The desktop entry point translates between them.
@@ -31,6 +32,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
 | A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
+| What a script gets, and its limits | [docs/scripts.md](docs/scripts.md) and the cases in `crates/script/tests` |
 | The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |
 | The CLI's commands or JSON | The contract in [docs/development.md](docs/development.md#command-line-contract) and `schema_version` |
 

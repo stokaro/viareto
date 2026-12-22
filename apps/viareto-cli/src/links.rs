@@ -8,13 +8,12 @@ use viareto_core::choice;
 use viareto_core::event::{Event, EventKind, Reason, Recorder, Stage};
 use viareto_core::link::Link;
 use viareto_core::links::clean as cleaning;
-use viareto_core::ports::{
-    Availability, Catalog as _, NoAutomations, NoScripts, Ports, ProcessClock,
-};
+use viareto_core::ports::{Availability, Catalog as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::{Channel, Confidence, Key, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Decision, Destination, Router};
 use viareto_core::rules::{Hit, Miss, Rule, Rules, Subject};
 use viareto_core::target::AppId;
+use viareto_script::Scripts;
 use viareto_system::{System, Web};
 
 use crate::args::{Failure, Outcome, Parsed};
@@ -86,7 +85,7 @@ pub fn route(arguments: &Parsed) -> Outcome {
             automations: &NoAutomations,
             session: &system,
             network: &Web::default(),
-            scripts: &NoScripts,
+            scripts: &Scripts,
             clock: &ProcessClock::default(),
         },
         platform,
@@ -122,6 +121,9 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
                     let _ = write!(text, " ({how})");
                 }
                 let _ = write!(text, ": {after}");
+            }
+            EventKind::Console { line, .. } => {
+                let _ = write!(text, "\n  console: {line}");
             }
             EventKind::StageFailed { error, .. } => {
                 let _ = write!(text, "\n  skipped: {error}");

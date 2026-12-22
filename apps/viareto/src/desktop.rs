@@ -9,8 +9,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use viareto_core::feature::Platform;
-use viareto_core::ports::{HeldKeys as _, NoAutomations, NoScripts, Ports, ProcessClock};
+use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::{Channel, Source};
+use viareto_script::Scripts;
 use viareto_system::handover::{Click, Resident};
 use viareto_system::store::FileStore;
 use viareto_system::{Registrar, System, Web};
@@ -123,7 +124,7 @@ fn run(job: Job, platform: Platform) -> Outcome {
             automations: &NoAutomations,
             session: &system,
             network: &Web::default(),
-            scripts: &NoScripts,
+            scripts: &Scripts,
             clock: &ProcessClock::default(),
         },
         clipboard: &system,

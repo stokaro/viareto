@@ -186,6 +186,27 @@ fn a_dry_run_names_the_source_and_reports_a_destination_that_is_gone() {
 }
 
 #[test]
+fn a_dry_run_shows_what_a_script_did() {
+    let settings = r#"{"schema_version": 1, "links": {"expand": false, "run_script": true,
+        "script": "console.log($.url.host); $.url.searchParams.delete('id')"},
+        "rules": [{"id": "r", "name": "Loop", "script": "while (true) {}",
+        "matchers": [{"type": "domain", "values": ["loop.example"]}],
+        "target": {"type": "app", "app": "com.example.missing"}}]}"#;
+    let text = |link: &str| {
+        let output = with_settings(settings, &["route", "--dry-run", link]);
+        stdout(&output)
+    };
+    let changed = text("https://example.com/?id=1&x=2");
+    assert!(changed.contains("console: example.com"), "{changed}");
+    assert!(
+        changed.contains("changed by the script: https://example.com/?x=2"),
+        "{changed}"
+    );
+    let stopped = text("https://loop.example/");
+    assert!(stopped.contains("the script ran too long"), "{stopped}");
+}
+
+#[test]
 fn opening_from_the_command_line_says_that_it_is_not_built() {
     let output = with_settings(SETTINGS, &["route", "https://a.example/"]);
     assert_eq!(output.status.code(), Some(2));

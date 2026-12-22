@@ -4,7 +4,7 @@
 
 Install [rustup](https://rustup.rs). The repository pins Rust **1.100.1** in `rust-toolchain.toml`; rustup selects it, with Clippy and rustfmt.
 
-The core, the system crate and the CLI need a C compiler on Linux for the TLS library, and nothing else. Each shell names its native prerequisites here when it starts to use them: the macOS SDK for AppKit, the Windows SDK for the Windows shell, and the GTK 4 and libadwaita development packages on Linux.
+The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. Each shell names its native prerequisites here when it starts to use them: the macOS SDK for AppKit, the Windows SDK for the Windows shell, and the GTK 4 and libadwaita development packages on Linux.
 
 ## Shared build interface
 

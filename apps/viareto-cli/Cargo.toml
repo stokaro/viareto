@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 viareto-core.workspace = true
+viareto-script.workspace = true
 viareto-system.workspace = true
 serde_json.workspace = true
 

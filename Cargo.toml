@@ -14,11 +14,13 @@ repository = "https://github.com/stokaro/viareto"
 viareto-core = { path = "crates/core" }
 viareto-ui-model = { path = "crates/ui-model" }
 viareto-system = { path = "crates/system" }
+viareto-script = { path = "crates/script" }
 viareto-platform-macos = { path = "crates/platform-macos" }
 viareto-platform-windows = { path = "crates/platform-windows" }
 viareto-platform-linux = { path = "crates/platform-linux" }
 base64 = "0.23"
 block2 = "0.6"
+getrandom = "0.3"
 idna = "1"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
@@ -29,6 +31,7 @@ objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
 percent-encoding = "2.3"
 plist = { version = "1.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+rquickjs = "0.15"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
@@ -47,6 +50,11 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+
+# Without optimization the engine for scripts needs several times the stack,
+# so a script would fail in a development build only.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3
 
 [profile.release]
 lto = "thin"
