@@ -17,6 +17,9 @@ use super::text;
 
 /// The size of a picture in a menu and in the menu bar.
 pub const MENU: f64 = 16.0;
+/// The size in a menu where the picture tells the entries apart. A badge on a
+/// smaller one cannot be read.
+pub const CHOICE: f64 = 24.0;
 const BAR: f64 = 18.0;
 
 const fn name(symbol: Symbol) -> &'static str {
@@ -86,6 +89,31 @@ pub fn image(icon: &Icon, size: f64) -> Option<Retained<NSImage>> {
         Icon::Symbol(meaning) => symbol(*meaning),
         Icon::Viareto(name) => Some(sign(size, name.ends_with("filled"))),
     }
+}
+
+/// The picture of an entry that the user chooses among others. All have the
+/// same width, so that the names start at one line.
+pub fn choice(icon: &Icon, badge: Option<&Badge>) -> Option<Retained<NSImage>> {
+    let picture = image(icon, CHOICE)?;
+    if matches!(icon, Icon::Symbol(_)) {
+        return Some(in_square(picture, CHOICE));
+    }
+    Some(match badge {
+        Some(badge) => with_badge(picture, badge),
+        None => picture,
+    })
+}
+
+/// A symbol in the middle of a square. The menu colors it.
+fn in_square(symbol: Retained<NSImage>, side: f64) -> Retained<NSImage> {
+    let draw = RcBlock::new(move |area: NSRect| {
+        symbol.drawInRect(fitted(&symbol, area, side * 0.75));
+        Bool::YES
+    });
+    let image =
+        NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(side, side), false, &draw);
+    image.setTemplate(true);
+    image
 }
 
 /// The picture in the menu bar.
@@ -166,11 +194,7 @@ pub fn with_badge(icon: Retained<NSImage>, badge: &Badge) -> Retained<NSImage> {
                 NSGraphicsContext::restoreGraphicsState_class();
             }
             Sticker::Picture(image, false) => {
-                // A symbol keeps its own proportions.
-                let own = image.size();
-                let scale = side * 0.7 / own.width.max(own.height).max(1.0);
-                let fit = NSSize::new(own.width * scale, own.height * scale);
-                image.drawInRect(centered(place, fit));
+                image.drawInRect(fitted(image, place, side * 0.7));
             }
             Sticker::Letters(letters) => draw_letters(letters, place),
         }
@@ -191,6 +215,13 @@ enum Sticker {
     /// `true` for a picture that fills the disc.
     Picture(Retained<NSImage>, bool),
     Letters(Retained<NSString>),
+}
+
+/// The place of a symbol with this longest side. It keeps its proportions.
+fn fitted(symbol: &NSImage, area: NSRect, longest: f64) -> NSRect {
+    let own = symbol.size();
+    let scale = longest / own.width.max(own.height).max(1.0);
+    centered(area, NSSize::new(own.width * scale, own.height * scale))
 }
 
 fn centered(area: NSRect, size: NSSize) -> NSRect {

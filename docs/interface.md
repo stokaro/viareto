@@ -56,6 +56,10 @@ It opens on the first start, once the system has been looked at, and later from 
 
 "Make Default…" means something different on each system, and the row says which: macOS asks the user, Windows opens a page of its settings, and a Linux desktop changes it at once or needs a command, which the row then shows. While the settings or the welcome window say that Viareto is not the default browser, the application looks again every two seconds, so a change that the user makes elsewhere shows by itself.
 
+## The menu
+
+The menu has the icon of a place next to its name, and the icon of a profile has the picture or the initials of that profile, the same as in the picker. Several profiles of one browser would look the same otherwise. On macOS these icons are 24 points wide instead of the usual 16, because a badge on a smaller one cannot be read. The switch that turns the badges off is about the picker only.
+
 ## The hidden icon
 
 The user can hide the icon in the menu bar or the tray. Starting Viareto again then opens the settings, on every platform, and does not show the icon for a few seconds as the reference does: a window is easier to notice than an icon that goes away, and it has the switch that brings the icon back. When something goes wrong, the icon shows until the user has read the message.

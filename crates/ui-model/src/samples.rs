@@ -216,6 +216,7 @@ fn tray() -> Tray {
             .alternate(Modifier::Alt, "Start Firefox")
             .into(),
         browser("primary/chrome:work", "Chrome, Work", app("chrome"), '2')
+            .badge(Some(Badge::Initials("W".into())))
             .alternate(Modifier::Alt, "Start Chrome, Work")
             .into(),
         browser("primary/prompt", "Ask Every Time", symbol(Symbol::Ask), '3').into(),

@@ -21,8 +21,9 @@ mod mac {
 
     use viareto_platform_macos::{MacShell, probe::Probe};
     use viareto_ui_model::{
-        Action, Button, ButtonRole, Change, Content, Control, Dialog, Event, Form, Items, Modifier,
-        Picker, Row, Screen, Section, Sheet, Shell as _, Signal, Surface, TextField, samples,
+        Action, Button, ButtonRole, Change, Content, Control, Dialog, Entry, Event, Form, Items,
+        Modifier, Picker, Row, Screen, Section, Sheet, Shell as _, Signal, Surface, TextField,
+        samples,
     };
 
     const RETURN: u16 = 36;
@@ -200,6 +201,10 @@ mod mac {
             ],
             "{menu:#?}"
         );
+        // The names of all places start at one line.
+        for place in ["Firefox", "Chrome, Work", "Ask Every Time"] {
+            assert_eq!(bench.probe.menu_icon(place), Some([24.0, 24.0]), "{place}");
+        }
         assert!(bench.probe.choose("Chrome, Work"));
         assert_eq!(bench.used(), pressed("primary/chrome:work", &[]));
         assert!(bench.probe.choose("Start Chrome, Work"));
@@ -632,6 +637,35 @@ mod mac {
                 .icon(&icon, 96.0, &file)
                 .expect("the sign is written");
             println!("{}", file.display());
+        }
+        let app = viareto_ui_model::Icon::App {
+            id: "Safari".into(),
+            path: "/Applications/Safari.app".into(),
+        };
+        let mut content = samples::content(Surface::TrayMenu);
+        if let Content::Tray(tray) = &mut content {
+            for entry in &mut tray.entries {
+                if let Entry::Command(command) = entry
+                    && let Some(viareto_ui_model::Icon::App { .. }) = &command.icon
+                {
+                    command.icon = Some(app.clone());
+                }
+            }
+        }
+        bench.show(Surface::TrayMenu, content);
+        for (title, name) in [
+            ("Firefox", "browser"),
+            ("Chrome, Work", "profile"),
+            ("Ask Every Time", "ask"),
+        ] {
+            for (look, dark) in [("light", false), ("dark", true)] {
+                let file = folder.join(format!("macos-menu-{name}-{look}.png"));
+                bench
+                    .probe
+                    .draw_menu_icon(title, &file, dark)
+                    .expect("the picture is written");
+                println!("{}", file.display());
+            }
         }
         bench.picker(six);
         for (name, dark) in [("light", false), ("dark", true)] {
