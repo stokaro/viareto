@@ -110,7 +110,7 @@ A script is JavaScript in an embedded engine without browser interfaces. It gets
 
 ## Settings
 
-Panes for browsers, apps, rules, extras and advanced options (Site). Beyond what the sections above name: recording of global shortcuts with a check against system shortcuts, a welcome window that offers start at login and asks to become the default browser, a warning while Velja is not the default browser, deletion of all data and settings, and a debug report for support (Site, App).
+A window with a toolbar of seven panes: General, Browsers, Apps, Prompt, Rules, Extras and Advanced. The pane Browsers chooses the primary and the alternative browser, opens the list of shown browsers from a button, and says whether the access to the profiles is granted (App, seen in the settings window on 22 December 2026). Beyond what the sections above name: recording of global shortcuts with a check against system shortcuts, a welcome window that offers start at login and asks to become the default browser, a warning while Velja is not the default browser, deletion of all data and settings, and a debug report for support (Site, App).
 
 ## Distribution
 

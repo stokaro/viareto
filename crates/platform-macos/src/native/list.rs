@@ -600,14 +600,18 @@ pub fn context_menu(view: &NSView, row: usize) -> Option<Retained<NSMenu>> {
     table.source()?.context_menu(table, row)
 }
 
-/// Makes the views of all lines now. A table makes them when it draws, and
-/// until then a control in a line cannot get the focus.
+/// Makes the views of all lines now. macOS 15 makes them when the table is
+/// drawn, and until then a control in a line cannot get the focus.
 pub fn make_lines(root: &NSView) {
     for view in root.subviews() {
-        match view.downcast_ref::<List>() {
-            Some(table) => table.prepareContentInRect(table.bounds()),
-            None => make_lines(&view),
+        let Some(table) = view.downcast_ref::<List>() else {
+            make_lines(&view);
+            continue;
+        };
+        for row in 0..table.numberOfRows() {
+            table.viewAtColumn_row_makeIfNecessary(0, row, true);
         }
+        table.layoutSubtreeIfNeeded();
     }
 }
 

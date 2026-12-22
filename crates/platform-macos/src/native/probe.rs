@@ -5,17 +5,22 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
+use objc2::{AnyThread as _, MainThreadMarker};
 use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType, NSButton,
-    NSControl, NSEvent, NSEventType, NSImageView, NSMenu, NSMenuItem, NSPopUpButton, NSScreen,
-    NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView, NSWindow,
-    NSWindowDelegate as _,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImageView, NSMenu, NSMenuItem,
+    NSPopUpButton, NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView,
+    NSWindow, NSWindowDelegate as _,
+};
+use objc2_core_foundation::CFRetained;
+use objc2_core_graphics::{
+    CGImage, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
 };
 use objc2_foundation::{
-    NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange, NSRunLoop, NSSize,
+    NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange, NSRect, NSRunLoop,
+    NSSize,
 };
 use viareto_ui_model::{Dialog, Icon, Modifier, Signal, Surface};
 
@@ -454,23 +459,28 @@ impl Probe {
         super::commands::shortcuts(self.mtm)
     }
 
-    /// Draws a window with its title bar into a PNG file, or its sheet.
-    pub fn picture_of(&self, surface: Surface, file: &Path, dark: bool) -> std::io::Result<()> {
-        let missing = || std::io::Error::other("the window cannot be drawn");
-        let window = self.front(surface).ok_or_else(missing)?;
-        window.setAppearance(look(dark).as_deref());
-        self.wait(Duration::from_millis(50));
-        let content = window.contentView().ok_or_else(missing)?;
-        // SAFETY: the superview is used while the window lives.
-        let view = unsafe { content.superview() }.unwrap_or(content);
-        view.layoutSubtreeIfNeeded();
-        let written = write(&view, file);
-        window.setAppearance(None);
-        written
-    }
-
     fn tray_menu(&self) -> Option<Retained<NSMenu>> {
         with(|state| state.tray.as_ref().map(|tray| tray.menu.clone()))
+    }
+
+    /// Photographs a window as the system draws it, with its frame. The window
+    /// is behind the picture of the desktop for that moment, where nobody sees
+    /// it, and does not take the keyboard.
+    pub fn photograph(&self, surface: Surface, file: &Path, dark: bool) -> std::io::Result<()> {
+        let missing = || std::io::Error::other("the window cannot be photographed");
+        let window = self.front(surface).ok_or_else(missing)?;
+        window.setAppearance(look(dark).as_deref());
+        let level = window.level();
+        window.setLevel(CGWindowLevelForKey(CGWindowLevelKey::DesktopWindowLevelKey) as isize - 1);
+        window.orderFrontRegardless();
+        self.wait(Duration::from_millis(400));
+        let image = image_of(&window);
+        window.orderOut(None);
+        window.setLevel(level);
+        window.setAppearance(None);
+        let image = image.ok_or_else(missing)?;
+        let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
+        save(&picture, file)
     }
 
     /// Draws a picture of the shell into a PNG file.
@@ -581,6 +591,27 @@ fn write(view: &NSView, file: &Path) -> std::io::Result<()> {
         .bitmapImageRepForCachingDisplayInRect(bounds)
         .ok_or_else(missing)?;
     view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
+    save(&picture, file)
+}
+
+/// The window as it is on the screen. A program may do this with its own
+/// windows without asking the user.
+#[expect(
+    deprecated,
+    reason = "ScreenCaptureKit is a whole framework for one picture in a test"
+)]
+fn image_of(window: &NSWindow) -> Option<CFRetained<CGImage>> {
+    objc2_core_graphics::CGWindowListCreateImage(
+        // The null rectangle stands for the frame of the window.
+        NSRect::new(NSPoint::new(f64::INFINITY, f64::INFINITY), NSSize::ZERO),
+        CGWindowListOption::OptionIncludingWindow,
+        window.windowNumber() as u32,
+        CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
+    )
+}
+
+fn save(picture: &NSBitmapImageRep, file: &Path) -> std::io::Result<()> {
+    let missing = || std::io::Error::other("the picture cannot be written");
     // SAFETY: no properties are passed.
     let data = unsafe {
         picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())

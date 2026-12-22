@@ -303,7 +303,7 @@ mod mac {
                 let file = folder.join(format!("macos-{name}-{look}.png"));
                 bench
                     .probe
-                    .picture_of(SETTINGS, &file, dark)
+                    .photograph(SETTINGS, &file, dark)
                     .expect("the picture is written");
                 println!("{}", file.display());
             }
