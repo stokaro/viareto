@@ -1,6 +1,7 @@
 //! macOS: Launch Services for the list of apps, `open` for starting them.
 
 mod ffi;
+mod login;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ use viareto_core::request::{Key, Keys};
 use viareto_core::target::{AppId, Browser, OpenOptions};
 
 use crate::found::{self, Found};
+
+pub use login::LoginItem;
 
 /// Any https link: Launch Services only looks at the scheme.
 const WEB_LINK: &str = "https://example.com/";

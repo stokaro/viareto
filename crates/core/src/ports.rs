@@ -203,6 +203,10 @@ pub enum NextStep {
 /// argument after it is a switch, whatever it looks like.
 pub const OPEN_SWITCH: &str = "--open-link";
 
+/// Starts the desktop program without a window: it stays, and opens the links
+/// that later starts hand to it.
+pub const STAY_SWITCH: &str = "--resident";
+
 /// Registration as the default browser.
 pub trait Registration {
     fn status(&self) -> Result<Availability<DefaultBrowser>, PortError>;
@@ -213,6 +217,28 @@ pub trait Registration {
     /// Removes every trace of the registration. Where the system lets an app
     /// decide, `successor` becomes the default browser.
     fn remove(&self, successor: Option<&AppId>) -> Result<(), PortError>;
+}
+
+/// Whether the system starts Viareto when the user logs in.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AtLogin {
+    #[default]
+    Off,
+    On,
+    /// Viareto is on the system's list, and the user or an administrator
+    /// switched it off there. Only they can switch it on again.
+    Refused,
+}
+
+/// The list of programs that the system starts when the user logs in.
+pub trait Startup {
+    fn at_login(&self) -> Result<Availability<AtLogin>, PortError>;
+
+    /// Puts Viareto on the list or takes it off, and returns what the system
+    /// says after that. When the answer is [`AtLogin::Refused`], the system's
+    /// settings are open at the place where the user can allow it.
+    fn start_at_login(&self, on: bool) -> Result<AtLogin, PortError>;
 }
 
 /// Names the app a link came from, for an entry that carries no sender.

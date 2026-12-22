@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 
 use viareto_core::feature::Platform;
 use viareto_core::memory::Memory;
-use viareto_core::ports::{Availability, Store};
+use viareto_core::ports::{AtLogin, Availability, Store};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::route::Question;
 use viareto_core::rules::{HostRule, add_for_host};
@@ -84,6 +84,9 @@ pub struct App<S> {
     /// Questions that came while another one was open.
     waiting: VecDeque<Question>,
     messages: Vec<String>,
+    /// One of the messages is a problem, so the icon shows even when the
+    /// user has hidden it.
+    has_problem: bool,
     /// The messages are in front of the user now.
     shows_messages: bool,
     /// Jobs without an answer yet.
@@ -106,6 +109,7 @@ impl<S: Store> App<S> {
             memory,
             waiting: VecDeque::new(),
             messages: Vec::new(),
+            has_problem: false,
             shows_messages: false,
             jobs: 0,
             leaving: false,
@@ -185,6 +189,7 @@ impl<S: Store> App<S> {
                 self.draw_options();
             }
             Outcome::Routed(routed) => self.routed(routed),
+            Outcome::AtLogin(result) => self.login_changed(result),
             Outcome::Done(Ok(())) => self.draw_tray(),
             Outcome::Done(Err(problem)) => self.tell(problem),
         }
@@ -217,7 +222,14 @@ impl<S: Store> App<S> {
         self.draw_options();
     }
 
-    fn tell(&mut self, message: String) {
+    /// Reports a problem.
+    fn tell(&mut self, problem: String) {
+        self.has_problem = true;
+        self.inform(problem);
+    }
+
+    /// Leaves a message in the menu.
+    fn inform(&mut self, message: String) {
         self.effects.push(Effect::Tell(message.clone()));
         if !self.messages.contains(&message) {
             self.messages.push(message);
@@ -233,6 +245,7 @@ impl<S: Store> App<S> {
             self.file.settings(),
             &self.seen,
             self.messages.len(),
+            self.has_problem,
             self.platform,
         ));
         let dialog = self.shows_messages.then(|| {
@@ -370,6 +383,7 @@ impl<S: Store> App<S> {
         if self.shows_messages {
             self.shows_messages = false;
             self.messages.clear();
+            self.has_problem = false;
             self.draw_tray();
         }
     }
@@ -484,6 +498,12 @@ impl<S: Store> App<S> {
                 Err(error) => window.fail(error.to_string()),
             },
             options::Wish::BecomeDefault => self.effects.push(Effect::Claim),
+            options::Wish::StartAtLogin(on) => {
+                // The window shows it at once, and the system's answer
+                // corrects it.
+                self.seen.at_login = Some(if on { AtLogin::On } else { AtLogin::Off });
+                self.start(Job::StartAtLogin(on));
+            }
             options::Wish::Feedback => self.send_feedback(),
         }
         self.remember_page();
@@ -499,6 +519,21 @@ impl<S: Store> App<S> {
         if changes_itself && !is_drawn {
             self.show_options_again();
         }
+    }
+
+    fn login_changed(&mut self, result: Result<AtLogin, String>) {
+        match result {
+            Ok(state) => self.seen.at_login = Some(state),
+            Err(problem) => {
+                let problem = format!("The system did not change the start at login: {problem}");
+                match &mut self.options {
+                    Some((window, _)) => window.fail(problem),
+                    None => self.tell(problem),
+                }
+                self.look();
+            }
+        }
+        self.draw_options();
     }
 
     fn remember_page(&mut self) {
@@ -554,15 +589,15 @@ impl<S: Store> App<S> {
                 matched.as_deref(),
             );
         });
-        self.tell(match (saved, result) {
-            (Err(error), _) => format!("The rule for {host} was not saved: {error}"),
+        match (saved, result) {
+            (Err(error), _) => self.tell(format!("The rule for {host} was not saved: {error}")),
             (Ok(()), HostRule::Added) => {
-                format!("A new rule opens links to {host} in {place}.")
+                self.inform(format!("A new rule opens links to {host} in {place}."));
             }
             (Ok(()), HostRule::Exists) => {
-                format!("A rule opens links to {host} in {place} already.")
+                self.inform(format!("A rule opens links to {host} in {place} already."));
             }
-        });
+        }
     }
 
     /// Ends the program once every job is done. Links that still wait for a

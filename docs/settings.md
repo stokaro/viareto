@@ -31,7 +31,7 @@ On macOS and Linux only the user can read the files.
     { "target": { "type": "private", "app": "com.google.Chrome" }, "shown": true }
   ],
   "picker": { "icon_size": "large", "running_only": false },
-  "tray": { "icon": "primary-browser" },
+  "tray": { "icon": "primary-browser", "hidden": false },
   "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
   "rules": [
     {
@@ -59,7 +59,9 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 | `prompt` | none |
 | `automation` | `run`, `arguments`, `confirmed` |
 
-`tray.icon` is `outline`, `filled` or `primary-browser`.
+`tray.icon` is `outline`, `filled` or `primary-browser`. With `tray.hidden` there is no icon.
+
+The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time.
 
 `label` can keep the name the user saw, for the message when the destination is gone.
 

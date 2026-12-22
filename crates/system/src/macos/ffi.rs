@@ -1,4 +1,4 @@
-//! The calls into Launch Services and Core Graphics.
+//! The calls into Launch Services, Core Graphics and Service Management.
 //!
 //! This is the only module of the crate with unsafe code on macOS. The rules
 //! it keeps:
@@ -10,6 +10,8 @@
 //! - Elements of an array or dictionary are checked for their type before
 //!   they are read as that type.
 //! - The functions are safe to call on any thread and need no run loop.
+//! - `SMAppService` came with macOS 13. Every use looks for the class first,
+//!   because the bindings panic when it is missing.
 //!
 //! Launch Services marks these functions as deprecated in favor of
 //! `NSWorkspace`. That class is part of AppKit, which the command-line program
@@ -20,6 +22,7 @@
 use std::path::PathBuf;
 use std::ptr;
 
+use objc2::runtime::AnyClass;
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CFURL,
 };
@@ -30,6 +33,7 @@ use objc2_core_services::{
     LSCopyApplicationURLsForBundleIdentifier, LSCopyApplicationURLsForURL,
     LSCopyDefaultHandlerForURLScheme, LSRolesMask,
 };
+use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 fn paths(array: Option<CFRetained<CFArray>>) -> Vec<PathBuf> {
     let Some(array) = array else {
@@ -87,4 +91,59 @@ pub fn is_screen_locked() -> Option<bool> {
             .downcast_ref::<CFBoolean>()
             .is_some_and(CFBoolean::as_bool)
     }))
+}
+
+/// What the system says about the bundle of this program as a login item.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoginStatus {
+    Missing,
+    Enabled,
+    NeedsApproval,
+}
+
+fn has_login_items() -> bool {
+    AnyClass::get(c"SMAppService").is_some()
+}
+
+/// `None` before macOS 13.
+pub fn login_status() -> Option<LoginStatus> {
+    if !has_login_items() {
+        return None;
+    }
+    // SAFETY: the class exists, and neither method takes a pointer.
+    let status = unsafe { SMAppService::mainAppService().status() };
+    Some(match status {
+        SMAppServiceStatus::Enabled => LoginStatus::Enabled,
+        SMAppServiceStatus::RequiresApproval => LoginStatus::NeedsApproval,
+        // A bundle that never asked is "not found".
+        _ => LoginStatus::Missing,
+    })
+}
+
+/// Adds the bundle of this program to the login items. The system tells the
+/// user about it.
+pub fn register_login_item() -> Result<(), String> {
+    if !has_login_items() {
+        return Err("the system has no login items for apps".to_owned());
+    }
+    // SAFETY: the class exists. The bindings turn the error into a result.
+    unsafe { SMAppService::mainAppService().registerAndReturnError() }
+        .map_err(|error| error.localizedDescription().to_string())
+}
+
+pub fn unregister_login_item() -> Result<(), String> {
+    if !has_login_items() {
+        return Ok(());
+    }
+    // SAFETY: as above.
+    unsafe { SMAppService::mainAppService().unregisterAndReturnError() }
+        .map_err(|error| error.localizedDescription().to_string())
+}
+
+/// Opens the login items in System Settings.
+pub fn open_login_items() {
+    if has_login_items() {
+        // SAFETY: the class exists, and the method takes nothing.
+        unsafe { SMAppService::openSystemSettingsLoginItems() };
+    }
 }

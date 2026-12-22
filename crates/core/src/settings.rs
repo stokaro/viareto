@@ -143,6 +143,8 @@ pub enum TrayIcon {
 #[serde(default)]
 pub struct Tray {
     pub icon: TrayIcon,
+    /// No icon. Starting Viareto again opens the settings.
+    pub hidden: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }

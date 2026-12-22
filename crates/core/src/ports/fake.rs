@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::{
-    Answer, App, Automations, Availability, Catalog, Clipboard, Clock, DefaultBrowser, HeldKeys,
-    Launcher, Network, NetworkError, NextStep, NotOpened, Place, PortError, Ports, Record,
-    Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp,
-    Store,
+    Answer, App, AtLogin, Automations, Availability, Catalog, Clipboard, Clock, DefaultBrowser,
+    HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place, PortError, Ports,
+    Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session,
+    SourceApps, Stamp, Startup, Store,
 };
 use crate::link::Link;
 use crate::request::{Keys, Source};
@@ -81,6 +81,9 @@ pub struct FakeSystem {
     pub tick: Cell<Duration>,
     pub clipboard: RefCell<Option<String>>,
     pub default_browser: RefCell<Availability<DefaultBrowser>>,
+    pub at_login: RefCell<Availability<AtLogin>>,
+    /// What a change of `at_login` ends with instead of what was asked.
+    pub refuses_login: RefCell<Option<Result<AtLogin, PortError>>>,
 }
 
 impl Default for FakeSystem {
@@ -104,6 +107,8 @@ impl Default for FakeSystem {
             tick: Cell::default(),
             clipboard: RefCell::default(),
             default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
+            at_login: RefCell::new(Availability::Available(AtLogin::Off)),
+            refuses_login: RefCell::default(),
         }
     }
 }
@@ -287,6 +292,19 @@ impl Registration for FakeSystem {
     fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
         *self.default_browser.borrow_mut() = Availability::Available(DefaultBrowser::default());
         Ok(())
+    }
+}
+
+impl Startup for FakeSystem {
+    fn at_login(&self) -> Result<Availability<AtLogin>, PortError> {
+        Ok(self.at_login.borrow().clone())
+    }
+
+    fn start_at_login(&self, on: bool) -> Result<AtLogin, PortError> {
+        let asked = if on { AtLogin::On } else { AtLogin::Off };
+        let state = self.refuses_login.borrow().clone().unwrap_or(Ok(asked))?;
+        *self.at_login.borrow_mut() = Availability::Available(state);
+        Ok(state)
     }
 }
 

@@ -16,10 +16,10 @@ use super::System;
 use crate::{desktop, mimeapps};
 
 /// The entry has the application's identity, which D-Bus activation needs.
-const ENTRY: &str = "com.stokaro.viareto.desktop";
+pub(super) const ENTRY: &str = "com.stokaro.viareto.desktop";
 
 /// Marks an entry that Viareto wrote itself, not a package.
-const MARK: &str = "X-Viareto-Generated=true";
+pub(super) const MARK: &str = "X-Viareto-Generated=true";
 
 const HTTP: &str = "x-scheme-handler/http";
 const HTTPS: &str = "x-scheme-handler/https";
@@ -135,7 +135,7 @@ impl Registrar {
 
 /// Replaces a file in one step. A list that is a link to another file, as in
 /// a repository of settings, stays one.
-fn replace(file: &Path, text: &str) -> Result<(), PortError> {
+pub(super) fn replace(file: &Path, text: &str) -> Result<(), PortError> {
     let failed = |error: io::Error| PortError::new(format!("{}: {error}", file.display()));
     let target = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
     let folder = target

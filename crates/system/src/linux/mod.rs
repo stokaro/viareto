@@ -1,6 +1,7 @@
 //! Linux: desktop entries for the list of apps, their commands for starting
 //! them.
 
+mod login;
 mod registration;
 
 use std::collections::{HashMap, HashSet};
@@ -38,6 +39,7 @@ const EARLY_FAILURE: Duration = Duration::from_millis(500);
 /// `XDG_DATA_DIRS`.
 const EXPORTS: &[&str] = &["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"];
 
+pub use login::LoginItem;
 pub use registration::Registrar;
 
 /// The services of this desktop session.
