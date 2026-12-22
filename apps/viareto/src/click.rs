@@ -4,9 +4,10 @@
 //! A mistake in the settings or a missing service never keeps a link from
 //! opening. It becomes a message.
 
-use viareto_core::ports::{HeldKeys as _, NoAutomations, NoScripts, Ports, ProcessClock};
+use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::{Channel, Source};
 use viareto_core::settings::{Settings, SettingsFile};
+use viareto_script::Scripts;
 use viareto_system::handover::{self, Click, Resident, Sent};
 use viareto_system::store::FileStore;
 use viareto_system::{System, Web};
@@ -92,7 +93,7 @@ fn open(click: &Click) -> Outcome {
         automations: &NoAutomations,
         session: &system,
         network: &Web::default(),
-        scripts: &NoScripts,
+        scripts: &Scripts,
         clock: &ProcessClock::default(),
     };
     let arrival = Arrival {

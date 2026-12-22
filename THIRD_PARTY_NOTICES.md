@@ -9,6 +9,7 @@ These crates are part of a build for at least one supported target, or run durin
 | Crate | Version | License |
 | --- | --- | --- |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
+| allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT |
 | aws-lc-rs | 1.20.0 | ISC AND (Apache-2.0 OR ISC) |
 | aws-lc-sys | 0.48.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) |
@@ -32,8 +33,10 @@ These crates are part of a build for at least one supported target, or run durin
 | fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |
+| foldhash | 0.2.0 | Zlib |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | gethostname | 1.1.0 | Apache-2.0 |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | http | 1.6.0 | MIT OR Apache-2.0 |
@@ -86,6 +89,9 @@ These crates are part of a build for at least one supported target, or run durin
 | regex | 1.13.2 | MIT OR Apache-2.0 |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
+| rquickjs | 0.15.0 | MIT |
+| rquickjs-core | 0.15.0 | MIT |
+| rquickjs-sys | 0.15.0 | MIT |
 | rusqlite | 0.44.0 | MIT |
 | rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT |
@@ -149,7 +155,7 @@ These crates are part of a build for at least one supported target, or run durin
 
 `Cargo.lock` is the exact list. The table is maintained by hand until the generated license inventory of [#4](https://github.com/stokaro/viareto/issues/4) replaces it; that inventory will also ship the full license texts in every package.
 
-`libsqlite3-sys` contains the source of SQLite, which is in the public domain.
+`libsqlite3-sys` contains the source of SQLite, which is in the public domain. `rquickjs-sys` contains the source of QuickJS-ng, which is under the MIT license, copyright Fabrice Bellard, Charlie Gordon, Ben Noordhuis and Saúl Ibarra Corretgé.
 
 ## Source and data from other projects
 

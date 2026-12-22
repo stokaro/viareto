@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The core has the whole link pipeline except the script engine and the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar and asks with the picker. The shells for Windows and Linux and the other surfaces do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
+The core has the whole link pipeline except the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar and asks with the picker. The shells for Windows and Linux and the other surfaces do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
@@ -16,6 +16,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | --- | --- | --- | --- |
 | `crates/core` | `viareto-core` | MIT | The link pipeline, rules, catalogs, settings, history, the event log and the feature ledger. No toolkit, no system calls |
 | `crates/system` | `viareto-system` | MIT | System calls that need no window: installed browsers and profiles, starting a browser, default-browser registration, the source app of a click, the clipboard, settings storage |
+| `crates/script` | `viareto-script` | MIT | Runs the users' scripts: the engine and what a script sees. No files, no network |
 | `crates/ui-model` | `viareto-ui-model` | MIT | Every window and menu as data, and what the user did as events. No dependencies |
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
@@ -29,11 +30,14 @@ flowchart TD
     A["apps/viareto"] --> S["Platform shell"]
     A --> C["viareto-core"]
     A --> Y["viareto-system"]
+    A --> J["viareto-script"]
     S --> M["viareto-ui-model"]
     A --> M
     L["apps/viareto-cli"] --> C
     L --> Y
+    L --> J
     Y --> C
+    J --> C
     X["xtask layers"] -.-> A
     X -.-> L
 ```
@@ -131,7 +135,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Session | Whether the screen is locked, which apps are running |
 | Clipboard | Read and replace a copied link; observe changes |
 | Network | Follow a redirect of a shortened link, with a deadline |
-| Script engine | Run a transformation script with a deadline |
+| Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
 | Clock | The time for deadlines and the log |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
 
