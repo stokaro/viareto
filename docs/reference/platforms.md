@@ -17,6 +17,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - An application cannot make itself the default. The user chooses in Settings. <https://learn.microsoft.com/en-us/windows/win32/shell/default-programs>
 - To be offered there, register `Capabilities` (with `ApplicationDescription`, `URLAssociations` for http and https, `FileAssociations`) and name that key under `Software\RegisteredApplications`, with a ProgID per association. Registration under the current user needs no administrator. (same page)
 - `ms-settings:defaultapps?registeredAppUser=<name>` opens the application's own page in Settings on current Windows 11. Windows 11 has a "Set default" button there; Windows 10 sets each protocol separately. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings>
+- A registration under the current user was written, read back and removed on Windows Server 2022. The registered command took a link through the rules to Firefox 162, and two links at once arrived once each. With a resident application, the started program ended 11 to 66 ms after its start, measured with a release build on Windows Server 2022 in a Hyper-V container. That Default apps lists Viareto, and that its page opens, was not seen yet: Server Core has no Settings.
 - The stored choice is protected by a hash and, since February 2024, by a driver that blocks other programs from writing it. Do not try to write it. <https://kolbi.cz/blog/2024/04/03/userchoice-protection-driver-ucpd-sys/>
 - `IApplicationAssociationRegistration::QueryCurrentDefault` tells whether Viareto is the default. <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iapplicationassociationregistration-querycurrentdefault>
 - Windows starts the registered command with the link in place of `%1` for every click. Treat the argument as data, never as switches. <https://source.firefox.dev/docs/browser/CommandLineParameters.html>
@@ -28,6 +29,8 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - With `DBusActivatable=true` the desktop calls `org.freedesktop.Application.Open` on the running application, with an activation token in the platform data. <https://specifications.freedesktop.org/desktop-entry/latest/dbus.html>
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
+- `xdg-settings get default-web-browser` does not name an application whose `Exec` has the program in quotes, even when it needs none. Observed with Debian 13 on 22 December 2026.
+- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings and Plasma System Settings were not tried yet.
 - A Flatpak application can be the default browser and start host browsers only with broad permissions, and it cannot set itself as the default from inside the sandbox. <https://github.com/sonnyp/Junction>
 
 ## The app a click came from
@@ -42,9 +45,36 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 - Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows; desktop entries that handle https on Linux, including the Flatpak and Snap export folders.
 - Chromium family: the `Local State` file in the user data folder maps each profile folder to its name and picture. `--profile-directory=<folder>` selects a profile, `--incognito` a private window, `--new-window` a new window. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_switches.h>, <https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md>
-- Firefox family: classic profiles are in `profiles.ini` and take `-P <name>`; profile groups since Firefox 138 are in a SQLite file per group and take `--profile <folder>`. `--private-window` and `--new-window` exist. <https://firefox-source-docs.mozilla.org/toolkit/profile/>, <https://source.firefox.dev/docs/browser/CommandLineParameters.html>
+- Firefox family: classic profiles are in `profiles.ini` and take `-P <name>`; profile groups since Firefox 138 are in a SQLite file per group. `--profile <folder>` selects either kind. `--private-window` and `--new-window` exist. <https://firefox-source-docs.mozilla.org/toolkit/profile/>, <https://source.firefox.dev/docs/browser/CommandLineParameters.html>
+- A profile in `profiles.ini` with a `StoreID` stands for a group. The members are in the table `Profiles` of `Profile Groups/<StoreID>.sqlite`, with paths relative to Firefox's data folder, separated by backslashes on Windows. A picture of the user's is a file in `Profile Groups/avatars`. The database has a write-ahead log, so the newest changes can be in the `-wal` file only. <https://github.com/mozilla-firefox/firefox/tree/main/browser/components/profiles>, <https://github.com/mozilla-firefox/firefox/blob/main/toolkit/profile/ProfilesDatastoreService.sys.mjs>; verified with Firefox ESR 153.
+- On its first start Firefox also creates a profile named `default` that it does not use. It has no `prefs.js`.
+- Firefox, Developer Edition and Nightly share one data folder. `LastPlatformDir` in a profile's `compatibility.ini` names the installation that used it last.
+- Firefox ESR 153 on Debian 13 keeps its data in `~/.config/mozilla/firefox` when it is new there. `~/.mozilla/firefox` is the older place.
+- Data folders: Chromium's own list has those of Chrome and Chromium. The folders of the other browsers on macOS come from their Homebrew casks. Those on Windows and Linux, and the ones for Flatpak and Snap, were not compared with an installation yet, except Chromium and Firefox from Debian 13 and Firefox 162 on Windows Server 2022. <https://github.com/Homebrew/homebrew-cask>
 - Both formats are internal to the browsers. Parse them tolerantly, test against real files, and fall back to the browser without a profile.
 - Safari offers no way to open a link in a given profile. <https://support.apple.com/en-au/105100>
+- A browser on macOS declares HTML documents and the Handoff activity `NSUserActivityTypeBrowsingWeb` besides https. Safari, Firefox, Chrome and Opera declare both. iTerm2 declares https and HTML documents, ChatGPT https and Handoff, kitty only https. Observed in the installed applications on macOS 27.3 on 22 December 2026.
+- macOS 27.3 refuses a program in a terminal the data folders of Chrome 159 and Firefox 162 with "Operation not permitted", and not that of Opera 136. The system log names the system policy, not a sandbox of the terminal. Viareto will need the user's permission for the first two. Which permission it is, and whether macOS asks for it by itself, needs a run of the packaged application.
+- Internet Explorer stays registered as a browser on Windows and no longer starts, so it is left out. <https://learn.microsoft.com/en-us/lifecycle/announcements/internet-explorer-11-end-of-support-windows-10>
+
+## Starting a browser
+
+- macOS: `/usr/bin/open -a <bundle> <link>...` hands all links to the application in one launch, and `-g` leaves it in the background. Arguments only reach a process that starts, so `open -n -a <bundle> --args ...` starts a second one with them; Chromium- and Firefox-family browsers hand the arguments to the first one. Arguments and events were verified with test applications on macOS 27.3; the hand-over in real browsers was not.
+- `open` escapes characters a link may not contain, and a percent sign that starts no escape: `%u` arrives as `%25u`. Escapes that are in the link stay as they are. Verified on macOS 27.3.
+- Linux: Chromium from Debian 13 opened a link, two links at once, a private window and a new window under X11, and a local server got every address unchanged. The history of each profile shows that links went to the chosen profile of Chromium 156 and Firefox ESR 153, whether the browser was closed, open in that profile or open in another one. All on 22 December 2026, without a desktop environment and without Wayland.
+- Linux: a second Firefox hands its links to the first one over the session bus. Without a bus it says that Firefox is already running, and the links are lost. Every desktop session has a bus.
+- When a Firefox profile group asks at each start which profile to use, it also asks for a link that comes without a profile.
+- Firefox that already runs opens several links from one command in a new window. With `--new-tab` before each link they become tabs of the current window, but a Firefox started that way showed only an empty tab. Viareto passes plain links.
+- Chromium and Firefox that already run open a new window when they are started without a link. Bringing the existing window forward needs the window system, which [#12](https://github.com/stokaro/viareto/issues/12) still has to solve on Windows and Linux.
+- Windows: a program gets its arguments as one line of text and splits it itself. Links with quotes, backslashes, `%PATH%`, `^` and `|` arrived unchanged in a test program on Windows Server 2022. Firefox 162 got ordinary links, a private window, a new window and links for two profiles there, closed and running; the history of each profile has its own links. Chrome 159 was found and not opened: it does not start on Server Core, which has no Media Foundation and no Direct3D.
+- Firefox without a window (`MOZ_HEADLESS`) takes no links from a second process on Windows, so an automatic check needs a window session.
+
+## Held keys and the locked screen
+
+- macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.
+- Windows: `GetAsyncKeyState` returns the keys, and `WTSQuerySessionInformation` with `WTSSessionInfoEx` the lock state. The Fn key is handled by the keyboard and never reaches Windows.
+- Linux: an X server returns the modifiers with the pointer's position. Under Wayland an application only sees keys while its own window has the focus. <https://wayland.app/protocols/wayland#wl_keyboard> The login manager knows the lock state as `LockedHint`, if the desktop sets it. <https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html>
+- The key for the alternative browser is Fn on macOS, as in the reference. Shift stands in for it on Windows and Linux until [#18](https://github.com/stokaro/viareto/issues/18) has tried it with real apps, some of which give Shift-click a meaning of their own.
 
 ## Links into desktop apps
 

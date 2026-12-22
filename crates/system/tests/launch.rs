@@ -1,0 +1,275 @@
+//! Starts a fake browser through the real system and looks at what arrives.
+//!
+//! The fake writes each argument or link to a file, one per line. On macOS
+//! the test needs a window session, because Launch Services starts apps
+//! there; without one it says so and ends. `launch_windows.rs` is the same
+//! test for Windows.
+
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use viareto_core::link::Link;
+use viareto_core::ports::fake::browser;
+use viareto_core::ports::{Launcher as _, Place};
+use viareto_core::target::{Family, OpenOptions};
+
+/// Links with everything a shell or a launcher could trip over.
+const AWKWARD: &[&str] = &[
+    "https://a.example/?q=$(id)&r=`id`;id|id&s='x'",
+    "https://a.example/--flag%20with%20space/%22quoted%22?%u=%U",
+    "https://a.example/#--new-window",
+    "https://a.example/one%20two|three?next=https%3A%2F%2Fb.example%2F%3Fx%3D1",
+    "https://a.example/?w=%PATH%^&!x!",
+];
+
+fn links(texts: &[&str]) -> Vec<Link> {
+    texts
+        .iter()
+        .map(|text| Link::parse(text).expect("a link"))
+        .collect()
+}
+
+/// Waits for this many lines and returns all there are.
+fn lines(log: &Path, count: usize) -> Vec<String> {
+    let start = Instant::now();
+    loop {
+        let text = fs::read_to_string(log).unwrap_or_default();
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        if lines.len() >= count || start.elapsed() > Duration::from_secs(30) {
+            return lines;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn place(path: PathBuf, id: &str, family: Family, private: bool) -> Place {
+    let mut browser = browser(id, "Fake", family);
+    browser.path = path;
+    if private {
+        Place::Private { browser }
+    } else {
+        Place::Browser {
+            browser,
+            profile: None,
+        }
+    }
+}
+
+const BEHIND: OpenOptions = OpenOptions {
+    background: true,
+    new_window: false,
+};
+
+#[cfg(target_os = "macos")]
+mod on {
+    use super::*;
+    use std::process::Command;
+    use viareto_core::ports::{Availability, Session as _};
+    use viareto_system::System;
+
+    const REGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+    /// A bundle that ends with the test, and that Launch Services forgets.
+    struct Bundle(PathBuf);
+
+    impl Drop for Bundle {
+        fn drop(&mut self) {
+            // The folder of the test has a random name, so no other program
+            // has this path.
+            let _ = Command::new("/usr/bin/pkill")
+                .arg("-f")
+                .arg(&self.0)
+                .status();
+            let _ = Command::new(REGISTER).arg("-u").arg(&self.0).status();
+        }
+    }
+
+    fn has_windows() -> bool {
+        let has = matches!(System::default().is_locked(), Availability::Available(_));
+        if !has {
+            eprintln!("skipped: there is no window session");
+        }
+        has
+    }
+
+    fn run(command: &mut Command) {
+        let result = command.output().expect("the tool starts");
+        assert!(result.status.success(), "{result:?}");
+    }
+
+    #[test]
+    fn links_arrive_as_events_in_one_launch() {
+        if !has_windows() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("log");
+        let source = folder.path().join("fake.applescript");
+        fs::write(
+            &source,
+            format!(
+                "on open location theLink\n\
+                 do shell script \"printf '%s\\\\n' \" & quoted form of theLink & \" >> \" & quoted form of \"{}\"\n\
+                 end open location\n\
+                 on run\n\
+                 end run\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        let bundle = Bundle(folder.path().join("Fake Events.app"));
+        // The app stays open, like a browser. One that ends when it has
+        // nothing to do sometimes ends before the last link reaches it.
+        run(Command::new("/usr/bin/osacompile")
+            .args(["-s", "-o"])
+            .arg(&bundle.0)
+            .arg(&source));
+        run(Command::new("/usr/bin/plutil")
+            .args(["-replace", "LSUIElement", "-bool", "true"])
+            .arg(bundle.0.join("Contents/Info.plist")));
+        run(Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&bundle.0));
+
+        let place = place(bundle.0.clone(), "com.example.fake", Family::Other, false);
+        System::default()
+            .open(&place, &links(AWKWARD), BEHIND)
+            .unwrap();
+        let mut arrived = lines(&log, AWKWARD.len());
+        arrived.sort();
+        let mut sent: Vec<String> = AWKWARD.iter().map(|link| (*link).to_owned()).collect();
+        sent.sort();
+        // `open` escapes characters that a link may not contain, and a percent
+        // sign that starts no escape. The escapes of the link itself stay.
+        let same = |links: Vec<String>| -> Vec<String> {
+            links
+                .iter()
+                .map(|link| {
+                    [("%60", "`"), ("%7C", "|"), ("%5E", "^"), ("%25", "%")]
+                        .iter()
+                        .fold(link.clone(), |link, (escape, plain)| {
+                            link.replace(escape, plain)
+                        })
+                })
+                .collect()
+        };
+        assert_eq!(same(arrived), same(sent));
+    }
+
+    #[test]
+    fn options_arrive_as_arguments() {
+        if !has_windows() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("log");
+        let bundle = Bundle(folder.path().join("Fake Arguments.app"));
+        let contents = bundle.0.join("Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>CFBundleIdentifier</key><string>com.example.viareto-fake-arguments</string>\
+             <key>CFBundlePackageType</key><string>APPL</string>\
+             <key>CFBundleExecutable</key><string>fake</string>\
+             <key>LSUIElement</key><true/></dict></plist>",
+        )
+        .unwrap();
+        write_script(&contents.join("MacOS/fake"), &log);
+
+        let place = place(bundle.0.clone(), "com.example.fake", Family::Firefox, true);
+        System::default()
+            .open(&place, &links(&AWKWARD[..2]), BEHIND)
+            .unwrap();
+        assert_eq!(
+            lines(&log, 4),
+            [
+                "--private-window",
+                AWKWARD[0],
+                "--private-window",
+                AWKWARD[1]
+            ]
+        );
+    }
+}
+
+#[cfg(unix)]
+fn write_script(path: &Path, log: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    // One write, so that two starts at once do not mix their lines.
+    let script = format!(
+        "#!/bin/sh\n[ $# -gt 0 ] || set -- \"no arguments\"\nprintf '%s\\n' \"$@\" >> \"{}\"\n",
+        log.display()
+    );
+    fs::write(path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+mod on {
+    use super::*;
+    use viareto_core::ports::{Catalog as _, NotOpened};
+    use viareto_system::System;
+
+    #[test]
+    fn a_desktop_entry_starts_with_its_links() {
+        let folder = tempfile::tempdir().unwrap();
+        let entries = folder.path().join("share/applications");
+        fs::create_dir_all(&entries).unwrap();
+        let log = folder.path().join("log");
+        let program = folder.path().join("fake browser");
+        write_script(&program, &log);
+        let entry = |id: &str, exec: &str| {
+            fs::write(
+                entries.join(format!("{id}.desktop")),
+                format!(
+                    "[Desktop Entry]\nType=Application\nName=Fake\nExec={exec}\n\
+                     MimeType=x-scheme-handler/https;\nCategories=WebBrowser;\n"
+                ),
+            )
+            .unwrap();
+        };
+        let quoted = format!("\"{}\"", program.display());
+        entry("firefox", &format!("{quoted} %u"));
+        entry("single", &format!("{quoted} %u"));
+        entry("list", &format!("{quoted} %U"));
+        entry("fails", "/bin/false %u");
+        entry("gone", "/no/such/program %u");
+        let system = System::in_folders(vec![entries]);
+        assert_eq!(system.browsers().unwrap().len(), 5);
+
+        let place = |id: &str, family, private| super::place(PathBuf::new(), id, family, private);
+        let open = |id: &str, family, private, links: &[Link]| -> Result<Vec<String>, NotOpened> {
+            let _ = fs::remove_file(&log);
+            system.open(&place(id, family, private), links, BEHIND)?;
+            Ok(lines(&log, links.len().max(1)))
+        };
+        let all = links(AWKWARD);
+        assert_eq!(open("list", Family::Other, false, &all).unwrap(), AWKWARD);
+        assert_eq!(open("single", Family::Other, false, &all).unwrap(), AWKWARD);
+        assert_eq!(
+            open("firefox", Family::Firefox, false, &all).unwrap(),
+            AWKWARD
+        );
+        assert_eq!(
+            open("firefox", Family::Firefox, true, &all[..1]).unwrap(),
+            ["--private-window", AWKWARD[0]]
+        );
+        assert_eq!(
+            open("list", Family::Other, false, &[]).unwrap(),
+            ["no arguments"]
+        );
+        for (id, why) in [
+            ("fails", "exit status: 1"),
+            ("gone", "was not found"),
+            ("missing", "is not installed"),
+        ] {
+            let error = open(id, Family::Other, false, &all).unwrap_err();
+            assert_eq!(error.opened, 0);
+            assert!(error.error.0.contains(why), "{id}: {}", error.error);
+        }
+    }
+}

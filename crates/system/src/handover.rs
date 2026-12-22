@@ -1,0 +1,435 @@
+//! The way of a click from the program that the system starts to the
+//! application that is already running.
+//!
+//! Windows and most Linux desktops start a program for every link. That
+//! program hands the click to the resident application and ends. If there is
+//! none, or it does not answer, the program opens the links itself.
+//!
+//! A link must open once: not twice, and not never. So the two sides agree in
+//! three steps over a socket. The sender describes the click, the resident
+//! answers that it is ready, and the sender lets go. Only the last step moves
+//! the click. A sender that gives up before it still owns the click, and a
+//! resident that waits for it in vain forgets the click.
+//!
+//! The socket is a file in a folder of the user, on Windows too, so the
+//! permissions of the folder keep other users out.
+
+use std::fs::{self, File, TryLockError};
+use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::net::Shutdown;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use viareto_core::ports::{Availability, PortError};
+use viareto_core::request::{Key, Keys};
+
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
+
+use crate::store::create_folder;
+
+/// The version of the messages. A resident of another version does not take a
+/// click, and the sender opens it.
+const VERSION: u32 = 1;
+const SOCKET: &str = "links.sock";
+const LOCK: &str = "links.lock";
+/// The resident's answer, with its process number behind it.
+const READY: &str = "ready ";
+const YOURS: &str = "yours";
+
+/// How long the sender waits for the resident. The user waits as well.
+const PATIENCE: Duration = Duration::from_millis(500);
+/// How long the resident waits for a sender. Longer than the sender waits,
+/// so that the resident is never the one to give up on a click.
+const RESIDENT_PATIENCE: Duration = Duration::from_secs(5);
+/// More than any click has.
+const LIMIT: u64 = 4 * 1024 * 1024;
+
+/// A click as the started program saw it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Click {
+    version: u32,
+    /// The arguments, each one a link or the path of a file.
+    pub links: Vec<String>,
+    /// The keys held when the click arrived, or why they are not known.
+    keys: Result<Vec<Key>, String>,
+    /// What lets the browser come to the front on Wayland.
+    pub activation_token: Option<String>,
+}
+
+impl Click {
+    pub fn new(
+        links: Vec<String>,
+        keys: &Availability<Keys>,
+        activation_token: Option<String>,
+    ) -> Click {
+        Click {
+            version: VERSION,
+            links,
+            keys: match keys {
+                Availability::Available(keys) => Ok(keys.iter().collect()),
+                Availability::Unavailable(why) => Err(why.to_string()),
+            },
+            activation_token,
+        }
+    }
+
+    pub fn keys(&self) -> Availability<Keys> {
+        match &self.keys {
+            Ok(keys) => Availability::Available(keys.iter().copied().collect()),
+            Err(why) => Availability::Unavailable(why.clone().into()),
+        }
+    }
+}
+
+/// What became of a click that was sent.
+#[derive(Debug, Eq, PartialEq)]
+pub enum Sent {
+    /// The resident application opens the links.
+    Taken,
+    /// No application is running. The links are still with the sender.
+    NoResident,
+    /// The application did not take the click. The links are still with the
+    /// sender.
+    Refused(String),
+}
+
+/// Offers a click to the application that uses this folder.
+pub fn send(folder: &Path, click: &Click) -> Sent {
+    let socket = folder.join(SOCKET);
+    // Windows reports a missing folder as a broken network.
+    if fs::symlink_metadata(&socket).is_err() {
+        return Sent::NoResident;
+    }
+    let stream = match UnixStream::connect(socket) {
+        Ok(stream) => stream,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            return Sent::NoResident;
+        }
+        Err(error) => return Sent::Refused(error.to_string()),
+    };
+    match offer(&stream, click) {
+        Ok(()) => Sent::Taken,
+        Err(error) => Sent::Refused(error.to_string()),
+    }
+}
+
+fn offer(stream: &UnixStream, click: &Click) -> io::Result<()> {
+    stream.set_read_timeout(Some(PATIENCE))?;
+    stream.set_write_timeout(Some(PATIENCE))?;
+    let mut message = serde_json::to_string(click)?;
+    message.push('\n');
+    write(stream, &message)?;
+    let answer = line(stream, 64)?;
+    let process: u32 = answer
+        .strip_prefix(READY)
+        .and_then(|number| number.parse().ok())
+        .ok_or_else(|| io::Error::other("the running application did not answer"))?;
+    let_come_forward(process);
+    // From here on the click belongs to the resident. One write has it or
+    // not, there is no half of it.
+    write(stream, &format!("{YOURS}\n"))?;
+    let _ = stream.shutdown(Shutdown::Write);
+    Ok(())
+}
+
+/// The system started this program for the click, so it may put a window in
+/// front. The resident gets that right, and passes it on to the browser.
+#[cfg(windows)]
+fn let_come_forward(process: u32) {
+    crate::windows::give_foreground(process);
+}
+
+/// Elsewhere the token of the click does this.
+#[cfg(not(windows))]
+fn let_come_forward(_: u32) {}
+
+fn write(mut stream: &UnixStream, text: &str) -> io::Result<()> {
+    stream.write_all(text.as_bytes())
+}
+
+/// Reads a whole line. A stream that ends before it is an error.
+fn line(stream: &UnixStream, limit: u64) -> io::Result<String> {
+    let mut text = String::new();
+    BufReader::new(stream.take(limit)).read_line(&mut text)?;
+    match text.strip_suffix('\n') {
+        Some(line) => Ok(line.to_owned()),
+        None => Err(io::ErrorKind::UnexpectedEof.into()),
+    }
+}
+
+/// The one application of a user that takes the clicks.
+#[derive(Debug)]
+pub struct Resident {
+    listener: UnixListener,
+    /// Held as long as the application runs. The system lets go of it even
+    /// after a crash, which a socket file does not show.
+    _lock: File,
+}
+
+impl Resident {
+    /// Becomes the resident application, or returns `None` when there is one.
+    pub fn start(folder: &Path) -> Result<Option<Resident>, PortError> {
+        let failed = |error: io::Error| PortError::new(format!("{}: {error}", folder.display()));
+        create_folder(folder)?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(folder.join(LOCK))
+            .map_err(failed)?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(error)) => return Err(failed(error)),
+        }
+        // Whoever left this file is gone, because the lock was free.
+        let socket = folder.join(SOCKET);
+        match fs::remove_file(&socket) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(error)),
+            _ => {}
+        }
+        let listener = UnixListener::bind(&socket).map_err(failed)?;
+        #[cfg(unix)]
+        fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .map_err(failed)?;
+        Ok(Some(Resident {
+            listener,
+            _lock: lock,
+        }))
+    }
+
+    /// Takes clicks until the program ends. Each one has a thread of its own,
+    /// so a slow link does not hold up the next.
+    pub fn run(self, take: impl Fn(Click) + Send + Sync + 'static) -> PortError {
+        let take = Arc::new(take);
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    let take = Arc::clone(&take);
+                    thread::spawn(move || {
+                        // A sender that went away has kept its click.
+                        if let Ok(click) = accept(&stream) {
+                            take(click);
+                        }
+                    });
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return PortError::new(format!("no more links arrive: {error}")),
+            }
+        }
+    }
+}
+
+/// The resident's side of the three steps.
+fn accept(stream: &UnixStream) -> io::Result<Click> {
+    stream.set_read_timeout(Some(RESIDENT_PATIENCE))?;
+    stream.set_write_timeout(Some(RESIDENT_PATIENCE))?;
+    let click: Click = serde_json::from_str(&line(stream, LIMIT)?)?;
+    if click.version != VERSION {
+        return Err(io::Error::other("a click of another version"));
+    }
+    write(stream, &format!("{READY}{}\n", std::process::id()))?;
+    if line(stream, 64)? == YOURS {
+        Ok(click)
+    } else {
+        Err(io::Error::other("the sender did not let go"))
+    }
+}
+
+/// The folder of the socket, by the variables of the system. It is on a local
+/// disk, which a socket needs.
+pub fn folder() -> Result<PathBuf, PortError> {
+    folder_from(&|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+}
+
+fn folder_from(
+    variable: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<PathBuf, PortError> {
+    if let Some(folder) = variable(crate::store::FOLDER_VARIABLE) {
+        return Ok(Path::new(&folder).join("run"));
+    }
+    let (name, below) = if cfg!(windows) {
+        ("LOCALAPPDATA", r"Viareto\run")
+    } else if cfg!(target_os = "macos") {
+        ("HOME", "Library/Application Support/Viareto/run")
+    } else if variable("XDG_RUNTIME_DIR").is_some() {
+        ("XDG_RUNTIME_DIR", "viareto")
+    } else {
+        ("HOME", ".local/state/viareto/run")
+    };
+    variable(name)
+        .map(|base| Path::new(&base).join(below))
+        .ok_or_else(|| PortError::new(format!("the environment variable {name} is not set")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    fn click(link: &str) -> Click {
+        Click::new(
+            vec![link.to_owned()],
+            &Availability::Available(Keys::NONE.with(Key::Shift)),
+            Some("token".into()),
+        )
+    }
+
+    /// Starts a resident that passes on what it takes.
+    fn resident(folder: &Path) -> mpsc::Receiver<Click> {
+        let (sender, receiver) = mpsc::channel();
+        let resident = Resident::start(folder).unwrap().unwrap();
+        thread::spawn(move || {
+            resident.run(move |click| {
+                let _ = sender.send(click);
+            })
+        });
+        receiver
+    }
+
+    #[test]
+    fn a_click_arrives_as_it_was_seen() {
+        let folder = tempfile::tempdir().unwrap();
+        let clicks = resident(folder.path());
+        let mut sent = click("https://a.example/?q=\"ü\n--x");
+        assert_eq!(send(folder.path(), &sent), Sent::Taken);
+        let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+        assert_eq!(got, sent);
+        assert_eq!(
+            got.keys(),
+            Availability::Available(Keys::NONE.with(Key::Shift))
+        );
+
+        sent = Click::new(Vec::new(), &Availability::unavailable("Wayland"), None);
+        assert_eq!(send(folder.path(), &sent), Sent::Taken);
+        let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+        assert_eq!(got.keys(), Availability::unavailable("Wayland"));
+    }
+
+    #[test]
+    fn many_clicks_at_once_arrive_once_each() {
+        let folder = tempfile::tempdir().unwrap();
+        let clicks = resident(folder.path());
+        let senders: Vec<_> = (0..40)
+            .map(|index| {
+                let folder = folder.path().to_owned();
+                thread::spawn(move || send(&folder, &click(&format!("https://a.example/{index}"))))
+            })
+            .collect();
+        for sender in senders {
+            assert_eq!(sender.join().unwrap(), Sent::Taken);
+        }
+        let mut links: Vec<String> = (0..40)
+            .map(|_| {
+                clicks
+                    .recv_timeout(RESIDENT_PATIENCE)
+                    .unwrap()
+                    .links
+                    .remove(0)
+            })
+            .collect();
+        links.sort();
+        links.dedup();
+        assert_eq!(links.len(), 40);
+        assert!(clicks.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    #[test]
+    fn without_a_resident_the_sender_keeps_the_click() {
+        let folder = tempfile::tempdir().unwrap();
+        let start = Instant::now();
+        let missing = folder.path().join("never/made");
+        assert_eq!(
+            send(&missing, &click("https://a.example/")),
+            Sent::NoResident
+        );
+        assert_eq!(
+            send(folder.path(), &click("https://a.example/")),
+            Sent::NoResident
+        );
+        // One that ended leaves its socket behind.
+        drop(Resident::start(folder.path()).unwrap().unwrap());
+        assert!(folder.path().join(SOCKET).exists());
+        assert_eq!(
+            send(folder.path(), &click("https://a.example/")),
+            Sent::NoResident
+        );
+        assert!(start.elapsed() < PATIENCE, "{:?}", start.elapsed());
+        // And the next one can start.
+        let clicks = resident(folder.path());
+        assert_eq!(
+            send(folder.path(), &click("https://a.example/")),
+            Sent::Taken
+        );
+        clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+    }
+
+    #[test]
+    fn there_is_one_resident() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = Resident::start(folder.path()).unwrap().unwrap();
+        assert!(Resident::start(folder.path()).unwrap().is_none());
+        drop(first);
+        assert!(Resident::start(folder.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_click_that_the_sender_took_back_does_not_open() {
+        let folder = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(folder.path().join(SOCKET)).unwrap();
+        // The resident hangs until the sender has given up.
+        let sent = send(folder.path(), &click("https://a.example/"));
+        assert!(matches!(sent, Sent::Refused(_)), "{sent:?}");
+        let (stream, _) = listener.accept().unwrap();
+        assert!(accept(&stream).is_err());
+    }
+
+    #[test]
+    fn a_message_that_is_not_a_click_is_not_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        let clicks = resident(folder.path());
+        let mut newer = click("https://a.example/");
+        newer.version = VERSION + 1;
+        assert!(matches!(send(folder.path(), &newer), Sent::Refused(_)));
+        let stream = UnixStream::connect(folder.path().join(SOCKET)).unwrap();
+        write(&stream, "hello\nyours\n").unwrap();
+        assert!(clicks.recv_timeout(Duration::from_millis(200)).is_err());
+        assert_eq!(
+            send(folder.path(), &click("https://a.example/")),
+            Sent::Taken
+        );
+        clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn other_users_cannot_reach_the_socket() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let run = folder.path().join("run");
+        let _resident = Resident::start(&run).unwrap().unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&run), 0o700);
+        assert_eq!(mode(&run.join(SOCKET)), 0o600);
+    }
+
+    #[test]
+    fn a_trial_folder_has_a_resident_of_its_own() {
+        let folder =
+            folder_from(&|name| (name == crate::store::FOLDER_VARIABLE).then(|| "/trial".into()));
+        assert_eq!(folder.unwrap(), Path::new("/trial").join("run"));
+        assert!(folder_from(&|_| None).is_err());
+    }
+}

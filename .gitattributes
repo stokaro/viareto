@@ -11,3 +11,5 @@ crates/platform-windows/LICENSE -whitespace
 *.icns binary
 *.zip binary
 *.gz binary
+*.sqlite binary
+*.sqlite-wal binary

@@ -121,5 +121,6 @@ Sold once in the Mac App Store. A trial with every feature is a direct download;
 - It reproduces behavior, not appearance. Each platform's shell follows that platform's guidelines.
 - It always opens a link, including when a script hangs: scripts have a deadline and are interrupted.
 - Crash reports are off until the user turns them on.
+- It also lists the classic profiles of Firefox, not only the new profile groups. A profile outside the Firefox folder is left out.
 - Features that exist only because of the Mac App Store sandbox (the helper script, the folder grants) exist only in a sandboxed edition.
 - It builds its own catalogs of tracking parameters, redirect services and app links, under a license that allows selling the application.

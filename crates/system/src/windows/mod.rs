@@ -1,0 +1,303 @@
+//! Windows: the registry for the list of apps, their programs for starting
+//! them.
+
+mod ffi;
+mod registration;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use viareto_core::browsers::{self, Known};
+use viareto_core::feature::Platform;
+use viareto_core::link::Link;
+use viareto_core::ports::{
+    App, Availability, Catalog, HeldKeys, Launcher, NotOpened, Place, PortError, Session,
+};
+use viareto_core::request::{Key, Keys};
+use viareto_core::target::{AppId, Browser, Family, OpenOptions};
+use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
+
+use crate::found;
+use crate::profiles::DataFolder;
+use crate::registered::{self, Registered, Tree};
+
+/// How long a program that fails at once is waited for. A browser that starts
+/// or hands the link to a running one is not held up by this.
+const EARLY_FAILURE: Duration = Duration::from_millis(500);
+
+pub(crate) use ffi::give_foreground;
+pub use registration::Registrar;
+
+/// The services of this Windows session.
+#[derive(Clone, Debug, Default)]
+pub struct System {
+    /// A key of the user's that stands in for the whole registry.
+    root: Option<String>,
+}
+
+struct Hive {
+    key: &'static RegistryKey,
+    /// Put before every path.
+    base: String,
+}
+
+impl Hive {
+    fn open(&self, path: &str) -> Option<RegistryKey> {
+        self.key.open(format!("{}{path}", self.base)).ok()
+    }
+}
+
+impl Tree for Hive {
+    fn keys(&self, path: &str) -> Vec<String> {
+        self.open(path)
+            .and_then(|key| Some(key.keys().ok()?.collect()))
+            .unwrap_or_default()
+    }
+
+    fn names(&self, path: &str) -> Vec<String> {
+        self.open(path)
+            .and_then(|key| Some(key.values().ok()?.map(|(name, _)| name).collect()))
+            .unwrap_or_default()
+    }
+
+    fn text(&self, path: &str, name: &str) -> Option<String> {
+        let text = self.open(path)?.get_string(name).ok()?;
+        if text.starts_with('@') {
+            return ffi::resource_text(&text);
+        }
+        Some(expand(&text, &|name| std::env::var(name).ok()))
+    }
+}
+
+/// Fills variables such as `%ProgramFiles%`. A code such as `%1` stays.
+fn expand(text: &str, variable: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut parts = text.split('%');
+    let mut filled = parts.next().unwrap_or_default().to_owned();
+    let mut rest = parts.peekable();
+    while let Some(part) = rest.next() {
+        // A variable needs a percent sign after its name as well.
+        match (rest.peek().is_some() && !part.is_empty())
+            .then(|| variable(part))
+            .flatten()
+        {
+            Some(value) => {
+                filled.push_str(&value);
+                filled.push_str(rest.next().unwrap_or_default());
+            }
+            None => {
+                filled.push('%');
+                filled.push_str(part);
+            }
+        }
+    }
+    filled
+}
+
+impl System {
+    /// Reads the registrations below this key of the user instead of the
+    /// system's own.
+    pub fn in_key(root: impl Into<String>) -> System {
+        System {
+            root: Some(root.into()),
+        }
+    }
+
+    fn registered(&self) -> Vec<Registered> {
+        let hive = |key, base: &str| Hive {
+            key,
+            base: base.to_owned(),
+        };
+        match &self.root {
+            Some(root) => registered::apps(&[&hive(CURRENT_USER, &format!("{root}\\"))]),
+            None => registered::apps(&[&hive(CURRENT_USER, ""), &hive(LOCAL_MACHINE, "")]),
+        }
+    }
+
+    fn find(&self, id: &AppId) -> Option<Registered> {
+        self.registered()
+            .into_iter()
+            .find(|app| app.found.id == *id)
+    }
+}
+
+/// Chromium keeps its data in the local application data, Firefox in the part
+/// that can move with the user's account.
+fn data_folders(known: &Known) -> Vec<DataFolder> {
+    let base = match known.family {
+        Family::Firefox => "APPDATA",
+        _ => "LOCALAPPDATA",
+    };
+    let Some(base) = std::env::var_os(base).map(PathBuf::from) else {
+        return Vec::new();
+    };
+    known
+        .data(Platform::Windows)
+        .iter()
+        .map(|folder| {
+            let mut path = base.clone();
+            path.extend(Path::new(folder));
+            path.into()
+        })
+        .collect()
+}
+
+fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), PortError> {
+    let failed =
+        |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", program.display()));
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(folder) = program.parent().filter(|folder| folder.is_dir()) {
+        command.current_dir(folder);
+    }
+    let mut child = command.spawn().map_err(|error| failed(&error))?;
+    if !background {
+        ffi::give_foreground(child.id());
+    }
+    let started = Instant::now();
+    while started.elapsed() < EARLY_FAILURE {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(failed(&status)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => return Err(failed(&error)),
+        }
+    }
+    Ok(())
+}
+
+impl Catalog for System {
+    fn browsers(&self) -> Result<Vec<Browser>, PortError> {
+        let found = self
+            .registered()
+            .into_iter()
+            .map(|app| app.found)
+            // An uninstaller can leave its registration behind.
+            .filter(|found| found.path.is_file())
+            .collect();
+        Ok(found::list(found, Platform::Windows, true, &|_, known| {
+            data_folders(known)
+        }))
+    }
+
+    fn app(&self, id: &AppId) -> Option<App> {
+        self.find(id).map(|app| App {
+            id: app.found.id,
+            name: app.found.name,
+        })
+    }
+}
+
+impl Launcher for System {
+    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        let app = self
+            .find(place.app_id())
+            .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
+        let program = app.found.path.as_path();
+        let family = match place {
+            Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
+            Place::App { .. } => Family::Other,
+        };
+        if family != Family::Other || links.is_empty() {
+            let arguments = browsers::arguments(place, links, options, Platform::Windows);
+            return Ok(start(program, &arguments, options.background)?);
+        }
+        // The registered command has the place for one link.
+        for (opened, link) in links.iter().enumerate() {
+            let arguments = registered::arguments(&app.command, link.as_str());
+            start(program, &arguments, options.background)
+                .map_err(|error| NotOpened { opened, error })?;
+        }
+        Ok(())
+    }
+
+    fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
+        ffi::open(link.as_str()).map_err(PortError::new)
+    }
+}
+
+/// Virtual key codes.
+/// <https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes>
+const KEYS: &[(u16, Key)] = &[
+    (0x10, Key::Shift),
+    (0x11, Key::Control),
+    (0x12, Key::Alt),
+    (0x5B, Key::Meta),
+    (0x5C, Key::Meta),
+];
+
+impl HeldKeys for System {
+    fn held(&self) -> Availability<Keys> {
+        Availability::Available(
+            KEYS.iter()
+                .filter(|(code, _)| ffi::is_down(*code))
+                .map(|&(_, key)| key)
+                .collect(),
+        )
+    }
+}
+
+impl Session for System {
+    fn is_locked(&self) -> Availability<bool> {
+        ffi::is_session_locked().map_or(
+            Availability::unavailable("Windows does not say whether the session is locked"),
+            Availability::Available,
+        )
+    }
+
+    fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        let programs = ffi::running_programs();
+        if programs.is_empty() {
+            return Availability::unavailable("the list of processes cannot be read");
+        }
+        let registered = self.registered();
+        let runs = |id: &AppId| {
+            registered
+                .iter()
+                .find(|app| app.found.id == *id)
+                .is_some_and(|app| {
+                    let own = app.found.path.as_os_str();
+                    programs
+                        .iter()
+                        .any(|program| program.as_os_str().eq_ignore_ascii_case(own))
+                })
+        };
+        Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variables_are_filled_and_codes_stay() {
+        let filled = |text: &str| {
+            expand(text, &|name| {
+                (name == "ProgramFiles").then(|| r"C:\Program Files".to_owned())
+            })
+        };
+        assert_eq!(
+            filled(r#""%ProgramFiles%\b.exe" "%1""#),
+            r#""C:\Program Files\b.exe" "%1""#
+        );
+        assert_eq!(filled("%1 %2"), "%1 %2");
+        assert_eq!(filled("%Unknown%\\x 100%"), "%Unknown%\\x 100%");
+        assert_eq!(filled(""), "");
+    }
+
+    #[test]
+    fn the_system_answers_without_a_crash() {
+        let system = System::default();
+        assert!(system.browsers().is_ok());
+        assert!(matches!(system.held(), Availability::Available(_)));
+        let _ = system.is_locked();
+        assert_eq!(system.running(&[]), Availability::Available(Vec::new()));
+        assert!(!ffi::running_programs().is_empty());
+        assert_eq!(ffi::resource_text("@C:\\no\\such.dll,-1"), None);
+    }
+}

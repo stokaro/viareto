@@ -4,7 +4,7 @@
 
 Install [rustup](https://rustup.rs). The repository pins Rust **1.100.1** in `rust-toolchain.toml`; rustup selects it, with Clippy and rustfmt.
 
-The skeleton needs nothing else. Each shell names its native prerequisites here when it starts to use them: the macOS SDK for AppKit, the Windows SDK for the Windows shell, and the GTK 4 and libadwaita development packages on Linux.
+The core, the system crate and the CLI need a C compiler on Linux for the TLS library, and nothing else. Each shell names its native prerequisites here when it starts to use them: the macOS SDK for AppKit, the Windows SDK for the Windows shell, and the GTK 4 and libadwaita development packages on Linux.
 
 ## Shared build interface
 
@@ -31,17 +31,35 @@ cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo run --locked -p viareto-cli -- features
 cargo run --locked -p viareto-cli -- features --json
 cargo run --locked -p viareto-cli -- doctor --json
+cargo run --locked -p viareto-cli -- browsers
+cargo run --locked -p viareto-cli -- route --dry-run https://example.com/
+cargo run --locked -p viareto-system --example open -- APP https://example.com/
+cargo bench -p viareto-core
 cargo run --locked -p viareto
 ```
 
-The desktop program reports that it cannot route links yet and exits with status 2.
+`viareto LINK...` opens links where the rules say. Without a link the desktop program reports that it has no windows yet and exits with status 2. `viareto --resident` stays and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
 
 ## Command-line contract
 
 - Every `--json` document is one JSON object with `schema_version`. Adding a field keeps the version; removing a field or changing its meaning raises it.
-- Exit status 0 means the command did what it says. 64 is a command line the program does not understand. A command that exists and is not built yet exits with 2 and says so on standard error.
+- Exit status 0 means the command did what it says. 1 means that it could not. 64 is a command line the program does not understand. A command, or a part of one, that exists and is not built yet exits with 2 and says so on standard error.
 - Results go to standard output, diagnostics to standard error.
 - The CLI uses no toolkit and no display server. `cargo xtask layers` enforces it.
+
+- Every command explains itself with `--help`. The help and the parser use one table in `apps/viareto-cli/src/main.rs`.
+- A command that only shows something changes no file.
+
+| Command | Prints | `--json` |
+| --- | --- | --- |
+| `route --dry-run LINK...` | Where each link goes, what changed it and why | `decisions`, one per link in the order given, and `events` |
+| `rules test LINK` | The rule that matches, and why each one before it does not | `matched`, `tested`, `rules` |
+| `clean LINK...` | The cleaned links, one per line | `links` with `link`, `cleaned` and `removed` |
+| `browsers` | Name and identity of the installed browsers and their profiles | `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
+| `default-browser` | The app that opens web links | `is_viareto`, `http`, `https`, `current` with its identity, and `name` |
+| `default-browser set`, `remove` | What is left to do | none |
+| `settings export`, `import`, `reset` | See [settings.md](settings.md#moving-settings) | The export is a JSON document itself |
+| `features`, `doctor` | See below | `features`; the platform and the totals |
 
 `features` prints the [feature ledger](parity.md). `doctor` reports the platform of the build and how many features are built, planned and not available on it.
 

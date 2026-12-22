@@ -21,5 +21,8 @@ viareto-platform-linux.workspace = true
 [target.'cfg(windows)'.dependencies]
 viareto-platform-windows.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

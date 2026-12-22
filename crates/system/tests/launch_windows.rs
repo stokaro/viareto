@@ -1,0 +1,190 @@
+//! Starts a fake browser through the Windows launcher and looks at what
+//! arrives.
+//!
+//! The fake is a copy of this program: under the name `fake browser.exe` it
+//! writes its arguments to a file beside itself, one per line. It is
+//! registered below a key of its own, so no other app sees it.
+
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    on::main()
+}
+
+#[cfg(windows)]
+mod on {
+    use std::fs::{self, OpenOptions as FileOptions};
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::process::ExitCode;
+    use std::time::{Duration, Instant};
+
+    use viareto_core::link::Link;
+    use viareto_core::ports::fake::browser;
+    use viareto_core::ports::{Catalog as _, Launcher as _, NotOpened, Place};
+    use viareto_core::target::{Family, OpenOptions};
+    use viareto_system::System;
+    use windows_registry::CURRENT_USER;
+
+    const FAKE: &str = "fake browser";
+
+    /// Links with everything a command line could trip over.
+    const AWKWARD: &[&str] = &[
+        r#"https://a.example/?q="a b"&x=\"#,
+        r#"https://a.example/\\"c d\" --new-window"#,
+        "https://a.example/?w=%PATH%^&!x!|more>out",
+        "https://a.example/?u=%1&l=%L",
+    ];
+
+    struct Registration(String);
+
+    impl Drop for Registration {
+        fn drop(&mut self) {
+            let _ = CURRENT_USER.remove_tree(&self.0);
+        }
+    }
+
+    impl Registration {
+        fn set(&self, path: &str, name: &str, text: &str) {
+            CURRENT_USER
+                .create(format!(r"{}\Software\{path}", self.0))
+                .and_then(|key| key.set_string(name, text))
+                .expect("the registry takes a value");
+        }
+
+        fn browser(&self, id: &str, command: &str) {
+            let path = format!(r"Clients\StartMenuInternet\{id}");
+            self.set(&path, "", id);
+            self.set(&format!(r"{path}\shell\open\command"), "", command);
+        }
+    }
+
+    fn record(program: &Path) {
+        let mut text = String::new();
+        for argument in std::env::args().skip(1) {
+            text.push_str(&argument);
+            text.push('\n');
+        }
+        if text.is_empty() {
+            text.push_str("no arguments\n");
+        }
+        let log = program.with_file_name("log");
+        FileOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .expect("the log takes the arguments");
+    }
+
+    fn lines(log: &Path, count: usize) -> Vec<String> {
+        let start = Instant::now();
+        loop {
+            let text = fs::read_to_string(log).unwrap_or_default();
+            let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            if lines.len() >= count || start.elapsed() > Duration::from_secs(30) {
+                return lines;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    pub fn main() -> ExitCode {
+        let program = std::env::current_exe().expect("this program has a path");
+        if program.file_stem().is_some_and(|name| name == FAKE) {
+            record(&program);
+            return ExitCode::SUCCESS;
+        }
+
+        let folder = tempfile::tempdir().unwrap();
+        let fake = folder.path().join(format!("{FAKE}.exe"));
+        fs::copy(&program, &fake).unwrap();
+        let log = folder.path().join("log");
+        let root = Registration(format!(r"Software\ViaretoTest-{}", std::process::id()));
+        let quoted = format!("\"{}\"", fake.display());
+        root.browser("Firefox", &quoted);
+        // Without quotes, as old installers write it.
+        root.browser("Chromium", &fake.display().to_string());
+        root.browser("Gone", r"C:\no\such\program.exe");
+        root.set(
+            "RegisteredApplications",
+            "Reader",
+            r"Software\Reader\Capabilities",
+        );
+        root.set(r"Reader\Capabilities", "ApplicationName", "A Reader");
+        root.set(
+            r"Reader\Capabilities\URLAssociations",
+            "https",
+            "Reader.Url",
+        );
+        let copy = folder.path().join("copy");
+        fs::create_dir(&copy).unwrap();
+        let reader = copy.join(format!("{FAKE}.exe"));
+        fs::copy(&program, &reader).unwrap();
+        root.set(
+            r"Classes\Reader.Url\shell\open\command",
+            "",
+            &format!("\"{}\" --open \"%1\"", reader.display()),
+        );
+
+        let system = System::in_key(root.0.clone());
+        let listed: Vec<(String, bool)> = system
+            .browsers()
+            .unwrap()
+            .into_iter()
+            .map(|browser| (browser.name, browser.is_browser))
+            .collect();
+        // The two browsers share a program here, so one of them is left out,
+        // and the one without a program is not installed.
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert_eq!(listed[0], ("A Reader".to_owned(), false));
+
+        let links: Vec<Link> = AWKWARD
+            .iter()
+            .map(|text| Link::parse(text).expect("a link"))
+            .collect();
+        let sent: Vec<String> = links.iter().map(ToString::to_string).collect();
+        let open = |id: &str, family, private, links: &[Link], log: &Path, count| {
+            let _ = fs::remove_file(log);
+            let mut browser = browser(id, id, family);
+            browser.path = PathBuf::new();
+            let place = if private {
+                Place::Private { browser }
+            } else {
+                Place::Browser {
+                    browser,
+                    profile: None,
+                }
+            };
+            system.open(&place, links, OpenOptions::default())?;
+            Ok::<_, NotOpened>(lines(log, count))
+        };
+
+        let known = system.browsers().unwrap()[1].id.to_string();
+        assert_eq!(
+            open(&known, Family::Firefox, false, &links, &log, 4).unwrap(),
+            sent
+        );
+        assert_eq!(
+            open(&known, Family::Firefox, true, &links[..1], &log, 2).unwrap(),
+            ["--private-window", sent[0].as_str()]
+        );
+        assert_eq!(
+            open(&known, Family::Firefox, false, &[], &log, 1).unwrap(),
+            ["no arguments"]
+        );
+        let expected: Vec<&str> = sent.iter().flat_map(|link| ["--open", link]).collect();
+        assert_eq!(
+            open("Reader", Family::Other, false, &links, &copy.join("log"), 8).unwrap(),
+            expected
+        );
+        let error = open("Missing", Family::Other, false, &links, &log, 0).unwrap_err();
+        assert!(error.error.0.contains("is not installed"), "{error:?}");
+        let error = open("Gone", Family::Other, false, &links, &log, 0).unwrap_err();
+        assert_eq!(error.opened, 0);
+        println!("the fake browser got every link unchanged");
+        ExitCode::SUCCESS
+    }
+}

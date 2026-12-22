@@ -19,11 +19,23 @@ viareto-platform-windows = { path = "crates/platform-windows" }
 viareto-platform-linux = { path = "crates/platform-linux" }
 base64 = "0.23"
 idna = "1"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFError", "CFNumber", "CFString", "CFURL"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGSession"] }
+objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "LaunchServices", "LSConstants", "LSInfo"] }
 percent-encoding = "2.3"
+plist = { version = "1.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
+uds_windows = "1.2"
+ureq = { version = "3.6", default-features = false }
 url = "2.5"
+windows = { version = "0.101", default-features = false, features = ["std", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-registry = "0.101"
+x11rb = "0.14"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
