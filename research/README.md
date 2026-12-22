@@ -18,3 +18,16 @@ cargo run --release -- time
 ```
 
 `shell-macos` is under PolyForm Strict like the macOS shell, `shell-linux` under MIT. The app icons in the pictures stand in for browsers.
+
+## script-engine
+
+It answers [#5](https://github.com/stokaro/viareto/issues/5): which engine can run the users' scripts? `src/cases.rs` has the scripts and what has to come out, `src/interface.js` what a script sees. Every case runs in a process of its own. The results are in [the decision](../docs/decisions/script-engine.md).
+
+```sh
+cd research/script-engine
+cargo run --release -- check                   # add --features jsc before -- on macOS
+cargo run --release -- time
+cargo run --release -- standard FOLDER         # with urltestdata.json and setters_tests.json of web-platform-tests
+```
+
+The workflow `Research` runs the first two on every target.
