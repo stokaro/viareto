@@ -187,7 +187,11 @@ mod mac {
         bench.page("browsers");
         for (key, letter) in [("browser:firefox", "f"), ("browser:safari", "F")] {
             let field = format!("shown/{key}/letter");
-            assert!(bench.probe.focus(SETTINGS, &field));
+            assert!(
+                bench.probe.focus(SETTINGS, &field),
+                "{field}: {:#?}",
+                bench.lines()
+            );
             bench.probe.write(SETTINGS, letter);
             bench.go();
         }

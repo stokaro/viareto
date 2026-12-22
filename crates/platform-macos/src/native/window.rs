@@ -21,7 +21,7 @@ use viareto_ui_model::{
 };
 
 use super::controls::{Late, find};
-use super::{act, alert, form, images, is_hidden, press, report, text, with};
+use super::{act, alert, form, images, is_hidden, list, press, report, text, with};
 
 pub struct Window {
     pub frame: Frame,
@@ -331,9 +331,9 @@ impl Window {
         }
         if let Some(root) = self.window.contentView() {
             form::set(&root, sections(form), late);
-            // A list makes the views of its lines now and not later, so that
-            // the focus can go back to one of them.
+            // The focus can go back to a line of a list.
             root.layoutSubtreeIfNeeded();
+            list::make_lines(&root);
             // Another page starts at its beginning.
             if old.is_some_and(|old| old.page == form.page) {
                 focus.restore(&self.window, late);

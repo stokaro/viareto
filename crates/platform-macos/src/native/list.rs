@@ -600,6 +600,17 @@ pub fn context_menu(view: &NSView, row: usize) -> Option<Retained<NSMenu>> {
     table.source()?.context_menu(table, row)
 }
 
+/// Makes the views of all lines now. A table makes them when it draws, and
+/// until then a control in a line cannot get the focus.
+pub fn make_lines(root: &NSView) {
+    for view in root.subviews() {
+        match view.downcast_ref::<List>() {
+            Some(table) => table.prepareContentInRect(table.bounds()),
+            None => make_lines(&view),
+        }
+    }
+}
+
 /// Brings the list to the state of the description.
 pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
     let Some(table) = view.downcast_ref::<List>() else {
