@@ -1,0 +1,384 @@
+//! In-memory ports for tests. Each one records what it was asked and answers
+//! what the test put in.
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use super::{
+    Answer, App, Automations, Availability, Catalog, Clipboard, Clock, DefaultBrowser, HeldKeys,
+    Launcher, Network, NetworkError, NextStep, NotOpened, Place, PortError, Ports, Record,
+    Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp,
+    Store,
+};
+use crate::link::Link;
+use crate::request::{Keys, Source};
+use crate::target::{
+    AppId, AutomationTarget, Browser, Capabilities, Family, OpenOptions, Profile, ProfileId,
+};
+
+/// A browser of this family with everything the family can do.
+pub fn browser(id: &str, name: &str, family: Family) -> Browser {
+    let full = matches!(family, Family::Chromium | Family::Firefox);
+    Browser {
+        id: id.into(),
+        name: name.to_owned(),
+        family,
+        capabilities: Capabilities {
+            profiles: full,
+            private_window: full,
+            new_window: full,
+            background: family != Family::Chromium,
+        },
+        path: PathBuf::from(format!("/Applications/{name}.app")),
+        is_browser: true,
+        profiles: Vec::new(),
+        data: None,
+        profiles_unknown: None,
+    }
+}
+
+pub fn profile(id: &str, name: &str) -> Profile {
+    Profile {
+        id: ProfileId::new(id),
+        name: name.to_owned(),
+        picture: None,
+    }
+}
+
+/// One launch the core asked for.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Launched {
+    pub place: String,
+    pub links: Vec<String>,
+    pub options: OpenOptions,
+}
+
+type ScriptFn = Box<dyn Fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>>;
+
+/// A whole system in memory.
+pub struct FakeSystem {
+    pub browsers: RefCell<Vec<Browser>>,
+    pub apps: RefCell<Vec<App>>,
+    /// Browsers and apps that are installed and do not start.
+    pub broken: RefCell<Vec<AppId>>,
+    /// Apps that fail after this many links.
+    pub breaks_after: RefCell<Vec<(AppId, usize)>>,
+    pub launched: RefCell<Vec<Launched>>,
+    pub handed_over: RefCell<Vec<String>>,
+    pub automations: RefCell<Vec<String>>,
+    pub locked: RefCell<Availability<bool>>,
+    pub running: RefCell<Availability<Vec<AppId>>>,
+    pub keys: RefCell<Availability<Keys>>,
+    pub source: RefCell<Source>,
+    /// What the network answers for a link. Every other link fails.
+    pub answers: RefCell<BTreeMap<String, Result<Answer, NetworkError>>>,
+    pub asked: RefCell<Vec<String>>,
+    pub script: RefCell<ScriptFn>,
+    pub now: Cell<Duration>,
+    /// How far the clock moves whenever it is read.
+    pub tick: Cell<Duration>,
+    pub clipboard: RefCell<Option<String>>,
+    pub default_browser: RefCell<Availability<DefaultBrowser>>,
+}
+
+impl Default for FakeSystem {
+    fn default() -> FakeSystem {
+        FakeSystem {
+            browsers: RefCell::default(),
+            apps: RefCell::default(),
+            broken: RefCell::default(),
+            breaks_after: RefCell::default(),
+            launched: RefCell::default(),
+            handed_over: RefCell::default(),
+            automations: RefCell::default(),
+            locked: RefCell::new(Availability::Available(false)),
+            running: RefCell::new(Availability::Available(Vec::new())),
+            keys: RefCell::new(Availability::Available(Keys::NONE)),
+            source: RefCell::new(Source::Unknown("a fake".to_owned())),
+            answers: RefCell::default(),
+            asked: RefCell::default(),
+            script: RefCell::new(Box::new(|_| Err(ScriptError::Unavailable))),
+            now: Cell::default(),
+            tick: Cell::default(),
+            clipboard: RefCell::default(),
+            default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
+        }
+    }
+}
+
+impl FakeSystem {
+    /// A system with Firefox, Chrome with two profiles, and Safari.
+    pub fn with_browsers() -> FakeSystem {
+        let system = FakeSystem::default();
+        let mut chrome = browser("chrome", "Chrome", Family::Chromium);
+        chrome.profiles = vec![profile("Default", "Home"), profile("Profile 1", "Work")];
+        *system.browsers.borrow_mut() = vec![
+            browser("firefox", "Firefox", Family::Firefox),
+            chrome,
+            browser("safari", "Safari", Family::Safari),
+        ];
+        system
+    }
+
+    pub fn ports(&self) -> Ports<'_> {
+        Ports {
+            catalog: self,
+            launcher: self,
+            automations: self,
+            session: self,
+            network: self,
+            scripts: self,
+            clock: self,
+        }
+    }
+
+    pub fn redirect(&self, from: &str, to: &str) {
+        self.answers
+            .borrow_mut()
+            .insert(from.to_owned(), Ok(Answer::Redirect(to.to_owned())));
+    }
+
+    /// Replaces the script engine. The function gets the script and the link
+    /// and returns the new link.
+    pub fn script_engine(
+        &self,
+        engine: impl Fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> + 'static,
+    ) {
+        *self.script.borrow_mut() = Box::new(engine);
+    }
+
+    /// The places and links of every launch, for a short comparison.
+    pub fn opened(&self) -> Vec<(String, Vec<String>)> {
+        self.launched
+            .borrow()
+            .iter()
+            .map(|launched| (launched.place.clone(), launched.links.clone()))
+            .collect()
+    }
+}
+
+impl Catalog for FakeSystem {
+    fn browsers(&self) -> Result<Vec<Browser>, PortError> {
+        Ok(self.browsers.borrow().clone())
+    }
+
+    fn app(&self, id: &AppId) -> Option<App> {
+        self.apps.borrow().iter().find(|app| &app.id == id).cloned()
+    }
+}
+
+impl Launcher for FakeSystem {
+    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        if self.broken.borrow().contains(place.app_id()) {
+            return Err(PortError::new("it does not start").into());
+        }
+        let limit = self
+            .breaks_after
+            .borrow()
+            .iter()
+            .find(|(app, _)| app == place.app_id())
+            .map(|&(_, limit)| limit)
+            .filter(|&limit| limit < links.len());
+        let links = &links[..limit.unwrap_or(links.len())];
+        self.launched.borrow_mut().push(Launched {
+            place: place.name(),
+            links: links.iter().map(ToString::to_string).collect(),
+            options,
+        });
+        match limit {
+            Some(opened) => Err(NotOpened {
+                opened,
+                error: PortError::new("it stopped"),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
+        self.handed_over.borrow_mut().push(link.to_string());
+        Ok(())
+    }
+}
+
+impl Automations for FakeSystem {
+    fn run(&self, automation: &AutomationTarget, _: &[Link]) -> Result<(), PortError> {
+        self.automations.borrow_mut().push(automation.run.clone());
+        Ok(())
+    }
+}
+
+impl Session for FakeSystem {
+    fn is_locked(&self) -> Availability<bool> {
+        self.locked.borrow().clone()
+    }
+
+    fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        match &*self.running.borrow() {
+            Availability::Available(running) => Availability::Available(
+                running
+                    .iter()
+                    .filter(|app| apps.contains(app))
+                    .cloned()
+                    .collect(),
+            ),
+            Availability::Unavailable(why) => Availability::Unavailable(why.clone()),
+        }
+    }
+}
+
+impl HeldKeys for FakeSystem {
+    fn held(&self) -> Availability<Keys> {
+        self.keys.borrow().clone()
+    }
+}
+
+impl SourceApps for FakeSystem {
+    fn source(&self) -> Source {
+        self.source.borrow().clone()
+    }
+}
+
+impl Network for FakeSystem {
+    fn ask(&self, link: &Link, _: Duration) -> Result<Answer, NetworkError> {
+        self.asked.borrow_mut().push(link.to_string());
+        self.answers
+            .borrow()
+            .get(link.as_str())
+            .cloned()
+            .unwrap_or_else(|| Err(NetworkError::Failed("no such host".to_owned())))
+    }
+}
+
+impl ScriptEngine for FakeSystem {
+    fn run(&self, input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
+        (self.script.borrow())(input)
+    }
+}
+
+impl Clock for FakeSystem {
+    fn now(&self) -> Duration {
+        self.now.set(self.now.get() + self.tick.get());
+        self.now.get()
+    }
+}
+
+impl Clipboard for FakeSystem {
+    fn text(&self) -> Result<Option<String>, PortError> {
+        Ok(self.clipboard.borrow().clone())
+    }
+
+    fn set_text(&self, text: &str) -> Result<(), PortError> {
+        *self.clipboard.borrow_mut() = Some(text.to_owned());
+        Ok(())
+    }
+}
+
+impl Registration for FakeSystem {
+    fn status(&self) -> Result<Availability<DefaultBrowser>, PortError> {
+        Ok(self.default_browser.borrow().clone())
+    }
+
+    fn request(&self) -> Result<NextStep, PortError> {
+        Ok(NextStep::Consent)
+    }
+
+    fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
+        *self.default_browser.borrow_mut() = Availability::Available(DefaultBrowser::default());
+        Ok(())
+    }
+}
+
+/// Files in memory.
+#[derive(Default)]
+pub struct FakeStore {
+    pub files: RefCell<BTreeMap<String, Vec<u8>>>,
+    pub writes: Cell<u32>,
+    /// Every write fails with this.
+    pub refuse_writes: RefCell<Option<String>>,
+}
+
+impl FakeStore {
+    pub fn with_settings(content: &str) -> FakeStore {
+        let store = FakeStore::default();
+        store
+            .files
+            .borrow_mut()
+            .insert(Record::Settings.file_name().to_owned(), content.into());
+        store
+    }
+
+    pub fn content(&self, record: Record) -> Option<String> {
+        let files = self.files.borrow();
+        let content = files.get(record.file_name())?;
+        Some(String::from_utf8(content.clone()).expect("a test stores text"))
+    }
+}
+
+impl Store for FakeStore {
+    fn read(&self, record: Record) -> Result<Option<Vec<u8>>, PortError> {
+        Ok(self.files.borrow().get(record.file_name()).cloned())
+    }
+
+    fn replace(&self, record: Record, content: &[u8]) -> Result<(), PortError> {
+        if let Some(why) = &*self.refuse_writes.borrow() {
+            return Err(PortError::new(why.clone()));
+        }
+        self.writes.set(self.writes.get() + 1);
+        self.files
+            .borrow_mut()
+            .insert(record.file_name().to_owned(), content.to_vec());
+        Ok(())
+    }
+
+    fn set_aside(&self, record: Record) -> Result<String, PortError> {
+        let name = format!("{}.damaged", record.file_name());
+        let mut files = self.files.borrow_mut();
+        if let Some(content) = files.remove(record.file_name()) {
+            files.insert(name.clone(), content);
+        }
+        Ok(name)
+    }
+
+    fn stamp(&self, record: Record) -> Option<Stamp> {
+        let files = self.files.borrow();
+        let content = files.get(record.file_name())?;
+        Some(Stamp(String::from_utf8_lossy(content).into_owned()))
+    }
+
+    fn exclusive(&self, work: &mut dyn FnMut() -> Result<(), PortError>) -> Result<(), PortError> {
+        work()
+    }
+
+    fn remove_all(&self) -> Result<Vec<String>, PortError> {
+        let files = std::mem::take(&mut *self.files.borrow_mut());
+        Ok(files.into_keys().collect())
+    }
+}
+
+impl<S: Store> Store for &S {
+    fn read(&self, record: Record) -> Result<Option<Vec<u8>>, PortError> {
+        (**self).read(record)
+    }
+
+    fn replace(&self, record: Record, content: &[u8]) -> Result<(), PortError> {
+        (**self).replace(record, content)
+    }
+
+    fn set_aside(&self, record: Record) -> Result<String, PortError> {
+        (**self).set_aside(record)
+    }
+
+    fn stamp(&self, record: Record) -> Option<Stamp> {
+        (**self).stamp(record)
+    }
+
+    fn exclusive(&self, work: &mut dyn FnMut() -> Result<(), PortError>) -> Result<(), PortError> {
+        (**self).exclusive(work)
+    }
+
+    fn remove_all(&self) -> Result<Vec<String>, PortError> {
+        (**self).remove_all()
+    }
+}

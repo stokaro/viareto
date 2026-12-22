@@ -1,0 +1,675 @@
+//! What Viareto knows about browsers: which family one belongs to, how its
+//! profiles are stored, and which switches open a link in one.
+//!
+//! The knowledge about single browsers is data, in `data/browsers.json`. A
+//! browser that is not there still opens links; it only has no profiles and
+//! no private window.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::feature::Platform;
+use crate::link::Link;
+use crate::ports::Place;
+use crate::target::{AppId, Capabilities, Family, OpenOptions, Profile, ProfileId, is_below};
+
+/// Viareto's own identities. It is never listed as a browser and never gets a
+/// link from itself.
+pub const OWN_IDS: &[&str] = &["com.stokaro.viareto", "viareto"];
+
+const DATA: &str = include_str!("../data/browsers.json");
+
+/// What is known about one browser.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Known {
+    /// The name of the entry, for diagnostics.
+    pub key: String,
+    pub family: Family,
+    /// The switch for a private window, when it is not the family's own.
+    #[serde(default)]
+    private: Option<String>,
+    /// Whether a link can be opened in a chosen profile.
+    #[serde(default = "yes")]
+    profiles: bool,
+    #[serde(default = "yes", rename = "private-window")]
+    private_window: bool,
+    #[serde(default)]
+    macos: Vec<String>,
+    #[serde(default)]
+    windows: Vec<String>,
+    #[serde(default)]
+    linux: Vec<String>,
+    #[serde(default)]
+    data: DataFolders,
+    /// Where and when an identity was seen on an installation. An entry
+    /// without it was not checked against one yet; a wrong identity only
+    /// means that the browser is treated as one of an unknown family.
+    #[serde(default)]
+    #[expect(dead_code, reason = "evidence for a reader")]
+    checked: Option<String>,
+}
+
+/// Where a browser keeps its data on each platform, relative to the folder
+/// the platform has for it. The first one that has the browser's list of
+/// profiles counts.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DataFolders {
+    #[serde(default)]
+    macos: Vec<String>,
+    #[serde(default)]
+    windows: Vec<String>,
+    /// Below the configuration folder, or below the home folder when it
+    /// starts with `~/`.
+    #[serde(default)]
+    linux: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Router {
+    #[expect(dead_code, reason = "for a reader")]
+    name: String,
+    ids: Vec<String>,
+    #[expect(dead_code, reason = "evidence for a reader")]
+    source: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Registry {
+    #[expect(dead_code, reason = "the only version so far")]
+    schema_version: u32,
+    browsers: Vec<Known>,
+    routers: Vec<Router>,
+}
+
+static REGISTRY: LazyLock<Registry> =
+    LazyLock::new(|| serde_json::from_str(DATA).expect("a test reads the committed registry"));
+
+/// The entry for a browser.
+pub fn known(id: &AppId, platform: Platform) -> Option<&'static Known> {
+    REGISTRY.browsers.iter().find(|known| {
+        known
+            .ids(platform)
+            .iter()
+            .any(|listed| is_named(id.as_str(), listed, platform))
+    })
+}
+
+/// Whether the app is Viareto or another link router. Neither is a place to
+/// send a link to: it would only be routed again.
+pub fn is_router(id: &AppId) -> bool {
+    OWN_IDS.iter().any(|own| *id == AppId::new(*own))
+        || REGISTRY
+            .routers
+            .iter()
+            .flat_map(|router| &router.ids)
+            .any(|listed| *id == AppId::new(listed.as_str()))
+}
+
+/// Windows adds a suffix to the name of a browser that was installed for one
+/// user or more than once: `Firefox-308046B0AF4A39CB`,
+/// `Google Chrome.ABCDEFGH`.
+fn is_named(id: &str, listed: &str, platform: Platform) -> bool {
+    if platform != Platform::Windows {
+        return id.eq_ignore_ascii_case(listed);
+    }
+    let Some(start) = id.get(..listed.len()) else {
+        return false;
+    };
+    let rest = &id[listed.len()..];
+    start.eq_ignore_ascii_case(listed)
+        && (rest.is_empty()
+            || (rest.starts_with(['.', '-'])
+                && rest.len() > 1
+                && rest[1..].bytes().all(|byte| byte.is_ascii_alphanumeric())))
+}
+
+impl Known {
+    fn ids(&self, platform: Platform) -> &[String] {
+        match platform {
+            Platform::Macos => &self.macos,
+            Platform::Windows => &self.windows,
+            Platform::Linux => &self.linux,
+        }
+    }
+
+    /// The folders the browser may keep its data in.
+    pub fn data(&self, platform: Platform) -> &[String] {
+        match platform {
+            Platform::Macos => &self.data.macos,
+            Platform::Windows => &self.data.windows,
+            Platform::Linux => &self.data.linux,
+        }
+    }
+}
+
+/// What a browser can do, from its registry entry.
+pub fn capabilities(known: Option<&Known>, platform: Platform) -> Capabilities {
+    let family = known.map_or(Family::Other, |known| known.family);
+    let switches = matches!(family, Family::Chromium | Family::Firefox);
+    Capabilities {
+        profiles: switches && known.is_some_and(|known| known.profiles),
+        private_window: switches && known.is_some_and(|known| known.private_window),
+        new_window: switches,
+        // Chromium brings itself forward on macOS whatever the launch asks
+        // for. Elsewhere the option is an attempt for every browser.
+        background: platform != Platform::Macos || family != Family::Chromium,
+    }
+}
+
+/// The arguments that open links in a place, for a browser's program. A link
+/// always starts with its scheme, so none can be read as a switch.
+pub fn arguments(
+    place: &Place,
+    links: &[Link],
+    options: OpenOptions,
+    platform: Platform,
+) -> Vec<String> {
+    let links = links.iter().map(ToString::to_string);
+    let (browser, profile, private) = match place {
+        Place::Browser { browser, profile } => (browser, profile.as_ref(), false),
+        Place::Private { browser } => (browser, None, true),
+        Place::App { .. } => return links.collect(),
+    };
+    let mut arguments = Vec::new();
+    match browser.family {
+        Family::Chromium => {
+            if let Some(profile) = profile {
+                arguments.push(format!("--profile-directory={profile}"));
+            }
+            if private {
+                let switch = known(&browser.id, platform)
+                    .and_then(|known| known.private.as_deref())
+                    .unwrap_or("--incognito");
+                arguments.push(switch.to_owned());
+            } else if options.new_window {
+                arguments.push("--new-window".to_owned());
+            }
+            arguments.extend(links);
+        }
+        Family::Firefox => {
+            // The name of a profile can change, and two can share one. Its
+            // folder is what Firefox itself uses to start one.
+            if let (Some(profile), Some(data)) = (profile, &browser.data) {
+                let mut folder = data.clone();
+                folder.extend(Path::new(profile.as_str()));
+                arguments.push("--profile".to_owned());
+                arguments.push(folder.display().to_string());
+            }
+            let switch = match (private, options.new_window) {
+                (true, _) => Some("--private-window"),
+                (false, true) => Some("--new-window"),
+                (false, false) => None,
+            };
+            let before = arguments.len();
+            for link in links {
+                arguments.extend(switch.map(str::to_owned));
+                arguments.push(link);
+            }
+            if private && arguments.len() == before {
+                arguments.push("--private-window".to_owned());
+            }
+        }
+        Family::Safari | Family::Other => arguments.extend(links),
+    }
+    arguments
+}
+
+/// The profiles in the `Local State` file of a Chromium browser. Unknown and
+/// broken parts are passed over. `data` is the folder the file is in.
+pub fn chromium_profiles(local_state: &[u8], data: &Path) -> Vec<Profile> {
+    let Ok(state) = serde_json::from_slice::<Value>(local_state) else {
+        return Vec::new();
+    };
+    let Some(cache) = state["profile"]["info_cache"].as_object() else {
+        return Vec::new();
+    };
+    let order: Vec<&str> = state["profile"]["profiles_order"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let place = |folder: &str| {
+        let listed = order.iter().position(|listed| *listed == folder);
+        (
+            listed.unwrap_or(usize::MAX),
+            folder != "Default",
+            folder.len(),
+            folder.to_owned(),
+        )
+    };
+    let mut profiles: Vec<Profile> = cache
+        .iter()
+        // The profile is a folder beside the file. A name that leads
+        // elsewhere is not one.
+        .filter(|(folder, _)| is_plain_name(folder))
+        .map(|(folder, entry)| {
+            let text = |name: &str| {
+                entry[name]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+            };
+            let picture = text("gaia_picture_file_name")
+                .filter(|name| is_plain_name(name))
+                .map(|name| data.join(folder).join(name));
+            Profile {
+                id: ProfileId::new(folder.as_str()),
+                name: text("name").unwrap_or(folder).to_owned(),
+                picture,
+            }
+        })
+        .collect();
+    profiles.sort_by_cached_key(|profile| place(profile.id.as_str()));
+    profiles
+}
+
+/// A profile in the `profiles.ini` of a Firefox browser.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Listed {
+    pub profile: Profile,
+    /// The group the profile stands for, since Firefox 138. The file only
+    /// has the profile of the group that was used last.
+    pub group: Option<String>,
+}
+
+/// A profile in the database of a profile group.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Member {
+    pub path: String,
+    pub name: String,
+    /// The name of a picture of Firefox, or of a file of the user's.
+    pub avatar: String,
+}
+
+/// The profiles in the `profiles.ini` of a Firefox browser. The identity is
+/// the path in the file: it stays when the user renames the profile. One
+/// outside the browser's folder is left out.
+pub fn firefox_profiles(profiles_ini: &str) -> Vec<Listed> {
+    let mut sections: Vec<(u32, BTreeMap<String, String>)> = Vec::new();
+    let mut in_profile = false;
+    for line in profiles_ini.lines().map(str::trim) {
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            let number = name
+                .strip_prefix("Profile")
+                .and_then(|number| number.parse().ok());
+            in_profile = number.is_some();
+            sections.extend(number.map(|number| (number, BTreeMap::new())));
+        } else if in_profile
+            && let (Some((_, section)), Some((key, value))) =
+                (sections.last_mut(), line.split_once('='))
+        {
+            section.insert(key.trim().to_ascii_lowercase(), value.trim().to_owned());
+        }
+    }
+    sections.sort_by_key(|(number, _)| *number);
+    sections
+        .into_iter()
+        .filter_map(|(_, mut section)| {
+            let path = section.remove("path").filter(|path| is_below(path))?;
+            if section.get("isrelative").is_some_and(|value| value == "0") {
+                return None;
+            }
+            Some(Listed {
+                profile: Profile {
+                    name: section
+                        .remove("name")
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| path.clone()),
+                    id: ProfileId::new(path),
+                    picture: None,
+                },
+                group: section.remove("storeid").filter(|id| is_plain_name(id)),
+            })
+        })
+        .collect()
+}
+
+/// Puts the members of each group in the place of the profile that stands
+/// for it. `read` returns the members of a group, or nothing when its
+/// database cannot be read; the profile then stays as it is.
+pub fn with_groups(
+    listed: Vec<Listed>,
+    data: &Path,
+    mut read: impl FnMut(&str) -> Vec<Member>,
+) -> Vec<Profile> {
+    let mut profiles: Vec<Profile> = Vec::new();
+    for Listed { profile, group } in listed {
+        let members: Vec<Profile> = group
+            .map(|group| read(&group))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|member| Member {
+                // `profiles.ini` has slashes on every system, the database
+                // of a group has backslashes on Windows.
+                path: member.path.replace('\\', "/"),
+                ..member
+            })
+            .filter(|member| is_below(&member.path))
+            .map(|member| Profile {
+                name: match member.name.trim() {
+                    "" => member.path.clone(),
+                    name => name.to_owned(),
+                },
+                id: ProfileId::new(member.path),
+                picture: is_plain_name(&member.avatar)
+                    .then(|| data.join(GROUPS).join("avatars").join(member.avatar)),
+            })
+            .collect();
+        let entries = if members.is_empty() {
+            vec![profile]
+        } else {
+            members
+        };
+        for entry in entries {
+            if !profiles.iter().any(|profile| profile.id == entry.id) {
+                profiles.push(entry);
+            }
+        }
+    }
+    profiles
+}
+
+/// The folder of a Firefox browser's data with a database per profile group.
+pub const GROUPS: &str = "Profile Groups";
+
+/// One folder or file name, without a way out of its folder.
+fn is_plain_name(name: &str) -> bool {
+    is_below(name) && !name.contains('/')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::fake::browser;
+    use crate::target::Browser;
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_registry_is_readable_and_names_each_identity_once() {
+        for platform in Platform::ALL {
+            let mut seen = BTreeSet::new();
+            for known in &REGISTRY.browsers {
+                for id in known.ids(platform) {
+                    assert!(seen.insert(id.to_lowercase()), "{id} is listed twice");
+                    assert_eq!(
+                        super::known(&AppId::new(id), platform).unwrap().key,
+                        known.key
+                    );
+                }
+            }
+        }
+        let keys: BTreeSet<&str> = REGISTRY.browsers.iter().map(|b| b.key.as_str()).collect();
+        assert_eq!(keys.len(), REGISTRY.browsers.len());
+    }
+
+    #[test]
+    fn channels_of_one_browser_are_browsers_of_their_own() {
+        let key = |id: &str, platform| known(&id.into(), platform).map(|known| known.key.as_str());
+        assert_eq!(key("com.google.chrome", Platform::Macos), Some("chrome"));
+        assert_eq!(
+            key("com.google.Chrome.beta", Platform::Macos),
+            Some("chrome-beta")
+        );
+        assert_eq!(
+            key("Google Chrome.4NHGW", Platform::Windows),
+            Some("chrome")
+        );
+        assert_eq!(
+            key("Google Chrome Beta", Platform::Windows),
+            Some("chrome-beta")
+        );
+        assert_eq!(
+            key("Firefox-308046B0AF4A39CB", Platform::Windows),
+            Some("firefox")
+        );
+        assert_eq!(key("Firefox-", Platform::Windows), None);
+        assert_eq!(key("Firefoxy", Platform::Windows), None);
+        assert_eq!(key("google-chrome.x", Platform::Linux), None);
+        assert_eq!(key("net.kovidgoyal.kitty", Platform::Macos), None);
+    }
+
+    #[test]
+    fn viareto_and_other_routers_are_no_destination() {
+        for id in [
+            "com.sindresorhus.velja",
+            "Hurl",
+            "viareto",
+            "com.stokaro.viareto",
+        ] {
+            assert!(is_router(&id.into()), "{id}");
+        }
+        assert!(!is_router(&"com.google.Chrome".into()));
+    }
+
+    #[test]
+    fn capabilities_follow_the_family_and_the_entry() {
+        let of = |id: &str, platform| capabilities(known(&id.into(), platform), platform);
+        let chrome = of("com.google.Chrome", Platform::Macos);
+        assert!(chrome.profiles && chrome.private_window && chrome.new_window);
+        assert!(!chrome.background);
+        assert!(of("Google Chrome", Platform::Windows).background);
+        let opera = of("com.operasoftware.Opera", Platform::Macos);
+        assert!(!opera.profiles && opera.private_window);
+        let safari = of("com.apple.Safari", Platform::Macos);
+        assert!(safari.background && !safari.private_window && !safari.new_window);
+        let other = of("net.kovidgoyal.kitty", Platform::Macos);
+        assert!(other.background && !other.profiles && !other.private_window);
+    }
+
+    #[test]
+    fn each_family_gets_its_own_switches() {
+        let links: Vec<Link> = ["https://a.example/?x=1 2", "https://b.example/"]
+            .map(|link| Link::parse(link).unwrap())
+            .to_vec();
+        let window = OpenOptions {
+            new_window: true,
+            background: false,
+        };
+        let plain = OpenOptions::default();
+        let arguments = |place: &Place, links: &[Link], options| {
+            super::arguments(place, links, options, Platform::Macos)
+        };
+        let place = |id: &str, family, profile: Option<&str>| Place::Browser {
+            browser: Browser {
+                data: Some("/data".into()),
+                ..browser(id, "B", family)
+            },
+            profile: profile.map(ProfileId::new),
+        };
+        let private = |id: &str, family| Place::Private {
+            browser: browser(id, "B", family),
+        };
+        let (a, b) = (links[0].as_str(), links[1].as_str());
+
+        let chrome = place("com.google.Chrome", Family::Chromium, Some("Profile 1"));
+        assert_eq!(
+            arguments(&chrome, &links, plain),
+            ["--profile-directory=Profile 1", a, b]
+        );
+        assert_eq!(
+            arguments(&chrome, &links[..1], window),
+            ["--profile-directory=Profile 1", "--new-window", a]
+        );
+        let chrome = private("com.google.Chrome", Family::Chromium);
+        assert_eq!(arguments(&chrome, &links[..1], window), ["--incognito", a]);
+        let edge = private("com.microsoft.edgemac", Family::Chromium);
+        assert_eq!(arguments(&edge, &[], plain), ["--inprivate"]);
+
+        let firefox = place("org.mozilla.firefox", Family::Firefox, Some("Profiles/x"));
+        // With the separators of the system the test runs on.
+        let folder: PathBuf = ["/data", "Profiles", "x"].iter().collect();
+        assert_eq!(
+            arguments(&firefox, &links, plain),
+            ["--profile", folder.to_str().unwrap(), a, b]
+        );
+        let firefox = place("org.mozilla.firefox", Family::Firefox, None);
+        assert_eq!(
+            arguments(&firefox, &links, window),
+            ["--new-window", a, "--new-window", b]
+        );
+        let firefox = private("org.mozilla.firefox", Family::Firefox);
+        assert_eq!(
+            arguments(&firefox, &links, window),
+            ["--private-window", a, "--private-window", b]
+        );
+        assert_eq!(arguments(&firefox, &[], plain), ["--private-window"]);
+
+        let safari = place("com.apple.Safari", Family::Safari, None);
+        assert_eq!(arguments(&safari, &links, window), [a, b]);
+    }
+
+    #[test]
+    fn chromium_profiles_are_read_tolerantly_and_in_the_users_order() {
+        let state = br#"{
+            "other": 1,
+            "profile": {
+                "profiles_order": ["Profile 2", "Default"],
+                "info_cache": {
+                    "Default": { "name": "Home", "gaia_picture_file_name": "Google Profile Picture.png" },
+                    "Profile 10": { "name": " " },
+                    "Profile 2": { "name": "Work", "gaia_picture_file_name": "../../x.png", "new": {} },
+                    "Profile 3": null,
+                    "../outside": { "name": "Bad" },
+                    "": {}
+                }
+            }
+        }"#;
+        let profiles = chromium_profiles(state, Path::new("/data"));
+        let names: Vec<(&str, &str)> = profiles
+            .iter()
+            .map(|profile| (profile.id.as_str(), profile.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Profile 2", "Work"),
+                ("Default", "Home"),
+                ("Profile 3", "Profile 3"),
+                ("Profile 10", "Profile 10"),
+            ]
+        );
+        assert_eq!(profiles[0].picture, None);
+        assert_eq!(
+            profiles[1].picture.as_deref(),
+            Some(Path::new("/data/Default/Google Profile Picture.png"))
+        );
+        for broken in ["", "[]", "{", r#"{"profile":3}"#] {
+            assert!(chromium_profiles(broken.as_bytes(), Path::new("/data")).is_empty());
+        }
+    }
+
+    #[test]
+    fn firefox_profiles_keep_their_identity_through_a_rename() {
+        let ini = "[Install4F96D1932A9F858E]\nDefault=Profiles/a.default\nLocked=1\n\n\
+                   [Profile1]\nName=Work\nIsRelative=1\nPath=Profiles/b.work\n\n\
+                   [Profile0]\r\nName=default-release\r\nIsRelative=1\r\nPath=Profiles/a.default\r\nDefault=1\r\nStoreID=13d360c2\r\n\
+                   [Profile2]\nName=Elsewhere\nIsRelative=0\nPath=/mnt/profile\n\
+                   [Profile3]\nName=Bad\nIsRelative=1\nPath=../../etc\n\
+                   [Profile4]\nName=No path\n\
+                   [Profile5]\nPath=Profiles/c\nStoreID=../x\n\
+                   [General]\nPath=Profiles/no\nVersion=2\n";
+        let profiles = firefox_profiles(ini);
+        let found: Vec<(&str, &str, Option<&str>)> = profiles
+            .iter()
+            .map(|listed| {
+                (
+                    listed.profile.id.as_str(),
+                    listed.profile.name.as_str(),
+                    listed.group.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Profiles/a.default", "default-release", Some("13d360c2")),
+                ("Profiles/b.work", "Work", None),
+                ("Profiles/c", "Profiles/c", None),
+            ]
+        );
+        let renamed = firefox_profiles(&ini.replace("Name=Work", "Name=Job"));
+        assert_eq!(renamed[1].profile.id, profiles[1].profile.id);
+        assert_eq!(renamed[1].profile.name, "Job");
+        assert!(firefox_profiles("").is_empty());
+    }
+
+    #[test]
+    fn a_group_takes_the_place_of_the_profile_that_stands_for_it() {
+        let ini = "[Profile0]\nName=default-release\nPath=Profiles/a\nStoreID=g\n\
+                   [Profile1]\nName=Old\nPath=Profiles/b\n\
+                   [Profile2]\nName=Gone\nPath=Profiles/c\nStoreID=lost\n";
+        let member = |path: &str, name: &str, avatar: &str| Member {
+            path: path.to_owned(),
+            name: name.to_owned(),
+            avatar: avatar.to_owned(),
+        };
+        let profiles = with_groups(firefox_profiles(ini), Path::new("/data"), |group| {
+            if group != "g" {
+                return Vec::new();
+            }
+            vec![
+                member("Profiles/a", "Home", "../../secret"),
+                member("Profiles\\d", " Work ", "0b7f-picture"),
+                member("../outside", "Bad", "star"),
+                member("Profiles/b", "Moved into the group", "star"),
+            ]
+        });
+        let names: Vec<(&str, &str)> = profiles
+            .iter()
+            .map(|profile| (profile.id.as_str(), profile.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Profiles/a", "Home"),
+                ("Profiles/d", "Work"),
+                ("Profiles/b", "Moved into the group"),
+                ("Profiles/c", "Gone"),
+            ]
+        );
+        assert_eq!(profiles[0].picture, None);
+        assert_eq!(
+            profiles[1].picture.as_deref(),
+            Some(Path::new("/data/Profile Groups/avatars/0b7f-picture"))
+        );
+    }
+
+    #[test]
+    fn every_browser_with_profiles_has_a_data_folder_that_stays_in_its_place() {
+        for known in &REGISTRY.browsers {
+            for platform in Platform::ALL {
+                let offers = capabilities(Some(known), platform).profiles;
+                let folders = known.data(platform);
+                assert_eq!(
+                    offers && !known.ids(platform).is_empty(),
+                    !folders.is_empty(),
+                    "{} on {}",
+                    known.key,
+                    platform.name()
+                );
+                for folder in folders {
+                    let below = folder.strip_prefix("~/").unwrap_or(folder);
+                    assert!(is_below(below), "{folder}");
+                    assert!(platform == Platform::Linux || below == folder, "{folder}");
+                }
+            }
+        }
+    }
+}

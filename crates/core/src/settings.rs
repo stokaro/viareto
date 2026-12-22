@@ -1,0 +1,802 @@
+//! The user's settings and rules, and the file they are kept in.
+//!
+//! `docs/settings.md` describes the file. Reading never fails: a part that
+//! cannot be read falls back to its default and is reported, because a broken
+//! file must not stop links from opening.
+
+use std::fmt;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::feature::Platform;
+use crate::ports::{PortError, Record, Stamp, Store};
+use crate::request::Key;
+use crate::rules::{Rule, RuleProblem};
+use crate::target::{Extra, Target};
+
+/// The version of the file this program writes. Raise it when a field changes
+/// its meaning or goes away, and add the step to [`MIGRATIONS`]. A new field
+/// does not raise it.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// One step per released version: the step at index 0 turns a file of version
+/// 1 into version 2. No version was released before 1.
+const MIGRATIONS: &[fn(&mut Map<String, Value>)] = &[];
+
+/// A browser, profile or private window in the user's list.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Shown {
+    pub target: Target,
+    /// Whether the picker and the menu list it.
+    #[serde(default = "yes")]
+    pub shown: bool,
+    /// The key that chooses it in the picker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter: Option<char>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The size of the icons in the picker.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// How the picker looks and when it appears.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Picker {
+    pub icon_size: IconSize,
+    pub names: bool,
+    /// Show the link itself.
+    pub link: bool,
+    /// Show the profile's picture or initials on the browser's icon.
+    pub badges: bool,
+    /// List only browsers that run.
+    pub running_only: bool,
+    /// Open the link without asking while the screen is locked.
+    pub skip_when_locked: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for Picker {
+    fn default() -> Picker {
+        Picker {
+            icon_size: IconSize::default(),
+            names: true,
+            link: true,
+            badges: true,
+            running_only: false,
+            skip_when_locked: true,
+            extra: Extra::new(),
+        }
+    }
+}
+
+/// What happens to a link before it opens.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Links {
+    /// Take the destination out of redirect wrappers.
+    pub unwrap: bool,
+    /// Use the unwrapped link for the rules only, and open the link as it
+    /// arrived.
+    pub open_protected: bool,
+    /// Follow shortened links over the network.
+    pub expand: bool,
+    /// More hosts of shortened links. `*.example.com` includes subdomains.
+    pub expand_hosts: Vec<String>,
+    /// Remove tracking parameters.
+    pub clean: bool,
+    /// Upgrade http links that no rule handled.
+    pub https: bool,
+    /// Run `script` for every link.
+    pub run_script: bool,
+    pub script: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for Links {
+    fn default() -> Links {
+        Links {
+            unwrap: true,
+            open_protected: false,
+            expand: true,
+            expand_hosts: Vec::new(),
+            clean: true,
+            https: false,
+            run_script: false,
+            script: String::new(),
+            extra: Extra::new(),
+        }
+    }
+}
+
+/// Everything the user can set.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Settings {
+    /// Where links go that no rule handles. Not set until the user or the
+    /// first run chose one; the first shown browser stands in for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary: Option<Target>,
+    /// Where links go while the key is held.
+    pub alternative: Target,
+    /// The key for the alternative browser. Not set until the user chose one;
+    /// the platform's default stands in for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alternative_key: Option<Key>,
+    pub browsers: Vec<Shown>,
+    pub picker: Picker,
+    pub links: Links,
+    pub rules: Vec<Rule>,
+    /// Sections of the file this version does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            primary: None,
+            alternative: Target::Prompt,
+            alternative_key: None,
+            browsers: Vec::new(),
+            picker: Picker::default(),
+            links: Links::default(),
+            rules: Vec::new(),
+            extra: Extra::new(),
+        }
+    }
+}
+
+/// The key for the alternative browser until the user chooses another.
+/// `docs/reference/platforms.md` has the reasons.
+pub const fn default_alternative_key(platform: Platform) -> Key {
+    match platform {
+        Platform::Macos => Key::Fn,
+        Platform::Windows | Platform::Linux => Key::Shift,
+    }
+}
+
+impl Settings {
+    /// Marks every automation as not confirmed, because the rules come from
+    /// somewhere else. Returns how many there are.
+    pub fn distrust_automations(&mut self) -> usize {
+        let targets = self
+            .rules
+            .iter_mut()
+            .map(|rule| &mut rule.target)
+            .chain(self.primary.as_mut())
+            .chain([&mut self.alternative]);
+        let mut count = 0;
+        for target in targets {
+            if let Target::Automation(automation) = target {
+                automation.confirmed = false;
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// The problems of the rules, with the rule each belongs to.
+    pub fn rule_problems(&self) -> impl Iterator<Item = (&Rule, RuleProblem)> {
+        self.rules.iter().flat_map(|rule| {
+            rule.problems()
+                .into_iter()
+                .map(move |problem| (rule, problem))
+        })
+    }
+}
+
+/// What reading a file found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loaded {
+    pub settings: Settings,
+    pub state: FileState,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FileState {
+    /// Nothing was stored yet.
+    Missing,
+    /// The version this program writes.
+    Current,
+    /// An older version, brought up to date in memory.
+    Migrated { from: u32 },
+    /// A version of a newer program. The file must not be written.
+    Newer { version: u32 },
+    /// Parts of the file, or all of it, could not be read. Defaults stand in
+    /// for them.
+    Damaged { problems: Vec<String> },
+}
+
+/// Reads the content of a settings file.
+pub fn read(content: &[u8]) -> Loaded {
+    read_with(content, SCHEMA_VERSION, MIGRATIONS)
+}
+
+fn read_with(content: &[u8], current: u32, migrations: &[fn(&mut Map<String, Value>)]) -> Loaded {
+    let damaged = |problem: String| Loaded {
+        settings: Settings::default(),
+        state: FileState::Damaged {
+            problems: vec![problem],
+        },
+    };
+    let content = content.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(content);
+    let mut fields = match serde_json::from_slice(content) {
+        Ok(Value::Object(fields)) => fields,
+        Ok(_) => return damaged("the file does not hold a JSON object".to_owned()),
+        Err(error) => return damaged(format!("the file is not valid JSON: {error}")),
+    };
+    let version = match fields.remove("schema_version") {
+        Some(Value::Number(number)) => match number.as_u64().map(u32::try_from) {
+            Some(Ok(version)) if version > 0 => version,
+            _ => return damaged(format!("{number} is not a version of the file")),
+        },
+        _ => return damaged("the file has no schema_version".to_owned()),
+    };
+    // The platform of an exported file is a note for the import.
+    fields.remove("platform");
+    let oldest = migrations.len();
+    for step in (version as usize..=oldest).filter_map(|from| migrations.get(from - 1)) {
+        step(&mut fields);
+    }
+    let (settings, problems) = sections(fields);
+    let state = if version > current {
+        FileState::Newer { version }
+    } else if !problems.is_empty() {
+        FileState::Damaged { problems }
+    } else if version < current {
+        FileState::Migrated { from: version }
+    } else {
+        FileState::Current
+    };
+    Loaded { settings, state }
+}
+
+/// Reads each section on its own, so that a mistake in one keeps the others.
+fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut settings = Settings::default();
+    if let Some(primary) = section(&mut fields, "primary", &mut problems) {
+        settings.primary = Some(primary);
+    }
+    if let Some(alternative) = section(&mut fields, "alternative", &mut problems) {
+        settings.alternative = alternative;
+    }
+    if let Some(key) = section(&mut fields, "alternative_key", &mut problems) {
+        settings.alternative_key = Some(key);
+    }
+    if let Some(picker) = section(&mut fields, "picker", &mut problems) {
+        settings.picker = picker;
+    }
+    if let Some(links) = section(&mut fields, "links", &mut problems) {
+        settings.links = links;
+    }
+    settings.browsers = list(&mut fields, "browsers", &mut problems);
+    settings.rules = list(&mut fields, "rules", &mut problems);
+    settings.extra = fields;
+    (settings, problems)
+}
+
+fn section<T: DeserializeOwned>(
+    fields: &mut Map<String, Value>,
+    name: &str,
+    problems: &mut Vec<String>,
+) -> Option<T> {
+    match serde_json::from_value(fields.remove(name)?) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            problems.push(format!("{name}: {error}"));
+            None
+        }
+    }
+}
+
+/// Reads a list entry by entry: one bad rule does not lose the others.
+fn list<T: DeserializeOwned>(
+    fields: &mut Map<String, Value>,
+    name: &str,
+    problems: &mut Vec<String>,
+) -> Vec<T> {
+    let entries: Vec<Value> = section(fields, name, problems).unwrap_or_default();
+    let mut list = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.into_iter().enumerate() {
+        match serde_json::from_value(entry) {
+            Ok(entry) => list.push(entry),
+            Err(error) => problems.push(format!("{name}, entry {}: {error}", index + 1)),
+        }
+    }
+    list
+}
+
+/// The content of a settings file.
+pub fn write(settings: &Settings) -> Vec<u8> {
+    write_for(settings, None)
+}
+
+/// The content of an exported file. It names the platform it comes from,
+/// because the identities of browsers and apps differ between platforms.
+pub fn export(settings: &Settings, platform: Option<Platform>) -> Vec<u8> {
+    write_for(settings, platform)
+}
+
+fn write_for(settings: &Settings, platform: Option<Platform>) -> Vec<u8> {
+    #[derive(Serialize)]
+    struct File<'a> {
+        schema_version: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        platform: Option<&'static str>,
+        #[serde(flatten)]
+        settings: &'a Settings,
+    }
+    let file = File {
+        schema_version: SCHEMA_VERSION,
+        platform: platform.map(Platform::key),
+        settings,
+    };
+    let mut content =
+        serde_json::to_vec_pretty(&file).expect("settings are strings, numbers and lists");
+    content.push(b'\n');
+    content
+}
+
+/// The platform an exported file names.
+pub fn exported_from(content: &[u8]) -> Option<Platform> {
+    let value: Value = serde_json::from_slice(content).ok()?;
+    let key = value.get("platform")?.as_str()?;
+    Platform::ALL
+        .into_iter()
+        .find(|platform| platform.key() == key)
+}
+
+/// An empty file of the current version, as documentation and tests need it.
+pub fn empty() -> Value {
+    json!({ "schema_version": SCHEMA_VERSION })
+}
+
+/// Why the settings were not changed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum UpdateError {
+    /// The file belongs to a newer version of Viareto.
+    Newer {
+        version: u32,
+    },
+    Store(PortError),
+}
+
+impl fmt::Display for UpdateError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UpdateError::Newer { version } => write!(
+                formatter,
+                "the settings file has version {version} and belongs to a newer Viareto; \
+                 this one reads it and does not change it"
+            ),
+            UpdateError::Store(error) => {
+                write!(formatter, "the settings cannot be saved: {error}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UpdateError {}
+
+/// The settings of a running program, tied to their file.
+pub struct SettingsFile<S> {
+    store: S,
+    settings: Settings,
+    stamp: Option<Stamp>,
+    newer: Option<u32>,
+}
+
+impl<S: Store> SettingsFile<S> {
+    /// Reads the settings. The message, if any, is for the user. It says what
+    /// was wrong with the file and where its content went, and it does not
+    /// come again at the next start.
+    pub fn open(store: S) -> (SettingsFile<S>, Option<String>) {
+        let mut file = SettingsFile {
+            store,
+            settings: Settings::default(),
+            stamp: None,
+            newer: None,
+        };
+        let message = file.load();
+        (file, message)
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    /// The version of a file that is too new to be changed.
+    pub fn newer_version(&self) -> Option<u32> {
+        self.newer
+    }
+
+    /// Reads the file again if another program changed it. Returns whether
+    /// it did, with a message for the user.
+    pub fn refresh(&mut self) -> (bool, Option<String>) {
+        if self.store.stamp(Record::Settings) == self.stamp {
+            return (false, None);
+        }
+        let before = self.settings.clone();
+        let message = self.load();
+        (self.settings != before, message)
+    }
+
+    /// Changes the settings and saves them. The change is applied to what the
+    /// file holds now, so a change by another program is not lost.
+    pub fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<(), UpdateError> {
+        let mut change = Some(change);
+        let mut refused = None;
+        // `exclusive` needs the store while the work changes the rest.
+        let SettingsFile {
+            store,
+            settings,
+            stamp,
+            newer,
+        } = self;
+        let mut work = || {
+            if store.stamp(Record::Settings) != *stamp {
+                let loaded = load_from(store)?;
+                *settings = loaded.settings;
+                *newer = loaded.newer;
+                *stamp = loaded.stamp;
+            }
+            if let Some(version) = *newer {
+                refused = Some(version);
+                return Ok(());
+            }
+            let Some(change) = change.take() else {
+                return Ok(());
+            };
+            let mut changed = settings.clone();
+            change(&mut changed);
+            store.replace(Record::Settings, &write(&changed))?;
+            *settings = changed;
+            *stamp = store.stamp(Record::Settings);
+            Ok(())
+        };
+        store.exclusive(&mut work).map_err(UpdateError::Store)?;
+        match refused {
+            Some(version) => Err(UpdateError::Newer { version }),
+            None => Ok(()),
+        }
+    }
+
+    fn load(&mut self) -> Option<String> {
+        match load_from(&self.store) {
+            Ok(loaded) => {
+                self.settings = loaded.settings;
+                self.stamp = loaded.stamp;
+                self.newer = loaded.newer;
+                loaded.message
+            }
+            Err(error) => Some(format!(
+                "The settings cannot be read, so the last known ones are used: {error}"
+            )),
+        }
+    }
+}
+
+struct FromStore {
+    settings: Settings,
+    stamp: Option<Stamp>,
+    newer: Option<u32>,
+    message: Option<String>,
+}
+
+fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
+    // The stamp is taken first: a change after it is noticed by the next
+    // refresh.
+    let mut stamp = store.stamp(Record::Settings);
+    let loaded = match store.read(Record::Settings)? {
+        Some(content) => read(&content),
+        None => Loaded {
+            settings: Settings::default(),
+            state: FileState::Missing,
+        },
+    };
+    let mut newer = None;
+    let message = match loaded.state {
+        FileState::Missing | FileState::Current | FileState::Migrated { .. } => None,
+        FileState::Newer { version } => {
+            newer = Some(version);
+            Some(UpdateError::Newer { version }.to_string())
+        }
+        FileState::Damaged { problems } => {
+            let problems = problems.join("; ");
+            match store.set_aside(Record::Settings) {
+                Ok(place) => {
+                    // What could be read is written back, so the next start
+                    // finds a good file.
+                    let saved = store.replace(Record::Settings, &write(&loaded.settings));
+                    stamp = store.stamp(Record::Settings);
+                    let end = match saved {
+                        Ok(()) => String::new(),
+                        Err(error) => format!(" The repaired file cannot be written: {error}."),
+                    };
+                    Some(format!(
+                        "A part of the settings could not be read and uses its defaults: \
+                         {problems}. The old file is kept as {place}.{end}"
+                    ))
+                }
+                Err(error) => Some(format!(
+                    "A part of the settings could not be read and uses its defaults: \
+                     {problems}. The file cannot be set aside: {error}."
+                )),
+            }
+        }
+    };
+    Ok(FromStore {
+        settings: loaded.settings,
+        stamp,
+        newer,
+        message,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::fake::FakeStore;
+    use crate::rules::{Matcher, MatcherKind};
+
+    fn sample() -> Settings {
+        let mut settings = Settings {
+            primary: Some(Target::browser("firefox")),
+            alternative_key: Some(Key::Alt),
+            ..Settings::default()
+        };
+        let mut rule = Rule::new("r1", "Work", Target::profile("chrome", "Profile 1"));
+        rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["x.com"])];
+        settings.rules.push(rule);
+        settings.browsers.push(Shown {
+            target: Target::private("firefox"),
+            shown: false,
+            letter: Some('p'),
+            extra: Extra::new(),
+        });
+        settings.links.expand_hosts.push("s.example".to_owned());
+        settings
+    }
+
+    #[test]
+    fn settings_survive_a_round_trip() {
+        for settings in [Settings::default(), sample()] {
+            let loaded = read(&write(&settings));
+            assert_eq!(loaded.state, FileState::Current);
+            assert_eq!(loaded.settings, settings);
+        }
+    }
+
+    #[test]
+    fn an_empty_file_of_this_version_has_the_defaults() {
+        let loaded = read(empty().to_string().as_bytes());
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.state, FileState::Current);
+    }
+
+    #[test]
+    fn unknown_fields_are_kept_at_every_level() {
+        let content = r#"{
+            "schema_version": 1,
+            "future": { "a": 1 },
+            "picker": { "names": false, "shape": "round" },
+            "links": { "strip_color": true },
+            "browsers": [{ "target": { "type": "prompt", "x": 1 }, "pinned": true }],
+            "rules": [{
+                "id": "1", "name": "R", "note": "mine",
+                "matchers": [{ "type": "domain", "values": ["x.com"], "weight": 3 }],
+                "sources": [{ "app": "mail", "since": 2026 }],
+                "target": { "type": "browser", "browser": "firefox", "zoom": 2 }
+            }]
+        }"#;
+        let loaded = read(content.as_bytes());
+        assert_eq!(loaded.state, FileState::Current);
+        let written: Value = serde_json::from_slice(&write(&loaded.settings)).unwrap();
+        assert_eq!(written["future"]["a"], 1);
+        assert_eq!(written["picker"]["shape"], "round");
+        assert_eq!(written["picker"]["names"], false);
+        assert_eq!(written["links"]["strip_color"], true);
+        assert_eq!(written["browsers"][0]["pinned"], true);
+        let rule = &written["rules"][0];
+        assert_eq!(rule["note"], "mine");
+        assert_eq!(rule["matchers"][0]["weight"], 3);
+        assert_eq!(rule["sources"][0]["since"], 2026);
+        assert_eq!(rule["target"]["zoom"], 2);
+    }
+
+    #[test]
+    fn a_step_exists_for_every_released_version() {
+        assert_eq!(MIGRATIONS.len() + 1, SCHEMA_VERSION as usize);
+    }
+
+    #[test]
+    fn migrations_run_in_order_from_the_files_version() {
+        let steps: &[fn(&mut Map<String, Value>)] = &[
+            |fields| {
+                fields.insert("path".to_owned(), json!("2"));
+            },
+            |fields| {
+                let path = fields["path"].as_str().unwrap_or("").to_owned();
+                fields.insert("path".to_owned(), json!(path + ">3"));
+            },
+        ];
+        let read = |content: &str| read_with(content.as_bytes(), 3, steps);
+        let first = read(r#"{ "schema_version": 1 }"#);
+        assert_eq!(first.state, FileState::Migrated { from: 1 });
+        assert_eq!(first.settings.extra["path"], "2>3");
+        let second = read(r#"{ "schema_version": 2, "path": "2" }"#);
+        assert_eq!(second.settings.extra["path"], "2>3");
+        let third = read(r#"{ "schema_version": 3 }"#);
+        assert_eq!(third.state, FileState::Current);
+        assert!(third.settings.extra.is_empty());
+    }
+
+    #[test]
+    fn a_newer_file_is_read_and_never_written() {
+        let content = r#"{ "schema_version": 9, "primary": { "type": "browser", "browser": "safari" }, "links": "later" }"#;
+        let (mut file, message) = SettingsFile::open(FakeStore::with_settings(content));
+        assert!(message.unwrap().contains("version 9"));
+        assert!(
+            file.settings()
+                .primary
+                .as_ref()
+                .unwrap()
+                .is_same(&Target::browser("safari"))
+        );
+        assert_eq!(file.settings().links, Links::default());
+        assert_eq!(
+            file.update(|settings| settings.links.https = true),
+            Err(UpdateError::Newer { version: 9 })
+        );
+        assert!(!file.settings().links.https);
+        assert_eq!(file.store().content(Record::Settings).unwrap(), content);
+        assert_eq!(file.store().writes.get(), 0);
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_is_kept_and_reported_once() {
+        for content in [
+            "{ \"schema_version\": 1,",
+            "[]",
+            "",
+            "{}",
+            r#"{ "schema_version": "x" }"#,
+        ] {
+            let (file, message) = SettingsFile::open(FakeStore::with_settings(content));
+            assert!(
+                message.unwrap().contains("settings.json.damaged"),
+                "{content}"
+            );
+            assert_eq!(*file.settings(), Settings::default());
+            let kept = file.store().files.borrow()["settings.json.damaged"].clone();
+            assert_eq!(kept, content.as_bytes());
+
+            let (_, again) = SettingsFile::open(file.store);
+            assert_eq!(again, None, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_mistake_in_one_part_keeps_the_others() {
+        let content = r#"{
+            "schema_version": 1,
+            "alternative_key": "hyper",
+            "links": { "https": true },
+            "rules": [
+                { "name": "no id" },
+                { "id": "2", "name": "Good", "target": { "type": "prompt" } }
+            ]
+        }"#;
+        let loaded = read(content.as_bytes());
+        let FileState::Damaged { problems } = loaded.state else {
+            panic!("the file has mistakes");
+        };
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].starts_with("alternative_key:"));
+        assert!(problems[1].starts_with("rules, entry 1:"));
+        assert!(loaded.settings.links.https);
+        assert_eq!(loaded.settings.rules.len(), 1);
+    }
+
+    #[test]
+    fn a_change_is_applied_to_what_the_file_holds_now() {
+        let store = FakeStore::default();
+        let (mut app, message) = SettingsFile::open(&store);
+        assert_eq!(message, None);
+        let (mut cli, _) = SettingsFile::open(&store);
+        cli.update(|settings| settings.links.https = true).unwrap();
+        app.update(|settings| settings.picker.names = false)
+            .unwrap();
+        let (mut file, _) = SettingsFile::open(&store);
+        assert!(file.settings().links.https && !file.settings().picker.names);
+        assert_eq!(file.refresh(), (false, None));
+
+        assert_eq!(cli.refresh(), (true, None));
+        assert!(!cli.settings().picker.names);
+    }
+
+    #[test]
+    fn a_failed_write_changes_nothing() {
+        let store = FakeStore::default();
+        let (mut file, _) = SettingsFile::open(&store);
+        *store.refuse_writes.borrow_mut() = Some("the disk is full".to_owned());
+        let error = file
+            .update(|settings| settings.links.https = true)
+            .unwrap_err();
+        assert!(error.to_string().contains("the disk is full"));
+        assert!(!file.settings().links.https);
+    }
+
+    #[test]
+    fn an_export_names_its_platform_and_reads_like_a_file() {
+        let content = export(&sample(), Some(Platform::Windows));
+        assert_eq!(exported_from(&content), Some(Platform::Windows));
+        let loaded = read(&content);
+        assert_eq!(loaded.settings, sample());
+        assert_eq!(exported_from(&write(&sample())), None);
+    }
+
+    #[test]
+    fn automations_from_elsewhere_are_not_trusted() {
+        let mut settings = sample();
+        let target = json!({ "type": "automation", "run": "x", "confirmed": true });
+        settings
+            .rules
+            .push(Rule::new("a", "A", serde_json::from_value(target).unwrap()));
+        assert_eq!(settings.distrust_automations(), 1);
+        assert!(matches!(
+            &settings.rules[1].target,
+            Target::Automation(automation) if !automation.confirmed
+        ));
+    }
+
+    #[test]
+    fn the_example_in_the_documentation_is_a_settings_file() {
+        let page = include_str!("../../../docs/settings.md");
+        let example = page
+            .split_once("```json\n")
+            .and_then(|(_, rest)| rest.split_once("```"))
+            .map(|(example, _)| example)
+            .expect("the page has an example");
+        let loaded = read(example.as_bytes());
+        assert_eq!(loaded.state, FileState::Current);
+        let problems: Vec<_> = loaded.settings.rule_problems().collect();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(loaded.settings.rules[0].matchers.len(), 2);
+        assert!(
+            loaded
+                .settings
+                .browsers
+                .iter()
+                .all(|shown| shown.target.app_id().is_some())
+        );
+        assert_eq!(
+            loaded.settings.primary,
+            Some(Target::browser("org.mozilla.firefox"))
+        );
+        assert_eq!(loaded.settings.browsers.len(), 2);
+        assert!(loaded.settings.extra.is_empty() && loaded.settings.rules[0].extra.is_empty());
+        assert!(loaded.settings.picker.extra.is_empty() && loaded.settings.links.extra.is_empty());
+    }
+}

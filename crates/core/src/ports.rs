@@ -1,0 +1,401 @@
+//! What the core asks the operating system for.
+//!
+//! `viareto-system` implements these traits per platform. A system that
+//! cannot answer says so with [`Availability::Unavailable`], which is a
+//! normal answer and not an error. [`fake`] has in-memory ports for tests.
+
+use std::borrow::Cow;
+use std::fmt;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::link::Link;
+use crate::request::{Keys, Source, SourceApp};
+use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target};
+
+#[cfg(any(test, feature = "fakes"))]
+pub mod fake;
+
+/// An answer, or the reason this system cannot give one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Availability<T> {
+    Available(T),
+    Unavailable(Cow<'static, str>),
+}
+
+impl<T> Availability<T> {
+    pub const fn unavailable(why: &'static str) -> Availability<T> {
+        Availability::Unavailable(Cow::Borrowed(why))
+    }
+
+    pub fn available(self) -> Option<T> {
+        match self {
+            Availability::Available(value) => Some(value),
+            Availability::Unavailable(_) => None,
+        }
+    }
+}
+
+/// A failure the system reported, in its own words.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PortError(pub String);
+
+impl PortError {
+    pub fn new(message: impl Into<String>) -> PortError {
+        PortError(message.into())
+    }
+}
+
+impl fmt::Display for PortError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PortError {}
+
+/// An installed app that is not a browser.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct App {
+    pub id: AppId,
+    pub name: String,
+}
+
+/// The installed browsers and apps.
+pub trait Catalog {
+    /// Every browser on the machine, without Viareto and other link routers,
+    /// in a stable order.
+    fn browsers(&self) -> Result<Vec<Browser>, PortError>;
+
+    /// The app with this identity, if it is installed.
+    fn app(&self, id: &AppId) -> Option<App>;
+}
+
+/// A destination that was found on this machine.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Place {
+    Browser {
+        browser: Browser,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile: Option<ProfileId>,
+    },
+    Private {
+        browser: Browser,
+    },
+    App {
+        app: App,
+    },
+}
+
+impl Place {
+    pub fn app_id(&self) -> &AppId {
+        match self {
+            Place::Browser { browser, .. } | Place::Private { browser } => &browser.id,
+            Place::App { app } => &app.id,
+        }
+    }
+
+    /// The name to show: the browser, with its profile or window.
+    pub fn name(&self) -> String {
+        match self {
+            Place::Browser {
+                browser,
+                profile: Some(id),
+            } => {
+                let profile = browser
+                    .profile(id)
+                    .map_or(id.as_str(), |profile| profile.name.as_str());
+                format!("{} ({profile})", browser.name)
+            }
+            Place::Browser { browser, .. } => browser.name.clone(),
+            Place::Private { browser } => format!("{} (private window)", browser.name),
+            Place::App { app } => app.name.clone(),
+        }
+    }
+
+    pub fn target(&self) -> Target {
+        match self {
+            Place::Browser {
+                browser,
+                profile: Some(profile),
+            } => Target::profile(browser.id.clone(), profile.as_str()),
+            Place::Browser { browser, .. } => Target::browser(browser.id.clone()),
+            Place::Private { browser } => Target::private(browser.id.clone()),
+            Place::App { app } => Target::app(app.id.clone()),
+        }
+    }
+}
+
+/// A launch that did not open every link.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NotOpened {
+    /// How many links are open already, counted from the first. An app that
+    /// takes one link at a time can fail in the middle, and those links must
+    /// not open again somewhere else.
+    pub opened: usize,
+    pub error: PortError,
+}
+
+impl From<PortError> for NotOpened {
+    fn from(error: PortError) -> NotOpened {
+        NotOpened { opened: 0, error }
+    }
+}
+
+/// Starts browsers and apps.
+pub trait Launcher {
+    /// Opens the links, in one launch where the app takes several. Without
+    /// links it starts the browser or app, or brings it forward when it runs.
+    /// A link is passed as data: no part of it can become a switch or a
+    /// second argument.
+    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened>;
+
+    /// Opens a link with a scheme of its own in the app that handles it.
+    fn open_with_handler(&self, link: &Link) -> Result<(), PortError>;
+}
+
+/// Runs the user's automations.
+pub trait Automations {
+    fn run(&self, automation: &AutomationTarget, links: &[Link]) -> Result<(), PortError>;
+}
+
+/// The automations of a build that cannot run any.
+pub struct NoAutomations;
+
+impl Automations for NoAutomations {
+    fn run(&self, _: &AutomationTarget, _: &[Link]) -> Result<(), PortError> {
+        Err(PortError::new("this build cannot run automations"))
+    }
+}
+
+/// Which app opens web links on this system.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct DefaultBrowser {
+    /// Viareto handles http links.
+    pub http: bool,
+    /// Viareto handles https links.
+    pub https: bool,
+    /// The app that handles https links now, if the system names one.
+    pub current: Option<AppId>,
+}
+
+impl DefaultBrowser {
+    pub fn is_viareto(&self) -> bool {
+        self.http && self.https
+    }
+}
+
+/// What the user has to do to finish a change of the default browser.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NextStep {
+    Done,
+    /// The system asks the user in its own dialog.
+    Consent,
+    /// The system opened a page of its settings, where the user chooses.
+    Settings,
+    /// The user has to run this command.
+    Command(String),
+}
+
+/// What the desktop program gets before the links the system hands it. No
+/// argument after it is a switch, whatever it looks like.
+pub const OPEN_SWITCH: &str = "--open-link";
+
+/// Registration as the default browser.
+pub trait Registration {
+    fn status(&self) -> Result<Availability<DefaultBrowser>, PortError>;
+
+    /// Asks the system to make Viareto the default browser.
+    fn request(&self) -> Result<NextStep, PortError>;
+
+    /// Removes every trace of the registration. Where the system lets an app
+    /// decide, `successor` becomes the default browser.
+    fn remove(&self, successor: Option<&AppId>) -> Result<(), PortError>;
+}
+
+/// Names the app a link came from, for an entry that carries no sender.
+pub trait SourceApps {
+    fn source(&self) -> Source;
+}
+
+/// Reads the modifier keys the user holds now.
+pub trait HeldKeys {
+    fn held(&self) -> Availability<Keys>;
+}
+
+/// The state of the user's session.
+pub trait Session {
+    fn is_locked(&self) -> Availability<bool>;
+
+    /// Which of these apps have a running process.
+    fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>>;
+}
+
+/// The system's clipboard.
+pub trait Clipboard {
+    fn text(&self) -> Result<Option<String>, PortError>;
+
+    fn set_text(&self, text: &str) -> Result<(), PortError>;
+}
+
+/// What a server answered to a request for a shortened link.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Answer {
+    /// The address it redirects to, as the server wrote it.
+    Redirect(String),
+    /// A page, with the start of its text. The page may redirect by itself.
+    Page(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NetworkError {
+    TimedOut,
+    Failed(String),
+}
+
+impl fmt::Display for NetworkError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NetworkError::TimedOut => formatter.write_str("the server did not answer in time"),
+            NetworkError::Failed(why) => formatter.write_str(why),
+        }
+    }
+}
+
+/// The only network access of the core: one step of a shortened link.
+pub trait Network {
+    /// Asks the link's server where it redirects to. The request carries no
+    /// cookies and nothing that identifies the user, does not follow the
+    /// redirect, and reads at most a small part of a page.
+    fn ask(&self, link: &Link, deadline: Duration) -> Result<Answer, NetworkError>;
+}
+
+/// What a script gets.
+#[derive(Clone, Copy, Debug)]
+pub struct ScriptInput<'a> {
+    pub script: &'a str,
+    pub link: &'a Link,
+    pub source: Option<&'a SourceApp>,
+    pub deadline: Duration,
+}
+
+/// What a script left behind.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScriptOutput {
+    /// The link as the script wrote it, not checked yet.
+    pub link: String,
+    pub console: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ScriptError {
+    /// The script was interrupted.
+    TimedOut,
+    /// The script threw this.
+    Threw(String),
+    /// This build has no engine.
+    Unavailable,
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ScriptError::TimedOut => formatter.write_str("the script ran too long and was stopped"),
+            ScriptError::Threw(message) => write!(formatter, "the script failed: {message}"),
+            ScriptError::Unavailable => formatter.write_str("this build cannot run scripts"),
+        }
+    }
+}
+
+/// Runs the user's link transformation scripts.
+pub trait ScriptEngine {
+    fn run(&self, input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>;
+}
+
+/// An engine for a build without one.
+pub struct NoScripts;
+
+impl ScriptEngine for NoScripts {
+    fn run(&self, _: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
+        Err(ScriptError::Unavailable)
+    }
+}
+
+/// Time since a fixed moment, for deadlines and the log.
+pub trait Clock {
+    fn now(&self) -> Duration;
+}
+
+/// The clock of the process.
+pub struct ProcessClock(std::time::Instant);
+
+impl Default for ProcessClock {
+    fn default() -> ProcessClock {
+        ProcessClock(std::time::Instant::now())
+    }
+}
+
+impl Clock for ProcessClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// A file Viareto keeps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Record {
+    Settings,
+    History,
+}
+
+impl Record {
+    pub const ALL: [Record; 2] = [Record::Settings, Record::History];
+
+    pub const fn file_name(self) -> &'static str {
+        match self {
+            Record::Settings => "settings.json",
+            Record::History => "history.json",
+        }
+    }
+}
+
+/// Changes whenever the file does. Two equal stamps mean the same content.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Stamp(pub String);
+
+/// Where Viareto keeps its files.
+pub trait Store {
+    /// The content, or `None` when nothing was stored.
+    fn read(&self, record: Record) -> Result<Option<Vec<u8>>, PortError>;
+
+    /// Replaces the content in one step: a reader sees the old content or the
+    /// new one, also after a crash.
+    fn replace(&self, record: Record, content: &[u8]) -> Result<(), PortError>;
+
+    /// Moves a file that cannot be read out of the way and returns its new
+    /// location.
+    fn set_aside(&self, record: Record) -> Result<String, PortError>;
+
+    /// Whether and when the file changed. `None` when it does not exist.
+    fn stamp(&self, record: Record) -> Option<Stamp>;
+
+    /// Runs the work while no other process of Viareto changes a file.
+    fn exclusive(&self, work: &mut dyn FnMut() -> Result<(), PortError>) -> Result<(), PortError>;
+
+    /// Deletes every file Viareto created and returns what was deleted.
+    fn remove_all(&self) -> Result<Vec<String>, PortError>;
+}
+
+/// The ports a route needs.
+#[derive(Clone, Copy)]
+pub struct Ports<'a> {
+    pub catalog: &'a dyn Catalog,
+    pub launcher: &'a dyn Launcher,
+    pub automations: &'a dyn Automations,
+    pub session: &'a dyn Session,
+    pub network: &'a dyn Network,
+    pub scripts: &'a dyn ScriptEngine,
+    pub clock: &'a dyn Clock,
+}

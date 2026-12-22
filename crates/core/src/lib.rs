@@ -10,8 +10,19 @@
 //! Viareto has to do on each platform to match the reference application, and
 //! what is built so far. `docs/parity.md` is generated from it.
 
+pub mod browsers;
 pub mod catalog;
+pub mod choice;
+pub mod event;
 pub mod feature;
+pub mod link;
+pub mod links;
+pub mod ports;
+pub mod request;
+pub mod route;
+pub mod rules;
+pub mod settings;
+pub mod target;
 
 /// The name users see.
 pub const PRODUCT_NAME: &str = "Viareto";

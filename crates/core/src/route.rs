@@ -1,0 +1,1056 @@
+//! The path of a link from its arrival to the browser that opens it.
+//!
+//! [`Router::decide`] runs every stage in the order of
+//! [`Stage::ORDER`](crate::event::Stage::ORDER) and opens nothing, so a dry
+//! run and a click take the same way. [`Router::open`] hands the decisions to
+//! the system. Two rules hold throughout: a link always opens somewhere, and
+//! it opens once.
+
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::choice::{self, Choice};
+use crate::event::{EventKind, Listener, Reason, Stage, Trail};
+use crate::feature::Platform;
+use crate::link::Link;
+use crate::links::{clean, expand, https, unwrap};
+use crate::ports::{Availability, NotOpened, Place, Ports, ScriptError, ScriptInput};
+use crate::request::{Confidence, Request, RequestId, Source};
+use crate::rules::{Hit, Position, Rule, Rules, Subject};
+use crate::settings::{Settings, default_alternative_key};
+use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target};
+
+/// How long one script may run.
+pub const SCRIPT_DEADLINE: Duration = Duration::from_millis(500);
+
+/// Where a decided link goes.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "to", rename_all = "kebab-case")]
+pub enum Destination {
+    /// A browser or an app on this machine.
+    Place {
+        place: Place,
+    },
+    /// The app that handles the link's own scheme. Only a script or a desktop
+    /// app's rule makes such a link.
+    Handler,
+    Automation {
+        automation: AutomationTarget,
+    },
+    /// The picker asks.
+    Prompt,
+    /// There is nowhere to open it.
+    Nowhere {
+        error: String,
+    },
+}
+
+impl Destination {
+    fn target(&self) -> Target {
+        match self {
+            Destination::Place { place } => place.target(),
+            Destination::Automation { automation } => Target::Automation(automation.clone()),
+            Destination::Handler | Destination::Prompt | Destination::Nowhere { .. } => {
+                Target::Prompt
+            }
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match self {
+            Destination::Place { place } => place.name(),
+            Destination::Handler => "the app for this kind of link".to_owned(),
+            Destination::Automation { automation } => automation.run.clone(),
+            Destination::Prompt => "the picker".to_owned(),
+            Destination::Nowhere { .. } => "nowhere".to_owned(),
+        }
+    }
+}
+
+/// What happens to one link of a request.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Decision {
+    #[serde(skip)]
+    pub request: RequestId,
+    /// The position of the link in its request, from zero.
+    pub index: usize,
+    /// The link as it arrived.
+    pub arrived: Link,
+    /// The link the destination gets.
+    pub link: Link,
+    #[serde(flatten)]
+    pub destination: Destination,
+    pub options: OpenOptions,
+    pub reason: Reason,
+    /// What the user has to know: a profile that is gone, a destination that
+    /// could not be used.
+    pub notices: Vec<String>,
+    /// The last form of the link a browser can open. It differs from `link`
+    /// when an app's own scheme or a script changed the scheme.
+    #[serde(skip)]
+    for_browser: Link,
+    /// The one fallback a link gets is used up.
+    #[serde(skip)]
+    fell_back: bool,
+    /// The app the link must not go back to.
+    #[serde(skip)]
+    source: Source,
+}
+
+/// Links that wait for the user's choice in one picker.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    pub decisions: Vec<Decision>,
+    pub choices: Vec<Choice>,
+}
+
+/// What came of opening a request.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    /// The links that opened, with the name of the place.
+    pub opened: Vec<(Link, String)>,
+    /// The picker to show.
+    pub question: Option<Question>,
+    /// Messages for the user, each once.
+    pub notices: Vec<String>,
+}
+
+impl Report {
+    fn notice(&mut self, text: String) {
+        if !self.notices.contains(&text) {
+            self.notices.push(text);
+        }
+    }
+}
+
+/// Decides where links go and opens them.
+#[derive(Clone, Copy)]
+pub struct Router<'a> {
+    pub settings: &'a Settings,
+    /// The compiled `settings.rules`.
+    pub rules: &'a Rules,
+    pub ports: Ports<'a>,
+    pub platform: Platform,
+    /// Gets the events. `None` while no log is open.
+    pub listener: Option<&'a dyn Listener>,
+}
+
+/// A target that was found, and what was lost on the way.
+struct Resolved {
+    destination: Destination,
+    notice: Option<String>,
+}
+
+/// Where a link goes before the last checks.
+struct Choosing {
+    destination: Destination,
+    options: OpenOptions,
+    reason: Reason,
+    notices: Vec<String>,
+    fell_back: bool,
+    script: Option<String>,
+    by_rule: bool,
+}
+
+impl Router<'_> {
+    /// Runs every stage but the last for each link of a request.
+    pub fn decide(&self, request: &Request) -> Vec<Decision> {
+        // An empty list is handled below like a machine without a browser.
+        let browsers = self.ports.catalog.browsers();
+        let error = browsers.as_ref().err().map(ToString::to_string);
+        let browsers = browsers.unwrap_or_default();
+        request
+            .links
+            .iter()
+            .enumerate()
+            .map(|(index, link)| {
+                let trail = self.trail(request.id, index);
+                trail.report(|| EventKind::Received {
+                    link: link.clone(),
+                    channel: request.channel,
+                    source: request.source.clone(),
+                });
+                if let Some(error) = &error {
+                    trail.report(|| EventKind::TargetFailed {
+                        name: "the list of browsers".to_owned(),
+                        error: error.clone(),
+                    });
+                }
+                self.decide_one(request, index, link, &browsers, trail)
+            })
+            .collect()
+    }
+
+    /// Decides and opens.
+    pub fn route(&self, request: &Request) -> Report {
+        self.open(self.decide(request))
+    }
+
+    fn trail(&self, request: RequestId, index: usize) -> Trail<'_> {
+        Trail {
+            listener: self.listener,
+            clock: self.ports.clock,
+            request,
+            index,
+        }
+    }
+
+    fn decide_one(
+        &self,
+        request: &Request,
+        index: usize,
+        arrived: &Link,
+        browsers: &[Browser],
+        trail: Trail<'_>,
+    ) -> Decision {
+        let mut link = arrived.clone();
+        let mut protected = false;
+        if link.is_web() {
+            protected = self.unwrap_and_expand(&mut link, trail);
+            self.clean(&mut link, trail);
+        }
+        if self.settings.links.run_script && !link.is_own() {
+            self.script(
+                &mut link,
+                &self.settings.links.script,
+                Stage::Script,
+                request,
+                trail,
+            );
+        }
+
+        let mut chosen = self.choose(request, arrived, &link, browsers, trail);
+        if let Some(script) = chosen.script.take() {
+            self.script(&mut link, &script, Stage::RuleScript, request, trail);
+        }
+        if self.settings.links.https
+            && !chosen.by_rule
+            && let Some(upgraded) = https::upgrade(&link)
+        {
+            changed(trail, Stage::Https, &link, &upgraded, String::new);
+            link = upgraded;
+        }
+        if protected {
+            // The destination gets the wrapped link, so that the service
+            // which wrapped it still checks it.
+            trail.report(|| EventKind::KeptProtected {
+                link: arrived.clone(),
+            });
+            link = arrived.clone();
+        }
+
+        let opens_in_browser = link.is_web() || link.is_file();
+        let for_browser = if opens_in_browser {
+            link.clone()
+        } else {
+            arrived.clone()
+        };
+        if link.is_own() {
+            chosen.destination = Destination::Nowhere {
+                error: "Viareto does not open its own commands as links".to_owned(),
+            };
+        } else if !opens_in_browser
+            && !matches!(
+                chosen.destination,
+                Destination::Place {
+                    place: Place::App { .. }
+                } | Destination::Automation { .. }
+                    | Destination::Nowhere { .. }
+            )
+        {
+            chosen.destination = Destination::Handler;
+        }
+        self.drop_options(&chosen.destination, &mut chosen.options, trail);
+        trail.report(|| EventKind::Decided {
+            link: link.clone(),
+            to: chosen.destination.target(),
+            name: chosen.destination.name(),
+            options: chosen.options,
+            reason: chosen.reason.clone(),
+        });
+        Decision {
+            request: request.id,
+            index,
+            arrived: arrived.clone(),
+            link,
+            destination: chosen.destination,
+            options: chosen.options,
+            reason: chosen.reason,
+            notices: chosen.notices,
+            for_browser,
+            fell_back: chosen.fell_back,
+            source: request.source.clone(),
+        }
+    }
+
+    /// Returns whether the browser has to get the link as it arrived.
+    fn unwrap_and_expand(&self, link: &mut Link, trail: Trail<'_>) -> bool {
+        let options = &self.settings.links;
+        let mut unwrapped = options.unwrap && unwrap_stage(link, trail);
+        if options.expand {
+            let more = match expand::parse_hosts(&options.expand_hosts) {
+                Ok(hosts) => hosts,
+                Err(lines) => {
+                    trail.report(|| EventKind::StageFailed {
+                        stage: Stage::Expand,
+                        error: format!(
+                            "{} lines of the list of short link hosts are not host names",
+                            lines.len()
+                        ),
+                    });
+                    options
+                        .expand_hosts
+                        .iter()
+                        .filter_map(|line| expand::ShortHost::parse(line))
+                        .collect()
+                }
+            };
+            let expansion = expand::expand(link, &more, self.ports.network);
+            let expanded = !expansion.steps.is_empty();
+            for step in expansion.steps {
+                changed(trail, Stage::Expand, &step.from, &step.to, || {
+                    format!("over the network, {}", step.from.host().unwrap_or_default())
+                });
+                *link = step.to;
+            }
+            if let Some(error) = expansion.error {
+                trail.report(|| EventKind::StageFailed {
+                    stage: Stage::Expand,
+                    error,
+                });
+            }
+            // A short link may lead to a wrapped one.
+            if expanded && options.unwrap {
+                unwrapped |= unwrap_stage(link, trail);
+            }
+        }
+        unwrapped && options.open_protected
+    }
+
+    fn clean(&self, link: &mut Link, trail: Trail<'_>) {
+        if self.settings.links.clean
+            && let Some(cleaned) = clean::clean(link)
+        {
+            changed(trail, Stage::Clean, link, &cleaned.link, || {
+                cleaned.removed.join(", ")
+            });
+            *link = cleaned.link;
+        }
+    }
+
+    fn script(
+        &self,
+        link: &mut Link,
+        script: &str,
+        stage: Stage,
+        request: &Request,
+        trail: Trail<'_>,
+    ) {
+        if script.trim().is_empty() {
+            return;
+        }
+        let started = self.ports.clock.now();
+        let output = self.ports.scripts.run(ScriptInput {
+            script,
+            link,
+            source: request.source.app(),
+            deadline: SCRIPT_DEADLINE,
+        });
+        let late = self.ports.clock.now().saturating_sub(started) > SCRIPT_DEADLINE;
+        let result = match output {
+            Ok(_) if late => Err(ScriptError::TimedOut.to_string()),
+            Ok(output) => {
+                for line in output.console {
+                    trail.report(|| EventKind::Console { stage, line });
+                }
+                Link::parse(&output.link)
+                    .map_err(|error| format!("the script returned {:?}: {error}", output.link))
+            }
+            Err(error) => Err(error.to_string()),
+        };
+        match result {
+            Ok(after) => {
+                if after != *link {
+                    changed(trail, stage, link, &after, String::new);
+                    *link = after;
+                }
+            }
+            Err(error) => trail.report(|| EventKind::StageFailed { stage, error }),
+        }
+    }
+
+    /// Finds the destination: what the sender asked for, the alternative
+    /// browser while its key is held, a rule, or the primary browser.
+    fn choose(
+        &self,
+        request: &Request,
+        arrived: &Link,
+        link: &Link,
+        browsers: &[Browser],
+        trail: Trail<'_>,
+    ) -> Choosing {
+        let mut options = OpenOptions {
+            background: request.force.background,
+            new_window: false,
+        };
+        if arrived.is_own() {
+            return Choosing::plain(Destination::Prompt, options, Reason::Requested);
+        }
+        if let Some(target) = &request.force.target {
+            return self.settle(target, options, Reason::Requested, request, browsers, trail);
+        }
+        if request.force.prompt {
+            return self.settle(
+                &Target::Prompt,
+                options,
+                Reason::Requested,
+                request,
+                browsers,
+                trail,
+            );
+        }
+        let key = self
+            .settings
+            .alternative_key
+            .unwrap_or(default_alternative_key(self.platform));
+        match &request.keys {
+            Availability::Available(keys) if keys.contains(key) => {
+                return self.settle(
+                    &self.settings.alternative,
+                    options,
+                    Reason::Alternative { key },
+                    request,
+                    browsers,
+                    trail,
+                );
+            }
+            Availability::Available(_) => {}
+            Availability::Unavailable(why) => trail.report(|| EventKind::OptionDropped {
+                option: "alternative browser",
+                why: why.to_string(),
+            }),
+        }
+        let subject = Subject::new(link, &request.source, request.channel);
+        for position in [Position::BeforeApps, Position::AfterApps] {
+            for (rule, hit) in self.rules.matching(&subject, position) {
+                let resolved = self.resolve(&rule.target, browsers);
+                if let Ok(resolved) = &resolved
+                    && returns(&resolved.destination, &request.source)
+                {
+                    trail.report(|| EventKind::RuleSkipped {
+                        id: rule.id.clone(),
+                        name: rule.name.clone(),
+                        why: "the link came from the rule's own destination".to_owned(),
+                    });
+                    continue;
+                }
+                trail.report(|| EventKind::RuleMatched {
+                    id: rule.id.clone(),
+                    name: rule.name.clone(),
+                    value: matched_value(rule, &hit),
+                });
+                options.background |= rule.background;
+                options.new_window = rule.new_window;
+                let reason = Reason::Rule {
+                    id: rule.id.clone(),
+                    name: rule.name.clone(),
+                };
+                let mut chosen =
+                    self.settle(&rule.target, options, reason, request, browsers, trail);
+                chosen.script.clone_from(&rule.script);
+                chosen.by_rule = true;
+                return chosen;
+            }
+        }
+        match &self.settings.primary {
+            Some(primary) => {
+                self.settle(primary, options, Reason::Primary, request, browsers, trail)
+            }
+            None => match self.first_browser(browsers, &request.source, None) {
+                Some(place) => {
+                    Choosing::plain(Destination::Place { place }, options, Reason::Primary)
+                }
+                None => Choosing::plain(nowhere(), options, Reason::Primary),
+            },
+        }
+    }
+
+    /// Turns a target into a destination that exists here, or into the
+    /// fallback with the reason.
+    fn settle(
+        &self,
+        target: &Target,
+        options: OpenOptions,
+        reason: Reason,
+        request: &Request,
+        browsers: &[Browser],
+        trail: Trail<'_>,
+    ) -> Choosing {
+        let error = match self.resolve(target, browsers) {
+            Ok(resolved) if returns(&resolved.destination, &request.source) => {
+                let name = resolved.destination.name();
+                let error = format!("the link came from {name}");
+                trail.report(|| EventKind::TargetFailed {
+                    name: name.clone(),
+                    error: error.clone(),
+                });
+                // Asking is better than a guess: the user just sent the link
+                // away from this browser.
+                let reason = Reason::Fallback { from: name, error };
+                return self.prompt(options, reason, request, browsers, trail);
+            }
+            Ok(Resolved {
+                destination: Destination::Prompt,
+                ..
+            }) => return self.prompt(options, reason, request, browsers, trail),
+            Ok(resolved) => {
+                let mut chosen = Choosing::plain(resolved.destination, options, reason);
+                if let Some(notice) = resolved.notice {
+                    trail.report(|| EventKind::OptionDropped {
+                        option: "profile",
+                        why: notice.clone(),
+                    });
+                    chosen.notices.push(notice);
+                }
+                return chosen;
+            }
+            Err(error) => error,
+        };
+        let name = target.label();
+        trail.report(|| EventKind::TargetFailed {
+            name: name.clone(),
+            error: error.clone(),
+        });
+        let destination = match self.fallback(browsers, &request.source, None) {
+            Some(place) => Destination::Place { place },
+            None => nowhere(),
+        };
+        let notice = failure(&name, &error, &destination);
+        let mut chosen = Choosing::plain(
+            destination,
+            OpenOptions {
+                background: options.background,
+                new_window: false,
+            },
+            Reason::Fallback { from: name, error },
+        );
+        chosen.fell_back = true;
+        chosen.notices.push(notice);
+        chosen
+    }
+
+    /// The picker, or a browser when nobody can answer it.
+    fn prompt(
+        &self,
+        options: OpenOptions,
+        reason: Reason,
+        request: &Request,
+        browsers: &[Browser],
+        trail: Trail<'_>,
+    ) -> Choosing {
+        if browsers.is_empty() {
+            return Choosing::plain(nowhere(), options, reason);
+        }
+        if self.settings.picker.skip_when_locked {
+            match self.ports.session.is_locked() {
+                Availability::Available(true) => {
+                    if let Some(place) = self.fallback(browsers, &request.source, None) {
+                        let reason = Reason::Fallback {
+                            from: Destination::Prompt.name(),
+                            error: "the screen is locked".to_owned(),
+                        };
+                        return Choosing::plain(Destination::Place { place }, options, reason);
+                    }
+                }
+                Availability::Available(false) => {}
+                Availability::Unavailable(why) => trail.report(|| EventKind::OptionDropped {
+                    option: "skip the picker while the screen is locked",
+                    why: why.to_string(),
+                }),
+            }
+        }
+        Choosing::plain(Destination::Prompt, options, reason)
+    }
+
+    /// Finds a target on this machine.
+    fn resolve(&self, target: &Target, browsers: &[Browser]) -> Result<Resolved, String> {
+        let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
+        let found = |destination| {
+            Ok(Resolved {
+                destination,
+                notice: None,
+            })
+        };
+        let missing = || Err("it is not installed".to_owned());
+        match target {
+            Target::Browser(target) => {
+                let Some(browser) = find(&target.browser) else {
+                    return missing();
+                };
+                let mut profile = target.profile.clone();
+                let mut notice = None;
+                if let Some(id) = &profile
+                    && !browser.takes_profile(id)
+                {
+                    let name = target.label.as_deref().unwrap_or(id.as_str());
+                    notice = Some(format!(
+                        "The profile {name} of {} does not exist. The link opens in {} without it.",
+                        browser.name, browser.name
+                    ));
+                    profile = None;
+                }
+                Ok(Resolved {
+                    destination: Destination::Place {
+                        place: Place::Browser {
+                            browser: browser.clone(),
+                            profile,
+                        },
+                    },
+                    notice,
+                })
+            }
+            Target::Private(target) => match find(&target.app) {
+                Some(browser) if browser.capabilities.private_window => found(Destination::Place {
+                    place: Place::Private {
+                        browser: browser.clone(),
+                    },
+                }),
+                Some(_) => Err("it cannot open a private window for a link".to_owned()),
+                None => missing(),
+            },
+            Target::App(target) => {
+                if let Some(browser) = find(&target.app) {
+                    return found(Destination::Place {
+                        place: Place::Browser {
+                            browser: browser.clone(),
+                            profile: None,
+                        },
+                    });
+                }
+                match self.ports.catalog.app(&target.app) {
+                    Some(app) => found(Destination::Place {
+                        place: Place::App { app },
+                    }),
+                    None => missing(),
+                }
+            }
+            Target::Prompt => found(Destination::Prompt),
+            Target::Automation(automation) if !automation.confirmed => {
+                Err("it was not confirmed in the rule editor".to_owned())
+            }
+            Target::Automation(automation) => found(Destination::Automation {
+                automation: automation.clone(),
+            }),
+            Target::Unknown(_) => Err("this version of Viareto does not know it".to_owned()),
+        }
+    }
+
+    /// The primary browser if it can be used, or the first shown browser.
+    fn fallback(
+        &self,
+        browsers: &[Browser],
+        source: &Source,
+        failed: Option<&Place>,
+    ) -> Option<Place> {
+        let primary = self
+            .settings
+            .primary
+            .as_ref()
+            .and_then(|primary| self.resolve(primary, browsers).ok());
+        if let Some(Resolved {
+            destination: Destination::Place { place },
+            ..
+        }) = primary
+            && Some(&place) != failed
+            && !is_source(&place, source)
+        {
+            return Some(place);
+        }
+        self.first_browser(browsers, source, failed)
+    }
+
+    /// The first shown browser that did not fail and did not send the link.
+    /// When only its sender is left, the link goes back there: a browser
+    /// opens a link itself, so nothing loops, and the link is not lost.
+    fn first_browser(
+        &self,
+        browsers: &[Browser],
+        source: &Source,
+        failed: Option<&Place>,
+    ) -> Option<Place> {
+        let shown = choice::shown(self.settings, browsers);
+        let mut usable: Vec<Place> = shown
+            .into_iter()
+            .map(|choice| choice.place)
+            .filter(|place| failed.is_none_or(|failed| failed.app_id() != place.app_id()))
+            .collect();
+        let at = usable
+            .iter()
+            .position(|place| !is_source(place, source))
+            .unwrap_or(0);
+        (at < usable.len()).then(|| usable.swap_remove(at))
+    }
+
+    /// Takes away what the destination cannot do, and says so.
+    fn drop_options(&self, destination: &Destination, options: &mut OpenOptions, trail: Trail<'_>) {
+        let (background, new_window) = match destination {
+            Destination::Place {
+                place: Place::Browser { browser, .. },
+            } => (
+                browser.capabilities.background,
+                browser.capabilities.new_window,
+            ),
+            Destination::Place {
+                place: Place::Private { browser },
+            } => (browser.capabilities.background, false),
+            Destination::Place {
+                place: Place::App { .. },
+            }
+            | Destination::Automation { .. } => (true, false),
+            Destination::Handler => (false, false),
+            // The choice in the picker decides later.
+            Destination::Prompt | Destination::Nowhere { .. } => return,
+        };
+        let name = destination.name();
+        let check = |option: &mut bool, can: bool, label: &'static str| {
+            if *option && !can {
+                *option = false;
+                trail.report(|| EventKind::OptionDropped {
+                    option: label,
+                    why: format!("{name} does not support it"),
+                });
+            }
+        };
+        check(&mut options.background, background, "background");
+        check(&mut options.new_window, new_window, "new window");
+    }
+
+    /// Opens decided links. Links for the same place open in one launch.
+    /// Links for the picker come back as one question.
+    pub fn open(&self, decisions: Vec<Decision>) -> Report {
+        let mut report = Report::default();
+        let mut groups: Vec<Vec<Decision>> = Vec::new();
+        let mut asked = Vec::new();
+        for mut decision in decisions {
+            for notice in std::mem::take(&mut decision.notices) {
+                report.notice(notice);
+            }
+            if decision.destination == Destination::Prompt {
+                self.trail(decision.request, decision.index)
+                    .report(|| EventKind::Asked);
+                asked.push(decision);
+                continue;
+            }
+            let group = groups.iter_mut().find(|group| {
+                group[0].destination == decision.destination
+                    && group[0].options == decision.options
+                    && decision.destination != Destination::Handler
+            });
+            match group {
+                Some(group) => group.push(decision),
+                None => groups.push(vec![decision]),
+            }
+        }
+        for group in groups {
+            self.open_group(group, &mut report);
+        }
+        if !asked.is_empty() {
+            let choices = self.picker_choices();
+            report.question = Some(Question {
+                decisions: asked,
+                choices,
+            });
+        }
+        report
+    }
+
+    /// Opens the links of a question where the user chose.
+    pub fn answer(&self, question: Question, chosen: &Target, mut options: OpenOptions) -> Report {
+        let browsers = self.ports.catalog.browsers().unwrap_or_default();
+        let resolved = self.resolve(chosen, &browsers);
+        let decisions = question
+            .decisions
+            .into_iter()
+            .map(|mut decision| {
+                let trail = self.trail(decision.request, decision.index);
+                options.background |= decision.options.background;
+                match &resolved {
+                    Ok(resolved) if resolved.destination != Destination::Prompt => {
+                        decision.destination = resolved.destination.clone();
+                        decision.reason = Reason::Chosen;
+                        decision.notices.extend(resolved.notice.clone());
+                    }
+                    // The browser went away while the picker was open.
+                    _ => {
+                        let error = match &resolved {
+                            Err(error) => error.clone(),
+                            Ok(_) => "the picker is not a destination".to_owned(),
+                        };
+                        let destination = self
+                            .fallback(&browsers, &decision.source, None)
+                            .map_or_else(nowhere, |place| Destination::Place { place });
+                        decision
+                            .notices
+                            .push(failure(&chosen.label(), &error, &destination));
+                        decision.destination = destination;
+                        decision.fell_back = true;
+                        decision.reason = Reason::Fallback {
+                            from: chosen.label(),
+                            error,
+                        };
+                    }
+                }
+                decision.options = options;
+                self.drop_options(&decision.destination, &mut decision.options, trail);
+                trail.report(|| EventKind::Decided {
+                    link: decision.link.clone(),
+                    to: decision.destination.target(),
+                    name: decision.destination.name(),
+                    options: decision.options,
+                    reason: decision.reason.clone(),
+                });
+                decision
+            })
+            .collect();
+        self.open(decisions)
+    }
+
+    /// Opens the links of a question that nobody can be asked, because there
+    /// is no picker.
+    pub fn open_without_picker(&self, question: Question) -> Report {
+        const WHY: &str = "it cannot be shown";
+        let browsers = self.ports.catalog.browsers().unwrap_or_default();
+        let picker = Destination::Prompt.name();
+        let decisions = question
+            .decisions
+            .into_iter()
+            .map(|mut decision| {
+                decision.destination = self
+                    .fallback(&browsers, &decision.source, None)
+                    .map_or_else(nowhere, |place| Destination::Place { place });
+                decision
+                    .notices
+                    .push(failure(&picker, WHY, &decision.destination));
+                decision.reason = Reason::Fallback {
+                    from: picker.clone(),
+                    error: WHY.to_owned(),
+                };
+                let trail = self.trail(decision.request, decision.index);
+                self.drop_options(&decision.destination, &mut decision.options, trail);
+                trail.report(|| EventKind::Decided {
+                    link: decision.link.clone(),
+                    to: decision.destination.target(),
+                    name: decision.destination.name(),
+                    options: decision.options,
+                    reason: decision.reason.clone(),
+                });
+                decision
+            })
+            .collect();
+        self.open(decisions)
+    }
+
+    /// What the picker lists, after the option for running browsers.
+    fn picker_choices(&self) -> Vec<Choice> {
+        let browsers = self.ports.catalog.browsers().unwrap_or_default();
+        let mut choices = choice::shown(self.settings, &browsers);
+        if self.settings.picker.running_only {
+            let ids: Vec<AppId> = browsers.iter().map(|browser| browser.id.clone()).collect();
+            if let Availability::Available(running) = self.ports.session.running(&ids)
+                && choices
+                    .iter()
+                    .any(|choice| running.contains(choice.place.app_id()))
+            {
+                choices.retain(|choice| running.contains(choice.place.app_id()));
+            }
+        }
+        choices
+    }
+
+    fn open_group(&self, mut group: Vec<Decision>, report: &mut Report) {
+        let first = &group[0];
+        let links: Vec<Link> = group.iter().map(|decision| decision.link.clone()).collect();
+        let name = first.destination.name();
+        let result = match &first.destination {
+            Destination::Place { place } => self.ports.launcher.open(place, &links, first.options),
+            Destination::Handler => self
+                .ports
+                .launcher
+                .open_with_handler(&first.link)
+                .map_err(NotOpened::from),
+            Destination::Automation { automation } => self
+                .ports
+                .automations
+                .run(automation, &links)
+                .map_err(NotOpened::from),
+            Destination::Prompt => unreachable!("the picker's links are kept apart"),
+            Destination::Nowhere { error } => {
+                self.lose(&group, error, report);
+                return;
+            }
+        };
+        let (opened, error) = match result {
+            Ok(()) => (group.len(), None),
+            Err(failed) => (failed.opened.min(group.len()), Some(failed.error)),
+        };
+        for decision in group.drain(..opened) {
+            self.trail(decision.request, decision.index)
+                .report(|| EventKind::Opened { name: name.clone() });
+            report.opened.push((decision.link, name.clone()));
+        }
+        let (Some(first), Some(error)) = (group.first(), error) else {
+            return;
+        };
+        let error = error.to_string();
+        for decision in &group {
+            self.trail(decision.request, decision.index)
+                .report(|| EventKind::TargetFailed {
+                    name: name.clone(),
+                    error: error.clone(),
+                });
+        }
+        if first.fell_back {
+            self.lose(&group, &format!("{name}: {error}"), report);
+            return;
+        }
+        let failed = match &first.destination {
+            Destination::Place { place } => Some(place),
+            _ => None,
+        };
+        let browsers = self.ports.catalog.browsers().unwrap_or_default();
+        let destination = self
+            .fallback(&browsers, &first.source, failed)
+            .map_or_else(nowhere, |place| Destination::Place { place });
+        report.notice(failure(&name, &error, &destination));
+        let again = group
+            .into_iter()
+            .map(|mut decision| {
+                decision.link = decision.for_browser.clone();
+                decision.destination = destination.clone();
+                decision.options.new_window = false;
+                decision.reason = Reason::Fallback {
+                    from: name.clone(),
+                    error: error.clone(),
+                };
+                decision.fell_back = true;
+                let trail = self.trail(decision.request, decision.index);
+                self.drop_options(&decision.destination, &mut decision.options, trail);
+                trail.report(|| EventKind::Decided {
+                    link: decision.link.clone(),
+                    to: decision.destination.target(),
+                    name: decision.destination.name(),
+                    options: decision.options,
+                    reason: decision.reason.clone(),
+                });
+                decision
+            })
+            .collect();
+        self.open_group(again, report);
+    }
+
+    fn lose(&self, group: &[Decision], error: &str, report: &mut Report) {
+        for decision in group {
+            self.trail(decision.request, decision.index)
+                .report(|| EventKind::NotOpened {
+                    error: error.to_owned(),
+                });
+        }
+        let what = match group {
+            [one] => one.for_browser.to_string(),
+            more => format!("{} links", more.len()),
+        };
+        report.notice(format!("{what} did not open: {error}"));
+    }
+}
+
+impl Choosing {
+    fn plain(destination: Destination, options: OpenOptions, reason: Reason) -> Choosing {
+        Choosing {
+            destination,
+            options,
+            reason,
+            notices: Vec::new(),
+            fell_back: false,
+            script: None,
+            by_rule: false,
+        }
+    }
+}
+
+fn nowhere() -> Destination {
+    Destination::Nowhere {
+        error: "no browser is installed".to_owned(),
+    }
+}
+
+fn failure(name: &str, error: &str, instead: &Destination) -> String {
+    match instead {
+        Destination::Place { place } => {
+            format!(
+                "{name} cannot be used: {error}. The link opens in {} instead.",
+                place.name()
+            )
+        }
+        _ => format!("{name} cannot be used: {error}."),
+    }
+}
+
+fn changed(
+    trail: Trail<'_>,
+    stage: Stage,
+    before: &Link,
+    after: &Link,
+    how: impl FnOnce() -> String,
+) {
+    trail.report(|| EventKind::Changed {
+        stage,
+        before: before.clone(),
+        after: after.clone(),
+        how: how(),
+    });
+}
+
+fn unwrap_stage(link: &mut Link, trail: Trail<'_>) -> bool {
+    let Some((inside, services)) = unwrap::unwrap(link) else {
+        return false;
+    };
+    changed(trail, Stage::Unwrap, link, &inside, || {
+        format!("offline, {}", services.join(", "))
+    });
+    *link = inside;
+    true
+}
+
+fn matched_value(rule: &Rule, hit: &Hit) -> Option<String> {
+    match hit {
+        Hit::Link { matcher, value } => {
+            let matcher = rule.matchers.get(*matcher)?;
+            Some(format!(
+                "{} {}",
+                matcher.kind.key(),
+                matcher.values.get(*value)?
+            ))
+        }
+        Hit::Origin => None,
+    }
+}
+
+/// Whether the link would go back to the app it came from.
+fn returns(destination: &Destination, source: &Source) -> bool {
+    matches!(destination, Destination::Place { place } if is_source(place, source))
+}
+
+/// A browser counts only when the system named it for certain. A wrong guess
+/// would keep links out of the user's browser, and a browser that gets its
+/// own link opens it, so nothing loops. An app may hand the link over again,
+/// so there a guess is enough.
+fn is_source(place: &Place, source: &Source) -> bool {
+    source.app().is_some_and(|app| {
+        app.id == *place.app_id()
+            && (app.confidence == Confidence::Certain || matches!(place, Place::App { .. }))
+    })
+}
+
+#[cfg(test)]
+mod tests;

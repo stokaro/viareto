@@ -1,0 +1,762 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use serde_json::json;
+
+use super::*;
+use crate::event::Recorder;
+use crate::ports::fake::{FakeSystem, Launched};
+use crate::ports::{App, ScriptOutput};
+use crate::request::{Channel, Key, Keys, SourceApp};
+use crate::rules::{Matcher, MatcherKind};
+use crate::target::ProfilesUnknown;
+
+/// A machine with settings, for one test.
+struct Bench {
+    system: FakeSystem,
+    settings: Settings,
+    log: Recorder,
+}
+
+impl Bench {
+    fn new() -> Bench {
+        Bench {
+            system: FakeSystem::with_browsers(),
+            settings: Settings {
+                primary: Some(Target::browser("firefox")),
+                ..Settings::default()
+            },
+            log: Recorder::default(),
+        }
+    }
+
+    fn with<R>(&self, work: impl FnOnce(Router<'_>) -> R) -> R {
+        let rules = Rules::compile(&self.settings.rules);
+        work(Router {
+            settings: &self.settings,
+            rules: &rules,
+            ports: self.system.ports(),
+            platform: Platform::Macos,
+            listener: Some(&self.log),
+        })
+    }
+
+    fn route(&self, request: &Request) -> Report {
+        self.with(|router| router.route(request))
+    }
+
+    fn decide(&self, link: &str) -> Decision {
+        self.with(|router| router.decide(&click(&[link])).remove(0))
+    }
+
+    fn rule(&mut self, name: &str, domain: &str, target: Target) -> &mut Rule {
+        let mut rule = Rule::new(name, name, target);
+        rule.matchers = vec![Matcher::new(MatcherKind::Domain, &[domain])];
+        self.settings.rules.push(rule);
+        self.settings.rules.last_mut().unwrap()
+    }
+
+    /// The names of the events since the last call.
+    fn events(&self) -> Vec<String> {
+        self.log
+            .take()
+            .iter()
+            .map(|event| {
+                let value = serde_json::to_value(event).unwrap();
+                match value["stage"].as_str() {
+                    Some(stage) => format!("{} {stage}", value["event"].as_str().unwrap()),
+                    None => value["event"].as_str().unwrap().to_owned(),
+                }
+            })
+            .collect()
+    }
+}
+
+fn click(links: &[&str]) -> Request {
+    let links = links
+        .iter()
+        .map(|link| Link::parse(link).unwrap())
+        .collect();
+    Request::new(Channel::Click, links)
+}
+
+fn from(mut request: Request, app: &str, confidence: Confidence) -> Request {
+    request.source = Source::Known(SourceApp {
+        id: app.into(),
+        name: app.to_owned(),
+        confidence,
+    });
+    request
+}
+
+fn opened(place: &str, links: &[&str]) -> (String, Vec<String>) {
+    (
+        place.to_owned(),
+        links.iter().map(|&link| link.to_owned()).collect(),
+    )
+}
+
+/// An engine that appends the script's text to the path.
+fn appending(input: ScriptInput<'_>) -> Result<ScriptOutput, ScriptError> {
+    Ok(ScriptOutput {
+        link: format!("{}{}", input.link, input.script),
+        console: vec![format!("ran {}", input.script)],
+    })
+}
+
+#[test]
+fn every_stage_runs_in_the_documented_order() {
+    let mut bench = Bench::new();
+    bench.system.script_engine(appending);
+    bench
+        .system
+        .redirect("https://bit.ly/a", "http://example.com/?utm_source=x");
+    bench.settings.links.run_script = true;
+    bench.settings.links.script = "global".to_owned();
+    bench.settings.links.https = true;
+    let wrapped = "https://www.google.com/url?q=https%3A%2F%2Fbit.ly%2Fa";
+
+    // No rule: the link is upgraded at the end.
+    let report = bench.route(&click(&[wrapped]));
+    assert_eq!(report.opened[0].0.as_str(), "https://example.com/global");
+    assert_eq!(
+        bench.events(),
+        [
+            "received",
+            "changed unwrap",
+            "changed expand",
+            "changed clean",
+            "console script",
+            "changed script",
+            "changed https",
+            "decided",
+            "opened",
+        ]
+    );
+
+    // The rule sees what the global script wrote. Its own script runs after
+    // it, and the link stays http because a rule handled it.
+    let rule = bench.rule("work", "example.com", Target::browser("chrome"));
+    rule.matchers = vec![Matcher::new(MatcherKind::Prefix, &["example.com/global"])];
+    rule.script = Some("-rule".to_owned());
+    let report = bench.route(&click(&[wrapped]));
+    assert_eq!(
+        report.opened[0].0.as_str(),
+        "http://example.com/global-rule"
+    );
+    assert_eq!(
+        bench.events(),
+        [
+            "received",
+            "changed unwrap",
+            "changed expand",
+            "changed clean",
+            "console script",
+            "changed script",
+            "rule-matched",
+            "console rule-script",
+            "changed rule-script",
+            "decided",
+            "opened",
+        ]
+    );
+}
+
+#[test]
+fn a_change_reports_the_link_before_and_after() {
+    let bench = Bench::new();
+    bench.decide("https://example.com/?utm_source=x");
+    let events = bench.log.take();
+    assert_eq!(
+        events[1].kind,
+        EventKind::Changed {
+            stage: Stage::Clean,
+            before: Link::parse("https://example.com/?utm_source=x").unwrap(),
+            after: Link::parse("https://example.com/").unwrap(),
+            how: "utm_source".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn a_link_nothing_applies_to_arrives_as_it_was_written() {
+    let bench = Bench::new();
+    let link = "HTTPS://Example.com/a b?q=\"$(x)\"&-flag#%7e";
+    bench.route(&click(&[link]));
+    assert_eq!(bench.system.opened(), [opened("Firefox", &[link])]);
+    assert_eq!(bench.events(), ["received", "decided", "opened"]);
+}
+
+#[test]
+fn several_links_have_a_decision_each_in_their_order() {
+    let mut bench = Bench::new();
+    bench.rule("chrome", "b.example", Target::browser("chrome"));
+    let links = [
+        "https://a.example/",
+        "https://b.example/",
+        "https://c.example/",
+    ];
+    let decisions = bench.with(|router| router.decide(&click(&links)));
+    let decided: Vec<(usize, &str)> = decisions
+        .iter()
+        .map(|decision| (decision.index, decision.link.as_str()))
+        .collect();
+    assert_eq!(decided, [(0, links[0]), (1, links[1]), (2, links[2])]);
+
+    bench.route(&click(&links));
+    assert_eq!(
+        bench.system.opened(),
+        [
+            opened("Firefox", &[links[0], links[2]]),
+            opened("Chrome", &[links[1]]),
+        ]
+    );
+}
+
+#[test]
+fn a_failing_stage_is_skipped_and_the_link_goes_on() {
+    let mut bench = Bench::new();
+    bench.settings.links.run_script = true;
+    bench.settings.links.script = "x".to_owned();
+    type Engine = fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>;
+    let engines: [Engine; 4] = [
+        |_| Err(ScriptError::Threw("boom".to_owned())),
+        |_| Err(ScriptError::TimedOut),
+        |_| Err(ScriptError::Unavailable),
+        |_| {
+            Ok(ScriptOutput {
+                link: "not a link".to_owned(),
+                console: Vec::new(),
+            })
+        },
+    ];
+    for engine in engines {
+        bench.system.script_engine(engine);
+        let decision = bench.decide("https://bit.ly/a?utm_source=x");
+        assert_eq!(decision.link.as_str(), "https://bit.ly/a");
+        assert_eq!(
+            bench.events(),
+            [
+                "received",
+                "stage-failed expand",
+                "changed clean",
+                "stage-failed script",
+                "decided"
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_script_that_returns_late_does_not_count() {
+    let mut bench = Bench::new();
+    bench.settings.links.run_script = true;
+    bench.settings.links.script = "x".to_owned();
+    bench.system.script_engine(appending);
+    bench.system.tick.set(Duration::from_millis(501));
+    let decision = bench.decide("https://example.com/");
+    assert_eq!(decision.link.as_str(), "https://example.com/");
+    assert!(bench.events().contains(&"stage-failed script".to_owned()));
+}
+
+#[test]
+fn switched_off_stages_do_not_run() {
+    let mut bench = Bench::new();
+    bench.settings.links.unwrap = false;
+    bench.settings.links.expand = false;
+    bench.settings.links.clean = false;
+    for link in [
+        "https://bit.ly/a",
+        "https://www.google.com/url?q=https%3A%2F%2Fexample.com",
+        "http://example.com/?utm_source=x",
+    ] {
+        assert_eq!(bench.decide(link).link.as_str(), link);
+    }
+    assert!(bench.system.asked.borrow().is_empty());
+}
+
+#[test]
+fn unwrapping_needs_no_network() {
+    let bench = Bench::new();
+    let decision = bench.decide("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2F");
+    assert_eq!(decision.link.as_str(), "https://example.com/");
+    assert!(bench.system.asked.borrow().is_empty());
+}
+
+#[test]
+fn a_protected_link_can_open_as_it_arrived() {
+    let mut bench = Bench::new();
+    bench.settings.links.open_protected = true;
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    let wrapped =
+        "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2F";
+    let decision = bench.decide(wrapped);
+    assert_eq!(decision.link.as_str(), wrapped);
+    assert_eq!(decision.destination.name(), "Chrome");
+    assert!(bench.events().contains(&"kept-protected".to_owned()));
+
+    // Links that were not wrapped are cleaned as usual.
+    let decision = bench.decide("https://example.com/?utm_source=x");
+    assert_eq!(decision.link.as_str(), "https://example.com/");
+}
+
+#[test]
+fn file_links_are_routed_and_never_changed() {
+    let mut bench = Bench::new();
+    bench.settings.links.https = true;
+    let rule = bench.rule("files", "x", Target::browser("safari"));
+    rule.matchers = vec![Matcher::new(MatcherKind::Prefix, &["/Users/me/Reports/"])];
+    let link = "file:///Users/me/Reports/a%20b.html?utm_source=x";
+    let decision = bench.decide(link);
+    assert_eq!(decision.link.as_str(), link);
+    assert_eq!(decision.destination.name(), "Safari");
+}
+
+#[test]
+fn the_first_matching_rule_wins_and_carries_its_options() {
+    let mut bench = Bench::new();
+    let late = bench.rule("late", "example.com", Target::browser("safari"));
+    late.position = Position::AfterApps;
+    let first = bench.rule(
+        "first",
+        "example.com",
+        Target::profile("chrome", "Profile 1"),
+    );
+    first.new_window = true;
+    first.background = true;
+    bench.rule("second", "example.com", Target::Prompt);
+    let decision = bench.decide("https://example.com/");
+    assert_eq!(decision.destination.name(), "Chrome (Work)");
+    assert_eq!(
+        decision.reason,
+        Reason::Rule {
+            id: "first".to_owned(),
+            name: "first".to_owned()
+        }
+    );
+    // The fake Chrome opens no link in the background.
+    assert!(decision.options.new_window && !decision.options.background);
+    assert!(bench.events().contains(&"option-dropped".to_owned()));
+}
+
+#[test]
+fn the_held_key_chooses_the_alternative_over_every_rule() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    let mut request = click(&["https://example.com/"]);
+    request.keys = Availability::Available(Keys::NONE.with(Key::Fn));
+    let decide = |bench: &Bench, request: &Request| {
+        bench.with(|router| router.decide(request).remove(0).destination)
+    };
+    assert_eq!(decide(&bench, &request), Destination::Prompt);
+
+    bench.settings.alternative = Target::browser("safari");
+    assert_eq!(decide(&bench, &request).name(), "Safari");
+
+    bench.settings.alternative_key = Some(Key::Alt);
+    assert_eq!(decide(&bench, &request).name(), "Chrome");
+}
+
+#[test]
+fn a_system_that_cannot_read_keys_says_so() {
+    let bench = Bench::new();
+    let mut request = click(&["https://example.com/"]);
+    request.keys = Availability::unavailable("the compositor does not tell");
+    bench.route(&request);
+    let events = bench.log.take();
+    assert!(events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::OptionDropped { option: "alternative browser", why } if why.contains("compositor")
+    )));
+    assert_eq!(bench.system.opened().len(), 1);
+}
+
+#[test]
+fn a_target_that_does_not_start_falls_back_once() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    bench.system.broken.borrow_mut().push("chrome".into());
+    let report = bench.route(&click(&["https://example.com/a", "https://example.com/b"]));
+    assert_eq!(
+        bench.system.opened(),
+        [opened(
+            "Firefox",
+            &["https://example.com/a", "https://example.com/b"]
+        )]
+    );
+    assert_eq!(report.notices.len(), 1);
+    assert!(report.notices[0].contains("Chrome cannot be used: it does not start"));
+
+    // The primary browser fails too: one message, and nothing is repeated.
+    bench.system.broken.borrow_mut().push("firefox".into());
+    bench.system.launched.borrow_mut().clear();
+    bench.log.take();
+    let report = bench.route(&click(&["https://example.com/a"]));
+    assert!(bench.system.opened().is_empty() && report.opened.is_empty());
+    assert_eq!(report.notices.len(), 2);
+    assert!(report.notices[1].contains("https://example.com/a did not open"));
+    assert_eq!(
+        bench.events(),
+        [
+            "received",
+            "rule-matched",
+            "decided",
+            "target-failed",
+            "decided",
+            "target-failed",
+            "not-opened"
+        ]
+    );
+}
+
+#[test]
+fn links_that_opened_before_a_failure_do_not_open_again() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    bench
+        .system
+        .breaks_after
+        .borrow_mut()
+        .push(("chrome".into(), 1));
+    let report = bench.route(&click(&["https://example.com/a", "https://example.com/b"]));
+    assert_eq!(
+        bench.system.opened(),
+        [
+            opened("Chrome", &["https://example.com/a"]),
+            opened("Firefox", &["https://example.com/b"]),
+        ]
+    );
+    assert_eq!(report.opened.len(), 2);
+    assert_eq!(report.notices.len(), 1);
+}
+
+#[test]
+fn a_primary_browser_that_fails_gives_way_to_the_first_other_one() {
+    let mut bench = Bench::new();
+    bench.system.broken.borrow_mut().push("firefox".into());
+    bench.route(&click(&["https://example.com/"]));
+    assert_eq!(bench.system.opened()[0].0, "Chrome");
+
+    bench.settings.primary = Some(Target::browser("gone"));
+    bench.system.broken.borrow_mut().clear();
+    let decision = bench.decide("https://example.com/");
+    assert_eq!(decision.destination.name(), "Firefox");
+    assert!(matches!(decision.reason, Reason::Fallback { ref from, .. } if from == "gone"));
+}
+
+#[test]
+fn a_rule_with_a_missing_destination_falls_back_and_names_itself() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("gone"));
+    for (target, why) in [
+        (Target::browser("gone"), "not installed"),
+        (Target::private("safari"), "private window"),
+        (Target::app("gone"), "not installed"),
+        (Target::Unknown(json!({ "type": "x" })), "does not know"),
+        (
+            serde_json::from_value(json!({ "type": "automation", "run": "Save" })).unwrap(),
+            "not confirmed",
+        ),
+    ] {
+        bench.settings.rules[0].target = target;
+        let decision = bench.decide("https://example.com/");
+        assert_eq!(decision.destination.name(), "Firefox");
+        assert!(decision.notices[0].contains(why), "{:?}", decision.notices);
+        assert_eq!(
+            bench.events(),
+            ["received", "rule-matched", "target-failed", "decided"]
+        );
+    }
+}
+
+#[test]
+fn a_missing_profile_opens_the_browser_without_it() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::profile("chrome", "Profile 9"));
+    let report = bench.route(&click(&["https://example.com/"]));
+    assert_eq!(bench.system.opened()[0].0, "Chrome");
+    assert!(report.notices[0].contains("The profile Profile 9 of Chrome does not exist"));
+}
+
+#[test]
+fn a_link_does_not_go_back_to_the_app_that_sent_it() {
+    let mut bench = Bench::new();
+    bench.system.apps.borrow_mut().push(App {
+        id: "chat".into(),
+        name: "Chat".to_owned(),
+    });
+    bench.rule("chat", "example.com", Target::app("chat"));
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    let place = |request: &Request| {
+        bench.with(|router| router.decide(request).remove(0).destination.name())
+    };
+    let link = || click(&["https://example.com/"]);
+    assert_eq!(place(&link()), "Chat");
+    // The rule is passed over, and the next one gets its turn.
+    assert_eq!(place(&from(link(), "chat", Confidence::Certain)), "Chrome");
+    assert_eq!(place(&from(link(), "chat", Confidence::Likely)), "Chrome");
+    assert!(bench.events().contains(&"rule-skipped".to_owned()));
+
+    // The primary browser sent the link: Viareto asks.
+    let other = || click(&["https://other.example/"]);
+    assert_eq!(
+        place(&from(other(), "firefox", Confidence::Certain)),
+        "the picker"
+    );
+    // A guess does not keep links out of a browser.
+    assert_eq!(
+        place(&from(other(), "firefox", Confidence::Likely)),
+        "Firefox"
+    );
+}
+
+#[test]
+fn a_link_from_the_only_browser_is_not_lost() {
+    let mut bench = Bench::new();
+    bench.system.browsers.borrow_mut().truncate(1);
+    *bench.system.locked.borrow_mut() = Availability::Available(true);
+    bench.settings.picker.skip_when_locked = true;
+    let request = from(
+        click(&["https://example.com/"]),
+        "firefox",
+        Confidence::Certain,
+    );
+    bench.route(&request);
+    assert_eq!(bench.system.opened().len(), 1);
+}
+
+#[test]
+fn viareto_never_opens_its_own_commands() {
+    let mut bench = Bench::new();
+    let report = bench.route(&click(&["viareto:open?url=https://example.com"]));
+    assert!(bench.system.opened().is_empty() && bench.system.handed_over.borrow().is_empty());
+    assert!(report.notices[0].contains("its own commands"));
+
+    // A script cannot make one either.
+    bench.settings.links.run_script = true;
+    bench.settings.links.script = "x".to_owned();
+    bench.system.script_engine(|_| {
+        Ok(ScriptOutput {
+            link: "viareto:open?url=https://example.com".to_owned(),
+            console: Vec::new(),
+        })
+    });
+    bench.route(&click(&["https://example.com/"]));
+    assert!(bench.system.handed_over.borrow().is_empty());
+}
+
+#[test]
+fn a_link_with_its_own_scheme_goes_to_the_app_for_it() {
+    let mut bench = Bench::new();
+    bench.settings.links.run_script = true;
+    bench.settings.links.script = "x".to_owned();
+    bench.system.script_engine(|_| {
+        Ok(ScriptOutput {
+            link: "tel:112".to_owned(),
+            console: Vec::new(),
+        })
+    });
+    let report = bench.route(&click(&["https://example.com/"]));
+    assert_eq!(*bench.system.handed_over.borrow(), ["tel:112"]);
+    assert_eq!(report.opened.len(), 1);
+}
+
+#[test]
+fn the_sender_can_name_the_destination_or_the_picker() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    let mut request = click(&["https://example.com/?utm_source=x"]);
+    request.force.target = Some(Target::private("firefox"));
+    request.force.background = true;
+    bench.route(&request);
+    assert_eq!(
+        *bench.system.launched.borrow(),
+        [Launched {
+            place: "Firefox (private window)".to_owned(),
+            links: vec!["https://example.com/".to_owned()],
+            options: OpenOptions {
+                background: true,
+                new_window: false
+            },
+        }]
+    );
+
+    request.force = crate::request::Force {
+        prompt: true,
+        ..Default::default()
+    };
+    assert!(bench.route(&request).question.is_some());
+}
+
+#[test]
+fn the_picker_asks_once_for_several_links() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::Prompt);
+    let links = ["https://a.example/", "https://b.example/"];
+    let report = bench.route(&click(&links));
+    assert!(bench.system.opened().is_empty());
+    let question = report.question.unwrap();
+    assert_eq!(question.decisions.len(), 2);
+    assert_eq!(question.choices.len(), 5);
+
+    let options = OpenOptions {
+        background: false,
+        new_window: true,
+    };
+    let report = bench
+        .with(|router| router.answer(question, &Target::profile("chrome", "Default"), options));
+    assert_eq!(bench.system.opened(), [opened("Chrome (Home)", &links)]);
+    assert!(bench.system.launched.borrow()[0].options.new_window);
+    assert_eq!(report.opened.len(), 2);
+}
+
+#[test]
+fn a_browser_removed_while_the_picker_is_open_does_not_lose_the_link() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::Prompt);
+    let question = bench
+        .route(&click(&["https://a.example/"]))
+        .question
+        .unwrap();
+    bench.system.browsers.borrow_mut().remove(1);
+    let report = bench
+        .with(|router| router.answer(question, &Target::browser("chrome"), OpenOptions::default()));
+    assert_eq!(bench.system.opened()[0].0, "Firefox");
+    assert!(report.notices[0].contains("not installed"));
+}
+
+#[test]
+fn a_locked_screen_skips_the_picker_when_the_user_wants_that() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::Prompt);
+    *bench.system.locked.borrow_mut() = Availability::Available(true);
+    let report = bench.route(&click(&["https://a.example/"]));
+    assert!(report.question.is_none());
+    assert_eq!(bench.system.opened()[0].0, "Firefox");
+
+    bench.settings.picker.skip_when_locked = false;
+    assert!(
+        bench
+            .route(&click(&["https://a.example/"]))
+            .question
+            .is_some()
+    );
+
+    bench.settings.picker.skip_when_locked = true;
+    *bench.system.locked.borrow_mut() = Availability::unavailable("no session service");
+    bench.log.take();
+    assert!(
+        bench
+            .route(&click(&["https://a.example/"]))
+            .question
+            .is_some()
+    );
+    assert!(bench.events().contains(&"option-dropped".to_owned()));
+}
+
+#[test]
+fn the_picker_can_list_running_browsers_only() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::Prompt);
+    bench.settings.picker.running_only = true;
+    let choices = |bench: &Bench| {
+        let question = bench.route(&click(&["https://a.example/"])).question;
+        question.unwrap().choices.len()
+    };
+    // None runs: an empty picker would be a dead end.
+    assert_eq!(choices(&bench), 5);
+    *bench.system.running.borrow_mut() = Availability::Available(vec!["chrome".into()]);
+    assert_eq!(choices(&bench), 3);
+}
+
+#[test]
+fn without_a_browser_the_user_gets_one_message_with_the_link() {
+    let bench = Bench::new();
+    bench.system.browsers.borrow_mut().clear();
+    let report = bench.route(&click(&["https://a.example/"]));
+    assert_eq!(report.opened, []);
+    let lost: Vec<_> = report
+        .notices
+        .iter()
+        .filter(|notice| notice.contains("did not open"))
+        .collect();
+    assert_eq!(lost.len(), 1);
+    assert!(lost[0].contains("https://a.example/"));
+}
+
+#[test]
+fn nothing_listens_and_nothing_is_reported() {
+    let bench = Bench::new();
+    let rules = Rules::default();
+    let built = Rc::new(Cell::new(0));
+    let counter = Rc::clone(&built);
+    bench.system.script_engine(move |input| {
+        counter.set(counter.get() + 1);
+        appending(input)
+    });
+    let router = Router {
+        settings: &bench.settings,
+        rules: &rules,
+        ports: bench.system.ports(),
+        platform: Platform::Linux,
+        listener: None,
+    };
+    let report = router.route(&click(&["https://example.com/?utm_source=x"]));
+    assert_eq!(report.opened[0].0.as_str(), "https://example.com/");
+    assert_eq!(built.get(), 0);
+    assert!(bench.log.take().is_empty());
+}
+
+#[test]
+fn a_thousand_rules_are_matched_in_the_users_order() {
+    let mut bench = Bench::new();
+    for index in 0..1000 {
+        bench.rule(
+            &format!("r{index}"),
+            &format!("host{index}.example"),
+            Target::Prompt,
+        );
+    }
+    bench.rule("last", "example.com", Target::browser("safari"));
+    let decision = bench.decide("https://example.com/");
+    assert_eq!(decision.destination.name(), "Safari");
+}
+
+#[test]
+fn an_unknown_list_of_profiles_does_not_overrule_the_user() {
+    let mut bench = Bench::new();
+    for browser in bench.system.browsers.borrow_mut().iter_mut() {
+        browser.profiles.clear();
+        browser.profiles_unknown = Some(ProfilesUnknown::NotPermitted);
+    }
+    bench.settings.primary = Some(Target::profile("chrome", "Profile 9"));
+    let decision = bench.decide("https://example.com/");
+    assert!(matches!(
+        &decision.destination,
+        Destination::Place { place: Place::Browser { profile: Some(id), .. } }
+            if id.as_str() == "Profile 9"
+    ));
+    assert!(decision.notices.is_empty());
+
+    bench.settings.primary = Some(Target::profile("chrome", "../elsewhere"));
+    let decision = bench.decide("https://example.com/");
+    assert!(decision.notices[0].contains("does not exist"));
+}
+
+#[test]
+fn without_a_picker_the_links_still_open() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::Prompt);
+    let request = click(&["https://a.example/", "https://b.example/"]);
+    let question = bench.route(&request).question.unwrap();
+    assert!(bench.system.opened().is_empty());
+    let report = bench.with(|router| router.open_without_picker(question));
+    assert_eq!(report.opened.len(), 2);
+    assert_eq!(bench.system.opened().len(), 1, "one launch for both links");
+    assert!(report.question.is_none());
+    assert!(
+        report.notices[0].contains("the picker"),
+        "{:?}",
+        report.notices
+    );
+}
