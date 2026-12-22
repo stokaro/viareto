@@ -1,0 +1,32 @@
+# The comparison for https://github.com/stokaro/viareto/issues/5. It is not
+# part of the workspace and of no package.
+[workspace]
+
+[package]
+name = "viareto-research-script-engine"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = ["boa", "quickjs"]
+boa = ["dep:boa_engine"]
+quickjs = ["dep:rquickjs"]
+# The engine of the system, on macOS only.
+jsc = []
+
+[dependencies]
+boa_engine = { version = "0.22", optional = true, default-features = false }
+getrandom = "0.3"
+rquickjs = { version = "0.15", optional = true }
+serde_json = "1"
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

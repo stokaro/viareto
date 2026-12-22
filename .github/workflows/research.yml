@@ -1,0 +1,59 @@
+name: Research
+
+# The comparisons in research/ that need every platform. They are not part of
+# the product, so they run only when they change.
+on:
+  pull_request:
+    paths:
+      - research/script-engine/**
+      - .github/workflows/research.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  script-engine:
+    name: Script engines ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+          - { target: x86_64-apple-darwin, runner: macos-15 }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+    defaults:
+      run:
+        shell: bash
+        working-directory: research/script-engine
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
+      FEATURES: ${{ contains(matrix.target, 'apple') && 'jsc' || 'default' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rosetta 2 for the x86_64 macOS leg
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: |
+          if ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - name: Build
+        run: cargo build --locked --release --target "$TARGET" --features "$FEATURES"
+      - name: Time
+        run: cargo run --locked --release --target "$TARGET" --features "$FEATURES" -- time
+      - name: The cases, of which the first engine has to pass all
+        run: cargo run --locked --release --target "$TARGET" --features "$FEATURES" -- check
