@@ -10,9 +10,9 @@ use objc2::{AnyThread as _, MainThreadMarker};
 use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImageView, NSMenu, NSMenuItem,
-    NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField, NSTextInputClient as _,
-    NSTextView, NSView, NSWindow, NSWindowDelegate as _,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage, NSImageView, NSMenu,
+    NSMenuItem, NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField,
+    NSTextInputClient as _, NSTextView, NSView, NSWindow, NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
@@ -539,6 +539,32 @@ impl Probe {
         view.setImage(Some(&image));
         view.setFrameSize(NSSize::new(size, size));
         write(&view, file)
+    }
+
+    /// The width and height of the picture of a menu entry.
+    pub fn menu_icon(&self, title: &str) -> Option<[f64; 2]> {
+        let size = self.menu_image(title)?.size();
+        Some([size.width, size.height])
+    }
+
+    /// Draws the picture of a menu entry into a PNG file. The menu itself can
+    /// only be seen on the screen of the user.
+    pub fn draw_menu_icon(&self, title: &str, file: &Path, dark: bool) -> std::io::Result<()> {
+        let missing = || std::io::Error::other("the entry has no picture");
+        let image = self.menu_image(title).ok_or_else(missing)?;
+        let view = NSImageView::new(self.mtm);
+        view.setImage(Some(&image));
+        view.setFrameSize(image.size());
+        view.setAppearance(look(dark).as_deref());
+        write(&view, file)
+    }
+
+    fn menu_image(&self, title: &str) -> Option<Retained<NSImage>> {
+        self.tray_menu()?
+            .itemArray()
+            .iter()
+            .find(|item| item.title().to_string() == title)?
+            .image()
     }
 
     /// Draws the picker into a PNG file, the way AppKit draws it into the

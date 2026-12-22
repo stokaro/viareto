@@ -200,7 +200,12 @@ fn item(
     item.setIdentifier(Some(&text(command.key.as_str())));
     item.setEnabled(command.enabled);
     if let Some(icon) = &command.icon {
-        item.setImage(images::image(icon, images::MENU).as_deref());
+        let image = if command.checked.is_some() {
+            images::choice(icon, command.badge.as_ref())
+        } else {
+            images::image(icon, images::MENU)
+        };
+        item.setImage(image.as_deref());
     }
     let mut mask = NSEventModifierFlags::empty();
     if let Some(shortcut) = &command.shortcut

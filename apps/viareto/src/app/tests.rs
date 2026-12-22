@@ -288,6 +288,44 @@ fn to(place: &str, links: &[&str]) -> (String, Vec<String>) {
 }
 
 #[test]
+fn the_menu_tells_the_profiles_of_a_browser_apart() {
+    let mut bench = Bench::asking();
+    // The switch is about the picker, where the name of the profile stands
+    // under its icon.
+    let mut settings = bench.app.settings().clone();
+    settings.picker.badges = false;
+    bench.app.file.store().files.borrow_mut().insert(
+        viareto_core::ports::Record::Settings.file_name().to_owned(),
+        write(&settings),
+    );
+    bench.click(&["https://a.example/"]);
+    let badges: Vec<_> = bench
+        .tray()
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Command(command) if command.checked.is_some() => {
+                assert!(command.icon.is_some(), "{command:?}");
+                Some((command.key.as_str(), command.badge.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    let initials = |letters: &str| Some(viareto_ui_model::Badge::Initials(letters.into()));
+    assert_eq!(
+        badges,
+        [
+            ("primary/browser:firefox", None),
+            ("primary/browser:chrome", None),
+            ("primary/profile:chrome:Default", initials("H")),
+            ("primary/profile:chrome:Profile 1", initials("W")),
+            ("primary/browser:safari", None),
+            ("primary/prompt", None),
+        ]
+    );
+}
+
+#[test]
 fn a_link_with_a_browser_opens_without_a_window() {
     let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("safari")));
     bench.click(&["https://a.example/"]);

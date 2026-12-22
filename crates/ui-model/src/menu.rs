@@ -1,6 +1,6 @@
 //! Menus: the one of the tray icon, and the context menus of the others.
 
-use crate::{Icon, Key, Modifier, Shortcut, Tone};
+use crate::{Badge, Icon, Key, Modifier, Shortcut, Tone};
 
 /// The icon in the menu bar or the tray, and its menu. Where a desktop has no
 /// tray, the shell shows the same entries in a window.
@@ -29,6 +29,8 @@ pub struct Command {
     pub key: Key,
     pub label: String,
     pub icon: Option<Icon>,
+    /// Stands on the icon, so there is none without one.
+    pub badge: Option<Badge>,
     /// `None` for an entry that is never checked.
     pub checked: Option<bool>,
     pub shortcut: Option<Shortcut>,
@@ -59,6 +61,7 @@ impl Command {
             key: key.into(),
             label: label.into(),
             icon: None,
+            badge: None,
             checked: None,
             shortcut: None,
             tone: Tone::Plain,
@@ -69,6 +72,11 @@ impl Command {
 
     pub fn icon(mut self, icon: Icon) -> Command {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn badge(mut self, badge: Option<Badge>) -> Command {
+        self.badge = badge;
         self
     }
 
