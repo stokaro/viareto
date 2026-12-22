@@ -764,3 +764,147 @@ fn without_a_picker_the_links_still_open() {
         report.notices
     );
 }
+
+const MEETING: &str = "https://zoom.us/j/81234567890?pwd=x";
+const MEETING_IN_ZOOM: &str = "zoommtg://zoom.us/join?action=join&confno=81234567890&pwd=x";
+
+/// A machine with the app of a service.
+fn with_zoom() -> Bench {
+    let bench = Bench::new();
+    bench.system.apps.borrow_mut().push(app("zoom.app", "Zoom"));
+    let taken = ("zoommtg".to_owned(), AppId::new("zoom.app"));
+    bench.system.schemes.borrow_mut().push(taken);
+    bench
+}
+
+#[test]
+fn a_link_of_a_service_opens_in_its_app() {
+    let bench = with_zoom();
+    let report = bench.route(&click(&[MEETING, "https://zoom.us/pricing"]));
+    assert_eq!(
+        bench.system.opened(),
+        [
+            opened("Zoom", &[MEETING_IN_ZOOM]),
+            opened("Firefox", &["https://zoom.us/pricing"]),
+        ]
+    );
+    assert!(report.notices.is_empty(), "{:?}", report.notices);
+
+    let bench = with_zoom();
+    let decision = bench.decide(MEETING);
+    assert_eq!(decision.link.as_str(), MEETING_IN_ZOOM);
+    assert!(matches!(&decision.reason, Reason::Service { key, .. } if key == "zoom"));
+    assert_eq!(
+        bench.events(),
+        ["received", "service-matched", "changed rules", "decided"]
+    );
+}
+
+#[test]
+fn without_its_app_a_service_has_links_like_any_other() {
+    let bench = Bench::new();
+    let decision = bench.decide(MEETING);
+    assert_eq!(decision.destination.name(), "Firefox");
+    assert_eq!(decision.link.as_str(), MEETING);
+    assert_eq!(bench.events(), ["received", "service-skipped", "decided"]);
+
+    // No app exists for this one, so there is nothing to report.
+    bench.decide("https://meet.google.com/abc-defg-hij");
+    assert_eq!(bench.events(), ["received", "decided"]);
+}
+
+#[test]
+fn a_rule_comes_before_the_apps_or_after_them() {
+    let mut bench = with_zoom();
+    bench.rule("meetings", "zoom.us", Target::browser("chrome"));
+    let decision = bench.decide(MEETING);
+    assert_eq!(decision.destination.name(), "Chrome");
+    assert_eq!(decision.link.as_str(), MEETING);
+
+    bench.settings.rules[0].position = Position::AfterApps;
+    assert_eq!(bench.decide(MEETING).destination.name(), "Zoom");
+    let other = bench.decide("https://zoom.us/pricing");
+    assert_eq!(other.destination.name(), "Chrome");
+}
+
+#[test]
+fn the_user_can_send_a_service_somewhere_else() {
+    let mut bench = with_zoom();
+    let mut place = |chosen: Use| {
+        bench.settings.apps.insert("zoom".to_owned(), chosen);
+        let decision = bench.decide(MEETING);
+        (decision.destination.name(), decision.link.to_string())
+    };
+    let web = MEETING.to_owned();
+    assert_eq!(place(Use::Off), ("Firefox".to_owned(), web.clone()));
+    let work = Use::Target(Target::profile("chrome", "Profile 1"));
+    assert_eq!(place(work), ("Chrome (Work)".to_owned(), web.clone()));
+    assert_eq!(
+        place(Use::Target(Target::Prompt)),
+        ("the picker".to_owned(), web)
+    );
+    // The app itself, chosen by hand, still gets a link that it understands.
+    assert_eq!(
+        place(Use::Target(Target::app("zoom.app"))),
+        ("Zoom".to_owned(), MEETING_IN_ZOOM.to_owned())
+    );
+
+    // A service without an app of its own.
+    bench.system.apps.borrow_mut().push(app("meet", "In Meet"));
+    let meeting = "https://meet.google.com/abc-defg-hij";
+    let chosen = Use::Target(Target::app("meet"));
+    bench.settings.apps.insert("google-meet".to_owned(), chosen);
+    let decision = bench.decide(meeting);
+    assert_eq!(decision.destination.name(), "In Meet");
+    assert_eq!(decision.link.as_str(), meeting);
+}
+
+#[test]
+fn a_link_that_the_app_cannot_open_stays_in_the_browser() {
+    let mut bench = Bench::new();
+    bench
+        .system
+        .apps
+        .borrow_mut()
+        .push(app("slack.app", "Slack"));
+    let taken = ("slack".to_owned(), AppId::new("slack.app"));
+    bench.system.schemes.borrow_mut().push(taken);
+    let message = "https://example.slack.com/archives/C07345NC8/p1";
+    assert_eq!(bench.decide(message).destination.name(), "Firefox");
+    assert!(bench.events().contains(&"service-skipped".to_owned()));
+
+    // Another program gets the web link.
+    bench.system.apps.borrow_mut().push(app("other", "Other"));
+    let chosen = Use::Target(Target::app("other"));
+    bench.settings.apps.insert("slack".to_owned(), chosen);
+    let decision = bench.decide(message);
+    assert_eq!(decision.destination.name(), "Other");
+    assert_eq!(decision.link.as_str(), message);
+}
+
+#[test]
+fn a_service_does_not_get_its_own_link_back() {
+    let bench = with_zoom();
+    let request = from(click(&[MEETING]), "zoom.app", Confidence::Certain);
+    bench.route(&request);
+    assert_eq!(bench.system.opened(), [opened("Firefox", &[MEETING])]);
+}
+
+#[test]
+fn a_protected_link_does_not_go_to_an_app() {
+    let mut bench = with_zoom();
+    bench.settings.links.open_protected = true;
+    let wrapped = "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fzoom.us%2Fj%2F81234567890";
+    let decision = bench.decide(wrapped);
+    assert_eq!(decision.destination.name(), "Firefox");
+    assert_eq!(decision.link.as_str(), wrapped);
+}
+
+#[test]
+fn the_browser_gets_the_web_link_when_the_app_does_not_start() {
+    let bench = with_zoom();
+    bench.system.broken.borrow_mut().push("zoom.app".into());
+    let report = bench.route(&click(&[MEETING]));
+    assert_eq!(bench.system.opened(), [opened("Firefox", &[MEETING])]);
+    assert!(report.notices[0].contains("Zoom cannot be used: it does not start"));
+}

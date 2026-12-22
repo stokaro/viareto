@@ -178,7 +178,7 @@ const MAP: &[(&str, Shown)] = &[
         At(&[(RuleEditor, &["target-automation", "allow-automation"])]),
     ),
     ("apps.desktop-apps", At(&[(Settings, &["app/meetings"])])),
-    ("apps.alternatives", At(&[(Settings, &["app/meetings"])])),
+    ("apps.alternatives", At(&[(Settings, &["app/videos"])])),
     (
         "links.unwrap",
         At(&[(Settings, &["unwrap", "open-protected"])]),

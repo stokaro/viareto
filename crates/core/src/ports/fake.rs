@@ -70,6 +70,8 @@ type ScriptFn = Box<dyn Fn(ScriptInput<'_>) -> Result<ScriptOutput, ScriptError>
 pub struct FakeSystem {
     pub browsers: RefCell<Vec<Browser>>,
     pub apps: RefCell<Vec<App>>,
+    /// Which app takes links with a scheme of its own.
+    pub schemes: RefCell<Vec<(String, AppId)>>,
     /// Browsers and apps that are installed and do not start.
     pub broken: RefCell<Vec<AppId>>,
     /// Apps that fail after this many links.
@@ -102,6 +104,7 @@ impl Default for FakeSystem {
         FakeSystem {
             browsers: RefCell::default(),
             apps: RefCell::default(),
+            schemes: RefCell::default(),
             broken: RefCell::default(),
             breaks_after: RefCell::default(),
             launched: RefCell::default(),
@@ -188,6 +191,12 @@ impl Catalog for FakeSystem {
     fn app_at(&self, path: &Path) -> Option<App> {
         let apps = self.apps.borrow();
         apps.iter().find(|app| app.path == path).cloned()
+    }
+
+    fn apps_for(&self, scheme: &str) -> Vec<App> {
+        let schemes = self.schemes.borrow();
+        let taking = schemes.iter().filter(|(taken, _)| taken == scheme);
+        taking.filter_map(|(_, id)| self.app(id)).collect()
     }
 }
 

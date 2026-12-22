@@ -87,7 +87,31 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 ## Links into desktop apps
 
-Each service documents, or does not document, how a web link maps to its app's scheme. Documented: Microsoft Teams, Slack (needs identifiers that web links lack), Telegram, Spotify, Linear. Undocumented or deprecated: Zoom, Figma, Discord. Viareto's catalog records the source of every mapping and marks the undocumented ones. <https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/deep-links>, <https://docs.slack.dev/interactivity/deep-linking/>, <https://core.telegram.org/api/links>
+Some services document how a web link maps to a link of their app, and many do not. The catalog, `crates/core/src/services/table.rs`, names the source of every form. This is where they come from, as of 22 December 2026:
+
+| Source | Services |
+| --- | --- |
+| Documentation of the service | Microsoft Teams (`/l/` links), Slack, Telegram, Linear, Todoist, Spotify, Microsoft Store, Evernote |
+| The service's own page, which hands the link to its app | Zoom, Microsoft Teams (`/meet/` links and the hosts for private use and for the US government), WhatsApp, Signal, FaceTime, Apple Music, Apple Podcasts, Apple TV, App Store, TIDAL, Deezer |
+| Documentation of the tool that the app is built with | ClickUp |
+| A program under a permissive license, see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) | Discord, Figma, Notion, Asana, Steam, WorkFlowy |
+
+None of the conversions has been tried in the app itself yet. Zoom's staff call the scheme `zoommtg` deprecated, and its launch page still uses it. <https://devforum.zoom.us/t/deprecated-client-url-scheme/55701>
+
+The scheme finds the app: Launch Services on macOS, `AssocQueryString` on Windows and `x-scheme-handler/…` in the desktop entries on Linux know who takes it. An identity per platform and per edition of an app is not necessary, and an app that does not declare the scheme could not open the link anyway. Windows names only the app that it would start. The others that take the scheme are not listed there.
+
+Windows changes a link without a path on its way to the app: `scheme://join?id=1` arrives as `scheme://join/?id=1`. The CI showed it on Windows Server 2025 and Windows 11. Telegram Desktop accepts both. The links to Slack and Todoist have the same shape, and whether these apps accept the slash is not verified. <https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/SourceFiles/core/local_url_handlers.cpp>
+
+Looked at and left out:
+
+- No link for the app is known: Google Meet, Webex, YouTube, X, Reddit, Bluesky, Airtable, monday.com, Craft, Framer, Pitch, Loom, 1Password, Jira, Confluence, GitHub Desktop, Zoho, Obsidian. The first six are in the catalog without an app, so the user can choose one.
+- Slack links with the name of a workspace (`example.slack.com/archives/…`): the app wants the identity of the workspace. [#59](https://github.com/stokaro/viareto/issues/59)
+- Miro and Trello: only users report a form of the link, `miroapp:` for Miro, and no page or program confirms it. <https://community.miro.com/ask-the-community-45/opening-a-board-url-in-the-desktop-app-by-passing-it-as-a-parameter-14254>
+- Messenger and Skype: the desktop apps are gone.
+- Apple Maps: its page has only the scheme without a form for a place.
+- `steam://openurl/…`, which can open the link in the default browser again.
+
+Mastodon has a server for every community, and a server can have any name. NodeInfo would tell, but asking for it is a request over the network, and Viareto sends none for this. No list of servers with a permissive license was found. So the catalog knows the two servers of the project itself, and on every host the address of a post: `/@name/` and a number of at least 15 digits. A profile on another server is not recognized. <https://docs.joinmastodon.org/entities/Status/>
 
 ## Data for link cleanup
 

@@ -19,7 +19,8 @@ use crate::links::{clean, expand, https, unwrap};
 use crate::ports::{App, Availability, NotOpened, Place, Ports, ScriptError, ScriptInput};
 use crate::request::{Confidence, Request, RequestId, Source};
 use crate::rules::{Hit, Position, Rule, Rules, Subject};
-use crate::settings::{Settings, default_alternative_key};
+use crate::services::Service;
+use crate::settings::{Settings, Use, default_alternative_key};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target};
 
 /// How long one script may run.
@@ -228,6 +229,8 @@ pub fn resolve(
 /// Where a link goes before the last checks.
 struct Choosing {
     destination: Destination,
+    /// The link for the service's own app.
+    link: Option<Link>,
     options: OpenOptions,
     reason: Reason,
     notices: Vec<String>,
@@ -303,7 +306,16 @@ impl Router<'_> {
             );
         }
 
-        let mut chosen = self.choose(request, arrived, &link, browsers, trail);
+        let mut chosen = self.choose(request, arrived, &link, protected, browsers, trail);
+        // A link with an app's own scheme is of no use to a browser, so the
+        // fallback gets the one before it.
+        let mut before_app = None;
+        if let Some(converted) = chosen.link.take() {
+            changed(trail, Stage::Rules, &link, &converted, || {
+                format!("for {}", chosen.destination.name())
+            });
+            before_app = Some(std::mem::replace(&mut link, converted));
+        }
         if let Some(script) = chosen.script.take() {
             self.script(&mut link, &script, Stage::RuleScript, request, trail);
         }
@@ -324,10 +336,10 @@ impl Router<'_> {
         }
 
         let opens_in_browser = link.is_web() || link.is_file();
-        let for_browser = if opens_in_browser {
-            link.clone()
-        } else {
-            arrived.clone()
+        let for_browser = match before_app {
+            Some(link) => link,
+            None if opens_in_browser => link.clone(),
+            None => arrived.clone(),
         };
         if link.is_own() {
             chosen.destination = Destination::Nowhere {
@@ -470,6 +482,7 @@ impl Router<'_> {
         request: &Request,
         arrived: &Link,
         link: &Link,
+        protected: bool,
         browsers: &[Browser],
         trail: Trail<'_>,
     ) -> Choosing {
@@ -545,6 +558,12 @@ impl Router<'_> {
                 chosen.by_rule = true;
                 return chosen;
             }
+            if position == Position::BeforeApps
+                && let Some(chosen) =
+                    self.service(request, link, protected, options, browsers, trail)
+            {
+                return chosen;
+            }
         }
         match &self.settings.primary {
             Some(primary) => {
@@ -557,6 +576,85 @@ impl Router<'_> {
                 None => Choosing::plain(nowhere(), options, Reason::Primary),
             },
         }
+    }
+
+    /// The built-in rules: a link of a service opens in its app, or where the
+    /// user sends the service.
+    fn service(
+        &self,
+        request: &Request,
+        link: &Link,
+        protected: bool,
+        options: OpenOptions,
+        browsers: &[Browser],
+        trail: Trail<'_>,
+    ) -> Option<Choosing> {
+        for service in Service::of(link) {
+            let skip = |why: &str| {
+                trail.report(|| EventKind::ServiceSkipped {
+                    key: service.key.to_owned(),
+                    name: service.name.to_owned(),
+                    why: why.to_owned(),
+                });
+            };
+            let chosen = self.settings.apps.get(service.key);
+            let own = service.apps(self.platform, self.ports.catalog);
+            let target = match chosen.unwrap_or(&Use::App) {
+                Use::Off => {
+                    skip("the user switched it off");
+                    continue;
+                }
+                Use::App => match own.first() {
+                    Some(app) => Target::app(app.id.clone()),
+                    None => {
+                        if service.has_app(self.platform) {
+                            skip("it is not installed");
+                        }
+                        continue;
+                    }
+                },
+                Use::Target(target) => target.clone(),
+            };
+            let resolved = self.resolve(&target, browsers).ok();
+            let destination = resolved.map(|resolved| resolved.destination);
+            if let Some(destination) = &destination
+                && returns(destination, &request.source)
+            {
+                skip("the link came from there");
+                continue;
+            }
+            let mut converted = None;
+            if let Some(Destination::Place {
+                place: Place::App { app },
+            }) = &destination
+            {
+                if protected {
+                    skip("the link has to open as it arrived, and only a browser can do that");
+                    continue;
+                }
+                // Any other app gets the web link.
+                if own.iter().any(|own| own.id == app.id) {
+                    converted = service.own_link(link);
+                    if converted.is_none() {
+                        skip("it cannot open such a link");
+                        continue;
+                    }
+                }
+            }
+            trail.report(|| EventKind::ServiceMatched {
+                key: service.key.to_owned(),
+                name: service.name.to_owned(),
+            });
+            let reason = Reason::Service {
+                key: service.key.to_owned(),
+                name: service.name.to_owned(),
+            };
+            let mut chosen = self.settle(&target, options, reason, request, browsers, trail);
+            chosen.link = converted;
+            chosen.by_rule = true;
+            return Some(chosen);
+        }
+        None
     }
 
     /// Turns a target into a destination that exists here, or into the
@@ -974,6 +1072,7 @@ impl Choosing {
     fn plain(destination: Destination, options: OpenOptions, reason: Reason) -> Choosing {
         Choosing {
             destination,
+            link: None,
             options,
             reason,
             notices: Vec::new(),

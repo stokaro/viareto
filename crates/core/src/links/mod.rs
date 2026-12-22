@@ -38,6 +38,9 @@ pub(crate) enum Hosts {
     Below(&'static [&'static str]),
     /// The national sites of a company.
     SitesOf(&'static str),
+    /// These hosts and nothing below them.
+    Only(&'static [&'static str]),
+    Any,
 }
 
 impl Hosts {
@@ -45,6 +48,8 @@ impl Hosts {
         match self {
             Hosts::Below(domains) => domains.iter().any(|domain| is_below(host, domain)),
             Hosts::SitesOf(company) => is_site_of(host, company),
+            Hosts::Only(hosts) => hosts.contains(&host),
+            Hosts::Any => true,
         }
     }
 }

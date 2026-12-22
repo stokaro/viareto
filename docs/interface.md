@@ -62,7 +62,7 @@ The user can hide the icon in the menu bar or the tray. Starting Viareto again t
 
 ## The settings window
 
-The window has the pages General, Browsers, Picker, Links, Rules and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
+The window has the pages General, Browsers, Picker, Links, Apps, Rules and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
 
 A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back.
 
@@ -72,7 +72,11 @@ The order of a list changes by drag, with Option and an arrow key, and from the 
 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
-A page that is taller than the screen scrolls. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top.
+A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top.
+
+## The desktop apps
+
+The page Apps has a row for every service that has an app on this platform, or that has none anywhere. The services with an installed app come first, then the ones without an app, then the ones whose app is missing. A row chooses the service's app, a browser, a profile, the picker, any other app, or no special treatment. When the app cannot open every link of the service, the row says so. A service whose app exists only on another platform is not on the page.
 
 ## The rules
 
@@ -82,7 +86,7 @@ The editor works on a copy, and nothing changes before "Save". Closing it with c
 
 An app comes from the system's own panel, as a destination and as the source of a click. The identity of a source app can be typed instead, for an app that is not installed here. The row for the source apps says where the system does not name the sender.
 
-The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. What a rule has and the editor has no row for yet, such as its script, stays as it is, and a note says so.
+The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The row "Order" decides whether the rule comes before the desktop apps of the services or after them. What a rule has and the editor has no row for yet, such as its script, stays as it is, and a note says so.
 
 - **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
 

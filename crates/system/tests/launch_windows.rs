@@ -91,6 +91,65 @@ mod on {
         }
     }
 
+    /// Windows itself starts the app for a scheme, so this one is registered
+    /// for the user of the test.
+    fn an_app_opens_links_of_its_own(system: &System, program: &Path, log: &Path) {
+        let scheme = format!("viareto-test-{}", std::process::id());
+        assert_eq!(system.apps_for(&scheme), []);
+        let class = Registration(format!(r"Software\Classes\{scheme}"));
+        let set = |path: &str, name: &str, text: &str| {
+            CURRENT_USER
+                .create(format!("{}{path}", class.0))
+                .and_then(|key| key.set_string(name, text))
+                .expect("the registry takes a value");
+        };
+        set("", "", "URL:A chat");
+        set("", "URL Protocol", "");
+        let command = format!("\"{}\" --own \"%1\"", program.display());
+        set(r"\shell\open\command", "", &command);
+
+        let [app] = &system.apps_for(&scheme)[..] else {
+            panic!("{:?}", system.apps_for(&scheme));
+        };
+        assert_eq!(app.path, program);
+        assert!(!app.name.is_empty());
+        assert_eq!(system.app(&app.id).as_ref(), Some(app));
+
+        let link = |text: &str| Link::parse(text).expect("a link");
+        let place = Place::App { app: app.clone() };
+        for (sent, arrives) in [
+            (
+                "//team/room/1?id=1&name=a%20b",
+                "//team/room/1?id=1&name=a%20b",
+            ),
+            (
+                "track:4uLU6hMCjMI75M1A2tKUQC",
+                "track:4uLU6hMCjMI75M1A2tKUQC",
+            ),
+            // Windows writes the empty path out.
+            ("//join?id=1&name=a%20b", "//join/?id=1&name=a%20b"),
+        ] {
+            let _ = fs::remove_file(log);
+            system
+                .open(
+                    &place,
+                    &[link(&format!("{scheme}:{sent}"))],
+                    OpenOptions::default(),
+                )
+                .unwrap();
+            assert_eq!(
+                lines(log, 2),
+                ["--own".to_owned(), format!("{scheme}:{arrives}")]
+            );
+        }
+
+        // It never gets a link that it did not register for.
+        let own = link(&format!("{scheme}://join/1"));
+        let web = link("https://a.example/");
+        let error = system.open(&place, &[own, web], OpenOptions::default());
+        assert_eq!(error.unwrap_err().opened, 1);
+    }
+
     pub fn main() -> ExitCode {
         let program = std::env::current_exe().expect("this program has a path");
         if program.file_stem().is_some_and(|name| name == FAKE) {
@@ -184,6 +243,8 @@ mod on {
         assert!(error.error.0.contains("is not installed"), "{error:?}");
         let error = open("Gone", Family::Other, false, &links, &log, 0).unwrap_err();
         assert_eq!(error.opened, 0);
+
+        an_app_opens_links_of_its_own(&system, &reader, &copy.join("log"));
         println!("the fake browser got every link unchanged");
         ExitCode::SUCCESS
     }

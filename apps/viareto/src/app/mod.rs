@@ -16,6 +16,7 @@ mod picker;
 mod place;
 mod registration;
 mod rules;
+mod services;
 #[cfg(test)]
 mod tests;
 mod welcome;
@@ -37,7 +38,7 @@ use viareto_ui_model::{
     Screen, Signal, Surface, Tone,
 };
 
-use crate::work::{Arrival, Job, Outcome, Routed, Seen, Standing};
+use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
 use editor::Editor;
 use menu::Entered;
 use options::Window;
@@ -66,7 +67,7 @@ pub enum Message {
 /// Something the application wants.
 #[derive(Debug)]
 pub enum Effect {
-    Show(Frame),
+    Show(Box<Frame>),
     Hide(Surface),
     Do(Job),
     /// The shell asks the system for the default browser. If it cannot, the
@@ -247,11 +248,24 @@ impl<S: Store> App<S> {
             Outcome::Registered(result) => self.registered(result),
             Outcome::Routed(routed) => self.routed(routed),
             Outcome::AtLogin(result) => self.login_changed(result),
-            Outcome::Named(result) => {
-                if let Some((editor, _)) = &mut self.editor {
-                    editor.named(result, &self.seen);
+            Outcome::Named { result, by } => {
+                match by {
+                    Asker::Editor => {
+                        if let Some((editor, _)) = &mut self.editor {
+                            editor.named(result, &self.seen);
+                        }
+                    }
+                    Asker::Settings => {
+                        if let Some((window, _)) = &mut self.options
+                            && let Some(edit) = window.named(result, &self.seen)
+                            && let Err(error) = self.file.update(edit)
+                        {
+                            window.fail(error.to_string());
+                        }
+                    }
                 }
                 self.look_for_apps();
+                self.draw_options();
                 self.draw_editor();
             }
             Outcome::RulesRead(result) => self.rules_read(result),
@@ -276,9 +290,10 @@ impl<S: Store> App<S> {
         }
     }
 
-    /// The apps that the rules and the open windows name.
+    /// The apps that the settings and the open windows name.
     fn apps(&self) -> Vec<AppId> {
         let mut apps: Vec<AppId> = rules::apps(&self.settings().rules).cloned().collect();
+        apps.extend(services::apps(self.settings()));
         if let Some((window, _)) = &self.options {
             apps.extend(window.apps());
         }
@@ -355,13 +370,14 @@ impl<S: Store> App<S> {
         if self.tray.is_none() {
             self.tray = Screen::new(Surface::TrayMenu, content.clone());
             if let Some(screen) = &self.tray {
-                self.effects.push(Effect::Show(screen.frame().clone()));
+                self.effects
+                    .push(Effect::Show(Box::new(screen.frame().clone())));
             }
         }
         if let Some(screen) = &mut self.tray
             && let Some(frame) = screen.update(content, dialog)
         {
-            self.effects.push(Effect::Show(frame.clone()));
+            self.effects.push(Effect::Show(Box::new(frame.clone())));
         }
     }
 
@@ -369,7 +385,7 @@ impl<S: Store> App<S> {
 
     fn route(&mut self, arrival: Arrival) {
         self.refresh();
-        let settings = self.settings().clone();
+        let settings = Box::new(self.settings().clone());
         self.start(Job::Route { arrival, settings });
     }
 
@@ -402,7 +418,8 @@ impl<S: Store> App<S> {
         ));
         match Screen::new(Surface::Picker, content) {
             Some(screen) => {
-                self.effects.push(Effect::Show(screen.frame().clone()));
+                self.effects
+                    .push(Effect::Show(Box::new(screen.frame().clone())));
                 self.asked = Some(Asked { question, screen });
             }
             None => self.answer(question, None),
@@ -420,12 +437,12 @@ impl<S: Store> App<S> {
             self.platform,
         ));
         if let Some(frame) = asked.screen.update(content, None) {
-            self.effects.push(Effect::Show(frame.clone()));
+            self.effects.push(Effect::Show(Box::new(frame.clone())));
         }
     }
 
     fn answer(&mut self, question: Question, chosen: Option<(Target, OpenOptions)>) {
-        let settings = self.settings().clone();
+        let settings = Box::new(self.settings().clone());
         self.start(Job::Answer {
             question,
             chosen,
@@ -501,7 +518,7 @@ impl<S: Store> App<S> {
             "close" => self.close_messages(),
             menu::OPEN_COPIED => {
                 self.refresh();
-                let settings = self.settings().clone();
+                let settings = Box::new(self.settings().clone());
                 self.start(Job::OpenCopied { settings, keys });
             }
             menu::SETTINGS => self.open_options(),
@@ -570,7 +587,7 @@ impl<S: Store> App<S> {
         );
         match screen.update(content, dialog) {
             Some(frame) => {
-                self.effects.push(Effect::Show(frame.clone()));
+                self.effects.push(Effect::Show(Box::new(frame.clone())));
                 true
             }
             None => false,
@@ -579,7 +596,8 @@ impl<S: Store> App<S> {
 
     fn show_options_again(&mut self) {
         if let Some((_, screen)) = &self.options {
-            self.effects.push(Effect::Show(screen.frame().clone()));
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
         }
     }
 
@@ -615,6 +633,10 @@ impl<S: Store> App<S> {
             options::Wish::Feedback => self.send_feedback(),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
+            options::Wish::NameApp(path) => self.start(Job::NameApp {
+                path,
+                by: Asker::Settings,
+            }),
             options::Wish::ReadRules(file) => self.start(Job::ReadRules(file)),
             options::Wish::WriteRules(path) => {
                 let rules = self.settings().rules.clone();
@@ -662,7 +684,8 @@ impl<S: Store> App<S> {
         if let Some((editor, screen)) = &self.editor
             && editor.is_changed()
         {
-            self.effects.push(Effect::Show(screen.frame().clone()));
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
             return;
         }
         self.close_editor();
@@ -676,7 +699,8 @@ impl<S: Store> App<S> {
         let editor = Editor::new(rule, self.settings(), &self.seen);
         let (content, _) = editor.describe(self.settings(), &self.seen, self.platform);
         if let Some(screen) = Screen::new(Surface::RuleEditor, content) {
-            self.effects.push(Effect::Show(screen.frame().clone()));
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
             self.editor = Some((editor, screen));
         }
     }
@@ -688,7 +712,7 @@ impl<S: Store> App<S> {
         let (content, dialog) = editor.describe(self.file.settings(), &self.seen, self.platform);
         match screen.update(content, dialog) {
             Some(frame) => {
-                self.effects.push(Effect::Show(frame.clone()));
+                self.effects.push(Effect::Show(Box::new(frame.clone())));
                 true
             }
             None => false,
@@ -721,14 +745,18 @@ impl<S: Store> App<S> {
             editor::Wish::Nothing => {}
             editor::Wish::Close => return self.close_editor(),
             editor::Wish::Save(rule) => return self.save_rule(*rule),
-            editor::Wish::NameApp(path) => self.start(Job::NameApp(path)),
+            editor::Wish::NameApp(path) => self.start(Job::NameApp {
+                path,
+                by: Asker::Editor,
+            }),
         }
         self.look_for_apps();
         if !self.draw_editor()
             && changes_itself(change)
             && let Some((_, screen)) = &self.editor
         {
-            self.effects.push(Effect::Show(screen.frame().clone()));
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
         }
     }
 
@@ -900,13 +928,14 @@ impl<S: Store> App<S> {
         else {
             return false;
         };
-        self.effects.push(Effect::Show(frame.clone()));
+        self.effects.push(Effect::Show(Box::new(frame.clone())));
         true
     }
 
     fn show_welcome_again(&mut self) {
         if let Some(screen) = &self.welcome {
-            self.effects.push(Effect::Show(screen.frame().clone()));
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
         }
     }
 

@@ -156,6 +156,21 @@ impl Catalog for System {
     fn app_at(&self, path: &Path) -> Option<App> {
         app_from(path)
     }
+
+    fn apps_for(&self, scheme: &str) -> Vec<App> {
+        let mut apps: Vec<App> = Vec::new();
+        let first = ffi::default_app(scheme).and_then(|id| self.app(&AppId::new(id)));
+        let others = ffi::apps_for(&format!("{scheme}:"));
+        for app in first
+            .into_iter()
+            .chain(others.iter().filter_map(|bundle| app_from(bundle)))
+        {
+            if !apps.iter().any(|listed| listed.id == app.id) {
+                apps.push(app);
+            }
+        }
+        apps
+    }
 }
 
 /// The arguments of `open` for a place. A link starts with its scheme, so

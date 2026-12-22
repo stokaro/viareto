@@ -58,6 +58,8 @@ pub enum Reason {
     Alternative { key: Key },
     /// A rule of the user matched.
     Rule { id: String, name: String },
+    /// The link belongs to a service of the page Apps.
+    Service { key: String, name: String },
     /// The sender of the request named the destination.
     Requested,
     /// The user chose it in the picker.
@@ -109,6 +111,18 @@ pub enum EventKind {
     /// A rule matched and cannot be used for this link.
     RuleSkipped {
         id: String,
+        name: String,
+        why: String,
+    },
+    /// The link belongs to a service, and its app or the user's choice for it
+    /// can take the link.
+    ServiceMatched {
+        key: String,
+        name: String,
+    },
+    /// The link belongs to a service, and goes on to the next rule.
+    ServiceSkipped {
+        key: String,
         name: String,
         why: String,
     },

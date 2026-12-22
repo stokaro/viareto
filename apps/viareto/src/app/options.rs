@@ -9,11 +9,12 @@ use std::path::PathBuf;
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
 use viareto_core::feature::{Platform, Support};
 use viareto_core::links::expand::ShortHost;
-use viareto_core::ports::AtLogin;
+use viareto_core::ports::{App, AtLogin};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
-use viareto_core::settings::{IconSize, Settings, TrayIcon, default_alternative_key};
+use viareto_core::services::Service;
+use viareto_core::settings::{IconSize, Settings, TrayIcon, Use, default_alternative_key};
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
@@ -23,6 +24,7 @@ use viareto_ui_model::{
 use super::place;
 use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES};
+use super::services::{self, APPS};
 use crate::work::Seen;
 
 pub const GENERAL: &str = "general";
@@ -30,7 +32,7 @@ const BROWSERS: &str = "browsers";
 const PICKER: &str = "picker";
 const LINKS: &str = "links";
 const ADVANCED: &str = "advanced";
-const PAGES: [&str; 6] = [GENERAL, BROWSERS, PICKER, LINKS, RULES, ADVANCED];
+const PAGES: [&str; 7] = [GENERAL, BROWSERS, PICKER, LINKS, APPS, RULES, ADVANCED];
 
 const PRIMARY: &str = "primary";
 const ALTERNATIVE: &str = "alternative";
@@ -46,6 +48,7 @@ const FEEDBACK: &str = "feedback";
 const WELCOME: &str = "show-welcome";
 
 // The dialogs.
+const APP_FILE: &str = "app-file";
 const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 const HOST: &str = "host";
@@ -205,6 +208,8 @@ pub enum Wish {
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
     EditRule(Option<String>),
+    /// Finds out which app is at this path.
+    NameApp(PathBuf),
     ReadRules(PathBuf),
     WriteRules(PathBuf),
 }
@@ -215,6 +220,8 @@ fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
 
 enum Open {
     DeleteAll,
+    /// The app for the links of a service.
+    AppFor(&'static Service),
     /// The host that the user types.
     Host {
         typed: String,
@@ -237,6 +244,8 @@ pub struct Window {
     selected: Vec<(&'static str, Vec<Key>)>,
     /// Letters that were refused, as the user typed them, by the place.
     refused: Vec<(String, String, LetterProblem)>,
+    /// The service whose app the user has just chosen.
+    naming: Option<&'static Service>,
     open: Option<Open>,
 }
 
@@ -251,6 +260,7 @@ impl Window {
             page,
             selected: Vec::new(),
             refused: Vec::new(),
+            naming: None,
             open: None,
         }
     }
@@ -272,6 +282,18 @@ impl Window {
     pub fn preview(&mut self, import: Import) {
         self.show_rules();
         self.open = Some(Open::Import(import));
+    }
+
+    /// The app that the user has chosen in the panel.
+    pub fn named(&mut self, found: Result<App, String>, seen: &Seen) -> Option<Edit> {
+        let service = self.naming.take()?;
+        match found.and_then(|app| place::target_for(app, seen)) {
+            Ok(target) => Some(services::edit(service, Use::Target(target))),
+            Err(problem) => {
+                self.fail_with(place::NOT_USABLE, problem);
+                None
+            }
+        }
     }
 
     pub fn show_rules(&mut self) {
@@ -327,6 +349,12 @@ impl Window {
                 ),
                 page(PICKER, "Picker", Symbol::Ask, picker(settings, platform)),
                 page(LINKS, "Links", Symbol::Link, self.links(settings, platform)),
+                page(
+                    APPS,
+                    "Apps",
+                    Symbol::App,
+                    services::describe(settings, seen, platform),
+                ),
                 page(
                     RULES,
                     "Rules",
@@ -509,7 +537,17 @@ impl Window {
                 }
                 None => switched(key, *on, settings, seen),
             },
-            Change::Chosen(chosen) => choose(key.as_str(), chosen, settings, seen),
+            Change::Chosen(chosen) => match services::find(key) {
+                Some(service) if chosen.as_str() == place::CHOOSE_APP => {
+                    self.open = Some(Open::AppFor(service));
+                    Wish::Nothing
+                }
+                Some(service) => services::chosen(service, chosen, settings, seen)
+                    .map_or(Wish::Nothing, |chosen| {
+                        Wish::Change(services::edit(service, chosen))
+                    }),
+                None => choose(key.as_str(), chosen, settings, seen),
+            },
             Change::Typed(text) => self.typed(key, text, settings, seen),
             Change::Selected(keys) => {
                 for list in [SHOWN, EXPAND_HOSTS, rules::LIST] {
@@ -553,7 +591,12 @@ impl Window {
                 None => Wish::Nothing,
             },
             Change::Files(files) => {
-                self.open = None;
+                if let Some(Open::AppFor(service)) = self.open.take()
+                    && let Some(file) = files.first()
+                {
+                    self.naming = Some(service);
+                    return Wish::NameApp(file.clone());
+                }
                 match (key.as_str(), files.first()) {
                     (rules::IMPORT_FILE, Some(file)) => Wish::ReadRules(file.clone()),
                     (rules::EXPORT_FILE, Some(file)) => Wish::WriteRules(file.clone()),
@@ -806,6 +849,10 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
                 cancel(),
             ],
         }),
+        Open::AppFor(service) => Dialog::File(place::app_panel(
+            APP_FILE,
+            &format!("Choose the app that opens the links of {}.", service.name),
+        )),
         Open::Host { typed, problem } => {
             let mut row = Row::new(
                 HOST,
@@ -1107,11 +1154,11 @@ mod tests {
 
     #[test]
     fn every_row_belongs_to_a_record_of_the_ledger() {
-        for feature in TOGGLES
-            .iter()
-            .map(|toggle| toggle.feature)
-            .chain(["tray.icon-style", "picker.appearance"])
-        {
+        for feature in TOGGLES.iter().map(|toggle| toggle.feature).chain([
+            "tray.icon-style",
+            "picker.appearance",
+            "apps.desktop-apps",
+        ]) {
             assert!(
                 viareto_core::catalog::FEATURES
                     .iter()
@@ -1126,8 +1173,11 @@ mod tests {
     /// The names of all settings, with the objects opened up.
     fn names(value: &serde_json::Value, path: &str, found: &mut Vec<(String, String)>) {
         match value {
-            // A destination is one setting.
-            serde_json::Value::Object(fields) if !["primary", "alternative"].contains(&path) => {
+            // A destination is one setting, and so are the choices for the
+            // services.
+            serde_json::Value::Object(fields)
+                if !["primary", "alternative", "apps"].contains(&path) =>
+            {
                 for (name, value) in fields {
                     let path = if path.is_empty() {
                         name.clone()
@@ -1158,6 +1208,8 @@ mod tests {
             Control::Choice { options, chosen } => options
                 .iter()
                 .filter(|option| Some(&option.key) != chosen.as_ref())
+                // It opens a panel.
+                .filter(|option| option.key.as_str() != place::CHOOSE_APP)
                 .map(|option| Change::Chosen(option.key.clone()))
                 .collect(),
             Control::Text(_) => vec![Change::Typed("q".to_owned())],
@@ -1194,6 +1246,7 @@ mod tests {
                     expand_hosts: vec!["go.example".to_owned()],
                     ..Default::default()
                 },
+                apps: [("zoom".to_owned(), Use::Off)].into(),
                 ..Settings::default()
             };
             let seen = Seen {
@@ -1232,7 +1285,12 @@ mod tests {
                         assert_eq!(before.len(), after.len(), "{}", part.key);
                         for (old, new) in before.iter().zip(&after) {
                             if old != new {
-                                rows.push((old.0.clone(), row.key.to_string()));
+                                // Each service has a row of its own.
+                                let row = match services::find(&row.key) {
+                                    Some(_) => APPS.to_owned(),
+                                    None => row.key.to_string(),
+                                };
+                                rows.push((old.0.clone(), row));
                             }
                         }
                     }

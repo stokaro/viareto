@@ -6,8 +6,9 @@ How Viareto decides where a link goes. `viareto-cli route --dry-run LINK` shows 
 
 1. A request that names its destination or asks for the picker gets it. Rules are not consulted.
 2. While the key for the alternative browser is held, the link goes to the alternative browser. This wins over every rule.
-3. Rules apply from the top. The first one that matches decides. Built-in rules for desktop apps, when they exist, come after the rules marked `before-apps` and before the ones marked `after-apps`.
-4. Every other link opens in the primary browser. Until one is chosen, that is the first browser in the list.
+3. Rules apply from the top. The first one that matches decides. A rule comes before the desktop apps of the services, unless its `position` is `after-apps`.
+4. A link of a known service, such as a meeting or a channel, opens in the service's desktop app or where the user sends that service. See [Desktop apps](#desktop-apps). The rules with the position `after-apps` come next.
+5. Every other link opens in the primary browser. Until one is chosen, that is the first browser in the list.
 
 Before the rules the link is unwrapped, expanded and cleaned, so a rule for `example.com` also matches a link to it inside a "safe link" wrapper. The HTTPS upgrade comes after the rules and only changes links that no rule handled.
 
@@ -40,6 +41,25 @@ The system names the app a click came from with certainty, as a guess, or not at
 A browser, a browser profile, a private window, any app, the picker, or an automation. A rule can ask for a new window and for opening in the background. An option the destination does not have is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
 When a destination cannot be used, because it was removed or does not start, the link opens in the primary browser and a message says why. If the primary browser fails, the first other browser in the list gets the link. There is one such step. After it the message says that the link did not open.
+
+## Desktop apps
+
+Viareto has a catalog of services in `crates/core/src/services/table.rs`. For each service it knows the pages that belong to an app: a meeting, a channel, a document, a song. The page for signing in, a download page or a help page of the same site is a link like any other.
+
+When the service's app is installed, the link opens there. The app gets a link of its own scheme, for example `zoommtg:` instead of `https:`, because an app that gets the web link often comes to the front and shows nothing. The app is found by that scheme, so another program for the same service works too.
+
+The user can choose something else for each service on the page Apps of the settings: a browser, a profile, the picker, any other app, or no special treatment. The choice is `apps` in the [settings file](settings.md#format). A program that does not take the service's own links gets the web link.
+
+The link goes on to the next rule, unchanged, when
+
+- the app is not installed, or the user switched the service off,
+- the app has no link for that page, such as a single message in Slack,
+- the link came from the same app,
+- the link has to open the way it came, through its redirect page, which only a browser can do.
+
+If the app does not start, the primary browser gets the web link.
+
+To add a service, add an entry to the table with a source for every form, and its links to `crates/core/src/services/tests.rs`. No other code changes. [platforms.md](reference/platforms.md#links-into-desktop-apps) lists the services that were looked at and left out.
 
 ## Links do not go in circles
 

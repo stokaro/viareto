@@ -86,6 +86,7 @@ A script is JavaScript in an embedded engine without browser interfaces. It gets
 ## Menu bar item
 
 - The menu lists the shown browsers and the prompt to set the primary browser. With a modifier, a click or a number shortcut starts the browser instead (Site).
+- From the top: the command for the copied link, which is gray while there is none, a heading, the prompt and the browsers with a check mark at the primary one, the settings, a submenu with the rest, and quit. The prompt has the key P and the browsers have 1 to 8, all without a modifier. An entry has the icon of its browser, larger than in a usual menu. A profile has its own name and the plain icon of the browser, so several profiles look the same (App, seen in the menu on 22 December 2026).
 - Commands: open the copied link, history, a submenu with the log and a reset of folder access, settings, feedback (Site).
 - The icon is one of several styles or the primary browser's icon. It can be hidden; starting the app again shows it for a few seconds (Site, App).
 - A global shortcut opens the menu (Site).

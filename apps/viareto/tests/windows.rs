@@ -35,7 +35,7 @@ mod mac {
     use viareto_core::ports::{Availability, DefaultBrowser};
     use viareto_core::request::Keys;
     use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
-    use viareto_core::settings::{Settings, write};
+    use viareto_core::settings::{Settings, Use, write};
     use viareto_core::target::{AutomationTarget, ProfilesUnknown, Target};
     use viareto_platform_macos::{MacShell, probe::Probe};
     use viareto_ui_model::{Shell as _, Signal, Surface};
@@ -46,7 +46,7 @@ mod mac {
     const SETTINGS: Surface = Surface::Settings;
     const WELCOME: Surface = Surface::Welcome;
     const EDITOR: Surface = Surface::RuleEditor;
-    const PAGES: [&str; 5] = ["general", "browsers", "picker", "links", "advanced"];
+    const PAGES: [&str; 6] = ["general", "browsers", "picker", "links", "apps", "advanced"];
 
     struct Bench {
         probe: Probe,
@@ -484,6 +484,49 @@ mod mac {
         bench.go();
     }
 
+    fn a_service_opens_where_the_user_wants(bench: &mut Bench) {
+        bench.restart(|_| {});
+        add_services(&bench.system);
+        bench.open();
+        bench.page("apps");
+        let (_, [_, height]) = bench.probe.areas(SETTINGS, &["app/apple-music"]);
+        assert!(height <= bench.probe.room().min(700.0), "{height}");
+        let has = |bench: &Bench, wanted: &str| {
+            let lines = bench.lines();
+            assert!(lines.iter().any(|line| line == wanted), "{lines:#?}");
+        };
+        has(bench, "Apple Music = Music");
+        has(bench, "Google Meet = Like any other link");
+        has(bench, "Figma = Figma (not installed)");
+
+        let place = bench.probe.scroll(SETTINGS, 200.0);
+        assert!(place > 0.0, "{place}");
+        assert!(
+            bench
+                .probe
+                .select(SETTINGS, "app/google-meet", "Chrome (Work)")
+        );
+        bench.go();
+        let work = Use::Target(Target::profile("chrome", "Profile 1"));
+        assert_eq!(bench.app.settings().apps.get("google-meet"), Some(&work));
+        has(bench, "Google Meet = Chrome (Work)");
+        // The page stays where the user has scrolled it.
+        let now = bench.probe.scroll(SETTINGS, 0.0);
+        assert!((now - place).abs() < 1.0, "{place} {now}");
+
+        // Closing the panel leaves the choice as it was.
+        assert!(
+            bench
+                .probe
+                .select(SETTINGS, "app/google-meet", "Another App…")
+        );
+        bench.go();
+        assert!(bench.probe.pick(SETTINGS, None));
+        bench.go();
+        assert_eq!(bench.app.settings().apps.get("google-meet"), Some(&work));
+        has(bench, "Google Meet = Chrome (Work)");
+    }
+
     fn rules_go_into_a_file_and_back(bench: &mut Bench) {
         bench.restart(|settings| settings.rules = rules());
         add_apps(&bench.system);
@@ -530,6 +573,7 @@ mod mac {
         });
         bench.system.browsers.borrow_mut()[0].profiles_unknown =
             Some(ProfilesUnknown::NotPermitted);
+        add_services(&bench.system);
         bench.open();
         bench.page("browsers");
         bench.probe.focus(SETTINGS, "shown/browser:safari/letter");
@@ -662,6 +706,23 @@ mod mac {
         }
     }
 
+    /// Services whose apps every Mac has.
+    fn add_services(system: &FakeSystem) {
+        for (scheme, id, name) in [
+            ("music", "com.apple.Music", "Music"),
+            ("podcasts", "com.apple.podcasts", "Podcasts"),
+            ("videos", "com.apple.TV", "TV"),
+            ("macappstore", "com.apple.AppStore", "App Store"),
+            ("facetime-open-link", "com.apple.FaceTime", "FaceTime"),
+        ] {
+            let mut app = app(id, name);
+            app.path = format!("/System/Applications/{name}.app").into();
+            system.apps.borrow_mut().push(app);
+            let taken = (scheme.to_owned(), id.into());
+            system.schemes.borrow_mut().push(taken);
+        }
+    }
+
     pub fn main() {
         let signals = Rc::new(RefCell::new(VecDeque::new()));
         let seen = Rc::clone(&signals);
@@ -697,6 +758,10 @@ mod mac {
             (
                 "a_long_rule_stays_on_the_screen",
                 a_long_rule_stays_on_the_screen,
+            ),
+            (
+                "a_service_opens_where_the_user_wants",
+                a_service_opens_where_the_user_wants,
             ),
             (
                 "rules_go_into_a_file_and_back",

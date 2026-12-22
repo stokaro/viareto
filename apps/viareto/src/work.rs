@@ -12,6 +12,7 @@ use viareto_core::request::{Channel, Keys, Request, Source};
 use viareto_core::route::{Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
+use viareto_core::services::{SERVICES, Service};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, OpenOptions, Target};
 
@@ -118,6 +119,13 @@ pub fn answer(
     routed
 }
 
+/// Who wants to know the name of an app.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Asker {
+    Settings,
+    Editor,
+}
+
 /// Something the application wants done beside its own thread.
 #[derive(Debug)]
 pub enum Job {
@@ -130,17 +138,17 @@ pub enum Job {
     LookAtDefault,
     Route {
         arrival: Arrival,
-        settings: Settings,
+        settings: Box<Settings>,
     },
     Answer {
         question: Question,
         /// `None` when nobody can be asked.
         chosen: Option<(Target, OpenOptions)>,
-        settings: Settings,
+        settings: Box<Settings>,
     },
     /// Opens the link on the clipboard.
     OpenCopied {
-        settings: Settings,
+        settings: Box<Settings>,
         keys: Availability<Keys>,
     },
     /// Starts a browser without a link.
@@ -151,7 +159,10 @@ pub enum Job {
     /// Asks the system to start Viareto at login, or not to.
     StartAtLogin(bool),
     /// Looks which app is at this path.
-    NameApp(PathBuf),
+    NameApp {
+        path: PathBuf,
+        by: Asker,
+    },
     /// Reads a file with rules.
     ReadRules(PathBuf),
     /// Writes the rules into a file.
@@ -172,7 +183,10 @@ pub enum Outcome {
     Registered(Result<NextStep, String>),
     /// What the system says about the login item after a change.
     AtLogin(Result<AtLogin, String>),
-    Named(Result<App, String>),
+    Named {
+        result: Result<App, String>,
+        by: Asker,
+    },
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
     /// Nothing to report but a problem.
@@ -193,10 +207,22 @@ pub struct Seen {
     pub browsers: Vec<viareto_core::target::Browser>,
     /// The apps that were looked for, with what was found.
     pub apps: Vec<(AppId, Option<App>)>,
+    /// The installed apps of the services that have one, by the service's key.
+    pub services: Vec<(&'static str, Vec<App>)>,
     pub standing: Standing,
     /// `None` where Viareto cannot start at login.
     pub at_login: Option<AtLogin>,
     pub problem: Option<String>,
+}
+
+impl Seen {
+    /// The installed apps for the links of a service.
+    pub fn apps_of(&self, service: &Service) -> &[App] {
+        self.services
+            .iter()
+            .find(|(key, _)| *key == service.key)
+            .map_or(&[], |(_, apps)| apps)
+    }
 }
 
 /// The services a job can use.
@@ -275,12 +301,14 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .start_at_login(on)
                 .map_err(|error| error.to_string()),
         ),
-        Job::NameApp(path) => Outcome::Named(
-            desk.ports
+        Job::NameApp { path, by } => Outcome::Named {
+            result: desk
+                .ports
                 .catalog
                 .app_at(&path)
                 .ok_or_else(|| format!("{} is no app that takes links.", path.display())),
-        ),
+            by,
+        },
         Job::ReadRules(path) => Outcome::RulesRead(read_rules(&path, desk.files)),
         Job::WriteRules { path, rules } => Outcome::RulesWritten(
             desk.files
@@ -326,9 +354,17 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         let app = desk.ports.catalog.app(&id);
         (id, app)
     });
+    let services = SERVICES
+        .iter()
+        .filter(|service| service.has_app(desk.platform))
+        .map(|service| {
+            let apps = service.apps(desk.platform, desk.ports.catalog);
+            (service.key, apps)
+        });
     Seen {
         browsers,
         apps: apps.collect(),
+        services: services.collect(),
         standing: standing(desk),
         at_login,
         problem,

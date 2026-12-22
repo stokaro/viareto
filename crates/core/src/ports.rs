@@ -82,6 +82,11 @@ pub trait Catalog {
     /// program or a desktop entry. `None` when a link could not be sent there
     /// later, because the system does not know the app.
     fn app_at(&self, path: &Path) -> Option<App>;
+
+    /// The installed apps that take links with this scheme, which is one of an
+    /// app's own and not http or https. The one that the system starts comes
+    /// first. [`Catalog::app`] finds each by its identity too.
+    fn apps_for(&self, scheme: &str) -> Vec<App>;
 }
 
 /// A destination that was found on this machine.

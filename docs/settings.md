@@ -32,6 +32,7 @@ On macOS and Linux only the user can read the files.
   ],
   "picker": { "icon_size": "large", "running_only": false },
   "tray": { "icon": "primary-browser", "hidden": false },
+  "apps": { "zoom": "off", "google-meet": { "type": "browser", "browser": "com.google.Chrome" } },
   "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
   "rules": [
     {
@@ -60,6 +61,8 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 | `automation` | `run`, `arguments`, `confirmed` |
 
 `tray.icon` is `outline`, `filled` or `primary-browser`. With `tray.hidden` there is no icon.
+
+`apps` says where the links of a [service](rules.md#desktop-apps) open, by the service's `key` in `crates/core/src/services/table.rs`: `"app"` for its desktop app, `"off"` for no special treatment, or a destination. A service that is not listed opens in its app when that is installed.
 
 The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time.
 
