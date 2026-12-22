@@ -1,0 +1,20 @@
+# Research
+
+Prototypes that answer a question. Nothing here is part of the workspace, of a package or of `cargo xtask check`.
+
+## shell-macos and shell-linux
+
+They answer the macOS and Linux part of [#2](https://github.com/stokaro/viareto/issues/2): can a shell draw the descriptions of `viareto-ui-model` with the platform's own controls? Both draw the crate's samples and print the events. The results are in [the UI decision](../docs/decisions/ui-toolkit.md#prototype-results), the pictures in [screenshots/prototype](../screenshots/prototype).
+
+```sh
+cd research/shell-macos
+cargo run --release -- show settings rules     # or browser-picker, rule-editor, script-editor, welcome
+cargo run --release -- time                    # the time until the picker is drawn
+cargo run --release -- shoot FOLDER            # a picture of each surface, without a window
+
+cd research/shell-linux                        # needs GTK 4.12 and libadwaita 1.5 or newer
+cargo run --release -- show settings rules dark
+cargo run --release -- time
+```
+
+`shell-macos` is under PolyForm Strict like the macOS shell, `shell-linux` under MIT. The app icons in the pictures stand in for browsers.

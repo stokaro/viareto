@@ -1,6 +1,6 @@
 # Decision: a native shell per platform over one description
 
-Status: proposed with the repository, 17 December 2026. The prototype in [#2](https://github.com/stokaro/viareto/issues/2) confirms or changes the toolkit of each shell before the shells are built. Versions and facts below were checked on that date; the sources are at the end.
+Status: proposed with the repository, 17 December 2026; prototypes for macOS and Linux on 22 December. The prototype in [#2](https://github.com/stokaro/viareto/issues/2) confirms or changes the toolkit of each shell before the shells are built. Versions and facts below were checked on that date; the sources are at the end.
 
 ## Requirement
 
@@ -36,6 +36,34 @@ Two parts of macOS cannot be written in Rust: Shortcuts actions and Focus filter
 ## Why not the platform language everywhere
 
 Swift and SwiftUI on macOS, C# and WinUI on Windows, over a generated interface such as UniFFI, is what Ghostty, Mozilla's components and Bitwarden do. It gives the best tooling per platform, above all SwiftUI. It also gives three languages, three build systems and an FFI surface to a team that wants one language, and the owner asked for Rust. The description-and-events boundary keeps this door open: a SwiftUI shell could replace the AppKit one behind the same model. #2 records the cost of the settings window in `objc2` so that the choice rests on a measurement.
+
+## Prototype results
+
+State on 22 December 2026. The prototypes in [research](../../research/README.md) draw the same samples of `viareto-ui-model` on macOS and Linux. The Windows part of #2 has not started, because it needs a Windows desktop. The decision stays proposed until then.
+
+| | macOS, AppKit through `objc2` | Linux, GTK 4 and libadwaita |
+| --- | --- | --- |
+| Surfaces drawn | Picker, settings, rule list, rule editor, script editor, welcome | The same |
+| Pictures | [light and dark](../../screenshots/prototype), drawn by the views without a window on the screen | [light and dark](../../screenshots/prototype), captured from an X11 display |
+| Picker with six entries, in a window that is kept | 22 to 24 ms, slowest 32 ms | 6 to 7 ms, slowest 10 ms |
+| What the time covers | New content, layout, drawing and the hand-over to the window server, beside the visible displays | New content until the frame clock reports the paint, with software rendering |
+| Size of the release binary | 0.6 MB | 0.7 MB, without the libraries of the system |
+| Lines of code, without comments | 1131, of which 169 for the list | 716 |
+| Versions | macOS 27.3 on an M3 Pro, `objc2` 0.6, `objc2-app-kit` 0.3 | Debian 13, GTK 4.18, libadwaita 1.7, `gtk4` 0.11, `libadwaita` 0.9 |
+
+Tried on Linux with a real pointer and keyboard under Openbox: a digit, a letter, the arrow keys, Return and Escape in the picker; reordering of rules by drag and by keyboard; a switch. Every event passed `Screen::check`. The accessibility tree has the names of the entries and buttons, and the entry of a profile is read with its browser.
+
+Not checked yet:
+
+- Windows: every part.
+- macOS: the keyboard, dragging, VoiceOver, an Intel Mac, and the time until the picture is on the display.
+- Linux: GNOME and Plasma on Wayland, Orca, and hardware rendering. The accessibility tree of the settings listed the rules more than once, which needs a look.
+
+What the prototypes changed or showed:
+
+- One description fits both platforms. The settings are a window with a toolbar of panes and right-aligned labels on macOS, and preference pages with boxed lists on Linux, without a hint in the model.
+- macOS has no ready-made field to record a shortcut, and libadwaita only shows one. Both shells have to build it.
+- libadwaita has no list inside a group of rows, so a list becomes a group of its own.
 
 ## Risks, and what answers them
 
