@@ -161,3 +161,4 @@ Links, rules and history stay on the machine. Viareto makes one kind of network 
 | --- | --- |
 | Licenses by component | [decisions/licensing.md](decisions/licensing.md) |
 | Native UI per platform | [decisions/ui-toolkit.md](decisions/ui-toolkit.md) |
+| Engine for the users' scripts | [decisions/script-engine.md](decisions/script-engine.md) |

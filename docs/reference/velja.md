@@ -76,7 +76,7 @@ In this order (Site, App):
 6. The matched rule's own **transformation script**.
 7. **Upgrade to HTTPS**, optionally, for http links that no rule handled, except local addresses.
 
-A script is JavaScript in an embedded engine without browser interfaces. It gets the link as a standard URL object and the source app's identifier and name, can set any scheme, and can log to a console. The editor runs it on a test link and can copy or open the result. A script that runs too long is reported (App).
+A script is JavaScript in an embedded engine without browser interfaces. It gets the link as a standard URL object and the source app's identifier and name, can set any scheme, and can log to a console. The names are `$.url`, `$.url.setAnyProtocol(scheme)`, `$.sourceApp.id`, `$.sourceApp.name`, `URL`, `URLSearchParams`, `crypto.randomUUID()` and `console`; `$.sourceApp` is undefined when the app is not known. The editor runs it on a test link and can copy or open the result. A script that runs too long is reported (App).
 
 ## Clipboard
 
