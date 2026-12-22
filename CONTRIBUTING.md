@@ -1,6 +1,6 @@
 # Contributing
 
-The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines Viareto's planned behavior. The repository currently supplies the project structure, the feature ledger, the boundary checks, the CLI skeleton and CI. It does not route links yet.
+The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines Viareto's planned behavior. The repository currently supplies the project structure, the feature ledger, the boundary checks, the CLI skeleton and CI. The core has the link pipeline, the rules and the settings; no program routes links yet.
 
 ## Start here
 

@@ -1,0 +1,81 @@
+# Settings file
+
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own.
+
+## Locations
+
+| System | Settings | History |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/Viareto/settings.json` | `history.json` in the same folder |
+| Windows | `%APPDATA%\Viareto\settings.json` | `history.json` in the same folder |
+| Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `$XDG_STATE_HOME/viareto/history.json`, by default in `~/.local/state` |
+
+`VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
+
+Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below. `viareto-cli settings reset` deletes all of these, the history and the folder. Files that Viareto did not create stay, and so does their folder.
+
+On macOS and Linux only the user can read the files.
+
+## Format
+
+```json
+{
+  "schema_version": 1,
+  "primary": { "type": "browser", "browser": "org.mozilla.firefox" },
+  "alternative": { "type": "prompt" },
+  "alternative_key": "shift",
+  "browsers": [
+    { "target": { "type": "browser", "browser": "org.mozilla.firefox" }, "shown": true, "letter": "f" },
+    { "target": { "type": "private", "app": "com.google.Chrome" }, "shown": true }
+  ],
+  "picker": { "icon_size": "large", "running_only": false },
+  "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
+  "rules": [
+    {
+      "id": "5f0c",
+      "name": "Work in Chrome",
+      "matchers": [
+        { "type": "domain", "values": ["example.com", "example.org"] },
+        { "type": "regex", "values": ["^github\\.com/stokaro/"] }
+      ],
+      "sources": [{ "app": "com.tinyspeck.slackmacgap", "label": "Slack" }],
+      "target": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" },
+      "new_window": true
+    }
+  ]
+}
+```
+
+Every field but `schema_version` can be left out. [rules.md](rules.md) explains the conditions. `viareto-cli browsers` prints the identities. A destination has one of these types:
+
+| `type` | Other fields |
+| --- | --- |
+| `browser` | `browser`, and `profile` for one of its profiles |
+| `private` | `app`: the browser |
+| `app` | `app` |
+| `prompt` | none |
+| `automation` | `run`, `arguments`, `confirmed` |
+
+`label` can keep the name the user saw, for the message when the destination is gone.
+
+An identity is the bundle identifier on macOS, the name under which the browser is registered on Windows, and the name of the desktop entry without `.desktop` on Linux. The identity of a profile is its folder below the browser's data, so it stays when the profile gets another name.
+
+## Guarantees
+
+- A write replaces the file in one step. After a crash the file has the old content or the new one.
+- A change is applied to what the file holds at that moment, so the application and the CLI do not undo each other's changes. The running application reads the file again when it changed.
+- Fields the program does not know stay in the file.
+- When a part of the file cannot be read, the defaults stand in for that part and the rest is used. The original is kept as `settings.json.damaged-<time>`, and the user is told once. The commands that only show something report the mistake and leave the file alone.
+- A file with a newer `schema_version` is read as far as possible and never written.
+
+## Versions
+
+Raise `SCHEMA_VERSION` in `crates/core/src/settings.rs` when a field changes its meaning or goes away, and add the step from the version before. A new field does not raise it. Version 1 is the first one, so there are no steps yet.
+
+## Moving settings
+
+`viareto-cli settings export` prints the file with the name of its platform, and `settings import FILE` replaces the settings with it. A file that cannot be read completely changes nothing.
+
+Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message.
+
+Automations in an imported file do not run until the user confirms them, because an automation starts a program.

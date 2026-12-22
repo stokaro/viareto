@@ -1,0 +1,377 @@
+//! Where a link can go, and the browsers that can take it.
+
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Fields of a stored record that this version does not know. They are kept
+/// and written back.
+pub type Extra = Map<String, Value>;
+
+/// The stable identity of a browser or an app: the bundle identifier on
+/// macOS, the registered name or program on Windows, the desktop entry's name
+/// on Linux. Compared without case, as the systems do for most of them.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct AppId(String);
+
+impl AppId {
+    pub fn new(id: impl Into<String>) -> AppId {
+        AppId(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl PartialEq for AppId {
+    fn eq(&self, other: &AppId) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
+}
+
+impl Eq for AppId {}
+
+impl Hash for AppId {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for byte in self.0.bytes() {
+            state.write_u8(byte.to_ascii_lowercase());
+        }
+        state.write_u8(0xff);
+    }
+}
+
+impl fmt::Display for AppId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl From<&str> for AppId {
+    fn from(id: &str) -> AppId {
+        AppId::new(id)
+    }
+}
+
+/// The identity of a profile inside its browser. It survives a rename: the
+/// profile's folder for the Chromium family, the folder or the name of a
+/// classic profile for the Firefox family.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct ProfileId(String);
+
+impl ProfileId {
+    pub fn new(id: impl Into<String>) -> ProfileId {
+        ProfileId(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ProfileId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// A browser, or one of its profiles.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BrowserTarget {
+    pub browser: AppId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileId>,
+    /// The name the user saw, for a message when the browser is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A private window of a browser, or an app that is not a browser.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct AppTarget {
+    pub app: AppId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// An automation of the user: a shortcut on macOS, a program elsewhere.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct AutomationTarget {
+    /// The name of the shortcut, or the program.
+    pub run: String,
+    /// The program's arguments. `{context}` stands for the context file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<String>,
+    /// The user has seen this automation and allowed it. One that came from
+    /// an import or a command has not been.
+    #[serde(default)]
+    pub confirmed: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// Where a link goes.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Target {
+    Browser(BrowserTarget),
+    /// A private window. It takes no profile and no new-window option.
+    Private(AppTarget),
+    App(AppTarget),
+    /// The picker asks.
+    Prompt,
+    Automation(AutomationTarget),
+    /// A destination of another version. It is kept, and a link never opens
+    /// there.
+    #[serde(untagged)]
+    Unknown(Value),
+}
+
+impl Target {
+    pub fn browser(id: impl Into<AppId>) -> Target {
+        Target::Browser(BrowserTarget {
+            browser: id.into(),
+            profile: None,
+            label: None,
+            extra: Extra::new(),
+        })
+    }
+
+    pub fn profile(id: impl Into<AppId>, profile: impl Into<String>) -> Target {
+        Target::Browser(BrowserTarget {
+            browser: id.into(),
+            profile: Some(ProfileId::new(profile)),
+            label: None,
+            extra: Extra::new(),
+        })
+    }
+
+    pub fn private(id: impl Into<AppId>) -> Target {
+        Target::Private(AppTarget {
+            app: id.into(),
+            label: None,
+            extra: Extra::new(),
+        })
+    }
+
+    pub fn app(id: impl Into<AppId>) -> Target {
+        Target::App(AppTarget {
+            app: id.into(),
+            label: None,
+            extra: Extra::new(),
+        })
+    }
+
+    /// Whether both name the same place. Labels and unknown fields do not
+    /// count.
+    pub fn is_same(&self, other: &Target) -> bool {
+        match (self, other) {
+            (Target::Browser(one), Target::Browser(two)) => {
+                one.browser == two.browser && one.profile == two.profile
+            }
+            (Target::Private(one), Target::Private(two)) | (Target::App(one), Target::App(two)) => {
+                one.app == two.app
+            }
+            (Target::Prompt, Target::Prompt) => true,
+            (Target::Automation(one), Target::Automation(two)) => {
+                one.run == two.run && one.arguments == two.arguments
+            }
+            (Target::Unknown(one), Target::Unknown(two)) => one == two,
+            _ => false,
+        }
+    }
+
+    /// The browser or app a link is handed to.
+    pub fn app_id(&self) -> Option<&AppId> {
+        match self {
+            Target::Browser(target) => Some(&target.browser),
+            Target::Private(target) | Target::App(target) => Some(&target.app),
+            Target::Prompt | Target::Automation(_) | Target::Unknown(_) => None,
+        }
+    }
+
+    /// The name for a message, from what is stored alone.
+    pub fn label(&self) -> String {
+        match self {
+            Target::Browser(target) => {
+                target
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| match &target.profile {
+                        Some(profile) => format!("{} ({profile})", target.browser),
+                        None => target.browser.to_string(),
+                    })
+            }
+            Target::Private(target) => {
+                let name = target.label.as_deref().unwrap_or(target.app.as_str());
+                format!("{name} (private window)")
+            }
+            Target::App(target) => target
+                .label
+                .clone()
+                .unwrap_or_else(|| target.app.to_string()),
+            Target::Prompt => "the picker".to_owned(),
+            Target::Automation(target) => target.run.clone(),
+            Target::Unknown(_) => "a destination of a newer version".to_owned(),
+        }
+    }
+}
+
+/// The engine family of a browser. It decides which switches it takes.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Family {
+    Chromium,
+    Firefox,
+    Safari,
+    /// A browser that opens links and offers nothing else Viareto knows.
+    Other,
+}
+
+/// What a browser can do beyond opening a link.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Capabilities {
+    pub profiles: bool,
+    pub private_window: bool,
+    pub new_window: bool,
+    /// Opens a link without coming to the front.
+    pub background: bool,
+}
+
+/// A profile of a browser.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Profile {
+    pub id: ProfileId,
+    pub name: String,
+    /// The picture the browser shows for it, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PathBuf>,
+}
+
+/// An installed browser.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Browser {
+    pub id: AppId,
+    pub name: String,
+    pub family: Family,
+    pub capabilities: Capabilities,
+    /// The application bundle, program or desktop entry.
+    pub path: PathBuf,
+    /// The app calls itself a browser. A terminal or a chat app that only
+    /// registers for web links does not, and is hidden until the user shows
+    /// it.
+    pub is_browser: bool,
+    pub profiles: Vec<Profile>,
+    /// The folder with the browser's data, as the browser names it. Its
+    /// profiles are below it.
+    #[serde(skip)]
+    pub data: Option<PathBuf>,
+    /// Why the browser's list of profiles could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profiles_unknown: Option<ProfilesUnknown>,
+}
+
+/// Why a list of profiles is not known. An empty list is not an unknown one.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProfilesUnknown {
+    /// The system keeps other apps out of the browser's data until the user
+    /// allows it.
+    NotPermitted,
+    Unreadable,
+}
+
+impl Browser {
+    pub fn profile(&self, id: &ProfileId) -> Option<&Profile> {
+        self.profiles.iter().find(|profile| &profile.id == id)
+    }
+
+    /// Whether a link can be sent to this profile. While the list is unknown,
+    /// the user's earlier choice counts, unless it leads out of the browser's
+    /// data.
+    pub fn takes_profile(&self, id: &ProfileId) -> bool {
+        self.capabilities.profiles
+            && (self.profile(id).is_some()
+                || (self.profiles_unknown.is_some() && is_below(id.as_str())))
+    }
+}
+
+/// Whether a path stays in the folder it is relative to.
+pub(crate) fn is_below(path: &str) -> bool {
+    let mut parts = Path::new(path).components().peekable();
+    parts.peek().is_some()
+        && !path.contains('\\')
+        && parts.all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// How a link is opened, beside where.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct OpenOptions {
+    /// Leave the browser behind the current app.
+    pub background: bool,
+    pub new_window: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn identities_ignore_case() {
+        assert_eq!(AppId::from("com.Google.Chrome"), "com.google.chrome".into());
+        assert_ne!(AppId::from("a"), "b".into());
+    }
+
+    #[test]
+    fn a_target_survives_a_round_trip_with_unknown_fields() {
+        for stored in [
+            json!({ "type": "browser", "browser": "com.google.Chrome" }),
+            json!({ "type": "browser", "browser": "x", "profile": "Profile 1", "label": "Work", "added": 1 }),
+            json!({ "type": "private", "app": "x" }),
+            json!({ "type": "app", "app": "x", "later": [true] }),
+            json!({ "type": "prompt" }),
+            json!({ "type": "automation", "run": "Save", "confirmed": false }),
+            json!({ "type": "teleport", "where": { "x": 1 } }),
+            json!({ "type": "browser" }),
+        ] {
+            let target: Target = serde_json::from_value(stored.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&target).unwrap(), stored);
+        }
+    }
+
+    #[test]
+    fn a_target_of_another_version_is_unknown_and_not_an_error() {
+        for stored in [json!({ "type": "teleport" }), json!({ "type": "browser" })] {
+            let target: Target = serde_json::from_value(stored).unwrap();
+            assert!(matches!(target, Target::Unknown(_)));
+            assert_eq!(target.app_id(), None);
+        }
+    }
+
+    #[test]
+    fn the_same_place_does_not_depend_on_its_label() {
+        let mut named = Target::browser("x");
+        if let Target::Browser(target) = &mut named {
+            target.label = Some("X".to_owned());
+        }
+        assert!(named.is_same(&Target::browser("X")));
+        assert!(!named.is_same(&Target::profile("x", "Default")));
+        assert!(!named.is_same(&Target::private("x")));
+    }
+
+    #[test]
+    fn a_label_names_the_place_even_without_a_stored_name() {
+        assert_eq!(Target::profile("x", "Default").label(), "x (Default)");
+        assert_eq!(Target::private("x").label(), "x (private window)");
+    }
+}

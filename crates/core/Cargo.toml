@@ -7,5 +7,22 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# In-memory ports for the tests of other crates.
+fakes = []
+
+[dependencies]
+base64.workspace = true
+idna.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[[bench]]
+name = "rules"
+harness = false
+
 [lints]
 workspace = true

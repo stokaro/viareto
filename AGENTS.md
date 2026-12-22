@@ -2,7 +2,7 @@
 
 Viareto is a link router for the desktop. It registers as the system default browser, receives every clicked link, and opens it in the browser, browser profile or desktop app that the user's rules choose, or asks with a picker. It runs on macOS, Windows and Linux. The functional target is the macOS application Velja; the [reference inventory](docs/reference/velja.md) records what it does, the [feature ledger](docs/parity.md) says what Viareto has on each platform, and the [implementation epic](https://github.com/stokaro/viareto/issues/1) plans the work.
 
-The repository currently has the workspace structure, the feature ledger, the boundary checks and CI. It does not route links yet.
+The repository currently has the workspace structure, the feature ledger, the boundary checks and CI. The core has the link pipeline, the rules and the settings; no program routes links yet.
 
 ## Boundaries
 
@@ -29,6 +29,8 @@ The repository currently has the workspace structure, the feature ledger, the bo
 | A fact about an operating system or a browser is verified or corrected | [docs/reference/platforms.md](docs/reference/platforms.md), with the source |
 | Crate boundaries, ports or the license of a crate | [docs/architecture.md](docs/architecture.md) and `xtask/src/layers.rs` |
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
+| The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
+| The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |
 | The CLI's commands or JSON | The contract in [docs/development.md](docs/development.md#command-line-contract) and `schema_version` |
 
 ## Verification and pull requests

@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The workspace has its crates, their boundaries, the feature ledger and the checks that keep them. It does not route links yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds, and marks what exists.
+The workspace has its crates, their boundaries, the feature ledger and the checks that keep them. The core has the whole link pipeline except the script engine and the built-in app rules. Nothing connects it to a system yet, so no link is routed. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds, and marks what exists.
 
 ## What Viareto is
 
@@ -53,17 +53,18 @@ sequenceDiagram
     E->>P: request: link, source app, held keys, channel
     P->>P: unwrap known redirect wrappers
     P->>P: expand a shortened link (network, optional)
-    P->>P: remove tracking parameters, upgrade to HTTPS
+    P->>P: remove tracking parameters
     P->>P: global transformation script
     P->>R: match rules, in order
     R-->>P: target and options, or none
     P->>P: rule's transformation script
+    P->>P: upgrade to HTTPS, if no rule matched
     P->>T: open in browser, profile, private window or app
     T-->>P: started, or failed
     P->>T: on failure: default browser
 ```
 
-The stages and their order are the reference application's. Each stage reports an event to the log, so a user can see why a link went where it went. Two rules hold for the whole pipeline:
+The stages and their order are the reference application's. A stage reports an event to the log when it changed the link or failed, so a user can see why a link went where it went. Two rules hold for the whole pipeline:
 
 - **A link always opens.** A failing stage is skipped with an event, and a failing target falls back to the default browser. A slow stage has a deadline.
 - **A link opens once.** A request has an identity from entry to target, and Viareto never routes a link to itself.
@@ -87,14 +88,19 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Port | Purpose |
 | --- | --- |
 | Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background) |
-| Launcher | Start a target with a link and options; report failure |
+| Launcher | Start a target with links and options; report a failure and how many links were open before it |
+| Automations | Run a shortcut, a command or a script of the user as a rule's destination |
 | Default-browser registration | Whether Viareto is the default, how to become it, and the system's own default before Viareto |
 | Source app | The app a link came from, when the system can tell |
 | Keys | The modifier keys held at the click |
 | Session | Whether the screen is locked, which apps are running |
 | Clipboard | Read and replace a copied link; observe changes |
 | Network | Follow a redirect of a shortened link, with a deadline |
-| Store | Read and write settings, rules, history, with a versioned schema |
+| Script engine | Run a transformation script with a deadline |
+| Clock | The time for deadlines and the log |
+| Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
+
+[rules.md](rules.md) has the order of a decision, the matchers and the fallback.
 
 A port returns "not available on this system" as a value, not as an error, and the ledger says the same. The CLI uses the ports directly; the desktop application uses them through the core.
 
