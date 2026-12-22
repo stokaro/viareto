@@ -2,7 +2,7 @@
 
 use crate::{
     Button, Choice, Content, Control, Dialog, Entry, Form, Frame, Item, Items, Key, PickerEntry,
-    Record, Row, Section,
+    Record, Row, Section, Table,
 };
 
 /// A control as the walk finds it.
@@ -29,7 +29,7 @@ pub enum Accepts<'a> {
     Shortcut,
     Items(&'a Items),
     /// A list to read, with its lines.
-    Records(&'a [crate::Group]),
+    Records(&'a Table),
     Files,
 }
 
@@ -52,12 +52,7 @@ impl Frame {
             Content::Table(table) => {
                 walk.rows(&table.tools, true);
                 walk.rows(&table.notes, true);
-                walk.add(
-                    &table.key,
-                    &table.label,
-                    true,
-                    Accepts::Records(&table.groups),
-                );
+                walk.add(&table.key, &table.label, true, Accepts::Records(table));
                 for record in table.groups.iter().flat_map(|group| &group.records) {
                     walk.record(record);
                 }

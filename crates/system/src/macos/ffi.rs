@@ -21,10 +21,12 @@
 
 use std::path::PathBuf;
 use std::ptr;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use objc2::runtime::AnyClass;
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CFURL,
+    CFArray, CFBoolean, CFDateFormatter, CFDateFormatterStyle, CFDictionary, CFLocale, CFRetained,
+    CFString, CFType, CFURL, kCFDateFormatterDoesRelativeDateFormattingKey,
 };
 use objc2_core_graphics::{
     CGEventFlags, CGEventSource, CGEventSourceStateID, CGSessionCopyCurrentDictionary,
@@ -71,6 +73,51 @@ pub fn default_app(scheme: &str) -> Option<String> {
     // SAFETY: the scheme is valid for the call.
     unsafe { LSCopyDefaultHandlerForURLScheme(&CFString::from_str(scheme)) }
         .map(|id| id.to_string())
+}
+
+/// A moment in the user's format and time zone. The days around today have
+/// their names, such as "Today".
+fn written(
+    at: SystemTime,
+    date: CFDateFormatterStyle,
+    time: CFDateFormatterStyle,
+) -> Option<String> {
+    // Core Foundation counts from the first day of 2001.
+    const EPOCH: f64 = 978_307_200.0;
+    let seconds = match at.duration_since(UNIX_EPOCH) {
+        Ok(after) => after.as_secs_f64(),
+        Err(before) => -before.duration().as_secs_f64(),
+    };
+    let locale = CFLocale::current()?;
+    let yes = CFBoolean::new(true);
+    // SAFETY: the allocator may be missing, the key is a constant of the
+    // system, and its value is a boolean, as the documentation asks.
+    unsafe {
+        let formatter = CFDateFormatter::new(None, Some(&locale), date, time)?;
+        formatter.set_property(
+            kCFDateFormatterDoesRelativeDateFormattingKey,
+            Some(yes.as_ref()),
+        );
+        CFDateFormatter::new_string_with_absolute_time(None, Some(&formatter), seconds - EPOCH)
+    }
+    .map(|text| text.to_string())
+}
+
+pub fn day(at: SystemTime) -> Option<String> {
+    written(
+        at,
+        CFDateFormatterStyle::LongStyle,
+        CFDateFormatterStyle::NoStyle,
+    )
+}
+
+pub fn time(at: SystemTime, with_seconds: bool) -> Option<String> {
+    let style = if with_seconds {
+        CFDateFormatterStyle::MediumStyle
+    } else {
+        CFDateFormatterStyle::ShortStyle
+    };
+    written(at, CFDateFormatterStyle::NoStyle, style)
 }
 
 /// The modifier keys that are down, from every keyboard of the session.

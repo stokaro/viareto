@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod choice;
 pub mod event;
 pub mod feature;
+pub mod history;
 pub mod link;
 pub mod links;
 pub mod memory;

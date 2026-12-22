@@ -16,6 +16,8 @@ use crate::work::Seen;
 
 pub const MESSAGES: &str = "messages";
 pub const OPEN_COPIED: &str = "open-copied";
+pub const HISTORY: &str = "history";
+pub const LOG: &str = "log";
 pub const SETTINGS: &str = "settings";
 pub const FEEDBACK: &str = "feedback";
 pub const QUIT: &str = "quit";
@@ -105,6 +107,8 @@ pub fn describe(
             .shortcut(shortcut('v'))
             .into(),
     );
+    entries.push(Command::new(HISTORY, "History").into());
+    entries.push(Command::new(LOG, "Log").into());
     entries.push(
         Command::new(SETTINGS, "Settings…")
             .shortcut(shortcut(','))

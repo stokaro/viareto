@@ -20,9 +20,10 @@ const STANDARD: [char; 2] = [',', 'q'];
 pub fn install(mtm: MainThreadMarker) {
     let main = NSMenu::new(mtm);
     add(&main, "Viareto", &[], mtm);
-    // SAFETY of the selectors: they are the standard actions of AppKit, which
-    // finds the receiver on its own.
-    let edit: [(&str, Sel, &str); 7] = [
+    // SAFETY of the selectors: they are the standard actions of AppKit, and
+    // one of the delegate of our windows. AppKit finds the receiver on its
+    // own.
+    let edit: [(&str, Sel, &str); 8] = [
         ("Undo", sel!(undo:), "z"),
         ("Redo", sel!(redo:), "Z"),
         ("Cut", sel!(cut:), "x"),
@@ -30,6 +31,7 @@ pub fn install(mtm: MainThreadMarker) {
         ("Paste", sel!(paste:), "v"),
         ("Delete", sel!(delete:), ""),
         ("Select All", sel!(selectAll:), "a"),
+        ("Find", sel!(beginSearch:), "f"),
     ];
     add(&main, "Edit", &edit, mtm);
     let window: [(&str, Sel, &str); 2] = [

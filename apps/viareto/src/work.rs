@@ -3,13 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
+use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, Files, NextStep, Place, Ports, Registration, Startup,
 };
 use viareto_core::request::{Channel, Keys, Request, Source, SourceApp};
-use viareto_core::route::{Question, Report, Router};
+use viareto_core::route::{Opened, Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
 use viareto_core::script::{self, Ran};
@@ -25,11 +26,15 @@ pub struct Arrival {
     pub channel: Channel,
     pub keys: Availability<Keys>,
     pub source: Source,
+    /// Where the links open, without asking the rules.
+    pub to: Option<Target>,
 }
 
 /// What came of an arrival.
 #[derive(Debug, Default)]
 pub struct Routed {
+    /// The links that opened.
+    pub opened: Vec<Opened>,
     /// How many texts opened or wait in the question.
     pub handled: usize,
     pub question: Option<Question>,
@@ -39,6 +44,7 @@ pub struct Routed {
 impl Routed {
     fn add(&mut self, mut report: Report) {
         self.handled += report.opened.len();
+        self.opened.append(&mut report.opened);
         for notice in report.notices.drain(..) {
             if !self.messages.contains(&notice) {
                 self.messages.push(notice);
@@ -60,13 +66,14 @@ fn router<'a>(
     rules: &'a Rules,
     ports: Ports<'a>,
     platform: Platform,
+    listener: Option<&'a dyn Listener>,
 ) -> Router<'a> {
     Router {
         settings,
         rules,
         ports,
         platform,
-        listener: None,
+        listener,
     }
 }
 
@@ -77,6 +84,7 @@ pub fn route(
     settings: &Settings,
     ports: Ports<'_>,
     platform: Platform,
+    listener: Option<&dyn Listener>,
 ) -> Routed {
     let mut routed = Routed::default();
     let (mut files, mut links) = (Vec::new(), Vec::new());
@@ -88,7 +96,7 @@ pub fn route(
         }
     }
     let rules = Rules::compile(&settings.rules);
-    let router = router(settings, &rules, ports, platform);
+    let router = router(settings, &rules, ports, platform, listener);
     for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
         if links.is_empty() {
             continue;
@@ -96,6 +104,7 @@ pub fn route(
         let mut request = Request::new(channel, links);
         request.keys = arrival.keys.clone();
         request.source = arrival.source.clone();
+        request.force.target = arrival.to.clone();
         routed.add(router.route(&request));
     }
     routed
@@ -109,9 +118,10 @@ pub fn answer(
     settings: &Settings,
     ports: Ports<'_>,
     platform: Platform,
+    listener: Option<&dyn Listener>,
 ) -> Routed {
     let rules = Rules::compile(&settings.rules);
-    let router = router(settings, &rules, ports, platform);
+    let router = router(settings, &rules, ports, platform, listener);
     let mut routed = Routed::default();
     routed.add(match chosen {
         Some((target, options)) => router.answer(question, target, options),
@@ -140,17 +150,21 @@ pub enum Job {
     Route {
         arrival: Arrival,
         settings: Box<Settings>,
+        /// The log is open and gets the events.
+        logged: bool,
     },
     Answer {
         question: Question,
         /// `None` when nobody can be asked.
         chosen: Option<(Target, OpenOptions)>,
         settings: Box<Settings>,
+        logged: bool,
     },
     /// Opens the link on the clipboard.
     OpenCopied {
         settings: Box<Settings>,
         keys: Availability<Keys>,
+        logged: bool,
     },
     /// Starts a browser without a link.
     Start(Place),
@@ -224,6 +238,12 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// An app that was looked for, if it is installed.
+    pub fn app(&self, id: &AppId) -> Option<&App> {
+        let mut apps = self.apps.iter();
+        apps.find(|(app, _)| app == id)?.1.as_ref()
+    }
+
     /// The installed apps for the links of a service.
     pub fn apps_of(&self, service: &Service) -> &[App] {
         self.services
@@ -242,20 +262,32 @@ pub struct Desk<'a> {
     pub registration: &'a dyn Registration,
     pub startup: &'a dyn Startup,
     pub platform: Platform,
+    /// Gets what happens to the links of a job that is logged.
+    pub listener: &'a dyn Listener,
 }
 
 /// Does one job.
 pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
+    let listener = |logged: bool| logged.then_some(desk.listener);
     match job {
         Job::Look { apps } => Outcome::Seen(look(apps, desk)),
         Job::LookAtDefault => Outcome::Default(standing(desk)),
-        Job::Route { arrival, settings } => {
-            Outcome::Routed(route(arrival, &settings, desk.ports, desk.platform))
-        }
+        Job::Route {
+            arrival,
+            settings,
+            logged,
+        } => Outcome::Routed(route(
+            arrival,
+            &settings,
+            desk.ports,
+            desk.platform,
+            listener(logged),
+        )),
         Job::Answer {
             question,
             chosen,
             settings,
+            logged,
         } => {
             let chosen = chosen.as_ref().map(|(target, options)| (target, *options));
             Outcome::Routed(answer(
@@ -264,9 +296,14 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 &settings,
                 desk.ports,
                 desk.platform,
+                listener(logged),
             ))
         }
-        Job::OpenCopied { settings, keys } => {
+        Job::OpenCopied {
+            settings,
+            keys,
+            logged,
+        } => {
             let text = match desk.clipboard.text() {
                 Ok(text) => text.unwrap_or_default(),
                 Err(error) => return Outcome::Done(Err(error.to_string())),
@@ -280,8 +317,15 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 channel: Channel::Clipboard,
                 keys,
                 source: Source::Unknown("the link came from the clipboard".to_owned()),
+                to: None,
             };
-            Outcome::Routed(route(arrival, &settings, desk.ports, desk.platform))
+            Outcome::Routed(route(
+                arrival,
+                &settings,
+                desk.ports,
+                desk.platform,
+                listener(logged),
+            ))
         }
         Job::Start(place) => {
             let result = desk

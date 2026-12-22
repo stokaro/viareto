@@ -150,6 +150,16 @@ pub struct Tray {
     pub extra: Extra,
 }
 
+/// The list of links that opened, see [`crate::history`].
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct History {
+    /// Keep the links that open from now on.
+    pub keep: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// What happens to the links of a service that has a desktop app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Use {
@@ -208,6 +218,7 @@ pub struct Settings {
     pub picker: Picker,
     pub tray: Tray,
     pub links: Links,
+    pub history: History,
     pub rules: Vec<Rule>,
     /// What happens to the links of a service, by its key in
     /// [`crate::services`]. One that is not here opens in its app when that
@@ -229,6 +240,7 @@ impl Default for Settings {
             picker: Picker::default(),
             tray: Tray::default(),
             links: Links::default(),
+            history: History::default(),
             rules: Vec::new(),
             apps: BTreeMap::new(),
             extra: Extra::new(),
@@ -366,6 +378,9 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(links) = section(&mut fields, "links", &mut problems) {
         settings.links = links;
+    }
+    if let Some(history) = section(&mut fields, "history", &mut problems) {
+        settings.history = history;
     }
     let apps: Map<String, Value> = section(&mut fields, "apps", &mut problems).unwrap_or_default();
     for (service, chosen) in apps {
@@ -735,6 +750,7 @@ mod tests {
             "future": { "a": 1 },
             "picker": { "names": false, "shape": "round" },
             "links": { "strip_color": true },
+            "history": { "keep": true, "days": 7 },
             "browsers": [{ "target": { "type": "prompt", "x": 1 }, "pinned": true }],
             "rules": [{
                 "id": "1", "name": "R", "note": "mine",
@@ -750,6 +766,8 @@ mod tests {
         assert_eq!(written["picker"]["shape"], "round");
         assert_eq!(written["picker"]["names"], false);
         assert_eq!(written["links"]["strip_color"], true);
+        assert!(loaded.settings.history.keep);
+        assert_eq!(written["history"]["days"], 7);
         assert_eq!(written["browsers"][0]["pinned"], true);
         let rule = &written["rules"][0];
         assert_eq!(rule["note"], "mine");

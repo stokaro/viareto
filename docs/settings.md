@@ -34,6 +34,7 @@ On macOS and Linux only the user can read the files.
   "tray": { "icon": "primary-browser", "hidden": false },
   "apps": { "zoom": "off", "google-meet": { "type": "browser", "browser": "com.google.Chrome" } },
   "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
+  "history": { "keep": false },
   "rules": [
     {
       "id": "5f0c",
@@ -64,11 +65,37 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 
 `apps` says where the links of a [service](rules.md#desktop-apps) open, by the service's `key` in `crates/core/src/services/table.rs`: `"app"` for its desktop app, `"off"` for no special treatment, or a destination. A service that is not listed opens in its app when that is installed.
 
+`history.keep` turns the [history](#the-history) on. It is off by default.
+
 The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time.
 
 `label` can keep the name the user saw, for the message when the destination is gone.
 
 An identity is the bundle identifier on macOS, the name under which the browser is registered on Windows, and the name of the desktop entry without `.desktop` on Linux. The identity of a profile is its folder below the browser's data, so it stays when the profile gets another name.
+
+## The history
+
+`history.json` has the last 100 links that Viareto opened, the newest first:
+
+```json
+{
+  "links": [
+    {
+      "id": 7,
+      "opened": 1798020000000,
+      "link": "https://example.com/start",
+      "arrived": "https://example.com/start?utm_source=mail",
+      "source": { "id": "com.apple.mail", "name": "Mail", "confidence": "certain" },
+      "target": { "type": "browser", "browser": "com.apple.Safari" },
+      "name": "Safari"
+    }
+  ]
+}
+```
+
+`opened` is in milliseconds since 1970. `link` is what the browser got, and `arrived` is there when that was something else. An app that opens links of its own scheme has no `target`, only a name.
+
+The file is written only while `history.keep` is on, and only the user can read it. Links that opened in a private window are left out. A file that is damaged is set aside like the settings, and the history starts again. A field the program does not know stays. Turning the option off keeps the links until the user removes them. `viareto-cli` neither reads nor writes the history.
 
 ## Guarantees
 

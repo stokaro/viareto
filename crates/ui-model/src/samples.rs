@@ -10,9 +10,9 @@ use std::path::PathBuf;
 use crate::{
     Alert, Badge, Button, ButtonLook, ButtonRole, Cell, Choice, Column, Command, Content, Control,
     Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items, Key,
-    KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder, Row,
-    Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField, TextKind, Tone,
-    Tray,
+    KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder, Room,
+    Row, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField, TextKind,
+    Tone, Tray,
 };
 
 /// The sample of a surface.
@@ -938,13 +938,14 @@ fn script_editor() -> Form {
     editor("Edit Script", page)
 }
 
-fn columns(labels: &[&str]) -> Vec<Column> {
-    labels
+fn columns(columns: &[(&str, &str)]) -> Vec<Column> {
+    let room = |example: &str| match example {
+        "" => Room::Rest,
+        example => Room::For(example.into()),
+    };
+    columns
         .iter()
-        .map(|&label| Column {
-            label: label.into(),
-            wide: label == "Link",
-        })
+        .map(|(label, example)| Column::new(*label, room(example)))
         .collect()
 }
 
@@ -978,7 +979,12 @@ fn history() -> Table {
         label: "Opened links".into(),
         tools: vec![text("search", "Search", "", "Search", TextKind::Search)],
         notes: Vec::new(),
-        columns: columns(&["Time", "Link", "From", "Opened in"]),
+        columns: columns(&[
+            ("Time", "10:00 PM"),
+            ("Link", ""),
+            ("From", "Chat Example"),
+            ("Opened in", "Firefox, Personal"),
+        ]),
         groups: vec![Group {
             label: Some("Today".into()),
             records: vec![
@@ -987,6 +993,7 @@ fn history() -> Table {
             ],
         }],
         selected: vec!["opened/0".into()],
+        removes: true,
         empty: "No links yet.".into(),
         follows: false,
         buttons: vec![Button::new("clear", "Clear History…").role(ButtonRole::Destructive)],
@@ -1068,12 +1075,13 @@ fn log() -> Table {
                 buttons: vec![Button::new("log-note-close", "Got It")],
             },
         )],
-        columns: columns(&["Event", "Link", "Details"]),
+        columns: columns(&[("Event", "Rule matched"), ("Link", ""), ("Details", "")]),
         groups: vec![Group {
             label: Some("10:02:31".into()),
             records,
         }],
         selected: Vec::new(),
+        removes: false,
         empty: "Click a link in another app.".into(),
         follows: true,
         buttons: vec![

@@ -16,9 +16,13 @@ pub struct Table {
     pub columns: Vec<Column>,
     pub groups: Vec<Group>,
     pub selected: Vec<Key>,
+    /// The Delete key removes the selected lines.
+    pub removes: bool,
     /// The text while the list is empty.
     pub empty: String,
-    /// Keep the newest line in view while the user has not scrolled away.
+    /// Lines come while the user works in the window. The newest one stays in
+    /// view while the user has not scrolled away, and an event counts also
+    /// when a line has come since.
     pub follows: bool,
     pub buttons: Vec<Button>,
 }
@@ -26,8 +30,25 @@ pub struct Table {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Column {
     pub label: String,
-    /// This column takes the space that is left.
-    pub wide: bool,
+    pub room: Room,
+}
+
+/// How wide a column is until the user changes it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Room {
+    /// This text fits, which is an example of a long one.
+    For(String),
+    /// The columns of this kind share what the others leave.
+    Rest,
+}
+
+impl Column {
+    pub fn new(label: impl Into<String>, room: Room) -> Column {
+        Column {
+            label: label.into(),
+            room,
+        }
+    }
 }
 
 /// Lines that belong together, such as the events of one link.

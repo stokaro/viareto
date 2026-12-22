@@ -45,6 +45,9 @@ const EXPAND_HOSTS: &str = "expand-hosts";
 const ADD_HOST: &str = "add-host";
 const RUN_SCRIPT: &str = "run-script";
 const EDIT_SCRIPT: &str = "edit-script";
+/// See [`Window::ask_about_history`].
+pub const KEEP_HISTORY: &str = "keep-history";
+const CLEAR_HISTORY: &str = "clear-history";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
 const WELCOME: &str = "show-welcome";
@@ -71,7 +74,7 @@ struct Toggle {
     set: fn(&mut Settings, bool),
 }
 
-const TOGGLES: [Toggle; 11] = [
+const TOGGLES: [Toggle; 12] = [
     Toggle {
         page: GENERAL,
         feature: "tray.hide-icon",
@@ -186,6 +189,18 @@ const TOGGLES: [Toggle; 11] = [
         get: |settings| settings.links.https,
         set: |settings, on| settings.links.https = on,
     },
+    Toggle {
+        page: ADVANCED,
+        feature: "history.recent",
+        key: KEEP_HISTORY,
+        label: "Keep a history of opened links",
+        help: Some(
+            "The last 100 links, on this computer only. Links in private windows are left out.",
+        ),
+        words: &["recent", "privacy", "record"],
+        get: |settings| settings.history.keep,
+        set: |settings, on| settings.history.keep = on,
+    },
 ];
 
 /// Whether the platform can have a feature at all.
@@ -205,6 +220,7 @@ pub enum Wish {
     BecomeDefault,
     StartAtLogin(bool),
     DeleteAll,
+    ClearHistory,
     Feedback,
     /// Shows the window of the first start.
     Welcome,
@@ -224,6 +240,8 @@ fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
 
 enum Open {
     DeleteAll,
+    /// The history is off now and still has this many links.
+    History(usize),
     /// The app for the links of a service.
     AppFor(&'static Service),
     /// The host that the user types.
@@ -280,6 +298,11 @@ impl Window {
 
     pub fn fail_with(&mut self, title: &'static str, text: String) {
         self.open = Some(Open::Failed { title, text });
+    }
+
+    /// The user has turned the history off, and it still has links.
+    pub fn ask_about_history(&mut self, count: usize) {
+        self.open = Some(Open::History(count));
     }
 
     /// Shows the rules from a file on their page.
@@ -365,7 +388,12 @@ impl Window {
                     Symbol::Rule,
                     rules::describe(settings, seen, self.selected(rules::LIST), platform),
                 ),
-                page(ADVANCED, "Advanced", Symbol::Advanced, advanced()),
+                page(
+                    ADVANCED,
+                    "Advanced",
+                    Symbol::Advanced,
+                    advanced(settings, platform),
+                ),
             ],
             buttons: Vec::new(),
         };
@@ -637,7 +665,7 @@ impl Window {
                     _ => Wish::Nothing,
                 }
             }
-            Change::Recorded(_) => Wish::Nothing,
+            Change::Recorded(_) | Change::Copied(_) => Wish::Nothing,
         }
     }
 
@@ -686,6 +714,10 @@ impl Window {
                 self.refused.clear();
                 self.selected.clear();
                 return Wish::DeleteAll;
+            }
+            CLEAR_HISTORY => {
+                self.open = None;
+                return Wish::ClearHistory;
             }
             ADD => return self.add_host(settings),
             EDIT_SCRIPT => return Wish::EditScript,
@@ -845,8 +877,9 @@ fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
     vec![Section::new(rows)]
 }
 
-fn advanced() -> Vec<Section> {
-    vec![Section::new(vec![
+fn advanced(settings: &Settings, platform: Platform) -> Vec<Section> {
+    let options = Section::new(toggles(ADVANCED, settings, platform));
+    let data = Section::new(vec![
         Row::new(
             "data",
             "Settings and data",
@@ -864,7 +897,8 @@ fn advanced() -> Vec<Section> {
             ]),
         )
         .words(&["help", "contact", "bug"]),
-    ])]
+    ]);
+    vec![options, data]
 }
 
 fn edit_rules(edit: impl FnOnce(&mut Vec<Rule>) + 'static) -> Wish {
@@ -882,6 +916,20 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
             buttons: vec![
                 Button::new(DELETE, "Delete Everything").role(ButtonRole::Destructive),
                 cancel(),
+            ],
+        }),
+        Open::History(count) => Dialog::Alert(Alert {
+            title: if *count == 1 {
+                "Remove the link that is in the history?".to_owned()
+            } else {
+                format!("Remove the {count} links that are in the history?")
+            },
+            text: "New links are not kept any more. The old ones stay until you remove them."
+                .to_owned(),
+            tone: Tone::Info,
+            buttons: vec![
+                Button::new(CLEAR_HISTORY, "Remove Links").role(ButtonRole::Destructive),
+                Button::new(CANCEL, "Keep Them").role(ButtonRole::Cancel),
             ],
         }),
         Open::AppFor(service) => Dialog::File(place::app_panel(

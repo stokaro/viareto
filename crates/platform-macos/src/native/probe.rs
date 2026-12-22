@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
-use objc2::{AnyThread as _, MainThreadMarker};
+use objc2::{AnyThread as _, MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType,
@@ -24,7 +24,7 @@ use objc2_foundation::{
 };
 use viareto_ui_model::{Dialog, Icon, Key, Modifier, Signal, Surface};
 
-use super::{controls, flags, images, list, menu, text, with};
+use super::{controls, flags, images, list, menu, table, text, with};
 
 /// The shell without a screen. It stays on the main thread.
 #[derive(Debug)]
@@ -172,7 +172,7 @@ impl Probe {
             .is_some_and(|menu| choose(&menu, title))
     }
 
-    // The windows with a form.
+    // The windows with a form or a list.
 
     fn window(&self, surface: Surface) -> Option<Retained<NSWindow>> {
         with(|state| {
@@ -195,7 +195,18 @@ impl Probe {
     }
 
     fn view(&self, surface: Surface, key: &str) -> Option<Retained<NSView>> {
-        controls::find(&*self.front(surface)?.contentView()?, key)
+        let mut roots = self.tools(surface);
+        roots.extend(self.front(surface)?.contentView());
+        roots.iter().find_map(|root| controls::find(root, key))
+    }
+
+    /// The controls in the toolbar.
+    fn tools(&self, surface: Surface) -> Vec<Retained<NSView>> {
+        with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface);
+            window.map(super::window::Window::tools).unwrap_or_default()
+        })
     }
 
     /// The title of the window and everything in it as text, one line per
@@ -205,6 +216,9 @@ impl Probe {
             return Default::default();
         };
         let mut lines = Vec::new();
+        for tool in self.tools(surface) {
+            read(&tool, &mut lines);
+        }
         if let Some(view) = window.contentView() {
             read(&view, &mut lines);
         }
@@ -412,6 +426,73 @@ impl Probe {
         true
     }
 
+    /// Selects several lines at once.
+    pub fn select_lines(&self, surface: Surface, key: &str, rows: &[usize]) -> bool {
+        let Some(table) = self.table(surface, key) else {
+            return false;
+        };
+        for (index, row) in rows.iter().enumerate() {
+            let row = NSIndexSet::indexSetWithIndex(*row);
+            table.selectRowIndexes_byExtendingSelection(&row, index > 0);
+        }
+        true
+    }
+
+    /// Selects everything that can be selected, as Command+A does, and
+    /// returns how many lines that are.
+    pub fn select_all(&self, surface: Surface, key: &str) -> isize {
+        self.table(surface, key).map_or(0, |table| {
+            // SAFETY: no sender is passed.
+            unsafe { table.selectAll(None) };
+            table.numberOfSelectedRows()
+        })
+    }
+
+    /// Double-clicks a line of the history.
+    pub fn open_line(&self, surface: Surface, key: &str, row: usize) -> bool {
+        self.view(surface, key)
+            .is_some_and(|view| table::open(&view, row))
+    }
+
+    /// Copies what is selected in the control with the focus.
+    pub fn copy(&self, surface: Surface) -> bool {
+        let first = self
+            .front(surface)
+            .and_then(|window| window.firstResponder());
+        // SAFETY: `copy:` takes a sender, which may be missing.
+        first.is_some_and(|first| unsafe { first.tryToPerform_with(sel!(copy:), None) })
+    }
+
+    /// The lines of a list that are in view, as the first and the one after
+    /// the last, and the number of all lines. `scroll_to` is brought into view
+    /// before.
+    pub fn in_view(&self, surface: Surface, key: &str, scroll_to: Option<isize>) -> [usize; 3] {
+        let Some(table) = self.table(surface, key) else {
+            return [0; 3];
+        };
+        if let Some(row) = scroll_to {
+            table.scrollRowToVisible(row);
+        }
+        let rows = table.rowsInRect(table.visibleRect());
+        [
+            rows.location,
+            rows.location + rows.length,
+            table.numberOfRows().cast_unsigned(),
+        ]
+    }
+
+    /// Gives the content of a window another size, as the user does with the
+    /// mouse.
+    pub fn resize(&self, surface: Surface, width: f64, height: f64) {
+        if let Some(window) = self.window(surface) {
+            window.setContentSize(NSSize::new(width, height));
+        }
+    }
+
+    fn table(&self, surface: Surface, key: &str) -> Option<Retained<NSTableView>> {
+        self.view(surface, key)?.downcast().ok()
+    }
+
     /// Drags a line of a list before another one.
     pub fn drag(&self, surface: Surface, key: &str, from: isize, to: isize) -> bool {
         self.view(surface, key)
@@ -426,9 +507,9 @@ impl Probe {
         row: usize,
         title: Option<&str>,
     ) -> Vec<String> {
-        let menu = self
-            .view(surface, key)
-            .and_then(|view| list::context_menu(&view, row));
+        let menu = self.view(surface, key).and_then(|view| {
+            list::context_menu(&view, row).or_else(|| table::context_menu(&view, row))
+        });
         let Some(menu) = menu else { return Vec::new() };
         if let Some(title) = title {
             let item = menu.itemWithTitle(&text(title));
@@ -668,8 +749,16 @@ fn read(view: &NSView, lines: &mut Vec<String>) {
     if let Some(table) = view.downcast_ref::<NSTableView>() {
         lines.push(format!("list {label}{end}"));
         for row in 0..table.numberOfRows() {
-            if let Some(view) = table.viewAtColumn_row_makeIfNecessary(0, row, true) {
-                read(&view, lines);
+            let mut cells = Vec::new();
+            for column in 0..table.numberOfColumns() {
+                if let Some(view) = table.viewAtColumn_row_makeIfNecessary(column, row, true) {
+                    read(&view, &mut cells);
+                }
+            }
+            if table.numberOfColumns() > 1 {
+                lines.push(cells.join(" | "));
+            } else {
+                lines.append(&mut cells);
             }
         }
         return;

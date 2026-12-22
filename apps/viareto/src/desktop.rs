@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::{Channel, Source};
@@ -54,6 +55,7 @@ fn arrival(click: &Click) -> Arrival {
         channel: Channel::Click,
         keys: click.keys(),
         source: Source::Unknown("the link came through a program of Viareto".to_owned()),
+        to: None,
     }
 }
 
@@ -67,7 +69,7 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     let inbox = Inbox(sender.clone());
     thread::spawn(move || {
         serve(
-            App::new(store, platform),
+            App::new(store, Box::new(System::default()), platform),
             platform,
             &shell,
             &sender,
@@ -84,7 +86,24 @@ fn serve<S: Shell>(
     sender: &Sender<Message>,
     receiver: &Receiver<Message>,
 ) {
-    while let Ok(message) = receiver.recv() {
+    let mut next = None;
+    while let Some(message) = next.take().or_else(|| receiver.recv().ok()) {
+        let message = match message {
+            // A script can write many lines at once. The log is drawn once
+            // for all of them, so that nothing else waits.
+            Message::Logged(mut events) => {
+                while next.is_none()
+                    && let Ok(more) = receiver.try_recv()
+                {
+                    match more {
+                        Message::Logged(more) => events.extend(more),
+                        other => next = Some(other),
+                    }
+                }
+                Message::Logged(events)
+            }
+            other => other,
+        };
         for effect in app.handle(message) {
             match effect {
                 Effect::Show(frame) => shell.show(&frame),
@@ -112,20 +131,31 @@ fn serve<S: Shell>(
     }
 }
 
+/// The way from a job to the log.
+struct Reports(Sender<Message>);
+
+impl Listener for Reports {
+    fn event(&self, event: Event) {
+        let _ = self.0.send(Message::Logged(vec![event]));
+    }
+}
+
 fn start_job(job: Job, platform: Platform, sender: Sender<Message>) {
     thread::spawn(move || {
+        let reports = Reports(sender.clone());
         // The application counts the answers, so a job that breaks has one
         // as well.
-        let outcome = catch_unwind(AssertUnwindSafe(|| run(job, platform))).unwrap_or_else(|_| {
-            Outcome::Done(Err(
-                "Viareto made a mistake. The link may not be open.".to_owned()
-            ))
-        });
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(job, platform, &reports)))
+            .unwrap_or_else(|_| {
+                Outcome::Done(Err(
+                    "Viareto made a mistake. The link may not be open.".to_owned()
+                ))
+            });
         let _ = sender.send(Message::Done(outcome));
     });
 }
 
-fn run(job: Job, platform: Platform) -> Outcome {
+fn run(job: Job, platform: Platform, reports: &Reports) -> Outcome {
     let system = System::default();
     let program = std::env::current_exe().unwrap_or_default();
     let login_item = LoginItem::new(program.clone());
@@ -144,6 +174,7 @@ fn run(job: Job, platform: Platform) -> Outcome {
         registration: &Registrar::new(program),
         startup: &login_item,
         platform,
+        listener: reports,
     };
     work::run(job, desk)
 }

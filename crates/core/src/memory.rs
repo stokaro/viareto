@@ -17,6 +17,8 @@ pub struct Memory {
     pub settings_page: Option<String>,
     /// The welcome window was open.
     pub welcomed: bool,
+    /// The user has read what the log keeps.
+    pub log_explained: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }

@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws the tray menu, the picker, the settings window with the editors for rules and scripts, and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws all surfaces. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -104,9 +104,29 @@ The field for the code is a multi-line text control with a font of fixed widths 
 
 - **macOS.** An `NSTextView` with automatic quotes, dashes, spelling, completion and links off.
 
+## The history
+
+The window lists the last 100 links that Viareto opened, by day, with the time, the app that the click came from and the place where the link opened. The option for it is on the page Advanced and off by default, and the window says so and can turn it on. Links that open in a private window are never kept, and neither is a link that the user canceled in the picker. When the user turns the option off while links are there, the application asks whether to remove them.
+
+"Open Again", a double click and Return send the link through the rules of today, in the form in which it arrived and with the app it came from. "Open In" opens the link as it was after all changes, in the place that the user chose, and changes nothing else about it. [settings.md](settings.md#the-history) has the format of the file.
+
+## The log
+
+The window shows each step of every link while it is open: one group of lines per link, with the time of its arrival. A line has the event, the link after it, and what is behind it: the link before a change and what was removed, the name of the rule, or the reason of a decision. Nobody records anything while the window is closed, and closing it forgets what it had. It holds 1000 lines, and a note says that until the user has read it.
+
+"Copy as Text" copies the lines that the filter and the search leave, with a tab between the columns. The usual shortcut copies the selected ones.
+
+## Windows with a list
+
+A `Table` is the content of the history and the log. Its tools are a search and filters, its notes say something about the whole list, and its buttons are below. A column is as wide as an example or takes the space that is left, until the user changes that. Several lines can be selected. Return and a double click open a line, the usual shortcut copies the selected ones, and Delete removes them where the list allows that.
+
+A list that `follows` gets lines while the user works in it. The newest line stays in view while the user is at the end, and otherwise the lines in view stay where they are.
+
+- **macOS.** An `NSTableView` with group rows, in a window that the user can resize. The search is an `NSSearchToolbarItem`, which Command+F reaches, and a filter is a pop-up button beside it. The system keeps the widths of the columns.
+
 ## Late events
 
-Every description gets a serial number that no other description of the running program has. `Screen::check` refuses an event with any other number, so a click on a window that has changed, or that was closed and opened again, does nothing. It also refuses an event for a disabled control, for a control behind a dialog, and one that the control cannot send.
+Every description gets a serial number that no other description of the running program has. `Screen::check` refuses an event with any other number, so a click on a window that has changed, or that was closed and opened again, does nothing. The log is the exception, because its lines come at any time and would swallow clicks: an event for an earlier frame of the open window counts, since a key never gets another meaning there. `check` also refuses an event for a disabled control, for a control behind a dialog, and one that the control cannot send.
 
 ## Checks
 

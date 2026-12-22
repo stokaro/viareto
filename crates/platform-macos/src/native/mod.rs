@@ -28,6 +28,7 @@ mod menu;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
+mod table;
 mod window;
 
 use std::cell::RefCell;
@@ -55,7 +56,7 @@ struct State {
     delegate: Option<Retained<Delegate>>,
     tray: Option<menu::Tray>,
     picker: Option<picker::Panel>,
-    /// The open windows with a form.
+    /// The open windows with a form or a list.
     windows: Vec<window::Window>,
     /// The application has finished and agrees to end.
     may_quit: bool,
@@ -189,9 +190,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     match &frame.content {
         Content::Tray(_) => menu::show(frame, mtm),
         Content::Picker(_) => picker::show(frame, mtm),
-        Content::Form(_) => window::show(frame, mtm),
-        // Not built yet, see `surfaces`.
-        Content::Table(_) => {}
+        Content::Form(_) | Content::Table(_) => window::show(frame, mtm),
     }
 }
 

@@ -1,13 +1,19 @@
 use super::*;
-use viareto_core::ports::fake::{FakeStore, FakeSystem};
+use std::time::Duration;
+use viareto_core::event::Recorder;
+use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem};
 use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
-use viareto_ui_model::{Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Tray, audit};
+use viareto_ui_model::{
+    Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Table, Tray, audit,
+};
 
 use crate::work::{self, Desk};
 
+mod history;
+mod log;
 mod rules;
 mod script;
 mod services;
@@ -38,6 +44,7 @@ fn stands(is_viareto: bool, current: Option<&str>) -> Availability<DefaultBrowse
 /// The application with a system in memory. Jobs run one after the other.
 struct Bench {
     system: FakeSystem,
+    calendar: FakeCalendar,
     app: App<FakeStore>,
     /// What the shell shows now.
     tray: Option<Frame>,
@@ -46,6 +53,8 @@ struct Bench {
     welcome: Option<Frame>,
     editor: Option<Frame>,
     script: Option<Frame>,
+    history: Option<Frame>,
+    log: Option<Frame>,
     /// How often the application asked to be woken.
     wakes: usize,
     /// How often the settings window was shown or drawn again.
@@ -90,15 +99,20 @@ impl Bench {
         memory.write(&store).unwrap();
         let system = FakeSystem::with_browsers();
         prepare(&system);
+        let calendar = FakeCalendar::default();
+        calendar.pass(Duration::from_secs(20 * 86_400 + 10 * 3600));
         let mut bench = Bench {
             system,
-            app: App::new(store, platform),
+            app: App::new(store, Box::new(calendar.clone()), platform),
+            calendar,
             tray: None,
             picker: None,
             options: None,
             welcome: None,
             editor: None,
             script: None,
+            history: None,
+            log: None,
             wakes: 0,
             drawn: 0,
             told: Vec::new(),
@@ -138,7 +152,8 @@ impl Bench {
                         Surface::Welcome => self.welcome = Some(frame),
                         Surface::RuleEditor => self.editor = Some(frame),
                         Surface::ScriptEditor => self.script = Some(frame),
-                        other => panic!("{other:?} is not built"),
+                        Surface::History => self.history = Some(frame),
+                        Surface::Log => self.log = Some(frame),
                     }
                 }
                 Effect::Hide(Surface::Picker) => self.picker = None,
@@ -146,7 +161,9 @@ impl Bench {
                 Effect::Hide(Surface::Welcome) => self.welcome = None,
                 Effect::Hide(Surface::RuleEditor) => self.editor = None,
                 Effect::Hide(Surface::ScriptEditor) => self.script = None,
-                Effect::Hide(other) => panic!("{other:?} is not built"),
+                Effect::Hide(Surface::History) => self.history = None,
+                Effect::Hide(Surface::Log) => self.log = None,
+                Effect::Hide(Surface::TrayMenu) => panic!("the menu stays"),
                 Effect::Do(job) if self.hold => self.held.push(job),
                 Effect::Do(job) => jobs.push(job),
                 Effect::Claim => self.claims += 1,
@@ -161,6 +178,7 @@ impl Bench {
     }
 
     fn run(&mut self, job: Job) {
+        let events = Recorder::default();
         let desk = Desk {
             ports: self.system.ports(),
             clipboard: &self.system,
@@ -168,8 +186,13 @@ impl Bench {
             registration: &self.system,
             startup: &self.system,
             platform: self.app.platform,
+            listener: &events,
         };
         let outcome = work::run(job, desk);
+        let events = events.into_events();
+        if !events.is_empty() {
+            self.send(Message::Logged(events));
+        }
         self.send(Message::Done(outcome));
     }
 
@@ -194,7 +217,9 @@ impl Bench {
             Surface::Welcome => &self.welcome,
             Surface::RuleEditor => &self.editor,
             Surface::ScriptEditor => &self.script,
-            _ => &self.picker,
+            Surface::History => &self.history,
+            Surface::Log => &self.log,
+            Surface::Picker => &self.picker,
         };
         let serial = frame.as_ref().expect("the surface is open").serial;
         self.signal(Signal::Used(Event {
@@ -279,6 +304,41 @@ impl Bench {
                 .collect()
         };
         (keys(false), keys(true))
+    }
+
+    /// The lines of a list, with the cells of each and the name of its group.
+    fn cells(&self, surface: Surface) -> Vec<Vec<String>> {
+        let groups = self.table(surface).groups.iter();
+        groups
+            .flat_map(|group| {
+                let label = group.label.clone().unwrap_or_default();
+                group.records.iter().map(move |record| {
+                    let cells = record.cells.iter().map(|cell| cell.text.clone());
+                    std::iter::once(label.clone()).chain(cells).collect()
+                })
+            })
+            .collect()
+    }
+
+    fn table(&self, surface: Surface) -> &Table {
+        let frame = match surface {
+            Surface::History => &self.history,
+            _ => &self.log,
+        };
+        match &frame.as_ref().expect("the window is open").content {
+            Content::Table(table) => table,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The key of a line, counted from the top.
+    fn line(&self, surface: Surface, index: usize) -> Key {
+        let mut records = self
+            .table(surface)
+            .groups
+            .iter()
+            .flat_map(|group| &group.records);
+        records.nth(index).expect("the line is there").key.clone()
     }
 
     fn opened(&self) -> Vec<(String, Vec<String>)> {
@@ -601,6 +661,8 @@ fn the_menu_sets_the_primary_browser_and_starts_browsers() {
             "primary/browser:safari",
             "primary/prompt",
             "open-copied",
+            "history",
+            "log",
             "settings",
             "feedback",
             "quit",

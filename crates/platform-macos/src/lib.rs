@@ -1,9 +1,8 @@
 //! Viareto's shell on macOS.
 //!
-//! The menu bar item, the browser picker and the settings window are AppKit
-//! objects, driven by the descriptions in `viareto-ui-model`. Links from
-//! Launch Services enter the application here. The editors, the lists and the
-//! welcome window are not built yet.
+//! The menu bar item, the browser picker and the windows are AppKit objects,
+//! driven by the descriptions in `viareto-ui-model`. Links from Launch
+//! Services enter the application here.
 //!
 //! This crate is the only place for Objective-C interoperation of the
 //! window. It is confined to the private module `native`, which documents its
@@ -31,9 +30,9 @@ pub use native::probe;
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "AppKit";
 
-/// The surfaces this shell draws today. It grows as each one is built.
+/// The surfaces this shell draws today: all of them.
 pub const fn surfaces() -> &'static [Surface] {
-    &[Surface::TrayMenu, Surface::Picker, Surface::Settings]
+    &Surface::ALL
 }
 
 /// The way to the windows, from any thread.
@@ -86,10 +85,7 @@ mod tests {
 
     #[test]
     fn only_built_surfaces_are_claimed() {
-        assert_eq!(
-            surfaces(),
-            [Surface::TrayMenu, Surface::Picker, Surface::Settings]
-        );
+        assert_eq!(surfaces(), Surface::ALL);
         assert!(!TOOLKIT.is_empty());
     }
 

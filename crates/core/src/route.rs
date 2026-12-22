@@ -103,11 +103,25 @@ pub struct Question {
     pub choices: Vec<Choice>,
 }
 
+/// A link that has opened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opened {
+    /// The link as it arrived.
+    pub arrived: Link,
+    /// The last form of it that a browser can open. An app may have got one
+    /// with its own scheme.
+    pub link: Link,
+    /// `None` for the app that takes the link's own scheme.
+    pub target: Option<Target>,
+    /// The name of the place.
+    pub name: String,
+    pub source: Source,
+}
+
 /// What came of opening a request.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
-    /// The links that opened, with the name of the place.
-    pub opened: Vec<(Link, String)>,
+    pub opened: Vec<Opened>,
     /// The picker to show.
     pub question: Option<Question>,
     /// Messages for the user, each once.
@@ -982,7 +996,14 @@ impl Router<'_> {
         for decision in group.drain(..opened) {
             self.trail(decision.request, decision.index)
                 .report(|| EventKind::Opened { name: name.clone() });
-            report.opened.push((decision.link, name.clone()));
+            let has_target = !matches!(decision.destination, Destination::Handler);
+            report.opened.push(Opened {
+                target: has_target.then(|| decision.destination.target()),
+                arrived: decision.arrived,
+                link: decision.for_browser,
+                name: name.clone(),
+                source: decision.source,
+            });
         }
         let (Some(first), Some(error)) = (group.first(), error) else {
             return;
