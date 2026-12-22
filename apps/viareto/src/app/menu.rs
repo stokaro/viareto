@@ -11,9 +11,9 @@ use viareto_ui_model::{
 };
 
 use super::place;
+use super::registration::BECOME_DEFAULT;
 use crate::work::Seen;
 
-pub const BECOME_DEFAULT: &str = "become-default";
 pub const MESSAGES: &str = "messages";
 pub const OPEN_COPIED: &str = "open-copied";
 pub const SETTINGS: &str = "settings";
@@ -48,7 +48,7 @@ pub fn describe(
     let shortcut = |digit: char| Shortcut::new(&[command(platform)], KeyName::Character(digit));
 
     let mut entries: Vec<Entry> = Vec::new();
-    if seen.is_default == Some(false) {
+    if seen.standing.is_viareto == Some(false) {
         entries.push(
             Command::new(BECOME_DEFAULT, "Make Viareto the Default Browser…")
                 .icon(Icon::Symbol(Symbol::Warning))

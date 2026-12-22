@@ -1,12 +1,35 @@
 use super::*;
 use viareto_core::ports::fake::{FakeStore, FakeSystem};
-use viareto_core::ports::{AtLogin, DefaultBrowser, PortError};
+use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
 use viareto_ui_model::{Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Tray, audit};
 
 use crate::work::{self, Desk};
+
+fn form(frame: &Frame) -> &Form {
+    match &frame.content {
+        Content::Form(form) => form,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn find_row<'a>(form: &'a Form, key: &str) -> Option<&'a Row> {
+    form.pages
+        .iter()
+        .flat_map(|page| &page.sections)
+        .flat_map(|section| &section.rows)
+        .find(|row| row.key.as_str() == key)
+}
+
+fn stands(is_viareto: bool, current: Option<&str>) -> Availability<DefaultBrowser> {
+    Availability::Available(DefaultBrowser {
+        http: is_viareto,
+        https: is_viareto,
+        current: current.map(Into::into),
+    })
+}
 
 /// The application with a system in memory. Jobs run one after the other.
 struct Bench {
@@ -17,6 +40,9 @@ struct Bench {
     picker: Option<Frame>,
     options: Option<Frame>,
     /// How often the settings window was shown or drawn again.
+    welcome: Option<Frame>,
+    /// How often the application asked to be woken.
+    wakes: usize,
     drawn: usize,
     told: Vec<String>,
     claims: usize,
@@ -32,16 +58,40 @@ impl Bench {
     }
 
     fn on(platform: Platform, change: impl FnOnce(&mut Settings)) -> Bench {
+        Bench::started(platform, true, |_| {}, change)
+    }
+
+    /// The first start on a system that this function prepares.
+    fn first(platform: Platform, prepare: impl FnOnce(&FakeSystem)) -> Bench {
+        Bench::started(platform, false, prepare, |_| {})
+    }
+
+    fn started(
+        platform: Platform,
+        welcomed: bool,
+        prepare: impl FnOnce(&FakeSystem),
+        change: impl FnOnce(&mut Settings),
+    ) -> Bench {
         let mut settings = Settings::default();
         settings.links.expand = false;
         change(&mut settings);
         let content = String::from_utf8(write(&settings)).unwrap();
+        let store = FakeStore::with_settings(&content);
+        let memory = Memory {
+            welcomed,
+            ..Memory::default()
+        };
+        memory.write(&store).unwrap();
+        let system = FakeSystem::with_browsers();
+        prepare(&system);
         let mut bench = Bench {
-            system: FakeSystem::with_browsers(),
-            app: App::new(FakeStore::with_settings(&content), platform),
+            system,
+            app: App::new(store, platform),
             tray: None,
             picker: None,
             options: None,
+            welcome: None,
+            wakes: 0,
             drawn: 0,
             told: Vec::new(),
             claims: 0,
@@ -76,15 +126,18 @@ impl Bench {
                             self.drawn += 1;
                             self.options = Some(frame);
                         }
+                        Surface::Welcome => self.welcome = Some(frame),
                         other => panic!("{other:?} is not built"),
                     }
                 }
                 Effect::Hide(Surface::Picker) => self.picker = None,
                 Effect::Hide(Surface::Settings) => self.options = None,
+                Effect::Hide(Surface::Welcome) => self.welcome = None,
                 Effect::Hide(other) => panic!("{other:?} is not built"),
                 Effect::Do(job) if self.hold => self.held.push(job),
                 Effect::Do(job) => jobs.push(job),
                 Effect::Claim => self.claims += 1,
+                Effect::Wake => self.wakes += 1,
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
             }
@@ -124,6 +177,7 @@ impl Bench {
         let frame = match surface {
             Surface::TrayMenu => &self.tray,
             Surface::Settings => &self.options,
+            Surface::Welcome => &self.welcome,
             _ => &self.picker,
         };
         let serial = frame.as_ref().expect("the surface is open").serial;
@@ -140,15 +194,21 @@ impl Bench {
     }
 
     fn form(&self) -> &Form {
-        match &self
-            .options
-            .as_ref()
-            .expect("the settings are open")
-            .content
-        {
-            Content::Form(form) => form,
-            other => panic!("{other:?}"),
-        }
+        form(self.options.as_ref().expect("the settings are open"))
+    }
+
+    /// A row of the welcome window.
+    fn greeting(&self, key: &str) -> Option<&Row> {
+        find_row(form(self.welcome.as_ref()?), key)
+    }
+
+    fn answer(&mut self, key: &str, change: Change) {
+        self.act(Surface::Welcome, Action::Used(key.into(), change));
+    }
+
+    /// Changes the default browser behind Viareto's back.
+    fn default_browser(&mut self, is_viareto: bool, current: Option<&str>) {
+        *self.system.default_browser.borrow_mut() = stands(is_viareto, current);
     }
 
     fn dialog(&self) -> Option<&Dialog> {
@@ -156,13 +216,7 @@ impl Bench {
     }
 
     fn row(&self, key: &str) -> &Row {
-        self.form()
-            .pages
-            .iter()
-            .flat_map(|page| &page.sections)
-            .flat_map(|section| &section.rows)
-            .find(|row| row.key.as_str() == key)
-            .unwrap_or_else(|| panic!("there is no row {key}"))
+        find_row(self.form(), key).unwrap_or_else(|| panic!("there is no row {key}"))
     }
 
     fn items(&self, key: &str) -> &[Item] {
@@ -904,4 +958,157 @@ fn a_hidden_icon_comes_back_for_a_problem_only() {
 
     bench.set("tray-visible", Change::Switched(true));
     assert!(is_visible(&bench));
+}
+
+#[test]
+fn the_first_start_explains_viareto_and_no_later_one_does() {
+    let mut bench = Bench::first(Platform::Macos, |system| {
+        *system.default_browser.borrow_mut() = stands(false, Some("safari"));
+    });
+    assert!(bench.greeting("about").is_some());
+    assert!(bench.greeting("start-at-login").is_some());
+    // The browser that had the links goes on with those without a rule.
+    assert_eq!(
+        bench.app.settings().primary,
+        Some(Target::browser("safari"))
+    );
+
+    // Another start of the program brings this window and not the settings.
+    bench.signal(Signal::Reopened);
+    assert!(bench.options.is_none());
+    bench.press(Surface::Welcome, "done", &[]);
+    assert!(bench.welcome.is_none());
+    assert!(Memory::read(bench.app.file.store()).welcomed);
+
+    let mut bench = Bench::new(|_| {});
+    assert!(bench.welcome.is_none());
+    // The settings have it for later.
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.press(Surface::Settings, "show-welcome", &[]);
+    assert!(bench.greeting("about").is_some());
+    bench.act(Surface::Welcome, Action::Dismissed);
+    assert!(bench.welcome.is_none());
+    assert_eq!(bench.app.settings().primary, None);
+}
+
+#[test]
+fn a_default_browser_that_is_none_does_not_become_the_primary_one() {
+    // Another router, or a browser that has gone.
+    let bench = Bench::first(Platform::Macos, |system| {
+        *system.default_browser.borrow_mut() = stands(false, Some("another-router"));
+    });
+    assert!(bench.welcome.is_some());
+    assert_eq!(bench.app.settings().primary, None);
+}
+
+#[test]
+fn the_welcome_window_reacts_to_both_answers_of_the_system() {
+    let mut bench = Bench::first(Platform::Macos, |system| {
+        *system.default_browser.borrow_mut() = stands(false, Some("safari"));
+    });
+    bench.press(Surface::Welcome, "become-default", &[]);
+    assert_eq!(bench.claims, 1);
+    bench.signal(Signal::Claimed(Err("the user said no".to_owned())));
+    let row = bench.greeting("not-default").unwrap();
+    assert_eq!(row.problem.as_deref(), Some("the user said no"));
+    // The window says it, so the menu does not have to.
+    assert_eq!(bench.told, [""; 0]);
+
+    bench.press(Surface::Welcome, "become-default", &[]);
+    assert_eq!(bench.greeting("not-default").unwrap().problem, None);
+    bench.default_browser(true, None);
+    bench.signal(Signal::Claimed(Ok(())));
+    assert!(bench.greeting("not-default").is_none());
+    assert!(bench.greeting("is-default").is_some());
+    assert_eq!(
+        bench.app.settings().primary,
+        Some(Target::browser("safari"))
+    );
+}
+
+#[test]
+fn each_system_has_its_own_way_to_the_default_browser() {
+    let register = |bench: &mut Bench, step: NextStep| {
+        bench.press(Surface::Welcome, "become-default", &[]);
+        bench.send(Message::Done(Outcome::Registered(Ok(step))));
+    };
+    let mut windows = Bench::first(Platform::Windows, |_| {});
+    register(&mut windows, NextStep::Settings);
+    let Control::Note { text, .. } = &windows.greeting("not-default").unwrap().control else {
+        panic!("a note says what to do");
+    };
+    assert!(text.contains("Windows 10") && text.contains("Windows 11"));
+
+    let mut linux = Bench::first(Platform::Linux, |_| {});
+    assert!(linux.greeting("default-command").is_none());
+    register(
+        &mut linux,
+        NextStep::Command("xdg-settings set x".to_owned()),
+    );
+    let Control::Value { text, code, .. } = &linux.greeting("default-command").unwrap().control
+    else {
+        panic!("the command can be read");
+    };
+    assert_eq!((text.as_str(), *code), ("xdg-settings set x", true));
+    linux.default_browser(true, None);
+    linux.send(Message::Woke);
+    assert!(linux.greeting("default-command").is_none());
+
+    // Without a window the menu has the command.
+    linux.default_browser(false, None);
+    linux.press(Surface::Welcome, "done", &[]);
+    linux.send(Message::Done(Outcome::Registered(Ok(NextStep::Command(
+        "xdg-settings set x".to_owned(),
+    )))));
+    assert!(linux.told[0].contains("xdg-settings set x"));
+}
+
+#[test]
+fn a_change_of_the_default_browser_shows_by_itself() {
+    let mut bench = Bench::new(|_| {});
+    // Without a window nobody looks.
+    assert_eq!(bench.wakes, 0);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert_eq!(bench.wakes, 1);
+    bench.send(Message::Woke);
+    assert_eq!(bench.wakes, 2);
+
+    bench.default_browser(true, None);
+    bench.send(Message::Woke);
+    assert!(find_row(bench.form(), "is-default").is_some());
+    assert!(!bench.commands().0.contains(&"become-default".to_owned()));
+    assert_eq!(bench.wakes, 2);
+
+    // It is lost again, and the next look at the menu shows it.
+    bench.default_browser(false, Some("safari"));
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    assert!(bench.commands().0.contains(&"become-default".to_owned()));
+    assert_eq!(bench.wakes, 3);
+    bench.act(Surface::Settings, Action::Dismissed);
+    bench.send(Message::Woke);
+    assert_eq!(bench.wakes, 3);
+}
+
+#[test]
+fn a_problem_in_the_welcome_window_is_told_there() {
+    let mut bench = Bench::first(Platform::Macos, |system| {
+        *system.refuses_login.borrow_mut() = Some(Err(PortError::new("no permission")));
+    });
+    bench.answer("start-at-login", Change::Switched(true));
+    let dialog = |bench: &Bench| bench.welcome.as_ref().unwrap().dialog.clone();
+    let Some(Dialog::Alert(alert)) = dialog(&bench) else {
+        panic!("the window says why");
+    };
+    assert!(alert.text.contains("no permission"));
+    bench.press(Surface::Welcome, "close", &[]);
+    assert!(bench.welcome.is_some() && dialog(&bench).is_none());
+
+    bench.answer("primary", Change::Chosen("browser:chrome".into()));
+    assert_eq!(
+        bench.app.settings().primary,
+        Some(Target::browser("chrome"))
+    );
+    bench.signal(Signal::Ending);
+    assert!(bench.welcome.is_none());
+    assert_eq!(bench.quits, 1);
 }

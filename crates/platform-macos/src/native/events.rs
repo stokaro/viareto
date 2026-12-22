@@ -178,16 +178,18 @@ fn sender(event: &NSAppleEventDescriptor) -> Option<Sender> {
 /// Asks for http first and for https after the user agreed. A refusal would
 /// bring the question a second time otherwise.
 pub fn claim_links(_: MainThreadMarker) {
-    ask_for("http", || on_main(|_| ask_for("https", || {})));
+    ask_for("http", || {
+        on_main(|_| ask_for("https", || on_main(|_| report(Signal::Claimed(Ok(()))))));
+    });
 }
 
 fn ask_for(scheme: &str, then: fn()) {
     let bundle = NSBundle::mainBundle();
     if bundle.bundleIdentifier().is_none() {
-        report(Signal::Failed(
+        report(Signal::Claimed(Err(
             "macOS makes only an app bundle the default browser. This program runs without one."
                 .to_owned(),
-        ));
+        )));
         return;
     }
     let done = RcBlock::new(move |error: *mut NSError| {
@@ -196,11 +198,10 @@ fn ask_for(scheme: &str, then: fn()) {
         match problem {
             None => then(),
             Some(problem) => {
-                let problem = format!("Viareto is not the default browser: {problem}");
-                on_main(move |_| report(Signal::Failed(problem)));
+                let problem = problem.to_string();
+                on_main(move |_| report(Signal::Claimed(Err(problem))));
             }
         }
-        on_main(|_| report(Signal::Opening(Surface::TrayMenu)));
     });
     let scheme: Retained<NSString> = text(scheme);
     NSWorkspace::sharedWorkspace()

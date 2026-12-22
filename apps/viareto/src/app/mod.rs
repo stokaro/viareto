@@ -13,14 +13,16 @@ mod menu;
 mod options;
 mod picker;
 mod place;
+mod registration;
 #[cfg(test)]
 mod tests;
+mod welcome;
 
 use std::collections::VecDeque;
 
 use viareto_core::feature::Platform;
 use viareto_core::memory::Memory;
-use viareto_core::ports::{AtLogin, Availability, Store};
+use viareto_core::ports::{AtLogin, Availability, NextStep, Store};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::route::Question;
 use viareto_core::rules::{HostRule, add_for_host};
@@ -31,10 +33,11 @@ use viareto_ui_model::{
     Screen, Signal, Surface, Tone,
 };
 
-use crate::work::{Arrival, Job, Outcome, Routed, Seen};
+use crate::work::{Arrival, Job, Outcome, Routed, Seen, Standing};
 use menu::Entered;
 use options::Window;
 use picker::Wish;
+use registration::Attempt;
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
@@ -51,6 +54,8 @@ pub enum Message {
     Arrived(Arrival),
     /// A job is done.
     Done(Outcome),
+    /// The time of [`Effect::Wake`] is over.
+    Woke,
 }
 
 /// Something the application wants.
@@ -62,6 +67,8 @@ pub enum Effect {
     /// The shell asks the system for the default browser. If it cannot, the
     /// job [`Job::Register`] does.
     Claim,
+    /// Sends [`Message::Woke`] after two seconds or so.
+    Wake,
     /// For the log. The user sees it in the menu as well.
     Tell(String),
     Quit,
@@ -80,6 +87,15 @@ pub struct App<S> {
     asked: Option<Asked>,
     /// The settings window, while it is open.
     options: Option<(Window, Screen)>,
+    /// The welcome window, while it is open.
+    welcome: Option<Screen>,
+    /// The welcome window opens as soon as the system has been looked at.
+    is_first_start: bool,
+    /// Why a change in the welcome window failed.
+    welcome_failed: Option<String>,
+    attempt: Attempt,
+    /// [`Message::Woke`] is on its way.
+    will_wake: bool,
     memory: Memory,
     /// Questions that came while another one was open.
     waiting: VecDeque<Question>,
@@ -106,6 +122,11 @@ impl<S: Store> App<S> {
             tray: None,
             asked: None,
             options: None,
+            welcome: None,
+            is_first_start: false,
+            welcome_failed: None,
+            attempt: Attempt::None,
+            will_wake: false,
             memory,
             waiting: VecDeque::new(),
             messages: Vec::new(),
@@ -134,6 +155,12 @@ impl<S: Store> App<S> {
                 self.jobs = self.jobs.saturating_sub(1);
                 self.done(outcome);
             }
+            Message::Woke => {
+                self.will_wake = false;
+                if !self.leaving && self.watches() {
+                    self.start(Job::LookAtDefault);
+                }
+            }
         }
         if self.leaving && self.jobs == 0 {
             self.effects.push(Effect::Quit);
@@ -144,6 +171,7 @@ impl<S: Store> App<S> {
     fn signal(&mut self, signal: Signal, keys: Availability<Keys>) {
         match signal {
             Signal::Started => {
+                self.is_first_start = !self.memory.welcomed;
                 self.draw_tray();
                 self.look();
             }
@@ -170,13 +198,19 @@ impl<S: Store> App<S> {
             Signal::Opening(_) => {
                 self.refresh();
                 self.look();
-                self.draw_options();
+                self.draw_windows();
             }
             // Somebody who starts a program that has no window wants to see
             // one.
+            Signal::Reopened if self.welcome.is_some() => self.open_welcome(),
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
             Signal::Ending => self.leave(),
+            Signal::Claimed(Ok(())) => {
+                self.attempt = Attempt::None;
+                self.start(Job::LookAtDefault);
+            }
+            Signal::Claimed(Err(problem)) => self.not_claimed(problem),
             Signal::Failed(problem) => self.tell(problem),
         }
     }
@@ -184,10 +218,15 @@ impl<S: Store> App<S> {
     fn done(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Seen(seen) => {
+                let standing = seen.standing.clone();
                 self.seen = seen;
-                self.draw_tray();
-                self.draw_options();
+                self.stands(standing);
+                if std::mem::take(&mut self.is_first_start) {
+                    self.welcome();
+                }
             }
+            Outcome::Default(standing) => self.stands(standing),
+            Outcome::Registered(result) => self.registered(result),
             Outcome::Routed(routed) => self.routed(routed),
             Outcome::AtLogin(result) => self.login_changed(result),
             Outcome::Done(Ok(())) => self.draw_tray(),
@@ -219,7 +258,7 @@ impl<S: Store> App<S> {
             self.tell(format!("The settings were not saved: {error}"));
         }
         self.draw_tray();
-        self.draw_options();
+        self.draw_windows();
     }
 
     /// Reports a problem.
@@ -356,6 +395,7 @@ impl<S: Store> App<S> {
             Surface::TrayMenu => self.tray.as_ref(),
             Surface::Picker => self.asked.as_ref().map(|asked| &asked.screen),
             Surface::Settings => self.options.as_ref().map(|(_, screen)| screen),
+            Surface::Welcome => self.welcome.as_ref(),
             _ => None,
         };
         // A late click on something that has changed does nothing.
@@ -375,6 +415,8 @@ impl<S: Store> App<S> {
             }
             (Surface::Settings, Action::Dismissed) => self.close_options(),
             (Surface::Settings, Action::Used(key, change)) => self.options_used(key, change),
+            (Surface::Welcome, Action::Dismissed) => self.close_welcome(),
+            (Surface::Welcome, Action::Used(key, change)) => self.welcome_used(key, change),
             _ => {}
         }
     }
@@ -390,7 +432,7 @@ impl<S: Store> App<S> {
 
     fn menu_used(&mut self, key: &Key, held: &[Modifier], keys: Availability<Keys>) {
         match key.as_str() {
-            menu::BECOME_DEFAULT => self.effects.push(Effect::Claim),
+            registration::BECOME_DEFAULT => self.claim(),
             menu::MESSAGES => {
                 self.shows_messages = true;
                 self.draw_tray();
@@ -440,12 +482,18 @@ impl<S: Store> App<S> {
         self.look();
         if self.options.is_none() {
             let window = Window::new(self.memory.settings_page.as_deref());
-            let (content, _) = window.describe(self.file.settings(), &self.seen, self.platform);
+            let (content, _) = window.describe(
+                self.file.settings(),
+                &self.seen,
+                &self.attempt,
+                self.platform,
+            );
             self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
         } else {
             self.draw_options();
         }
         self.show_options_again();
+        self.watch();
     }
 
     /// Draws the window if something in it has changed. Returns whether it
@@ -454,7 +502,12 @@ impl<S: Store> App<S> {
         let Some((window, screen)) = &mut self.options else {
             return false;
         };
-        let (content, dialog) = window.describe(self.file.settings(), &self.seen, self.platform);
+        let (content, dialog) = window.describe(
+            self.file.settings(),
+            &self.seen,
+            &self.attempt,
+            self.platform,
+        );
         match screen.update(content, dialog) {
             Some(frame) => {
                 self.effects.push(Effect::Show(frame.clone()));
@@ -497,14 +550,10 @@ impl<S: Store> App<S> {
                 Ok(_) => self.memory = Memory::default(),
                 Err(error) => window.fail(error.to_string()),
             },
-            options::Wish::BecomeDefault => self.effects.push(Effect::Claim),
-            options::Wish::StartAtLogin(on) => {
-                // The window shows it at once, and the system's answer
-                // corrects it.
-                self.seen.at_login = Some(if on { AtLogin::On } else { AtLogin::Off });
-                self.start(Job::StartAtLogin(on));
-            }
+            options::Wish::BecomeDefault => self.claim(),
+            options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.send_feedback(),
+            options::Wish::Welcome => self.open_welcome(),
         }
         self.remember_page();
         self.draw_tray();
@@ -526,14 +575,185 @@ impl<S: Store> App<S> {
             Ok(state) => self.seen.at_login = Some(state),
             Err(problem) => {
                 let problem = format!("The system did not change the start at login: {problem}");
-                match &mut self.options {
-                    Some((window, _)) => window.fail(problem),
-                    None => self.tell(problem),
+                if self.welcome.is_some() {
+                    self.welcome_failed = Some(problem);
+                } else if let Some((window, _)) = &mut self.options {
+                    window.fail(problem);
+                } else {
+                    self.tell(problem);
                 }
                 self.look();
             }
         }
+        self.draw_windows();
+    }
+
+    // The default browser.
+
+    fn claim(&mut self) {
+        self.attempt = Attempt::None;
+        self.effects.push(Effect::Claim);
+        self.draw_windows();
+    }
+
+    fn registered(&mut self, result: Result<NextStep, String>) {
+        match result {
+            Ok(NextStep::Done | NextStep::Consent) => {}
+            Ok(NextStep::Settings) => self.attempt = Attempt::InSettings,
+            Ok(NextStep::Command(command)) => {
+                if !self.has_window() {
+                    self.tell(format!(
+                        "Run this command to make Viareto the default browser: {command}"
+                    ));
+                }
+                self.attempt = Attempt::Command(command);
+            }
+            Err(problem) => self.not_claimed(problem),
+        }
+        self.start(Job::LookAtDefault);
+        self.draw_windows();
+    }
+
+    fn not_claimed(&mut self, problem: String) {
+        if self.has_window() {
+            self.attempt = Attempt::Failed(problem);
+        } else {
+            self.tell(format!("Viareto is not the default browser: {problem}"));
+        }
+        self.start(Job::LookAtDefault);
+        self.draw_windows();
+    }
+
+    fn stands(&mut self, standing: Standing) {
+        if standing.is_viareto == Some(true) {
+            self.attempt = Attempt::None;
+        }
+        self.seen.standing = standing;
+        self.draw_tray();
+        self.draw_windows();
+        self.watch();
+    }
+
+    fn has_window(&self) -> bool {
+        self.options.is_some() || self.welcome.is_some()
+    }
+
+    /// While a window says that Viareto is not the default browser, a change
+    /// that the user makes elsewhere shows by itself.
+    fn watches(&self) -> bool {
+        self.has_window() && self.seen.standing.is_viareto == Some(false)
+    }
+
+    fn watch(&mut self) {
+        if self.watches() && !self.will_wake && !self.leaving {
+            self.will_wake = true;
+            self.effects.push(Effect::Wake);
+        }
+    }
+
+    fn start_at_login(&mut self, on: bool) {
+        // The window shows it at once, and the system's answer corrects it.
+        self.seen.at_login = Some(if on { AtLogin::On } else { AtLogin::Off });
+        self.start(Job::StartAtLogin(on));
+    }
+
+    fn draw_windows(&mut self) {
         self.draw_options();
+        self.draw_welcome();
+    }
+
+    // The welcome window.
+
+    /// The first start. The browser that was the default one until now
+    /// becomes the primary one.
+    fn welcome(&mut self) {
+        let before = self.seen.standing.current.as_ref();
+        let before = self
+            .seen
+            .browsers
+            .iter()
+            .find(|browser| browser.is_browser && Some(&browser.id) == before)
+            .map(|browser| Target::browser(browser.id.as_str()));
+        if let Some(before) = before
+            && self.settings().primary.is_none()
+        {
+            self.change(|settings| settings.primary = Some(before));
+        }
+        self.open_welcome();
+        self.memory.welcomed = true;
+        // Without the file the window opens once more, which does no harm.
+        let _ = self.memory.write(self.file.store());
+    }
+
+    fn describe_welcome(&self) -> (Content, Option<Dialog>) {
+        welcome::describe(
+            self.file.settings(),
+            &self.seen,
+            &self.attempt,
+            self.welcome_failed.as_deref(),
+            self.platform,
+        )
+    }
+
+    /// Opens the window, or brings the open one to the front.
+    fn open_welcome(&mut self) {
+        if self.leaving {
+            return;
+        }
+        if self.welcome.is_none() {
+            let (content, _) = self.describe_welcome();
+            self.welcome = Screen::new(Surface::Welcome, content);
+        }
+        self.show_welcome_again();
+        self.watch();
+    }
+
+    fn draw_welcome(&mut self) -> bool {
+        let (content, dialog) = self.describe_welcome();
+        let Some(frame) = self
+            .welcome
+            .as_mut()
+            .and_then(|screen| screen.update(content, dialog))
+        else {
+            return false;
+        };
+        self.effects.push(Effect::Show(frame.clone()));
+        true
+    }
+
+    fn show_welcome_again(&mut self) {
+        if let Some(screen) = &self.welcome {
+            self.effects.push(Effect::Show(screen.frame().clone()));
+        }
+    }
+
+    fn close_welcome(&mut self) {
+        if self.welcome_failed.take().is_some() {
+            self.draw_welcome();
+        } else if self.welcome.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Welcome));
+        }
+    }
+
+    fn welcome_used(&mut self, key: &Key, change: &Change) {
+        if [welcome::DONE, options::CLOSE].contains(&key.as_str()) {
+            return self.close_welcome();
+        }
+        match options::shared(key, change, self.file.settings(), &self.seen) {
+            options::Wish::BecomeDefault => self.claim(),
+            options::Wish::StartAtLogin(on) => self.start_at_login(on),
+            options::Wish::Change(edit) => {
+                if let Err(error) = self.file.update(edit) {
+                    self.welcome_failed = Some(error.to_string());
+                }
+            }
+            _ => {}
+        }
+        self.draw_tray();
+        self.draw_options();
+        if !self.draw_welcome() {
+            self.show_welcome_again();
+        }
     }
 
     fn remember_page(&mut self) {
@@ -610,6 +830,9 @@ impl<S: Store> App<S> {
         }
         if self.options.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Settings));
+        }
+        if self.welcome.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Welcome));
         }
         for question in std::mem::take(&mut self.waiting) {
             self.answer(question, None);

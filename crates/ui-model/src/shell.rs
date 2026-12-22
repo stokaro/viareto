@@ -27,6 +27,9 @@ pub enum Signal {
     /// The system or the user ends the program. It goes on until the
     /// application calls [`Shell::quit`].
     Ending,
+    /// The answer to [`Shell::claim_links`]: Viareto is the default browser
+    /// now, or why it is not. The user can refuse, too.
+    Claimed(Result<(), String>),
     /// Something the application asked for did not work.
     Failed(String),
 }

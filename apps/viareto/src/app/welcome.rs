@@ -1,0 +1,79 @@
+//! The window of the first start: what Viareto does, and the few things to
+//! decide before it can.
+
+use viareto_core::choice;
+use viareto_core::feature::Platform;
+use viareto_core::settings::Settings;
+use viareto_ui_model::{
+    Button, ButtonRole, Content, Control, Dialog, Form, Page, Row, Section, Tone,
+};
+
+use super::options;
+use super::registration::{self, Attempt};
+use crate::work::Seen;
+
+pub const DONE: &str = "done";
+
+pub fn describe(
+    settings: &Settings,
+    seen: &Seen,
+    attempt: &Attempt,
+    failed: Option<&str>,
+    platform: Platform,
+) -> (Content, Option<Dialog>) {
+    let note = |key: &str, label: &str, text: String| {
+        Row::new(
+            key,
+            label,
+            Control::Note {
+                tone: Tone::Plain,
+                text,
+                buttons: Vec::new(),
+            },
+        )
+    };
+    let icon = match platform {
+        Platform::Macos => "in the menu bar",
+        Platform::Windows => "in the notification area",
+        Platform::Linux => "in the panel",
+    };
+    let list = choice::all(settings, &seen.browsers);
+    let mut choices = vec![
+        options::primary(settings, &list, seen)
+            .help("You can add rules for the links that belong somewhere else."),
+    ];
+    choices.extend(
+        seen.at_login
+            .map(|state| options::start_at_login(state, platform)),
+    );
+    let page = Page::new(
+        "welcome",
+        "Welcome",
+        vec![
+            Section::new(vec![note(
+                "about",
+                "Each link opens where it belongs",
+                "You click a link in any app, and Viareto opens it in the browser, the profile or \
+                 the app that your rules choose. It can also ask you each time."
+                    .to_owned(),
+            )]),
+            Section::new(registration::rows(seen, attempt, platform)),
+            Section::new(choices),
+            Section::new(vec![note(
+                "inside-browsers",
+                "Links inside a browser stay there",
+                format!(
+                    "A browser opens the links on its own pages itself. To send one through \
+                     Viareto, copy it and choose Open Copied Link from the icon {icon}."
+                ),
+            )]),
+        ],
+    );
+    let form = Form {
+        title: "Welcome to Viareto".to_owned(),
+        page: page.key.clone(),
+        pages: vec![page],
+        buttons: vec![Button::new(DONE, "Done").role(ButtonRole::Default)],
+    };
+    (Content::Form(form), failed.map(options::failure))
+}

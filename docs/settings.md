@@ -1,6 +1,6 @@
 # Settings file
 
-Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last.
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there.
 
 ## Locations
 

@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws the tray menu, the picker and the settings window. The texts in the samples are drafts; the settings window has its own in `apps/viareto/src/app/options.rs`.
+The macOS shell draws the tray menu, the picker, the settings window and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -38,7 +38,7 @@ A field that has the focus keeps what the user typed. When its text differs from
 
 ## Shell and application
 
-A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the system wants it to end. No call in either direction waits for an answer.
+A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the user answered the question about the default browser, the system wants it to end. No call in either direction waits for an answer.
 
 When the system asks the application to end, the shell reports it and keeps running until the application calls `quit`, so that links on their way still open.
 
@@ -49,6 +49,12 @@ No platform has a control for the picker, so each shell composes it.
 - **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` in an `NSBox` that marks the focus. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The panel appears below the pointer, or above it where there is no room, so that the second half of a double click hits nothing.
 
 Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered.
+
+## The welcome window
+
+It opens on the first start, once the system has been looked at, and later from the page Advanced of the settings. It says what Viareto does, leads to the default browser, and has the primary browser and the start at login. The browser that was the default one until then becomes the primary one. When another router was the default, nothing is chosen, and the first browser of the list stands in.
+
+"Make Default…" means something different on each system, and the row says which: macOS asks the user, Windows opens a page of its settings, and a Linux desktop changes it at once or needs a command, which the row then shows. While the settings or the welcome window say that Viareto is not the default browser, the application looks again every two seconds, so a change that the user makes elsewhere shows by itself.
 
 ## The hidden icon
 
