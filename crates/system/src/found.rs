@@ -1,0 +1,130 @@
+//! The steps from an app the system names to a browser in the list. The same
+//! on every platform.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use viareto_core::browsers::{self, Known};
+use viareto_core::feature::Platform;
+use viareto_core::target::{AppId, Browser, Capabilities};
+
+use crate::profiles::{self, DataFolder, Installed};
+
+/// An app that handles web links, as the system describes it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Found {
+    pub id: AppId,
+    pub name: String,
+    pub path: PathBuf,
+    /// The folder the program is installed in.
+    pub program: Option<PathBuf>,
+    /// The app declares what browsers declare, beyond web links.
+    pub is_browser: bool,
+}
+
+/// The list of browsers: without link routers, each identity once, by name.
+/// Of two copies the first one stays. `data` turns an entry of the registry
+/// of browsers into the folders the browser may keep its data in.
+pub fn list(
+    found: Vec<Found>,
+    platform: Platform,
+    can_pass_arguments: bool,
+    data: &dyn Fn(&Found, &Known) -> Vec<DataFolder>,
+) -> Vec<Browser> {
+    let mut seen = HashSet::new();
+    let (mut listed, installed): (Vec<Browser>, Vec<Installed>) = found
+        .into_iter()
+        .filter(|found| !browsers::is_router(&found.id))
+        .filter(|found| seen.insert(found.id.as_str().to_lowercase()))
+        .map(|found| {
+            let known = browsers::known(&found.id, platform);
+            let mut capabilities = browsers::capabilities(known, platform);
+            if !can_pass_arguments {
+                capabilities = Capabilities {
+                    profiles: false,
+                    private_window: false,
+                    new_window: false,
+                    ..capabilities
+                };
+            }
+            let profiles = known
+                .filter(|_| capabilities.profiles)
+                .map(|known| profiles::read(known, data(&found, known)))
+                .unwrap_or_default();
+            let browser = Browser {
+                family: known.map_or(viareto_core::target::Family::Other, |known| known.family),
+                is_browser: found.is_browser || known.is_some(),
+                id: found.id,
+                name: found.name,
+                capabilities,
+                path: found.path,
+                profiles: profiles.list,
+                data: profiles.data.as_ref().map(|folder| folder.inside.clone()),
+                profiles_unknown: profiles.unknown,
+            };
+            let installed = Installed {
+                program: found.program,
+                data: profiles.data.map(|folder| folder.path),
+            };
+            (browser, installed)
+        })
+        .unzip();
+    profiles::separate(&mut listed, &installed);
+    listed.sort_by_cached_key(|browser| (browser.name.to_lowercase(), browser.id.to_string()));
+    listed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use viareto_core::target::Family;
+
+    fn found(id: &str, name: &str, is_browser: bool) -> Found {
+        Found {
+            id: id.into(),
+            name: name.to_owned(),
+            path: PathBuf::from(format!("/{name}")),
+            program: None,
+            is_browser,
+        }
+    }
+
+    #[test]
+    fn routers_and_second_copies_are_left_out() {
+        let apps = vec![
+            found("org.mozilla.firefox", "Firefox", true),
+            found("com.sindresorhus.Velja", "Velja", true),
+            found("com.stokaro.viareto", "Viareto", true),
+            found("ORG.mozilla.Firefox", "Old Firefox", true),
+            found("net.kovidgoyal.kitty", "kitty", false),
+            found("com.google.Chrome", "Chrome", false),
+        ];
+        let listed = list(apps, Platform::Macos, true, &|_, _| Vec::new());
+        let seen: Vec<_> = listed
+            .iter()
+            .map(|browser| (browser.name.as_str(), browser.family, browser.is_browser))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("Chrome", Family::Chromium, true),
+                ("Firefox", Family::Firefox, true),
+                ("kitty", Family::Other, false),
+            ]
+        );
+        assert!(listed[0].capabilities.private_window);
+    }
+
+    #[test]
+    fn an_edition_that_cannot_pass_arguments_offers_no_option_that_needs_them() {
+        let listed = list(
+            vec![found("org.mozilla.firefox", "Firefox", true)],
+            Platform::Macos,
+            false,
+            &|_, _| panic!("no file is read for profiles that cannot be used"),
+        );
+        let capabilities = listed[0].capabilities;
+        assert!(!capabilities.profiles && !capabilities.private_window && !capabilities.new_window);
+        assert!(capabilities.background);
+    }
+}

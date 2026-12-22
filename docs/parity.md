@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 0 | 71 | 0 |
-| Windows | 0 | 66 | 5 |
-| Linux | 0 | 66 | 5 |
+| macOS | 2 | 69 | 0 |
+| Windows | 1 | 65 | 5 |
+| Linux | 2 | 64 | 5 |
 
 ## Routing links
 
@@ -38,7 +38,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Find installed browsers<br>`browsers.discover` | Finds installed browsers without a manual list and identifies each by its application identifier, release channels included. | Planned ([#11](https://github.com/stokaro/viareto/issues/11)): Launch Services: apps that handle https | Planned ([#11](https://github.com/stokaro/viareto/issues/11)): Browsers registered with Windows | Planned ([#11](https://github.com/stokaro/viareto/issues/11)): Desktop entries that handle https, with Flatpak and Snap exports |
+| Find installed browsers<br>`browsers.discover` | Finds installed browsers without a manual list and identifies each by its application identifier, release channels included. | Built: Launch Services: apps that handle https | Planned ([#11](https://github.com/stokaro/viareto/issues/11)): Browsers registered with Windows | Built: Desktop entries that handle https, with Flatpak and Snap exports |
 | Choose and order the browsers on offer<br>`browsers.shown-list` | The user chooses which browsers, profiles and private targets appear in the prompt and the menu, orders them and can give each a letter. | Planned ([#17](https://github.com/stokaro/viareto/issues/17)) | Planned ([#17](https://github.com/stokaro/viareto/issues/17)) | Planned ([#17](https://github.com/stokaro/viareto/issues/17)) |
 | Use a browser profile as a destination<br>`browsers.profiles` | Profiles of Chromium-family browsers and new-style profiles of Firefox-family browsers appear as browsers of their own, with their pictures. A missing profile falls back to the browser without one. | Planned ([#21](https://github.com/stokaro/viareto/issues/21)): Profile data in Application Support; a sandboxed build needs the user's grant for the folder | Planned ([#21](https://github.com/stokaro/viareto/issues/21)): Profile data under the user's local application data | Planned ([#21](https://github.com/stokaro/viareto/issues/21)): Profile data under the configuration folder, with Flatpak and Snap locations |
 | Use a private window as a destination<br>`browsers.private` | A private window of a Chromium- or Firefox-family browser is a destination of its own. It takes no profile and no new-window option. | Planned ([#22](https://github.com/stokaro/viareto/issues/22)) | Planned ([#22](https://github.com/stokaro/viareto/issues/22)) | Planned ([#22](https://github.com/stokaro/viareto/issues/22)) |
@@ -133,7 +133,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Change everything in a native settings window<br>`settings.window` | A settings window has panes for browsers, apps, rules, extras and advanced options. | Planned ([#17](https://github.com/stokaro/viareto/issues/17)): AppKit settings window | Planned ([#17](https://github.com/stokaro/viareto/issues/17)): Windows settings window | Planned ([#17](https://github.com/stokaro/viareto/issues/17)): libadwaita preferences window |
-| Keep, back up and reset settings<br>`settings.store` | Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data. | Planned ([#9](https://github.com/stokaro/viareto/issues/9)) | Planned ([#9](https://github.com/stokaro/viareto/issues/9)) | Planned ([#9](https://github.com/stokaro/viareto/issues/9)) |
+| Keep, back up and reset settings<br>`settings.store` | Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data. | Built | Built | Built |
 | Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): Key grabs on X11; the GlobalShortcuts portal on Wayland |
 | Guide the first run<br>`settings.first-run` | A welcome window explains the app, offers start at login and asks to become the default browser. | Planned ([#19](https://github.com/stokaro/viareto/issues/19)) | Planned ([#19](https://github.com/stokaro/viareto/issues/19)) | Planned ([#19](https://github.com/stokaro/viareto/issues/19)) |
 | Help with a support request<br>`settings.support` | A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service. | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) |

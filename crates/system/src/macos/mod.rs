@@ -1,0 +1,445 @@
+//! macOS: Launch Services for the list of apps, `open` for starting them.
+
+mod ffi;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use objc2_core_graphics::CGEventFlags;
+use plist::{Dictionary, Value};
+use viareto_core::browsers::{self, Known};
+use viareto_core::feature::Platform;
+use viareto_core::link::Link;
+use viareto_core::ports::{
+    App, Availability, Catalog, DefaultBrowser, HeldKeys, Launcher, NextStep, NotOpened, Place,
+    PortError, Registration, Session,
+};
+use viareto_core::request::{Key, Keys};
+use viareto_core::target::{AppId, Browser, OpenOptions};
+
+use crate::found::{self, Found};
+
+/// Any https link: Launch Services only looks at the scheme.
+const WEB_LINK: &str = "https://example.com/";
+
+/// The services of this Mac.
+#[derive(Clone, Debug)]
+pub struct System {
+    /// The App Sandbox drops the arguments a program passes to another.
+    sandboxed: bool,
+}
+
+impl Default for System {
+    fn default() -> System {
+        System {
+            sandboxed: std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some(),
+        }
+    }
+}
+
+/// Reads what an app says about itself. `None` when it is not a bundle with
+/// an identifier.
+fn describe(bundle: &Path) -> Option<Found> {
+    let info = Value::from_file(bundle.join("Contents/Info.plist")).ok()?;
+    from_info(info.as_dictionary()?, bundle)
+}
+
+fn from_info(info: &Dictionary, bundle: &Path) -> Option<Found> {
+    let text = |key: &str| {
+        info.get(key)
+            .and_then(Value::as_string)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    };
+    let name = text("CFBundleDisplayName")
+        .or_else(|| text("CFBundleName"))
+        .map(str::to_owned)
+        .or_else(|| Some(bundle.file_stem()?.to_string_lossy().into_owned()))?;
+    Some(Found {
+        id: AppId::new(text("CFBundleIdentifier")?),
+        name,
+        path: bundle.to_path_buf(),
+        program: Some(bundle.to_path_buf()),
+        is_browser: opens_html(info) && takes_handoff(info),
+    })
+}
+
+fn strings<'a>(entry: &'a Dictionary, key: &str) -> impl Iterator<Item = &'a str> {
+    entry
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_string)
+}
+
+/// A terminal registers for web links and sometimes for HTML files, and a
+/// chat app for pages handed off from another device. Only browsers do both.
+fn opens_html(info: &Dictionary) -> bool {
+    info.get("CFBundleDocumentTypes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_dictionary)
+        .any(|kind| {
+            strings(kind, "LSItemContentTypes").any(|id| id == "public.html")
+                || strings(kind, "CFBundleTypeExtensions")
+                    .any(|extension| extension.eq_ignore_ascii_case("html"))
+        })
+}
+
+fn takes_handoff(info: &Dictionary) -> bool {
+    strings(info, "NSUserActivityTypes").any(|kind| kind == "NSUserActivityTypeBrowsingWeb")
+}
+
+impl System {
+    fn find(&self, id: &AppId) -> Option<Found> {
+        ffi::apps_with_id(id.as_str())
+            .iter()
+            .find_map(|bundle| describe(bundle))
+    }
+}
+
+impl Catalog for System {
+    fn browsers(&self) -> Result<Vec<Browser>, PortError> {
+        let found: Vec<Found> = ffi::apps_for(WEB_LINK)
+            .iter()
+            .filter_map(|bundle| describe(bundle))
+            .map(|found| {
+                // Of two copies, the one the system starts for the identifier.
+                let preferred = ffi::apps_with_id(found.id.as_str()).into_iter().next();
+                match preferred {
+                    Some(path) if path != found.path => describe(&path).unwrap_or(found),
+                    _ => found,
+                }
+            })
+            .collect();
+        let support = std::env::home_dir().map(|home| home.join("Library/Application Support"));
+        let data = |_: &Found, known: &Known| {
+            known
+                .data(Platform::Macos)
+                .iter()
+                .filter_map(|folder| Some(support.as_ref()?.join(folder).into()))
+                .collect()
+        };
+        Ok(found::list(found, Platform::Macos, !self.sandboxed, &data))
+    }
+
+    fn app(&self, id: &AppId) -> Option<App> {
+        let found = self.find(id)?;
+        Some(App {
+            id: found.id,
+            name: found.name,
+        })
+    }
+}
+
+/// The arguments of `open` for a place. A link starts with its scheme, so
+/// `open` cannot take it for an option.
+fn open_arguments(
+    bundle: &Path,
+    place: &Place,
+    links: &[Link],
+    options: OpenOptions,
+) -> Vec<String> {
+    let arguments = browsers::arguments(place, links, options, Platform::Macos);
+    let as_events = arguments.iter().eq(links.iter().map(Link::as_str));
+    let mut open = Vec::new();
+    if options.background {
+        open.push("-g".to_owned());
+    }
+    if !as_events {
+        // The arguments of a program that runs already are lost. A second
+        // one hands them to the first and ends.
+        open.push("-n".to_owned());
+    }
+    open.push("-a".to_owned());
+    open.push(bundle.display().to_string());
+    if !as_events {
+        open.push("--args".to_owned());
+    }
+    open.extend(arguments);
+    open
+}
+
+fn run_open(arguments: &[String]) -> Result<(), PortError> {
+    let result = Command::new("/usr/bin/open")
+        .args(arguments)
+        // `open` takes a link for a path when such a path exists below the
+        // current folder.
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| PortError::new(format!("/usr/bin/open: {error}")))?;
+    if result.status.success() {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&result.stderr);
+    let line = message.lines().find(|line| !line.trim().is_empty());
+    Err(PortError::new(match line {
+        Some(line) => line.trim().to_owned(),
+        None => format!("open ended with {}", result.status),
+    }))
+}
+
+impl Launcher for System {
+    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        let bundle: PathBuf = match place {
+            Place::Browser { browser, .. } | Place::Private { browser } => browser.path.clone(),
+            Place::App { app } => match self.find(&app.id) {
+                Some(found) => found.path,
+                None => {
+                    return Err(PortError::new(format!("{} is not installed", app.name)).into());
+                }
+            },
+        };
+        if !bundle.exists() {
+            return Err(PortError::new(format!("{} does not exist", bundle.display())).into());
+        }
+        Ok(run_open(&open_arguments(&bundle, place, links, options))?)
+    }
+
+    fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
+        run_open(&[link.to_string()])
+    }
+}
+
+/// The registration on macOS. Only the application itself can ask for it,
+/// because the system shows its question in the name of the bundle.
+#[derive(Clone, Debug)]
+pub struct Registrar;
+
+impl Registrar {
+    pub fn new(_: PathBuf) -> Registrar {
+        Registrar
+    }
+}
+
+impl Registration for Registrar {
+    fn status(&self) -> Result<Availability<DefaultBrowser>, PortError> {
+        Ok(Availability::Available(System::default().default_browser()))
+    }
+
+    fn request(&self) -> Result<NextStep, PortError> {
+        Err(PortError::new(
+            "macOS only takes this from the Viareto application, which is not built yet",
+        ))
+    }
+
+    fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
+        Err(PortError::new(
+            "choose another default browser in System Settings, under Desktop & Dock",
+        ))
+    }
+}
+
+impl System {
+    /// Which app opens web links now.
+    pub fn default_browser(&self) -> DefaultBrowser {
+        let is_viareto = |app: &Option<String>| {
+            app.as_ref().is_some_and(|id| {
+                let id = AppId::new(id.as_str());
+                browsers::OWN_IDS.iter().any(|own| id == AppId::new(*own))
+            })
+        };
+        let http = ffi::default_app("http");
+        let https = ffi::default_app("https");
+        DefaultBrowser {
+            http: is_viareto(&http),
+            https: is_viareto(&https),
+            current: https.map(AppId::new),
+        }
+    }
+}
+
+fn keys(flags: CGEventFlags) -> Keys {
+    [
+        (CGEventFlags::MaskSecondaryFn, Key::Fn),
+        (CGEventFlags::MaskShift, Key::Shift),
+        (CGEventFlags::MaskControl, Key::Control),
+        (CGEventFlags::MaskAlternate, Key::Alt),
+        (CGEventFlags::MaskCommand, Key::Meta),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| flags.contains(*flag))
+    .map(|(_, key)| key)
+    .collect()
+}
+
+impl HeldKeys for System {
+    fn held(&self) -> Availability<Keys> {
+        Availability::Available(keys(ffi::held_flags()))
+    }
+}
+
+impl Session for System {
+    fn is_locked(&self) -> Availability<bool> {
+        ffi::is_screen_locked().map_or(
+            Availability::unavailable("this process is not part of a window session"),
+            Availability::Available,
+        )
+    }
+
+    fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        let Ok(result) = Command::new("/bin/ps").args(["-axo", "comm="]).output() else {
+            return Availability::unavailable("the list of processes cannot be read");
+        };
+        let processes = String::from_utf8_lossy(&result.stdout);
+        let runs = |id: &AppId| {
+            ffi::apps_with_id(id.as_str()).iter().any(|bundle| {
+                let programs = bundle.join("Contents/MacOS");
+                processes
+                    .lines()
+                    .any(|program| Path::new(program).starts_with(&programs))
+            })
+        };
+        Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use viareto_core::ports::fake::browser;
+    use viareto_core::target::{Family, ProfileId};
+
+    fn info(body: &str) -> Dictionary {
+        let text = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>{body}</dict></plist>"
+        );
+        Value::from_reader_xml(text.as_bytes())
+            .unwrap()
+            .into_dictionary()
+            .unwrap()
+    }
+
+    const HTML: &str = "<key>CFBundleDocumentTypes</key><array><dict>\
+        <key>LSItemContentTypes</key><array><string>public.html</string></array></dict></array>";
+    const HTML_BY_EXTENSION: &str = "<key>CFBundleDocumentTypes</key><array><dict>\
+        <key>CFBundleTypeExtensions</key><array><string>HTML</string></array></dict></array>";
+    const HANDOFF: &str = "<key>NSUserActivityTypes</key><array>\
+        <string>NSUserActivityTypeBrowsingWeb</string></array>";
+    const ID: &str = "<key>CFBundleIdentifier</key><string>com.example.app</string>";
+
+    #[test]
+    fn a_browser_declares_html_files_and_handoff() {
+        let is_browser = |body: &str| {
+            from_info(
+                &info(&format!("{ID}{body}")),
+                Path::new("/Applications/X.app"),
+            )
+            .unwrap()
+            .is_browser
+        };
+        assert!(is_browser(&format!("{HTML}{HANDOFF}")));
+        assert!(is_browser(&format!("{HTML_BY_EXTENSION}{HANDOFF}")));
+        assert!(!is_browser(HTML), "a terminal");
+        assert!(!is_browser(HANDOFF), "a chat app");
+        assert!(!is_browser(""));
+    }
+
+    #[test]
+    fn a_bundle_is_named_by_its_display_name_first() {
+        let read = |body: &str| from_info(&info(body), Path::new("/Applications/On Disk.app"));
+        let name = |body: &str| read(&format!("{ID}{body}")).unwrap().name;
+        assert_eq!(
+            name(
+                "<key>CFBundleDisplayName</key><string>Shown</string><key>CFBundleName</key><string>Short</string>"
+            ),
+            "Shown"
+        );
+        assert_eq!(
+            name(
+                "<key>CFBundleDisplayName</key><string> </string><key>CFBundleName</key><string>Short</string>"
+            ),
+            "Short"
+        );
+        assert_eq!(name(""), "On Disk");
+        assert_eq!(
+            read("<key>CFBundleName</key><string>No identifier</string>"),
+            None
+        );
+    }
+
+    #[test]
+    fn links_go_as_events_and_options_as_arguments_of_a_second_start() {
+        let link = Link::parse("https://a.example/?q=\"x y\"&z='$(id)'").unwrap();
+        let bundle = Path::new("/Applications/C D.app");
+        let place = |profile: Option<&str>| Place::Browser {
+            browser: browser("com.google.Chrome", "Chrome", Family::Chromium),
+            profile: profile.map(ProfileId::new),
+        };
+        let links = [link.clone()];
+        let plain = OpenOptions::default();
+        let behind = OpenOptions {
+            background: true,
+            new_window: false,
+        };
+        assert_eq!(
+            open_arguments(bundle, &place(None), &links, plain),
+            ["-a", "/Applications/C D.app", link.as_str()]
+        );
+        assert_eq!(
+            open_arguments(bundle, &place(None), &[], behind),
+            ["-g", "-a", "/Applications/C D.app"]
+        );
+        assert_eq!(
+            open_arguments(bundle, &place(Some("Profile 1")), &links, behind),
+            [
+                "-g",
+                "-n",
+                "-a",
+                "/Applications/C D.app",
+                "--args",
+                "--profile-directory=Profile 1",
+                link.as_str()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_browser_is_an_error() {
+        let place = Place::Browser {
+            browser: browser("com.example.gone", "Gone", Family::Other),
+            profile: None,
+        };
+        let error = System::default()
+            .open(&place, &[], OpenOptions::default())
+            .unwrap_err();
+        assert!(error.error.0.contains("does not exist"), "{error:?}");
+        let place = Place::App {
+            app: App {
+                id: "com.example.gone".into(),
+                name: "Gone".to_owned(),
+            },
+        };
+        assert_eq!(
+            System::default().open(&place, &[], OpenOptions::default()),
+            Err(PortError::new("Gone is not installed").into())
+        );
+    }
+
+    #[test]
+    fn modifier_flags_become_keys() {
+        assert_eq!(keys(CGEventFlags::empty()), Keys::NONE);
+        assert_eq!(
+            keys(CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskCommand),
+            Keys::NONE.with(Key::Fn).with(Key::Meta)
+        );
+        assert_eq!(keys(CGEventFlags::MaskAlphaShift), Keys::NONE);
+    }
+
+    #[test]
+    fn this_mac_lists_safari() {
+        let system = System::default();
+        let browsers = system.browsers().unwrap();
+        let safari = browsers
+            .iter()
+            .find(|browser| browser.id == "com.apple.Safari".into())
+            .expect("every Mac has Safari");
+        assert_eq!(safari.family, Family::Safari);
+        assert!(safari.is_browser && safari.path.exists());
+        assert_eq!(system.app(&safari.id).unwrap().name, "Safari");
+        assert_eq!(system.app(&"com.example.gone".into()), None);
+    }
+}

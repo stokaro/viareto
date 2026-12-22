@@ -5,7 +5,7 @@
 //! Change a record in the same pull request that changes the behavior, then
 //! run `cargo xtask parity-sync`.
 
-use crate::feature::{Area, Feature, each, planned, shared, unavailable};
+use crate::feature::{Area, Feature, built, each, planned, shared, unavailable};
 
 /// How each platform notices a change of the clipboard.
 const CLIPBOARD_MACOS: &str = "Pasteboard change observation";
@@ -147,12 +147,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Browsers,
         title: "Find installed browsers",
         reference: "Finds installed browsers without a manual list and identifies each by its application identifier, release channels included.",
-        platforms: each(
-            11,
-            "Launch Services: apps that handle https",
-            "Browsers registered with Windows",
-            "Desktop entries that handle https, with Flatpak and Snap exports",
-        ),
+        platforms: [
+            built("Launch Services: apps that handle https"),
+            planned("Browsers registered with Windows", 11),
+            built("Desktop entries that handle https, with Flatpak and Snap exports"),
+        ],
     },
     Feature {
         key: "browsers.shown-list",
@@ -590,7 +589,7 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Settings,
         title: "Keep, back up and reset settings",
         reference: "Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data.",
-        platforms: shared(9),
+        platforms: [built(""); 3],
     },
     Feature {
         key: "settings.shortcuts",
@@ -662,8 +661,19 @@ mod tests {
 
     #[test]
     fn nothing_is_claimed_as_built_before_it_is() {
-        for platform in Platform::ALL {
-            assert_eq!(feature::totals(FEATURES, platform).implemented, 0);
+        // Add a feature here together with the evidence in the pull request.
+        let expected: &[(Platform, &[&str])] = &[
+            (Platform::Macos, &["browsers.discover", "settings.store"]),
+            (Platform::Windows, &["settings.store"]),
+            (Platform::Linux, &["browsers.discover", "settings.store"]),
+        ];
+        for (platform, keys) in expected {
+            let claimed: Vec<&str> = FEATURES
+                .iter()
+                .filter(|record| record.support(*platform).key() == "implemented")
+                .map(|record| record.key)
+                .collect();
+            assert_eq!(claimed, *keys, "{platform:?}");
         }
     }
 

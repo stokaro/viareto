@@ -9,7 +9,34 @@
 //! Each platform gets a private module here. Code that only a platform's
 //! window needs belongs in that platform's shell crate instead.
 
+#[cfg(any(test, target_os = "linux"))]
+mod desktop;
+mod found;
+pub mod handover;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(any(test, target_os = "linux"))]
+mod mimeapps;
+mod network;
+mod profiles;
+#[cfg(any(test, windows))]
+mod registered;
+pub mod store;
+#[cfg(windows)]
+mod windows;
+
 use viareto_core::feature::Platform;
+
+#[cfg(target_os = "linux")]
+pub use linux::{Registrar, System};
+#[cfg(target_os = "macos")]
+pub use macos::{Registrar, System};
+#[cfg(windows)]
+pub use windows::{Registrar, System};
+
+pub use network::Web;
 
 /// The platform this build runs on, or `None` on a system Viareto has no
 /// desktop support for.

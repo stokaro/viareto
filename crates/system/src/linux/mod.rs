@@ -1,0 +1,768 @@
+//! Linux: desktop entries for the list of apps, their commands for starting
+//! them.
+
+mod registration;
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use viareto_core::browsers::{self, Known};
+use viareto_core::feature::Platform;
+use viareto_core::link::Link;
+use viareto_core::ports::{
+    App, Availability, Catalog, HeldKeys, Launcher, NotOpened, Place, PortError, Session,
+};
+use viareto_core::request::{Key, Keys};
+use viareto_core::target::{AppId, Browser, Family, OpenOptions};
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
+
+use crate::desktop::{self, Entry};
+use crate::found::{self, Found};
+use crate::profiles::DataFolder;
+
+const WEB: &str = "x-scheme-handler/https";
+
+/// How long a program that fails at once is waited for. A browser that starts
+/// or hands the link to a running one is not held up by this.
+const EARLY_FAILURE: Duration = Duration::from_millis(500);
+
+/// Where Flatpak and Snap put the entries of their apps. A session that was
+/// started before one of them was installed does not have it in
+/// `XDG_DATA_DIRS`.
+const EXPORTS: &[&str] = &["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"];
+
+pub use registration::Registrar;
+
+/// The services of this desktop session.
+#[derive(Clone, Debug)]
+pub struct System {
+    /// The folders with desktop entries. An entry in an earlier one replaces
+    /// the entry with the same name in a later one.
+    folders: Vec<PathBuf>,
+    /// The folders of `PATH`.
+    programs: Vec<PathBuf>,
+    locales: Vec<String>,
+    home: Option<PathBuf>,
+    /// The folder with the configuration of the user's apps.
+    config: Option<PathBuf>,
+    /// The lists of default apps, the most important one first.
+    lists: Vec<PathBuf>,
+    /// The right to come to the front that came with the click.
+    activation_token: Option<String>,
+}
+
+impl Default for System {
+    fn default() -> System {
+        System::from_variables(&|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+    }
+}
+
+impl System {
+    fn from_variables(variable: &dyn Fn(&str) -> Option<OsString>) -> System {
+        let home = variable("HOME").map(PathBuf::from);
+        let data_home = variable("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(home.as_ref()?.join(".local/share")));
+        let data_dirs =
+            variable("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let mut folders: Vec<PathBuf> = Vec::new();
+        let bases = data_home
+            .iter()
+            .cloned()
+            .chain(std::env::split_paths(&data_dirs))
+            .chain(
+                data_home
+                    .iter()
+                    .map(|data| data.join("flatpak/exports/share")),
+            )
+            .chain(EXPORTS.iter().map(PathBuf::from));
+        for base in bases.filter(|base| base.is_absolute()) {
+            let folder = base.join("applications");
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .find_map(|name| variable(name))
+            .unwrap_or_default();
+        let config = variable("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(home.as_ref()?.join(".config")));
+        let config_dirs = variable("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".into());
+        let desktops = variable("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let mut names: Vec<String> = desktops
+            .to_string_lossy()
+            .split(':')
+            .filter(|name| !name.is_empty() && !name.contains('/'))
+            .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
+            .collect();
+        names.push("mimeapps.list".to_owned());
+        let lists = config
+            .iter()
+            .cloned()
+            .chain(std::env::split_paths(&config_dirs).filter(|path| path.is_absolute()))
+            .chain(folders.iter().cloned())
+            .flat_map(|folder| {
+                names
+                    .iter()
+                    .map(|name| folder.join(name))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        System {
+            folders,
+            lists,
+            programs: variable("PATH")
+                .map(|path| std::env::split_paths(&path).collect())
+                .unwrap_or_default(),
+            locales: desktop::locales(&locale.to_string_lossy()),
+            config,
+            home,
+            activation_token: variable("XDG_ACTIVATION_TOKEN")
+                .map(|token| token.to_string_lossy().into_owned()),
+        }
+    }
+
+    /// Only the desktop entries in these folders, the first one first.
+    pub fn in_folders(folders: Vec<PathBuf>) -> System {
+        System {
+            folders,
+            ..System::default()
+        }
+    }
+
+    /// Hands this token to the next app instead of the one in the
+    /// environment. A resident application gets one with every click.
+    #[must_use]
+    pub fn with_activation_token(mut self, token: Option<String>) -> System {
+        self.activation_token = token;
+        self
+    }
+
+    /// The folders a browser may keep its data in, as it was installed.
+    fn data_folders(&self, known: &Known, id: &str, exec: &[String]) -> Vec<DataFolder> {
+        let Some(home) = &self.home else {
+            return Vec::new();
+        };
+        // The home and the configuration folder the browser has, and the
+        // name it knows its home by.
+        let bases: Vec<(PathBuf, PathBuf, PathBuf)> = match Package::of(id, exec) {
+            Package::None => vec![(
+                home.clone(),
+                self.config.clone().unwrap_or_else(|| home.join(".config")),
+                home.clone(),
+            )],
+            Package::Flatpak(app) => {
+                let own = home.join(".var/app").join(app);
+                vec![(own.clone(), own.join("config"), home.clone())]
+            }
+            Package::Snap(name) => {
+                let own = home.join("snap").join(name);
+                let common = own.join("common");
+                let current = own.join("current");
+                vec![
+                    (common.clone(), common.clone(), common),
+                    (current.clone(), current.join(".config"), current),
+                ]
+            }
+        };
+        let folders = known.data(Platform::Linux);
+        bases
+            .iter()
+            .flat_map(|(home, config, inside)| {
+                folders.iter().map(move |folder| {
+                    folder.strip_prefix("~/").map_or_else(
+                        || config.join(folder).into(),
+                        |below| DataFolder {
+                            path: home.join(below),
+                            inside: inside.join(below),
+                        },
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// Every entry with its identity and file, the hidden ones too.
+    fn entries(&self) -> Vec<(String, PathBuf, Entry)> {
+        let mut seen = HashSet::new();
+        let mut entries = Vec::new();
+        for folder in &self.folders {
+            let mut files = Vec::new();
+            collect(folder, &mut files, 0);
+            files.sort();
+            for path in files {
+                let Some(id) = identity(folder, &path) else {
+                    continue;
+                };
+                if seen.contains(&id) {
+                    continue;
+                }
+                let Ok(text) = fs::read(&path) else {
+                    continue;
+                };
+                let text = String::from_utf8_lossy(&text);
+                if let Some(entry) = Entry::parse(&text, &self.locales) {
+                    seen.insert(id.clone());
+                    entries.push((id, path, entry));
+                }
+            }
+        }
+        entries
+    }
+
+    /// The installed app with this identity.
+    fn entry(&self, id: &AppId) -> Option<Entry> {
+        self.entries()
+            .into_iter()
+            .find(|(found, _, entry)| id == &AppId::new(found.as_str()) && self.is_installed(entry))
+            .map(|(_, _, entry)| entry)
+    }
+
+    fn is_installed(&self, entry: &Entry) -> bool {
+        !entry.hidden
+            && entry
+                .try_exec
+                .as_ref()
+                .is_none_or(|program| self.program(program).is_some())
+    }
+
+    /// The file a command starts.
+    fn program(&self, name: &str) -> Option<PathBuf> {
+        let is_program = |path: &Path| {
+            fs::metadata(path)
+                .is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
+        };
+        if name.contains('/') {
+            return Some(PathBuf::from(name)).filter(|path| is_program(path));
+        }
+        self.programs
+            .iter()
+            .map(|folder| folder.join(name))
+            .find(|path| is_program(path))
+    }
+
+    fn start(&self, command: &[String], background: bool) -> Result<(), PortError> {
+        let (name, arguments) = command
+            .split_first()
+            .ok_or_else(|| PortError::new("the desktop entry has no command"))?;
+        let program = self
+            .program(name)
+            .ok_or_else(|| PortError::new(format!("the program {name} was not found")))?;
+        let mut start = Command::new(&program);
+        start
+            .args(arguments)
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // A signal to Viareto's terminal is not for the browser.
+            .process_group(0)
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .env_remove("DESKTOP_STARTUP_ID");
+        // Without a token a compositor leaves the new window behind.
+        if !background && let Some(token) = &self.activation_token {
+            start
+                .env("XDG_ACTIVATION_TOKEN", token)
+                .env("DESKTOP_STARTUP_ID", token);
+        }
+        if let Some(home) = std::env::home_dir().filter(|home| home.is_dir()) {
+            start.current_dir(home);
+        }
+        let failed =
+            |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", program.display()));
+        let mut child = start.spawn().map_err(|error| failed(&error))?;
+        let started = Instant::now();
+        while started.elapsed() < EARLY_FAILURE {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => return Err(failed(&status)),
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                Err(error) => return Err(failed(&error)),
+            }
+        }
+        // The system keeps a program that ended until its parent asks.
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
+}
+
+/// How an app was installed. Flatpak and Snap give each app a home of its
+/// own.
+#[derive(Debug, Eq, PartialEq)]
+enum Package<'a> {
+    None,
+    Flatpak(&'a str),
+    Snap(&'a str),
+}
+
+impl<'a> Package<'a> {
+    fn of(id: &'a str, exec: &[String]) -> Package<'a> {
+        let is_flatpak = exec
+            .first()
+            .is_some_and(|program| Path::new(program).ends_with("flatpak"));
+        if is_flatpak {
+            return Package::Flatpak(id);
+        }
+        // The command starts with `env` and a hint for the task bar.
+        if exec.iter().any(|word| word.starts_with("/snap/bin/")) {
+            return Package::Snap(id.split('_').next().unwrap_or(id));
+        }
+        Package::None
+    }
+}
+
+/// The desktop entries below a folder.
+fn collect(folder: &Path, files: &mut Vec<PathBuf>, depth: u8) {
+    // Deeper than anyone nests, and an end for a link that leads in a circle.
+    if depth > 4 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        if path.is_dir() {
+            collect(&path, files, depth + 1);
+        } else if path.extension().is_some_and(|name| name == "desktop") {
+            files.push(path);
+        }
+    }
+}
+
+/// `kde/browser.desktop` has the identity `kde-browser`.
+fn identity(folder: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(folder).ok()?.to_str()?;
+    Some(relative.strip_suffix(".desktop")?.replace('/', "-"))
+}
+
+impl Catalog for System {
+    fn browsers(&self) -> Result<Vec<Browser>, PortError> {
+        let mut commands: HashMap<AppId, Vec<String>> = HashMap::new();
+        let found = self
+            .entries()
+            .into_iter()
+            .filter(|(_, _, entry)| {
+                entry.opens(WEB) && !entry.no_display && self.is_installed(entry)
+            })
+            .inspect(|(id, _, entry)| {
+                commands.insert(AppId::new(id.as_str()), entry.exec.clone());
+            })
+            .map(|(id, path, entry)| Found {
+                program: entry
+                    .exec
+                    .first()
+                    .and_then(|name| self.program(name))
+                    .and_then(|program| Some(program.canonicalize().ok()?.parent()?.to_owned())),
+                name: if entry.name.is_empty() {
+                    id.clone()
+                } else {
+                    entry.name
+                },
+                id: AppId::new(id),
+                path,
+                is_browser: entry.categories.iter().any(|name| name == "WebBrowser"),
+            })
+            .collect();
+        let data = |found: &Found, known: &Known| {
+            let exec = commands.get(&found.id).map_or(&[][..], Vec::as_slice);
+            self.data_folders(known, found.id.as_str(), exec)
+        };
+        Ok(found::list(found, Platform::Linux, true, &data))
+    }
+
+    fn app(&self, id: &AppId) -> Option<App> {
+        let entry = self.entry(id)?;
+        Some(App {
+            id: id.clone(),
+            name: entry.name,
+        })
+    }
+}
+
+impl Launcher for System {
+    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        let entry = self
+            .entry(place.app_id())
+            .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
+        let family = match place {
+            Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
+            Place::App { .. } => Family::Other,
+        };
+        let arguments = browsers::arguments(place, links, options, Platform::Linux);
+        let commands = entry.commands(&arguments, family != Family::Other);
+        for (opened, command) in commands.iter().enumerate() {
+            self.start(command, options.background)
+                .map_err(|error| NotOpened { opened, error })?;
+        }
+        Ok(())
+    }
+
+    fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
+        self.start(&["xdg-open".to_owned(), link.to_string()], false)
+    }
+}
+
+impl HeldKeys for System {
+    fn held(&self) -> Availability<Keys> {
+        // XWayland only knows the keys while one of its own windows has the
+        // focus, so its answer would be wrong most of the time.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            return Availability::unavailable("Wayland does not tell an app which keys are held");
+        }
+        held_on_x11().map_or_else(
+            |_| Availability::unavailable("there is no X server to ask"),
+            Availability::Available,
+        )
+    }
+}
+
+fn held_on_x11() -> Result<Keys, Box<dyn std::error::Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let mask = connection.query_pointer(root)?.reply()?.mask;
+    Ok(keys(mask))
+}
+
+/// `Mod1` is Alt and `Mod4` is Super in every common keyboard layout.
+fn keys(mask: KeyButMask) -> Keys {
+    [
+        (KeyButMask::SHIFT, Key::Shift),
+        (KeyButMask::CONTROL, Key::Control),
+        (KeyButMask::MOD1, Key::Alt),
+        (KeyButMask::MOD4, Key::Meta),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| mask.contains(*flag))
+    .map(|(_, key)| key)
+    .collect()
+}
+
+impl Session for System {
+    fn is_locked(&self) -> Availability<bool> {
+        let session = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "auto".to_owned());
+        let answer = Command::new("loginctl")
+            .args(["show-session", &session, "--property=LockedHint", "--value"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        match answer.as_ref().map(|answer| answer.stdout.trim_ascii()) {
+            Ok(b"yes") => Availability::Available(true),
+            Ok(b"no") => Availability::Available(false),
+            _ => Availability::unavailable("the login manager does not know this session"),
+        }
+    }
+
+    fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        let processes = processes();
+        if processes.is_empty() {
+            return Availability::unavailable("the list of processes cannot be read");
+        }
+        let entries = self.entries();
+        let runs = |id: &AppId| {
+            entries
+                .iter()
+                .find(|(found, _, _)| id == &AppId::new(found.as_str()))
+                .is_some_and(|(id, _, entry)| {
+                    let program = entry.exec.first().and_then(|name| self.program(name));
+                    processes
+                        .iter()
+                        .any(|process| process.is_of(id, program.as_deref()))
+                })
+        };
+        Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
+    }
+}
+
+/// A process of this user.
+#[derive(Debug)]
+struct Process {
+    /// The name the program was started with.
+    name: Option<PathBuf>,
+    file: Option<PathBuf>,
+    /// The last part of its control group, which desktops name after the app.
+    group: String,
+}
+
+fn processes() -> Vec<Process> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+        .filter_map(|path| {
+            let arguments = fs::read(path.join("cmdline")).ok()?;
+            let name = arguments.split(|&byte| byte == 0).next()?;
+            let group = fs::read_to_string(path.join("cgroup")).unwrap_or_default();
+            Some(Process {
+                name: (!name.is_empty())
+                    .then(|| PathBuf::from(String::from_utf8_lossy(name).into_owned())),
+                file: fs::read_link(path.join("exe")).ok(),
+                group: group
+                    .trim_end()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+        })
+        .collect()
+}
+
+impl Process {
+    fn is_of(&self, id: &str, program: Option<&Path>) -> bool {
+        // systemd names the group `app-<launcher>-<id>-<number>.scope` and
+        // writes a dash in the identity as `\x2d`.
+        // https://systemd.io/DESKTOP_ENVIRONMENTS/
+        let escaped = id.replace('-', "\\x2d");
+        let in_group = self.group.starts_with("app-")
+            && self
+                .group
+                .split(['-', '@'])
+                .any(|part| part == escaped || part.strip_suffix(".service") == Some(&escaped));
+        // `flatpak` and `snap` start every app of theirs.
+        let is_shared = |program: &Path| {
+            program
+                .file_name()
+                .is_some_and(|name| name == "flatpak" || name == "snap" || name == "env")
+        };
+        let is_program = program.is_some_and(|program| {
+            !is_shared(program)
+                && [&self.name, &self.file]
+                    .into_iter()
+                    .flatten()
+                    .any(|own| own == program || own.file_name() == program.file_name())
+        });
+        in_group || is_program
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn system(variables: &[(&str, &str)]) -> System {
+        let variables: BTreeMap<&str, &str> = variables.iter().copied().collect();
+        System::from_variables(&|name| variables.get(name).map(OsString::from))
+    }
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_folders_are_searched_in_the_order_of_the_specification() {
+        let found = system(&[
+            ("HOME", "/home/me"),
+            ("XDG_DATA_DIRS", "/a:relative:/usr/share:/a"),
+        ]);
+        assert_eq!(
+            found.folders,
+            [
+                "/home/me/.local/share/applications",
+                "/a/applications",
+                "/usr/share/applications",
+                "/home/me/.local/share/flatpak/exports/share/applications",
+                "/var/lib/flatpak/exports/share/applications",
+                "/var/lib/snapd/desktop/applications",
+            ]
+            .map(PathBuf::from)
+        );
+    }
+
+    #[test]
+    fn browsers_come_from_the_entries_that_open_web_links() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().join("home");
+        let shared = folder.path().join("shared");
+        let entry = |name: &str, more: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nExec=/bin/true %u\n\
+                 MimeType=x-scheme-handler/https;\n{more}"
+            )
+        };
+        let web = "Categories=Network;WebBrowser;\n";
+        let apps = shared.join("applications");
+        write(&apps.join("firefox.desktop"), &entry("Firefox", web));
+        write(
+            &apps.join("google-chrome.desktop"),
+            &entry("Google Chrome", web),
+        );
+        write(
+            &apps.join("google-chrome-beta.desktop"),
+            &entry("Google Chrome", web),
+        );
+        write(
+            &apps.join("kde/konqueror.desktop"),
+            &entry("Konqueror", web),
+        );
+        write(
+            &apps.join("chat.desktop"),
+            &entry("Chat", "Categories=Network;\n"),
+        );
+        write(
+            &apps.join("helper.desktop"),
+            &entry("Helper", "NoDisplay=true\n"),
+        );
+        write(&apps.join("removed.desktop"), &entry("Removed", web));
+        write(
+            &apps.join("gone.desktop"),
+            &entry("Gone", "TryExec=/no/such/program\n"),
+        );
+        write(
+            &apps.join("re.sonny.Junction.desktop"),
+            &entry("Junction", web),
+        );
+        write(
+            &apps.join("editor.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Editor\nExec=/bin/true %F\nMimeType=text/plain;\n",
+        );
+        // The user's folder replaces an entry and hides another.
+        let own = home.join(".local/share/applications");
+        write(&own.join("firefox.desktop"), &entry("My Firefox", web));
+        write(
+            &own.join("removed.desktop"),
+            "[Desktop Entry]\nHidden=true\n",
+        );
+        let system = system(&[
+            ("HOME", home.to_str().unwrap()),
+            ("XDG_DATA_DIRS", shared.to_str().unwrap()),
+        ]);
+
+        let listed = system.browsers().unwrap();
+        let own_entries: Vec<_> = listed
+            .iter()
+            .filter(|browser| browser.path.starts_with(folder.path()))
+            .map(|browser| {
+                (
+                    browser.id.as_str(),
+                    browser.name.as_str(),
+                    browser.is_browser,
+                )
+            })
+            .collect();
+        assert_eq!(
+            own_entries,
+            [
+                ("chat", "Chat", false),
+                ("google-chrome", "Google Chrome", true),
+                ("google-chrome-beta", "Google Chrome", true),
+                ("kde-konqueror", "Konqueror", true),
+                ("firefox", "My Firefox", true),
+            ]
+        );
+        assert_eq!(system.app(&"editor".into()).unwrap().name, "Editor");
+        assert_eq!(system.app(&"removed".into()), None);
+        assert_eq!(system.app(&"gone".into()), None);
+    }
+
+    #[test]
+    fn each_kind_of_package_has_its_data_in_another_place() {
+        let system = system(&[("HOME", "/home/me")]);
+        let folders = |id: &str, exec: &str| -> Vec<(String, String)> {
+            let exec: Vec<String> = exec.split(' ').map(str::to_owned).collect();
+            let known = browsers::known(&id.into(), Platform::Linux).unwrap();
+            system
+                .data_folders(known, id, &exec)
+                .into_iter()
+                .map(|folder| {
+                    (
+                        folder.path.display().to_string(),
+                        folder.inside.display().to_string(),
+                    )
+                })
+                .collect()
+        };
+        let same = |path: &str| (path.to_owned(), path.to_owned());
+        assert_eq!(
+            folders("google-chrome", "/usr/bin/google-chrome-stable %U"),
+            [same("/home/me/.config/google-chrome")]
+        );
+        assert_eq!(
+            folders("firefox", "firefox %u"),
+            [
+                same("/home/me/.mozilla/firefox"),
+                same("/home/me/.config/mozilla/firefox"),
+            ]
+        );
+        // The browser finds this folder in its home, because Flatpak puts it
+        // there.
+        assert_eq!(
+            folders(
+                "org.mozilla.firefox",
+                "/usr/bin/flatpak run --branch=stable org.mozilla.firefox @@u %u @@"
+            ),
+            [
+                (
+                    "/home/me/.var/app/org.mozilla.firefox/.mozilla/firefox".to_owned(),
+                    "/home/me/.mozilla/firefox".to_owned()
+                ),
+                same("/home/me/.var/app/org.mozilla.firefox/config/mozilla/firefox"),
+            ]
+        );
+        assert_eq!(
+            folders(
+                "chromium_chromium",
+                "env BAMF_DESKTOP_FILE_HINT=/x.desktop /snap/bin/chromium %U"
+            ),
+            [
+                same("/home/me/snap/chromium/common/chromium"),
+                same("/home/me/snap/chromium/current/.config/chromium"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_running_app_is_known_by_its_group_or_its_program() {
+        let process = |name: &str, file: &str, group: &str| Process {
+            name: Some(PathBuf::from(name)),
+            file: Some(PathBuf::from(file)),
+            group: group.to_owned(),
+        };
+        let gnome = process("/x", "/x", "app-gnome-google\\x2dchrome-1234.scope");
+        assert!(gnome.is_of("google-chrome", None));
+        assert!(!gnome.is_of("google-chrome-beta", None));
+        assert!(!gnome.is_of("chrome", None));
+        let flatpak = process("/x", "/x", "app-flatpak-org.mozilla.firefox-9.scope");
+        let program = Path::new("/usr/bin/flatpak");
+        assert!(flatpak.is_of("org.mozilla.firefox", Some(program)));
+        let service = process("/x", "/x", "app-firefox@autostart.service");
+        assert!(service.is_of("firefox", None));
+        let plain = process(
+            "/usr/lib/firefox/firefox",
+            "/usr/lib/firefox/firefox",
+            "session-2.scope",
+        );
+        assert!(plain.is_of("firefox", Some(Path::new("/usr/bin/firefox"))));
+        assert!(!plain.is_of("chromium", Some(Path::new("/usr/bin/chromium"))));
+        let other = process("/usr/bin/flatpak", "/usr/bin/flatpak", "session-2.scope");
+        assert!(!other.is_of("org.mozilla.firefox", Some(program)));
+    }
+
+    #[test]
+    fn modifier_flags_become_keys() {
+        assert_eq!(keys(KeyButMask::default()), Keys::NONE);
+        assert_eq!(
+            keys(KeyButMask::SHIFT | KeyButMask::MOD4 | KeyButMask::LOCK),
+            Keys::NONE.with(Key::Shift).with(Key::Meta)
+        );
+    }
+}

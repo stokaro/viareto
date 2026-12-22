@@ -1,0 +1,463 @@
+//! Viareto's files on disk.
+//!
+//! `docs/settings.md` lists the locations.
+
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use viareto_core::ports::{PortError, Record, Stamp, Store};
+
+/// Puts every file into one folder. For tests, for a portable installation
+/// and for trying a build without touching the real settings.
+pub const FOLDER_VARIABLE: &str = "VIARETO_DATA_DIR";
+
+const LOCK: &str = "viareto.lock";
+
+/// The part of a name that marks a file as unfinished or set aside.
+const TEMPORARY: &str = ".tmp-";
+const DAMAGED: &str = ".damaged-";
+
+/// Files in the folders the system reserves for application data.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileStore {
+    settings: PathBuf,
+    /// Data that is not a setting. The same folder on macOS and Windows.
+    state: PathBuf,
+}
+
+impl FileStore {
+    /// The user's own files, or an error when the system names no folder.
+    pub fn standard() -> Result<FileStore, PortError> {
+        FileStore::from_variables(&|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+    }
+
+    /// Everything in one folder.
+    pub fn in_folder(folder: impl Into<PathBuf>) -> FileStore {
+        let folder = folder.into();
+        FileStore {
+            settings: folder.clone(),
+            state: folder,
+        }
+    }
+
+    fn from_variables(variable: &dyn Fn(&str) -> Option<OsString>) -> Result<FileStore, PortError> {
+        if let Some(folder) = variable(FOLDER_VARIABLE) {
+            return Ok(FileStore::in_folder(folder));
+        }
+        let missing =
+            |name: &str| PortError::new(format!("the environment variable {name} is not set"));
+        if cfg!(windows) {
+            let roaming = variable("APPDATA").ok_or_else(|| missing("APPDATA"))?;
+            return Ok(FileStore::in_folder(Path::new(&roaming).join("Viareto")));
+        }
+        let home = variable("HOME").ok_or_else(|| missing("HOME"));
+        if cfg!(target_os = "macos") {
+            return Ok(FileStore::in_folder(
+                Path::new(&home?).join("Library/Application Support/Viareto"),
+            ));
+        }
+        // The XDG specification ignores a relative path.
+        let base = |name: &str, default: &str| match variable(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+        {
+            Some(path) => Ok(path),
+            None => home.clone().map(|home| Path::new(&home).join(default)),
+        };
+        Ok(FileStore {
+            settings: base("XDG_CONFIG_HOME", ".config")?.join("viareto"),
+            state: base("XDG_STATE_HOME", ".local/state")?.join("viareto"),
+        })
+    }
+
+    pub fn path(&self, record: Record) -> PathBuf {
+        let folder = match record {
+            Record::Settings => &self.settings,
+            Record::History => &self.state,
+        };
+        folder.join(record.file_name())
+    }
+
+    fn folders(&self) -> Vec<&Path> {
+        let mut folders = vec![self.settings.as_path()];
+        if self.state != self.settings {
+            folders.push(&self.state);
+        }
+        folders
+    }
+}
+
+fn at(path: &Path) -> impl FnOnce(io::Error) -> PortError + '_ {
+    move |error| PortError::new(format!("{}: {error}", path.display()))
+}
+
+/// Creates a folder that only the user can read, with its parents.
+pub(crate) fn create_folder(folder: &Path) -> Result<(), PortError> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(folder).map_err(at(folder))
+}
+
+fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options
+}
+
+impl Store for FileStore {
+    fn read(&self, record: Record) -> Result<Option<Vec<u8>>, PortError> {
+        let path = self.path(record);
+        match fs::read(&path) {
+            Ok(content) => Ok(Some(content)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(at(&path)(error)),
+        }
+    }
+
+    fn replace(&self, record: Record, content: &[u8]) -> Result<(), PortError> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = self.path(record);
+        // A user may keep the file elsewhere and link to it. The link stays,
+        // and the file it names is replaced.
+        let path = match fs::symlink_metadata(&path) {
+            Ok(found) if found.is_symlink() => fs::canonicalize(&path).map_err(at(&path))?,
+            _ => path,
+        };
+        let folder = path
+            .parent()
+            .ok_or_else(|| PortError::new(format!("{} has no folder", path.display())))?;
+        create_folder(folder)?;
+        let mut name = path.file_name().unwrap_or_default().to_owned();
+        name.push(format!(
+            "{TEMPORARY}{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let temporary = folder.join(name);
+        let written = private_file(OpenOptions::new().write(true).create_new(true))
+            .open(&temporary)
+            .and_then(|mut file| {
+                file.write_all(content)?;
+                file.sync_all()
+            })
+            .and_then(|()| fs::rename(&temporary, &path));
+        if let Err(error) = written {
+            let _ = fs::remove_file(&temporary);
+            return Err(at(&path)(error));
+        }
+        // The rename itself has to survive a power failure too. Windows has
+        // no such call for a folder.
+        #[cfg(unix)]
+        if let Ok(folder) = fs::File::open(folder) {
+            let _ = folder.sync_all();
+        }
+        Ok(())
+    }
+
+    fn set_aside(&self, record: Record) -> Result<String, PortError> {
+        let path = self.path(record);
+        let seconds = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |time| time.as_secs());
+        for attempt in 0..100 {
+            let kept = path.with_file_name(format!(
+                "{}{DAMAGED}{}",
+                record.file_name(),
+                seconds + attempt
+            ));
+            if !kept.exists() {
+                fs::rename(&path, &kept).map_err(at(&path))?;
+                return Ok(kept.display().to_string());
+            }
+        }
+        Err(PortError::new(format!(
+            "{} has too many damaged copies",
+            path.display()
+        )))
+    }
+
+    fn stamp(&self, record: Record) -> Option<Stamp> {
+        let found = fs::metadata(self.path(record)).ok()?;
+        let changed = found
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .unwrap_or_default();
+        #[cfg(unix)]
+        let identity = std::os::unix::fs::MetadataExt::ino(&found);
+        #[cfg(not(unix))]
+        let identity = 0;
+        Some(Stamp(format!(
+            "{}-{}-{identity}",
+            changed.as_nanos(),
+            found.len()
+        )))
+    }
+
+    fn exclusive(&self, work: &mut dyn FnMut() -> Result<(), PortError>) -> Result<(), PortError> {
+        create_folder(&self.settings)?;
+        let path = self.settings.join(LOCK);
+        let lock = private_file(OpenOptions::new().write(true).create(true).truncate(false))
+            .open(&path)
+            .map_err(at(&path))?;
+        // The lock ends with the handle, also when the process dies.
+        lock.lock().map_err(at(&path))?;
+        work()
+    }
+
+    fn remove_all(&self) -> Result<Vec<String>, PortError> {
+        let mut removed = Vec::new();
+        for folder in self.folders() {
+            let entries = match fs::read_dir(folder) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(at(folder)(error)),
+            };
+            for entry in entries {
+                let path = entry.map_err(at(folder))?.path();
+                if is_own(&path) {
+                    fs::remove_file(&path).map_err(at(&path))?;
+                    removed.push(path.display().to_string());
+                }
+            }
+            // A folder with files of the user stays.
+            if fs::remove_dir(folder).is_ok() {
+                removed.push(folder.display().to_string());
+            }
+        }
+        removed.sort();
+        Ok(removed)
+    }
+}
+
+/// Whether Viareto created the file. Everything else in the folder belongs to
+/// the user.
+fn is_own(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    name == LOCK
+        || Record::ALL.iter().any(|record| {
+            name.strip_prefix(record.file_name()).is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with(TEMPORARY) || rest.starts_with(DAMAGED)
+            })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use viareto_core::settings::SettingsFile;
+
+    fn folder() -> tempfile::TempDir {
+        tempfile::tempdir().expect("a temporary folder")
+    }
+
+    fn with_variables(variables: &[(&str, &str)]) -> Result<FileStore, PortError> {
+        let variables: BTreeMap<&str, &str> = variables.iter().copied().collect();
+        FileStore::from_variables(&|name| variables.get(name).map(OsString::from))
+    }
+
+    #[test]
+    fn the_files_are_in_the_documented_locations() {
+        let store = with_variables(&[
+            ("HOME", "/home/me"),
+            ("APPDATA", r"C:\Users\me\AppData\Roaming"),
+        ])
+        .unwrap();
+        let settings = store.path(Record::Settings);
+        let history = store.path(Record::History);
+        if cfg!(windows) {
+            let folder = Path::new(r"C:\Users\me\AppData\Roaming\Viareto");
+            assert_eq!(settings, folder.join("settings.json"));
+            assert_eq!(history, folder.join("history.json"));
+        } else if cfg!(target_os = "macos") {
+            let folder = Path::new("/home/me/Library/Application Support/Viareto");
+            assert_eq!(settings, folder.join("settings.json"));
+            assert_eq!(history, folder.join("history.json"));
+        } else {
+            assert_eq!(
+                settings,
+                Path::new("/home/me/.config/viareto/settings.json")
+            );
+            assert_eq!(
+                history,
+                Path::new("/home/me/.local/state/viareto/history.json")
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_xdg_variables_move_the_files_unless_they_are_relative() {
+        let store = with_variables(&[
+            ("HOME", "/home/me"),
+            ("XDG_CONFIG_HOME", "/etc/me"),
+            ("XDG_STATE_HOME", "relative"),
+        ])
+        .unwrap();
+        assert_eq!(
+            store.path(Record::Settings),
+            Path::new("/etc/me/viareto/settings.json")
+        );
+        assert_eq!(
+            store.path(Record::History),
+            Path::new("/home/me/.local/state/viareto/history.json")
+        );
+    }
+
+    #[test]
+    fn a_variable_puts_everything_into_one_folder() {
+        let store = with_variables(&[(FOLDER_VARIABLE, "there")]).unwrap();
+        assert_eq!(store, FileStore::in_folder("there"));
+        assert!(with_variables(&[]).is_err());
+    }
+
+    #[test]
+    fn content_is_replaced_and_leaves_no_temporary_file() {
+        let folder = folder();
+        let store = FileStore::in_folder(folder.path().join("a/b"));
+        assert_eq!(store.read(Record::Settings), Ok(None));
+        assert_eq!(store.stamp(Record::Settings), None);
+        store.replace(Record::Settings, b"one").unwrap();
+        let first = store.stamp(Record::Settings);
+        store.replace(Record::Settings, b"two!").unwrap();
+        assert_eq!(store.read(Record::Settings), Ok(Some(b"two!".to_vec())));
+        assert_ne!(store.stamp(Record::Settings), first);
+        let names: Vec<_> = fs::read_dir(folder.path().join("a/b"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["settings.json"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn only_the_user_can_read_the_files() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = folder();
+        let store = FileStore::in_folder(folder.path().join("viareto"));
+        store.replace(Record::History, b"x").unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&store.path(Record::History)), 0o600);
+        assert_eq!(mode(&folder.path().join("viareto")), 0o700);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_to_the_file_stays_a_link() {
+        let folder = folder();
+        let real = folder.path().join("dotfiles.json");
+        fs::write(&real, b"old").unwrap();
+        let store = FileStore::in_folder(folder.path().join("viareto"));
+        fs::create_dir(folder.path().join("viareto")).unwrap();
+        std::os::unix::fs::symlink(&real, store.path(Record::Settings)).unwrap();
+        store.replace(Record::Settings, b"new").unwrap();
+        assert!(
+            fs::symlink_metadata(store.path(Record::Settings))
+                .unwrap()
+                .is_symlink()
+        );
+        assert_eq!(fs::read(real).unwrap(), b"new");
+    }
+
+    #[test]
+    fn an_unfinished_write_does_not_touch_the_file() {
+        let folder = folder();
+        let store = FileStore::in_folder(folder.path());
+        store.replace(Record::Settings, b"good").unwrap();
+        // What a crash in the middle of a write leaves behind.
+        fs::write(folder.path().join("settings.json.tmp-1-0"), b"ha").unwrap();
+        assert_eq!(store.read(Record::Settings), Ok(Some(b"good".to_vec())));
+        store.replace(Record::Settings, b"better").unwrap();
+        assert_eq!(store.read(Record::Settings), Ok(Some(b"better".to_vec())));
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_beside_the_new_one() {
+        let folder = folder();
+        let store = FileStore::in_folder(folder.path());
+        for content in ["{ one", "{ two"] {
+            fs::write(store.path(Record::Settings), content).unwrap();
+            let (_, message) = SettingsFile::open(store.clone());
+            let message = message.expect("the user is told");
+            assert!(message.contains("settings.json.damaged-"), "{message}");
+            assert_eq!(SettingsFile::open(store.clone()).1, None);
+        }
+        let kept = fs::read_dir(folder.path())
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().contains(DAMAGED)
+            })
+            .count();
+        assert_eq!(kept, 2);
+    }
+
+    #[test]
+    fn deleting_removes_what_viareto_made_and_nothing_else() {
+        let folder = folder();
+        let home = folder.path().join("viareto");
+        let store = FileStore::in_folder(&home);
+        store.replace(Record::Settings, b"{}").unwrap();
+        store.replace(Record::History, b"{}").unwrap();
+        store.exclusive(&mut || Ok(())).unwrap();
+        fs::write(home.join("settings.json.damaged-1"), b"").unwrap();
+        fs::write(home.join("history.json.tmp-1-1"), b"").unwrap();
+        fs::write(home.join("notes.txt"), b"mine").unwrap();
+        fs::write(home.join("settings.json.mine"), b"mine").unwrap();
+        let removed = store.remove_all().unwrap();
+        assert_eq!(removed.len(), 5, "{removed:?}");
+        let mut left: Vec<_> = fs::read_dir(&home)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["notes.txt", "settings.json.mine"]);
+
+        fs::remove_file(home.join("notes.txt")).unwrap();
+        fs::remove_file(home.join("settings.json.mine")).unwrap();
+        store.remove_all().unwrap();
+        assert!(!home.exists());
+        assert_eq!(store.remove_all(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn changes_of_two_programs_at_once_are_both_kept() {
+        let folder = folder();
+        let store = FileStore::in_folder(folder.path());
+        std::thread::scope(|scope| {
+            for writer in 0..4 {
+                let store = store.clone();
+                scope.spawn(move || {
+                    let (mut file, _) = SettingsFile::open(store);
+                    for host in 0..10 {
+                        file.update(|settings| {
+                            settings
+                                .links
+                                .expand_hosts
+                                .push(format!("w{writer}h{host}.example"));
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let (file, message) = SettingsFile::open(store);
+        assert_eq!(message, None);
+        assert_eq!(file.settings().links.expand_hosts.len(), 40);
+    }
+}

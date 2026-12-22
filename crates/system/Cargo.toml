@@ -8,7 +8,49 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# Bundled: Windows and macOS have no copy that a program may rely on.
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
 viareto-core.workspace = true
 
-[lints]
-workspace = true
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-services.workspace = true
+plist.workspace = true
+
+# TLS comes from the system where it has a library for it. On Linux that
+# would tie a build to one version of OpenSSL.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ureq = { workspace = true, features = ["native-tls-no-default"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustls.workspace = true
+ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
+x11rb.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+uds_windows.workspace = true
+windows.workspace = true
+windows-registry.workspace = true
+
+[dev-dependencies]
+viareto-core = { workspace = true, features = ["fakes"] }
+
+# The program registers itself as the browser it tests with, so it needs its
+# own `main`.
+[[test]]
+name = "launch_windows"
+harness = false
+
+# One private module per platform calls the system's libraries.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

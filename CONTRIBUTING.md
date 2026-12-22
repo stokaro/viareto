@@ -1,6 +1,6 @@
 # Contributing
 
-The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines Viareto's planned behavior. The repository currently supplies the project structure, the feature ledger, the boundary checks, the CLI skeleton and CI. The core has the link pipeline, the rules and the settings; no program routes links yet.
+The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines Viareto's planned behavior. The repository currently has the link pipeline, the rules, the settings, the search for browsers and their start, the CLI, the boundary checks and CI. On Linux and Windows the desktop program opens the links it is started with. It does not receive links on macOS yet and has no window.
 
 ## Start here
 

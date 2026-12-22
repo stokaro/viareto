@@ -1,0 +1,238 @@
+//! Starts the program the way the system does for a clicked link.
+
+use std::process::{Command, Output, Stdio};
+
+fn start(folder: &std::path::Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_viareto"))
+        .args(arguments)
+        .env("VIARETO_DATA_DIR", folder)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn nothing_after_the_switch_is_an_option() {
+    let folder = tempfile::tempdir().unwrap();
+    for text in ["--version", "--help", "--open-link", "javascript:alert(1)"] {
+        let output = start(folder.path(), &["--open-link", text]);
+        assert_eq!(output.status.code(), Some(1), "{text}: {output:?}");
+        assert!(output.stdout.is_empty(), "{text}: {output:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod with_a_fake_browser {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::PathBuf;
+    use std::process::Child;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    const SETTINGS: &str = r#"{
+      "schema_version": 1,
+      "primary": { "type": "browser", "browser": "firefox" },
+      "rules": [
+        { "id": "a", "name": "Private",
+          "matchers": [{ "type": "domain", "values": ["secret.example"] }],
+          "target": { "type": "private", "app": "firefox" } },
+        { "id": "b", "name": "Ask",
+          "matchers": [{ "type": "domain", "values": ["ask.example"] }],
+          "target": { "type": "prompt" } }
+      ]
+    }"#;
+
+    /// A desk with one browser, which writes down its arguments.
+    struct Desk {
+        folder: tempfile::TempDir,
+    }
+
+    impl Desk {
+        fn new(settings: &str) -> Desk {
+            let desk = Desk {
+                folder: tempfile::tempdir().unwrap(),
+            };
+            fs::create_dir_all(desk.at("share/applications")).unwrap();
+            let program = desk.at("firefox");
+            fs::write(
+                &program,
+                format!(
+                    "#!/bin/sh\nprintf '%s\\n' \"$@\" \"token=$XDG_ACTIVATION_TOKEN\" >> \"{}\"\n",
+                    desk.text("log")
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(
+                desk.at("share/applications/firefox.desktop"),
+                format!(
+                    "[Desktop Entry]\nType=Application\nName=Firefox\nExec={} %u\n\
+                     MimeType=x-scheme-handler/https;\nCategories=WebBrowser;\n",
+                    desk.text("firefox")
+                ),
+            )
+            .unwrap();
+            fs::write(desk.at("settings.json"), settings).unwrap();
+            desk
+        }
+
+        fn at(&self, path: &str) -> PathBuf {
+            self.folder.path().join(path)
+        }
+
+        fn text(&self, path: &str) -> String {
+            self.at(path).to_str().unwrap().to_owned()
+        }
+
+        fn command(&self, arguments: &[&str]) -> Command {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_viareto"));
+            command
+                .args(arguments)
+                .env("VIARETO_DATA_DIR", self.folder.path())
+                .env("HOME", self.at("home"))
+                .env("XDG_DATA_DIRS", self.at("share"))
+                .env("XDG_CONFIG_HOME", self.at("config"))
+                .env_remove("XDG_ACTIVATION_TOKEN")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            command
+        }
+
+        /// The lines the browser wrote, once there are this many.
+        fn wait_for(&self, count: usize) -> Vec<String> {
+            let start = Instant::now();
+            loop {
+                let log = fs::read_to_string(self.at("log")).unwrap_or_default();
+                if log.lines().count() >= count {
+                    return log.lines().map(str::to_owned).collect();
+                }
+                assert!(start.elapsed() < Duration::from_secs(20), "{log}");
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    /// Opens the links and returns what the browser got and what the program
+    /// said.
+    fn open(settings: &str, links: &[&str]) -> (Vec<String>, String) {
+        let desk = Desk::new(settings);
+        let mut arguments = vec!["--open-link"];
+        arguments.extend(links);
+        let output = desk.command(&arguments).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let mut got = desk.wait_for(1);
+        got.retain(|line| line != "token=");
+        (got, String::from_utf8(output.stderr).unwrap())
+    }
+
+    /// The application that stays, ended with the test.
+    struct Resident(Child);
+
+    impl Drop for Resident {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn stay(desk: &Desk) -> Resident {
+        let _ = fs::remove_file(desk.at("run/links.sock"));
+        let resident = Resident(desk.command(&["--resident"]).spawn().unwrap());
+        let start = Instant::now();
+        while !desk.at("run/links.sock").exists() {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            thread::sleep(Duration::from_millis(10));
+        }
+        resident
+    }
+
+    #[test]
+    fn the_running_application_opens_every_click_once() {
+        let desk = Desk::new(SETTINGS);
+        let resident = stay(&desk);
+        // A second one does not start.
+        let second = desk.command(&["--resident"]).output().unwrap();
+        assert_eq!(second.status.code(), Some(1), "{second:?}");
+
+        let clicks: Vec<(Child, String)> = (0..8)
+            .map(|index| {
+                let link = format!("https://a.example/{index}");
+                let child = desk
+                    .command(&["--open-link", &link])
+                    .env("XDG_ACTIVATION_TOKEN", format!("token-{index}"))
+                    .spawn()
+                    .unwrap();
+                (child, link)
+            })
+            .collect();
+        for (child, _) in clicks {
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stderr.is_empty(), "{output:?}");
+        }
+        let got = desk.wait_for(16);
+        assert_eq!(got.len(), 16, "{got:?}");
+        for index in 0..8 {
+            // Each browser got the link with the token of its own click.
+            let at = got
+                .iter()
+                .position(|line| *line == format!("https://a.example/{index}"))
+                .unwrap();
+            assert!(
+                got[at..].contains(&format!("token=token-{index}")),
+                "{got:?}"
+            );
+        }
+
+        // After it ended, the program that gets the click does the work.
+        drop(resident);
+        let output = desk
+            .command(&["--open-link", "https://a.example/late"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert!(
+            desk.wait_for(18)
+                .contains(&"https://a.example/late".to_owned())
+        );
+        // And the next one finds nothing in its way.
+        let _resident = stay(&desk);
+        let output = desk
+            .command(&["--open-link", "https://a.example/again"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert!(
+            desk.wait_for(20)
+                .contains(&"https://a.example/again".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_link_takes_the_whole_way() {
+        let (got, said) = open(SETTINGS, &["https://a.example/?utm_source=x&b=1"]);
+        assert_eq!(got, ["https://a.example/?b=1"]);
+        assert_eq!(said, "");
+        let (got, _) = open(SETTINGS, &["https://secret.example/"]);
+        assert_eq!(got, ["--private-window", "https://secret.example/"]);
+    }
+
+    #[test]
+    fn a_link_opens_whatever_is_wrong() {
+        let (got, said) = open(SETTINGS, &["https://ask.example/"]);
+        assert_eq!(got, ["https://ask.example/"]);
+        assert!(said.contains("the picker"), "{said}");
+        let (got, said) = open("{ broken", &["https://a.example/"]);
+        assert_eq!(got, ["https://a.example/"]);
+        assert!(said.contains("settings"), "{said}");
+    }
+}

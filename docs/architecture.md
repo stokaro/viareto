@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The workspace has its crates, their boundaries, the feature ledger and the checks that keep them. The core has the whole link pipeline except the script engine and the built-in app rules. Nothing connects it to a system yet, so no link is routed. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds, and marks what exists.
+The core has the whole link pipeline except the script engine and the built-in app rules. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. The entry on macOS, the shells and the resident application do not exist yet. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
@@ -38,7 +38,7 @@ flowchart TD
     X -.-> L
 ```
 
-`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. Today each crate holds its boundary and a few lines; the stories in the epic fill them.
+`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. The shells and the desktop program still hold only their boundary; the stories in the epic fill them.
 
 ## One click, start to end
 
@@ -76,8 +76,26 @@ A request carries what the system knows about the click: the app it came from, t
 How a link arrives differs by system, and the design follows it.
 
 - **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. Handoff, the Services menu and the extensions arrive in the same process.
-- **Windows.** Windows starts the registered program with the link on its command line for every click. That program must be small and fast: it forwards the link to the resident application over a named pipe and exits, or starts the application when it is not running.
+- **Windows.** Windows starts the registered program with the link on its command line for every click. That program must be small and fast: it forwards the link to the resident application and exits, or does the work itself when there is none.
 - **Linux.** The desktop entry starts Viareto with the link, or activates it over D-Bus. A second start forwards to the resident application the same way.
+
+The program that the system starts gets `--open-link` and the link; nothing after that switch is read as an option. It hands the click to the resident application with the held keys and the activation token. A link must not open twice and must not get lost, so the hand-over has three steps, and only the last one moves the click:
+
+```mermaid
+sequenceDiagram
+    participant S as Started program
+    participant R as Resident application
+    S->>R: the click
+    R->>S: ready
+    S->>R: yours
+    Note over R: opens the links
+```
+
+A program that gets no answer within half a second opens the links itself and says so on standard error. The resident application forgets a click that it was never given. A lock on a file decides who is the resident application, because a socket file stays behind after a crash.
+
+The channel is a Unix domain socket on every platform. Windows has had them since Windows 10 version 1803, and a socket in a folder of the user needs no check of who made it, while any user can create a named pipe with a name that is known. The folder is `XDG_RUNTIME_DIR/viareto` on Linux, `%LOCALAPPDATA%\Viareto\run` on Windows and `run` below the settings on macOS.
+
+There is no shell yet that stays resident. `viareto --resident` does so without a window, for development. A link for the picker opens in the primary browser, with a message on standard error.
 
 The resident application owns the tray icon, the picker and the settings window. Forwarding, single-instance behavior and what happens when the resident application is not running are part of the entry contract, not of a shell.
 
