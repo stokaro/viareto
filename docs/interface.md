@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws the tray menu and the picker. The texts in the samples are drafts.
+The macOS shell draws the tray menu, the picker and the settings window. The texts in the samples are drafts; the settings window has its own in `apps/viareto/src/app/options.rs`.
 
 ## Surfaces
 
@@ -32,6 +32,8 @@ Every text is in the user's language and ready to show, including texts that a c
 - It resolves an `Icon`, a `Size`, a `Tone` and a `ButtonRole` the way the platform does. The model has no pixels and no colors.
 - It owns what the platform owns: the focus, the size and position of a window, the order of the buttons in an alert, the way a shortcut is written.
 
+The application can show the frame again that the shell has already. The shell then puts every control back to what the frame says, because the application did not take a change, and brings the window to the front.
+
 A field that has the focus keeps what the user typed. When its text differs from the one in a new frame, the shell reports the text again with the new serial number. Otherwise a slow answer would take back the last letters.
 
 ## Shell and application
@@ -47,6 +49,18 @@ No platform has a control for the picker, so each shell composes it.
 - **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` in an `NSBox` that marks the focus. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The panel appears below the pointer, or above it where there is no room, so that the second half of a double click hits nothing.
 
 Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered.
+
+## The settings window
+
+The window has the pages General, Browsers, Picker, Links and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
+
+A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back.
+
+- **macOS.** An `NSWindow` with a toolbar of panes, as the settings of the system's own apps have it. The rows are an `NSGridView`. A setting that is on or off is a check box and not a switch: Apple's guidelines ask for check boxes in a window with a grid of labels, and for a switch only to turn on a group of settings. A list is an `NSTableView`. A dialog with rows is a sheet, and a question is an `NSAlert` in which Return never deletes anything.
+
+The order of a list changes by drag, with Option and an arrow key, and from the context menu of a line. Space switches a line on or off, and Delete removes it where lines can be removed.
+
+Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
 ## Late events
 

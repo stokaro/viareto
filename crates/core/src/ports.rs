@@ -348,15 +348,18 @@ impl Clock for ProcessClock {
 pub enum Record {
     Settings,
     History,
+    /// See [`crate::memory`].
+    Memory,
 }
 
 impl Record {
-    pub const ALL: [Record; 2] = [Record::Settings, Record::History];
+    pub const ALL: [Record; 3] = [Record::Settings, Record::History, Record::Memory];
 
     pub const fn file_name(self) -> &'static str {
         match self {
             Record::Settings => "settings.json",
             Record::History => "history.json",
+            Record::Memory => "memory.json",
         }
     }
 }

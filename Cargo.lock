@@ -1389,6 +1389,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 name = "viareto"
 version = "0.1.0-dev"
 dependencies = [
+ "serde_json",
  "tempfile",
  "viareto-core",
  "viareto-platform-linux",
@@ -1438,6 +1439,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "viareto-ui-model",
 ]

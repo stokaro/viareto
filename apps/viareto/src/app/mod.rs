@@ -10,13 +10,16 @@
 //! user's Escape, or, when the program ends, in the default browser.
 
 mod menu;
+mod options;
 mod picker;
+mod place;
 #[cfg(test)]
 mod tests;
 
 use std::collections::VecDeque;
 
 use viareto_core::feature::Platform;
+use viareto_core::memory::Memory;
 use viareto_core::ports::{Availability, Store};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::route::Question;
@@ -30,6 +33,7 @@ use viareto_ui_model::{
 
 use crate::work::{Arrival, Job, Outcome, Routed, Seen};
 use menu::Entered;
+use options::Window;
 use picker::Wish;
 
 /// Where feedback goes. The page opens like any other link.
@@ -74,6 +78,9 @@ pub struct App<S> {
     seen: Seen,
     tray: Option<Screen>,
     asked: Option<Asked>,
+    /// The settings window, while it is open.
+    options: Option<(Window, Screen)>,
+    memory: Memory,
     /// Questions that came while another one was open.
     waiting: VecDeque<Question>,
     messages: Vec<String>,
@@ -88,12 +95,15 @@ pub struct App<S> {
 impl<S: Store> App<S> {
     pub fn new(store: S, platform: Platform) -> App<S> {
         let (file, problem) = SettingsFile::open(store);
+        let memory = Memory::read(file.store());
         let mut app = App {
             file,
             platform,
             seen: Seen::default(),
             tray: None,
             asked: None,
+            options: None,
+            memory,
             waiting: VecDeque::new(),
             messages: Vec::new(),
             shows_messages: false,
@@ -153,10 +163,14 @@ impl<S: Store> App<S> {
                     source,
                 });
             }
-            Signal::Opening(_) | Signal::Reopened => {
+            Signal::Opening(_) => {
                 self.refresh();
                 self.look();
+                self.draw_options();
             }
+            // Somebody who starts a program that has no window wants to see
+            // one.
+            Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
             Signal::Ending => self.leave(),
             Signal::Failed(problem) => self.tell(problem),
@@ -168,6 +182,7 @@ impl<S: Store> App<S> {
             Outcome::Seen(seen) => {
                 self.seen = seen;
                 self.draw_tray();
+                self.draw_options();
             }
             Outcome::Routed(routed) => self.routed(routed),
             Outcome::Done(Ok(())) => self.draw_tray(),
@@ -199,6 +214,7 @@ impl<S: Store> App<S> {
             self.tell(format!("The settings were not saved: {error}"));
         }
         self.draw_tray();
+        self.draw_options();
     }
 
     fn tell(&mut self, message: String) {
@@ -326,6 +342,7 @@ impl<S: Store> App<S> {
         let screen = match event.surface {
             Surface::TrayMenu => self.tray.as_ref(),
             Surface::Picker => self.asked.as_ref().map(|asked| &asked.screen),
+            Surface::Settings => self.options.as_ref().map(|(_, screen)| screen),
             _ => None,
         };
         // A late click on something that has changed does nothing.
@@ -343,6 +360,8 @@ impl<S: Store> App<S> {
             (Surface::Picker, Action::Used(key, Change::Pressed(held))) => {
                 self.picker_used(key, held);
             }
+            (Surface::Settings, Action::Dismissed) => self.close_options(),
+            (Surface::Settings, Action::Used(key, change)) => self.options_used(key, change),
             _ => {}
         }
     }
@@ -369,12 +388,8 @@ impl<S: Store> App<S> {
                 let settings = self.settings().clone();
                 self.start(Job::OpenCopied { settings, keys });
             }
-            menu::FEEDBACK => self.route(Arrival {
-                texts: vec![FEEDBACK_PAGE.to_owned()],
-                channel: Channel::Click,
-                keys: Availability::Available(Keys::NONE),
-                source: Source::Unknown("Viareto's own menu".to_owned()),
-            }),
+            menu::SETTINGS => self.open_options(),
+            menu::FEEDBACK => self.send_feedback(),
             menu::QUIT => self.leave(),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
                 Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
@@ -389,6 +404,115 @@ impl<S: Store> App<S> {
                 None => {}
             },
         }
+    }
+
+    fn send_feedback(&mut self) {
+        self.route(Arrival {
+            texts: vec![FEEDBACK_PAGE.to_owned()],
+            channel: Channel::Click,
+            keys: Availability::Available(Keys::NONE),
+            source: Source::Unknown("Viareto itself".to_owned()),
+        });
+    }
+
+    // The settings window.
+
+    /// Opens the window, or brings the open one to the front.
+    fn open_options(&mut self) {
+        if self.leaving {
+            return;
+        }
+        self.refresh();
+        self.look();
+        if self.options.is_none() {
+            let window = Window::new(self.memory.settings_page.as_deref());
+            let (content, _) = window.describe(self.file.settings(), &self.seen, self.platform);
+            self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
+        } else {
+            self.draw_options();
+        }
+        self.show_options_again();
+    }
+
+    /// Draws the window if something in it has changed. Returns whether it
+    /// had.
+    fn draw_options(&mut self) -> bool {
+        let Some((window, screen)) = &mut self.options else {
+            return false;
+        };
+        let (content, dialog) = window.describe(self.file.settings(), &self.seen, self.platform);
+        match screen.update(content, dialog) {
+            Some(frame) => {
+                self.effects.push(Effect::Show(frame.clone()));
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn show_options_again(&mut self) {
+        if let Some((_, screen)) = &self.options {
+            self.effects.push(Effect::Show(screen.frame().clone()));
+        }
+    }
+
+    fn close_options(&mut self) {
+        let Some((window, _)) = &mut self.options else {
+            return;
+        };
+        if window.dismiss() {
+            self.draw_options();
+        } else {
+            self.options = None;
+            self.effects.push(Effect::Hide(Surface::Settings));
+        }
+    }
+
+    fn options_used(&mut self, key: &Key, change: &Change) {
+        let Some((window, _)) = &mut self.options else {
+            return;
+        };
+        match window.used(key, change, self.file.settings(), &self.seen) {
+            options::Wish::Nothing => {}
+            options::Wish::Change(edit) => {
+                if let Err(error) = self.file.update(edit) {
+                    window.fail(error.to_string());
+                }
+            }
+            options::Wish::DeleteAll => match self.file.reset() {
+                Ok(_) => self.memory = Memory::default(),
+                Err(error) => window.fail(error.to_string()),
+            },
+            options::Wish::BecomeDefault => self.effects.push(Effect::Claim),
+            options::Wish::Feedback => self.send_feedback(),
+        }
+        self.remember_page();
+        self.draw_tray();
+        let is_drawn = self.draw_options();
+        // The control has changed on the screen already. When the setting has
+        // not, the window has to go back to it. A text field is different: it
+        // keeps what the user types.
+        let changes_itself = matches!(
+            change,
+            Change::Switched(_) | Change::Chosen(_) | Change::Moved { .. } | Change::Removed(_)
+        );
+        if changes_itself && !is_drawn {
+            self.show_options_again();
+        }
+    }
+
+    fn remember_page(&mut self) {
+        let Some((window, _)) = &self.options else {
+            return;
+        };
+        let page = Some(window.page());
+        if self.memory.settings_page.as_deref() == page {
+            return;
+        }
+        self.memory.settings_page = page.map(str::to_owned);
+        // Without the file the window opens at another page next time, which
+        // is no reason to bother the user.
+        let _ = self.memory.write(self.file.store());
     }
 
     fn picker_used(&mut self, key: &Key, held: &[Modifier]) {
@@ -448,6 +572,9 @@ impl<S: Store> App<S> {
         self.leaving = true;
         if self.asked.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Picker));
+        }
+        if self.options.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Settings));
         }
         for question in std::mem::take(&mut self.waiting) {
             self.answer(question, None);

@@ -1,0 +1,597 @@
+//! One control of AppKit per kind, and the object that all of them report to.
+//!
+//! The identifier of a view is the key of its control, so a control is found
+//! again without a second list.
+
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
+use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition, NSColor, NSControl,
+    NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSFont,
+    NSFontWeightRegular, NSImageView, NSLayoutAttribute, NSMenuItem, NSPopUpButton, NSSearchField,
+    NSStackView, NSStackViewDistribution, NSTextDelegate, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSTextViewDelegate, NSUserInterfaceItemIdentification as _,
+    NSUserInterfaceLayoutOrientation, NSView,
+};
+use objc2_foundation::{NSArray, NSNotification, NSObjectProtocol};
+use viareto_ui_model::{
+    Action, Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, KeyName, Modifier,
+    Shortcut, Size, Symbol, TextField, TextKind, Tone,
+};
+
+use super::{act, flags, held, images, list, menu, on_main, text, window};
+
+/// The width that text wraps at.
+const WORDS: f64 = 360.0;
+const FIELD: f64 = 260.0;
+/// The `tag` of a control tells what a look at its class does not.
+const SWITCH: isize = 1;
+const LETTER: isize = 2;
+
+define_class!(
+    // SAFETY: NSObject has no rules for subclasses, and the class has no
+    // `Drop`. The methods have the signatures of their protocols.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ()]
+    pub struct Target;
+
+    unsafe impl NSObjectProtocol for Target {}
+
+    impl Target {
+        #[unsafe(method(act:))]
+        fn act(&self, sender: &AnyObject) {
+            if let Some(control) = sender.downcast_ref::<NSControl>() {
+                acted(control);
+            }
+        }
+    }
+
+    unsafe impl NSControlTextEditingDelegate for Target {
+        #[unsafe(method(controlTextDidChange:))]
+        fn text_changed(&self, notification: &NSNotification) {
+            let field = notification.object();
+            if let Some(field) = field.as_ref().and_then(|field| field.downcast_ref()) {
+                typed(field);
+            }
+        }
+
+        /// While the user types, the field keeps the text as typed. The
+        /// application may store it in another way.
+        #[unsafe(method(controlTextDidEndEditing:))]
+        fn text_ended(&self, _: &NSNotification) {
+            on_main(window::settle);
+        }
+    }
+
+    unsafe impl NSTextFieldDelegate for Target {}
+
+    unsafe impl NSTextDelegate for Target {
+        #[unsafe(method(textDidChange:))]
+        fn lines_changed(&self, notification: &NSNotification) {
+            let Some(object) = notification.object() else { return };
+            let Some(view) = object.downcast_ref::<NSTextView>() else { return };
+            report(view, Change::Typed(view.string().to_string()));
+        }
+    }
+
+    unsafe impl NSTextViewDelegate for Target {}
+);
+
+impl Target {
+    /// The one object for all controls. A control does not keep its target
+    /// alive, so this one lives as long as the program.
+    pub fn shared(mtm: MainThreadMarker) -> &'static Target {
+        thread_local! {
+            static SHARED: std::cell::OnceCell<&'static Target> =
+                const { std::cell::OnceCell::new() };
+        }
+        SHARED.with(|shared| {
+            *shared.get_or_init(|| {
+                let this = Target::alloc(mtm).set_ivars(());
+                // SAFETY: `init` is the designated initializer of NSObject.
+                let this: Retained<Target> = unsafe { msg_send![super(this), init] };
+                let () = this.ivars();
+                Box::leak(Box::new(this))
+            })
+        })
+    }
+}
+
+/// Tells the application what the user did with the control of this view.
+/// Nothing is told about a view that is being changed by the shell itself,
+/// because its window is not in the state then.
+fn report(view: &NSView, change: Change) {
+    if let (Some(surface), Some(key)) = (window::surface_of(view), view.identifier()) {
+        act(surface, Action::Used(Key::new(key.to_string()), change));
+    }
+}
+
+fn acted(control: &NSControl) {
+    if let Some(popup) = control.downcast_ref::<NSPopUpButton>() {
+        let chosen = popup.selectedItem().and_then(|item| item.identifier());
+        if let Some(chosen) = chosen {
+            report(control, Change::Chosen(Key::new(chosen.to_string())));
+        }
+    } else if control.tag() == SWITCH {
+        let is_on = control
+            .downcast_ref::<NSButton>()
+            .is_some_and(|button| button.state() == NSControlStateValueOn);
+        report(control, Change::Switched(is_on));
+    } else {
+        report(control, Change::Pressed(held()));
+    }
+}
+
+fn typed(field: &NSTextField) {
+    let mut value = field.stringValue().to_string();
+    if field.tag() == LETTER && value.chars().count() > 1 {
+        let editor = field.currentEditor();
+        // A character that is being composed is not a second one.
+        let composes = editor
+            .as_ref()
+            .and_then(|editor| editor.downcast_ref::<NSTextView>())
+            .is_some_and(objc2_app_kit::NSTextInputClient::hasMarkedText);
+        if composes {
+            return;
+        }
+        // The new letter takes the place of the old one.
+        value = value
+            .chars()
+            .next_back()
+            .map(String::from)
+            .unwrap_or_default();
+        match editor {
+            Some(editor) => editor.setString(&text(&value)),
+            None => field.setStringValue(&text(&value)),
+        }
+    }
+    report(field, Change::Typed(value));
+}
+
+/// The view of a control below this one.
+pub fn find(root: &NSView, key: &str) -> Option<Retained<NSView>> {
+    root.subviews().iter().find_map(|view| {
+        let is_it = view
+            .identifier()
+            .is_some_and(|identifier| identifier.to_string() == key);
+        if is_it { Some(view) } else { find(&view, key) }
+    })
+}
+
+fn connect(control: &NSControl, key: &Key, label: &str, mtm: MainThreadMarker) {
+    control.setIdentifier(Some(&text(key.as_str())));
+    control.setAccessibilityLabel(Some(&text(label)));
+    // SAFETY: the target lives as long as the program and has the method.
+    unsafe {
+        control.setTarget(Some(Target::shared(mtm)));
+        control.setAction(Some(sel!(act:)));
+    }
+}
+
+pub fn label(string: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    NSTextField::labelWithString(&text(string), mtm)
+}
+
+pub fn heading(string: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let title = label(string, mtm);
+    title.setFont(Some(
+        &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
+    ));
+    title
+}
+
+/// Smaller text that wraps.
+pub fn note(string: &str, tone: Tone, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let field = NSTextField::wrappingLabelWithString(&text(string), mtm);
+    field.setFont(Some(&NSFont::systemFontOfSize(
+        NSFont::smallSystemFontSize(),
+    )));
+    field.setTextColor(Some(&images::color(tone)));
+    field.setSelectable(false);
+    field.setPreferredMaxLayoutWidth(WORDS);
+    field
+}
+
+pub fn row(views: &[&NSView], spacing: f64, mtm: MainThreadMarker) -> Retained<NSStackView> {
+    let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(views), mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    stack.setDistribution(NSStackViewDistribution::GravityAreas);
+    stack.setSpacing(spacing);
+    stack
+}
+
+pub fn column(views: &[&NSView], spacing: f64, mtm: MainThreadMarker) -> Retained<NSStackView> {
+    let stack = row(views, spacing, mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(NSLayoutAttribute::Leading);
+    stack
+}
+
+pub fn fix_width(view: &NSView, width: f64) {
+    view.widthAnchor()
+        .constraintEqualToConstant(width)
+        .setActive(true);
+}
+
+pub fn button(description: &Button, mtm: MainThreadMarker) -> Retained<NSButton> {
+    // SAFETY: no target is set here.
+    let button = unsafe {
+        NSButton::buttonWithTitle_target_action(&text(&description.label), None, None, mtm)
+    };
+    connect(&button, &description.key, &description.label, mtm);
+    button.setEnabled(description.enabled);
+    match description.role {
+        ButtonRole::Default => button.setKeyEquivalent(&text("\r")),
+        ButtonRole::Cancel => button.setKeyEquivalent(&text("\u{1b}")),
+        ButtonRole::Destructive => button.setHasDestructiveAction(true),
+        ButtonRole::Normal => {}
+    }
+    if let Some(shortcut) = &description.shortcut
+        && let Some(key) = menu::equivalent(shortcut.key)
+    {
+        button.setKeyEquivalent(&key);
+        button.setKeyEquivalentModifierMask(flags(&shortcut.modifiers));
+    }
+    match description.look {
+        ButtonLook::Button => {}
+        ButtonLook::Link => {
+            button.setBordered(false);
+            button.setContentTintColor(Some(&NSColor::linkColor()));
+        }
+        ButtonLook::Icon => {
+            if let Some(icon) = &description.icon {
+                button.setImage(images::image(icon, images::MENU).as_deref());
+                button.setImagePosition(NSCellImagePosition::ImageOnly);
+            }
+            button.setToolTip(Some(&text(&description.label)));
+        }
+    }
+    button
+}
+
+/// A check box. AppKit keeps the switch for what turns a whole feature on,
+/// outside of a grid of options.
+fn switch(key: &Key, name: &str, title: &str, mtm: MainThreadMarker) -> Retained<NSButton> {
+    // SAFETY: no target is set here.
+    let button =
+        unsafe { NSButton::checkboxWithTitle_target_action(&text(title), None, None, mtm) };
+    connect(&button, key, name, mtm);
+    button.setTag(SWITCH);
+    button
+}
+
+fn popup(
+    key: &Key,
+    name: &str,
+    options: &[Choice],
+    mtm: MainThreadMarker,
+) -> Retained<NSPopUpButton> {
+    let popup =
+        NSPopUpButton::initWithFrame_pullsDown(mtm.alloc(), objc2_foundation::NSRect::ZERO, false);
+    let list = popup.menu();
+    if let Some(list) = &list {
+        list.setAutoenablesItems(false);
+    }
+    let mut group: Option<&str> = None;
+    for option in options {
+        let Some(list) = &list else { break };
+        if option.group.as_deref() != group {
+            group = option.group.as_deref();
+            if let Some(group) = group {
+                list.addItem(&menu::heading(group, mtm));
+            }
+        }
+        let item = NSMenuItem::new(mtm);
+        item.setTitle(&text(&option.label));
+        item.setIdentifier(Some(&text(option.key.as_str())));
+        item.setEnabled(option.enabled);
+        if let Some(icon) = &option.icon {
+            item.setImage(images::image(icon, images::MENU).as_deref());
+        }
+        list.addItem(&item);
+    }
+    connect(&popup, key, name, mtm);
+    popup
+}
+
+fn choose(popup: &NSPopUpButton, chosen: Option<&Key>) {
+    let item = chosen.and_then(|chosen| {
+        popup.itemArray().iter().find(|item| {
+            item.identifier()
+                .is_some_and(|key| key.to_string() == chosen.as_str())
+        })
+    });
+    popup.selectItem(item.as_deref());
+}
+
+fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Retained<NSView> {
+    // SAFETY of the delegates below: the target lives as long as the program.
+    let target = Target::shared(mtm);
+    let lines = match value.kind {
+        TextKind::Lines(size) => Some((size, false)),
+        TextKind::Code(size) => Some((size, true)),
+        TextKind::Line | TextKind::Letter | TextKind::Search => None,
+    };
+    if let Some((size, is_code)) = lines {
+        let scroll = NSTextView::scrollableTextView(mtm);
+        let document = scroll.documentView();
+        if let Some(view) = document
+            .as_ref()
+            .and_then(|view| view.downcast_ref::<NSTextView>())
+        {
+            if is_code {
+                view.setFont(Some(&fixed_width(NSFont::systemFontSize())));
+                view.setAutomaticQuoteSubstitutionEnabled(false);
+                view.setAutomaticDashSubstitutionEnabled(false);
+                view.setAutomaticTextReplacementEnabled(false);
+                view.setAutomaticSpellingCorrectionEnabled(false);
+            }
+            view.setRichText(false);
+            view.setAllowsUndo(true);
+            view.setIdentifier(Some(&text(key.as_str())));
+            view.setAccessibilityLabel(Some(&text(name)));
+            view.setDelegate(Some(ProtocolObject::from_ref(target)));
+        }
+        scroll.setBorderType(NSBorderType::BezelBorder);
+        fix_width(&scroll, 440.0);
+        scroll
+            .heightAnchor()
+            .constraintEqualToConstant(match size {
+                Size::Small => 64.0,
+                Size::Medium => 140.0,
+                Size::Large => 260.0,
+            })
+            .setActive(true);
+        return scroll.into_super();
+    }
+    let field = if value.kind == TextKind::Search {
+        NSSearchField::new(mtm).into_super()
+    } else {
+        NSTextField::textFieldWithString(&text(""), mtm)
+    };
+    field.setPlaceholderString(Some(&text(&value.example)));
+    field.setIdentifier(Some(&text(key.as_str())));
+    field.setAccessibilityLabel(Some(&text(name)));
+    // SAFETY: see above.
+    unsafe { field.setDelegate(Some(ProtocolObject::from_ref(target))) };
+    if value.kind == TextKind::Letter {
+        field.setTag(LETTER);
+        field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+        fix_width(&field, 32.0);
+    } else {
+        fix_width(&field, FIELD);
+    }
+    field.into_super().into_super()
+}
+
+fn fixed_width(size: f64) -> Retained<NSFont> {
+    // SAFETY: a constant of the system.
+    NSFont::monospacedSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular })
+}
+
+/// The control of a row without a value; [`set`] gives it one. `title` is the
+/// text of a check box, which has its label on the right.
+pub fn control(
+    key: &Key,
+    name: &str,
+    title: &str,
+    control: &Control,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    match control {
+        Control::Switch(_) => switch(key, name, title, mtm).into_super().into_super(),
+        Control::Choice { options, .. } => popup(key, name, options, mtm)
+            .into_super()
+            .into_super()
+            .into_super(),
+        Control::App { apps, manual, .. } => {
+            let list = popup(key, name, apps, mtm);
+            let Some(manual) = manual else {
+                return list.into_super().into_super().into_super();
+            };
+            let typed = TextField {
+                example: manual.clone(),
+                ..TextField::default()
+            };
+            let typed = field(key, manual, &typed, mtm);
+            row(&[&list, &typed], 8.0, mtm).into_super()
+        }
+        Control::Text(value) => field(key, name, value, mtm),
+        Control::Value { code, .. } => {
+            let field = NSTextField::wrappingLabelWithString(&text(""), mtm);
+            if *code {
+                field.setFont(Some(&fixed_width(NSFont::smallSystemFontSize())));
+            }
+            field.setIdentifier(Some(&text(key.as_str())));
+            field.setPreferredMaxLayoutWidth(WORDS);
+            field.into_super().into_super()
+        }
+        Control::Shortcut(_) => {
+            // Recording comes with the first shortcut that can be set. Until
+            // then the combination is text.
+            let field = label("", mtm);
+            field.setIdentifier(Some(&text(key.as_str())));
+            field.into_super().into_super()
+        }
+        Control::Buttons(buttons) => {
+            let views: Vec<_> = buttons
+                .iter()
+                .map(|description| button(description, mtm))
+                .collect();
+            let views: Vec<&NSView> = views.iter().map(|view| &***view as &NSView).collect();
+            row(&views, 8.0, mtm).into_super()
+        }
+        Control::Items(items) => list::view(key, name, items, mtm),
+        Control::Note {
+            tone,
+            text: explanation,
+            buttons,
+        } => {
+            let words = column(
+                &[
+                    &heading(name, mtm),
+                    &note(explanation, Tone::Secondary, mtm),
+                ],
+                2.0,
+                mtm,
+            );
+            let sign = NSImageView::new(mtm);
+            sign.setImage(
+                images::symbol(match tone {
+                    Tone::Success => Symbol::Success,
+                    Tone::Warning => Symbol::Warning,
+                    Tone::Error => Symbol::Error,
+                    Tone::Plain | Tone::Secondary | Tone::Info => Symbol::Info,
+                })
+                .as_deref(),
+            );
+            sign.setContentTintColor(Some(&images::color(*tone)));
+            let line = row(&[&sign, &words], 8.0, mtm);
+            for description in buttons {
+                line.addArrangedSubview(&button(description, mtm));
+            }
+            line.into_super()
+        }
+    }
+}
+
+/// Text that the user has typed and the frame does not have.
+pub type Late = Vec<(Key, String)>;
+
+/// Brings the control of a row to the state of the description. `root` is a
+/// view around it.
+pub fn set(root: &NSView, key: &Key, enabled: bool, control: &Control, late: &mut Late) {
+    let view = find(root, key.as_str());
+    let buttons = |buttons: &[Button]| {
+        for description in buttons {
+            let button = find(root, description.key.as_str());
+            if let Some(button) = button
+                .as_ref()
+                .and_then(|view| view.downcast_ref::<NSButton>())
+            {
+                button.setEnabled(enabled && description.enabled);
+            }
+        }
+    };
+    match control {
+        Control::Buttons(descriptions)
+        | Control::Note {
+            buttons: descriptions,
+            ..
+        } => {
+            buttons(descriptions);
+            return;
+        }
+        Control::Items(items) => {
+            buttons(&items.buttons);
+            if let Some(view) = &view {
+                list::set(view, items, enabled, late);
+            }
+            return;
+        }
+        _ => {}
+    }
+    let Some(view) = view else { return };
+    if let Some(control) = view.downcast_ref::<NSControl>() {
+        control.setEnabled(enabled);
+    }
+    match control {
+        Control::Switch(is_on) => {
+            if let Some(button) = view.downcast_ref::<NSButton>() {
+                button.setState(if *is_on {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+            }
+        }
+        Control::Choice { chosen, .. } | Control::App { chosen, .. } => {
+            if let Some(popup) = view.downcast_ref::<NSPopUpButton>() {
+                choose(popup, chosen.as_ref());
+            }
+        }
+        Control::Text(value) => set_text(&view, key, &value.text, late),
+        Control::Value {
+            text: value, tone, ..
+        } => {
+            if let Some(field) = view.downcast_ref::<NSTextField>() {
+                field.setStringValue(&text(value));
+                field.setTextColor(Some(&images::color(*tone)));
+            }
+        }
+        Control::Shortcut(recorder) => {
+            if let Some(field) = view.downcast_ref::<NSTextField>() {
+                let value = recorder.shortcut.as_ref().map(written);
+                field.setStringValue(&text(value.as_deref().unwrap_or(&recorder.empty)));
+            }
+        }
+        Control::Buttons(_) | Control::Items(_) | Control::Note { .. } => {}
+    }
+}
+
+/// A field with the focus keeps what the user typed.
+fn set_text(view: &NSView, key: &Key, value: &str, late: &mut Late) {
+    if let Some(field) = view.downcast_ref::<NSTextField>() {
+        let shown = field.stringValue().to_string();
+        if shown == value {
+            return;
+        }
+        if field.currentEditor().is_some() {
+            late.push((key.clone(), shown));
+        } else {
+            field.setStringValue(&text(value));
+        }
+    } else if let Some(lines) = view.downcast_ref::<NSTextView>() {
+        let shown = lines.string().to_string();
+        if shown == value {
+            return;
+        }
+        let has_focus = lines
+            .window()
+            .and_then(|window| window.firstResponder())
+            .is_some_and(|first| first.downcast_ref::<NSView>() == Some(view));
+        if has_focus {
+            late.push((key.clone(), shown));
+        } else {
+            lines.setString(&text(value));
+        }
+    }
+}
+
+/// A combination of keys the way macOS writes it.
+fn written(shortcut: &Shortcut) -> String {
+    let signs = [
+        (Modifier::Fn, "fn "),
+        (Modifier::Control, "⌃"),
+        (Modifier::Alt, "⌥"),
+        (Modifier::Shift, "⇧"),
+        (Modifier::Command, "⌘"),
+    ];
+    let mut written: String = signs
+        .into_iter()
+        .filter(|(modifier, _)| shortcut.modifiers.contains(modifier))
+        .map(|(_, sign)| sign)
+        .collect();
+    match shortcut.key {
+        KeyName::Character(key) => written.extend(key.to_uppercase()),
+        KeyName::Function(number) => written.push_str(&format!("F{number}")),
+        KeyName::Return => written.push('↩'),
+        KeyName::Space => written.push('␣'),
+        KeyName::Tab => written.push('⇥'),
+        KeyName::Escape => written.push('⎋'),
+        KeyName::Backspace => written.push('⌫'),
+        KeyName::Delete => written.push('⌦'),
+        KeyName::Insert => written.push_str("Ins"),
+        KeyName::Home => written.push('↖'),
+        KeyName::End => written.push('↘'),
+        KeyName::PageUp => written.push('⇞'),
+        KeyName::PageDown => written.push('⇟'),
+        KeyName::Left => written.push('←'),
+        KeyName::Right => written.push('→'),
+        KeyName::Up => written.push('↑'),
+        KeyName::Down => written.push('↓'),
+    }
+    written
+}

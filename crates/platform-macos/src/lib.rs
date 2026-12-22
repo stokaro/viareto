@@ -1,8 +1,8 @@
 //! Viareto's shell on macOS.
 //!
-//! The menu bar item and the browser picker are AppKit objects, driven by the
-//! descriptions in `viareto-ui-model`. Links from Launch Services enter the
-//! application here. The settings window, the editors, the lists and the
+//! The menu bar item, the browser picker and the settings window are AppKit
+//! objects, driven by the descriptions in `viareto-ui-model`. Links from
+//! Launch Services enter the application here. The editors, the lists and the
 //! welcome window are not built yet.
 //!
 //! This crate is the only place for Objective-C interoperation of the
@@ -33,7 +33,7 @@ pub const TOOLKIT: &str = "AppKit";
 
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
-    &[Surface::TrayMenu, Surface::Picker]
+    &[Surface::TrayMenu, Surface::Picker, Surface::Settings]
 }
 
 /// The way to the windows, from any thread.
@@ -86,7 +86,10 @@ mod tests {
 
     #[test]
     fn only_built_surfaces_are_claimed() {
-        assert_eq!(surfaces(), [Surface::TrayMenu, Surface::Picker]);
+        assert_eq!(
+            surfaces(),
+            [Surface::TrayMenu, Surface::Picker, Surface::Settings]
+        );
         assert!(!TOOLKIT.is_empty());
     }
 

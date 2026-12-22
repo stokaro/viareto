@@ -77,7 +77,7 @@ impl FileStore {
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
             Record::Settings => &self.settings,
-            Record::History => &self.state,
+            Record::History | Record::Memory => &self.state,
         };
         folder.join(record.file_name())
     }
