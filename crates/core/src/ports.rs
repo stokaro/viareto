@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
@@ -408,6 +408,18 @@ impl ScriptEngine for NoScripts {
 /// Time since a fixed moment, for deadlines and the log.
 pub trait Clock {
     fn now(&self) -> Duration;
+}
+
+/// The date and the time of day, the way the user has set them up in the
+/// system.
+pub trait Calendar {
+    fn now(&self) -> SystemTime;
+
+    /// The day in words, such as "Today" or "23 December 2026".
+    fn day(&self, at: SystemTime) -> String;
+
+    /// The time of day to the minute, such as "10:02", or to the second.
+    fn time(&self, at: SystemTime, with_seconds: bool) -> String;
 }
 
 /// The clock of the process.

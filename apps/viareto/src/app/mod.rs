@@ -10,6 +10,8 @@
 //! user's Escape, or, when the program ends, in the default browser.
 
 mod editor;
+mod history;
+mod log;
 mod menu;
 mod options;
 mod picker;
@@ -25,11 +27,13 @@ mod welcome;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
+use viareto_core::history as kept;
 use viareto_core::memory::Memory;
-use viareto_core::ports::{AtLogin, Availability, NextStep, Store};
+use viareto_core::ports::{AtLogin, Availability, Calendar, NextStep, PortError, Store};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
-use viareto_core::route::Question;
+use viareto_core::route::{Opened, Question};
 use viareto_core::rules::file::{EXTENSION, Import};
 use viareto_core::rules::{HostRule, Rule, add_for_host, put};
 use viareto_core::settings::{Settings, SettingsFile};
@@ -41,6 +45,8 @@ use viareto_ui_model::{
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
 use editor::Editor;
+use history::History;
+use log::Log;
 use menu::Entered;
 use options::Window;
 use picker::Wish;
@@ -52,6 +58,9 @@ const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
 /// Everything that a script gets, with examples.
 const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/scripts.md";
 
+/// The title of an alert when links are still in the history.
+const NOT_CLEARED: &str = "The links were not removed";
+
 /// Older messages go when there are more than this.
 const MOST_MESSAGES: usize = 20;
 
@@ -62,6 +71,8 @@ pub enum Message {
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
     Arrived(Arrival),
+    /// Something happened to links while the log was open.
+    Logged(Vec<LinkEvent>),
     /// A job is done.
     Done(Outcome),
     /// The time of [`Effect::Wake`] is over.
@@ -91,6 +102,7 @@ struct Asked {
 
 pub struct App<S> {
     file: SettingsFile<S>,
+    calendar: Box<dyn Calendar>,
     platform: Platform,
     seen: Seen,
     tray: Option<Screen>,
@@ -101,6 +113,10 @@ pub struct App<S> {
     editor: Option<(Editor, Screen)>,
     /// The window with one script, while it is open.
     script: Option<(ScriptEditor, Screen)>,
+    /// The window with the opened links, while it is open.
+    history: Option<(History, Screen)>,
+    /// The log. Nobody records anything while it is closed.
+    log: Option<(Log, Screen)>,
     /// The welcome window, while it is open.
     welcome: Option<Screen>,
     /// The welcome window opens as soon as the system has been looked at.
@@ -126,11 +142,12 @@ pub struct App<S> {
 }
 
 impl<S: Store> App<S> {
-    pub fn new(store: S, platform: Platform) -> App<S> {
+    pub fn new(store: S, calendar: Box<dyn Calendar>, platform: Platform) -> App<S> {
         let (file, problem) = SettingsFile::open(store);
         let memory = Memory::read(file.store());
         let mut app = App {
             file,
+            calendar,
             platform,
             seen: Seen::default(),
             tray: None,
@@ -138,6 +155,8 @@ impl<S: Store> App<S> {
             options: None,
             editor: None,
             script: None,
+            history: None,
+            log: None,
             welcome: None,
             is_first_start: false,
             welcome_failed: None,
@@ -167,6 +186,7 @@ impl<S: Store> App<S> {
         match message {
             Message::Signal(signal, keys) => self.signal(signal, keys),
             Message::Arrived(arrival) => self.route(arrival),
+            Message::Logged(events) => self.logged(events),
             Message::Done(outcome) => {
                 self.jobs = self.jobs.saturating_sub(1);
                 self.done(outcome);
@@ -218,12 +238,14 @@ impl<S: Store> App<S> {
                         channel: Channel::Click,
                         keys,
                         source,
+                        to: None,
                     });
                 }
             }
             Signal::Opening(_) => {
                 self.refresh();
                 self.look();
+                self.read_history();
                 self.draw_windows();
             }
             // Somebody who starts a program that has no window wants to see
@@ -313,6 +335,9 @@ impl<S: Store> App<S> {
         if let Some((editor, _)) = &self.editor {
             apps.extend(editor.apps());
         }
+        if let Some((history, _)) = &self.history {
+            apps.extend(history.apps());
+        }
         let mut once = Vec::with_capacity(apps.len());
         for app in apps {
             if !once.contains(&app) {
@@ -398,11 +423,19 @@ impl<S: Store> App<S> {
 
     fn route(&mut self, arrival: Arrival) {
         self.refresh();
-        let settings = Box::new(self.settings().clone());
-        self.start(Job::Route { arrival, settings });
+        self.route_with(arrival, self.settings().clone());
+    }
+
+    fn route_with(&mut self, arrival: Arrival, settings: Settings) {
+        self.start(Job::Route {
+            arrival,
+            settings: Box::new(settings),
+            logged: self.log.is_some(),
+        });
     }
 
     fn routed(&mut self, routed: Routed) {
+        self.keep(&routed.opened);
         for message in routed.messages {
             self.tell(message);
         }
@@ -460,6 +493,7 @@ impl<S: Store> App<S> {
             question,
             chosen,
             settings,
+            logged: self.log.is_some(),
         });
     }
 
@@ -485,7 +519,8 @@ impl<S: Store> App<S> {
             Surface::Welcome => self.welcome.as_ref(),
             Surface::RuleEditor => self.editor.as_ref().map(|(_, screen)| screen),
             Surface::ScriptEditor => self.script.as_ref().map(|(_, screen)| screen),
-            _ => None,
+            Surface::History => self.history.as_ref().map(|(_, screen)| screen),
+            Surface::Log => self.log.as_ref().map(|(_, screen)| screen),
         };
         // A late click on something that has changed does nothing.
         if screen.is_none_or(|screen| screen.check(event).is_err()) {
@@ -510,6 +545,10 @@ impl<S: Store> App<S> {
             (Surface::RuleEditor, Action::Used(key, change)) => self.editor_used(key, change),
             (Surface::ScriptEditor, Action::Dismissed) => self.dismiss_script(),
             (Surface::ScriptEditor, Action::Used(key, change)) => self.script_used(key, change),
+            (Surface::History, Action::Dismissed) => self.dismiss_history(),
+            (Surface::History, Action::Used(key, change)) => self.history_used(key, change),
+            (Surface::Log, Action::Dismissed) => self.close_log(),
+            (Surface::Log, Action::Used(key, change)) => self.log_used(key, change),
             _ => {}
         }
     }
@@ -535,8 +574,15 @@ impl<S: Store> App<S> {
             menu::OPEN_COPIED => {
                 self.refresh();
                 let settings = Box::new(self.settings().clone());
-                self.start(Job::OpenCopied { settings, keys });
+                let logged = self.log.is_some();
+                self.start(Job::OpenCopied {
+                    settings,
+                    keys,
+                    logged,
+                });
             }
+            menu::HISTORY => self.open_history(),
+            menu::LOG => self.open_log(),
             menu::SETTINGS => self.open_options(),
             menu::FEEDBACK => self.open_page(FEEDBACK_PAGE),
             menu::QUIT => self.leave(),
@@ -634,6 +680,18 @@ impl<S: Store> App<S> {
             options::Wish::Change(edit) => {
                 if let Err(error) = self.file.update(edit) {
                     window.fail(error.to_string());
+                } else if key.as_str() == options::KEEP_HISTORY
+                    && *change == Change::Switched(false)
+                {
+                    let count = kept::read(self.file.store()).map_or(0, |links| links.len());
+                    if count > 0 {
+                        window.ask_about_history(count);
+                    }
+                }
+            }
+            options::Wish::ClearHistory => {
+                if let Err(error) = kept::clear(self.file.store()) {
+                    window.fail_with(NOT_CLEARED, error.to_string());
                 }
             }
             options::Wish::DeleteAll => match self.file.reset() {
@@ -659,6 +717,8 @@ impl<S: Store> App<S> {
         self.remember_page();
         self.look_for_apps();
         self.draw_tray();
+        self.read_history();
+        self.draw_history();
         let is_drawn = self.draw_options();
         // The control has changed on the screen already. When the setting has
         // not, the window has to go back to it. A text field is different: it
@@ -956,20 +1016,199 @@ impl<S: Store> App<S> {
     /// changes the link again.
     fn open_result(&mut self, owner: Owner, link: &str) {
         self.refresh();
-        let mut settings = self.settings().clone();
-        settings.links.unwrap = false;
-        settings.links.expand = false;
-        settings.links.clean = false;
-        settings.links.run_script = false;
+        let mut settings = without_changes(self.settings());
         if owner == Owner::Rule
             && let Some((editor, _)) = &self.editor
         {
             settings.rules = vec![editor.opener(&self.seen)];
         }
-        self.start(Job::Route {
-            arrival: own_arrival(link),
-            settings: Box::new(settings),
-        });
+        self.route_with(own_arrival(link), settings);
+    }
+
+    // The history.
+
+    /// Writes the links that have opened into the history, if the user wants
+    /// that.
+    fn keep(&mut self, opened: &[Opened]) {
+        if opened.is_empty() || !self.settings().history.keep {
+            return;
+        }
+        let now = self.calendar.now();
+        if let Err(error) = kept::add(self.file.store(), now, opened) {
+            self.tell(format!("The history was not written: {error}"));
+        }
+        self.read_history();
+        self.look_for_apps();
+        self.draw_history();
+    }
+
+    /// Opens the window, or brings the open one to the front.
+    fn open_history(&mut self) {
+        if self.leaving {
+            return;
+        }
+        self.refresh();
+        if self.history.is_none() {
+            let history = History::default();
+            let (content, _) = history.describe(self.file.settings(), &self.seen, &*self.calendar);
+            self.history = Screen::new(Surface::History, content).map(|screen| (history, screen));
+        }
+        self.read_history();
+        self.look();
+        self.draw_history();
+        self.show_history_again();
+    }
+
+    /// Reads the file for the open window.
+    fn read_history(&mut self) {
+        if let Some((history, _)) = &mut self.history {
+            match kept::read(self.file.store()) {
+                Ok(links) => history.set(links),
+                Err(error) => history.fail("The history cannot be read", error.to_string()),
+            }
+        }
+    }
+
+    fn draw_history(&mut self) -> bool {
+        let Some((history, screen)) = &mut self.history else {
+            return false;
+        };
+        let (content, dialog) = history.describe(self.file.settings(), &self.seen, &*self.calendar);
+        match screen.update(content, dialog) {
+            Some(frame) => {
+                self.effects.push(Effect::Show(Box::new(frame.clone())));
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn show_history_again(&mut self) {
+        if let Some((_, screen)) = &self.history {
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
+        }
+    }
+
+    fn dismiss_history(&mut self) {
+        let stays = self
+            .history
+            .as_mut()
+            .is_some_and(|(history, _)| history.dismiss());
+        if stays {
+            self.draw_history();
+        } else if self.history.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::History));
+        }
+    }
+
+    fn history_used(&mut self, key: &Key, change: &Change) {
+        let Some((history, _)) = &mut self.history else {
+            return;
+        };
+        let store = self.file.store();
+        let not_removed = |error: PortError| (NOT_CLEARED, error.to_string());
+        let mut result = Ok(());
+        match history.used(key, change, self.file.settings(), &self.seen) {
+            history::Wish::Nothing => {}
+            history::Wish::Remove(ids) => {
+                result = kept::remove(store, &ids).map_err(not_removed);
+            }
+            history::Wish::Clear => result = kept::clear(store).map_err(not_removed),
+            history::Wish::Keep => {
+                result = self
+                    .file
+                    .update(|settings| settings.history.keep = true)
+                    .map_err(|error| (options::NOT_SAVED, error.to_string()));
+            }
+            history::Wish::Copy(text) => self.start(Job::Copy(text)),
+            history::Wish::Again(links) => self.open_again(&links),
+            history::Wish::OpenIn(link, target) => {
+                self.refresh();
+                let mut arrival = own_arrival(&link);
+                arrival.to = Some(target);
+                self.route_with(arrival, without_changes(self.settings()));
+            }
+        }
+        if let (Err((title, problem)), Some((history, _))) = (result, &mut self.history) {
+            history.fail(title, problem);
+        }
+        self.read_history();
+        self.draw_history();
+        self.draw_options();
+    }
+
+    /// Sends links the way they went before: with the source of the first
+    /// time, through the rules of today. The oldest goes first.
+    fn open_again(&mut self, links: &[kept::Entry]) {
+        for kept in links.iter().rev() {
+            let link = kept.arrived.as_ref().unwrap_or(&kept.link);
+            let mut arrival = own_arrival(link.as_str());
+            if let Some(source) = &kept.source {
+                arrival.source = Source::Known(source.clone());
+            }
+            self.route(arrival);
+        }
+    }
+
+    // The log.
+
+    /// Opens the window, or brings the open one to the front.
+    fn open_log(&mut self) {
+        if self.leaving {
+            return;
+        }
+        if self.log.is_none() {
+            let log = Log::new(self.memory.log_explained);
+            let content = log.describe(&*self.calendar);
+            self.log = Screen::new(Surface::Log, content).map(|screen| (log, screen));
+        }
+        if let Some((_, screen)) = &self.log {
+            self.effects
+                .push(Effect::Show(Box::new(screen.frame().clone())));
+        }
+    }
+
+    fn logged(&mut self, events: Vec<LinkEvent>) {
+        let now = self.calendar.now();
+        // The window may have been closed since the link arrived.
+        if let Some((log, _)) = &mut self.log {
+            for event in events {
+                log.add(event, now);
+            }
+        }
+        self.draw_log();
+    }
+
+    fn draw_log(&mut self) {
+        if let Some((log, screen)) = &mut self.log
+            && let Some(frame) = screen.update(log.describe(&*self.calendar), None)
+        {
+            self.effects.push(Effect::Show(Box::new(frame.clone())));
+        }
+    }
+
+    fn close_log(&mut self) {
+        if self.log.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Log));
+        }
+    }
+
+    fn log_used(&mut self, key: &Key, change: &Change) {
+        let Some((log, _)) = &mut self.log else {
+            return;
+        };
+        match log.used(key, change, &*self.calendar) {
+            log::Wish::Nothing => {}
+            log::Wish::Copy(text) => self.start(Job::Copy(text)),
+            log::Wish::Explained => {
+                self.memory.log_explained = true;
+                // Without the file the note comes once more, which does no
+                // harm.
+                let _ = self.memory.write(self.file.store());
+            }
+        }
+        self.draw_log();
     }
 
     fn login_changed(&mut self, result: Result<AtLogin, String>) {
@@ -1062,6 +1301,7 @@ impl<S: Store> App<S> {
     fn draw_windows(&mut self) {
         self.draw_options();
         self.draw_editor();
+        self.draw_history();
         self.draw_welcome();
     }
 
@@ -1237,6 +1477,10 @@ impl<S: Store> App<S> {
         }
         self.close_editor();
         self.close_script();
+        if self.history.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::History));
+        }
+        self.close_log();
         if self.welcome.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Welcome));
         }
@@ -1253,7 +1497,18 @@ fn own_arrival(link: &str) -> Arrival {
         channel: Channel::Click,
         keys: Availability::Available(Keys::NONE),
         source: Source::Unknown("Viareto itself".to_owned()),
+        to: None,
     }
+}
+
+/// The settings for a link that has been changed already.
+fn without_changes(settings: &Settings) -> Settings {
+    let mut settings = settings.clone();
+    settings.links.unwrap = false;
+    settings.links.expand = false;
+    settings.links.clean = false;
+    settings.links.run_script = false;
+    settings
 }
 
 /// Whether a control shows the change on the screen before the application

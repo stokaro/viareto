@@ -6,6 +6,7 @@ mod login;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use objc2_core_graphics::CGEventFlags;
 use plist::{Dictionary, Value};
@@ -13,8 +14,8 @@ use viareto_core::browsers::{self, Known};
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
-    App, Availability, Catalog, Clipboard, DefaultBrowser, HeldKeys, Launcher, NextStep, NotOpened,
-    Place, PortError, Registration, Session,
+    App, Availability, Calendar, Catalog, Clipboard, DefaultBrowser, HeldKeys, Launcher, NextStep,
+    NotOpened, Place, PortError, Registration, Session,
 };
 use viareto_core::request::{Key, Keys};
 use viareto_core::target::{AppId, Browser, OpenOptions};
@@ -346,6 +347,20 @@ impl HeldKeys for System {
     }
 }
 
+impl Calendar for System {
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+
+    fn day(&self, at: SystemTime) -> String {
+        ffi::day(at).unwrap_or_default()
+    }
+
+    fn time(&self, at: SystemTime, with_seconds: bool) -> String {
+        ffi::time(at, with_seconds).unwrap_or_default()
+    }
+}
+
 impl Session for System {
     fn is_locked(&self) -> Availability<bool> {
         ffi::is_screen_locked().map_or(
@@ -534,6 +549,19 @@ mod tests {
             Keys::NONE.with(Key::Fn).with(Key::Meta)
         );
         assert_eq!(keys(CGEventFlags::MaskAlphaShift), Keys::NONE);
+    }
+
+    #[test]
+    fn a_moment_is_written_the_way_of_the_user() {
+        // What the words are depends on the settings of this Mac.
+        let system = System::default();
+        let now = system.now();
+        let long_ago = now - std::time::Duration::from_secs(400 * 86_400);
+        let days = [now, long_ago].map(|at| system.day(at));
+        assert!(!days[0].is_empty() && days[0] != days[1], "{days:?}");
+        assert!(!days[0].contains(|letter: char| letter.is_ascii_digit()));
+        let [minutes, seconds] = [false, true].map(|with| system.time(now, with));
+        assert!(minutes.len() < seconds.len(), "{minutes} {seconds}");
     }
 
     #[test]

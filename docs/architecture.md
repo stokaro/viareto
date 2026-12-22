@@ -137,7 +137,8 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Clipboard | Read and replace a copied link; observe changes |
 | Network | Follow a redirect of a shortened link, with a deadline |
 | Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
-| Clock | The time for deadlines and the log |
+| Clock | The time for deadlines |
+| Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. Only macOS has it; it comes with the windows of the other platforms |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
 

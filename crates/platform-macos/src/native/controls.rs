@@ -5,7 +5,9 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
-use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    DefinedClass as _, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition, NSColor, NSControl,
     NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSFont,
@@ -109,7 +111,10 @@ fn report(view: &NSView, change: Change) {
 }
 
 fn acted(control: &NSControl) {
-    if let Some(popup) = control.downcast_ref::<NSPopUpButton>() {
+    if let Some(field) = control.downcast_ref::<NSSearchField>() {
+        // The button in the field that clears it.
+        report(field, Change::Typed(field.stringValue().to_string()));
+    } else if let Some(popup) = control.downcast_ref::<NSPopUpButton>() {
         let chosen = popup.selectedItem().and_then(|item| item.identifier());
         if let Some(chosen) = chosen {
             report(control, Change::Chosen(Key::new(chosen.to_string())));
@@ -150,14 +155,15 @@ fn typed(field: &NSTextField) {
     report(field, Change::Typed(value));
 }
 
-/// The view of a control below this one.
+/// The view of a control in this one, which may be the control itself.
 pub fn find(root: &NSView, key: &str) -> Option<Retained<NSView>> {
-    root.subviews().iter().find_map(|view| {
-        let is_it = view
-            .identifier()
-            .is_some_and(|identifier| identifier.to_string() == key);
-        if is_it { Some(view) } else { find(&view, key) }
-    })
+    let is_it = root
+        .identifier()
+        .is_some_and(|identifier| identifier.to_string() == key);
+    if is_it {
+        return Some(root.retain());
+    }
+    root.subviews().iter().find_map(|view| find(&view, key))
 }
 
 fn connect(control: &NSControl, key: &Key, label: &str, mtm: MainThreadMarker) {
@@ -354,11 +360,13 @@ fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Ret
             .setActive(true);
         return scroll.into_super();
     }
-    let field = if value.kind == TextKind::Search {
-        NSSearchField::new(mtm).into_super()
-    } else {
-        NSTextField::textFieldWithString(&text(""), mtm)
-    };
+    if value.kind == TextKind::Search {
+        let field = NSSearchField::new(mtm);
+        prepare_search(&field, key, name, &value.example, mtm);
+        fix_width(&field, FIELD);
+        return field.into_super().into_super().into_super();
+    }
+    let field = NSTextField::textFieldWithString(&text(""), mtm);
     field.setPlaceholderString(Some(&text(&value.example)));
     field.setIdentifier(Some(&text(key.as_str())));
     field.setAccessibilityLabel(Some(&text(name)));
@@ -372,6 +380,22 @@ fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Ret
         fix_width(&field, FIELD);
     }
     field.into_super().into_super()
+}
+
+/// Connects a search field, which can also be the one of a toolbar.
+pub fn prepare_search(
+    field: &NSSearchField,
+    key: &Key,
+    name: &str,
+    example: &str,
+    mtm: MainThreadMarker,
+) {
+    connect(field, key, name, mtm);
+    field.setPlaceholderString(Some(&text(example)));
+    // SAFETY: the target lives as long as the program.
+    unsafe {
+        NSTextField::setDelegate(field, Some(ProtocolObject::from_ref(Target::shared(mtm))));
+    }
 }
 
 fn fixed_width(size: f64) -> Retained<NSFont> {

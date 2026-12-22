@@ -35,7 +35,9 @@ fn change_for(accepts: Accepts<'_>) -> Option<Change> {
         Accepts::Choice(options) => Change::Chosen(options.first()?.key.clone()),
         Accepts::Shortcut => Change::Recorded(None),
         Accepts::Items(items) => Change::Selected(vec![items.items.first()?.key.clone()]),
-        Accepts::Records(groups) => Change::Opened(groups.first()?.records.first()?.key.clone()),
+        Accepts::Records(table) => {
+            Change::Opened(table.groups.first()?.records.first()?.key.clone())
+        }
         Accepts::Files => Change::Files(vec!["/tmp/rules".into()]),
     })
 }
@@ -81,10 +83,35 @@ fn every_control_takes_its_event_until_the_surface_changes() {
             Content::Table(table) => table.title.push('!'),
         }
         assert!(screen.update(new, None).is_some());
+        // New lines come into the log all the time.
+        let expected = match surface {
+            Surface::Log => Ok(()),
+            _ => Err(Refused::Late),
+        };
         for event in &events {
-            assert_eq!(screen.check(event), Err(Refused::Late), "{event:?}");
+            assert_eq!(screen.check(event), expected, "{event:?}");
         }
     }
+}
+
+#[test]
+fn an_event_from_an_earlier_log_does_not_count() {
+    let closed = screen(Surface::Log);
+    let late = used(&closed, "clear-log", pressed());
+    assert_eq!(closed.check(&late), Ok(()));
+    let mut open = screen(Surface::Log);
+    assert_eq!(open.check(&late), Err(Refused::Late));
+    // Nor does one for a button that has been disabled since.
+    let early = used(&open, "clear-log", pressed());
+    let Content::Table(mut table) = open.frame().content.clone() else {
+        panic!("the log is a table");
+    };
+    for button in &mut table.buttons {
+        button.enabled = false;
+    }
+    assert!(open.update(Content::Table(table), None).is_some());
+    let refused = Refused::Disabled("clear-log".into());
+    assert_eq!(open.check(&early), Err(refused));
 }
 
 #[test]
@@ -238,6 +265,33 @@ fn the_audit_finds_what_cannot_be_drawn_or_read_out() {
         problems(vec![], vec![default("a"), default("b")]),
         [Problem::RoleTwice("b".into())]
     );
+}
+
+#[test]
+fn lines_are_copied_everywhere_and_removed_where_the_list_allows_it() {
+    let lines = |key: &str| vec![Key::new(key)];
+    let check = |surface: Surface, key: &str, change: Change| {
+        let screen = screen(surface);
+        screen.check(&used(&screen, key, change))
+    };
+    let unfit = |key: &str| Err(Refused::Unfit(key.into()));
+    let removed = |key: &str| Change::Removed(lines(key));
+    let copied = |key: &str| Change::Copied(lines(key));
+    assert_eq!(
+        check(Surface::History, "opened", removed("opened/0")),
+        Ok(())
+    );
+    assert_eq!(
+        check(Surface::Log, "events", removed("event/0")),
+        unfit("events")
+    );
+    assert_eq!(check(Surface::Log, "events", copied("event/0")), Ok(()));
+    assert_eq!(
+        check(Surface::Log, "events", copied("event/99")),
+        unfit("events")
+    );
+    let nothing = Change::Copied(Vec::new());
+    assert_eq!(check(Surface::Log, "events", nothing), unfit("events"));
 }
 
 #[test]

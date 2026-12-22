@@ -523,22 +523,8 @@ impl Editor {
             .map(|(index, source)| {
                 let id = source.app.as_str();
                 let name = app_name(&source.app, source.label.as_deref(), seen);
-                let browser = seen
-                    .browsers
-                    .iter()
-                    .find(|browser| browser.id == source.app);
-                let app = seen.apps.iter().find(|(app, _)| *app == source.app);
-                let path = browser
-                    .map(|browser| browser.path.clone())
-                    .or_else(|| Some(app?.1.as_ref()?.path.clone()));
                 let mut item = Item::new(source_key(index), &name);
-                item.icon = Some(match path {
-                    Some(path) => Icon::App {
-                        id: id.to_owned(),
-                        path,
-                    },
-                    None => Icon::Symbol(Symbol::App),
-                });
+                item.icon = Some(place::app_icon(&source.app, seen));
                 item.detail = (name != id).then(|| short(id, 80));
                 item
             })

@@ -4,11 +4,11 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::{Accepts, Choice, Content, Dialog, Group, Items, Key, Modifier, Shortcut, Surface};
+use crate::{Accepts, Choice, Content, Dialog, Items, Key, Modifier, Shortcut, Surface, Table};
 
 /// The number of one description. No two descriptions of a running program
 /// have the same one, not even those of a window that closed and opened again.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Serial(u64);
 
 impl Serial {
@@ -60,6 +60,8 @@ pub enum Change {
     /// An item was opened, by a double click or by Return.
     Opened(Key),
     Removed(Vec<Key>),
+    /// The user copied these lines of a list, with the usual shortcut.
+    Copied(Vec<Key>),
     /// The item goes before another one, or to the end.
     Moved {
         item: Key,
@@ -104,18 +106,22 @@ impl std::error::Error for Refused {}
 #[derive(Clone, Debug)]
 pub struct Screen {
     frame: Frame,
+    /// The number of the first frame.
+    opened: Serial,
 }
 
 impl Screen {
     /// `None` when this surface is described by another kind of content.
     pub fn new(surface: Surface, content: Content) -> Option<Screen> {
-        surface.shows(&content).then(|| Screen {
+        let opened = Serial::next();
+        surface.shows(&content).then_some(Screen {
             frame: Frame {
                 surface,
-                serial: Serial::next(),
+                serial: opened,
                 content,
                 dialog: None,
             },
+            opened,
         })
     }
 
@@ -142,7 +148,11 @@ impl Screen {
         if event.surface != self.frame.surface {
             return Err(Refused::OtherSurface);
         }
-        if event.serial != self.frame.serial {
+        // The keys of such a list never get another meaning, so an event for
+        // an earlier frame of this window is as good as one for the last.
+        let is_live = matches!(&self.frame.content, Content::Table(table) if table.follows);
+        let is_ours = is_live && (self.opened..=self.frame.serial).contains(&event.serial);
+        if event.serial != self.frame.serial && !is_ours {
             return Err(Refused::Late);
         }
         let Action::Used(key, change) = &event.action else {
@@ -181,7 +191,7 @@ fn fits(accepts: Accepts<'_>, change: &Change) -> bool {
         (Accepts::Choice(options), Change::Chosen(key)) => offers(options, key),
         (Accepts::Files, Change::Files(files)) => !files.is_empty(),
         (Accepts::Items(items), change) => fits_items(items, change),
-        (Accepts::Records(groups), change) => fits_records(groups, change),
+        (Accepts::Records(table), change) => fits_records(table, change),
         _ => false,
     }
 }
@@ -199,9 +209,10 @@ fn fits_items(items: &Items, change: &Change) -> bool {
     }
 }
 
-fn fits_records(groups: &[Group], change: &Change) -> bool {
+fn fits_records(table: &Table, change: &Change) -> bool {
     let has = |key: &Key| {
-        groups
+        table
+            .groups
             .iter()
             .flat_map(|group| &group.records)
             .any(|record| record.key == *key)
@@ -209,6 +220,8 @@ fn fits_records(groups: &[Group], change: &Change) -> bool {
     match change {
         Change::Selected(keys) => keys.iter().all(has),
         Change::Opened(key) => has(key),
+        Change::Copied(keys) => !keys.is_empty() && keys.iter().all(has),
+        Change::Removed(keys) => table.removes && !keys.is_empty() && keys.iter().all(has),
         _ => false,
     }
 }

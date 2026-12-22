@@ -181,7 +181,7 @@ pub enum Confidence {
 }
 
 /// The app a click came from.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SourceApp {
     pub id: AppId,
     pub name: String,

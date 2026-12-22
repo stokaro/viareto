@@ -4,9 +4,9 @@
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView,
-    NSLayoutConstraintOrientation, NSLayoutPriorityRequired, NSScreen, NSScrollView, NSStackView,
-    NSStackViewGravity, NSTextField, NSUserInterfaceItemIdentification as _, NSView,
+    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSScreen,
+    NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
+    NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange};
 use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, TextKind, Tone};
@@ -82,6 +82,18 @@ pub fn view(
     grid.setRowAlignment(NSGridRowAlignment::FirstBaseline);
     grid.columnAtIndex(0)
         .setXPlacement(NSGridCellPlacement::Trailing);
+    // A list or a text across both columns can be wider than the two of them.
+    // Without a width of its own the first column then takes any part of that,
+    // and not the same one each time.
+    let labels = sections.iter().filter(|section| has_labels(section));
+    let widest = labels
+        .flat_map(|section| &section.rows)
+        .filter(|row| has_label(&row.control))
+        .map(|row| name_of(row, mtm).fittingSize().width)
+        .fold(0.0, f64::max);
+    if widest > 0.0 {
+        grid.columnAtIndex(0).setWidth(widest.ceil());
+    }
     for (index, section) in sections.iter().enumerate() {
         if index > 0 {
             let line = NSBox::new(mtm);
@@ -91,14 +103,8 @@ pub fn view(
         if let Some(title) = &section.title {
             whole(&grid, &heading(title, mtm), NSGridCellPlacement::Leading);
         }
-        // Without a label on the left the check boxes start at the edge, and
-        // so do the buttons that belong to them.
-        let any = |is: fn(&Control) -> bool| section.rows.iter().any(|row| is(&row.control));
-        let has_labels =
-            any(|control| !matches!(control, Control::Switch(_) | Control::Buttons(_)))
-                || !any(|control| matches!(control, Control::Switch(_)));
         for row in &section.rows {
-            add(&grid, row, has_labels, mtm);
+            add(&grid, row, has_labels(section), mtm);
         }
         if let Some(explanation) = &section.note {
             let explanation = note(explanation, Tone::Secondary, mtm);
@@ -256,6 +262,26 @@ fn whole(grid: &NSGridView, view: &NSView, placement: NSGridCellPlacement) {
     row.cellAtIndex(0).setXPlacement(placement);
 }
 
+/// Without a label on the left the check boxes start at the edge, and so do
+/// the buttons that belong to them.
+fn has_labels(section: &Section) -> bool {
+    let any = |is: fn(&Control) -> bool| section.rows.iter().any(|row| is(&row.control));
+    any(|control| !matches!(control, Control::Switch(_) | Control::Buttons(_)))
+        || !any(|control| matches!(control, Control::Switch(_)))
+}
+
+/// Whether the label of a row stands in the first column.
+const fn has_label(control: &Control) -> bool {
+    !matches!(
+        control,
+        Control::Switch(_) | Control::Items(_) | Control::Note { .. }
+    )
+}
+
+fn name_of(row: &Row, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    label(&format!("{}:", row.label), mtm)
+}
+
 fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {
     let view = control(&row.key, &row.label, &row.label, &row.control, mtm);
     let stack = column(&[&view], 4.0, mtm);
@@ -282,12 +308,7 @@ fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {
             grid.addRowWithViews(&NSArray::from_slice(&[&*empty, &stack]));
         }
         _ => {
-            let name = label(&format!("{}:", row.label), mtm);
-            // A wide list below makes the other column wider, not this one.
-            name.setContentHuggingPriority_forOrientation(
-                NSLayoutPriorityRequired - 1.0,
-                NSLayoutConstraintOrientation::Horizontal,
-            );
+            let name = name_of(row, mtm);
             let line = grid.addRowWithViews(&NSArray::from_slice(&[&*name as &NSView, &stack]));
             if let Control::Text(TextField {
                 kind: TextKind::Lines(_) | TextKind::Code(_),

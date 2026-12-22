@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 use viareto_core::choice;
-use viareto_core::event::{Event, EventKind, Reason, Recorder, Stage};
+use viareto_core::event::{Event, EventKind, Recorder};
 use viareto_core::link::Link;
 use viareto_core::links::clean as cleaning;
 use viareto_core::ports::{Availability, Catalog as _, NoAutomations, Ports, ProcessClock};
@@ -116,7 +116,7 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
             EventKind::Changed {
                 stage, after, how, ..
             } => {
-                let _ = write!(text, "\n  {}", changed_by(*stage));
+                let _ = write!(text, "\n  {}", stage.done());
                 if !how.is_empty() {
                     let _ = write!(text, " ({how})");
                 }
@@ -157,37 +157,13 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
             text,
             "\n  opens in {}{options}, because {}",
             destination.name(),
-            reason(&decision.reason)
+            decision.reason
         ),
     };
     for notice in &decision.notices {
         let _ = write!(text, "\n  {notice}");
     }
     text
-}
-
-fn changed_by(stage: Stage) -> &'static str {
-    match stage {
-        Stage::Unwrap => "unwrapped",
-        Stage::Expand => "expanded",
-        Stage::Clean => "cleaned",
-        Stage::Script => "changed by the script",
-        Stage::RuleScript => "changed by the rule's script",
-        Stage::Https => "moved to HTTPS",
-        Stage::Rules | Stage::Open => "changed",
-    }
-}
-
-fn reason(reason: &Reason) -> String {
-    match reason {
-        Reason::Primary => "no rule matches and this is the primary browser".to_owned(),
-        Reason::Alternative { key } => format!("{} is held", key.key()),
-        Reason::Rule { name, .. } => format!("the rule \"{name}\" matches"),
-        Reason::Service { name, .. } => format!("it is a link of {name}"),
-        Reason::Requested => "the sender asked for it".to_owned(),
-        Reason::Chosen => "it was chosen".to_owned(),
-        Reason::Fallback { from, error } => format!("{from} cannot be used: {error}"),
-    }
 }
 
 pub fn test_rules(arguments: &Parsed) -> Outcome {

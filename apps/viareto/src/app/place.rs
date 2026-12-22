@@ -47,6 +47,22 @@ pub fn icon(place: &Place) -> Icon {
     }
 }
 
+/// The icon of a browser or of an app that was looked for.
+pub fn app_icon(id: &AppId, seen: &Seen) -> Icon {
+    let mut browsers = seen.browsers.iter();
+    let browser = browsers.find(|browser| browser.id == *id);
+    let path = browser
+        .map(|browser| &browser.path)
+        .or_else(|| seen.app(id).map(|app| &app.path));
+    match path {
+        Some(path) => Icon::App {
+            id: id.as_str().to_owned(),
+            path: path.clone(),
+        },
+        None => Icon::Symbol(Symbol::App),
+    }
+}
+
 /// What tells a profile and a private window from the browser itself.
 pub fn badge(place: &Place) -> Option<Badge> {
     match place {

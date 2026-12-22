@@ -119,7 +119,7 @@ fn every_stage_runs_in_the_documented_order() {
 
     // No rule: the link is upgraded at the end.
     let report = bench.route(&click(&[wrapped]));
-    assert_eq!(report.opened[0].0.as_str(), "https://example.com/global");
+    assert_eq!(report.opened[0].link.as_str(), "https://example.com/global");
     assert_eq!(
         bench.events(),
         [
@@ -142,7 +142,7 @@ fn every_stage_runs_in_the_documented_order() {
     rule.script = Some("-rule".to_owned());
     let report = bench.route(&click(&[wrapped]));
     assert_eq!(
-        report.opened[0].0.as_str(),
+        report.opened[0].link.as_str(),
         "http://example.com/global-rule"
     );
     assert_eq!(
@@ -701,7 +701,7 @@ fn nothing_listens_and_nothing_is_reported() {
         listener: None,
     };
     let report = router.route(&click(&["https://example.com/?utm_source=x"]));
-    assert_eq!(report.opened[0].0.as_str(), "https://example.com/");
+    assert_eq!(report.opened[0].link.as_str(), "https://example.com/");
     assert_eq!(built.get(), 0);
     assert!(bench.log.take().is_empty());
 }

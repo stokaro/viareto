@@ -36,11 +36,11 @@ const LIFTED: &str = "com.stokaro.viareto.line";
 const HEIGHT: &str = "height of the list";
 
 // The places of the keys, the same on every keyboard.
-const RETURN: u16 = 36;
+pub const RETURN: u16 = 36;
 const SPACE: u16 = 49;
-const BACKSPACE: u16 = 51;
-const ENTER: u16 = 76;
-const DELETE: u16 = 117;
+pub const BACKSPACE: u16 = 51;
+pub const ENTER: u16 = 76;
+pub const DELETE: u16 = 117;
 const DOWN: u16 = 125;
 const UP: u16 = 126;
 

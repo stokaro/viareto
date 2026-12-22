@@ -3,6 +3,7 @@
 //! Events exist only while someone listens. Without a listener the pipeline
 //! never builds one, so they cost nothing.
 
+use std::fmt;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -46,6 +47,19 @@ impl Stage {
         Stage::Https,
         Stage::Open,
     ];
+
+    /// What the stage did to a link that it changed.
+    pub const fn done(self) -> &'static str {
+        match self {
+            Stage::Unwrap => "unwrapped",
+            Stage::Expand => "expanded",
+            Stage::Clean => "cleaned",
+            Stage::Script => "changed by the script",
+            Stage::RuleScript => "changed by the rule's script",
+            Stage::Https => "moved to HTTPS",
+            Stage::Rules | Stage::Open => "changed",
+        }
+    }
 }
 
 /// Why a link goes where it goes.
@@ -66,6 +80,23 @@ pub enum Reason {
     Chosen,
     /// The destination before it could not be used.
     Fallback { from: String, error: String },
+}
+
+/// The words that come after "because".
+impl fmt::Display for Reason {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Reason::Primary => {
+                formatter.write_str("no rule matches and this is the primary browser")
+            }
+            Reason::Alternative { key } => write!(formatter, "{} is held", key.key()),
+            Reason::Rule { name, .. } => write!(formatter, "the rule \"{name}\" matches"),
+            Reason::Service { name, .. } => write!(formatter, "it is a link of {name}"),
+            Reason::Requested => formatter.write_str("the sender asked for it"),
+            Reason::Chosen => formatter.write_str("it was chosen"),
+            Reason::Fallback { from, error } => write!(formatter, "{from} cannot be used: {error}"),
+        }
+    }
 }
 
 /// Something that happened to one link.

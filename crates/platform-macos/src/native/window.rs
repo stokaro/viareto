@@ -1,5 +1,6 @@
-//! A window with a form: the settings, an editor, the welcome window. Several
-//! pages are a toolbar of panes. A dialog is a sheet of the window.
+//! A window with a form, such as the settings or an editor, or with a list to
+//! read. Several pages are a toolbar of panes, and the search and the filters
+//! of a list are in the toolbar as well. A dialog is a sheet of the window.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -10,19 +11,20 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSApplication, NSBackingStoreType, NSModalResponse, NSResponder, NSSavePanel,
-    NSTextField, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem,
-    NSUserInterfaceItemIdentification as _, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
-    NSWindowToolbarStyle,
+    NSSearchToolbarItem, NSTextField, NSTextView, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarItem, NSUserInterfaceItemIdentification as _, NSView, NSWindow,
+    NSWindowDelegate, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
 };
 use viareto_ui_model::{
-    Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Section, Signal, Surface,
+    Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, Signal,
+    Surface, Table, TextField, TextKind,
 };
 
-use super::controls::{Late, find};
-use super::{act, alert, files, form, images, is_hidden, list, press, report, text, with};
+use super::controls::{self, Late, find};
+use super::{act, alert, files, form, images, is_hidden, list, press, report, table, text, with};
 
 pub struct Window {
     pub frame: Frame,
@@ -42,6 +44,7 @@ struct Front {
 pub struct Kept {
     surface: Surface,
     pages: RefCell<Vec<Page>>,
+    tools: RefCell<Vec<Row>>,
 }
 
 define_class!(
@@ -58,6 +61,19 @@ define_class!(
         #[unsafe(method(choosePage:))]
         fn choose_page(&self, item: &NSToolbarItem) {
             press(self.ivars().surface, &item.itemIdentifier().to_string(), Vec::new());
+        }
+
+        /// Command+F. AppKit asks the delegate of the window in front when no
+        /// view in it knows the command.
+        #[unsafe(method(beginSearch:))]
+        fn begin_search(&self, _: Option<&AnyObject>) {
+            let window = window_of(self.ivars().surface);
+            let items = window.and_then(|window| window.toolbar()).map(|toolbar| toolbar.items());
+            for item in items.iter().flatten() {
+                if let Some(item) = item.downcast_ref::<NSSearchToolbarItem>() {
+                    item.beginSearchInteraction();
+                }
+            }
         }
     }
 
@@ -80,7 +96,7 @@ define_class!(
     unsafe impl NSToolbarDelegate for Keeper {
         #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
         fn item(&self, _: &NSToolbar, key: &NSString, _: bool) -> Option<Retained<NSToolbarItem>> {
-            self.pane(key)
+            self.pane(key).or_else(|| self.tool(key))
         }
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
@@ -105,6 +121,7 @@ impl Keeper {
         let this = Keeper::alloc(mtm).set_ivars(Kept {
             surface,
             pages: RefCell::default(),
+            tools: RefCell::default(),
         });
         // SAFETY: `init` is the designated initializer of NSObject.
         unsafe { msg_send![super(this), init] }
@@ -130,11 +147,46 @@ impl Keeper {
         Some(item)
     }
 
+    /// The search or a filter of a list.
+    fn tool(&self, key: &NSString) -> Option<Retained<NSToolbarItem>> {
+        let tools = self.ivars().tools.borrow();
+        let wanted = key.to_string();
+        let row = tools.iter().find(|row| row.key.as_str() == wanted)?;
+        let mtm = self.mtm();
+        if let Control::Text(TextField {
+            kind: TextKind::Search,
+            example,
+            ..
+        }) = &row.control
+        {
+            let item = NSSearchToolbarItem::initWithItemIdentifier(mtm.alloc(), key);
+            controls::prepare_search(&item.searchField(), &row.key, &row.label, example, mtm);
+            return Some(item.into_super());
+        }
+        let item = NSToolbarItem::initWithItemIdentifier(mtm.alloc(), key);
+        let view = controls::control(&row.key, &row.label, &row.label, &row.control, mtm);
+        item.setLabel(&text(&row.label));
+        item.setToolTip(Some(&text(&row.label)));
+        item.setView(Some(&view));
+        Some(item)
+    }
+
     fn keys(&self) -> Retained<NSArray<NSString>> {
-        let pages = self.ivars().pages.borrow();
-        let keys: Vec<_> = pages.iter().map(|page| text(page.key.as_str())).collect();
+        let kept = self.ivars();
+        let (pages, tools) = (kept.pages.borrow(), kept.tools.borrow());
+        let pages = pages.iter().map(|page| &page.key);
+        let keys = pages.chain(tools.iter().map(|tool| &tool.key));
+        let keys: Vec<_> = keys.map(|key| text(key.as_str())).collect();
         NSArray::from_retained_slice(&keys)
     }
+}
+
+fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
+    with(|state| {
+        let mut windows = state.windows.iter();
+        let window = windows.find(|window| window.frame.surface == surface)?;
+        Some(window.window.clone())
+    })
 }
 
 /// The surface that a view belongs to.
@@ -172,9 +224,6 @@ fn put(window: Window) {
 }
 
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
-    let Content::Form(form) = &frame.content else {
-        return;
-    };
     let surface = frame.surface;
     let old = take(surface);
     // The same frame again asks for the window itself.
@@ -184,16 +233,13 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let mut late = Late::new();
     let mut this = match old {
         Some(mut old) => {
-            let Content::Form(before) = &old.frame.content else {
-                return;
-            };
-            old.draw(Some(before), form, &mut late, mtm);
+            old.draw(Some(&old.frame.content), &frame.content, &mut late, mtm);
             old.frame = frame;
             old
         }
         None => {
-            let new = Window::new(frame.clone(), mtm);
-            new.draw(None, form, &mut late, mtm);
+            let new = Window::new(frame, mtm);
+            new.draw(None, &new.frame.content, &mut late, mtm);
             new.place(surface);
             new
         }
@@ -234,10 +280,10 @@ pub fn settle(_: MainThreadMarker) {
             continue;
         };
         let mut late = Late::new();
-        if let (Content::Form(form), Some(root)) =
-            (&window.frame.content, window.window.contentView())
-        {
-            form::set(&root, sections(form), &mut late);
+        match (&window.frame.content, window.window.contentView()) {
+            (Content::Form(form), Some(root)) => form::set(&root, sections(form), &mut late),
+            (Content::Table(table), _) => window.set_tools(table, &mut late),
+            _ => {}
         }
         if let Some(Front {
             dialog: Dialog::Sheet(sheet),
@@ -304,13 +350,100 @@ impl Window {
             self.window.center();
         }
         self.window.setFrameAutosaveName(&name);
-        // The page may be another one than at that time.
-        if let Some(size) = content {
+        // The page may be another one than at that time. A window with a list
+        // has the size that the user gave it.
+        if let (Content::Form(_), Some(size)) = (&self.frame.content, content) {
             fit(&self.window, size);
         }
     }
 
-    fn draw(&self, old: Option<&Form>, form: &Form, late: &mut Late, mtm: MainThreadMarker) {
+    fn draw(&self, old: Option<&Content>, new: &Content, late: &mut Late, mtm: MainThreadMarker) {
+        match (old, new) {
+            (None, Content::Form(form)) => self.draw_form(None, form, late, mtm),
+            (Some(Content::Form(old)), Content::Form(form)) => {
+                self.draw_form(Some(old), form, late, mtm);
+            }
+            (None, Content::Table(table)) => self.draw_table(None, table, late, mtm),
+            (Some(Content::Table(old)), Content::Table(table)) => {
+                self.draw_table(Some(old), table, late, mtm);
+            }
+            // A surface keeps its kind of content.
+            _ => {}
+        }
+    }
+
+    fn draw_table(
+        &self,
+        old: Option<&Table>,
+        table: &Table,
+        late: &mut Late,
+        mtm: MainThreadMarker,
+    ) {
+        self.window.setTitle(&text(&table.title));
+        if old.is_none() {
+            let mask = NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable;
+            self.window.setStyleMask(self.window.styleMask() | mask);
+            self.delegate.ivars().tools.replace(table.tools.clone());
+            if !table.tools.is_empty() {
+                self.window.setToolbar(Some(&self.toolbar(mtm)));
+            }
+            let name = format!("{} list", self.frame.surface.name()).replace(' ', "-");
+            self.window
+                .setContentView(Some(&table::view(table, &name, mtm)));
+            self.window.setContentMinSize(table::SMALLEST);
+            self.window.setContentSize(table::SIZE);
+        }
+        self.set_tools(table, late);
+        if let Some(root) = self.window.contentView() {
+            root.layoutSubtreeIfNeeded();
+            table::set(&root, old, table, late, mtm);
+            if old.is_none() {
+                // The arrow keys work at once.
+                let list = table::list_in(&root, table);
+                self.window.setInitialFirstResponder(list.as_deref());
+                if let Some(list) = &list {
+                    table::fit_columns(list);
+                }
+            }
+        }
+    }
+
+    /// Brings the search and the filters to the state of the description.
+    fn set_tools(&self, table: &Table, late: &mut Late) {
+        for (view, row) in self.tools().iter().zip(&table.tools) {
+            controls::set(view, &row.key, row.enabled, &row.control, late);
+        }
+    }
+
+    /// The views in the toolbar.
+    pub fn tools(&self) -> Vec<Retained<NSView>> {
+        let items = self.window.toolbar().map(|toolbar| toolbar.items());
+        let items = items.iter().flat_map(|items| items.iter());
+        items
+            .filter_map(|item| match item.downcast_ref::<NSSearchToolbarItem>() {
+                Some(item) => Some(
+                    Retained::into_super(item.searchField())
+                        .into_super()
+                        .into_super(),
+                ),
+                None => item.view(),
+            })
+            .collect()
+    }
+
+    fn toolbar(&self, mtm: MainThreadMarker) -> Retained<NSToolbar> {
+        let toolbar = NSToolbar::initWithIdentifier(mtm.alloc(), &text(self.frame.surface.name()));
+        toolbar.setDelegate(Some(ProtocolObject::from_ref(&*self.delegate)));
+        toolbar.setAllowsUserCustomization(false);
+        toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
+        toolbar
+    }
+
+    pub fn content(&self) -> Option<Retained<NSView>> {
+        self.window.contentView()
+    }
+
+    fn draw_form(&self, old: Option<&Form>, form: &Form, late: &mut Late, mtm: MainThreadMarker) {
         self.draw_toolbar(old, form, mtm);
         let title = match page(form) {
             Some(page) if form.pages.len() > 1 => &page.label,
@@ -365,10 +498,7 @@ impl Window {
         };
         if old.map(panes) != Some(panes(form)) {
             self.delegate.ivars().pages.replace(panes(form));
-            let toolbar =
-                NSToolbar::initWithIdentifier(mtm.alloc(), &text(self.frame.surface.name()));
-            toolbar.setDelegate(Some(ProtocolObject::from_ref(&*self.delegate)));
-            toolbar.setAllowsUserCustomization(false);
+            let toolbar = self.toolbar(mtm);
             toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
             self.window
                 .setToolbarStyle(NSWindowToolbarStyle::Preference);

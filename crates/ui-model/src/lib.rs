@@ -53,7 +53,7 @@ pub use part::{Accepts, Part};
 pub use picker::{Held, Picker, PickerAction, PickerEntry};
 pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};
 pub use shell::{Arrived, Sender, Shell, Signal};
-pub use table::{Cell, Column, Group, Record, Table};
+pub use table::{Cell, Column, Group, Record, Room, Table};
 
 /// A surface a shell draws.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

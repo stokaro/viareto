@@ -4,6 +4,9 @@
 //! A mistake in the settings or a missing service never keeps a link from
 //! opening. It becomes a message.
 
+use std::time::SystemTime;
+
+use viareto_core::history;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::{Channel, Source};
 use viareto_core::settings::{Settings, SettingsFile};
@@ -101,15 +104,24 @@ fn open(click: &Click) -> Outcome {
         channel: Channel::Click,
         keys: click.keys(),
         source: Source::Unknown("the sender did not say".to_owned()),
+        to: None,
     };
-    let mut routed = work::route(arrival, &settings, ports, platform);
+    let mut routed = work::route(arrival, &settings, ports, platform, None);
     messages.append(&mut routed.messages);
     let mut handled = routed.handled;
     if let Some(question) = routed.question {
         let asked = question.decisions.len();
-        let mut opened = work::answer(question, None, &settings, ports, platform);
+        let mut opened = work::answer(question, None, &settings, ports, platform, None);
         messages.append(&mut opened.messages);
         handled = handled - asked + opened.handled;
+        routed.opened.append(&mut opened.opened);
+    }
+    if settings.history.keep && !routed.opened.is_empty() {
+        let kept = FileStore::standard()
+            .and_then(|store| history::add(&store, SystemTime::now(), &routed.opened));
+        if let Err(error) = kept {
+            messages.push(format!("the history was not written: {error}"));
+        }
     }
     Outcome {
         messages,

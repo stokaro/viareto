@@ -4,13 +4,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
-    Answer, App, AtLogin, Automations, Availability, Catalog, Clipboard, Clock, DefaultBrowser,
-    Files, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place, PortError, Ports,
-    Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session,
-    SourceApps, Stamp, Startup, Store,
+    Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock,
+    DefaultBrowser, Files, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place,
+    PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
+    Session, SourceApps, Stamp, Startup, Store,
 };
 use crate::link::Link;
 use crate::request::{Keys, Source};
@@ -414,6 +415,42 @@ impl Store for FakeStore {
     fn remove_all(&self) -> Result<Vec<String>, PortError> {
         let files = std::mem::take(&mut *self.files.borrow_mut());
         Ok(files.into_keys().collect())
+    }
+}
+
+/// A calendar without time zones. A copy shares the time.
+#[derive(Clone, Default)]
+pub struct FakeCalendar(pub Rc<Cell<Duration>>);
+
+impl FakeCalendar {
+    pub fn pass(&self, time: Duration) {
+        self.0.set(self.0.get() + time);
+    }
+}
+
+impl Calendar for FakeCalendar {
+    fn now(&self) -> SystemTime {
+        UNIX_EPOCH + self.0.get()
+    }
+
+    fn day(&self, at: SystemTime) -> String {
+        let day = |time: Duration| time.as_secs() / 86_400;
+        let at = day(at.duration_since(UNIX_EPOCH).unwrap_or_default());
+        match day(self.0.get()).checked_sub(at) {
+            Some(0) => "Today".to_owned(),
+            Some(1) => "Yesterday".to_owned(),
+            _ => format!("Day {at}"),
+        }
+    }
+
+    fn time(&self, at: SystemTime, with_seconds: bool) -> String {
+        let seconds = at.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let minutes = format!("{:02}:{:02}", seconds / 3600 % 24, seconds / 60 % 60);
+        if with_seconds {
+            format!("{minutes}:{:02}", seconds % 60)
+        } else {
+            minutes
+        }
     }
 }
 

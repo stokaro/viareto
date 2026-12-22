@@ -1,8 +1,8 @@
 //! The application with its real windows, beside the screen, and a system in
 //! memory. Run it with `--all-features`.
 //!
-//! `windows -- pictures FOLDER` writes a picture of every page into the
-//! folders `settings`, `rules` and `welcome` there.
+//! `windows -- pictures FOLDER` writes a picture of every page and window into
+//! a folder for each topic there.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -29,9 +29,10 @@ mod mac {
     use std::rc::Rc;
     use std::time::Duration;
 
+    use viareto_core::event::Recorder;
     use viareto_core::feature::Platform;
     use viareto_core::memory::Memory;
-    use viareto_core::ports::fake::{FakeStore, FakeSystem, app};
+    use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app};
     use viareto_core::ports::{Availability, DefaultBrowser, ScriptEngine as _};
     use viareto_core::request::Keys;
     use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
@@ -39,7 +40,7 @@ mod mac {
     use viareto_core::target::{AutomationTarget, ProfilesUnknown, Target};
     use viareto_platform_macos::{MacShell, probe::Probe};
     use viareto_script::Scripts;
-    use viareto_ui_model::{Modifier, Shell as _, Signal, Surface};
+    use viareto_ui_model::{Arrived, Modifier, Sender, Shell as _, Signal, Surface};
 
     use crate::app::{App, Effect, Message};
     use crate::work::{Desk, run};
@@ -48,14 +49,19 @@ mod mac {
     const WELCOME: Surface = Surface::Welcome;
     const EDITOR: Surface = Surface::RuleEditor;
     const SCRIPT: Surface = Surface::ScriptEditor;
-    /// The key Return.
+    const HISTORY: Surface = Surface::History;
+    const LOG: Surface = Surface::Log;
+    // The places of the keys.
     const RETURN: u16 = 36;
+    const BACKSPACE: u16 = 51;
+    const DAY: Duration = Duration::from_secs(86_400);
     const PAGES: [&str; 6] = ["general", "browsers", "picker", "links", "apps", "advanced"];
 
     struct Bench {
         probe: Probe,
         signals: Rc<RefCell<VecDeque<Signal>>>,
         system: FakeSystem,
+        calendar: FakeCalendar,
         app: App<FakeStore>,
         /// How often the application asked to become the default browser.
         claims: usize,
@@ -72,6 +78,8 @@ mod mac {
             MacShell.hide(SETTINGS);
             MacShell.hide(WELCOME);
             MacShell.hide(EDITOR);
+            MacShell.hide(HISTORY);
+            MacShell.hide(LOG);
             self.probe.wait(Duration::from_millis(20));
             self.signals.borrow_mut().clear();
             let mut settings = Settings::default();
@@ -84,7 +92,9 @@ mod mac {
                 ..Memory::default()
             };
             memory.write(&store).expect("the memory is saved");
-            self.app = App::new(store, Platform::Macos);
+            self.calendar = calendar();
+            let calendar = Box::new(self.calendar.clone());
+            self.app = App::new(store, calendar, Platform::Macos);
             self.signals.borrow_mut().push_back(Signal::Started);
             self.go();
         }
@@ -103,6 +113,7 @@ mod mac {
         fn send(&mut self, message: Message) {
             // The answers come after everything the message brought.
             let mut outcomes = Vec::new();
+            let events = Recorder::default();
             for effect in self.app.handle(message) {
                 match effect {
                     Effect::Show(frame) => MacShell.show(&frame),
@@ -115,6 +126,7 @@ mod mac {
                             registration: &self.system,
                             startup: &self.system,
                             platform: Platform::Macos,
+                            listener: &events,
                         };
                         outcomes.push(run(job, desk));
                     }
@@ -125,9 +137,34 @@ mod mac {
                     Effect::Quit => {}
                 }
             }
+            let events = events.into_events();
+            if !events.is_empty() {
+                self.send(Message::Logged(events));
+            }
             for outcome in outcomes {
                 self.send(Message::Done(outcome));
             }
+        }
+
+        /// Brings a link that was clicked in this app.
+        fn click(&mut self, link: &str, sender: Option<(&str, &str)>) {
+            let arrived = Arrived {
+                links: vec![link.to_owned()],
+                sender: sender.map(|(id, name)| Sender {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                }),
+                ..Arrived::default()
+            };
+            self.signals
+                .borrow_mut()
+                .push_back(Signal::Arrived(arrived));
+            self.go();
+        }
+
+        fn has_line(&self, surface: Surface, wanted: &str) -> bool {
+            let lines = self.probe.read(surface).1;
+            lines.iter().any(|line| line == wanted)
         }
 
         fn open(&mut self) {
@@ -152,6 +189,13 @@ mod mac {
         fn has(&self, line: &str) -> bool {
             self.lines().iter().any(|other| other == line)
         }
+    }
+
+    /// The first moment is at ten in the morning.
+    fn calendar() -> FakeCalendar {
+        let calendar = FakeCalendar::default();
+        calendar.pass(DAY * 20 + Duration::from_secs(36_000));
+        calendar
     }
 
     fn system() -> FakeSystem {
@@ -571,6 +615,163 @@ mod mac {
         assert!(lines.iter().any(|line| line.contains(on)), "{lines:#?}");
     }
 
+    /// Three links of two days.
+    fn fill_history(bench: &mut Bench) {
+        bench.click(
+            "https://news.example/2026/09/a-long-story-about-the-river",
+            Some(("com.apple.mail", "Mail")),
+        );
+        bench.calendar.pass(DAY);
+        bench.click("https://wiki.example/start", None);
+        bench.calendar.pass(Duration::from_secs(780));
+        bench.click(
+            "https://docs.example/plan?id=7&utm_source=mail",
+            Some(("com.apple.mail", "Mail")),
+        );
+    }
+
+    fn links_open_again_from_the_history(bench: &mut Bench) {
+        bench.restart(|settings| {
+            settings.primary = Some(Target::browser("safari"));
+            settings.history.keep = true;
+        });
+        add_apps(&bench.system);
+        fill_history(bench);
+        assert!(bench.probe.choose("History"));
+        bench.go();
+        let (title, lines) = bench.probe.read(HISTORY);
+        assert_eq!(title, "History");
+        let docs = "10:13 | https://docs.example/plan?id=7 | Mail | Safari";
+        for line in ["Today", docs, "Yesterday"] {
+            assert!(
+                lines.iter().any(|other| other == line),
+                "{line}: {lines:#?}"
+            );
+        }
+        assert!(
+            lines.contains(&"(Open Again) (disabled)".to_owned()),
+            "{lines:#?}"
+        );
+
+        // The names of the days are lines that nobody can select.
+        assert_eq!(bench.probe.select_all(HISTORY, "opened"), 3);
+        bench.go();
+        assert!(bench.has_line(HISTORY, "(Open Again)"));
+        bench.probe.select_line(HISTORY, "opened", 1);
+        bench.go();
+        assert!(bench.probe.focus(HISTORY, "opened"));
+        assert!(bench.probe.copy(HISTORY));
+        bench.go();
+        let copied = bench.system.clipboard.borrow().clone();
+        assert_eq!(copied.as_deref(), Some("https://docs.example/plan?id=7"));
+
+        // Return and a double click open the link again.
+        let before = bench.system.launched.borrow().len();
+        assert!(bench.probe.key_in_list(HISTORY, "opened", RETURN, &[]));
+        bench.go();
+        assert!(bench.probe.open_line(HISTORY, "opened", 1));
+        bench.go();
+        // The name of a day opens nothing.
+        assert!(bench.probe.open_line(HISTORY, "opened", 0));
+        bench.go();
+        assert_eq!(bench.system.launched.borrow().len(), before + 2);
+
+        let menu = bench.probe.line_menu(HISTORY, "opened", 1, None);
+        assert_eq!(
+            menu,
+            [
+                "Open Again",
+                "Open In",
+                "Copy Link",
+                "---",
+                "Remove from History"
+            ]
+        );
+        assert!(bench.probe.line_menu(HISTORY, "opened", 0, None).is_empty());
+
+        // The selection stays with its line when another one comes on top.
+        let count = bench.probe.select_all(HISTORY, "opened");
+        bench.go();
+        bench.probe.select_line(HISTORY, "opened", 1);
+        bench.go();
+        assert!(bench.probe.key_in_list(HISTORY, "opened", BACKSPACE, &[]));
+        bench.go();
+        assert_eq!(bench.probe.select_all(HISTORY, "opened"), count - 1);
+        bench.go();
+
+        assert!(bench.probe.focus(HISTORY, "search"));
+        bench.probe.write(HISTORY, "river");
+        bench.go();
+        assert_eq!(bench.probe.written(HISTORY).as_deref(), Some("river"));
+        assert!(!bench.has_line(HISTORY, "Today"));
+        assert!(bench.has_line(HISTORY, "Yesterday"));
+
+        assert!(bench.probe.press(HISTORY, "clear"));
+        bench.go();
+        let (question, _) = bench.probe.alert(HISTORY).expect("it asks");
+        assert!(question.contains("all"), "{question}");
+        assert!(bench.probe.answer(HISTORY, 0));
+        bench.go();
+        assert!(bench.has_line(HISTORY, "No links yet."));
+        bench.probe.close(HISTORY);
+        bench.go();
+        assert_eq!(bench.probe.read(HISTORY).0, "");
+    }
+
+    fn the_log_follows_its_end(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        assert!(bench.probe.choose("Log"));
+        bench.go();
+        assert!(bench.has_line(
+            LOG,
+            "Click a link in another app to see what happens to it."
+        ));
+        // The note goes, and the list stays the same.
+        assert!(bench.probe.press(LOG, "got-it"));
+        bench.go();
+        assert!(
+            !bench.has_line(LOG, "(OK)"),
+            "{:#?}",
+            bench.probe.read(LOG).1
+        );
+        bench.click("https://a.example/0?utm_source=mail", None);
+        assert!(
+            bench.has_line(LOG, "Opened | https://a.example/0 | Safari"),
+            "{:#?}",
+            bench.probe.read(LOG).1
+        );
+        for number in 1..15 {
+            bench.click(&format!("https://a.example/{number}"), None);
+        }
+        let [first, after, end] = bench.probe.in_view(LOG, "events", None);
+        assert!(first > 0 && after >= end, "{first}..{after} of {end}");
+
+        // The user reads something further up, and the lines stay there.
+        let [first, ..] = bench.probe.in_view(LOG, "events", Some(3));
+        bench.click("https://a.example/late", None);
+        assert_eq!(bench.probe.in_view(LOG, "events", None)[0], first);
+
+        assert!(bench.probe.select(LOG, "filter", "Opened links"));
+        bench.go();
+        let lines = bench.probe.read(LOG).1;
+        assert!(
+            !lines.iter().any(|line| line.starts_with("Received")),
+            "{lines:#?}"
+        );
+        assert!(bench.probe.press(LOG, "copy-log"));
+        bench.go();
+        let copied = bench.system.clipboard.borrow().clone().unwrap();
+        assert_eq!(copied.lines().count(), 16, "{copied}");
+        bench.probe.resize(LOG, 600.0, 300.0);
+        bench.go();
+        let (_, [width, height]) = bench.probe.areas(LOG, &[]);
+        assert_eq!([width, height], [600.0, 300.0]);
+        assert!(bench.probe.press(LOG, "clear-log"));
+        bench.go();
+        let (_, size) = bench.probe.areas(LOG, &[]);
+        assert_eq!(size, [600.0, 300.0]);
+    }
+
     fn rules_go_into_a_file_and_back(bench: &mut Bench) {
         bench.restart(|settings| settings.rules = rules());
         add_apps(&bench.system);
@@ -598,7 +799,14 @@ mod mac {
     }
 
     fn pictures(bench: &mut Bench, folder: &Path) {
-        for surface in ["settings", "rules", "welcome", "script-editor"] {
+        for surface in [
+            "settings",
+            "rules",
+            "welcome",
+            "script-editor",
+            "history",
+            "log",
+        ] {
             std::fs::create_dir_all(folder.join(surface)).expect("the folder is there");
         }
         bench.start(false, |settings| {
@@ -656,9 +864,21 @@ mod mac {
 
         bench.restart(|settings| {
             settings.primary = Some(Target::browser("safari"));
+            settings.history.keep = true;
             settings.rules = rules();
         });
         add_apps(&bench.system);
+        assert!(bench.probe.choose("Log"));
+        bench.go();
+        fill_history(bench);
+        shoot(bench, LOG, &folder.join("log"), "list");
+        assert!(bench.probe.choose("History"));
+        bench.go();
+        bench.probe.focus(HISTORY, "opened");
+        bench.probe.select_line(HISTORY, "opened", 1);
+        bench.go();
+        shoot(bench, HISTORY, &folder.join("history"), "list");
+
         bench.open();
         bench.page("rules");
         assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
@@ -802,7 +1022,8 @@ mod mac {
             probe,
             signals,
             system: system(),
-            app: App::new(FakeStore::default(), Platform::Macos),
+            calendar: calendar(),
+            app: App::new(FakeStore::default(), Box::new(calendar()), Platform::Macos),
             claims: 0,
         };
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -832,6 +1053,11 @@ mod mac {
                 a_service_opens_where_the_user_wants,
             ),
             ("a_script_is_typed_and_tried", a_script_is_typed_and_tried),
+            (
+                "links_open_again_from_the_history",
+                links_open_again_from_the_history,
+            ),
+            ("the_log_follows_its_end", the_log_follows_its_end),
             (
                 "rules_go_into_a_file_and_back",
                 rules_go_into_a_file_and_back,
