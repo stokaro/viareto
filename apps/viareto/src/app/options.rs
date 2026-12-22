@@ -17,6 +17,7 @@ use viareto_ui_model::{
 };
 
 use super::place;
+use super::registration::{self, Attempt, BECOME_DEFAULT};
 use crate::work::Seen;
 
 pub const GENERAL: &str = "general";
@@ -34,10 +35,10 @@ const TRAY_STYLE: &str = "tray-style";
 const ICON_SIZE: &str = "icon-size";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
-const BECOME_DEFAULT: &str = "become-default";
 const ADD_HOST: &str = "add-host";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
+const WELCOME: &str = "show-welcome";
 /// The choice that opens the picker.
 const PROMPT: &str = "prompt";
 /// The choice for a destination that is set and not on this computer.
@@ -48,7 +49,7 @@ const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 const HOST: &str = "host";
 const ADD: &str = "add";
-const CLOSE: &str = "close";
+pub const CLOSE: &str = "close";
 
 /// A setting that is on or off.
 struct Toggle {
@@ -198,6 +199,8 @@ pub enum Wish {
     StartAtLogin(bool),
     DeleteAll,
     Feedback,
+    /// Shows the window of the first start.
+    Welcome,
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -259,6 +262,7 @@ impl Window {
         &self,
         settings: &Settings,
         seen: &Seen,
+        attempt: &Attempt,
         platform: Platform,
     ) -> (Content, Option<Dialog>) {
         let page = |key: &str, label: &str, symbol, sections| {
@@ -272,7 +276,7 @@ impl Window {
                     GENERAL,
                     "General",
                     Symbol::Settings,
-                    general(settings, seen, platform),
+                    general(settings, seen, attempt, platform),
                 ),
                 page(
                     BROWSERS,
@@ -291,18 +295,8 @@ impl Window {
 
     fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let asks = settings.primary == Some(Target::Prompt);
-        let primary = place::primary(settings, &seen.browsers).map(|choice| choice.place.target());
-        let primary = if asks {
-            Some(Target::Prompt)
-        } else {
-            // A destination that is gone is shown as such.
-            settings.primary.clone().or(primary)
-        };
         let mut sections = vec![Section::new(vec![
-            destination(PRIMARY, "Primary browser", &list, primary.as_ref(), seen)
-                .help("Opens every link that no rule handles.")
-                .words(&["default", "main"]),
+            primary(settings, &list, seen).help("Opens every link that no rule handles."),
             destination(
                 ALTERNATIVE,
                 "Alternative browser",
@@ -494,6 +488,7 @@ impl Window {
         match key {
             BECOME_DEFAULT => return Wish::BecomeDefault,
             FEEDBACK => return Wish::Feedback,
+            WELCOME => return Wish::Welcome,
             DELETE_DATA => self.open = Some(Open::DeleteAll),
             ADD_HOST => {
                 self.open = Some(Open::Host {
@@ -560,34 +555,12 @@ impl Window {
     }
 }
 
-fn general(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
-    let status = |text: &str, tone| {
-        Row::new(
-            "default-browser",
-            "Default browser",
-            Control::Value {
-                text: text.to_owned(),
-                tone,
-                code: false,
-            },
-        )
-    };
-    let status = match seen.is_default {
-        Some(true) => status("Viareto receives the links you click.", Tone::Plain),
-        Some(false) => Row::new(
-            "not-default",
-            "Viareto is not the default browser",
-            Control::Note {
-                tone: Tone::Warning,
-                text: "The links you click do not reach it.".to_owned(),
-                buttons: vec![Button::new(BECOME_DEFAULT, "Make Default…")],
-            },
-        ),
-        None => status(
-            "The system does not say which browser is the default one.",
-            Tone::Secondary,
-        ),
-    };
+fn general(
+    settings: &Settings,
+    seen: &Seen,
+    attempt: &Attempt,
+    platform: Platform,
+) -> Vec<Section> {
     let mut rows = Vec::new();
     if let Some(state) = seen.at_login {
         rows.push(start_at_login(state, platform));
@@ -619,12 +592,12 @@ fn general(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section>
     }
     rows.extend(toggles(GENERAL, settings, platform));
     vec![
-        Section::new(vec![status.words(&["default", "links"])]),
+        Section::new(registration::rows(seen, attempt, platform)),
         Section::new(rows),
     ]
 }
 
-fn start_at_login(state: AtLogin, platform: Platform) -> Row {
+pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
     let row = Row::new(
         START_AT_LOGIN,
         "Start at login",
@@ -677,6 +650,7 @@ fn advanced() -> Vec<Section> {
             "Support",
             Control::Buttons(vec![
                 Button::new(FEEDBACK, "Send Feedback").look(ButtonLook::Link),
+                Button::new(WELCOME, "Show Welcome Window").look(ButtonLook::Link),
             ]),
         )
         .words(&["help", "contact", "bug"]),
@@ -714,13 +688,18 @@ fn dialog(open: &Open) -> Dialog {
                 buttons: vec![cancel(), Button::new(ADD, "Add").role(ButtonRole::Default)],
             })
         }
-        Open::Failed(problem) => Dialog::Alert(Alert {
-            title: "The change was not saved".to_owned(),
-            text: problem.clone(),
-            tone: Tone::Error,
-            buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
-        }),
+        Open::Failed(problem) => failure(problem),
     }
+}
+
+/// Says that a change was not saved.
+pub fn failure(problem: &str) -> Dialog {
+    Dialog::Alert(Alert {
+        title: "The change was not saved".to_owned(),
+        text: problem.to_owned(),
+        tone: Tone::Error,
+        buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
+    })
 }
 
 fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {
@@ -752,6 +731,15 @@ fn toggles(page: &str, settings: &Settings, platform: Platform) -> Vec<Row> {
             }
         })
         .collect()
+}
+
+/// The row for the primary browser. Without a choice of the user it shows the
+/// browser that stands in.
+pub fn primary(settings: &Settings, list: &[Listed], seen: &Seen) -> Row {
+    let stands_in = place::primary(settings, &seen.browsers).map(|choice| choice.place.target());
+    // A destination that is gone is shown as such.
+    let target = settings.primary.clone().or(stands_in);
+    destination(PRIMARY, "Primary browser", list, target.as_ref(), seen).words(&["default", "main"])
 }
 
 /// A row that chooses a browser, a profile, a private window or the picker.
@@ -897,6 +885,18 @@ fn listed(key: &Key, part: Option<&str>, settings: &Settings, seen: &Seen) -> Op
                 None => *key == item,
             }
         })
+}
+
+/// What the rows that the welcome window shares with the settings ask for.
+pub fn shared(key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
+    match change {
+        Change::Pressed(_) if key.as_str() == BECOME_DEFAULT => Wish::BecomeDefault,
+        Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
+        Change::Chosen(chosen) if key.as_str() == PRIMARY => {
+            choose(PRIMARY, chosen, settings, seen)
+        }
+        _ => Wish::Nothing,
+    }
 }
 
 fn switched(key: &Key, on: bool, settings: &Settings, seen: &Seen) -> Wish {
@@ -1071,7 +1071,9 @@ mod tests {
                 ..Seen::default()
             };
             let mut window = Window::new(None);
-            let (Content::Form(form), None) = window.describe(&settings, &seen, platform) else {
+            let (Content::Form(form), None) =
+                window.describe(&settings, &seen, &Attempt::None, platform)
+            else {
                 panic!("the settings are a form");
             };
             let before = all_settings(&settings);

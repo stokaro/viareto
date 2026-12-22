@@ -54,7 +54,7 @@ The first command signs the bundle for this machine only. The second one starts 
 
 `cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker, `--test shell -- time` measures it.
 
-`cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures FOLDER` photographs every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing.
+`cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing.
 
 ## Command-line contract
 

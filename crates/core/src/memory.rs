@@ -15,6 +15,8 @@ pub struct Memory {
     /// The page of the settings window.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings_page: Option<String>,
+    /// The welcome window was open.
+    pub welcomed: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }

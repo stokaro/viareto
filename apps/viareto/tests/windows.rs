@@ -1,7 +1,8 @@
 //! The application with its real windows, beside the screen, and a system in
 //! memory. Run it with `--all-features`.
 //!
-//! `windows -- pictures FOLDER` writes a picture of every page.
+//! `windows -- pictures FOLDER` writes a picture of every page into the
+//! folders `settings` and `welcome` there.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -29,8 +30,9 @@ mod mac {
     use std::time::Duration;
 
     use viareto_core::feature::Platform;
-    use viareto_core::ports::Availability;
+    use viareto_core::memory::Memory;
     use viareto_core::ports::fake::{FakeStore, FakeSystem};
+    use viareto_core::ports::{Availability, DefaultBrowser};
     use viareto_core::request::Keys;
     use viareto_core::settings::{Settings, write};
     use viareto_core::target::{ProfilesUnknown, Target};
@@ -41,6 +43,7 @@ mod mac {
     use crate::work::{Desk, run};
 
     const SETTINGS: Surface = Surface::Settings;
+    const WELCOME: Surface = Surface::Welcome;
     const PAGES: [&str; 5] = ["general", "browsers", "picker", "links", "advanced"];
 
     struct Bench {
@@ -56,14 +59,25 @@ mod mac {
         /// Starts again with these settings. The windows of the last case go
         /// first.
         fn restart(&mut self, change: impl FnOnce(&mut Settings)) {
+            self.start(true, change);
+        }
+
+        fn start(&mut self, welcomed: bool, change: impl FnOnce(&mut Settings)) {
             MacShell.hide(SETTINGS);
+            MacShell.hide(WELCOME);
             self.probe.wait(Duration::from_millis(20));
             self.signals.borrow_mut().clear();
             let mut settings = Settings::default();
             change(&mut settings);
             let content = String::from_utf8(write(&settings)).expect("settings are text");
             self.system = system();
-            self.app = App::new(FakeStore::with_settings(&content), Platform::Macos);
+            let store = FakeStore::with_settings(&content);
+            let memory = Memory {
+                welcomed,
+                ..Memory::default()
+            };
+            memory.write(&store).expect("the memory is saved");
+            self.app = App::new(store, Platform::Macos);
             self.signals.borrow_mut().push_back(Signal::Started);
             self.go();
         }
@@ -97,6 +111,8 @@ mod mac {
                         outcomes.push(run(job, desk));
                     }
                     Effect::Claim => self.claims += 1,
+                    // Nothing changes behind the back of these tests.
+                    Effect::Wake => {}
                     Effect::Tell(message) => println!("told: {message}"),
                     Effect::Quit => {}
                 }
@@ -285,7 +301,58 @@ mod mac {
         assert_eq!(bench.app.settings(), &Settings::default());
     }
 
+    fn the_first_start_leads_to_the_default_browser(bench: &mut Bench) {
+        bench.start(false, |_| {});
+        let lines = |bench: &Bench| bench.probe.read(WELCOME).1;
+        let has = |bench: &Bench, line: &str| lines(bench).iter().any(|other| other == line);
+        assert_eq!(bench.probe.read(WELCOME).0, "Welcome to Viareto");
+        assert!(has(bench, "Viareto is not the default browser"));
+
+        let claims = bench.claims;
+        assert!(bench.probe.press(WELCOME, "become-default"));
+        bench.go();
+        assert_eq!(bench.claims, claims + 1);
+        let refused = Signal::Claimed(Err("The user said no.".to_owned()));
+        bench.signals.borrow_mut().push_back(refused);
+        bench.go();
+        assert!(has(bench, "The user said no."), "{:#?}", lines(bench));
+        *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
+            http: true,
+            https: true,
+            current: None,
+        });
+        bench
+            .signals
+            .borrow_mut()
+            .push_back(Signal::Claimed(Ok(())));
+        bench.go();
+        assert!(has(bench, "Viareto is the default browser"));
+
+        assert!(bench.probe.select(WELCOME, "primary", "Safari"));
+        bench.go();
+        assert_eq!(
+            bench.app.settings().primary,
+            Some(Target::browser("safari"))
+        );
+        assert!(bench.probe.press(WELCOME, "done"));
+        bench.go();
+        assert!(lines(bench).is_empty());
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
+        for surface in ["settings", "welcome"] {
+            std::fs::create_dir_all(folder.join(surface)).expect("the folder is there");
+        }
+        bench.start(false, |settings| {
+            settings.primary = Some(Target::browser("safari"));
+        });
+        for (look, dark) in [("light", false), ("dark", true)] {
+            let file = folder.join(format!("welcome/macos-{look}.png"));
+            bench
+                .probe
+                .photograph(WELCOME, &file, dark)
+                .expect("the picture is written");
+        }
         bench.restart(|settings| {
             settings.primary = Some(Target::browser("safari"));
             settings.links.expand_hosts = vec!["go.example.com".to_owned()];
@@ -301,7 +368,7 @@ mod mac {
         bench.go();
         let shoot = |bench: &Bench, name: &str| {
             for (look, dark) in [("light", false), ("dark", true)] {
-                let file = folder.join(format!("macos-{name}-{look}.png"));
+                let file = folder.join(format!("settings/macos-{name}-{look}.png"));
                 bench
                     .probe
                     .photograph(SETTINGS, &file, dark)
@@ -343,6 +410,10 @@ mod mac {
                 letters_are_typed_and_refused,
             ),
             ("browsers_are_dragged", browsers_are_dragged),
+            (
+                "the_first_start_leads_to_the_default_browser",
+                the_first_start_leads_to_the_default_browser,
+            ),
             (
                 "a_sheet_adds_a_service_and_an_alert_deletes_everything",
                 a_sheet_adds_a_service_and_an_alert_deletes_everything,

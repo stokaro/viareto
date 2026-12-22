@@ -10,7 +10,7 @@ use viareto_core::request::{Channel, Keys, Request, Source};
 use viareto_core::route::{Question, Report, Router};
 use viareto_core::rules::Rules;
 use viareto_core::settings::Settings;
-use viareto_core::target::{OpenOptions, Target};
+use viareto_core::target::{AppId, OpenOptions, Target};
 
 /// Links on their way in, with what the system said about them.
 #[derive(Clone, Debug)]
@@ -121,6 +121,8 @@ pub enum Job {
     /// Looks at the browsers, the registration and the login item, for the
     /// menu and the settings.
     Look,
+    /// Looks at the registration only.
+    LookAtDefault,
     Route {
         arrival: Arrival,
         settings: Settings,
@@ -150,18 +152,29 @@ pub enum Job {
 pub enum Outcome {
     Seen(Seen),
     Routed(Routed),
+    /// The app that opens links now.
+    Default(Standing),
+    /// What is left to do to become the default browser.
+    Registered(Result<NextStep, String>),
     /// What the system says about the login item after a change.
     AtLogin(Result<AtLogin, String>),
     /// Nothing to report but a problem.
     Done(Result<(), String>),
 }
 
+/// Which app is the default browser.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Standing {
+    /// Whether it is Viareto. `None` when the system does not say.
+    pub is_viareto: Option<bool>,
+    pub current: Option<AppId>,
+}
+
 /// What the menu and the settings show of the system.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     pub browsers: Vec<viareto_core::target::Browser>,
-    /// `None` when the system does not say.
-    pub is_default: Option<bool>,
+    pub standing: Standing,
     /// `None` where Viareto cannot start at login.
     pub at_login: Option<AtLogin>,
     pub problem: Option<String>,
@@ -181,6 +194,7 @@ pub struct Desk<'a> {
 pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
     match job {
         Job::Look => Outcome::Seen(look(desk)),
+        Job::LookAtDefault => Outcome::Default(standing(desk)),
         Job::Route { arrival, settings } => {
             Outcome::Routed(route(arrival, &settings, desk.ports, desk.platform))
         }
@@ -231,18 +245,27 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .set_text(&text)
                 .map_err(|error| format!("The link was not copied: {error}")),
         ),
-        Job::Register => Outcome::Done(match desk.registration.request() {
-            Ok(NextStep::Done | NextStep::Consent | NextStep::Settings) => Ok(()),
-            Ok(NextStep::Command(command)) => Err(format!(
-                "Run this command to make Viareto the default browser: {command}"
-            )),
-            Err(error) => Err(error.to_string()),
-        }),
+        Job::Register => Outcome::Registered(
+            desk.registration
+                .request()
+                .map_err(|error| error.to_string()),
+        ),
         Job::StartAtLogin(on) => Outcome::AtLogin(
             desk.startup
                 .start_at_login(on)
                 .map_err(|error| error.to_string()),
         ),
+    }
+}
+
+fn standing(desk: Desk<'_>) -> Standing {
+    let status = desk.registration.status().ok();
+    match status.and_then(Availability::available) {
+        Some(status) => Standing {
+            is_viareto: Some(status.is_viareto()),
+            current: status.current,
+        },
+        None => Standing::default(),
     }
 }
 
@@ -254,12 +277,6 @@ fn look(desk: Desk<'_>) -> Seen {
             Some(format!("The browsers cannot be listed: {error}")),
         ),
     };
-    let is_default = desk
-        .registration
-        .status()
-        .ok()
-        .and_then(Availability::available)
-        .map(|status| status.is_viareto());
     let at_login = desk
         .startup
         .at_login()
@@ -267,7 +284,7 @@ fn look(desk: Desk<'_>) -> Seen {
         .and_then(Availability::available);
     Seen {
         browsers,
-        is_default,
+        standing: standing(desk),
         at_login,
         problem,
     }

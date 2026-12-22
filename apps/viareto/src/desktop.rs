@@ -7,6 +7,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
+use std::time::Duration;
 
 use viareto_core::feature::Platform;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
@@ -19,6 +20,9 @@ use viareto_ui_model::{Shell, Signal};
 
 use crate::app::{App, Effect, Message};
 use crate::work::{self, Arrival, Desk, Job, Outcome};
+
+/// How long a change that the user makes in the system may take to show.
+const WAKE: Duration = Duration::from_secs(2);
 
 /// The way into the application's thread.
 #[derive(Clone)]
@@ -90,6 +94,13 @@ fn serve<S: Shell>(
                     if !shell.claim_links() {
                         start_job(Job::Register, platform, sender.clone());
                     }
+                }
+                Effect::Wake => {
+                    let sender = sender.clone();
+                    thread::spawn(move || {
+                        thread::sleep(WAKE);
+                        let _ = sender.send(Message::Woke);
+                    });
                 }
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
