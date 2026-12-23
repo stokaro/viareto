@@ -8,7 +8,8 @@ use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
-    App, AtLogin, Availability, Clipboard, Files, NextStep, Place, Ports, Registration, Startup,
+    App, AtLogin, Availability, Clipboard, Files, HeldKeys, NextStep, Place, Ports, Registration,
+    Startup,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Opened, Question, Report, Router};
@@ -281,6 +282,8 @@ pub struct Seen {
     pub standing: Standing,
     /// `None` where Viareto cannot start at login.
     pub at_login: Option<AtLogin>,
+    /// Why nobody can tell which keys the user holds during a click.
+    pub keys_unknown: Option<String>,
     pub problem: Option<String>,
 }
 
@@ -308,6 +311,7 @@ pub struct Desk<'a> {
     pub files: &'a dyn Files,
     pub registration: &'a dyn Registration,
     pub startup: &'a dyn Startup,
+    pub keys: &'a dyn HeldKeys,
     pub platform: Platform,
     /// Gets what happens to the links of a job that is logged.
     pub listener: &'a dyn Listener,
@@ -470,6 +474,10 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         services: services.collect(),
         standing: standing(desk),
         at_login,
+        keys_unknown: match desk.keys.held() {
+            Availability::Available(_) => None,
+            Availability::Unavailable(why) => Some(why.to_string()),
+        },
         problem,
     }
 }

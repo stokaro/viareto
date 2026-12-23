@@ -138,6 +138,7 @@ mod mac {
                             files: &self.system,
                             registration: &self.system,
                             startup: &self.system,
+                            keys: &self.system,
                             platform: Platform::Macos,
                             listener: &events,
                         };

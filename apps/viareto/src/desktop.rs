@@ -19,7 +19,7 @@ use viareto_core::ports::{Calendar, HeldKeys as _, NoAutomations, PortError, Por
 use viareto_core::request::Source;
 use viareto_core::settings;
 use viareto_script::Scripts;
-use viareto_system::handover::{About, Click, Resident};
+use viareto_system::handover::{self, About, Click, Resident};
 use viareto_system::store::FileStore;
 use viareto_system::{Disk, LoginItem, Registrar, System, Web};
 use viareto_ui_model::{Shell, Signal};
@@ -190,6 +190,8 @@ fn serve<S: Shell>(
                 Effect::OpenMenu => shell.open_menu(),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
+                    // From now on a click starts a program of its own.
+                    handover::leave();
                     shell.quit();
                     return;
                 }
@@ -289,6 +291,7 @@ fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outc
         files: &Disk,
         registration: &Registrar::new(program),
         startup: &login_item,
+        keys: system,
         platform,
         listener: reports,
     };

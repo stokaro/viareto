@@ -1,6 +1,7 @@
 //! The window of the first start: what Viareto does, and the few things to
 //! decide before it can.
 
+use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::settings::Settings;
@@ -39,6 +40,11 @@ pub fn describe(
         Platform::Windows => "the icon in the notification area",
         Platform::Linux => "the icon in the panel",
     };
+    let extension = if is_built("integration.browser-extension", platform) {
+        " The browser extension of Viareto does it from the page."
+    } else {
+        ""
+    };
     let list = choice::all(settings, &seen.browsers);
     let mut choices = vec![
         options::primary(settings, &list, seen)
@@ -66,7 +72,7 @@ pub fn describe(
                 "Links inside a browser stay there",
                 format!(
                     "A browser opens the links on its own pages itself. To send one through \
-                     Viareto, copy it and choose Open Copied Link from {menu}."
+                     Viareto, copy it and choose Open Copied Link from {menu}.{extension}"
                 ),
             )]),
         ],

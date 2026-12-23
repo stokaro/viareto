@@ -6,10 +6,14 @@ use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use viareto_core::browsers::OWN_IDS;
 use viareto_core::ports::{PortError, Record, Stamp, Store};
+
+use crate::handover;
 
 /// Puts every file into one folder. For tests, for a portable installation
 /// and for trying a build without touching the real settings.
@@ -27,6 +31,11 @@ pub struct FileStore {
     settings: PathBuf,
     /// Data that is not a setting. The same folder on macOS and Windows.
     state: PathBuf,
+    /// Where a running application listens, if there is a place for it.
+    run: Option<PathBuf>,
+    /// Whether the preferences that macOS keeps for the application belong to
+    /// these files.
+    has_preferences: bool,
 }
 
 impl FileStore {
@@ -40,7 +49,9 @@ impl FileStore {
         let folder = folder.into();
         FileStore {
             settings: folder.clone(),
+            run: Some(folder.join("run")),
             state: folder,
+            has_preferences: false,
         }
     }
 
@@ -48,17 +59,25 @@ impl FileStore {
         if let Some(folder) = variable(FOLDER_VARIABLE) {
             return Ok(FileStore::in_folder(folder));
         }
+        let run = handover::folder_from(variable).ok();
         let missing =
             |name: &str| PortError::new(format!("the environment variable {name} is not set"));
         if cfg!(windows) {
             let roaming = variable("APPDATA").ok_or_else(|| missing("APPDATA"))?;
-            return Ok(FileStore::in_folder(Path::new(&roaming).join("Viareto")));
+            return Ok(FileStore {
+                run,
+                ..FileStore::in_folder(Path::new(&roaming).join("Viareto"))
+            });
         }
         let home = variable("HOME").ok_or_else(|| missing("HOME"));
         if cfg!(target_os = "macos") {
-            return Ok(FileStore::in_folder(
-                Path::new(&home?).join("Library/Application Support/Viareto"),
-            ));
+            return Ok(FileStore {
+                run,
+                has_preferences: true,
+                ..FileStore::in_folder(
+                    Path::new(&home?).join("Library/Application Support/Viareto"),
+                )
+            });
         }
         // The XDG specification ignores a relative path.
         let base = |name: &str, default: &str| match variable(name)
@@ -71,6 +90,8 @@ impl FileStore {
         Ok(FileStore {
             settings: base("XDG_CONFIG_HOME", ".config")?.join("viareto"),
             state: base("XDG_STATE_HOME", ".local/state")?.join("viareto"),
+            run,
+            has_preferences: false,
         })
     }
 
@@ -218,7 +239,13 @@ impl Store for FileStore {
     }
 
     fn remove_all(&self) -> Result<Vec<String>, PortError> {
-        let mut removed = Vec::new();
+        let mut removed = match &self.run {
+            Some(run) => handover::remove(run)?,
+            None => Vec::new(),
+        };
+        if self.has_preferences && remove_preferences(OWN_IDS[0]) {
+            removed.push(format!("the preferences {}", OWN_IDS[0]));
+        }
         for folder in self.folders() {
             let entries = match fs::read_dir(folder) {
                 Ok(entries) => entries,
@@ -240,6 +267,18 @@ impl Store for FileStore {
         removed.sort();
         Ok(removed)
     }
+}
+
+/// Removes what macOS keeps for an application, such as the places of its
+/// windows, and returns whether there was something.
+fn remove_preferences(application: &str) -> bool {
+    Command::new("/usr/bin/defaults")
+        .args(["delete", application])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 /// Whether Viareto created the file. Everything else in the folder belongs to
@@ -298,6 +337,17 @@ mod tests {
                 Path::new("/home/me/.local/state/viareto/history.json")
             );
         }
+        // Without a place for the application to listen there are settings
+        // all the same.
+        let run = (!cfg!(windows)).then(|| {
+            let folder = if cfg!(target_os = "macos") {
+                "/home/me/Library/Application Support/Viareto/run"
+            } else {
+                "/home/me/.local/state/viareto/run"
+            };
+            PathBuf::from(folder)
+        });
+        assert_eq!(store.run, run);
     }
 
     #[test]
@@ -413,14 +463,35 @@ mod tests {
         let home = folder.path().join("viareto");
         let store = FileStore::in_folder(&home);
         store.replace(Record::Settings, b"{}").unwrap();
-        store.replace(Record::History, b"{}").unwrap();
+        for record in Record::ALL {
+            store.replace(record, b"{}").unwrap();
+        }
         store.exclusive(&mut || Ok(())).unwrap();
+        fs::create_dir(home.join("run")).unwrap();
+        fs::write(home.join("run/links.sock"), b"").unwrap();
+        fs::write(home.join("run/links.lock"), b"").unwrap();
         fs::write(home.join("settings.json.damaged-1"), b"").unwrap();
         fs::write(home.join("history.json.tmp-1-1"), b"").unwrap();
         fs::write(home.join("notes.txt"), b"mine").unwrap();
         fs::write(home.join("settings.json.mine"), b"mine").unwrap();
         let removed = store.remove_all().unwrap();
-        assert_eq!(removed.len(), 5, "{removed:?}");
+        let removed: Vec<_> = removed
+            .iter()
+            .map(|path| Path::new(path).strip_prefix(&home).unwrap())
+            .collect();
+        // Every kind of file that `docs/settings.md` lists.
+        let expected = [
+            "history.json",
+            "history.json.tmp-1-1",
+            "memory.json",
+            "run",
+            "run/links.lock",
+            "run/links.sock",
+            "settings.json",
+            "settings.json.damaged-1",
+            "viareto.lock",
+        ];
+        assert_eq!(removed, expected.map(Path::new));
         let mut left: Vec<_> = fs::read_dir(&home)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
@@ -433,6 +504,31 @@ mod tests {
         store.remove_all().unwrap();
         assert!(!home.exists());
         assert_eq!(store.remove_all(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_reset_leaves_the_running_application_alone() {
+        let folder = folder();
+        let store = FileStore::in_folder(folder.path().join("viareto"));
+        let run = folder.path().join("viareto/run");
+        let resident = handover::Resident::start(&run).unwrap().unwrap();
+        assert_eq!(store.remove_all(), Ok(Vec::new()));
+        assert!(run.join("links.sock").exists());
+        drop(resident);
+        assert_eq!(store.remove_all().unwrap().len(), 4);
+        assert!(!folder.path().join("viareto").exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_preferences_of_an_application_can_be_removed() {
+        let application = format!("com.example.viareto-test-{}", std::process::id());
+        let status = Command::new("/usr/bin/defaults")
+            .args(["write", &application, "place", "here"])
+            .status();
+        assert!(status.unwrap().success());
+        assert!(remove_preferences(&application));
+        assert!(!remove_preferences(&application));
     }
 
     #[test]

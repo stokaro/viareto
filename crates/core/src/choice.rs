@@ -32,7 +32,7 @@ pub fn all(settings: &Settings, browsers: &[Browser]) -> Vec<Choice> {
             .iter()
             .position(|(place, _)| place.target().is_same(&entry.target))
         else {
-            // Not installed now. The entry stays in the settings.
+            // The entry stays in the settings, see `missing`.
             continue;
         };
         let (place, _) = found.remove(at);
@@ -50,6 +50,29 @@ pub fn all(settings: &Settings, browsers: &[Browser]) -> Vec<Choice> {
         shown,
     }));
     list
+}
+
+/// The entries of the user's list that this machine has no destination for:
+/// the browser or the profile is gone, or the settings come from another
+/// computer.
+pub fn missing<'a>(settings: &'a Settings, browsers: &[Browser]) -> Vec<&'a Target> {
+    let found: Vec<Target> = browsers
+        .iter()
+        .flat_map(places)
+        .map(|(place, _)| place.target())
+        .collect();
+    let listed = settings.browsers.iter().map(|entry| &entry.target);
+    listed
+        .filter(|target| !found.iter().any(|found| found.is_same(target)))
+        .collect()
+}
+
+/// Takes the entries of [`missing`] out of the settings.
+pub fn forget_missing(settings: &mut Settings, browsers: &[Browser]) {
+    let gone: Vec<Target> = missing(settings, browsers).into_iter().cloned().collect();
+    settings
+        .browsers
+        .retain(|entry| !gone.contains(&entry.target));
 }
 
 /// The destinations the picker and the menu list.
@@ -336,6 +359,13 @@ mod tests {
         assert_eq!(list[0].letter, Some('s'));
         assert!(find(&list, &Target::profile("chrome", "Profile 1")).is_some());
         assert!(find(&list, &Target::browser("chrome")).is_none());
+        // What is not here keeps its place until the user lets go of it.
+        assert_eq!(missing(&settings, &browsers), [&Target::browser("gone")]);
+        let mut settings = settings;
+        forget_missing(&mut settings, &browsers);
+        assert_eq!(settings.browsers.len(), 3);
+        assert_eq!(missing(&settings, &browsers), [] as [&Target; 0]);
+        assert_eq!(shown(&settings, &browsers), list);
     }
 
     #[test]
