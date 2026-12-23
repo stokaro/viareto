@@ -42,6 +42,7 @@ mod on {
         r#"https://a.example/\\"c d\" --new-window"#,
         "https://a.example/?w=%PATH%^&!x!|more>out",
         "https://a.example/?u=%1&l=%L",
+        "file:///C:/m%C3%A1j%20prvn%C3%AD%20%231%20100%25.html",
     ];
 
     struct Registration(String);

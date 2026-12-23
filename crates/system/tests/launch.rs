@@ -18,6 +18,7 @@ use viareto_core::target::{Family, OpenOptions};
 
 /// Links with everything a shell or a launcher could trip over.
 const AWKWARD: &[&str] = &[
+    "https://a.example/a b?q=\"c d\"",
     "https://a.example/?q=$(id)&r=`id`;id|id&s='x'",
     "https://a.example/--flag%20with%20space/%22quoted%22?%u=%U",
     "https://a.example/#--new-window",
@@ -100,27 +101,30 @@ mod on {
         assert!(result.status.success(), "{result:?}");
     }
 
-    #[test]
-    fn links_arrive_as_events_in_one_launch() {
-        if !has_windows() {
-            return;
-        }
-        let folder = tempfile::tempdir().unwrap();
-        let log = folder.path().join("log");
-        let source = folder.path().join("fake.applescript");
+    /// An app that writes down the links and the files it gets as events.
+    fn takes_events(folder: &Path, log: &Path) -> Bundle {
+        let source = folder.join("fake.applescript");
+        let log = log.display();
         fs::write(
             &source,
             format!(
-                "on open location theLink\n\
-                 do shell script \"printf '%s\\\\n' \" & quoted form of theLink & \" >> \" & quoted form of \"{}\"\n\
+                "on writeDown(theText)\n\
+                 do shell script \"printf '%s\\\\n' \" & quoted form of theText & \" >> \" & quoted form of \"{log}\"\n\
+                 end writeDown\n\
+                 on open location theLink\n\
+                 my writeDown(theLink)\n\
                  end open location\n\
+                 on open theFiles\n\
+                 repeat with theFile in theFiles\n\
+                 my writeDown(\"file \" & POSIX path of theFile)\n\
+                 end repeat\n\
+                 end open\n\
                  on run\n\
                  end run\n",
-                log.display()
             ),
         )
         .unwrap();
-        let bundle = Bundle(folder.path().join("Fake Events.app"));
+        let bundle = Bundle(folder.join("Fake Events.app"));
         // The app stays open, like a browser. One that ends when it has
         // nothing to do sometimes ends before the last link reaches it.
         run(Command::new("/usr/bin/osacompile")
@@ -133,7 +137,41 @@ mod on {
         run(Command::new("/usr/bin/codesign")
             .args(["--force", "--sign", "-"])
             .arg(&bundle.0));
+        bundle
+    }
 
+    #[test]
+    fn a_local_page_arrives_as_a_file() {
+        if !has_windows() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("log");
+        let bundle = takes_events(folder.path(), &log);
+        let place = place(bundle.0.clone(), "com.example.fake", Family::Other, false);
+        // AppleScript takes letters with accents apart, so there are none.
+        let page = folder.path().join("z\u{142}oty \u{672c} #1 100%.html");
+        fs::write(&page, "<p>a page").unwrap();
+        // The same file under the name that the system uses for it.
+        let page = page.canonicalize().unwrap();
+        let link = Link::from_argument(page.to_str().unwrap()).unwrap();
+        System::default().open(&place, &[link], BEHIND).unwrap();
+        assert_eq!(lines(&log, 1), [format!("file {}", page.display())]);
+
+        // Here the system says it before a browser can.
+        let gone = Link::parse("file:///no/such/page.html").unwrap();
+        let error = System::default().open(&place, &[gone], BEHIND).unwrap_err();
+        assert!(error.error.0.contains("does not exist"), "{error:?}");
+    }
+
+    #[test]
+    fn links_arrive_as_events_in_one_launch() {
+        if !has_windows() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("log");
+        let bundle = takes_events(folder.path(), &log);
         let place = place(bundle.0.clone(), "com.example.fake", Family::Other, false);
         System::default()
             .open(&place, &links(AWKWARD), BEHIND)
@@ -148,11 +186,18 @@ mod on {
             links
                 .iter()
                 .map(|link| {
-                    [("%60", "`"), ("%7C", "|"), ("%5E", "^"), ("%25", "%")]
-                        .iter()
-                        .fold(link.clone(), |link, (escape, plain)| {
-                            link.replace(escape, plain)
-                        })
+                    [
+                        ("%60", "`"),
+                        ("%7C", "|"),
+                        ("%5E", "^"),
+                        ("%22", "\""),
+                        ("%20", " "),
+                        ("%25", "%"),
+                    ]
+                    .iter()
+                    .fold(link.clone(), |link, (escape, plain)| {
+                        link.replace(escape, plain)
+                    })
                 })
                 .collect()
         };
@@ -273,6 +318,14 @@ mod on {
             system.open(&place(id, family, private), links, BEHIND)?;
             Ok(lines(&log, links.len().max(1)))
         };
+        // A local page arrives as a link too, also one that is not there: the
+        // browser says so.
+        let page = "/tmp/m\u{e1}j prvn\u{ed} #1 100%.html";
+        let page = Link::from_argument(page).unwrap();
+        assert_eq!(
+            open("list", Family::Other, false, &[page]).unwrap(),
+            ["file:///tmp/m%C3%A1j%20prvn%C3%AD%20%231%20100%25.html"]
+        );
         let all = links(AWKWARD);
         assert_eq!(open("list", Family::Other, false, &all).unwrap(), AWKWARD);
         assert_eq!(open("single", Family::Other, false, &all).unwrap(), AWKWARD);

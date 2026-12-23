@@ -1,8 +1,9 @@
 //! Removes tracking parameters from a link.
 //!
 //! The tables are Viareto's own, built from the documentation of each service
-//! where there is some, and from links in circulation. No list of another project is copied: the well-known ones are
-//! under copyleft licenses (`docs/reference/platforms.md`).
+//! where there is some, and from links in circulation. No list of another
+//! project is copied: the well-known ones are under copyleft licenses
+//! (`docs/reference/platforms.md`).
 //!
 //! A link without tracking parameters comes out byte for byte the same, and
 //! the parameters that stay keep their order and their encoding.
@@ -24,7 +25,7 @@ enum Source {
     /// The service's own page, which named the parameters on 22 December
     /// 2026.
     Page(&'static str),
-    /// The service the names belong to. They are known from links in
+    /// The service or the pages the names belong to. They are known from links in
     /// circulation, and no public page of the service was found that names
     /// them.
     Seen(&'static str),
@@ -266,6 +267,8 @@ struct Site {
     /// The start of the path, for a site where only some pages use the names.
     path: &'static str,
     names: &'static [&'static str],
+    #[cfg_attr(not(test), expect(dead_code, reason = "evidence for a reader"))]
+    source: Source,
 }
 
 const ON_SITES: &[Site] = &[
@@ -281,26 +284,31 @@ const ON_SITES: &[Site] = &[
             "si",
             "source_ve_path",
         ],
+        source: Source::Seen("YouTube's Share button, related videos and embedded player"),
     },
     Site {
         hosts: Hosts::Below(&["open.spotify.com"]),
         path: "/",
         names: &["dl_branch", "nd", "si", "sp_cid"],
+        source: Source::Seen("Spotify's Share button"),
     },
     Site {
         hosts: Hosts::Below(&["instagram.com"]),
         path: "/",
         names: &["igsh", "igshid", "ig_mid", "ig_rid"],
+        source: Source::Seen("Instagram's Share button"),
     },
     Site {
         hosts: Hosts::Below(&["threads.net", "threads.com"]),
         path: "/",
         names: &["igshid", "slof", "xmt"],
+        source: Source::Seen("Threads' Share button"),
     },
     Site {
         hosts: Hosts::Below(&["twitter.com", "x.com"]),
         path: "/",
         names: &["cn", "cxt", "ref_src", "ref_url", "s", "t"],
+        source: Source::Seen("X's Share button and embedded posts"),
     },
     Site {
         hosts: Hosts::Below(&["facebook.com"]),
@@ -319,6 +327,7 @@ const ON_SITES: &[Site] = &[
             "rdid",
             "refsrc",
         ],
+        source: Source::Seen("Facebook's Share button and feed"),
     },
     Site {
         hosts: Hosts::Below(&["tiktok.com"]),
@@ -344,6 +353,7 @@ const ON_SITES: &[Site] = &[
             "ugbiz_name",
             "web_id",
         ],
+        source: Source::Seen("TikTok's Share button"),
     },
     Site {
         hosts: Hosts::Below(&["linkedin.com"]),
@@ -361,6 +371,7 @@ const ON_SITES: &[Site] = &[
             "trk",
             "trkemail",
         ],
+        source: Source::Seen("LinkedIn's mails and Share button"),
     },
     Site {
         hosts: Hosts::Below(&["reddit.com"]),
@@ -373,6 +384,7 @@ const ON_SITES: &[Site] = &[
             "ref_source",
             "share_id",
         ],
+        source: Source::Seen("Reddit's Share button and mails"),
     },
     Site {
         hosts: Hosts::SitesOf("google"),
@@ -381,6 +393,7 @@ const ON_SITES: &[Site] = &[
             "aqs", "bih", "biw", "dpr", "ei", "gs_lcp", "gs_lcrp", "gs_lp", "iflsig", "oq", "rlz",
             "sa", "sca_esv", "sca_upv", "sclient", "source", "sourceid", "sxsrf", "uact", "ved",
         ],
+        source: Source::Seen("Google's page of results"),
     },
     Site {
         hosts: Hosts::Below(&["bing.com"]),
@@ -388,6 +401,7 @@ const ON_SITES: &[Site] = &[
         names: &[
             "cvid", "form", "ghacc", "ghc", "ghpl", "ghsh", "lq", "pq", "qs", "sc", "sk", "sp",
         ],
+        source: Source::Seen("Bing's page of results"),
     },
     Site {
         hosts: Hosts::SitesOf("amazon"),
@@ -409,6 +423,7 @@ const ON_SITES: &[Site] = &[
             "sprefix",
             "sr",
         ],
+        source: Source::Seen("Amazon's search, recommendations and affiliate links"),
     },
     Site {
         hosts: Hosts::SitesOf("ebay"),
@@ -424,6 +439,7 @@ const ON_SITES: &[Site] = &[
             "mkrid",
             "toolid",
         ],
+        source: Source::Seen("eBay's recommendations and partner links"),
     },
     Site {
         hosts: Hosts::Below(&[
@@ -451,6 +467,7 @@ const ON_SITES: &[Site] = &[
             "terminal_id",
             "ws_ab_test",
         ],
+        source: Source::Seen("The recommendations and partner links of Alibaba's shops"),
     },
     Site {
         hosts: Hosts::Below(&["etsy.com"]),
@@ -467,6 +484,7 @@ const ON_SITES: &[Site] = &[
             "organic_search_click",
             "ref",
         ],
+        source: Source::Seen("Etsy's search and Share button"),
     },
     Site {
         hosts: Hosts::Below(&["bilibili.com"]),
@@ -481,71 +499,85 @@ const ON_SITES: &[Site] = &[
             "unique_k",
             "vd_source",
         ],
+        source: Source::Seen("Bilibili's Share button"),
     },
     Site {
         hosts: Hosts::Below(&["imdb.com"]),
         path: "/",
         names: &["pf_rd_*", "ref_"],
+        source: Source::Seen("IMDb's own pages"),
     },
     Site {
         hosts: Hosts::Below(&["netflix.com"]),
         path: "/",
         names: &["tctx", "trackid", "trkid"],
+        source: Source::Seen("Netflix's own pages and mails"),
     },
     Site {
         hosts: Hosts::Below(&["steampowered.com", "steamcommunity.com"]),
         path: "/",
         names: &["snr"],
+        source: Source::Seen("Steam's own pages"),
     },
     Site {
         hosts: Hosts::Below(&["twitch.tv"]),
         path: "/",
         names: &["tt_content", "tt_email_id", "tt_medium"],
+        source: Source::Seen("Twitch's mails"),
     },
     Site {
         hosts: Hosts::Below(&["nytimes.com"]),
         path: "/",
         names: &["smid", "smtyp"],
+        source: Source::Seen("The Share button of the New York Times"),
     },
     Site {
         hosts: Hosts::Below(&["theguardian.com"]),
         path: "/",
         names: &["cmp"],
+        source: Source::Seen("The Guardian's Share button"),
     },
     Site {
         hosts: Hosts::Below(&["wikipedia.org", "wikimedia.org", "wiktionary.org"]),
         path: "/",
         names: &["wprov"],
+        source: Source::Seen("Wikipedia's Share button and search widgets"),
     },
     Site {
         hosts: Hosts::Below(&["apple.com"]),
         path: "/",
         names: &["itscg", "itsct", "mttnsubad"],
+        source: Source::Seen("Apple's badges and mails"),
     },
     Site {
         hosts: Hosts::Below(&["microsoft.com", "office.com"]),
         path: "/",
         names: &["ocid"],
+        source: Source::Seen("Microsoft's own pages and campaigns"),
     },
     Site {
         hosts: Hosts::Below(&["substack.com"]),
         path: "/",
         names: &["isfreemail", "r", "showwelcomeonshare", "triedredirect"],
+        source: Source::Seen("Substack's mails and Share button"),
     },
     Site {
         hosts: Hosts::Below(&["github.com"]),
         path: "/",
         names: &["email_source", "email_token"],
+        source: Source::Seen("GitHub's mails"),
     },
     Site {
         hosts: Hosts::Below(&["medium.com"]),
         path: "/",
         names: &["source"],
+        source: Source::Seen("Medium's mails and own pages"),
     },
     Site {
         hosts: Hosts::Below(&["quora.com"]),
         path: "/",
         names: &["ch", "oid", "share", "srid", "target_type"],
+        source: Source::Seen("Quora's Share button and mails"),
     },
 ];
 
@@ -781,6 +813,8 @@ mod tests {
             assert!(family.names.iter().all(|name| *name == name.to_lowercase()));
         }
         for site in ON_SITES {
+            let (Source::Page(source) | Source::Seen(source)) = site.source;
+            assert!(!source.is_empty(), "{:?}", site.names);
             assert!(site.names.iter().all(|name| *name == name.to_lowercase()));
         }
         assert!(
