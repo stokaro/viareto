@@ -26,8 +26,8 @@ function Said($what) { $now = Lines; "-- $what"; for ($i = $script:seen; $i -lt 
 function Press($key, $wait = 1300) { [System.Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds $wait }
 function Tour($name, $key, $count) { Said "$name opens"; foreach ($i in 1..$count) { Press $key }; Said "$name, $count times $key" }
 Start-Process $program -ArgumentList "--open-link"; Start-Sleep 5; Said "the settings open"
-$window = Wait-Window $app.Id "Settings*"; Press-Key $window "rules"; Start-Sleep 2; Press "{TAB}"; Press "{TAB}"; Said "the rules"
-$edit = Find $window $A::NameProperty "Work"; if ($edit) { Use $edit }; Start-Sleep 3; Tour "the rule editor" "{TAB}" 16
+$window = Wait-Window $app.Id "Settings*"; [void][Win]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle); Start-Sleep 1; Press-Key $window "rules"; Start-Sleep 2; Press "{TAB}"; Press "{TAB}"; Said "the rules"
+Press "{TAB}"; Said "the second rule"; Press "{ENTER}"; Start-Sleep 3; Tour "the rule editor" "{TAB}" 18
 $write = Find $A::RootElement $A::NameProperty "Write Script…"; if ($write) { Use $write } else { "no button for a script" }; Start-Sleep 3; Tour "the script editor" "{TAB}" 2; Press "^{TAB}"; Press "{TAB}"; Press "{TAB}"; Press "{TAB}"; Press "{TAB}"; Said "the rest of the script editor"
 Shoot "nvda-end" 0 0 1024 768
 Stop-Process -Id $app.Id -Force
