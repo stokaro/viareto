@@ -150,6 +150,17 @@ impl Place {
         }
     }
 
+    /// Whether a window that is open can stand for the place when it starts
+    /// without a link. A private window is always a new one, and no window
+    /// says which profile it belongs to.
+    pub fn is_any_window(&self) -> bool {
+        match self {
+            Place::Browser { profile, .. } => profile.is_none(),
+            Place::Private { .. } => false,
+            Place::App { .. } => true,
+        }
+    }
+
     pub fn target(&self) -> Target {
         match self {
             Place::Browser {
