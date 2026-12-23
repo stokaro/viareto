@@ -1,9 +1,9 @@
 //! Viareto's shell on Linux desktops.
 //!
-//! The settings, the editors, the welcome window and the dialogs use GTK 4
-//! and libadwaita, driven by the descriptions in `viareto-ui-model`. The
-//! picker, the lists and the status notifier item are not built yet. A Qt
-//! shell for KDE Plasma is a separate decision, see
+//! The picker, the settings, the editors, the welcome window and the dialogs
+//! use GTK 4 and libadwaita, driven by the descriptions in
+//! `viareto-ui-model`. The lists and the status notifier item are not built
+//! yet. A Qt shell for KDE Plasma is a separate decision, see
 //! `docs/decisions/ui-toolkit.md`.
 //!
 //! License: MIT, like the core, so a distribution can build and package the
@@ -20,10 +20,12 @@ mod images;
 mod keys;
 mod list;
 mod menu;
+mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
 mod shell;
 mod window;
+mod x11;
 
 use std::fmt;
 
@@ -35,6 +37,7 @@ pub const TOOLKIT: &str = "GTK 4 and libadwaita";
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
     &[
+        Surface::Picker,
         Surface::Settings,
         Surface::RuleEditor,
         Surface::ScriptEditor,
@@ -85,7 +88,7 @@ mod tests {
 
     #[test]
     fn only_built_surfaces_are_claimed() {
-        assert!(!surfaces().contains(&Surface::Picker));
+        assert!(!surfaces().contains(&Surface::History));
         assert!(!TOOLKIT.is_empty());
     }
 }

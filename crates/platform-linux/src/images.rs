@@ -21,6 +21,10 @@ const STYLE: &str = "
   min-width: 14px;
   min-height: 14px;
 }
+.viareto-badge.viareto-large { font-size: 11px; min-width: 20px; min-height: 20px; }
+.viareto-entry { padding: 8px 4px 4px 4px; font-weight: normal; }
+.viareto-entry:focus { background-color: alpha(currentColor, 0.1); }
+.viareto-face { border-radius: 99px; }
 row.viareto-problem .subtitle { color: @error_color; }
 row.viareto-before { box-shadow: inset 0 2px @accent_color; }
 row.viareto-after { box-shadow: inset 0 -2px @accent_color; }
@@ -104,11 +108,13 @@ pub fn image(icon: &Icon, size: i32) -> gtk::Image {
         Icon::App { path, .. } => {
             of_entry(path).unwrap_or_else(|| gtk::Image::from_icon_name(symbol(Symbol::App)))
         }
-        Icon::File(file) => gtk::Image::from_file(file),
+        Icon::File(file) if file.is_file() => gtk::Image::from_file(file),
+        Icon::File(_) => gtk::Image::from_icon_name(symbol(Symbol::App)),
         Icon::Symbol(meaning) => {
             let image = gtk::Image::from_icon_name(symbol(*meaning));
-            // A symbol is drawn for 16 pixels.
-            image.set_pixel_size(16);
+            // A symbol is drawn for 16 pixels and looks heavy when it is as
+            // large as an icon.
+            image.set_pixel_size((size / 2).max(16));
             image.set_size_request(size, size);
             return image;
         }
@@ -127,12 +133,22 @@ pub fn picture(icon: &Icon, badge: Option<&Badge>, size: i32) -> gtk::Widget {
         return image.upcast();
     };
     let sign: gtk::Widget = match badge {
-        Badge::Picture(icon) => self::image(icon, size / 2).upcast(),
-        Badge::Initials(letters) => gtk::Label::builder()
-            .label(letters)
-            .css_classes(["viareto-badge"])
-            .build()
-            .upcast(),
+        Badge::Picture(icon) => {
+            let face = self::image(icon, size / 2);
+            face.set_overflow(gtk::Overflow::Hidden);
+            face.add_css_class("viareto-face");
+            face.upcast()
+        }
+        Badge::Initials(letters) => {
+            let sign = gtk::Label::builder()
+                .label(letters)
+                .css_classes(["viareto-badge"])
+                .build();
+            if size > LINE {
+                sign.add_css_class("viareto-large");
+            }
+            sign.upcast()
+        }
     };
     sign.set_halign(Align::End);
     sign.set_valign(Align::End);

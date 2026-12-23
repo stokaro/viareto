@@ -9,10 +9,12 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Signal, Surface};
+use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Modifier, Signal, Surface};
 
 use crate::NoDisplay;
+use crate::picker::{self, Panel};
 use crate::window::{self, Window};
+use crate::x11::Server;
 
 /// The name under which the desktop knows the windows, which is that of the
 /// desktop entry.
@@ -27,6 +29,9 @@ pub struct State {
     /// Keeps the program running without a window.
     hold: Option<gio::ApplicationHoldGuard>,
     pub windows: Vec<Window>,
+    pub picker: Option<Panel>,
+    /// The X server, where there is one.
+    server: Option<Rc<Server>>,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, i32, i32)>,
 }
@@ -51,6 +56,10 @@ pub fn on_main(work: impl FnOnce() + Send + 'static) {
     });
 }
 
+pub fn server() -> Option<Rc<Server>> {
+    with(|state| state.server.clone())
+}
+
 /// Tells the application something.
 pub fn report(signal: Signal) {
     let report = with(|state| state.report.clone());
@@ -63,10 +72,11 @@ pub fn report(signal: Signal) {
 /// none while the shell itself changes the window.
 pub fn act(surface: Surface, action: Action) {
     let serial = with(|state| {
-        let mut windows = state.windows.iter();
-        windows
-            .find(|window| window.frame.surface == surface)
-            .map(|window| window.frame.serial)
+        let picker = state.picker.as_ref().and_then(|panel| panel.frame.as_ref());
+        let mut frames = state.windows.iter().map(|window| &window.frame);
+        let mut frames = frames.by_ref().chain(picker);
+        let frame = frames.find(|frame| frame.surface == surface)?;
+        Some(frame.serial)
     });
     if let Some(serial) = serial {
         report(Signal::Used(Event {
@@ -82,19 +92,27 @@ pub fn change(surface: Surface, key: &Key, change: Change) {
 }
 
 pub fn press(surface: Surface, key: &Key) {
-    change(surface, key, Change::Pressed(crate::keys::held()));
+    press_with(surface, key, crate::keys::held());
+}
+
+pub fn press_with(surface: Surface, key: &Key, held: Vec<Modifier>) {
+    change(surface, key, Change::Pressed(held));
 }
 
 pub fn show(frame: Frame) {
     match &frame.content {
         Content::Form(_) => window::show(frame),
+        Content::Picker(_) => picker::show(frame),
         // These surfaces are not built yet, and `surfaces` says so.
-        Content::Tray(_) | Content::Picker(_) | Content::Table(_) => {}
+        Content::Tray(_) | Content::Table(_) => {}
     }
 }
 
 pub fn hide(surface: Surface) {
-    window::hide(surface);
+    match surface {
+        Surface::Picker => picker::hide(),
+        _ => window::hide(surface),
+    }
 }
 
 pub fn quit() {
@@ -117,7 +135,10 @@ pub fn prepare(report: impl Fn(Signal) + 'static) -> Result<adw::Application, No
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     crate::images::prepare();
+    let display = gtk::gdk::Display::default();
+    let server = display.and_then(|display| Server::of(&display));
     with(|state| {
+        state.server = server.map(Rc::new);
         state.report = Some(Rc::new(report));
         state.app = Some(app.clone());
     });
@@ -128,7 +149,11 @@ pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
     let app = prepare(signals)?;
     app.connect_activate(|app| {
         let hold = app.hold();
-        with(|state| state.hold = Some(hold));
+        let panel = Panel::new(app);
+        with(|state| {
+            state.hold = Some(hold);
+            state.picker = Some(panel);
+        });
         report(Signal::Started);
     });
     for signal in [SIGTERM, SIGINT] {
@@ -139,8 +164,9 @@ pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
     }
     app.run_with_args::<&str>(&[]);
     // The windows go while GTK is still there.
-    let windows = with(|state| std::mem::take(&mut state.windows));
-    drop(windows);
+    drop(with(|state| {
+        (std::mem::take(&mut state.windows), state.picker.take())
+    }));
     Ok(())
 }
 

@@ -25,9 +25,14 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Button, ButtonRole, Change, Content, Control, Dialog, Event, Form,
-        Item, Items, Key, Page, Reorder, Row, Screen, Section, Shell as _, Signal, Surface,
-        TextField, TextKind, Tone, samples,
+        Item, Items, Key, Modifier, Page, Picker, Reorder, Row, Screen, Section, Shell as _,
+        Signal, Surface, TextField, TextKind, Tone, samples,
     };
+
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::xproto::{KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    use x11rb::rust_connection::RustConnection;
 
     type Test = fn(&mut Bench);
 
@@ -35,6 +40,7 @@ mod linux {
     /// What the frame of a window takes on both sides together.
     const FRAME: i32 = 10;
     const EDITOR: Surface = Surface::RuleEditor;
+    const PICKER: Surface = Surface::Picker;
     const FORMS: [Surface; 4] = [
         Surface::Settings,
         Surface::RuleEditor,
@@ -51,7 +57,7 @@ mod linux {
 
     impl Bench {
         fn open(&mut self, surface: Surface, content: Content) {
-            for surface in FORMS {
+            for surface in FORMS.into_iter().chain([PICKER]) {
                 LinuxShell.hide(surface);
             }
             self.settle();
@@ -505,6 +511,206 @@ mod linux {
         }
     }
 
+    /// A pointer and a keyboard of the X server.
+    struct Hand {
+        connection: RustConnection,
+        root: u32,
+    }
+
+    impl Hand {
+        fn new() -> Hand {
+            let (connection, screen) = x11rb::connect(None).expect("an X server");
+            let root = connection.setup().roots[screen].root;
+            Hand { connection, root }
+        }
+
+        fn send(&self, kind: u8, detail: u32, x: i16, y: i16) {
+            let detail = u8::try_from(detail).expect("a small number");
+            let sent = self
+                .connection
+                .xtest_fake_input(kind, detail, 0, self.root, x, y, 0);
+            sent.expect("a connection")
+                .check()
+                .expect("the XTEST extension");
+        }
+
+        fn point(&self, x: i16, y: i16) {
+            self.send(MOTION_NOTIFY_EVENT, 0, x, y);
+        }
+
+        /// Presses keys by the number of the kernel, one while the ones
+        /// before it are down.
+        fn keys(&self, codes: &[u32]) {
+            for code in codes {
+                self.send(KEY_PRESS_EVENT, code + 8, 0, 0);
+            }
+            for code in codes.iter().rev() {
+                self.send(KEY_RELEASE_EVENT, code + 8, 0, 0);
+            }
+        }
+    }
+
+    const ESCAPE: u32 = 1;
+    const DIGIT_1: u32 = 2;
+    const TAB: u32 = 15;
+    const RETURN: u32 = 28;
+    const CONTROL: u32 = 29;
+    const SHIFT: u32 = 42;
+    const LETTER_C: u32 = 46;
+    const SPACE_BAR: u32 = 57;
+    const RIGHT: u32 = 106;
+
+    fn code_of(modifier: Modifier) -> u32 {
+        match modifier {
+            Modifier::Control => CONTROL,
+            Modifier::Shift => SHIFT,
+            Modifier::Alt => 56,
+            Modifier::Command => 125,
+            Modifier::Fn => unreachable!("no such key on Linux"),
+        }
+    }
+
+    fn sample_picker() -> Picker {
+        match samples::content(PICKER) {
+            Content::Picker(picker) => picker,
+            _ => unreachable!("the sample of the picker"),
+        }
+    }
+
+    fn the_picker_takes_the_keys(bench: &mut Bench) {
+        let hand = Hand::new();
+        let picker = sample_picker();
+        let key = |at: usize| picker.entries[at].key.to_string();
+        let open = |bench: &mut Bench| {
+            bench.open(PICKER, Content::Picker(sample_picker()));
+            bench.probe.wait(Duration::from_millis(100));
+            bench.signals.borrow_mut().clear();
+        };
+        let focus = picker.focus.clone().expect("an entry with the focus");
+        open(bench);
+        assert_eq!(
+            bench.probe.focused(PICKER).map(|focus| focus.0),
+            Some(focus.to_string())
+        );
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(focus.as_str())]);
+        hand.keys(&[DIGIT_1]);
+        assert_eq!(bench.changes(), [pressed(&key(0))]);
+        hand.keys(&[CONTROL, DIGIT_1 + 1]);
+        assert_eq!(
+            bench.changes(),
+            [(key(1), Change::Pressed(vec![Modifier::Control]))]
+        );
+        let copy = &picker.actions[0].button;
+        let held = copy.shortcut.clone().expect("a shortcut").modifiers;
+        let mut codes: Vec<u32> = held.iter().copied().map(code_of).collect();
+        codes.push(LETTER_C);
+        hand.keys(&codes);
+        assert_eq!(
+            bench.changes(),
+            [(copy.key.to_string(), Change::Pressed(held))]
+        );
+        // The focus goes around at the ends.
+        let at = picker.entries.iter().position(|entry| entry.key == focus);
+        let at = at.expect("the entry with the focus");
+        let count = picker.entries.len();
+        for (codes, step) in [
+            (&[RIGHT][..], 1),
+            (&[TAB], 2),
+            (&[CONTROL, TAB], 3),
+            (&[SHIFT, TAB], 2),
+        ] {
+            hand.keys(codes);
+            bench.settle();
+            assert_eq!(
+                bench.probe.focused(PICKER).map(|focus| focus.0),
+                Some(key((at + step) % count)),
+                "{codes:?}"
+            );
+        }
+        hand.keys(&[SPACE_BAR]);
+        assert_eq!(bench.changes(), [pressed(&key((at + 2) % count))]);
+        hand.keys(&[ESCAPE]);
+        bench.settle();
+        let events: Vec<_> = bench
+            .events()
+            .into_iter()
+            .map(|event| event.action)
+            .collect();
+        assert_eq!(events, [Action::Dismissed]);
+    }
+
+    fn a_key_that_stays_down_chooses_once(bench: &mut Bench) {
+        let hand = Hand::new();
+        let content = || Content::Picker(sample_picker());
+        bench.open(PICKER, content());
+        bench.probe.wait(Duration::from_millis(100));
+        bench.signals.borrow_mut().clear();
+        hand.send(KEY_PRESS_EVENT, DIGIT_1 + 8, 0, 0);
+        // Longer than the keyboard waits before it repeats a key.
+        bench.probe.wait(Duration::from_millis(1000));
+        assert_eq!(bench.changes().len(), 1);
+        // The next question comes while the key is still down.
+        bench.open(PICKER, content());
+        bench.probe.wait(Duration::from_millis(500));
+        assert_eq!(bench.changes(), []);
+        hand.send(KEY_RELEASE_EVENT, DIGIT_1 + 8, 0, 0);
+        bench.settle();
+        hand.keys(&[DIGIT_1]);
+        assert_eq!(bench.changes().len(), 1);
+    }
+
+    fn the_picker_is_at_the_pointer(bench: &mut Bench) {
+        let hand = Hand::new();
+        // Without a window manager the window begins at the corner.
+        for (x, y) in [(700, 300), (5, 300), (1395, 990)] {
+            hand.point(x, y);
+            bench.open(PICKER, Content::Picker(sample_picker()));
+            bench.probe.wait(Duration::from_millis(200));
+            let [left, top, width, height] = bench.probe.area(PICKER).expect("the picker");
+            let (x, y) = (i32::from(x), i32::from(y));
+            assert!(
+                left >= 0 && left + width <= 1400,
+                "{left} and {width} at {x}"
+            );
+            assert!(
+                top >= 0 && top + height <= 1000,
+                "{top} and {height} at {y}"
+            );
+            assert!(
+                (left..=left + width).contains(&x),
+                "{left} and {width} at {x}"
+            );
+            let distance = (top - y).max(y - top - height);
+            assert_eq!(distance, 12, "{top} and {height} at {y}");
+        }
+        hand.point(700, 300);
+    }
+
+    fn the_held_keys_are_explained(bench: &mut Bench) {
+        let hand = Hand::new();
+        let picker = sample_picker();
+        bench.open(PICKER, Content::Picker(picker.clone()));
+        bench.probe.wait(Duration::from_millis(100));
+        for held in &picker.held {
+            let code = code_of(held.modifier);
+            assert!(!bench.lines().contains(&held.label), "{}", held.label);
+            hand.send(KEY_PRESS_EVENT, code + 8, 0, 0);
+            bench.settle();
+            assert!(bench.lines().contains(&held.label), "{}", held.label);
+            hand.send(KEY_RELEASE_EVENT, code + 8, 0, 0);
+            bench.settle();
+        }
+        // Each entry has the menu of the description.
+        let mut menus = 0;
+        for entry in picker.entries.iter().filter(|entry| !entry.menu.is_empty()) {
+            menus += 1;
+            assert!(bench.probe.press(PICKER, entry.key.as_str()));
+        }
+        assert!(menus > 0);
+        bench.changes();
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
         for is_dark in [false, true] {
             bench.probe.dark(is_dark);
@@ -522,6 +728,10 @@ mod linux {
                     println!("{}", file.display());
                 }
             }
+            bench.open(PICKER, Content::Picker(sample_picker()));
+            bench.probe.wait(Duration::from_millis(300));
+            let file = folder.join(format!("picker-{look}.png"));
+            bench.probe.photograph(PICKER, &file).expect("a picture");
             for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
                 if !FORMS.contains(&surface) {
                     continue;
@@ -539,7 +749,10 @@ mod linux {
     /// Shows a sample to a person. Nothing answers, so a switch stays as the
     /// user left it.
     fn try_window(bench: &mut Bench, name: &str, page: Option<&str>) {
-        let surface = FORMS.into_iter().find(|surface| surface.name() == name);
+        let surface = FORMS
+            .into_iter()
+            .chain([PICKER])
+            .find(|surface| surface.name() == name);
         let surface = surface.expect("the name of a surface, such as \"rule editor\"");
         bench.open(surface, samples::content(surface));
         if let Some(page) = page {
@@ -584,7 +797,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 10] = [
+        let tests: [(&str, Test); 14] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             (
@@ -607,6 +820,13 @@ mod linux {
                 "every_page_fits_a_narrow_window",
                 every_page_fits_a_narrow_window,
             ),
+            ("the_picker_takes_the_keys", the_picker_takes_the_keys),
+            (
+                "a_key_that_stays_down_chooses_once",
+                a_key_that_stays_down_chooses_once,
+            ),
+            ("the_picker_is_at_the_pointer", the_picker_is_at_the_pointer),
+            ("the_held_keys_are_explained", the_held_keys_are_explained),
         ];
         for (name, test) in tests {
             test(&mut bench);
