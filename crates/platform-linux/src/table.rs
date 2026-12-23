@@ -14,6 +14,7 @@ use crate::field::{self, Late, label, name};
 use crate::images;
 use crate::list::Small;
 use crate::menu::{self, Menu};
+use crate::search::on_find;
 use crate::shell::{change, press, with};
 
 /// The end of the list that is in view.
@@ -677,18 +678,10 @@ fn keep_end(place: &gtk::Adjustment, follows: bool) {
 /// Ctrl+F goes to the search, and so does a text that is typed in the list.
 fn begin_search(search: &gtk::SearchEntry, root: &adw::ToolbarView) {
     search.set_key_capture_widget(Some(root));
-    let keys = gtk::ShortcutController::new();
-    keys.set_scope(gtk::ShortcutScope::Managed);
-    let action = gtk::CallbackAction::new({
-        let search = search.clone();
-        move |_, _| {
-            search.grab_focus();
-            glib::Propagation::Stop
-        }
+    let search = search.clone();
+    on_find(root, move || {
+        search.grab_focus();
     });
-    let trigger = gtk::ShortcutTrigger::parse_string("<Control>f");
-    keys.add_shortcut(gtk::Shortcut::new(trigger, Some(action)));
-    root.add_controller(keys);
 }
 
 #[cfg(feature = "probe")]

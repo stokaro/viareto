@@ -3,13 +3,15 @@
 //! Rows come and go while the user works. The others stay where they are, so
 //! they keep the keyboard and the page keeps its place.
 
+use std::cell::Cell;
+
 use viareto_ui_model::{Control, Key, Row, Section, Surface, Tone};
-use windows_core::{Interface, Result};
+use windows_core::{IInspectable, Interface, Result};
 
 use crate::field::{Field, Kind, Late, kind};
 use crate::list::List;
 use crate::native::winui::*;
-use crate::ui::{Look, arrange, label, set_visible_text};
+use crate::ui::{Look, arrange, handler, keep, label, set_visible_text};
 
 /// What a section says before its rows.
 struct Head {
@@ -80,6 +82,15 @@ impl Placed {
     }
 }
 
+fn reveal(row: &FrameworkElement) -> Result<()> {
+    row.StartBringIntoView()?;
+    // A row can have nothing for the keyboard, such as a text to read.
+    if let Ok(first) = FocusManager::FindFirstFocusableElement(row) {
+        first.cast::<UIElement>()?.Focus(FocusState::Keyboard)?;
+    }
+    Ok(())
+}
+
 /// The rows of a page, or of a dialog.
 pub struct Body {
     surface: Surface,
@@ -117,6 +128,28 @@ impl Body {
             heads: Vec::new(),
             rows: Vec::new(),
         })
+    }
+
+    /// Scrolls to a row and gives it the keyboard.
+    pub fn go_to(&self, key: &Key) -> Result<()> {
+        let mut rows = self.rows.iter();
+        let Some(row) = rows.find(|row| row.key == *key) else {
+            return Ok(());
+        };
+        let row: FrameworkElement = row.element()?.cast()?;
+        if row.IsLoaded()? {
+            return reveal(&row);
+        }
+        let is_done = Cell::new(false);
+        keep(
+            row.Loaded(handler(move |row: &IInspectable, _: &RoutedEventArgs| {
+                // The row can come back to the screen later.
+                if is_done.replace(true) {
+                    return Ok(());
+                }
+                reveal(&row.cast()?)
+            })),
+        )
     }
 
     /// Brings the page to the state of the description.

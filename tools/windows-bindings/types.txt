@@ -7,7 +7,7 @@ Microsoft.UI.Xaml.{
     WindowActivatedEventArgs, WindowActivationState, WindowEventArgs, XamlRoot
 }
 Microsoft.UI.Xaml.Controls.{
-    AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs, AutoSuggestionBoxTextChangeReason, Border,
+    AutoSuggestBox, AutoSuggestBoxQuerySubmittedEventArgs, AutoSuggestBoxTextChangedEventArgs, AutoSuggestionBoxTextChangeReason, Border,
     Button, ColumnDefinition, ColumnDefinitionCollection, ComboBox, ComboBoxItem, ContentControl,
     ContentDialog, ContentDialogButton, ContentDialogButtonClickEventArgs,
     ContentDialogClosedEventArgs, ContentDialogClosingEventArgs, ContentDialogResult, Control, DragItemsCompletedEventArgs,
