@@ -282,6 +282,35 @@ pub fn chromium_profiles(local_state: &[u8], data: &Path) -> Vec<Profile> {
     profiles
 }
 
+/// Chromium starts a page as an app with this switch.
+pub const WEB_APP: &str = "--app-id=";
+
+/// The page a web app of Chromium begins with. It opens the first page of the
+/// app instead of a link that is an argument of its own. The switch takes one
+/// link. <https://chromium.googlesource.com/chromium/src/+/main/chrome/common/chrome_switches.cc>
+pub const WEB_APP_PAGE: &str = "--app-launch-url-for-shortcuts-menu-item=";
+
+/// The profile that a web app starts with on macOS, from the `Local State`
+/// file of its browser. An app can be in several profiles. Then it is one of
+/// those that were open when the app ended.
+pub fn profile_of_web_app(local_state: &[u8], app: &str) -> Option<ProfileId> {
+    let state = serde_json::from_slice::<Value>(local_state).ok()?;
+    let list = |name: &str| -> Vec<String> {
+        let folders = state["app_shims"][app][name].as_array();
+        let folders = folders.into_iter().flatten().filter_map(Value::as_str);
+        folders
+            .filter(|folder| is_plain_name(folder))
+            .map(str::to_owned)
+            .collect()
+    };
+    let installed = list("installed_profiles");
+    let last = list("last_active_profiles")
+        .into_iter()
+        .find(|folder| installed.contains(folder));
+    last.or_else(|| installed.into_iter().next())
+        .map(ProfileId::new)
+}
+
 /// A profile in the `profiles.ini` of a Firefox browser.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Listed {
@@ -551,6 +580,28 @@ mod tests {
 
         let safari = place("com.apple.Safari", Family::Safari, None);
         assert_eq!(arguments(&safari, &links, window), [a, b]);
+    }
+
+    #[test]
+    fn a_web_app_starts_with_a_profile_that_has_it() {
+        let find = |shims: &str| {
+            let state = format!(r#"{{ "app_shims": {{ "abc": {shims} }} }}"#);
+            profile_of_web_app(state.as_bytes(), "abc").map(|id| id.to_string())
+        };
+        let two = r#"{ "installed_profiles": ["Default", "Profile 2"], "last_active_profiles": ["Gone", "Profile 2"] }"#;
+        assert_eq!(find(two).unwrap(), "Profile 2");
+        let first =
+            r#"{ "installed_profiles": ["Profile 1", "Default"], "last_active_profiles": [] }"#;
+        assert_eq!(find(first).unwrap(), "Profile 1");
+        for nothing in [
+            "null",
+            "{}",
+            r#"{ "installed_profiles": [] }"#,
+            r#"{ "installed_profiles": ["../Other", 3], "last_active_profiles": ["../Other"] }"#,
+        ] {
+            assert_eq!(find(nothing), None, "{nothing}");
+        }
+        assert_eq!(profile_of_web_app(b"no JSON", "abc"), None);
     }
 
     #[test]
