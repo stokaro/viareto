@@ -247,6 +247,18 @@ mod windows {
             self.probe.wait(Duration::from_millis(400));
         }
 
+        /// Waits for a control to get the keyboard. A part of WinUI has the
+        /// name that it has there.
+        #[track_caller]
+        fn wait_for_focus(&self, key: &str) {
+            let start = Instant::now();
+            while self.probe.focused().as_deref() != Some(key) {
+                let has_time = start.elapsed() < Duration::from_secs(5);
+                assert!(has_time, "{key}: {:?}", self.probe.focused());
+                self.settle();
+            }
+        }
+
         /// Points at a line, near its start.
         fn point_at(&self, surface: Surface, line: &str) {
             let [left, top, _, bottom] = self.probe.bounds(surface, line).expect(line);
@@ -700,7 +712,8 @@ mod windows {
             "{:#?}",
             bench.lines()
         );
-        // The Escape key is the way out.
+        // The Escape key is the way out, once the question has the keyboard.
+        bench.wait_for_focus("CloseButton");
         probe::keys(&[ESCAPE]);
         assert_eq!(bench.changes(), [pressed("cancel")]);
         // Many of them come before the window has shown any.
