@@ -3,6 +3,7 @@
 mod bundle;
 mod extension;
 mod layers;
+mod runtime;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -26,9 +27,12 @@ Usage: cargo xtask <command> [options]
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
   extension    Make the store packages of the browser extension in target/extension
+  windows-runtime
+               Bring the WinUI files for the Windows shell to target/windows-runtime
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
 check/build/test/bundle: [--target TARGET] [--release]
+windows-runtime: [--target TARGET]
 Other commands take no options.
 
 Cross-compilation requires an installed target and its toolchain; test requires
@@ -62,9 +66,10 @@ fn execute() -> Result<()> {
         return Ok(());
     }
     let options = parse_options(args)?;
-    let takes_options = matches!(command.as_str(), "check" | "build" | "test" | "bundle");
-    if !takes_options && (options.target.is_some() || options.release) {
-        return Err(format!("{command} takes no options").into());
+    let takes_profile = matches!(command.as_str(), "check" | "build" | "test" | "bundle");
+    let takes_target = takes_profile || command == "windows-runtime";
+    if (options.release && !takes_profile) || (options.target.is_some() && !takes_target) {
+        return Err(format!("{command} does not take these options").into());
     }
     let root = workspace_root()?;
     match command.as_str() {
@@ -76,6 +81,7 @@ fn execute() -> Result<()> {
         "test" => cargo(&root, &options, TESTS),
         "bundle" => bundle::bundle(&root, &options),
         "extension" => extension::extension(&root),
+        "windows-runtime" => runtime::runtime(&root, &options),
         "ci-matrix" => ci_matrix(&root),
         other => Err(format!("unknown command {other:?}; try cargo xtask --help").into()),
     }

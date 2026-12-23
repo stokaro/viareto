@@ -7,11 +7,32 @@ rust-version.workspace = true
 license = "LicenseRef-PolyForm-Strict-1.0.0"
 publish = false
 repository.workspace = true
+# Not a library to link with: the build script tells the one of the
+# application where the manifest is, which Cargo allows with this name only.
+links = "viareto-windows-runtime"
 
-[dependencies]
+[features]
+# Reads and uses the windows the way a person does, for the tests.
+probe = []
+
+# The crate is empty on the other systems.
+[target.'cfg(windows)'.dependencies]
 viareto-ui-model.workspace = true
+windows = { workspace = true, features = ["Win32_System_Com"] }
+windows-collections.workspace = true
+windows-core.workspace = true
+windows-future.workspace = true
+windows-numerics.workspace = true
+windows-reference.workspace = true
+windows-time.workspace = true
 
-# The private windows module will be this crate's only Win32 boundary.
+# WinUI needs a manifest in the program and a thread of its own.
+[[test]]
+name = "shell"
+harness = false
+required-features = ["probe"]
+
+# The private native module is this crate's only place for unsafe code.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

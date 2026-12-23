@@ -87,6 +87,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme dbus-daemon xclip xvfb xauth
+      - name: Bring the files of WinUI
+        if: runner.os == 'Windows'
+        run: cargo xtask windows-runtime --target "$TARGET"
       - name: Format, layers, parity, Clippy, tests and build
         run: |
           screen=()

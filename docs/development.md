@@ -4,7 +4,13 @@
 
 Install [rustup](https://rustup.rs). The repository pins Rust **1.100.1** in `rust-toolchain.toml`; rustup selects it, with Clippy and rustfmt.
 
-The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. The macOS shell needs the macOS SDK. The Windows shell will name its prerequisites here when it starts to use them.
+The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. The macOS shell needs the macOS SDK. The Windows shell needs the files of WinUI beside the program:
+
+```sh
+cargo xtask windows-runtime       # once, and again when its version changes
+```
+
+The command downloads 170 MB from nuget.org, compares the checksum and leaves 60 MB in `target/windows-runtime`. The next build puts them beside the program. Without them everything compiles, and the windows do not start.
 
 The Linux shell needs GTK 4.12 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
 
@@ -23,6 +29,7 @@ cargo xtask test
 cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
 cargo xtask extension             # the packages of the browser extension
+cargo xtask windows-runtime       # the files of WinUI, with --target from another system
 ```
 
 `check` is the gate before a code PR. Every Cargo command it starts uses `--locked`. `check`, `build` and `test` take `--target` and `--release`; a target other than the host needs its Rust target and linker, and its tests need a machine that can run them.
@@ -72,6 +79,22 @@ VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-noreset" cargo test -p viareto-platform-l
 The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes.
 
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
+
+### Trying the Windows windows
+
+`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there.
+
+`cargo clippy -p viareto-platform-windows --target aarch64-pc-windows-msvc` checks the shell on any system that has the Rust target.
+
+When the shell uses a new class or a new member of WinUI, the bindings have to be written again. This works on any system:
+
+```sh
+cargo xtask windows-runtime --target aarch64-pc-windows-msvc
+cd tools/windows-bindings
+cargo run --release
+```
+
+A class that `types.txt` does not have is not found by the compiler. Add it there first.
 
 ### Trying a Linux desktop without a monitor
 

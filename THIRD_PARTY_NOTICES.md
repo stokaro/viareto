@@ -252,6 +252,8 @@ These crates are part of a build for at least one supported target, or run durin
 | windows-collections | 0.101.0 | MIT OR Apache-2.0 |
 | windows-core | 0.101.0 | MIT OR Apache-2.0 |
 | windows-future | 0.101.0 | MIT OR Apache-2.0 |
+| windows-implement | 0.101.0 | MIT OR Apache-2.0 |
+| windows-interface | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-numerics | 0.101.0 | MIT OR Apache-2.0 |
@@ -290,6 +292,12 @@ These crates are part of a build for at least one supported target, or run durin
 `Cargo.lock` is the exact list. The table is maintained by hand until the generated license inventory of [#4](https://github.com/stokaro/viareto/issues/4) replaces it; that inventory will also ship the full license texts in every package.
 
 `libsqlite3-sys` contains the source of SQLite, which is in the public domain. `rquickjs-sys` contains the source of QuickJS-ng, which is under the MIT license, copyright Fabrice Bellard, Charlie Gordon, Ben Noordhuis and Saúl Ibarra Corretgé.
+
+## Files from Microsoft
+
+The desktop program for Windows needs files of the Windows App SDK 2.7.2 beside it, which `cargo xtask windows-runtime` takes from the package [Microsoft.WindowsAppSDK.Runtime](https://www.nuget.org/packages/Microsoft.WindowsAppSDK.Runtime/2.7.2). They are not in this repository. They are not open source either: the license terms of the package allow an application to distribute them unmodified, under conditions in its section 3. The command puts these terms and Microsoft's own notices next to the files, as `windows-app-sdk-license.txt` and `windows-app-sdk-notice.txt`, and a package of Viareto has to contain both.
+
+`crates/platform-windows/src/native/winui.rs` is generated from the metadata in the same package: the names, the numbers and the order of functions that a program needs to call WinUI.
 
 ## Source and data from other projects
 

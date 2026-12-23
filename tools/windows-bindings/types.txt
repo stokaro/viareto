@@ -1,0 +1,65 @@
+Microsoft.UI.Xaml.{
+    Application, ApplicationInitializationCallback, ApplicationInitializationCallbackParams,
+    CornerRadius, DataTemplate, DependencyObject, DispatcherShutdownMode, DragEventArgs,
+    ElementTheme, FocusState, FrameworkElement, GridLength, GridUnitType, IApplicationOverrides,
+    LaunchActivatedEventArgs, ResourceDictionary, RoutedEventArgs, SizeChangedEventArgs, Style,
+    Thickness, ThicknessHelper, UIElement, UnhandledExceptionEventArgs, Visibility, Window,
+    WindowActivatedEventArgs, WindowActivationState, WindowEventArgs, XamlRoot
+}
+Microsoft.UI.Xaml.Controls.{
+    AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs, AutoSuggestionBoxTextChangeReason, Border,
+    Button, ColumnDefinition, ColumnDefinitionCollection, ComboBox, ComboBoxItem, ContentControl,
+    ContentDialog, ContentDialogButton, ContentDialogButtonClickEventArgs,
+    ContentDialogClosingEventArgs, ContentDialogResult, Control, DragItemsCompletedEventArgs,
+    DragItemsStartingEventArgs, FontIcon, FontIconSource, Grid, HyperlinkButton, IconElement,
+    IconSource, Image, ImageIcon, InfoBadge, InfoBar, InfoBarSeverity, ItemCollection,
+    ItemsControl, ItemsStackPanel, ListView, ListViewBase, ListViewHeaderItem, ListViewItem,
+    ListViewSelectionMode, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, MenuFlyoutPresenter,
+    MenuFlyoutSeparator, MenuFlyoutSubItem, NavigationView, NavigationViewBackButtonVisible,
+    NavigationViewItem, NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,
+    Orientation, Panel, RadioMenuFlyoutItem, RowDefinition, RowDefinitionCollection,
+    ScrollBarVisibility, ScrollMode, ScrollViewer, ScrollViewerViewChangedEventArgs,
+    SelectionChangedEventArgs, SelectionMode, StackPanel, SymbolIcon, TextBlock, TextBox,
+    TextChangedEventArgs, TitleBar, ToggleMenuFlyoutItem, ToggleSwitch, ToolTip, ToolTipService,
+    UIElementCollection, VirtualizingStackPanel, XamlControlsResources
+}
+Microsoft.UI.Xaml.Controls.Primitives.{
+    ButtonBase, DragDeltaEventArgs, FlyoutBase, FlyoutBaseClosingEventArgs, FlyoutPlacementMode,
+    FlyoutShowMode, FlyoutShowOptions, Popup, Selector, SelectorItem, Thumb, ToggleButton
+}
+Microsoft.UI.Xaml.Input.{
+    ContextRequestedEventArgs, DoubleTappedRoutedEventArgs, FindNextElementOptions, FocusManager,
+    FocusNavigationDirection, KeyEventHandler, KeyRoutedEventArgs, KeyboardAccelerator,
+    KeyboardAcceleratorInvokedEventArgs, KeyboardNavigationMode, PointerRoutedEventArgs,
+    RightTappedRoutedEventArgs
+}
+Microsoft.UI.Xaml.Media.{
+    Brush, CompositionTarget, DesktopAcrylicBackdrop, FontFamily, ImageSource, MicaBackdrop,
+    RenderedEventArgs, RenderingEventArgs, SolidColorBrush, Stretch, SystemBackdrop,
+    VisualTreeHelper
+}
+Microsoft.UI.Xaml.Media.Imaging.{BitmapImage, BitmapSource, RenderTargetBitmap, WriteableBitmap}
+Microsoft.UI.Xaml.Automation.{AutomationProperties}
+Microsoft.UI.Xaml.Automation.Peers.{
+    AutomationHeadingLevel, AutomationNotificationKind, AutomationNotificationProcessing,
+    AutomationPeer, FrameworkElementAutomationPeer
+}
+Microsoft.UI.Xaml.Markup.{IXamlMetadataProvider, IXamlType, XamlReader, XmlnsDefinition}
+Microsoft.UI.Xaml.XamlTypeInfo.{XamlControlsXamlMetaDataProvider}
+Microsoft.UI.Dispatching.{
+    DispatcherQueue, DispatcherQueueController, DispatcherQueueHandler, DispatcherQueuePriority,
+    DispatcherQueueTimer
+}
+Microsoft.UI.Windowing.{
+    AppWindow, AppWindowClosingEventArgs, AppWindowPresenter, AppWindowTitleBar, DisplayArea,
+    DisplayAreaFallback, IconShowOptions, OverlappedPresenter, OverlappedPresenterState,
+    TitleBarHeightOption, TitleBarTheme
+}
+Microsoft.UI.Input.{InputKeyboardSource, PointerPoint, PointerPointProperties}
+Microsoft.UI.{Colors, WindowId}
+Windows.UI.Core.{CoreVirtualKeyStates}
+Windows.Graphics.{PointInt32, RectInt32, SizeInt32}
+Windows.Foundation.{Point, PropertyValue, Rect, Size}
+Windows.System.{VirtualKey, VirtualKeyModifiers}
+Windows.UI.Text.{FontStyle, FontWeight}
+Windows.Storage.Streams.{IBuffer}
