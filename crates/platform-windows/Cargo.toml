@@ -14,7 +14,6 @@ links = "viareto-windows-runtime"
 [features]
 # Reads and uses the windows the way a person does, for the tests.
 probe = [
-    "windows/Win32_Graphics_Dwm",
     "windows/Win32_System_Com_StructuredStorage",
     "windows/Win32_System_Ole",
     "windows/Win32_System_Variant",
@@ -25,8 +24,10 @@ probe = [
 [target.'cfg(windows)'.dependencies]
 viareto-ui-model.workspace = true
 windows = { workspace = true, features = [
+    "ApplicationModel_DataTransfer",
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Imaging",

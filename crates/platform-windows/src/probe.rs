@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use viareto_ui_model::Surface;
 use windows::Win32::UI::Accessibility::{
@@ -17,7 +17,9 @@ use crate::native::hand::{self, Reader, Seen, Way};
 use crate::native::win32;
 use crate::shell::{self, on_main};
 
-pub use crate::native::hand::{keys, point, press as press_pointer, release, stranger, write};
+pub use crate::native::hand::{
+    hold, keys, let_go, point, press as press_pointer, release, stranger, write,
+};
 
 pub struct Probe {
     reader: Reader,
@@ -52,6 +54,11 @@ impl Probe {
     fn handle(&self, surface: Surface) -> Option<u64> {
         ask(move || {
             let window = shell::with(|state| {
+                if let Some(panel) = &state.picker
+                    && surface == Surface::Picker
+                {
+                    return panel.frame.as_ref().map(|_| panel.window.clone());
+                }
                 let mut windows = state.windows.iter();
                 let window = windows.find(|window| window.frame.surface == surface)?;
                 Some(window.window.clone())
@@ -159,16 +166,31 @@ impl Probe {
             .is_some_and(|line| line.act(Way::Select).is_ok())
     }
 
-    /// The first element of all windows for which this is so.
+    /// The first element of all windows for which this is so. A menu and a
+    /// list of options need a moment to open.
     fn anywhere(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {
-        let mut waiting = self.reader.windows().ok()?;
-        while let Some(seen) = waiting.pop() {
-            if is_it(&seen) {
-                return Some(seen);
+        self.soon(|| {
+            let mut waiting = self.reader.windows().ok()?;
+            while let Some(seen) = waiting.pop() {
+                if is_it(&seen) {
+                    return Some(seen);
+                }
+                waiting.extend(self.reader.children(&seen));
             }
-            waiting.extend(self.reader.children(&seen));
+            None
+        })
+    }
+
+    /// Looks again until there is something, for five seconds at most.
+    fn soon<T>(&self, look: impl Fn() -> Option<T>) -> Option<T> {
+        let start = Instant::now();
+        loop {
+            let seen = look();
+            if seen.is_some() || start.elapsed() > Duration::from_secs(5) {
+                return seen;
+            }
+            self.wait(Duration::from_millis(100));
         }
-        None
     }
 
     /// Opens the menu of a line in a list.
@@ -180,6 +202,11 @@ impl Probe {
 
     /// The names in the menu that is open.
     pub fn menu(&self) -> Vec<String> {
+        let names = self.soon(|| Some(self.commands()).filter(|names| !names.is_empty()));
+        names.unwrap_or_default()
+    }
+
+    fn commands(&self) -> Vec<String> {
         let mut names = Vec::new();
         let mut waiting = self.reader.windows().unwrap_or_default();
         waiting.reverse();
@@ -230,6 +257,12 @@ impl Probe {
         hand::frame(self.handle(surface)?).ok()
     }
 
+    /// The part of the screen for windows, where the pointer is.
+    pub fn area(&self) -> (i32, i32, i32, i32, f64) {
+        let area = win32::area_at(win32::pointer());
+        (area.left, area.top, area.right, area.bottom, area.scale)
+    }
+
     /// Gives the window a size, in points of the usual scale.
     pub fn resize(&self, surface: Surface, width: f64, height: f64) {
         let Some(handle) = self.handle(surface) else {
@@ -251,6 +284,12 @@ impl Probe {
             }
         });
         self.wait(Duration::from_millis(200));
+    }
+
+    /// Writes a picture of the whole screen.
+    pub fn screen(&self, file: &Path) {
+        let (left, top, right, bottom, _) = self.area();
+        hand::picture([left, top, right, bottom], file).expect("the picture is written");
     }
 
     /// Writes a picture of a window, with what stands in front of it.

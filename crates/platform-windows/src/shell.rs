@@ -11,6 +11,7 @@ use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Signal, Surfa
 
 use crate::NoWindows;
 use crate::native::application;
+use crate::picker::{self, Panel};
 use crate::window::{self, Window};
 use crate::{keys, ui};
 
@@ -20,6 +21,8 @@ type Report = Rc<dyn Fn(Signal)>;
 pub struct State {
     report: Option<Report>,
     pub windows: Vec<Window>,
+    /// The window of the picker. It is hidden between two questions.
+    pub picker: Option<Panel>,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, (f64, f64))>,
 }
@@ -51,7 +54,9 @@ pub fn report(signal: Signal) {
 /// none while the shell itself changes the window.
 pub fn act(surface: Surface, action: Action) {
     let serial = with(|state| {
-        let mut frames = state.windows.iter().map(|window| &window.frame);
+        let picker = state.picker.as_ref().and_then(|panel| panel.frame.as_ref());
+        let windows = state.windows.iter().map(|window| &window.frame);
+        let mut frames = windows.chain(picker);
         let frame = frames.find(|frame| frame.surface == surface)?;
         Some(frame.serial)
     });
@@ -75,13 +80,17 @@ pub fn press(surface: Surface, key: &Key) {
 pub fn show(frame: Frame) {
     match &frame.content {
         Content::Form(_) => window::show_form(frame),
+        Content::Picker(_) => picker::show(frame),
         // `surfaces` says that the shell does not draw these yet.
-        Content::Table(_) | Content::Picker(_) | Content::Tray(_) => {}
+        Content::Table(_) | Content::Tray(_) => {}
     }
 }
 
 pub fn hide(surface: Surface) {
-    window::hide(surface);
+    match surface {
+        Surface::Picker => picker::hide(),
+        _ => window::hide(surface),
+    }
 }
 
 pub fn quit() {
@@ -89,12 +98,17 @@ pub fn quit() {
     for window in with(|state| std::mem::take(&mut state.windows)) {
         ui::failed(window.close());
     }
+    if let Some(panel) = with(|state| state.picker.take()) {
+        ui::failed(panel.window.Close());
+    }
     application::exit();
 }
 
 pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoWindows> {
     with(|state| state.report = Some(Rc::new(signals)));
     application::run(|| {
+        // The first question comes as fast as the others.
+        on_main(picker::prepare);
         report(Signal::Started);
         Ok(())
     })

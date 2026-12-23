@@ -1,13 +1,17 @@
 //! The keyboard, the screens and the place of a window.
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX,
+    MapVirtualKeyExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetForegroundWindow};
 use windows_core::BOOL;
@@ -111,12 +115,36 @@ pub fn to_front(window: u64) {
     let _ = unsafe { SetForegroundWindow(handle(window)) };
 }
 
+/// Gives a window without a title bar the round corners of Windows 11. The
+/// older one has none, and refuses.
+pub fn round(window: u64) {
+    let corner = DWMWCP_ROUND;
+    let size = size_of_val(&corner) as u32;
+    // SAFETY: the value is ours, has this size and lives until the call
+    // returns. The function takes any handle.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            handle(window),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const corner).cast(),
+            size,
+        )
+    };
+}
+
 /// Whether a key was down when the user did what the window handles now. `key`
 /// is a virtual key code.
 pub fn is_down(key: u16) -> bool {
     // SAFETY: the function takes any code and touches no memory of ours.
     let state = unsafe { GetKeyState(i32::from(key)) };
     // The highest bit is the state; the lowest one is a past press.
+    state < 0
+}
+
+/// Whether a key is down at this moment.
+pub fn is_down_now(key: u16) -> bool {
+    // SAFETY: as above.
+    let state = unsafe { GetAsyncKeyState(i32::from(key)) };
     state < 0
 }
 
