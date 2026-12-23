@@ -830,6 +830,41 @@ fn the_menu_sets_the_primary_browser_and_starts_browsers() {
 }
 
 #[test]
+fn a_browser_starts_from_a_menu_of_its_own_where_no_held_key_is_known() {
+    for is_known in [true, false] {
+        let prepare = |system: &FakeSystem| {
+            if !is_known {
+                *system.keys.borrow_mut() = Availability::unavailable("Wayland does not tell");
+            }
+        };
+        let firefox = |settings: &mut Settings| settings.primary = Some(Target::browser("firefox"));
+        let mut bench = Bench::started(Platform::Linux, true, prepare, firefox);
+        let mut starts = Vec::new();
+        for entry in &bench.tray().entries {
+            match entry {
+                Entry::Submenu(submenu) => starts.extend(submenu.entries.clone()),
+                Entry::Command(command) => assert!(is_known || command.alternate.is_none()),
+                _ => {}
+            }
+        }
+        if is_known {
+            assert_eq!(starts, []);
+            continue;
+        }
+        let key = |entry: &Entry| match entry {
+            Entry::Command(command) => command.key.clone(),
+            other => panic!("{other:?}"),
+        };
+        let keys: Vec<Key> = starts.iter().map(key).collect();
+        assert_eq!(keys[0].as_str(), "start/browser:firefox");
+        assert_eq!(keys.len(), 5);
+        bench.press(Surface::TrayMenu, "start/browser:safari", &[]);
+        assert_eq!(bench.opened(), [to("Safari", &[])]);
+        assert_eq!(bench.commands().1, ["primary/browser:firefox"]);
+    }
+}
+
+#[test]
 fn the_menu_shows_what_is_installed_when_it_opens() {
     let mut bench = Bench::new(|_| {});
     bench.system.browsers.borrow_mut().remove(0);

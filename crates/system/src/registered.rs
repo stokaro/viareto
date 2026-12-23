@@ -200,11 +200,6 @@ pub fn arguments(command: &str, link: &str) -> Vec<String> {
     arguments
 }
 
-/// The words of a text with arguments only, as a shortcut has it.
-pub fn arguments_of(text: &str) -> Vec<String> {
-    split(&format!("\"\" {text}")).into_iter().skip(1).collect()
-}
-
 /// Splits a command the way a Windows program splits its own command line:
 /// backslashes count only before a quote.
 /// <https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments>

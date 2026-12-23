@@ -709,6 +709,7 @@ impl<S: Store> App<S> {
             menu::FEEDBACK => self.open_page(FEEDBACK_PAGE),
             menu::QUIT => self.leave(),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
+                Some(Entered::Start(place)) => self.start(Job::Start(place)),
                 Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
                     self.start(Job::Start(place));
                 }

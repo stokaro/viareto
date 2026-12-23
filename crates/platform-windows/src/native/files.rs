@@ -2,7 +2,7 @@
 //! windows go on.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,10 +13,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOLDERID_AppsFolder, FOS_ALLNONSTORAGEITEMS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
-    FOS_NOCHANGEDIR, FOS_NODEREFERENCELINKS, FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog,
-    IFileDialog, IShellItem, KF_FLAG_DONT_VERIFY, SHGetKnownFolderItem, SIGDN, SIGDN_FILESYSPATH,
-    SIGDN_PARENTRELATIVEPARSING,
+    FOLDERID_CommonPrograms, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+    FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog, IShellItem, KF_FLAG_DEFAULT,
+    SHGetKnownFolderItem, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows_core::{Error, HSTRING, PCWSTR, Result};
@@ -25,8 +24,7 @@ use windows_core::{Error, HSTRING, PCWSTR, Result};
 #[derive(Clone, Debug)]
 pub enum Use {
     Open,
-    /// Starts in the folder of all apps, which has what the start menu shows.
-    /// An app there is no file: its path is one of the shell.
+    /// Starts where the start menu has its apps.
     App,
     /// With this name.
     Save(String),
@@ -94,21 +92,16 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
         Use::Open | Use::App => &FileOpenDialog,
     };
     // SAFETY: this thread has COM, see `ask`. The texts live until the
-    // function returns, and the panel does not outlive it.
+    // function returns, and the panel does not outlive it. The path is given
+    // back once, after it was copied.
     unsafe {
         let dialog: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER)?;
-        let options = dialog.GetOptions()? | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
-        dialog.SetOptions(match panel.purpose {
-            Use::Save(_) => options | FOS_FORCEFILESYSTEM,
-            Use::Open => options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST,
-            // What an app starts with is in its shortcut.
-            Use::App => {
-                (options & !FOS_FORCEFILESYSTEM)
-                    | FOS_ALLNONSTORAGEITEMS
-                    | FOS_NODEREFERENCELINKS
-                    | FOS_FILEMUSTEXIST
-            }
-        })?;
+        let mut options =
+            dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
+        if !matches!(panel.purpose, Use::Save(_)) {
+            options |= FOS_FILEMUSTEXIST;
+        }
+        dialog.SetOptions(options)?;
         dialog.SetTitle(&title)?;
         dialog.SetOkButtonLabel(&accept)?;
         if !filters.is_empty() {
@@ -124,10 +117,10 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
             }
             Use::App => {
                 // Another folder is no reason to show no panel.
-                let apps: Result<IShellItem> =
-                    SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DONT_VERIFY, None);
-                if let Ok(apps) = apps {
-                    let _ = dialog.SetFolder(&apps);
+                let programs: Result<IShellItem> =
+                    SHGetKnownFolderItem(&FOLDERID_CommonPrograms, KF_FLAG_DEFAULT, None);
+                if let Ok(programs) = programs {
+                    let _ = dialog.SetFolder(&programs);
                 }
             }
             Use::Open => {}
@@ -142,25 +135,10 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
             Err(error) if is_canceled(&error) => return Ok(None),
             Err(error) => return Err(error),
         }
-        let chosen = dialog.GetResult()?;
-        match (name(&chosen, SIGDN_FILESYSPATH), &panel.purpose) {
-            (Err(_), Use::App) => {
-                let app = name(&chosen, SIGDN_PARENTRELATIVEPARSING)?;
-                Ok(Some(Path::new("shell:AppsFolder").join(app)))
-            }
-            (path, _) => path.map(Some),
-        }
-    }
-}
-
-fn name(item: &IShellItem, kind: SIGDN) -> Result<PathBuf> {
-    // SAFETY: the system allocates the text, and it is given back once, after
-    // it was copied.
-    unsafe {
-        let name = item.GetDisplayName(kind)?;
+        let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
         let path = PathBuf::from(HSTRING::from_wide(name.as_wide()).to_os_string());
         CoTaskMemFree(Some(name.0.cast()));
-        Ok(path)
+        Ok(Some(path))
     }
 }
 

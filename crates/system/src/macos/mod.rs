@@ -23,7 +23,6 @@ use viareto_core::request::{Key, Keys};
 use viareto_core::target::{AppId, Browser, OpenOptions, ProfileId};
 
 use crate::found::{self, Found};
-use crate::web_app;
 
 pub use login::LoginItem;
 pub use pasteboard::copies;
@@ -118,8 +117,15 @@ impl WebApp {
             .ok_or_else(|| PortError::new("no profile of its browser has the app"))
     }
 
+    /// For a link of another site the browser would show the first page.
     fn arguments(&self, profile: &ProfileId, link: &Link) -> Result<Vec<String>, PortError> {
-        web_app::takes(&self.page, link)?;
+        let site = self.page.url().origin();
+        if link.url().origin() != site {
+            return Err(PortError::new(format!(
+                "it opens only pages of {}",
+                site.unicode_serialization()
+            )));
+        }
         Ok(vec![
             format!("--profile-directory={profile}"),
             format!("{WEB_APP}{}", self.id),
