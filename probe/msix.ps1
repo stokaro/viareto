@@ -7,44 +7,6 @@ $url = "https://archive.mozilla.org/pub/firefox/releases/$version/$kind/multi/Fi
 "get $url"; curl.exe -sL -o firefox.msix $url
 Add-AppxPackage -Path .\firefox.msix
 $package = Get-AppxPackage *Firefox*; $package | Format-List Name, PackageFullName, PackageFamilyName, InstallLocation | Out-String -Width 250
-Add-Type @"
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-[ComImport, Guid("973810ae-9599-4b88-9e4d-6ee98c9552da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IEnumAssocHandlers { [PreserveSig] int Next(uint count, [MarshalAs(UnmanagedType.Interface)] out IAssocHandler handler, out uint got); }
-[ComImport, Guid("F04061AC-1659-4a3f-A954-775AA57FC083"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAssocHandler {
-  [PreserveSig] int GetName([MarshalAs(UnmanagedType.LPWStr)] out string name);
-  [PreserveSig] int GetUIName([MarshalAs(UnmanagedType.LPWStr)] out string name);
-  [PreserveSig] int GetIconLocation([MarshalAs(UnmanagedType.LPWStr)] out string path, out int index);
-  [PreserveSig] int IsRecommended();
-}
-[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IApplicationActivationManager { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string app, [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint process); }
-public static class Shell {
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
-  static extern int SHAssocEnumHandlersForProtocolByApplication(string protocol, ref Guid id, [MarshalAs(UnmanagedType.Interface)] out IEnumAssocHandlers handlers);
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHLoadIndirectString(string s, System.Text.StringBuilder b, int n, IntPtr r);
-  public static List<string> Handlers(string protocol) {
-    var found = new List<string>(); var id = typeof(IEnumAssocHandlers).GUID; IEnumAssocHandlers all;
-    int result = SHAssocEnumHandlersForProtocolByApplication(protocol, ref id, out all);
-    if (result != 0) { found.Add("error " + result.ToString("x")); return found; }
-    IAssocHandler one; uint got;
-    while (all.Next(1, out one, out got) == 0 && got == 1) {
-      string name, ui, icon; int index; one.GetName(out name); one.GetUIName(out ui); one.GetIconLocation(out icon, out index);
-      found.Add(name + " | " + ui + " | " + icon + "," + index + " | " + one.IsRecommended());
-    }
-    return found;
-  }
-  public static string Activate(string app, string arguments) {
-    var manager = (IApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")));
-    uint process; int result = manager.ActivateApplication(app, arguments, 0, out process);
-    return result.ToString("x") + " process " + process;
-  }
-}
-"@
-
 $user = "$($package.PackageFamilyName)!App"
 $program = Join-Path $package.InstallLocation "VFS\ProgramFiles\MozillaFirefox Package Root\firefox.exe"
 function Site { New-Item site\app -ItemType Directory -Force | Out-Null
@@ -60,41 +22,61 @@ function Shown($name) { Get-Process $name -ErrorAction SilentlyContinue | Where-
 function Lines($name) { Get-CimInstance Win32_Process -Filter "name='$name.exe'" | Where-Object { $_.CommandLine -notmatch "contentproc|--type=" } | ForEach-Object { "  $($_.ProcessId) $($_.CommandLine)" } }
 function Stored { foreach ($p in "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)", "$env:APPDATA\Mozilla") { Get-ChildItem $p -Recurse -Filter profiles.ini -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)"; (Get-Content $_.FullName | Select-String "^Path|^\[Install").Line | ForEach-Object { "    $_" } } } }
 function Seen { Start-Sleep 1; "  asked: $((Get-Content site.log | Select-String 'GET (\S+html\S*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) -join ' ')" }
-"== before"; Stored
-"== the program itself, closed: $program $(Test-Path $program)"
-try { $p = Start-Process $program -ArgumentList "http://localhost:8080/one.html" -PassThru -ErrorAction Stop; Start-Sleep 15; "  exited $($p.HasExited) $($p.ExitCode)" } catch { "  $_" }
-Shown firefox; Lines firefox; Stored; Seen
-"== the program itself, it runs"
-try { $p = Start-Process $program -ArgumentList "-new-window", "http://localhost:8080/two.html" -PassThru -ErrorAction Stop; Start-Sleep 5; "  exited $($p.HasExited) $($p.ExitCode)" } catch { "  $_" }
-Shown firefox; Lines firefox; Seen
-"== activation while the program itself runs"
-"  " + [Shell]::Activate($user, '"http://localhost:8080/three.html?a=%20b&c=d"'); Start-Sleep 5; Shown firefox; Lines firefox; Seen
-$mine = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program }; $mine | Stop-Process -Force; Start-Sleep 3
-"== activation, closed"
-"  " + [Shell]::Activate($user, "http://localhost:8080/four.html"); Start-Sleep 12; Shown firefox; Lines firefox; Stored; Seen
-"== the program itself while the activated one runs"
-try { $p = Start-Process $program -ArgumentList "http://localhost:8080/five.html" -PassThru -ErrorAction Stop; Start-Sleep 5; "  exited $($p.HasExited) $($p.ExitCode)" } catch { "  $_" }
-Shown firefox; Lines firefox; Seen
-$mine = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program }; $mine | Stop-Process -Force; Start-Sleep 3
 
-"== web apps"
-foreach ($key in "HKLM:\SOFTWARE\Policies\Google\Chrome", "HKLM:\SOFTWARE\Policies\Microsoft\Edge") { New-Item $key -Force | Out-Null
-  Set-ItemProperty $key WebAppInstallForceList '[{"url":"http://localhost:8080/app/index.html","default_launch_container":"window","create_desktop_shortcut":false}]'
-  Set-ItemProperty $key HideFirstRunExperience 1 -Type DWord }
-$menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
-$known = Get-ChildItem $menu -Recurse -Filter *.lnk | ForEach-Object FullName
-$apps = (Get-Item HKCU:\Software\RegisteredApplications).GetValueNames()
-$chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"; $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-foreach ($browser in $chrome, $edge) { Start-Process $browser -ArgumentList "--no-first-run", "--no-default-browser-check", "about:blank" }
-Start-Sleep 35
-$shell = New-Object -ComObject WScript.Shell
-$new = Get-ChildItem $menu -Recurse -Filter *.lnk | Where-Object { $known -notcontains $_.FullName }
-foreach ($file in $new) { $link = $shell.CreateShortcut($file.FullName); "  $($file.FullName)"; "    $($link.TargetPath)"; "    $($link.Arguments)" }
-"  new registered: $(((Get-Item HKCU:\Software\RegisteredApplications).GetValueNames() | Where-Object { $apps -notcontains $_ }) -join ', ')"
-"  handlers of https"; [Shell]::Handlers("https") | ForEach-Object { "    $_" }
-Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { "  uninstall $($_.PSChildName)"; $k = $_; $k.GetValueNames() | ForEach-Object { "    $_ = $($k.GetValue($_))" } }
-foreach ($file in $new | Where-Object { $_.Name -match "Chat" }) { $link = $shell.CreateShortcut($file.FullName)
-  "== $($link.TargetPath) the link after the arguments"; Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) http://localhost:8080/app/room7.html?last"; Start-Sleep 5; Shown chrome; Shown msedge; Seen
-  "== $($link.TargetPath) the link in the switch"; Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) --app-launch-url-for-shortcuts-menu-item=http://localhost:8080/app/room7.html?switch"; Start-Sleep 5; Shown chrome; Shown msedge; Seen }
+"== rights"; icacls $package.InstallLocation; icacls "C:\Program Files\WindowsApps"
+$cli = (Resolve-Path target\debug\viareto-cli.exe).Path
+New-Item demo -ItemType Directory -Force | Out-Null; $env:VIARETO_DATA_DIR = (Resolve-Path demo).Path
+$program = Join-Path $package.InstallLocation "VFS\ProgramFiles\MozillaFirefox Package Root\firefox.exe"
+$other = "C:\Program Files\Mozilla Firefox\firefox.exe"
+function Quit { Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+function Titles { Get-Process firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "  $($_.Id) '$($_.MainWindowTitle)' $(if ($_.Path -eq $program) { 'package' } else { 'other' })" } }
+function Asked { Start-Sleep 1; "  asked: $((Get-Content site.log | Select-String 'GET (\S+html\S*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) -join ' ')" }
+$b = "http://localhost:8080"
+"== the first start, for the profiles"
+Start-Process $program -ArgumentList "$b/one.html"; Start-Sleep 15; Titles; Quit
+Start-Process $program -ArgumentList '-CreateProfile', 'work'; Start-Sleep 5; Quit; Stored
+"== the list"; & $cli browsers; & $cli browsers --json | Select-String "Mozilla" 
+$list = (& $cli browsers --json | ConvertFrom-Json).browsers
+$found = $list | Where-Object { $_.id -match "MozillaFirefox_" }; $found | ConvertTo-Json -Depth 5
+$ids = $found.profiles | ForEach-Object { $_.id }; $work = $found.profiles | Where-Object { $_.name -eq "work" }; $first = $found.profiles | Where-Object { $_.name -match "release" }
+$rules = @(
+  @{ id = "a"; name = "private"; target = @{ type = "private"; app = $found.id }; matchers = @(@{ type = "prefix"; values = @("$b/two") }) },
+  @{ id = "b"; name = "work"; target = @{ type = "browser"; browser = $found.id; profile = $work.id }; matchers = @(@{ type = "prefix"; values = @("$b/three", "$b/four") }) },
+  @{ id = "c"; name = "release"; target = @{ type = "browser"; browser = $found.id; profile = $first.id }; matchers = @(@{ type = "prefix"; values = @("$b/five") }) })
+$settings = @{ schema_version = 1; links = @{ expand = $false }; primary = @{ type = "browser"; browser = $found.id }; rules = $rules } | ConvertTo-Json -Depth 8
+[IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\settings.json", $settings)
+function Open($what, $page, $wait) { "== $what"; & $cli open "$b/$page"; Start-Sleep $wait; Titles; Lines firefox; Asked }
+Open "closed" "one.html?1" 10
+Open "it runs" "one.html?2" 4
+Open "private" "two.html" 5
+Open "the profile release, it runs" "five.html" 5
+Open "the profile work" "three.html" 10
+Open "the profile work, it runs" "four.html" 5
+Open "without a profile" "one.html?3" 5
+"== start"; & $cli start; Start-Sleep 4; Titles
+Quit
+"== where the pages are"
+foreach ($p in "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)\LocalCache\Roaming\Mozilla\Firefox\Profiles", "$env:APPDATA\Mozilla\Firefox\Profiles") { Get-ChildItem $p -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; $file = Join-Path $_.FullName "places.sqlite"; if (Test-Path $file) { Copy-Item $file places.sqlite -Force; Copy-Item "$file-wal" places.sqlite-wal -Force -ErrorAction SilentlyContinue; python -c "import sqlite3; print('  ', [r[0] for r in sqlite3.connect('places.sqlite').execute('select url from moz_places') if '8080' in r[0]])"; Remove-Item places.sqlite* } } }
+"== a user without the rights of an administrator"
+"@echo off`r`nset VIARETO_DATA_DIR=$env:VIARETO_DATA_DIR`r`nwhoami /groups | findstr /i `"Administrators Mandatory`" > $PWD\user.log 2>&1`r`n`"$cli`" browsers >> $PWD\user.log 2>&1`r`n`"$cli`" open $b/six.html >> $PWD\user.log 2>&1" | Set-Content user.cmd -Encoding ascii
+runas /trustlevel:0x20000 "cmd /c $PWD\user.cmd"; Start-Sleep 20; Get-Content user.log; Titles; Asked
+Quit
+"== beside the ordinary Firefox $(Test-Path $other)"
+Start-Process $other -ArgumentList "$b/six.html?other"; Start-Sleep 12; Titles; Open "the packaged one while the other runs" "one.html?4" 10; & $cli browsers
+Quit
+"== Edge and its web app"
+$key = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"; New-Item $key -Force | Out-Null
+Set-ItemProperty $key WebAppInstallForceList '[{"url":"http://localhost:8080/app/index.html","default_launch_container":"window","create_desktop_shortcut":false}]'
+Set-ItemProperty $key HideFirstRunExperience 1 -Type DWord
+$edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"; $proxy = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe"
+Start-Process $edge -ArgumentList "--no-first-run", "about:blank"; Start-Sleep 30
+$menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"; $file = Get-ChildItem $menu -Recurse -Filter "Test Chat*.lnk" | Select-Object -First 1; "  $($file.FullName)"
+$id = "mngddbpmggnankblpddpmdlnkjlkeolh"; $page = "$b/app/room7.html"
+function Attempt($what, $arguments) { "== $what"; Start-Process $proxy -ArgumentList $arguments; Start-Sleep 5; Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "  '$($_.MainWindowTitle)'" }; Asked }
+Attempt "app-url is the link" "--profile-directory=Default --app-id=$id --app-url=$page`?a"
+Attempt "app-url is the link, with the source" "--profile-directory=Default --app-id=$id --app-url=$page`?b --app-launch-source=4"
+Attempt "the switch without app-url" "--profile-directory=Default --app-id=$id --app-launch-url-for-shortcuts-menu-item=$page`?c"
+Attempt "the switch, another source" "--profile-directory=Default --app-id=$id --app-launch-url-for-shortcuts-menu-item=$page`?d --app-launch-source=9"
+Attempt "app" "--profile-directory=Default --app=$page`?e"
 Stop-Process -Id $server.Id
 exit 0

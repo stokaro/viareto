@@ -331,6 +331,48 @@ mod with_a_fake_browser {
         assert!(resident.0.wait().unwrap().success());
     }
 
+    /// The user clicks while the application ends. The program for a click
+    /// after that does the work itself.
+    #[test]
+    fn no_click_is_lost_when_the_application_ends() {
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            return;
+        }
+        for round in 0..5 {
+            let desk = Desk::new(SETTINGS);
+            let mut resident = wait_for_resident(&desk, desk.command_on_screen(&["--resident"]));
+            let link = |index| format!("https://a.example/{round}/{index}");
+            let mut clicks = Vec::new();
+            for index in 0..30 {
+                let mut click = desk.command(&["--open-link", &link(index)]);
+                clicks.push(click.spawn().unwrap());
+                if index == 10 {
+                    let process = resident.0.id().to_string();
+                    assert!(
+                        Command::new("kill")
+                            .arg(process)
+                            .status()
+                            .unwrap()
+                            .success()
+                    );
+                }
+                thread::sleep(Duration::from_millis(3));
+            }
+            for click in clicks {
+                let output = click.wait_with_output().unwrap();
+                assert!(output.status.success(), "{output:?}");
+            }
+            assert!(resident.0.wait().unwrap().success());
+            thread::sleep(Duration::from_millis(300));
+            let mut got = desk.wait_for(1);
+            got.retain(|line| line != "token=");
+            got.sort_unstable();
+            let mut wanted: Vec<String> = (0..30).map(link).collect();
+            wanted.sort_unstable();
+            assert_eq!(got, wanted, "round {round}");
+        }
+    }
+
     /// A session bus of its own, which can start Viareto. It ends with the
     /// test.
     struct Bus {

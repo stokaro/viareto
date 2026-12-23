@@ -4,6 +4,8 @@
 //! The keys are described at
 //! <https://learn.microsoft.com/en-us/windows/win32/shell/default-programs>
 //! and <https://learn.microsoft.com/en-us/windows/win32/shell/start-menu-reg>.
+//! The keys of an app from a package are not documented. Windows writes them
+//! itself, and they were read on an installation.
 //! This module reads through [`Tree`], so its tests run on every system.
 
 use std::path::PathBuf;
@@ -119,20 +121,51 @@ fn other(trees: &[&dyn Tree], tree: &dyn Tree, id: &str) -> Option<Registered> {
     if is_browser_key {
         return None;
     }
-    // A packaged app names a class without a command. It needs an activation
-    // that this module does not know.
+    // A packaged app without a program of its own names a class without a
+    // command. It needs an activation that this module does not know.
     let command = link_command(trees, tree, capabilities)?;
+    let packaged = packaged(trees, tree, capabilities);
+    let is_browser = packaged.is_some() && opens_pages(tree, capabilities);
+    // The name of the registration of a package changes with its version.
+    let id = packaged.unwrap_or_else(|| id.to_owned());
     Some(Registered {
         found: Found {
+            name: text(tree, capabilities, "ApplicationName").unwrap_or_else(|| id.clone()),
             id: AppId::new(id),
-            name: text(tree, capabilities, "ApplicationName").unwrap_or_else(|| id.to_owned()),
             program: program(&command)?.parent().map(PathBuf::from),
             path: program(&command)?,
-            is_browser: false,
+            is_browser,
         },
         command,
         class: link_class(tree, capabilities),
     })
+}
+
+/// The identity of an app from a package, such as `Mozilla.Firefox_0123456789abc!App`.
+fn packaged(trees: &[&dyn Tree], tree: &dyn Tree, capabilities: &str) -> Option<String> {
+    let class = link_class(tree, capabilities)?;
+    let key = format!(r"{CLASSES}\{class}\Application");
+    trees
+        .iter()
+        .find_map(|tree| text(*tree, &key, "AppUserModelID"))
+        .filter(|id| package(&AppId::new(id.as_str())).is_some())
+}
+
+/// The family name of the package an app is from. It stays the same in every
+/// version. `None` for an app without a package.
+pub fn package(id: &AppId) -> Option<&str> {
+    let (family, app) = id.as_str().split_once('!')?;
+    let (name, publisher) = family.rsplit_once('_')?;
+    (!name.is_empty() && !publisher.is_empty() && !app.is_empty()).then_some(family)
+}
+
+/// What Windows asks of a browser: http besides https, and web pages.
+fn opens_pages(tree: &dyn Tree, capabilities: &str) -> bool {
+    let files = format!(r"{capabilities}\FileAssociations");
+    text(tree, &format!(r"{capabilities}\URLAssociations"), "http").is_some()
+        && [".htm", ".html"]
+            .iter()
+            .any(|ending| text(tree, &files, ending).is_some())
 }
 
 /// The program a command starts. Old installers write a path with spaces
@@ -312,6 +345,8 @@ mod tests {
         Terminal=Software\Terminal\Capabilities
         Paint=Software\Paint\Capabilities
         Packaged=Software\Packaged\Capabilities
+        AppX5ese967=Software\Fox\Capabilities
+        AppX0pb0k8k=Software\Chat\Capabilities
         [Software\Terminal\Capabilities]
         ApplicationName=A Terminal
         [Software\Terminal\Capabilities\URLAssociations]
@@ -324,6 +359,23 @@ mod tests {
         https=AppX123
         [Software\Classes\AppX123\Application]
         AppUserModelID=Packaged_1!App
+        [Software\Fox\Capabilities]
+        ApplicationName=Fox
+        [Software\Fox\Capabilities\FileAssociations]
+        .html=AppX4
+        [Software\Fox\Capabilities\URLAssociations]
+        http=AppX5
+        https=AppX6
+        [Software\Classes\AppX6\Application]
+        AppUserModelID=Example.Fox_jag0gd4e3s9p2!App
+        [Software\Classes\AppX6\shell\open\command]
+        @="C:\Program Files\WindowsApps\Example.Fox_1.0_x64__jag0gd4e3s9p2\fox.exe" -url "%1"
+        [Software\Chat\Capabilities\URLAssociations]
+        https=AppX7
+        [Software\Classes\AppX7\Application]
+        AppUserModelID=Example.Chat_jag0gd4e3s9p2!App
+        [Software\Classes\AppX7\shell\open\command]
+        @="C:\Program Files\WindowsApps\Example.Chat_1.0_x64__jag0gd4e3s9p2\chat.exe" "%1"
     "#;
 
     const USER: &str = r#"
@@ -357,11 +409,20 @@ mod tests {
                 ("Google Chrome", "My Chrome", true),
                 ("Google Chrome.4NHGWABC", "Google Chrome", true),
                 ("Firefox-308046B0AF4A39CB", "Mozilla Firefox", true),
+                (
+                    "Example.Chat_jag0gd4e3s9p2!App",
+                    "Example.Chat_jag0gd4e3s9p2!App",
+                    false
+                ),
+                ("Example.Fox_jag0gd4e3s9p2!App", "Fox", true),
                 ("Terminal", "A Terminal", false),
             ]
         );
+        let package = |at: usize| package(&apps[at].found.id);
+        assert_eq!(package(4), Some("Example.Fox_jag0gd4e3s9p2"));
+        assert_eq!(package(0), None);
         assert_eq!(
-            apps[3].found.path,
+            apps[5].found.path,
             PathBuf::from(r"C:\Tools\My Terminal\term.exe")
         );
     }
