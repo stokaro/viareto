@@ -514,14 +514,14 @@ fn links() -> Page {
             ])
             .title("Script"),
             Section::new(vec![
-                switch("clean-copied", "Remove tracking from copied links", false),
+                switch("clean-copied", "Remove tracking parameters from copied links", false),
                 switch(
                     "strip-mailto",
                     "Copy mail addresses without “mailto:”",
                     false,
                 ),
-                switch("convert-music", "Convert copied music links", false)
-                    .help("Asks a service for a link that works in every music app."),
+                switch("convert-music", "Make copied music links work in every service", false)
+                    .help("Links to songs and albums become links to song.link. Nothing is sent for this."),
             ])
             .title("Clipboard"),
         ],

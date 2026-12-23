@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use viareto_core::copied;
 use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
@@ -160,7 +161,7 @@ pub enum Job {
         settings: Box<Settings>,
         logged: bool,
     },
-    /// Opens the link on the clipboard.
+    /// Opens the first link in the text on the clipboard.
     OpenCopied {
         settings: Box<Settings>,
         keys: Availability<Keys>,
@@ -308,12 +309,11 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 Ok(text) => text.unwrap_or_default(),
                 Err(error) => return Outcome::Done(Err(error.to_string())),
             };
-            let text = text.trim();
-            if Link::parse(text).is_err() {
+            let Some(link) = copied::link_in(&text) else {
                 return Outcome::Done(Err("There is no link on the clipboard.".to_owned()));
-            }
+            };
             let arrival = Arrival {
-                texts: vec![text.to_owned()],
+                texts: vec![link.to_string()],
                 channel: Channel::Clipboard,
                 keys,
                 source: Source::Unknown("the link came from the clipboard".to_owned()),

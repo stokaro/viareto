@@ -160,6 +160,27 @@ pub struct History {
     pub extra: Extra,
 }
 
+/// What happens to a link when the user copies it. All of it is off at first.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Clipboard {
+    /// Remove tracking parameters.
+    pub clean: bool,
+    /// Turn a `mailto:` link into the address.
+    pub mail: bool,
+    /// Turn the link of a song into one for every service.
+    pub music: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Clipboard {
+    /// Whether there is anything to do when something is copied.
+    pub const fn is_used(&self) -> bool {
+        self.clean || self.mail || self.music
+    }
+}
+
 /// What happens to the links of a service that has a desktop app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Use {
@@ -218,6 +239,7 @@ pub struct Settings {
     pub picker: Picker,
     pub tray: Tray,
     pub links: Links,
+    pub clipboard: Clipboard,
     pub history: History,
     pub rules: Vec<Rule>,
     /// What happens to the links of a service, by its key in
@@ -240,6 +262,7 @@ impl Default for Settings {
             picker: Picker::default(),
             tray: Tray::default(),
             links: Links::default(),
+            clipboard: Clipboard::default(),
             history: History::default(),
             rules: Vec::new(),
             apps: BTreeMap::new(),
@@ -378,6 +401,9 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(links) = section(&mut fields, "links", &mut problems) {
         settings.links = links;
+    }
+    if let Some(clipboard) = section(&mut fields, "clipboard", &mut problems) {
+        settings.clipboard = clipboard;
     }
     if let Some(history) = section(&mut fields, "history", &mut problems) {
         settings.history = history;
@@ -750,6 +776,7 @@ mod tests {
             "future": { "a": 1 },
             "picker": { "names": false, "shape": "round" },
             "links": { "strip_color": true },
+            "clipboard": { "mail": true, "sound": "ping" },
             "history": { "keep": true, "days": 7 },
             "browsers": [{ "target": { "type": "prompt", "x": 1 }, "pinned": true }],
             "rules": [{
@@ -766,6 +793,8 @@ mod tests {
         assert_eq!(written["picker"]["shape"], "round");
         assert_eq!(written["picker"]["names"], false);
         assert_eq!(written["links"]["strip_color"], true);
+        assert!(loaded.settings.clipboard.mail && !loaded.settings.clipboard.clean);
+        assert_eq!(written["clipboard"]["sound"], "ping");
         assert!(loaded.settings.history.keep);
         assert_eq!(written["history"]["days"], 7);
         assert_eq!(written["browsers"][0]["pinned"], true);

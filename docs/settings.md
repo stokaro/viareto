@@ -34,6 +34,7 @@ On macOS and Linux only the user can read the files.
   "tray": { "icon": "primary-browser", "hidden": false },
   "apps": { "zoom": "off", "google-meet": { "type": "browser", "browser": "com.google.Chrome" } },
   "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
+  "clipboard": { "clean": false, "mail": false, "music": false },
   "history": { "keep": false },
   "rules": [
     {
@@ -64,6 +65,8 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 `tray.icon` is `outline`, `filled` or `primary-browser`. With `tray.hidden` there is no icon.
 
 `apps` says where the links of a [service](rules.md#desktop-apps) open, by the service's `key` in `crates/core/src/services/table.rs`: `"app"` for its desktop app, `"off"` for no special treatment, or a destination. A service that is not listed opens in its app when that is installed.
+
+`clipboard` says what happens to a link [when the user copies it](interface.md#the-clipboard): `clean` removes tracking parameters, `mail` turns a `mailto:` link into the address, and `music` turns the link of a song or an album into one for every service. All three are off by default.
 
 `history.keep` turns the [history](#the-history) on. It is off by default.
 

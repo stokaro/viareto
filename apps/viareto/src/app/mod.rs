@@ -36,7 +36,7 @@ use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::route::{Opened, Question};
 use viareto_core::rules::file::{EXTENSION, Import};
 use viareto_core::rules::{HostRule, Rule, add_for_host, put};
-use viareto_core::settings::{Settings, SettingsFile};
+use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Frame, Key, Modifier,
@@ -90,6 +90,8 @@ pub enum Effect {
     Claim,
     /// Sends [`Message::Woke`] after two seconds or so.
     Wake,
+    /// From now on this happens to a link when the user copies it.
+    Tidy(settings::Clipboard),
     /// For the log. The user sees it in the menu as well.
     Tell(String),
     Quit,
@@ -127,6 +129,8 @@ pub struct App<S> {
     /// [`Message::Woke`] is on its way.
     will_wake: bool,
     memory: Memory,
+    /// What [`Effect::Tidy`] said last.
+    tidy: settings::Clipboard,
     /// Questions that came while another one was open.
     waiting: VecDeque<Question>,
     messages: Vec<String>,
@@ -163,6 +167,7 @@ impl<S: Store> App<S> {
             attempt: Attempt::None,
             will_wake: false,
             memory,
+            tidy: settings::Clipboard::default(),
             waiting: VecDeque::new(),
             messages: Vec::new(),
             has_problem: false,
@@ -197,6 +202,10 @@ impl<S: Store> App<S> {
                     self.start(Job::LookAtDefault);
                 }
             }
+        }
+        if self.settings().clipboard != self.tidy {
+            self.tidy = self.settings().clipboard.clone();
+            self.effects.push(Effect::Tidy(self.tidy.clone()));
         }
         if self.leaving && self.jobs == 0 {
             self.effects.push(Effect::Quit);

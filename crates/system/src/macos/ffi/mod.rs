@@ -1,4 +1,5 @@
-//! The calls into Launch Services, Core Graphics and Service Management.
+//! The calls into Launch Services, Core Graphics, Service Management and the
+//! Pasteboard Manager.
 //!
 //! This is the only module of the crate with unsafe code on macOS. The rules
 //! it keeps:
@@ -9,7 +10,8 @@
 //!   it. Nothing here keeps a borrowed object past its owner.
 //! - Elements of an array or dictionary are checked for their type before
 //!   they are read as that type.
-//! - The functions are safe to call on any thread and need no run loop.
+//! - The functions are safe to call on any thread and need no run loop. Only
+//!   those of the Pasteboard Manager are not, see [`pasteboard`].
 //! - `SMAppService` came with macOS 13. Every use looks for the class first,
 //!   because the bindings panic when it is missing.
 //!
@@ -18,6 +20,8 @@
 //! does not load.
 #![allow(unsafe_code)]
 #![expect(deprecated, reason = "the replacements are in AppKit")]
+
+pub mod pasteboard;
 
 use std::path::PathBuf;
 use std::ptr;

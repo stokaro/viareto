@@ -61,8 +61,12 @@ const ADD: &str = "add";
 const REMOVE_RULES: &str = "remove-rules";
 pub const CLOSE: &str = "close";
 
+/// The options for what the user copies, a section on the page [`LINKS`].
+const COPIED: &str = "copied";
+
 /// A setting that is on or off.
 struct Toggle {
+    /// The page, or [`COPIED`].
     page: &'static str,
     /// Its record in the feature ledger.
     feature: &'static str,
@@ -74,7 +78,9 @@ struct Toggle {
     set: fn(&mut Settings, bool),
 }
 
-const TOGGLES: [Toggle; 12] = [
+const MUSIC: &str = "Links to songs and albums of Spotify, Apple Music, Tidal and Deezer, and to songs of YouTube Music, become links to song.link, a site of another company. Nothing is sent for this.";
+
+const TOGGLES: [Toggle; 15] = [
     Toggle {
         page: GENERAL,
         feature: "tray.hide-icon",
@@ -188,6 +194,36 @@ const TOGGLES: [Toggle; 12] = [
         words: &["secure", "http", "encryption"],
         get: |settings| settings.links.https,
         set: |settings, on| settings.links.https = on,
+    },
+    Toggle {
+        page: COPIED,
+        feature: "clipboard.clean-links",
+        key: "clean-copied",
+        label: "Remove tracking parameters from copied links",
+        help: None,
+        words: &["privacy", "clean", "utm", "copy", "paste"],
+        get: |settings| settings.clipboard.clean,
+        set: |settings, on| settings.clipboard.clean = on,
+    },
+    Toggle {
+        page: COPIED,
+        feature: "clipboard.mailto",
+        key: "strip-mailto",
+        label: "Copy mail addresses without “mailto:”",
+        help: None,
+        words: &["email", "address", "copy", "paste"],
+        get: |settings| settings.clipboard.mail,
+        set: |settings, on| settings.clipboard.mail = on,
+    },
+    Toggle {
+        page: COPIED,
+        feature: "clipboard.music-links",
+        key: "convert-music",
+        label: "Make copied music links work in every service",
+        help: Some(MUSIC),
+        words: &["song", "album", "song.link", "Odesli", "copy", "share"],
+        get: |settings| settings.clipboard.music,
+        set: |settings, on| settings.clipboard.music = on,
     },
     Toggle {
         page: ADVANCED,
@@ -561,12 +597,18 @@ impl Window {
         )
         .words(&["short", "host", "domain"])
         .enabled(settings.links.expand);
+        let copied = Section::new(toggles(COPIED, settings, platform))
+            .title("Clipboard")
+            .note(
+                "Viareto looks at what you copy only while one of these is on, and never at what a password manager marks as secret.",
+            );
         vec![
             Section::new(rows),
             Section::new(vec![hosts])
                 .title("More Shortening Services")
                 .note("Your company may have its own, such as go.example.com."),
             script,
+            copied,
         ]
     }
 

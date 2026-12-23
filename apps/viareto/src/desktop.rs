@@ -1,18 +1,21 @@
 //! Ties the application to a shell and to the system.
 //!
-//! Three kinds of threads: the shell's own, which only passes signals on; the
-//! application's, which takes one message after the other; and one for each
-//! job, so that a slow short link holds up neither a menu nor another link.
+//! Four kinds of threads: the shell's own, which only passes signals on; the
+//! application's, which takes one message after the other; one for each job,
+//! so that a slow short link holds up neither a menu nor another link; and one
+//! that looks at what the user copies, while an option needs it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
-use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
+use viareto_core::ports::{HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock};
 use viareto_core::request::{Channel, Source};
+use viareto_core::settings;
 use viareto_script::Scripts;
 use viareto_system::handover::{Click, Resident};
 use viareto_system::store::FileStore;
@@ -24,6 +27,10 @@ use crate::work::{self, Arrival, Desk, Job, Outcome};
 
 /// How long a change that the user makes in the system may take to show.
 const WAKE: Duration = Duration::from_secs(2);
+
+/// How often Viareto looks whether the user copied something, while an option
+/// needs it. Copying and pasting by hand takes longer than this.
+const LOOK: Duration = Duration::from_millis(400);
 
 /// The way into the application's thread.
 #[derive(Clone)]
@@ -87,6 +94,7 @@ fn serve<S: Shell>(
     receiver: &Receiver<Message>,
 ) {
     let mut next = None;
+    let mut tidier = Tidier::default();
     while let Some(message) = next.take().or_else(|| receiver.recv().ok()) {
         let message = match message {
             // A script can write many lines at once. The log is drawn once
@@ -121,6 +129,7 @@ fn serve<S: Shell>(
                         let _ = sender.send(Message::Woke);
                     });
                 }
+                Effect::Tidy(options) => tidier.set(options),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
                     shell.quit();
@@ -128,6 +137,54 @@ fn serve<S: Shell>(
                 }
             }
         }
+    }
+}
+
+/// The thread that changes what the user copies. It is there while one of the
+/// options is on.
+#[derive(Default)]
+struct Tidier(Option<Sender<settings::Clipboard>>);
+
+impl Tidier {
+    fn set(&mut self, options: settings::Clipboard) {
+        // The thread ends when the sender is gone.
+        let running = self.0.take().filter(|_| options.is_used());
+        if !options.is_used() {
+            return;
+        }
+        let sender = running.unwrap_or_else(|| {
+            let (sender, receiver) = channel();
+            thread::spawn(move || {
+                if let Err(why) = tidy(&receiver) {
+                    eprintln!("viareto: copied links stay as they are: {why}");
+                }
+            });
+            sender
+        });
+        // Nobody listens when the clipboard cannot be watched.
+        let _ = sender.send(options);
+        self.0 = Some(sender);
+    }
+}
+
+fn tidy(receiver: &Receiver<settings::Clipboard>) -> Result<(), PortError> {
+    let mut copies = viareto_system::copies()?;
+    let mut options = settings::Clipboard::default();
+    let mut last_problem = None;
+    loop {
+        match receiver.recv_timeout(LOOK) {
+            Ok(new) => options = new,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+        let result = copies.tidy(&|text| copied::tidy(text, &options));
+        let problem = result.err().map(|error| error.to_string());
+        if let Some(problem) = &problem
+            && last_problem.as_ref() != Some(problem)
+        {
+            eprintln!("viareto: the clipboard cannot be used: {problem}");
+        }
+        last_problem = problem;
     }
 }
 

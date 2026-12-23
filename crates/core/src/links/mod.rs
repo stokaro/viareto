@@ -7,6 +7,7 @@
 pub mod clean;
 pub mod expand;
 pub mod https;
+pub mod music;
 pub mod unwrap;
 
 /// Whether a host is this domain or one below it.

@@ -85,6 +85,15 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - Linux: an X server returns the modifiers with the pointer's position. Under Wayland an application only sees keys while its own window has the focus. <https://wayland.app/protocols/wayland#wl_keyboard> The login manager knows the lock state as `LockedHint`, if the desktop sets it. <https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html>
 - The key for the alternative browser is Fn on macOS, as in the reference. Shift stands in for it on Windows and Linux until [#18](https://github.com/stokaro/viareto/issues/18) has tried it with real apps, some of which give Shift-click a meaning of their own.
 
+## The clipboard
+
+- macOS has no message about a change of the clipboard. A program compares `NSPasteboard.changeCount` from time to time, or calls `PasteboardSynchronize`, which needs no AppKit. <https://developer.apple.com/documentation/appkit/nspasteboard/changecount>
+- Emptying the clipboard counts as the change, and writing the content after it does not. A program that reads at once can find nothing. A change by another reference took up to 1.4 ms to show. Both observed on macOS 27.3 on 23 December 2026.
+- The functions of the Pasteboard Manager are not thread safe (`Pasteboard.h` in the SDK), so Viareto uses them under a lock.
+- Apple has announced an alert for programs that read the general clipboard without an action of the user, with a choice for each app in System Settings. <https://developer.apple.com/documentation/updates/appkit> macOS 27.2 removed the switch that turns the alert on for a test. <https://developer.apple.com/documentation/macos-release-notes/macos-27_2-release-notes> A program outside the App Sandbox had `accessBehavior` "always allow" on macOS 27.3 on 23 December 2026. Whether the packaged application gets the alert was not tried.
+- Password managers mark a secret with `org.nspasteboard.ConcealedType`, and a content that is there for a moment with `org.nspasteboard.TransientType`. <https://nspasteboard.org>
+- song.link and album.link have a page for the same music in all services. The address is a letter for the service (`s` Spotify, `i` Apple Music, `t` Tidal, `d` Deezer, `y` YouTube) and the number that the service gives the song or album. Each form was opened once with a song, and all but YouTube's with an album, on 23 December 2026. The operator's own description could not be read.
+
 ## Links into desktop apps
 
 Some services document how a web link maps to a link of their app, and many do not. The catalog, `crates/core/src/services/table.rs`, names the source of every form. This is where they come from, as of 22 December 2026:

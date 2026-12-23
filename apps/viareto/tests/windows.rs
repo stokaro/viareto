@@ -132,7 +132,7 @@ mod mac {
                     }
                     Effect::Claim => self.claims += 1,
                     // Nothing changes behind the back of these tests.
-                    Effect::Wake => {}
+                    Effect::Wake | Effect::Tidy(_) => {}
                     Effect::Tell(message) => println!("told: {message}"),
                     Effect::Quit => {}
                 }
@@ -836,6 +836,10 @@ mod mac {
         for page in PAGES {
             bench.page(page);
             shoot(bench, SETTINGS, &folder.join("settings"), page);
+            if page == "links" {
+                bench.probe.scroll(SETTINGS, 10_000.0);
+                shoot(bench, SETTINGS, &folder.join("settings"), "clipboard");
+            }
         }
 
         bench.page("links");

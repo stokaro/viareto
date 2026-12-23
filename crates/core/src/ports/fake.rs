@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
-    Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock,
+    Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock, Copies,
     DefaultBrowser, Files, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place,
     PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
     Session, SourceApps, Stamp, Startup, Store,
@@ -92,6 +92,10 @@ pub struct FakeSystem {
     /// How far the clock moves whenever it is read.
     pub tick: Cell<Duration>,
     pub clipboard: RefCell<Option<String>>,
+    /// What is on the clipboard came there after the last look at it.
+    pub has_new_copy: Cell<bool>,
+    /// What is on the clipboard is marked as a secret.
+    pub copy_is_secret: Cell<bool>,
     /// The files. Nothing can be written below `/read-only`.
     pub files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
     pub default_browser: RefCell<Availability<DefaultBrowser>>,
@@ -121,6 +125,8 @@ impl Default for FakeSystem {
             now: Cell::default(),
             tick: Cell::default(),
             clipboard: RefCell::default(),
+            has_new_copy: Cell::default(),
+            copy_is_secret: Cell::default(),
             files: RefCell::default(),
             default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
             at_login: RefCell::new(Availability::Available(AtLogin::Off)),
@@ -309,6 +315,29 @@ impl Files for FakeSystem {
         let mut files = self.files.borrow_mut();
         files.insert(path.to_owned(), content.to_owned());
         Ok(())
+    }
+}
+
+impl FakeSystem {
+    /// The user copies a text in another app.
+    pub fn copy(&self, text: &str) {
+        *self.clipboard.borrow_mut() = Some(text.to_owned());
+        self.has_new_copy.set(true);
+    }
+}
+
+impl Copies for &FakeSystem {
+    fn tidy(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool, PortError> {
+        if !self.has_new_copy.take() || self.copy_is_secret.get() {
+            return Ok(false);
+        }
+        let mut text = self.clipboard.borrow_mut();
+        let new = text.as_deref().and_then(tidy);
+        let has_changed = new.is_some();
+        if has_changed {
+            *text = new;
+        }
+        Ok(has_changed)
     }
 }
 

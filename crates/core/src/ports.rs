@@ -301,6 +301,16 @@ pub trait Clipboard {
     fn set_text(&self, text: &str) -> Result<(), PortError>;
 }
 
+/// What the user copies in any app. Somebody has to look again and again.
+pub trait Copies {
+    /// Looks whether the user copied something since the last call. If it is
+    /// a text, `tidy` says what it becomes, or `None` when it stays.
+    /// The other formats of the same content stay on the clipboard. `tidy`
+    /// sees no content that is marked as a secret, and not the change that
+    /// this port made. Returns whether there was one.
+    fn tidy(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool, PortError>;
+}
+
 /// Files that the user names in a panel or opens with Viareto.
 pub trait Files {
     /// The content of a file. When there is more than `most` bytes, one byte

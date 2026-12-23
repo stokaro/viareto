@@ -13,6 +13,7 @@
 pub mod browsers;
 pub mod catalog;
 pub mod choice;
+pub mod copied;
 pub mod event;
 pub mod feature;
 pub mod history;

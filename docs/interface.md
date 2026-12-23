@@ -78,6 +78,19 @@ Viareto has no place in the Dock and so no visible menu bar on macOS. It has a m
 
 A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top.
 
+## The clipboard
+
+The menu has a command for the copied link. It opens the first link in the copied text, like a clicked one: the rules apply, and the key for the alternative browser works. A link inside a text needs its scheme or `www.`. A text that is only an address may leave the scheme out, unless it can be something else: `example.com` is a link, `notes.txt`, `main.rs` and `10.0.0.1` are not. Without a link the command says so in the menu.
+
+Three options on the page Links change what the user copies: they remove tracking parameters, take the address out of a `mailto:` link, and turn the link of a song or an album into one that works in every music service. All are off at first, and Viareto looks at the clipboard only while one is on.
+
+- Only a text that is one link and nothing else changes.
+- The other formats on the clipboard stay, in their order. A web address, HTML, RTF and the lists of links that browsers write get the new link in place of the old one.
+- What a password manager marks as secret or as there for a moment is left alone, and so is what arrives from the user's other devices.
+- What was on the clipboard before the option was on stays as it is.
+
+The music services are Spotify, Apple Music, Tidal, Deezer and, for songs only, YouTube Music. The link for all of them is one to song.link or album.link, a site of another company. Viareto makes it from the link and asks nobody. The site learns about it when somebody opens the link.
+
 ## The desktop apps
 
 The page Apps has a row for every service that has an app on this platform, or that has none anywhere. The services with an installed app come first, then the ones without an app, then the ones whose app is missing. A row chooses the service's app, a browser, a profile, the picker, any other app, or no special treatment. When the app cannot open every link of the service, the row says so. A service whose app exists only on another platform is not on the page.
