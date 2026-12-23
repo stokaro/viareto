@@ -60,6 +60,7 @@ fn a_refused_command_is_a_failure_with_a_reason() {
 mod with_a_fake_browser {
     use super::*;
     use std::fs;
+    use std::io::{BufRead as _, BufReader};
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
     use std::process::Child;
@@ -328,6 +329,191 @@ mod with_a_fake_browser {
         let killed = Command::new("kill").arg(process).status().unwrap();
         assert!(killed.success());
         assert!(resident.0.wait().unwrap().success());
+    }
+
+    /// A session bus of its own, which can start Viareto. It ends with the
+    /// test.
+    struct Bus {
+        daemon: Child,
+        address: String,
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
+
+    impl Bus {
+        fn start(desk: &Desk, has_screen: bool) -> Bus {
+            let services = desk.at("home/.local/share/dbus-1/services");
+            fs::create_dir_all(&services).unwrap();
+            fs::write(
+                services.join("com.stokaro.viareto.service"),
+                format!(
+                    "[D-BUS Service]\nName=com.stokaro.viareto\nExec='{PROGRAM}' --dbus-service\n"
+                ),
+            )
+            .unwrap();
+            // What it starts has its variables.
+            let like = match has_screen {
+                true => desk.command_on_screen(&[]),
+                false => desk.command(&[]),
+            };
+            let mut command = Command::new("dbus-daemon");
+            for (name, value) in like.get_envs() {
+                match value {
+                    Some(value) => command.env(name, value),
+                    None => command.env_remove(name),
+                };
+            }
+            let mut daemon = command
+                .args(["--session", "--nofork", "--print-address"])
+                .env("XDG_DATA_HOME", desk.at("home/.local/share"))
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(fs::File::create(desk.at("bus.log")).unwrap())
+                .spawn()
+                .expect("dbus-daemon is installed");
+            let mut address = String::new();
+            BufReader::new(daemon.stdout.take().unwrap())
+                .read_line(&mut address)
+                .unwrap();
+            let address = address.trim().to_owned();
+            Bus { daemon, address }
+        }
+
+        fn call(&self, name: &str, path: &str, method: &str, arguments: &[&str]) -> Child {
+            Command::new("gdbus")
+                .args(["call", "--address", &self.address, "--dest", name])
+                .args(["--object-path", path, "--method", method])
+                .args(arguments)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("gdbus is installed")
+        }
+
+        fn viareto(&self, method: &str, arguments: &[&str]) -> Child {
+            let method = format!("org.freedesktop.Application.{method}");
+            self.call(
+                "com.stokaro.viareto",
+                "/com/stokaro/viareto",
+                &method,
+                arguments,
+            )
+        }
+
+        /// The number of the process that has the name.
+        fn process(&self) -> String {
+            let answer = is_answered(self.call(
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus.GetConnectionUnixProcessID",
+                &["com.stokaro.viareto"],
+            ));
+            // It looks like "(uint32 4711,)".
+            let number = answer.trim().trim_end_matches(",)").rsplit(' ').next();
+            number.unwrap().to_owned()
+        }
+
+        /// Ends the application as the end of a session does.
+        fn end_viareto(&self) {
+            let process = self.process();
+            let killed = Command::new("kill").arg(&process).status().unwrap();
+            assert!(killed.success());
+            wait_for_end(&process);
+        }
+
+        /// The bus ends before the program that it started.
+        fn end(mut self, desk: &Desk) {
+            let process = self.process();
+            self.daemon.kill().unwrap();
+            wait_for_end(&process);
+            let said = fs::read_to_string(desk.at("bus.log")).unwrap();
+            assert!(!said.contains("panicked"), "{said}");
+        }
+
+        fn open(&self, link: &str, token: &str) -> Child {
+            let about = format!("{{'activation-token': <'{token}'>}}");
+            self.viareto("Open", &[&format!("['{link}']"), &about])
+        }
+    }
+
+    fn wait_for_end(process: &str) {
+        let start = Instant::now();
+        // A program that has ended has no command any more.
+        while fs::read(format!("/proc/{process}/cmdline")).is_ok_and(|line| !line.is_empty()) {
+            assert!(start.elapsed() < Duration::from_secs(20), "it stays");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn is_answered(call: Child) -> String {
+        let output = call.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Four links at once, the first of which starts the program.
+    fn opens_every_call_once(desk: &Desk, bus: &Bus) {
+        let link = |index| format!("https://a.example/{index}");
+        let calls: Vec<Child> = (0..4)
+            .map(|index| bus.open(&link(index), &format!("token-{index}")))
+            .collect();
+        for call in calls {
+            is_answered(call);
+        }
+        desk.wait_for(8);
+        thread::sleep(Duration::from_millis(300));
+        let got = desk.wait_for(8);
+        assert_eq!(got.len(), 8, "{got:?}");
+        for index in 0..4 {
+            assert!(got.contains(&link(index)), "{got:?}");
+            assert!(got.contains(&format!("token=token-{index}")), "{got:?}");
+        }
+        fs::remove_file(desk.at("log")).unwrap();
+    }
+
+    #[test]
+    fn a_link_over_the_bus_opens_without_windows() {
+        let desk = Desk::new(SETTINGS);
+        let bus = Bus::start(&desk, false);
+        opens_every_call_once(&desk, &bus);
+        // A resident application that is not on the bus gets the links.
+        let _resident = stay(&desk);
+        opens_every_call_once(&desk, &bus);
+        bus.end(&desk);
+    }
+
+    #[test]
+    fn a_link_over_the_bus_starts_the_application() {
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            return;
+        }
+        let desk = Desk::new(SETTINGS);
+        let bus = Bus::start(&desk, true);
+        opens_every_call_once(&desk, &bus);
+        opens_every_call_once(&desk, &bus);
+        is_answered(bus.viareto("Activate", &["{}"]));
+        // The program on the command line finds the same application.
+        let link = "https://a.example/late";
+        let late = desk.command(&["--open-link", link]).output().unwrap();
+        assert!(late.status.success() && late.stderr.is_empty(), "{late:?}");
+        assert_eq!(desk.wait_for(2), [link, "token="]);
+
+        bus.end_viareto();
+        assert!(!desk.at("run").exists());
+        // The next link starts it once more.
+        fs::remove_file(desk.at("log")).unwrap();
+        is_answered(bus.open("https://secret.example/", "t"));
+        assert_eq!(
+            desk.wait_for(3),
+            ["--private-window", "https://secret.example/", "token=t"]
+        );
+        bus.end(&desk);
     }
 
     fn opens_every_click_once(desk: &Desk) {
