@@ -275,6 +275,12 @@ impl Probe {
         bar::ask_to_end(self.ear().expect("a tray"));
     }
 
+    /// The titles of the windows, with the ones that nobody sees.
+    pub fn titles(&self) -> Vec<String> {
+        let windows = self.reader.windows().unwrap_or_default();
+        windows.into_iter().map(|window| window.name).collect()
+    }
+
     /// Whether a menu is open.
     pub fn has_menu(&self) -> bool {
         !self.commands().is_empty()
