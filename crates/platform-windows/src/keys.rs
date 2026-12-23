@@ -14,7 +14,7 @@ const MODIFIERS: [(Modifier, &[u16], &str); 4] = [
     (Modifier::Shift, &[0x10], "Shift"),
 ];
 
-/// The modifiers that are down now.
+/// The modifiers that the user holds.
 pub fn held() -> Vec<Modifier> {
     let is_down = |keys: &[u16]| keys.iter().any(|key| win32::is_down(*key));
     let held = MODIFIERS.iter().filter(|(_, keys, _)| is_down(keys));

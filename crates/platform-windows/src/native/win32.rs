@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW,
+    GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetForegroundWindow};
 use windows_core::BOOL;
@@ -111,10 +111,11 @@ pub fn to_front(window: u64) {
     let _ = unsafe { SetForegroundWindow(handle(window)) };
 }
 
-/// Whether a key is down now. `key` is a virtual key code.
+/// Whether a key was down when the user did what the window handles now. `key`
+/// is a virtual key code.
 pub fn is_down(key: u16) -> bool {
     // SAFETY: the function takes any code and touches no memory of ours.
-    let state = unsafe { GetAsyncKeyState(i32::from(key)) };
+    let state = unsafe { GetKeyState(i32::from(key)) };
     // The highest bit is the state; the lowest one is a past press.
     state < 0
 }

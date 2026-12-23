@@ -246,7 +246,10 @@ pub struct Switch {
 
 impl Switch {
     pub fn new(surface: Surface, key: &Key) -> Result<Switch> {
-        let switch: ToggleSwitch = xaml("<ToggleSwitch OnContent='' OffContent='' MinWidth='0'/>")?;
+        let switch: ToggleSwitch = xaml(
+            // The control leaves room for the words, also when there are none.
+            "<ToggleSwitch OnContent='' OffContent='' MinWidth='0' Margin='0,0,-12,0'/>",
+        )?;
         mark(&switch, key)?;
         let is_on: Rc<Cell<bool>> = Rc::default();
         let (known, key) = (is_on.clone(), key.clone());

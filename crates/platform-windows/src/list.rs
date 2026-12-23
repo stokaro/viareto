@@ -232,7 +232,7 @@ impl List {
     pub fn new(surface: Surface, row: &Row) -> Result<List> {
         // The page scrolls, and the list is as long as its lines.
         let list: ListView = xaml(
-            "<ListView SelectionMode='Extended' TabNavigation='Local' Padding='4'\
+            "<ListView SelectionMode='Extended' TabNavigation='Local' Padding='4' \
              ScrollViewer.VerticalScrollMode='Disabled' \
              ScrollViewer.VerticalScrollBarVisibility='Disabled'/>",
         )?;

@@ -104,6 +104,12 @@ mod windows {
             WindowsShell.show(screen.frame());
             self.screen = Some(screen);
             self.probe.wait(Duration::from_millis(400));
+            // Windows gives the keyboard to the window that the user clicks.
+            let [left, top, _, _] = self.probe.frame(surface).expect("a window");
+            probe::point((left + 200, top + 16));
+            probe::press_pointer();
+            probe::release();
+            self.settle();
             self.signals();
         }
 
@@ -504,7 +510,7 @@ mod windows {
         probe::keys(&[SPACE]);
         probe::keys(&[BACKSPACE]);
         let nothing = ("keys".to_owned(), Change::Recorded(None));
-        assert_eq!(bench.changes(), [nothing.clone()]);
+        assert_eq!(bench.changes(), std::slice::from_ref(&nothing));
         assert!(bench.probe.press(SETTINGS, "keys/clear"));
         assert_eq!(bench.changes(), [nothing]);
     }

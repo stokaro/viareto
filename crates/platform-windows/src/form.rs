@@ -98,6 +98,12 @@ impl Body {
         let title = match title {
             Some(title) => {
                 let block = label(title, Look::Title, Tone::Plain)?;
+                block.SetMargin(Thickness {
+                    Left: 0.0,
+                    Top: 0.0,
+                    Right: 0.0,
+                    Bottom: 12.0,
+                })?;
                 let level = AutomationHeadingLevel::Level1;
                 AutomationProperties::SetHeadingLevel(&block.cast::<DependencyObject>()?, level)?;
                 Some(block)
