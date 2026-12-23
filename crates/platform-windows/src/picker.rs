@@ -7,8 +7,8 @@
 use std::time::{Duration, Instant};
 
 use viareto_ui_model::{
-    Action, Change, Content, Frame, KeyName, Modifier, Picker, PickerAction, PickerEntry, Shortcut,
-    Size, Surface, Tone,
+    Action, Change, Content, Event, Frame, KeyName, Modifier, Picker, PickerAction, PickerEntry,
+    Shortcut, Signal, Size, Surface, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
 
@@ -16,7 +16,7 @@ use crate::field;
 use crate::native::share;
 use crate::native::win32::{self, Area};
 use crate::native::winui::*;
-use crate::shell::{act, on_main, press, with};
+use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
     Look, failed, handler, has_focus, keep, key_of, label, mark, name, resource, set_look, text,
     tooltip, xaml,
@@ -287,26 +287,54 @@ pub fn prepare() {
     }
 }
 
+/// Without a window nobody can answer, and the link has to open. So it opens
+/// where Return would have opened it.
 pub fn show(frame: Frame) {
+    let answer = answer(&frame);
+    if with(|state| state.picker.is_none()) {
+        prepare();
+    }
+    let is_there = open(frame).unwrap_or_else(|error| {
+        failed(Err(error));
+        false
+    });
+    if let (false, Some(answer)) = (is_there, answer) {
+        report(Signal::Used(answer));
+    }
+}
+
+fn answer(frame: &Frame) -> Option<Event> {
+    let Content::Picker(picker) = &frame.content else {
+        return None;
+    };
+    let first = picker.entries.first().map(|entry| &entry.key);
+    let key = picker.focus.as_ref().or(first)?.clone();
+    Some(Event {
+        surface: SURFACE,
+        serial: frame.serial,
+        action: Action::Used(key, Change::Pressed(Vec::new())),
+    })
+}
+
+/// Whether the question is on the screen.
+fn open(frame: Frame) -> Result<bool> {
     let Some(mut panel) = with(|state| state.picker.take()) else {
-        return;
+        return Ok(false);
     };
     let result = draw(&mut panel, frame);
     let window = panel.window.clone();
     with(|state| state.picker = Some(panel));
-    match result {
-        Ok(Some((focus, comes_forward))) => {
-            failed(show_held(&keys::held_now()));
-            if comes_forward {
-                failed(present(&window));
-            }
-            if let Some(cell) = focus {
-                failed(cell.Focus(FocusState::Keyboard).map(drop));
-            }
-        }
-        Ok(None) => {}
-        Err(error) => failed(Err(error)),
+    let Some((focus, comes_forward)) = result? else {
+        return Ok(false);
+    };
+    if comes_forward {
+        present(&window)?;
     }
+    failed(show_held(&keys::held_now()));
+    if let Some(cell) = focus {
+        failed(cell.Focus(FocusState::Keyboard).map(drop));
+    }
+    Ok(true)
 }
 
 /// The entry that gets the focus, and whether the window comes to the front.
@@ -636,7 +664,7 @@ fn move_focus(cells: &[Button], step: isize, goes_around: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use viareto_ui_model::samples;
+    use viareto_ui_model::{Screen, samples};
 
     fn picker() -> Picker {
         match samples::content(Surface::Picker) {
@@ -665,6 +693,18 @@ mod tests {
         assert_eq!(of(VirtualKey::F, &['а', 'f'], Some("KeyF")), second);
         assert_eq!(of(VirtualKey::Q, &['q'], Some("KeyQ")), None);
         assert_eq!(of(VirtualKey::Number0, &['0'], Some("Digit0")), None);
+    }
+
+    #[test]
+    fn a_question_that_cannot_be_asked_has_an_answer() {
+        let mut picker = picker();
+        picker.focus = Some(picker.entries[1].key.clone());
+        let wanted = picker.entries[1].key.clone();
+        let screen = Screen::new(SURFACE, Content::Picker(picker)).expect("a picker");
+        let answer = answer(screen.frame()).expect("an answer");
+        assert_eq!(screen.check(&answer), Ok(()));
+        let pressed = Change::Pressed(Vec::new());
+        assert_eq!(answer.action, Action::Used(wanted, pressed));
     }
 
     #[test]
