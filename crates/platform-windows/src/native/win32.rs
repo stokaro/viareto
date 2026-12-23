@@ -1,12 +1,15 @@
 //! The keyboard, the screens and the place of a window.
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MonitorFromPoint, MonitorFromWindow,
+};
+use windows::Win32::System::StationsAndDesktops::{
+    GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -15,7 +18,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, LWA_ALPHA, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WSF_VISIBLE,
 };
 use windows_core::BOOL;
 
@@ -116,6 +119,23 @@ fn handle(window: u64) -> HWND {
 pub fn to_front(window: u64) {
     // SAFETY: the function takes any handle.
     let _ = unsafe { SetForegroundWindow(handle(window)) };
+}
+
+/// Whether somebody can see the windows of this process. A service has a
+/// desktop of its own, and so has a program that came over SSH.
+pub fn has_desktop() -> bool {
+    let mut about = USEROBJECTFLAGS::default();
+    // SAFETY: the structure is ours and has the size that the call is told.
+    // The handle belongs to the process and is not closed.
+    let is_known = unsafe {
+        let Ok(station) = GetProcessWindowStation() else {
+            return false;
+        };
+        let size = size_of::<USEROBJECTFLAGS>() as u32;
+        let to = Some((&raw mut about).cast());
+        GetUserObjectInformationW(HANDLE(station.0), UOI_FLAGS, to, size, None)
+    };
+    is_known.is_ok() && about.dwFlags & WSF_VISIBLE as u32 != 0
 }
 
 /// Makes a window that nobody sees and that still can have the keyboard.

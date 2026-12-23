@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-Every shell draws all surfaces. The application does not use the one for Windows yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+Every shell draws all surfaces. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 

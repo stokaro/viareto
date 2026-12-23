@@ -444,7 +444,7 @@ impl Window {
                         SHORTCUTS => (
                             "Shortcuts",
                             Symbol::Keyboard,
-                            shortcuts.describe(&settings.shortcuts),
+                            shortcuts.describe(&settings.shortcuts, platform),
                         ),
                         _ => ("Advanced", Symbol::Advanced, advanced(settings, platform)),
                     };

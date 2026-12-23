@@ -12,15 +12,19 @@ use viareto_ui_model::{
     Modifier, Shortcut, Signal, Surface, Tone, Tray,
 };
 use windows_core::{IInspectable, Interface, Result};
+use windows_time::TimeSpan;
 
 use crate::native::message::{self, Message, Open, Sign};
 use crate::native::tray::{self as bar, Notice};
 use crate::native::{win32, winui::*};
 use crate::shell::{act, change, on_main, press, report, with};
-use crate::ui::{failed, handler, keep, key_of, text};
+use crate::ui::{bare_handler, failed, handler, keep, key_of, text};
 use crate::{images, keys, menu};
 
 const SURFACE: Surface = Surface::TrayMenu;
+
+/// How often to look whether the user still holds a key.
+const LOOK: TimeSpan = TimeSpan::from_millis(50);
 
 /// What the task bar shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +42,8 @@ pub struct Item {
     pub ear: Option<u64>,
     drawn: Option<Drawn>,
     menu: Option<MenuFlyout>,
+    /// Looks at the keys while the menu is open and one is held.
+    look: Option<DispatcherQueueTimer>,
     /// When the menu was closed.
     closed: Option<Instant>,
     message: Option<Shown>,
@@ -183,18 +189,26 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
     let window = host.window.clone();
     keep(
         menu.Closed(handler(move |_: &IInspectable, _: &IInspectable| {
-            with(|state| {
-                if let Some(item) = &mut state.tray {
-                    item.menu = None;
-                    item.closed = Some(Instant::now());
-                }
+            let look = with(|state| {
+                let item = state.tray.as_mut()?;
+                item.menu = None;
+                item.closed = Some(Instant::now());
+                item.look.take()
             });
+            if let Some(timer) = look {
+                timer.Stop()?;
+            }
             window.AppWindow()?.Hide()
         })),
     )?;
+    let look = host.window.DispatcherQueue()?.CreateTimer()?;
+    look.SetInterval(LOOK)?;
+    let this = menu.clone();
+    keep(look.Tick(bare_handler(move || name_now(&this))))?;
     let entries = with(|state| {
         let item = state.tray.as_mut()?;
         item.menu = Some(menu.clone());
+        item.look = Some(look);
         Some(tray_of(&item.frame)?.entries.clone())
     });
     fill(&menu, &entries.unwrap_or_default())?;
@@ -236,7 +250,7 @@ fn fill(menu: &MenuFlyout, entries: &[Entry]) -> Result<()> {
     let items = menu.Items()?;
     items.Clear()?;
     menu::fill(&items, SURFACE, entries)?;
-    name_for(menu, &keys::held_now())
+    name_now(menu)
 }
 
 /// The commands of the menu itself, without those of the menus in it.
@@ -245,6 +259,22 @@ fn commands(entries: &[Entry]) -> impl Iterator<Item = &Command> {
         Entry::Command(command) => Some(command),
         _ => None,
     })
+}
+
+/// Names the entries for what they do now, and looks again until the user
+/// holds no key. The menu hears of a key only while it has the keyboard, and
+/// the user often lets go before: the key can be a part of the shortcut that
+/// opens the menu.
+fn name_now(menu: &MenuFlyout) -> Result<()> {
+    let held = keys::held_now();
+    if let Some(timer) = with(|state| state.tray.as_ref()?.look.clone()) {
+        if held.is_empty() {
+            timer.Stop()?;
+        } else {
+            timer.Start()?;
+        }
+    }
+    name_for(menu, &held)
 }
 
 /// Names the entries for what they do while these keys are held.
@@ -289,6 +319,19 @@ fn is_pressed(shortcut: &Shortcut, letters: &[char], held: &[Modifier]) -> bool 
         && held.iter().all(|key| shortcut.modifiers.contains(key))
 }
 
+/// The keys beside the shortcut of a command, if the pressed ones are it. The
+/// key for the other meaning of the command can be added to its shortcut.
+fn meaning(command: &Command, letters: &[char], held: &[Modifier]) -> Option<Vec<Modifier>> {
+    let shortcut = command.shortcut.as_ref()?;
+    if is_pressed(shortcut, letters, held) {
+        return Some(Vec::new());
+    }
+    let other = command.alternate.as_ref()?.modifier;
+    let mut rest = held.to_vec();
+    rest.retain(|key| *key != other);
+    (rest.len() < held.len() && is_pressed(shortcut, letters, &rest)).then(|| vec![other])
+}
+
 /// Reads the keys that the menu of WinUI does not know: the shortcuts that
 /// are next to the entries, and the key that gives an entry another meaning.
 fn watch_keys(menu: &MenuFlyout) -> Result<()> {
@@ -321,8 +364,8 @@ fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<(
     let this = menu.clone();
     keep(presenter.PreviewKeyDown(handler(
         move |_: &IInspectable, event: &KeyRoutedEventArgs| {
+            name_now(&this)?;
             let held = keys::held();
-            name_for(&this, &held)?;
             let key = event.Key()?;
             if keys::modifier(key) == Some(Modifier::Alt) {
                 // It would end the menu.
@@ -332,16 +375,15 @@ fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<(
             let chosen = with(|state| {
                 let tray = tray_of(&state.tray.as_ref()?.frame)?;
                 let mut commands = commands(&tray.entries).filter(|command| command.enabled);
-                let command = commands.find(|command| {
-                    let shortcut = command.shortcut.as_ref();
-                    shortcut.is_some_and(|shortcut| is_pressed(shortcut, &letters, &held))
-                })?;
-                Some(command.key.clone())
+                commands.find_map(|command| {
+                    let with = meaning(command, &letters, &held)?;
+                    Some((command.key.clone(), with))
+                })
             });
-            if let Some(key) = chosen {
+            if let Some((key, with)) = chosen {
                 event.SetHandled(true)?;
                 this.Hide()?;
-                change(SURFACE, &key, Change::Pressed(Vec::new()));
+                change(SURFACE, &key, Change::Pressed(with));
             }
             Ok(())
         },
@@ -349,7 +391,7 @@ fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<(
     let this = menu.clone();
     keep(
         presenter.PreviewKeyUp(handler(move |_: &IInspectable, _: &KeyRoutedEventArgs| {
-            name_for(&this, &keys::held())
+            name_now(&this)
         })),
     )
 }
@@ -413,6 +455,7 @@ pub fn show(frame: Frame) {
                 ear,
                 drawn: None,
                 menu: None,
+                look: None,
                 closed: None,
                 message: None,
             });
@@ -572,6 +615,24 @@ mod tests {
         assert!(!is_pressed(&shortcut, &['w'], &[Modifier::Control]));
         let held = [Modifier::Control, Modifier::Shift];
         assert!(!is_pressed(&shortcut, &['q'], &held));
+    }
+
+    #[test]
+    fn a_shortcut_with_one_more_key_has_the_other_meaning() {
+        let shortcut = Shortcut::new(&[Modifier::Control], KeyName::Character('1'));
+        let plain = Command::new("a", "A").shortcut(shortcut);
+        let both = plain.clone().alternate(Modifier::Alt, "Start A");
+        let (control, alt, shift) = (Modifier::Control, Modifier::Alt, Modifier::Shift);
+        for (command, held, wanted) in [
+            (&plain, &[control][..], Some(vec![])),
+            (&plain, &[control, alt], None),
+            (&both, &[control], Some(vec![])),
+            (&both, &[control, alt], Some(vec![alt])),
+            (&both, &[alt], None),
+            (&both, &[control, alt, shift], None),
+        ] {
+            assert_eq!(meaning(command, &['1'], held), wanted, "{held:?}");
+        }
     }
 
     #[test]
