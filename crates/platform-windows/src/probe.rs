@@ -17,7 +17,7 @@ use crate::native::hand::{self, Reader, Seen, Way};
 use crate::native::win32;
 use crate::shell::{self, on_main};
 
-pub use crate::native::hand::{keys, point, press as press_pointer, release, write};
+pub use crate::native::hand::{keys, point, press as press_pointer, release, stranger, write};
 
 pub struct Probe {
     reader: Reader,

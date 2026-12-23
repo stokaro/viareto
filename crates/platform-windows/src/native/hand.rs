@@ -24,7 +24,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
     MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId, SM_CXSCREEN,
+    SM_CYSCREEN,
+};
 use windows_core::{BSTR, HSTRING, Interface, Result};
 
 /// The tree that the system gives to a screen reader. It must not be used on
@@ -318,6 +321,21 @@ pub fn release() {
 }
 
 /// The part of the screen that a window takes, without its shadow.
+/// The title of the window of another program that has the keyboard.
+pub fn stranger() -> Option<String> {
+    let mut owner = 0;
+    let mut title = [0; 200];
+    // SAFETY: the system takes any handle, and the number and the text are ours
+    // and live until the calls return.
+    let length = unsafe {
+        let window = GetForegroundWindow();
+        GetWindowThreadProcessId(window, Some(&raw mut owner));
+        GetWindowTextW(window, &mut title)
+    };
+    let title = &title[..usize::try_from(length).unwrap_or_default()];
+    (owner != std::process::id()).then(|| String::from_utf16_lossy(title))
+}
+
 pub fn frame(window: u64) -> Result<[i32; 4]> {
     let mut frame = RECT::default();
     // SAFETY: the rectangle is ours, and its size is right.

@@ -28,37 +28,57 @@ mod windows {
     use viareto_platform_windows::probe::{self, Probe};
     use viareto_platform_windows::{WindowsShell, run};
     use viareto_ui_model::{
-        Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog,
-        Event, Form, Item, Items, Key, Page, Recorder, Reorder, Row, Screen, Section, Shell as _,
-        Shortcut, Signal, Size, Surface, TextField, TextKind, Tone, samples,
+        self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
+        Dialog, Entry, Event, Form, Item, Items, Key, Page, Recorder, Reorder, Row, Screen,
+        Section, Shell as _, Shortcut, Signal, Size, Surface, TextField, TextKind, Tone, samples,
     };
 
     type Case = fn(&mut Bench);
 
-    const CASES: [(&str, Case); 13] = [
-        ("the samples are drawn", the_samples_are_drawn),
-        ("a page is chosen", a_page_is_chosen),
+    /// What a case needs besides the windows. A screen reader gets on without
+    /// the keyboard and the pointer, which another program can hold.
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    enum Uses {
+        Reader,
+        Hands,
+    }
+
+    const CASES: [(&str, Uses, Case); 13] = [
+        ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
+        ("a page is chosen", Uses::Reader, a_page_is_chosen),
         (
             "a switch goes back when nothing changed",
+            Uses::Reader,
             a_switch_goes_back_when_nothing_changed,
         ),
         (
             "a field keeps what the user types",
+            Uses::Hands,
             a_field_keeps_what_the_user_types,
         ),
-        ("code is typed as it is", code_is_typed_as_it_is),
-        ("a list is used", a_list_is_used),
-        ("a list takes the keys", a_list_takes_the_keys),
-        ("a line is dragged", a_line_is_dragged),
-        ("a choice is made", a_choice_is_made),
-        ("a combination is recorded", a_combination_is_recorded),
-        ("dialogs are answered", dialogs_are_answered),
+        (
+            "code is typed as it is",
+            Uses::Hands,
+            code_is_typed_as_it_is,
+        ),
+        ("a list is used", Uses::Hands, a_list_is_used),
+        ("a list takes the keys", Uses::Hands, a_list_takes_the_keys),
+        ("a line is dragged", Uses::Hands, a_line_is_dragged),
+        ("a choice is made", Uses::Reader, a_choice_is_made),
+        (
+            "a combination is recorded",
+            Uses::Hands,
+            a_combination_is_recorded,
+        ),
+        ("dialogs are answered", Uses::Hands, dialogs_are_answered),
         (
             "the window closes only when told",
+            Uses::Hands,
             the_window_closes_only_when_told,
         ),
         (
             "every page fits a narrow window",
+            Uses::Reader,
             every_page_fits_a_narrow_window,
         ),
     ];
@@ -209,6 +229,8 @@ mod windows {
             let mut item = Item::new(*key, format!("Line {key}"));
             let switch = Key::new(*key).part("on");
             item.rows = vec![Row::new(switch, "On", Control::Switch(true))];
+            let copy = Key::new(*key).part("copy");
+            item.menu = vec![ui::Command::new(copy, "Duplicate").into()];
             item
         });
         let items = Items {
@@ -237,12 +259,29 @@ mod windows {
         }
     }
 
+    /// The keys of the commands in the menus of the lines.
+    fn entries(page: &Page) -> Vec<Key> {
+        let rows = page.sections.iter().flat_map(|section| &section.rows);
+        let items = rows.filter_map(|row| match &row.control {
+            Control::Items(items) => Some(&items.items),
+            _ => None,
+        });
+        let entries = items.flatten().flat_map(|item| &item.menu);
+        let commands = entries.filter_map(|entry| match entry {
+            Entry::Command(command) => Some(command.key.clone()),
+            _ => None,
+        });
+        commands.collect()
+    }
+
     /// Every control of the samples that the user sees is there, with the
     /// name of its key.
     fn the_samples_are_drawn(bench: &mut Bench) {
         for surface in FORMS {
             bench.open(surface, samples::content(surface));
             for page in bench.form().pages {
+                // Entries are there when their menu opens.
+                let in_menus = entries(&page);
                 let mut form = bench.form();
                 form.page = page.key.clone();
                 form.pages.retain(|other| other.key == page.key);
@@ -256,9 +295,8 @@ mod windows {
                         // no controls. Options are there when their list opens.
                         || matches!(part.accepts, Accepts::Nothing | Accepts::Files)
                         || *part.key == page.key;
-                    if !is_there {
-                        println!("not seen: {} of {}", part.key, surface.name());
-                    }
+                    let in_menu = in_menus.iter().any(|key| key == part.key);
+                    assert!(is_there || in_menu, "{} of {}", part.key, surface.name());
                 }
             }
             assert_eq!(bench.changes(), [], "drawing is not using");
@@ -369,12 +407,17 @@ mod windows {
             ("c", "Remove", Some(Change::Removed(vec!["c".into()]))),
         ] {
             assert!(bench.probe.open_menu(SETTINGS, line), "{line}");
-            assert_eq!(bench.probe.menu(), ["Move Up", "Move Down", "Remove"]);
+            let labels = ["Duplicate", "Move Up", "Move Down", "Remove"];
+            assert_eq!(bench.probe.menu(), labels);
             assert!(bench.probe.choose(label), "{label}");
             bench.settle();
             let seen: Vec<_> = change.into_iter().flat_map(used).collect();
             assert_eq!(bench.changes(), seen, "{label} of {line}");
         }
+        assert!(bench.probe.open_menu(SETTINGS, "a"));
+        assert!(bench.probe.choose("Duplicate"));
+        bench.settle();
+        assert_eq!(bench.changes(), [pressed("a/copy")]);
         assert!(bench.probe.press(SETTINGS, "a/on"));
         let switched = ("a/on".to_owned(), Change::Switched(false));
         assert_eq!(bench.changes(), [switched]);
@@ -689,9 +732,18 @@ mod windows {
             _ => {}
         }
         let mut failed = 0;
-        for (name, case) in CASES {
+        for (name, uses, case) in CASES {
             if !arguments.iter().all(|part| name.contains(part)) {
                 continue;
+            }
+            if uses == Uses::Hands {
+                bench.open(SETTINGS, Content::Form(form(vec![text("one", "")])));
+                if let Some(other) = probe::stranger() {
+                    // A fresh machine of GitHub can still show its setup. A
+                    // line of this form is a warning on the page of the run.
+                    println!("::warning::NOT RUN: {name}: \"{other}\" has the keyboard");
+                    continue;
+                }
             }
             let start = Instant::now();
             // The message is there already, and the next case opens a window
