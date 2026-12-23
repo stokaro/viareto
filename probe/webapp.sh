@@ -15,23 +15,10 @@ mkdir -p "$HOME/Library/Application Support/Google/Chrome"; touch "$HOME/Library
 mkdir -p "$HOME/Library/Application Support/Microsoft Edge"; touch "$HOME/Library/Application Support/Microsoft Edge/First Run"
 for app in "Google Chrome" "Microsoft Edge" Firefox; do sudo xattr -dr com.apple.quarantine "/Applications/$app.app"; done
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-titles() { for p in "$@"; do limit 20 osascript -e "tell application \"System Events\" to get name of every window of (first process whose name is \"$p\")" 2>&1 | sed "s/^/    $p: /"; done; }
-asked() { echo "    asked: $(grep -o 'GET [^ ]*html[^ ]*' site.log | cut -c5- | tr '\n' ' ')"; : > site.log; }
+titles() { for p in "$@"; do pgrep -xq "$p" || continue; limit 20 osascript -e "tell application \"System Events\" to get name of every window of (first process whose name is \"$p\")" 2>&1 | sed "s/^/    $p: /"; done; }
+asked() { echo "    asked: $(grep -a -o 'GET [^ ]*html[^ ]*' site.log | cut -c5- | tr '\n' ' ')"; }
 front() { limit 20 osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' 2>&1 | sed 's/^/    in front: /'; }
 A=http://localhost:8000
-echo "== empty private windows, closed and running"
-for pair in "Google Chrome|Google Chrome" "Microsoft Edge|Microsoft Edge" "Firefox|firefox"; do
-  name=${pair%%|*}; process=${pair##*|}; echo "  $name"
-  limit 60 $CLI start --app "$name" --private; sleep 15; titles "$process"
-  limit 60 $CLI open --app "$name" $A/tab.html; sleep 6; titles "$process"; asked
-  limit 60 $CLI start --app "$name" --private; sleep 5; titles "$process"
-  pkill -x "$process"; sleep 3
-done
-echo "== a new window of Edge"
-echo '{"schema_version":1,"links":{"expand":false},"rules":[{"id":"b","name":"n","new_window":true,"target":{"type":"browser","browser":"com.microsoft.edgemac"},"matchers":[{"type":"prefix","values":["http://localhost:8000/"]}]}]}' > demo/settings.json
-limit 60 $CLI open $A/tab.html; sleep 15; titles "Microsoft Edge"; asked
-limit 60 $CLI open $A/new.html; sleep 15; titles "Microsoft Edge"; asked; screencapture -x pics/edge-new.png
-pkill -x "Microsoft Edge"; sleep 3
 echo "== web apps"
 P='[{"url":"http://localhost:8000/app/index.html","default_launch_container":"window","create_desktop_shortcut":true}]'
 sudo mkdir -p "/Library/Managed Preferences"
@@ -49,12 +36,14 @@ find "$HOME/Applications" -maxdepth 3 -name '*Chat*.app' > apps.txt
 while read -r app; do
   id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist"); echo "== $app $id"
   case $id in *edge*|*Edge*) browser="Microsoft Edge";; *) browser="Google Chrome";; esac
+  printf '{"schema_version":1,"links":{"expand":false},"rules":[{"id":"a","name":"chat","target":{"type":"app","app":"%s"},"matchers":[{"type":"prefix","values":["%s/","http://127.0.0.1:8000/"]}]}]}' "$id" "$A" > demo/settings.json
+  $CLI route "$A/app/room7.html"
   for state in "running" "closed"; do
     [ $state = closed ] && { pkill -x "$browser"; pkill -f app_mode_loader; sleep 4; }
-    echo "  $state: a page of the app"; limit 60 $CLI open --app "$id" "$A/app/room7.html?$state"; sleep 10; titles "$browser" "Test Chat" app_mode_loader; asked; front
-    echo "  $state: outside of the app"; limit 60 $CLI open --app "$id" "$A/other.html?$state"; sleep 5; titles "$browser" "Test Chat" app_mode_loader; asked
-    echo "  $state: another site"; limit 60 $CLI open --app "$id" "http://127.0.0.1:8000/other.html?site-$state"; sleep 5; titles "$browser" "Test Chat" app_mode_loader; asked
-    echo "  $state: start"; limit 60 $CLI start --app "$id"; sleep 5; titles "$browser" "Test Chat" app_mode_loader; asked
+    echo "  $state: a page of the app"; limit 60 $CLI open "$A/app/room7.html?$state"; sleep 10; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked; front
+    echo "  $state: outside of the app"; limit 60 $CLI open "$A/other.html?$state"; sleep 5; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked
+    echo "  $state: another site"; limit 60 $CLI open "http://127.0.0.1:8000/other.html?site-$state"; sleep 5; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked
+    echo "  $state: start"; limit 60 $CLI start --app "$id"; sleep 5; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked
   done
   screencapture -x "pics/$browser-app.png"
 done < apps.txt
