@@ -128,23 +128,37 @@ impl System {
 
 /// Chromium keeps its data in the local application data, Firefox in the part
 /// that can move with the user's account.
-fn data_folders(known: &Known) -> Vec<DataFolder> {
-    let base = match known.family {
-        Family::Firefox => "APPDATA",
-        _ => "LOCALAPPDATA",
+fn data_folders(known: &Known, id: &AppId) -> Vec<DataFolder> {
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (base, kind) = match known.family {
+        Family::Firefox => (folder("APPDATA"), "Roaming"),
+        _ => (folder("LOCALAPPDATA"), "Local"),
     };
-    let Some(base) = std::env::var_os(base).map(PathBuf::from) else {
-        return Vec::new();
+    let Some(base) = base else { return Vec::new() };
+    // Windows keeps the new files of a packaged app apart, and the app finds
+    // them in the usual place. What was there before the app stays there.
+    // https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes
+    let own = registered::package(id)
+        .zip(folder("LOCALAPPDATA"))
+        .map(|(package, local)| {
+            let packages = local.join("Packages").join(package);
+            packages.join("LocalCache").join(kind)
+        });
+    let below = |base: &Path, folder: &str| {
+        let mut path = base.to_owned();
+        // The list has slashes, and Firefox compares the text of a path.
+        path.extend(Path::new(folder));
+        path
     };
-    known
-        .data(Platform::Windows)
-        .iter()
-        .map(|folder| {
-            let mut path = base.clone();
-            path.extend(Path::new(folder));
-            path.into()
+    let folders = known.data(Platform::Windows);
+    let own = own.iter().flat_map(|own| {
+        folders.iter().map(|folder| DataFolder {
+            path: below(own, folder),
+            inside: below(&base, folder),
         })
-        .collect()
+    });
+    let usual = folders.iter().map(|folder| below(&base, folder).into());
+    own.chain(usual).collect()
 }
 
 fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), PortError> {
@@ -195,9 +209,12 @@ impl Catalog for System {
             // An uninstaller can leave its registration behind.
             .filter(|found| found.path.is_file())
             .collect();
-        Ok(found::list(found, Platform::Windows, true, &|_, known| {
-            data_folders(known)
-        }))
+        Ok(found::list(
+            found,
+            Platform::Windows,
+            true,
+            &|found, known| data_folders(known, &found.id),
+        ))
     }
 
     fn app(&self, id: &AppId) -> Option<App> {

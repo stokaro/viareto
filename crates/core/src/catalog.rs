@@ -159,7 +159,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "Finds installed browsers without a manual list and identifies each by its application identifier, release channels included.",
         platforms: [
             built("Launch Services: apps that handle https"),
-            built("Browsers registered with Windows"),
+            built("Browsers registered with Windows, those from packages included"),
             built("Desktop entries that handle https, with Flatpak and Snap exports"),
         ],
     },
