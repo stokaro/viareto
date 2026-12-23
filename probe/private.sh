@@ -14,7 +14,7 @@ sw_vers -productVersion
 for app in "Google Chrome" "Microsoft Edge" Firefox; do echo "$app: $(xattr "/Applications/$app.app" | tr '\n' ' ')"; done
 # The question of the system at the first start of an app from the web.
 limit 25 /usr/bin/open -n -a "/Applications/Google Chrome.app" --args --incognito about:blank & sleep 12; screencapture -x pics/first.png; wait $!; echo "open ended with $?"
-pkill -x "Google Chrome"; pkill -x CoreServicesUIAgent; sleep 2
+pkill -x "Google Chrome"; sleep 2
 for app in "Google Chrome" "Microsoft Edge" Firefox; do sudo xattr -dr com.apple.quarantine "/Applications/$app.app"; done
 list() {
   if [ "$1" = Firefox ]; then
