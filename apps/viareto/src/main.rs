@@ -17,8 +17,6 @@ mod work;
 use std::process::ExitCode;
 
 use viareto_core::link::Link;
-#[cfg(target_os = "linux")]
-use viareto_core::ports::BUS_SWITCH;
 use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
 use viareto_core::{PRODUCT_NAME, VERSION};
 
@@ -75,8 +73,6 @@ fn main() -> ExitCode {
         Some((first, links)) if first == OPEN_SWITCH => open(links),
         Some((first, _)) if Link::from_argument(first).is_ok() => open(&arguments),
         Some((first, [])) if first == STAY_SWITCH => stay(),
-        #[cfg(target_os = "linux")]
-        Some((first, [])) if first == BUS_SWITCH => start::by_bus(),
         Some((first, _)) if first == "--version" || first == "-V" => {
             println!("{PRODUCT_NAME} {VERSION}");
             ExitCode::SUCCESS

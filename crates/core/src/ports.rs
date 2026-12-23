@@ -253,10 +253,6 @@ pub const OPEN_SWITCH: &str = "--open-link";
 /// that later starts hand to it.
 pub const STAY_SWITCH: &str = "--resident";
 
-/// Starts the desktop program for the session bus of a Linux desktop, which
-/// then passes it the links and the starts that wait there.
-pub const BUS_SWITCH: &str = "--dbus-service";
-
 /// Registration as the default browser.
 pub trait Registration {
     fn status(&self) -> Result<Availability<DefaultBrowser>, PortError>;

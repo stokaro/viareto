@@ -17,11 +17,8 @@ limit 25 /usr/bin/open -n -a "/Applications/Google Chrome.app" --args --incognit
 pkill -x "Google Chrome"; sleep 2
 for app in "Google Chrome" "Microsoft Edge" Firefox; do sudo xattr -dr com.apple.quarantine "/Applications/$app.app"; done
 list() {
-  if [ "$1" = Firefox ]; then
-    limit 20 osascript -e 'tell application "System Events" to get name of every window of (first process whose name is "firefox")' 2>&1
-  else
-    limit 20 osascript -e "tell application \"$1\"" -e 'set found to {}' -e 'repeat with w in windows' -e 'set end of found to (mode of w) & ": " & (title of every tab of w as text)' -e 'end repeat' -e 'return found' -e 'end tell' 2>&1
-  fi | sed 's/^/    /'
+  local process=$1; [ "$1" = Firefox ] && process=firefox
+  limit 20 osascript -e "tell application \"System Events\" to get name of every window of (first process whose name is \"$process\")" 2>&1 | sed 's/^/    /'
 }
 A=http://localhost:8000
 check() {

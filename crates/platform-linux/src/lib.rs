@@ -13,7 +13,6 @@
 //! builds everywhere.
 #![cfg(target_os = "linux")]
 
-mod bus;
 mod calendar;
 mod dialog;
 mod field;
@@ -107,13 +106,6 @@ pub fn look_for_display() -> Result<(), NoDisplay> {
 /// thread that called this, so it must not wait for anything.
 pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
     shell::run(report)
-}
-
-/// Takes the calls of the desktop over the session bus for an application that
-/// cannot take them itself. It needs no display, and returns when no call came
-/// for a while.
-pub fn stand_in(report: impl Fn(Signal) + 'static) -> Result<(), impl fmt::Display> {
-    shell::stand_in(report)
 }
 
 #[cfg(test)]

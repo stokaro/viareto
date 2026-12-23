@@ -80,8 +80,6 @@ pub struct System {
     config: Option<PathBuf>,
     /// The lists of default apps, the most important one first.
     lists: Vec<PathBuf>,
-    /// The programs that the session bus starts find the display.
-    has_bus: bool,
     /// The right to come to the front that came with the click.
     activation_token: Option<String>,
 }
@@ -135,11 +133,6 @@ impl System {
             .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
             .collect();
         names.push("mimeapps.list".to_owned());
-        // These two tell the bus where the display is when they start.
-        let has_bus = desktops
-            .to_string_lossy()
-            .split(':')
-            .any(|name| ["GNOME", "KDE"].contains(&name));
         let lists = config
             .iter()
             .cloned()
@@ -161,7 +154,6 @@ impl System {
             locales: desktop::locales(&locale.to_string_lossy()),
             config,
             home,
-            has_bus,
             activation_token: activation_token(),
         }
     }

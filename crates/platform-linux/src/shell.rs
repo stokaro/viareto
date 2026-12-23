@@ -14,7 +14,6 @@ use viareto_ui_model::{
 };
 
 use crate::NoDisplay;
-use crate::bus;
 use crate::front;
 use crate::picker::{self, Panel};
 use crate::tray;
@@ -23,7 +22,7 @@ use crate::x11::Server;
 
 /// The name under which the desktop knows the windows, which is that of the
 /// desktop entry.
-pub const ID: &str = "com.stokaro.viareto";
+const ID: &str = "com.stokaro.viareto";
 
 type Report = Rc<dyn Fn(Signal)>;
 
@@ -33,8 +32,6 @@ pub struct State {
     pub app: Option<adw::Application>,
     /// Keeps the program running without a window.
     hold: Option<gio::ApplicationHoldGuard>,
-    /// The name on the session bus.
-    name: Option<bus::Name>,
     pub windows: Vec<Window>,
     pub picker: Option<Panel>,
     pub tray: Option<tray::Item>,
@@ -147,19 +144,11 @@ pub fn hide(surface: Surface) {
     }
 }
 
-/// Passes on what comes over the session bus, without a window.
-pub fn stand_in(report: impl Fn(Signal) + 'static) -> Result<(), glib::Error> {
-    with(|state| state.report = Some(Rc::new(report)));
-    bus::stand_in()
-}
-
 pub fn quit() {
-    let (app, name) = with(|state| {
+    let app = with(|state| {
         state.hold = None;
-        (state.app.clone(), state.name.take())
+        state.app.clone()
     });
-    // From now on the desktop starts another one.
-    drop(name);
     tray::hide();
     if let Some(app) = app {
         app.quit();
@@ -201,7 +190,6 @@ pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
             state.picker = Some(panel);
         });
         report(Signal::Started);
-        with(|state| state.name = bus::offer());
     });
     for signal in [SIGTERM, SIGINT] {
         glib_unix::unix_signal_add_local(signal, || {
