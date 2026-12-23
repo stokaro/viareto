@@ -152,6 +152,20 @@ foreach ($look in "light", "dark") {
       Start-Sleep -Milliseconds 700
       Shoot-Window $window "settings-$page-$look"
     }
+    Press-Key $window "general"
+    Start-Sleep -Milliseconds 400
+    [void][Win]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle)
+    Start-Sleep -Milliseconds 300
+    Hold @(0x11, 0x46)
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait("remove")
+    Start-Sleep -Milliseconds 700
+    Shoot-Window $window "settings-search-$look"
+    Hold @(0x28); Start-Sleep -Milliseconds 200; Hold @(0x0D)
+    Start-Sleep -Milliseconds 900
+    $now = $A::FocusedElement.Current
+    "found: '$($now.Name)' $($now.AutomationId)"
+    Shoot-Window $window "settings-found-$look"
     Press-Key $window "rules"
     Start-Sleep -Milliseconds 500
     $line = Find $window $A::NameProperty "Work in Chrome"

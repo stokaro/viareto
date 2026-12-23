@@ -856,6 +856,19 @@ impl AutoSuggestBox {
             ))
         }
     }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
         let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
         unsafe {
@@ -4123,6 +4136,19 @@ impl ComboBox {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
@@ -13305,7 +13331,10 @@ windows_core::imp::define_winrt_interface!(
 pub struct IItemsControl_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     ItemsSource: usize,
-    SetItemsSource: usize,
+    pub SetItemsSource: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub Items: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -19648,6 +19677,19 @@ impl ListView {
             ))
         }
     }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
         let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
         unsafe {
@@ -20486,6 +20528,19 @@ impl ListViewBase {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
@@ -23735,6 +23790,19 @@ impl MenuFlyoutPresenter {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {

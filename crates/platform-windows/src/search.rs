@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use viareto_ui_model::{Form, Key, Surface, Tone};
-use windows_core::Result;
+use windows_collections::IVector;
+use windows_core::{IInspectable, Interface as _, Result};
 
 use crate::list::glass;
 use crate::native::winui::*;
@@ -58,6 +59,14 @@ fn hits(form: &Form, text: &str) -> Vec<Hit> {
         .collect()
 }
 
+/// The list below the field shows only what comes from a source. It opens for
+/// lines that are in `Items`, and stays empty.
+fn fill(field: &AutoSuggestBox, lines: Vec<ListViewItem>) -> Result<()> {
+    let lines = lines.into_iter().map(|line| line.cast().map(Some));
+    let lines = lines.collect::<Result<Vec<Option<IInspectable>>>>()?;
+    field.SetItemsSource(&IVector::<IInspectable>::from_marshaled(lines)?)
+}
+
 pub struct Finder {
     pub field: AutoSuggestBox,
 }
@@ -85,19 +94,15 @@ impl Finder {
                 let Some((now, empty)) = known else {
                     return Ok(());
                 };
-                let lines = field.Items()?;
-                lines.Clear()?;
-                for hit in &now {
-                    lines.Append(&hit.draw()?)?;
-                }
+                let mut lines = now.iter().map(Hit::draw).collect::<Result<Vec<_>>>()?;
                 if now.is_empty() && !typed.trim().is_empty() {
                     let line = ListViewItem::new()?;
                     line.SetContent(&label(&empty, Look::Body, Tone::Secondary)?)?;
                     name(&line, &empty)?;
-                    lines.Append(&line)?;
+                    lines.push(line);
                 }
                 there.replace(now);
-                Ok(())
+                fill(field, lines)
             },
         )))?;
         // Return without a choice takes the first row.
@@ -116,7 +121,7 @@ impl Finder {
                 };
                 let Some(hit) = hit else { return Ok(()) };
                 field.SetText(&text(""))?;
-                field.Items()?.Clear()?;
+                fill(field, Vec::new())?;
                 found.borrow_mut().clear();
                 // The field takes the keyboard back at the end of this event.
                 on_main(move || go_to(surface, hit.page.0, hit.row.0));
