@@ -34,7 +34,7 @@ $window = Wait-Window $app.Id "*Settings*"; Press-Key $window "rules"; Start-Sle
 $editor = Windows-Of $app.Id | Where-Object { $_.Current.Name -like "*Rule*" } | Select-Object -First 1
 $Item = New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::ListItem)
 $round = 0
-foreach ($wanted in @(Web-Apps) + @(@{ Name = "Google Chrome" }, @{ Name = "Calculator" }, @{ Name = "Character Map" })) { $round++
+$webs = @(Web-Apps); foreach ($wanted in @(@{ Name = "Character Map" }, @{ Name = "Google Chrome" }, @{ Name = "Calculator" }) + $webs) { $round++
   "  round ${round}: $($wanted.Name)"
   $box = Find $editor $A::AutomationIdProperty "target"
   $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
@@ -43,16 +43,17 @@ foreach ($wanted in @(Web-Apps) + @(@{ Name = "Google Chrome" }, @{ Name = "Calc
   $panel = $A::RootElement.FindFirst($Scope::Descendants, $kind); if (-not $panel) { "  no panel; $($entry.Current.Name)"; Shoot "round-$round" 0 0 $screen.Width $screen.Height; continue }
   "  panel '$($panel.Current.Name)'"; if ($round -eq 1) { Shoot "panel" 0 0 $screen.Width $screen.Height }
   [void][Win]::SetForegroundWindow([IntPtr]$panel.Current.NativeWindowHandle); Start-Sleep 1
-  $list = $panel.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::List)))
-  "  list: '$($list.Current.Name)' $($list.Current.ClassName)"; if ($list) { try { $list.SetFocus() } catch { "  no focus: $_" } }; Start-Sleep 1
+  [System.Windows.Forms.SendKeys]::SendWait("+{TAB}"); Start-Sleep 1; "  focus: $($A::FocusedElement.Current.ClassName) '$($A::FocusedElement.Current.Name)'"
   [System.Windows.Forms.SendKeys]::SendWait($wanted.Name.ToLower()); Start-Sleep 2
-  if ($round -eq 2 -and @(Web-Apps).Count -gt 1) { [System.Windows.Forms.SendKeys]::SendWait("{DOWN}"); Start-Sleep 1 }
+  if ($round -eq 5) { [System.Windows.Forms.SendKeys]::SendWait("{DOWN}"); Start-Sleep 1 }
+  "  chosen: $($A::FocusedElement.Current.ClassName) '$($A::FocusedElement.Current.Name)'"
   Shoot "chosen-$round" 0 0 $screen.Width $screen.Height
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 3
   $value = $editor.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::AutomationIdProperty, "target"))
   "  target: $($value.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name })"
   $text = New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Text)
   $editor.FindAll($Scope::Descendants, $text) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "app|site" } | ForEach-Object { "    text: $_" }
+  $left = $A::RootElement.FindFirst($Scope::Descendants, $kind); if ($left) { "  the panel is still there: $($left.Current.Name)"; Shoot "left-$round" 0 0 $screen.Width $screen.Height; [void][Win]::SetForegroundWindow([IntPtr]$left.Current.NativeWindowHandle); [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1 }
   Shoot-Window $editor "editor-$round" }
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1
 Stop-Process -Id $app.Id -Force; Get-Content pics\said.txt

@@ -142,7 +142,7 @@ The destination can be an app made from a web page. The editor warns then that s
 
 - **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
 - **Linux.** The panel for a file is a `GtkFileDialog`, which shows the one of the desktop. There is no panel for an app: GTK 4 only has one that chooses an app for a given file, and it is deprecated. The shell has a dialog with the installed apps in a boxed list and a search above them.
-- **Windows.** The panel for a file is the file dialog of Windows. The one for an app is the same dialog. It opens in the folder of the start menu, and a shortcut there leads to its program. Apps from the Store have no file that a user could choose.
+- **Windows.** The panel for a file is the file dialog of Windows. The one for an app is the same dialog. It opens in the folder of all apps, which has what the start menu shows, web apps and apps from the Store included. A program or a shortcut in another folder can be chosen too.
 
 ## The script editor
 
