@@ -21,8 +21,8 @@ use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
-    MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+    MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId, SM_CXSCREEN,
@@ -331,7 +331,12 @@ pub fn release() {
     mouse(MOUSEEVENTF_LEFTUP, (0, 0));
 }
 
-/// The part of the screen that a window takes, without its shadow.
+/// Presses the other button of the mouse and lets it go.
+pub fn click_right() {
+    mouse(MOUSEEVENTF_RIGHTDOWN, (0, 0));
+    mouse(MOUSEEVENTF_RIGHTUP, (0, 0));
+}
+
 /// The title of the window of another program that has the keyboard.
 pub fn stranger() -> Option<String> {
     let mut owner = 0;
@@ -347,6 +352,7 @@ pub fn stranger() -> Option<String> {
     (owner != std::process::id()).then(|| String::from_utf16_lossy(title))
 }
 
+/// The part of the screen that a window takes, without its shadow.
 pub fn frame(window: u64) -> Result<[i32; 4]> {
     let mut frame = RECT::default();
     // SAFETY: the rectangle is ours, and its size is right.

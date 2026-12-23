@@ -13,7 +13,7 @@ Microsoft.UI.Xaml.Controls.{
     ContentDialogClosedEventArgs, ContentDialogClosingEventArgs, ContentDialogResult, Control, DragItemsCompletedEventArgs,
     DragItemsStartingEventArgs, FontIcon, FontIconSource, Grid, HyperlinkButton, IconElement,
     IconSource, Image, ImageIcon, InfoBadge, InfoBar, InfoBarSeverity, ItemCollection,
-    ItemsControl, ItemsStackPanel, ListView, ListViewBase, ListViewHeaderItem, ListViewItem,
+    IsTextTrimmedChangedEventArgs, ItemsControl, ItemsStackPanel, ListView, ListViewBase, ListViewHeaderItem, ListViewItem,
     ListViewSelectionMode, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, MenuFlyoutPresenter,
     MenuFlyoutSeparator, MenuFlyoutSubItem, NavigationView, NavigationViewBackButtonVisible,
     NavigationViewDisplayMode, NavigationViewDisplayModeChangedEventArgs, NavigationViewItem,
@@ -31,11 +31,11 @@ Microsoft.UI.Xaml.Controls.Primitives.{
 Microsoft.UI.Xaml.Input.{
     ContextRequestedEventArgs, DoubleTappedRoutedEventArgs, FindNextElementOptions, FocusManager,
     FocusNavigationDirection, KeyEventHandler, KeyRoutedEventArgs, KeyboardAccelerator,
-    KeyboardAcceleratorInvokedEventArgs, KeyboardNavigationMode, PointerRoutedEventArgs,
+    KeyboardAcceleratorInvokedEventArgs, KeyboardAcceleratorPlacementMode, KeyboardNavigationMode, PointerRoutedEventArgs,
     RightTappedRoutedEventArgs
 }
 Microsoft.UI.Xaml.Media.{
-    Brush, CompositionTarget, DesktopAcrylicBackdrop, FontFamily, ImageSource, MicaBackdrop,
+    Brush, CompositionTarget, DesktopAcrylicBackdrop, FontFamily, GeneralTransform, ImageSource, MicaBackdrop,
     RenderedEventArgs, RenderingEventArgs, SolidColorBrush, Stretch, SystemBackdrop,
     VisualTreeHelper
 }
@@ -56,7 +56,10 @@ Microsoft.UI.Windowing.{
     DisplayAreaFallback, IconShowOptions, OverlappedPresenter, OverlappedPresenterState,
     TitleBarHeightOption, TitleBarTheme
 }
-Microsoft.UI.Input.{InputKeyboardSource, PointerPoint, PointerPointProperties}
+Microsoft.UI.Input.{
+    InputCursor, InputKeyboardSource, InputSystemCursor, InputSystemCursorShape, PointerPoint,
+    PointerPointProperties
+}
 Microsoft.UI.{Colors, WindowId}
 Windows.UI.Core.{CoreVirtualKeyStates}
 Windows.Graphics.{PointInt32, RectInt32, SizeInt32}
