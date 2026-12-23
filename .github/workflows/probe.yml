@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: cargo build --release --manifest-path probe/spike/Cargo.toml
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/desktop.ps1
       - uses: actions/upload-artifact@v4
         if: always()
