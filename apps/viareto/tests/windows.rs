@@ -429,9 +429,13 @@ mod mac {
         press(bench, "save");
         assert!(has(bench, "Type a name."));
         type_into(bench, "name", "Wiki");
+        // Safari cannot be asked for a new window.
+        assert!(has(bench, "[ ] Open in a new window"));
         assert!(bench.probe.select(EDITOR, "target", "Safari"));
         bench.go();
-        assert!(has(bench, "[ ] Open in a new window (disabled)"));
+        let lines = bench.probe.read(EDITOR).1;
+        assert!(lines.contains(&"[ ] Open in the background".to_owned()));
+        assert!(!lines.iter().any(|line| line.contains("new window")));
         assert!(
             bench
                 .probe

@@ -577,22 +577,18 @@ impl Editor {
 
     fn options(&self, seen: &Seen) -> Section {
         let takes = takes(&self.draft.target, seen);
-        let switch = |key: &str, label: &str, on: bool, is_possible: bool| {
-            Row::new(key, label, Control::Switch(on && is_possible)).enabled(is_possible)
-        };
-        let mut rows = vec![
-            switch(
-                BACKGROUND,
-                "Open in the background",
-                self.draft.background,
-                takes.background,
-            ),
-            switch(
-                NEW_WINDOW,
-                "Open in a new window",
-                self.draft.new_window,
-                takes.new_window,
-            ),
+        let mut rows = Vec::new();
+        // The draft keeps a choice that the destination has no use for. It
+        // counts again with another destination.
+        if takes.background {
+            let control = Control::Switch(self.draft.background);
+            rows.push(Row::new(BACKGROUND, "Open in the background", control));
+        }
+        if takes.new_window {
+            let control = Control::Switch(self.draft.new_window);
+            rows.push(Row::new(NEW_WINDOW, "Open in a new window", control));
+        }
+        rows.push(
             Row::new(
                 POSITION,
                 "Order",
@@ -609,7 +605,7 @@ impl Editor {
                 "Links of a service such as Zoom open in its desktop app. A rule for the same \
                  links has to come before that.",
             ),
-        ];
+        );
         if let Some(channel) = self.rule.channel {
             rows.push(note(
                 "channel",
