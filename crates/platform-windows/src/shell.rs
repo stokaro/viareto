@@ -1,21 +1,27 @@
 //! What the shell has on the screen, and the way to it from other threads.
 //!
 //! Every object of WinUI lives in [`State`], in a variable of the thread that
-//! runs the shell.
+//! runs the shell. A window is out of the state while the shell changes it,
+//! so that its controls report only what the user does.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use viareto_ui_model::Signal;
+use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Signal, Surface};
 
 use crate::NoWindows;
 use crate::native::application;
+use crate::window::{self, Window};
+use crate::{keys, ui};
 
 type Report = Rc<dyn Fn(Signal)>;
 
 #[derive(Default)]
-struct State {
+pub struct State {
     report: Option<Report>,
+    pub windows: Vec<Window>,
+    /// The size of the windows that were open before.
+    pub sizes: Vec<(Surface, (f64, f64))>,
 }
 
 thread_local! {
@@ -23,7 +29,7 @@ thread_local! {
 }
 
 /// WinUI must not be called in the closure, because it can call back.
-fn with<T>(work: impl FnOnce(&mut State) -> T) -> T {
+pub fn with<T>(work: impl FnOnce(&mut State) -> T) -> T {
     STATE.with_borrow_mut(work)
 }
 
@@ -41,7 +47,48 @@ pub fn report(signal: Signal) {
     }
 }
 
+/// Reports an action with the number of the frame that the user sees. There is
+/// none while the shell itself changes the window.
+pub fn act(surface: Surface, action: Action) {
+    let serial = with(|state| {
+        let mut frames = state.windows.iter().map(|window| &window.frame);
+        let frame = frames.find(|frame| frame.surface == surface)?;
+        Some(frame.serial)
+    });
+    if let Some(serial) = serial {
+        report(Signal::Used(Event {
+            surface,
+            serial,
+            action,
+        }));
+    }
+}
+
+pub fn change(surface: Surface, key: &Key, change: Change) {
+    act(surface, Action::Used(key.clone(), change));
+}
+
+pub fn press(surface: Surface, key: &Key) {
+    change(surface, key, Change::Pressed(keys::held()));
+}
+
+pub fn show(frame: Frame) {
+    match &frame.content {
+        Content::Form(_) => window::show_form(frame),
+        // `surfaces` says that the shell does not draw these yet.
+        Content::Table(_) | Content::Picker(_) | Content::Tray(_) => {}
+    }
+}
+
+pub fn hide(surface: Surface) {
+    window::hide(surface);
+}
+
 pub fn quit() {
+    // The windows go while WinUI is still there.
+    for window in with(|state| std::mem::take(&mut state.windows)) {
+        ui::failed(window.close());
+    }
     application::exit();
 }
 

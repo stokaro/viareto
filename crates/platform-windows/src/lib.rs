@@ -16,19 +16,54 @@
 //! builds everywhere.
 #![cfg(windows)]
 
+mod dialog;
+mod field;
+mod form;
+mod images;
+mod keys;
+mod list;
+mod menu;
 mod native;
+#[cfg(feature = "probe")]
+pub mod probe;
 mod shell;
+mod ui;
+mod window;
 
 use std::fmt;
 
-use viareto_ui_model::{Signal, Surface};
+use viareto_ui_model::{Frame, Shell, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "WinUI 3";
 
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
-    &[]
+    &[
+        Surface::Settings,
+        Surface::RuleEditor,
+        Surface::ScriptEditor,
+        Surface::Welcome,
+    ]
+}
+
+/// The shell on the thread of the windows. It can be used from any thread.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WindowsShell;
+
+impl Shell for WindowsShell {
+    fn show(&self, frame: &Frame) {
+        let frame = frame.clone();
+        shell::on_main(move || shell::show(frame));
+    }
+
+    fn hide(&self, surface: Surface) {
+        shell::on_main(move || shell::hide(surface));
+    }
+
+    fn quit(&self) {
+        shell::on_main(shell::quit);
+    }
 }
 
 /// The windows cannot be drawn.
@@ -50,18 +85,13 @@ pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), NoWindows> {
     shell::run(report)
 }
 
-/// Ends the shell, from any thread.
-pub fn quit() {
-    shell::on_main(shell::quit);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn no_surface_is_claimed_before_it_is_built() {
-        assert!(surfaces().is_empty());
+    fn only_built_surfaces_are_claimed() {
+        assert_eq!(surfaces().len(), 4);
         assert!(!TOOLKIT.is_empty());
     }
 }

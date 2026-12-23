@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The shells for macOS and Linux draw all surfaces. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The shells for macOS and Linux draw all surfaces. The one for Windows draws the windows with rows so far: the settings, the editors and the welcome window. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -75,10 +75,11 @@ A letter that is taken stays in its field with the reason below it, and the sett
 
 - **macOS.** An `NSWindow` with a toolbar of panes, as the settings of the system's own apps have it. The rows are an `NSGridView`. A setting that is on or off is a check box and not a switch: Apple's guidelines ask for check boxes in a window with a grid of labels, and for a switch only to turn on a group of settings. A list is an `NSTableView`. A dialog with rows is a sheet, and a question is an `NSAlert` in which Return never deletes anything.
 - **Linux.** An `AdwApplicationWindow` with a sidebar for the pages, an `AdwNavigationSplitView`, as the settings of GNOME have it. In a narrow window the sidebar and the page take turns, and the buttons of a row stand below each other. The rows are those of `AdwPreferencesGroup`, with switches, and everything about a row stands below its label. The window of an editor has "Cancel" and the main button in its header bar in place of the buttons of the window; Escape stands for "Cancel". The welcome window keeps its close button and has its own button below the rows. A dialog with rows is an `AdwDialog`, and a question is an `AdwAlertDialog` in which Return never deletes anything.
+- **Windows.** A WinUI window with a `NavigationView` for the pages, as the settings of Windows 11 have it. In a narrow window the pages open over the rows, with a button in the title bar. WinUI has no control for a row, so a row is a card of the kind that the settings of Windows have, composed of the brushes and text styles of WinUI: the label and everything about the row at the left, the control at the right, and a field for several lines below. An editor has its buttons in a bar at the end of the window, the main one first and "Cancel" last. Escape stands for "Cancel", and Return in a field with one line for the main button. A question and a dialog with rows are a `ContentDialog`. Its main button is "Cancel" when another one deletes something. A `ContentDialog` has room for three buttons, and more of them stand above these.
 
-A list that the user edits is a `GtkListBox` on Linux, in a group of its own, because libadwaita has no list inside a group. Each line has a handle to drag it and a button for its menu, which a right click opens too. A line that can only be removed has a button for that instead.
+A list that the user edits is a `GtkListBox` on Linux, in a group of its own, because libadwaita has no list inside a group. Each line has a handle to drag it and a button for its menu, which a right click opens too. A line that can only be removed has a button for that instead. On Windows it is a `ListView` in a card with the same buttons, and a line is dragged at any place.
 
-The order of a list changes by drag, with Option (Alt on Linux) and an arrow key, and from the context menu of a line. Space switches a line on or off, and Delete removes it where lines can be removed.
+The order of a list changes by drag, with Option (Alt on Linux and Windows) and an arrow key, and from the context menu of a line. Space switches a line on or off, and Delete removes it where lines can be removed.
 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
@@ -105,6 +106,7 @@ The settings get a new shortcut only after the system has taken it. A shortcut t
 
 - **macOS.** AppKit has no control for this. The field is a push button with the keys as its title, and a small button beside it removes them. A combination that the system or another app has never reaches the window: its own command runs instead, and the recording ends when the window loses the keyboard.
 - **Linux.** libadwaita can show a shortcut and not record one, so the field is a push button there too. It shows the keys in the way of GTK, such as "Ctrl+Alt+O".
+- **Windows.** WinUI has no control for this either, and the field is a push button as well. The Windows key comes first in the text: "Win+Ctrl+O".
 
 ## The clipboard
 
@@ -135,6 +137,7 @@ The destination can be an app made from a web page. The editor warns then that s
 
 - **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
 - **Linux.** The panel for a file is a `GtkFileDialog`, which shows the one of the desktop. There is no panel for an app: GTK 4 only has one that chooses an app for a given file, and it is deprecated. The shell has a dialog with the installed apps in a boxed list and a search above them.
+- **Windows.** The panel for a file is the file dialog of Windows. The one for an app is the same dialog. It opens in the folder of the start menu, and a shortcut there leads to its program. Apps from the Store have no file that a user could choose.
 
 ## The script editor
 
@@ -146,6 +149,7 @@ The field for the code is a multi-line text control with a font of fixed widths 
 
 - **macOS.** An `NSTextView` with automatic quotes, dashes, spelling, completion and links off.
 - **Linux.** A `GtkTextView` with the font for code. The Tab key types a tab there, and Control+Tab leaves the field.
+- **Windows.** A `TextBox` for several lines in Cascadia Mono, or Consolas where that is missing, with the same meaning of Tab.
 
 ## The history
 

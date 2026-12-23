@@ -7,10 +7,17 @@
 //!   counts its references, and a call from a wrong thread gives an error.
 //! - A value that only one thread may touch goes to WinUI in [`Local`], which
 //!   checks the thread each time.
+//! - A handle or a text that a call of Windows takes lives at least until the
+//!   call returns.
 #![allow(unsafe_code)]
 
 pub mod application;
+pub mod draw;
+pub mod files;
+#[cfg(feature = "probe")]
+pub mod hand;
 mod local;
+pub mod win32;
 #[rustfmt::skip]
 #[allow(
     clippy::all,
@@ -22,3 +29,5 @@ mod local;
     unused
 )]
 pub mod winui;
+
+pub use local::Local;
