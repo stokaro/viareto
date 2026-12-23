@@ -569,7 +569,7 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Automation,
         title: "Do the same from the command line",
         reference: "The primary and the alternative browser can be changed from the command line through the system's settings tool.",
-        platforms: shared(33),
+        platforms: [built("viareto-cli"); 3],
     },
     Feature {
         key: "settings.window",
@@ -670,12 +670,23 @@ mod tests {
                     "browsers.discover",
                     "tray.menu-shortcut",
                     "integration.url-scheme",
+                    "automation.command-line",
                     "settings.store",
                     "settings.shortcuts",
                 ],
             ),
-            (Platform::Windows, &["settings.store"]),
-            (Platform::Linux, &["browsers.discover", "settings.store"]),
+            (
+                Platform::Windows,
+                &["automation.command-line", "settings.store"],
+            ),
+            (
+                Platform::Linux,
+                &[
+                    "browsers.discover",
+                    "automation.command-line",
+                    "settings.store",
+                ],
+            ),
         ];
         for (platform, keys) in expected {
             let claimed: Vec<&str> = FEATURES

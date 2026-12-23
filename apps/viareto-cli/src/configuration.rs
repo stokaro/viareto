@@ -1,13 +1,17 @@
-//! `settings`: export, import and deletion of what Viareto stores.
+//! `settings`: export, import and deletion of what Viareto stores, and how
+//! the other commands read and change it.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal as _, Write as _};
 
+use serde_json::json;
 use viareto_core::ports::{PortError, Record, Store as _};
 use viareto_core::settings::{self, FileState, Settings, SettingsFile};
+use viareto_system::handover;
 use viareto_system::store::FileStore;
 
 use crate::args::{Failure, Outcome, Parsed};
+use crate::{SCHEMA_VERSION, pretty};
 
 fn failed(error: impl std::fmt::Display) -> Failure {
     Failure::Failed(error.to_string())
@@ -44,8 +48,32 @@ pub fn read() -> Result<Settings, Failure> {
     Ok(loaded.settings)
 }
 
+/// Changes the settings and tells the running application, which shows the
+/// change at once.
+pub fn change(work: impl FnOnce(&mut Settings)) -> Result<(), Failure> {
+    let (mut file, message) = SettingsFile::open(store()?);
+    if let Some(message) = message {
+        eprintln!("viareto-cli: {message}");
+    }
+    file.update(work).map_err(failed)?;
+    announce();
+    Ok(())
+}
+
+fn announce() {
+    // Without the folder there is no running application either.
+    if let Ok(folder) = handover::folder() {
+        handover::announce_settings(&folder);
+    }
+}
+
 pub fn export(arguments: &Parsed) -> Outcome {
     let content = settings::export(&read()?, viareto_system::host());
+    print_or_write(arguments, content, "The settings are")
+}
+
+/// Prints a document, or writes it to the file of `--to`.
+pub fn print_or_write(arguments: &Parsed, content: Vec<u8>, what: &str) -> Outcome {
     let text = String::from_utf8(content).map_err(failed)?;
     let Some(path) = arguments.value("--to") else {
         return Ok(text.trim_end().to_owned());
@@ -66,7 +94,11 @@ pub fn export(arguments: &Parsed) -> Outcome {
             }
             _ => failed(format!("{path}: {error}")),
         })?;
-    Ok(format!("The settings are in {path}."))
+    Ok(if arguments.has("--json") {
+        pretty(&json!({ "schema_version": SCHEMA_VERSION, "file": path }))
+    } else {
+        format!("{what} in {path}.")
+    })
 }
 
 pub fn import(arguments: &Parsed) -> Outcome {
@@ -91,16 +123,20 @@ pub fn import(arguments: &Parsed) -> Outcome {
     let mut imported = loaded.settings;
     let automations = imported.distrust_automations();
     let rules = imported.rules.len();
-    let (mut file, message) = SettingsFile::open(store()?);
-    if let Some(message) = message {
-        eprintln!("viareto-cli: {message}");
-    }
-    file.update(|settings| *settings = imported)
-        .map_err(failed)?;
+    change(|settings| *settings = imported)?;
 
+    let origin = settings::exported_from(&content);
+    if arguments.has("--json") {
+        return Ok(pretty(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "rules": rules,
+            "automations_to_confirm": automations,
+            "platform": origin.map(|origin| origin.key()),
+        })));
+    }
     let mut text = format!("The settings were replaced. They have {rules} rules.");
     let host = viareto_system::host();
-    if let Some(origin) = settings::exported_from(&content).filter(|origin| Some(*origin) != host) {
+    if let Some(origin) = origin.filter(|origin| Some(*origin) != host) {
         text.push_str(&format!(
             "\nThe file comes from {}. Browsers and apps have other identities there: a rule whose \
              destination is not found here is kept, and its links open in the primary browser.",
@@ -138,6 +174,13 @@ pub fn reset(arguments: &Parsed) -> Outcome {
         }
     }
     let removed = store.remove_all().map_err(failed)?;
+    announce();
+    if arguments.has("--json") {
+        return Ok(pretty(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "deleted": removed,
+        })));
+    }
     Ok(if removed.is_empty() {
         "There was nothing to delete.".to_owned()
     } else {

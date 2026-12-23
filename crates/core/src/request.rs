@@ -207,7 +207,7 @@ impl Source {
 }
 
 /// What the sender of a request asks for regardless of the rules.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Force {
     /// Show the picker.
     pub prompt: bool,

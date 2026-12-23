@@ -28,8 +28,8 @@ pub struct Arrival {
     pub channel: Channel,
     pub keys: Availability<Keys>,
     pub source: Source,
-    /// Where the links open, without asking the rules.
-    pub to: Option<Target>,
+    /// What the sender asks for regardless of the rules.
+    pub force: Force,
 }
 
 /// What came of an arrival.
@@ -117,11 +117,7 @@ pub fn route(
     };
     for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
         if !links.is_empty() {
-            let force = Force {
-                target: arrival.to.clone(),
-                ..Force::default()
-            };
-            send(channel, links, force);
+            send(channel, links, arrival.force.clone());
         }
     }
     let mut problems = Vec::new();
@@ -357,7 +353,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 channel: Channel::Clipboard,
                 keys,
                 source: Source::Unknown("the link came from the clipboard".to_owned()),
-                to: None,
+                force: Force::default(),
             };
             Outcome::Routed(route(
                 arrival,

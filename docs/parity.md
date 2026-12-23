@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 5 | 66 | 0 |
-| Windows | 1 | 65 | 5 |
-| Linux | 2 | 64 | 5 |
+| macOS | 6 | 65 | 0 |
+| Windows | 2 | 64 | 5 |
+| Linux | 3 | 63 | 5 |
 
 ## Routing links
 
@@ -126,7 +126,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Offer actions to the system's automation app<br>`automation.shortcuts` | Shortcuts actions open links in a chosen browser, get and set the primary and the alternative browser, start a browser or a profile, remove tracking parameters and read a rule's context file. | Planned ([#36](https://github.com/stokaro/viareto/issues/36)): Shortcuts actions through App Intents | Not available: Windows has no automation app that takes actions from other apps; the command-line program has the same operations | Not available: No desktop has an automation app that takes actions from other apps; the command-line program has the same operations |
-| Do the same from the command line<br>`automation.command-line` | The primary and the alternative browser can be changed from the command line through the system's settings tool. | Planned ([#33](https://github.com/stokaro/viareto/issues/33)) | Planned ([#33](https://github.com/stokaro/viareto/issues/33)) | Planned ([#33](https://github.com/stokaro/viareto/issues/33)) |
+| Do the same from the command line<br>`automation.command-line` | The primary and the alternative browser can be changed from the command line through the system's settings tool. | Built: viareto-cli | Built: viareto-cli | Built: viareto-cli |
 
 ## Settings
 

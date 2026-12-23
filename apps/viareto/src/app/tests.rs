@@ -647,6 +647,52 @@ fn the_look_of_the_picker_follows_the_settings_at_once() {
 }
 
 #[test]
+fn a_change_from_the_command_line_shows_at_once() {
+    let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("firefox")));
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let checked = |bench: &Bench| bench.commands().1;
+    let before = checked(&bench);
+    let drawn = bench.drawn;
+    let mut settings = bench.app.settings().clone();
+    settings.primary = Some(Target::browser("safari"));
+    bench.app.file.store().files.borrow_mut().insert(
+        viareto_core::ports::Record::Settings.file_name().to_owned(),
+        write(&settings),
+    );
+    assert_eq!(checked(&bench), before);
+    bench.send(Message::SettingsChanged);
+    assert!(
+        checked(&bench).contains(&"primary/browser:safari".to_owned()),
+        "{:?}",
+        checked(&bench)
+    );
+    assert!(bench.drawn > drawn);
+    // The message says nothing new the second time.
+    let drawn = bench.drawn;
+    bench.send(Message::SettingsChanged);
+    assert_eq!(bench.drawn, drawn);
+    assert!(bench.told.is_empty(), "{:?}", bench.told);
+}
+
+#[test]
+fn the_command_line_can_ask_for_the_picker() {
+    let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("firefox")));
+    let link = "https://a.example/";
+    bench.send(Message::Arrived(Arrival {
+        texts: vec![link.to_owned()],
+        channel: Channel::CommandLine,
+        keys: Availability::Available(Keys::NONE),
+        source: Source::Unknown("a command".to_owned()),
+        force: Force {
+            prompt: true,
+            ..Force::default()
+        },
+    }));
+    assert!(!bench.picker().entries.is_empty());
+    assert_eq!(bench.system.opened(), []);
+}
+
+#[test]
 fn a_browser_that_fails_is_replaced_and_the_user_can_read_why() {
     let mut bench = Bench::asking();
     bench.system.broken.borrow_mut().push("safari".into());

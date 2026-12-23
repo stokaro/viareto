@@ -1,6 +1,6 @@
 # Rules
 
-How Viareto decides where a link goes. `viareto-cli route --dry-run LINK` shows the decision for one link, and `viareto-cli rules test LINK` shows which rule matches and why the ones before it do not.
+How Viareto decides where a link goes. `viareto-cli route LINK` shows the decision for one link, and `viareto-cli rules test LINK` shows which rule matches and why the ones before it do not.
 
 ## The order of a decision
 

@@ -1,5 +1,5 @@
-//! `route`, `rules test`, `clean` and `browsers`: the way of a link, without
-//! opening it.
+//! `route`, `rules test`, `clean`, `expand` and `browsers`: the way of a link,
+//! without opening it.
 
 use std::fmt::Write as _;
 
@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use viareto_core::choice;
 use viareto_core::event::{Event, EventKind, Recorder};
 use viareto_core::link::Link;
-use viareto_core::links::clean as cleaning;
+use viareto_core::links::{clean as cleaning, expand as expanding};
 use viareto_core::ports::{Availability, Catalog as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::{Channel, Confidence, Key, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Decision, Destination, Router};
@@ -17,6 +17,7 @@ use viareto_script::Scripts;
 use viareto_system::{System, Web};
 
 use crate::args::{Failure, Outcome, Parsed};
+use crate::opening::platform;
 use crate::{SCHEMA_VERSION, configuration, pretty};
 
 fn link(text: &str) -> Result<Link, Failure> {
@@ -58,14 +59,7 @@ fn keys(arguments: &Parsed) -> Result<Keys, Failure> {
 }
 
 pub fn route(arguments: &Parsed) -> Outcome {
-    if !arguments.has("--dry-run") {
-        return Err(Failure::NotBuilt(
-            "opening links from the command line is not built yet; add --dry-run to see where they go"
-                .to_owned(),
-        ));
-    }
-    let platform = viareto_system::host()
-        .ok_or_else(|| Failure::Failed("this system is not supported".to_owned()))?;
+    let platform = platform()?;
     let system = System::default();
     let mut request = Request::new(Channel::CommandLine, links(arguments)?);
     request.source = source(arguments, &system);
@@ -275,6 +269,47 @@ pub fn clean(arguments: &Parsed) -> Outcome {
             .map(|(_, clean, _)| clean.to_string())
             .collect::<Vec<_>>()
             .join("\n")
+    })
+}
+
+/// Follows shortened links. A link that is not on the lists is not asked for.
+pub fn expand(arguments: &Parsed) -> Outcome {
+    let links = links(arguments)?;
+    let settings = configuration::read()?;
+    let hosts = settings.links.expand_hosts.iter();
+    let hosts: Vec<_> = hosts
+        .filter_map(|line| expanding::ShortHost::parse(line))
+        .collect();
+    let network = Web::default();
+    let mut failed = Vec::new();
+    let mut records = Vec::new();
+    let mut lines = Vec::new();
+    for link in &links {
+        let expansion = expanding::expand(link, &hosts, &network);
+        let last = expansion.steps.last().map_or(link, |step| &step.to);
+        if let Some(error) = &expansion.error {
+            failed.push(format!("{link}: {error}"));
+        }
+        lines.push(last.to_string());
+        let steps = expansion.steps.iter().map(|step| &step.to);
+        records.push(json!({
+            "link": link,
+            "expanded": last,
+            "steps": steps.collect::<Vec<_>>(),
+            "error": expansion.error,
+        }));
+    }
+    let output = if arguments.has("--json") {
+        pretty(&json!({ "schema_version": SCHEMA_VERSION, "links": records }))
+    } else {
+        lines.join("\n")
+    };
+    if failed.is_empty() {
+        return Ok(output);
+    }
+    Err(Failure::Incomplete {
+        output,
+        why: failed.join("\n"),
     })
 }
 

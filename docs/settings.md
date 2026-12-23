@@ -105,7 +105,7 @@ An identity is the bundle identifier on macOS, the name under which the browser 
 
 `opened` is in milliseconds since 1970. `link` is what the browser got, and `arrived` is there when that was something else. An app that opens links of its own scheme has no `target`, only a name.
 
-The file is written only while `history.keep` is on, and only the user can read it. Links that opened in a private window are left out. A file that is damaged is set aside like the settings, and the history starts again. A field the program does not know stays. Turning the option off keeps the links until the user removes them. `viareto-cli` neither reads nor writes the history.
+The file is written only while `history.keep` is on, and only the user can read it. Links that opened in a private window are left out. A file that is damaged is set aside like the settings, and the history starts again. A field the program does not know stays. Turning the option off keeps the links until the user removes them. `viareto-cli open` writes it too. A window with the history that is open shows those links when it opens again.
 
 ## Guarantees
 

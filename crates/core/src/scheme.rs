@@ -13,12 +13,11 @@ use url::{Position, Url};
 
 use crate::feature::Platform;
 use crate::link::{Link, LinkError, OWN_SCHEME};
-use crate::ports::{App, Catalog, Place};
+use crate::named::{Named, NotFound, shown};
+use crate::ports::{Catalog, Place};
 use crate::request::Force;
-use crate::route::{self, Destination, Resolved};
-use crate::services::SERVICES;
 use crate::settings::Settings;
-use crate::target::{AppId, Browser, Target};
+use crate::target::Target;
 
 /// How many links one command opens at most.
 pub const MOST_LINKS: usize = 50;
@@ -73,43 +72,17 @@ pub enum Refusal {
     NeedsApp(&'static str),
     PrivateProfile,
     PromptAndApp,
-    UnknownApp(String),
-    SeveralApps(String),
-    UnknownProfile {
-        browser: String,
-        name: String,
-    },
-    SeveralProfiles {
-        browser: String,
-        name: String,
-    },
-    ProfilesUnknown {
-        browser: String,
-    },
+    NotFound(NotFound),
     /// A file can hold a program, and an app may run it.
     FileInApp {
         app: String,
     },
-    CannotOpen {
-        app: String,
-        why: String,
-    },
 }
 
-/// A text of the sender in a message: one short line, without characters that
-/// change how the rest is read.
-fn shown(text: &str) -> String {
-    const MOST: usize = 60;
-    let is_plain = |one: &char| {
-        !one.is_control()
-            && !matches!(one, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
-    let mut characters = text.chars().filter(is_plain);
-    let mut short: String = characters.by_ref().take(MOST).collect();
-    if characters.next().is_some() {
-        short.push('…');
+impl From<NotFound> for Refusal {
+    fn from(why: NotFound) -> Refusal {
+        Refusal::NotFound(why)
     }
-    short
 }
 
 impl fmt::Display for Refusal {
@@ -157,34 +130,11 @@ impl fmt::Display for Refusal {
             Refusal::PromptAndApp => {
                 formatter.write_str("it asks for the picker and names an app at the same time")
             }
-            Refusal::UnknownApp(name) => write!(
-                formatter,
-                "no installed browser or app that takes links is called \"{}\"",
-                shown(name)
-            ),
-            Refusal::SeveralApps(name) => write!(
-                formatter,
-                "several browsers or apps are called \"{}\". Use the identity of one",
-                shown(name)
-            ),
-            Refusal::UnknownProfile { browser, name } => {
-                write!(formatter, "{browser} has no profile \"{}\"", shown(name))
-            }
-            Refusal::SeveralProfiles { browser, name } => write!(
-                formatter,
-                "{browser} has several profiles with the name \"{}\". Use the identity of one",
-                shown(name)
-            ),
-            Refusal::ProfilesUnknown { browser } => {
-                write!(formatter, "the profiles of {browser} cannot be read")
-            }
+            Refusal::NotFound(why) => why.fmt(formatter),
             Refusal::FileInApp { app } => write!(
                 formatter,
                 "it can open a file in a browser only, and {app} is none"
             ),
-            Refusal::CannotOpen { app, why } => {
-                write!(formatter, "nothing opens in {app}: {why}")
-            }
         }
     }
 }
@@ -309,44 +259,12 @@ impl Opening {
         catalog: &dyn Catalog,
         platform: Platform,
     ) -> Result<Target, Refusal> {
-        let browsers = catalog.browsers().unwrap_or_default();
-        let named = |browser: &Browser| (browser.id.clone(), browser.name.clone());
-        let found = match pick(app, &browsers, named) {
-            Found::One(browser) => match &self.profile {
-                Some(profile) => Target::profile(browser.id.clone(), profile_of(browser, profile)?),
-                None if self.private => Target::private(browser.id.clone()),
-                None => Target::browser(browser.id.clone()),
-            },
-            Found::Several => return Err(Refusal::SeveralApps(app.to_owned())),
-            Found::None => {
-                let apps = apps(settings, catalog, platform);
-                match pick(app, &apps, |app: &App| (app.id.clone(), app.name.clone())) {
-                    Found::One(app) if self.private || self.profile.is_some() => {
-                        return Err(Refusal::CannotOpen {
-                            app: app.name.clone(),
-                            why: "it is no browser and has neither profiles nor private windows"
-                                .to_owned(),
-                        });
-                    }
-                    Found::One(app) => Target::app(app.id.clone()),
-                    Found::Several => return Err(Refusal::SeveralApps(app.to_owned())),
-                    Found::None => return Err(Refusal::UnknownApp(app.to_owned())),
-                }
-            }
+        let named = Named {
+            app: app.to_owned(),
+            profile: self.profile.clone(),
+            private: self.private,
         };
-        let place = match route::resolve(&found, &browsers, |id| catalog.app(id)) {
-            Ok(Resolved {
-                destination: Destination::Place { place },
-                ..
-            }) => place,
-            Ok(_) => return Err(Refusal::UnknownApp(app.to_owned())),
-            Err(why) => {
-                return Err(Refusal::CannotOpen {
-                    app: shown(app),
-                    why,
-                });
-            }
-        };
+        let (target, place) = named.find(settings, catalog, platform)?;
         let is_browser = match &place {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.is_browser,
             Place::App { .. } => false,
@@ -354,7 +272,7 @@ impl Opening {
         if !is_browser && self.links.iter().any(Link::is_file) {
             return Err(Refusal::FileInApp { app: place.name() });
         }
-        Ok(found)
+        Ok(target)
     }
 }
 
@@ -385,72 +303,6 @@ fn inner(text: &str) -> Result<Link, Refusal> {
         return Err(Refusal::Scheme(link.url().scheme().to_owned()));
     }
     Ok(link)
-}
-
-enum Found<'a, T> {
-    One(&'a T),
-    Several,
-    None,
-}
-
-/// Finds something by its identity, or by its name when only one has it.
-fn pick<'a, T>(wanted: &str, all: &'a [T], named: impl Fn(&T) -> (AppId, String)) -> Found<'a, T> {
-    let id = AppId::new(wanted);
-    if let Some(found) = all.iter().find(|one| named(one).0 == id) {
-        return Found::One(found);
-    }
-    let wanted = wanted.to_lowercase();
-    let mut called = all
-        .iter()
-        .filter(|one| named(one).1.to_lowercase() == wanted);
-    match (called.next(), called.next()) {
-        (Some(found), None) => Found::One(found),
-        (Some(_), Some(_)) => Found::Several,
-        (None, _) => Found::None,
-    }
-}
-
-/// The identity of a profile that exists. One that nobody can check is
-/// refused, because a browser makes a new profile for a name it does not know.
-fn profile_of(browser: &Browser, wanted: &str) -> Result<String, Refusal> {
-    if browser.profiles_unknown.is_some() {
-        return Err(Refusal::ProfilesUnknown {
-            browser: browser.name.clone(),
-        });
-    }
-    let profiles = &browser.profiles;
-    if let Some(profile) = profiles.iter().find(|one| one.id.as_str() == wanted) {
-        return Ok(profile.id.as_str().to_owned());
-    }
-    let lower = wanted.to_lowercase();
-    let mut called = profiles
-        .iter()
-        .filter(|one| one.name.to_lowercase() == lower);
-    let (browser, name) = (browser.name.clone(), wanted.to_owned());
-    match (called.next(), called.next()) {
-        (Some(profile), None) => Ok(profile.id.as_str().to_owned()),
-        (Some(_), Some(_)) => Err(Refusal::SeveralProfiles { browser, name }),
-        (None, _) => Err(Refusal::UnknownProfile { browser, name }),
-    }
-}
-
-/// The apps that get links from Viareto without a command: those of the
-/// services, and those that the user has chosen in the settings.
-fn apps(settings: &Settings, catalog: &dyn Catalog, platform: Platform) -> Vec<App> {
-    let of_services = SERVICES
-        .iter()
-        .flat_map(|service| service.apps(platform, catalog));
-    let chosen = settings.destinations().filter_map(|target| match target {
-        Target::App(target) => catalog.app(&target.app),
-        _ => None,
-    });
-    let mut apps: Vec<App> = Vec::new();
-    for app in of_services.chain(chosen) {
-        if !apps.iter().any(|known| known.id == app.id) {
-            apps.push(app);
-        }
-    }
-    apps
 }
 
 #[cfg(test)]

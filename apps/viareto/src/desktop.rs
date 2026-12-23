@@ -14,7 +14,7 @@ use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock};
-use viareto_core::request::{Channel, Source};
+use viareto_core::request::Source;
 use viareto_core::settings;
 use viareto_script::Scripts;
 use viareto_system::handover::{Click, Resident};
@@ -49,7 +49,10 @@ impl Inbox {
         let inbox = self.0.clone();
         thread::spawn(move || {
             let why = resident.run(move |click| {
-                let _ = inbox.send(Message::Arrived(arrival(&click)));
+                let _ = inbox.send(match click.links.is_empty() {
+                    true => Message::SettingsChanged,
+                    false => Message::Arrived(arrival(&click)),
+                });
             });
             eprintln!("viareto: links from other programs do not arrive any more: {why}");
         });
@@ -59,10 +62,10 @@ impl Inbox {
 fn arrival(click: &Click) -> Arrival {
     Arrival {
         texts: click.links.clone(),
-        channel: Channel::Click,
+        channel: click.channel,
         keys: click.keys(),
         source: Source::Unknown("the link came through a program of Viareto".to_owned()),
-        to: None,
+        force: click.force.clone(),
     }
 }
 

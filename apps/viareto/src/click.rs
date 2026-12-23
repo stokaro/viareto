@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use viareto_core::history;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
-use viareto_core::request::{Channel, Source};
+use viareto_core::request::Source;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_script::Scripts;
 use viareto_system::handover::{self, Click, Resident, Sent};
@@ -61,7 +61,14 @@ pub fn stay(report: fn(&[String])) -> String {
     let started = handover::folder().and_then(|folder| Resident::start(&folder));
     match started {
         Ok(Some(resident)) => resident
-            .run(move |click| report(&open(&click).messages))
+            .without_picker()
+            .run(move |click| {
+                // Without a link the message is about the settings, which are
+                // read again for every link here.
+                if !click.links.is_empty() {
+                    report(&open(&click).messages);
+                }
+            })
             .to_string(),
         Ok(None) => "another Viareto is running".to_owned(),
         Err(error) => error.to_string(),
@@ -101,10 +108,10 @@ fn open(click: &Click) -> Outcome {
     };
     let arrival = Arrival {
         texts: click.links.clone(),
-        channel: Channel::Click,
+        channel: click.channel,
         keys: click.keys(),
         source: Source::Unknown("the sender did not say".to_owned()),
-        to: None,
+        force: click.force.clone(),
     };
     let mut routed = work::route(arrival, &settings, ports, platform, None);
     messages.append(&mut routed.messages);

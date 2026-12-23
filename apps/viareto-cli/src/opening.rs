@@ -1,0 +1,411 @@
+//! `open`, `start`, `primary` and `alternative`: what the menus of the
+//! application do.
+
+use std::time::SystemTime;
+
+use serde_json::{Value, json};
+use viareto_core::feature::Platform;
+use viareto_core::history;
+use viareto_core::link::{Link, LinkError};
+use viareto_core::named::{Named, NotFound};
+use viareto_core::ports::{Catalog as _, NoAutomations, Place, Ports, ProcessClock};
+use viareto_core::request::{Channel, Force, Request, Source};
+use viareto_core::route::{Destination, Report, Router, resolve};
+use viareto_core::rules::Rules;
+use viareto_core::settings::{Settings, default_alternative_key};
+use viareto_core::target::Target;
+use viareto_script::Scripts;
+use viareto_system::handover::{self, Click, Sent};
+use viareto_system::{System, Web};
+
+use crate::args::{Failure, Outcome, Parsed};
+use crate::{SCHEMA_VERSION, configuration, pretty};
+
+impl From<NotFound> for Failure {
+    fn from(why: NotFound) -> Failure {
+        Failure::NotFound(why.to_string())
+    }
+}
+
+pub fn platform() -> Result<Platform, Failure> {
+    viareto_system::host().ok_or_else(|| Failure::Failed("this system is not supported".to_owned()))
+}
+
+/// The place that `--app`, `--profile` and `--private` name.
+fn named(arguments: &Parsed) -> Result<Option<Named>, Failure> {
+    let profile = arguments.value("--profile").map(str::to_owned);
+    let private = arguments.has("--private");
+    let usage = |why: &str| Err(Failure::Usage(why.to_owned()));
+    let Some(app) = arguments.value("--app") else {
+        return match (profile, private) {
+            (Some(_), _) => usage("--profile needs --app"),
+            (None, true) => usage("--private needs --app"),
+            (None, false) => Ok(None),
+        };
+    };
+    if private && profile.is_some() {
+        return usage(
+            "a private window has no profile, so --private and --profile exclude each other",
+        );
+    }
+    Ok(Some(Named {
+        app: app.to_owned(),
+        profile,
+        private,
+    }))
+}
+
+/// Calls the work with a router over the real system.
+fn with_router<T>(
+    settings: &Settings,
+    platform: Platform,
+    work: impl FnOnce(&Router<'_>, &System) -> T,
+) -> T {
+    let system = System::default();
+    let rules = Rules::compile(&settings.rules);
+    let router = Router {
+        settings,
+        rules: &rules,
+        ports: Ports {
+            catalog: &system,
+            launcher: &system,
+            automations: &NoAutomations,
+            session: &system,
+            network: &Web::default(),
+            scripts: &Scripts,
+            clock: &ProcessClock::default(),
+        },
+        platform,
+        listener: None,
+    };
+    work(&router, &system)
+}
+
+fn link(text: &str) -> Result<Link, Failure> {
+    let failed = |why: &str| Failure::Failed(format!("{text}: {why}"));
+    let link = Link::from_argument(text).map_err(|error: LinkError| failed(&error.to_string()))?;
+    if link.is_own() {
+        return Err(failed("this is a command for the application, not a link"));
+    }
+    Ok(link)
+}
+
+pub fn open(arguments: &Parsed) -> Outcome {
+    let named = named(arguments)?;
+    let prompt = arguments.has("--prompt");
+    if prompt && named.is_some() {
+        return Err(Failure::Usage(
+            "--prompt asks where the links open, so it excludes --app".to_owned(),
+        ));
+    }
+    let links = arguments.operands.iter().map(|text| link(text));
+    let links = links.collect::<Result<Vec<Link>, Failure>>()?;
+    let platform = platform()?;
+    let settings = configuration::read()?;
+    let mut request = Request::new(Channel::CommandLine, links);
+    request.source = Source::Unknown("the command line sent the link".to_owned());
+    request.force.prompt = prompt;
+    request.force.background = arguments.has("--background");
+    let opened = with_router(&settings, platform, |router, system| {
+        if let Some(named) = named {
+            request.force.target = Some(named.find(&settings, system, platform)?.0);
+        }
+        Ok::<_, Failure>(open_or_ask(router, &request))
+    })?;
+    if settings.history.keep && !opened.report.opened.is_empty() {
+        let kept = configuration::store().and_then(|store| {
+            history::add(&store, SystemTime::now(), &opened.report.opened)
+                .map_err(|error| Failure::Failed(error.to_string()))
+        });
+        if let Err(Failure::Failed(error)) = kept {
+            eprintln!("viareto-cli: the history was not written: {error}");
+        }
+    }
+    opened.outcome(arguments.has("--json"))
+}
+
+/// What became of the links of one call.
+struct Opened {
+    report: Report,
+    /// The links that wait in the picker of the application.
+    asked: Vec<Link>,
+    /// The links that opened nowhere.
+    lost: Vec<Link>,
+    /// The links that opened in another place than the one that was named.
+    elsewhere: Vec<Link>,
+}
+
+/// Opens the links. Only the running application has a picker, so it gets the
+/// links that need one.
+fn open_or_ask(router: &Router<'_>, request: &Request) -> Opened {
+    let mut report = router.route(request);
+    let mut asked = Vec::new();
+    if let Some(question) = report.question.take() {
+        let links = || question.decisions.iter().map(|decision| &decision.arrived);
+        let background = question
+            .decisions
+            .iter()
+            .any(|decision| decision.options.background);
+        match ask(links(), background) {
+            Ok(()) => asked = links().cloned().collect(),
+            Err(why) => {
+                report.notices.push(why);
+                // A rule that wants the picker does not keep a link from
+                // opening. Whoever asked for it here does not want that.
+                if !request.force.prompt {
+                    add(&mut report, router.open_without_picker(question));
+                }
+            }
+        }
+    }
+    let mut lost = request.links.clone();
+    for done in report.opened.iter().map(|link| &link.arrived).chain(&asked) {
+        if let Some(index) = lost.iter().position(|link| link == done) {
+            lost.remove(index);
+        }
+    }
+    let mut elsewhere = Vec::new();
+    if let Some(wanted) = &request.force.target {
+        let is_there = |place: &Option<Target>| place.as_ref().is_some_and(|it| it.is_same(wanted));
+        let opened = report.opened.iter();
+        elsewhere.extend(
+            opened
+                .filter(|link| !is_there(&link.target))
+                .map(|link| link.arrived.clone()),
+        );
+    }
+    Opened {
+        report,
+        asked,
+        lost,
+        elsewhere,
+    }
+}
+
+fn add(report: &mut Report, more: Report) {
+    report.opened.extend(more.opened);
+    for notice in more.notices {
+        if !report.notices.contains(&notice) {
+            report.notices.push(notice);
+        }
+    }
+}
+
+/// Lets the running application ask where the links open.
+fn ask<'a>(links: impl Iterator<Item = &'a Link>, background: bool) -> Result<(), String> {
+    let force = Force {
+        prompt: true,
+        background,
+        ..Force::default()
+    };
+    let click = Click::from_command(links.map(Link::to_string).collect(), force);
+    let folder = handover::folder().map_err(|error| error.to_string())?;
+    match handover::send(&folder, &click) {
+        Sent::Taken => Ok(()),
+        Sent::NoResident => {
+            Err("The picker is a window of the application, and Viareto does not run.".to_owned())
+        }
+        Sent::Refused(why) => Err(format!("The running Viareto did not take the links: {why}")),
+    }
+}
+
+impl Opened {
+    fn outcome(self, json: bool) -> Outcome {
+        for notice in &self.report.notices {
+            eprintln!("viareto-cli: {notice}");
+        }
+        let output = if json {
+            pretty(&self.document())
+        } else {
+            let opened = self.report.opened.iter();
+            let opened = opened.map(|link| format!("{} opened in {}", link.arrived, link.name));
+            let asked = self.asked.iter();
+            let asked = asked.map(|link| format!("{link} waits in the picker"));
+            opened.chain(asked).collect::<Vec<_>>().join("\n")
+        };
+        let lost = self.lost.iter();
+        let lost = lost.map(|link| format!("{link} did not open"));
+        let elsewhere = self.elsewhere.iter();
+        let elsewhere = elsewhere.map(|link| format!("{link} opened in another browser"));
+        let why: Vec<String> = lost.chain(elsewhere).collect();
+        if why.is_empty() {
+            return Ok(output);
+        }
+        Err(Failure::Incomplete {
+            output,
+            why: why.join("\n"),
+        })
+    }
+
+    fn document(&self) -> Value {
+        let opened: Vec<Value> = self
+            .report
+            .opened
+            .iter()
+            .map(|link| {
+                json!({
+                    "link": link.arrived,
+                    "opened": link.link,
+                    "target": link.target,
+                    "name": link.name,
+                })
+            })
+            .collect();
+        json!({
+            "schema_version": SCHEMA_VERSION,
+            "opened": opened,
+            "asked": self.asked,
+            "not_opened": self.lost,
+            "messages": self.report.notices,
+        })
+    }
+}
+
+pub fn start(arguments: &Parsed) -> Outcome {
+    let named = named(arguments)?;
+    let alternative = arguments.has("--alternative");
+    if alternative && named.is_some() {
+        return Err(Failure::Usage(
+            "--alternative and --app exclude each other".to_owned(),
+        ));
+    }
+    let platform = platform()?;
+    let settings = configuration::read()?;
+    let place = with_router(&settings, platform, |router, system| {
+        let started = if let Some(named) = named {
+            router.start_in(named.find(&settings, system, platform)?.1)
+        } else if alternative {
+            router.start_in(place_of(&settings.alternative, system)?)
+        } else {
+            router.start()
+        };
+        started.map_err(Failure::Failed)
+    })?;
+    Ok(if arguments.has("--json") {
+        pretty(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "started": place.app_id(),
+            "name": place.name(),
+        }))
+    } else {
+        format!("{} was started.", place.name())
+    })
+}
+
+/// The place behind a destination of the settings.
+fn place_of(target: &Target, system: &System) -> Result<Place, Failure> {
+    let browsers = system
+        .browsers()
+        .map_err(|error| Failure::Failed(error.to_string()))?;
+    match resolve(target, &browsers, |id| system.app(id)) {
+        Ok(resolved) => match resolved.destination {
+            Destination::Place { place } => Ok(place),
+            other => Err(Failure::NotFound(format!(
+                "the alternative browser is {}, which cannot be started",
+                other.name()
+            ))),
+        },
+        Err(why) => Err(Failure::NotFound(format!("{}: {why}", target.label()))),
+    }
+}
+
+/// One of the two browsers that the user chooses in the menu.
+#[derive(Clone, Copy)]
+enum Which {
+    Primary,
+    Alternative,
+}
+
+pub fn primary(arguments: &Parsed) -> Outcome {
+    show(Which::Primary, arguments)
+}
+
+pub fn alternative(arguments: &Parsed) -> Outcome {
+    show(Which::Alternative, arguments)
+}
+
+pub fn set_primary(arguments: &Parsed) -> Outcome {
+    set(Which::Primary, arguments)
+}
+
+pub fn set_alternative(arguments: &Parsed) -> Outcome {
+    set(Which::Alternative, arguments)
+}
+
+fn set(which: Which, arguments: &Parsed) -> Outcome {
+    let named = named(arguments)?;
+    let target = match (named, arguments.has("--prompt")) {
+        (Some(_), true) => {
+            return Err(Failure::Usage(
+                "--prompt and --app exclude each other".to_owned(),
+            ));
+        }
+        (None, false) => {
+            return Err(Failure::Usage("--app or --prompt is missing".to_owned()));
+        }
+        (None, true) => Target::Prompt,
+        (Some(named), false) => {
+            let settings = configuration::read()?;
+            let (target, place) = named.find(&settings, &System::default(), platform()?)?;
+            // An app such as a messenger opens only links of its own service.
+            if let Target::App(_) = target {
+                let why = format!("{} is not a browser", place.name());
+                return Err(Failure::NotFound(why));
+            }
+            target
+        }
+    };
+    configuration::change(|settings| match which {
+        Which::Primary => settings.primary = Some(target),
+        Which::Alternative => settings.alternative = target,
+    })?;
+    show(which, arguments)
+}
+
+fn show(which: Which, arguments: &Parsed) -> Outcome {
+    let settings = configuration::read()?;
+    let target = match which {
+        Which::Primary => settings.primary.as_ref(),
+        Which::Alternative => Some(&settings.alternative),
+    };
+    let system = System::default();
+    // A list that cannot be read makes every browser look gone, and then the
+    // stored name has to do.
+    let browsers = system.browsers().unwrap_or_default();
+    let found = target.map(|target| resolve(target, &browsers, |id| system.app(id)));
+    let name = match (&found, target) {
+        (Some(Ok(found)), _) => Some(found.destination.name()),
+        (Some(Err(_)), Some(target)) => Some(target.label()),
+        _ => None,
+    };
+    let problem = found.and_then(Result::err);
+    let key = settings
+        .alternative_key
+        .unwrap_or(default_alternative_key(platform()?));
+    if arguments.has("--json") {
+        let mut document = json!({
+            "schema_version": SCHEMA_VERSION,
+            "target": target,
+            "name": name,
+            "problem": problem,
+        });
+        if matches!(which, Which::Alternative) {
+            document["key"] = json!(key);
+        }
+        return Ok(pretty(&document));
+    }
+    let mut text = match (which, name) {
+        (_, None) => {
+            "No primary browser is chosen. The first browser of the list stands in for it."
+                .to_owned()
+        }
+        (Which::Primary, Some(name)) => format!("Links without a rule open in {name}."),
+        (Which::Alternative, Some(name)) => {
+            format!("Links open in {name} while the key {} is held.", key.key())
+        }
+    };
+    if let Some(problem) = problem {
+        text.push_str(&format!("\nIt cannot be used: {problem}."));
+    }
+    Ok(text)
+}

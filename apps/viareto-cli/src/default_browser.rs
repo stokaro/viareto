@@ -55,7 +55,7 @@ pub fn show(arguments: &Parsed) -> Outcome {
     })
 }
 
-pub fn set(_: &Parsed) -> Outcome {
+pub fn set(arguments: &Parsed) -> Outcome {
     let registrar = Registrar::new(program()?);
     let before = status(&registrar)?;
     // Without this, links without a rule would open in the first browser of
@@ -63,13 +63,26 @@ pub fn set(_: &Parsed) -> Outcome {
     if !before.is_viareto()
         && let Some(previous) = before.current.filter(is_browser)
     {
-        let (mut file, _) = SettingsFile::open(configuration::store()?);
+        let (file, _) = SettingsFile::open(configuration::store()?);
         if file.settings().primary.is_none() {
-            file.update(|settings| settings.primary = Some(Target::browser(previous)))
-                .map_err(failed)?;
+            configuration::change(|settings| settings.primary = Some(Target::browser(previous)))?;
         }
     }
-    Ok(match registrar.request().map_err(failed)? {
+    let next = registrar.request().map_err(failed)?;
+    if arguments.has("--json") {
+        let (next, command) = match next {
+            NextStep::Done => ("done", None),
+            NextStep::Consent => ("consent", None),
+            NextStep::Settings => ("settings", None),
+            NextStep::Command(command) => ("command", Some(command)),
+        };
+        return Ok(pretty(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "next": next,
+            "command": command,
+        })));
+    }
+    Ok(match next {
         NextStep::Done => "Viareto is the default browser.".to_owned(),
         NextStep::Consent => "Confirm the question of the system.".to_owned(),
         NextStep::Settings => {
@@ -85,7 +98,7 @@ fn is_browser(id: &AppId) -> bool {
         .is_ok_and(|browsers| browsers.iter().any(|browser| browser.id == *id))
 }
 
-pub fn remove(_: &Parsed) -> Outcome {
+pub fn remove(arguments: &Parsed) -> Outcome {
     let primary = configuration::read()?
         .primary
         .and_then(|primary| primary.app_id().cloned())
@@ -93,5 +106,11 @@ pub fn remove(_: &Parsed) -> Outcome {
     Registrar::new(program()?)
         .remove(primary.as_ref())
         .map_err(failed)?;
+    if arguments.has("--json") {
+        return Ok(pretty(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "registered": false,
+        })));
+    }
     Ok("Viareto is no longer registered as a browser.".to_owned())
 }

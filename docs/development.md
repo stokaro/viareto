@@ -33,7 +33,7 @@ cargo run --locked -p viareto-cli -- features
 cargo run --locked -p viareto-cli -- features --json
 cargo run --locked -p viareto-cli -- doctor --json
 cargo run --locked -p viareto-cli -- browsers
-cargo run --locked -p viareto-cli -- route --dry-run https://example.com/
+cargo run --locked -p viareto-cli -- route https://example.com/
 cargo run --locked -p viareto-system --example open -- APP https://example.com/
 cargo bench -p viareto-core
 cargo run --locked -p viareto
@@ -60,24 +60,44 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 
 ## Command-line contract
 
-- Every `--json` document is one JSON object with `schema_version`. Adding a field keeps the version; removing a field or changing its meaning raises it.
-- Exit status 0 means the command did what it says. 1 means that it could not. 64 is a command line the program does not understand. A command, or a part of one, that exists and is not built yet exits with 2 and says so on standard error.
+- Every command has `--json`. The document is one JSON object with `schema_version`. Adding a field keeps the version; removing a field or changing its meaning raises it. The exports are JSON files with a version of their own.
 - Results go to standard output, diagnostics to standard error.
 - The CLI uses no toolkit and no display server. `cargo xtask layers` enforces it.
-
-- Every command explains itself with `--help`. The help and the parser use one table in `apps/viareto-cli/src/main.rs`.
+- Every command explains itself with `--help`. The help, the parser and the completions for shells use one table in `apps/viareto-cli/src/main.rs`.
 - A command that only shows something changes no file.
+- A command that changes the settings tells the running application, which uses and shows them at once.
+- The picker is a window of the application. A command that needs it says so when the application does not run.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The command did what it says |
+| 1 | It could not, or only in part. The output has the part that was done |
+| 2 | A browser, a profile or an app that was named is not there. Nothing was opened or changed |
+| 64 | The program does not understand the command line |
 
 | Command | Prints | `--json` |
 | --- | --- | --- |
-| `route --dry-run LINK...` | Where each link goes, what changed it and why | `decisions`, one per link in the order given, and `events` |
-| `rules test LINK` | The rule that matches, and why each one before it does not | `matched`, `tested`, `rules` |
+| `open LINK...` | Where each link opened | `opened` with `link` as it was given, `opened` as the browser got it, `target` and `name`; `asked`, the links that wait in the picker; `not_opened`; `messages` |
+| `start` | What was started | `started`, the identity of the browser or app, and `name` |
+| `route LINK...` | Where each link would go, what changed it and why | `decisions`, one per link in the order given, and `events` |
 | `clean LINK...` | The cleaned links, one per line | `links` with `link`, `cleaned` and `removed` |
+| `expand LINK...` | Where shortened links lead, one per line | `links` with `link`, `expanded`, `steps` and `error` |
 | `browsers` | Name and identity of the installed browsers and their profiles | `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
+| `primary`, `alternative`, and both with `set` | The browser, after the change | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too |
 | `default-browser` | The app that opens web links | `is_viareto`, `http`, `https`, `current` with its identity, and `name` |
-| `default-browser set`, `remove` | What is left to do | none |
-| `settings export`, `import`, `reset` | See [settings.md](settings.md#moving-settings) | The export is a JSON document itself |
+| `default-browser set` | What is left to do | `next`: `done`, `consent`, `settings` or `command`, and the `command` |
+| `default-browser remove` | That it was done | `registered` |
+| `rules list` | The rules in their order | `rules` as in the settings |
+| `rules test LINK` | The rule that matches, and why each one before it does not | `matched`, `tested`, `rules` |
+| `rules export` | A [rules file](rules.md#rules-in-a-file) | The same. With `--to`, `file` |
+| `rules import FILE` | How many rules were added | `added`, `there_already`, `refused` with `name` and `why`, `automations_to_confirm`, `platform` |
+| `settings export` | A [settings file](settings.md#moving-settings) | The same. With `--to`, `file` |
+| `settings import FILE` | What came with the file | `rules`, `automations_to_confirm`, `platform` |
+| `settings reset` | What was deleted | `deleted` |
+| `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
 | `features`, `doctor` | See below | `features`; the platform and the totals |
+
+`open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.
 
 `features` prints the [feature ledger](parity.md). `doctor` reports the platform of the build and how many features are built, planned and not available on it.
 

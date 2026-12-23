@@ -33,7 +33,7 @@ use viareto_core::feature::Platform;
 use viareto_core::history as kept;
 use viareto_core::memory::Memory;
 use viareto_core::ports::{AtLogin, Availability, Calendar, NextStep, PortError, Store};
-use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
+use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::route::{Opened, Question};
 use viareto_core::rules::file::{EXTENSION, Import};
 use viareto_core::rules::{HostRule, Rule, add_for_host, put};
@@ -74,6 +74,8 @@ pub enum Message {
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
     Arrived(Arrival),
+    /// Another program of Viareto changed the settings.
+    SettingsChanged,
     /// Something happened to links while the log was open.
     Logged(Vec<LinkEvent>),
     /// A job is done.
@@ -199,6 +201,12 @@ impl<S: Store> App<S> {
         match message {
             Message::Signal(signal, keys) => self.signal(signal, keys),
             Message::Arrived(arrival) => self.route(arrival),
+            Message::SettingsChanged => {
+                self.refresh();
+                self.draw_tray();
+                self.draw_windows();
+                self.look_for_apps();
+            }
             Message::Logged(events) => self.logged(events),
             Message::Done(outcome) => {
                 self.jobs = self.jobs.saturating_sub(1);
@@ -258,7 +266,7 @@ impl<S: Store> App<S> {
                         channel: Channel::Click,
                         keys,
                         source,
-                        to: None,
+                        force: Force::default(),
                     });
                 }
             }
@@ -1192,7 +1200,7 @@ impl<S: Store> App<S> {
             history::Wish::OpenIn(link, target) => {
                 self.refresh();
                 let mut arrival = own_arrival(&link);
-                arrival.to = Some(target);
+                arrival.force.target = Some(target);
                 self.route_with(arrival, without_changes(self.settings()));
             }
         }
@@ -1563,7 +1571,7 @@ fn own_arrival(link: &str) -> Arrival {
         channel: Channel::Click,
         keys: Availability::Available(Keys::NONE),
         source: Source::Unknown("Viareto itself".to_owned()),
-        to: None,
+        force: Force::default(),
     }
 }
 

@@ -838,11 +838,13 @@ impl Router<'_> {
         let place = self
             .fallback(&browsers, &unknown, None)
             .ok_or("No browser is installed.")?;
-        match self
-            .ports
-            .launcher
-            .open(&place, &[], OpenOptions::default())
-        {
+        self.start_in(place)
+    }
+
+    /// Starts a browser, a profile, a private window or an app without a link.
+    pub fn start_in(&self, place: Place) -> Result<Place, String> {
+        let options = OpenOptions::default();
+        match self.ports.launcher.open(&place, &[], options) {
             Ok(()) => Ok(place),
             Err(failure) => Err(format!("{} did not start: {}", place.name(), failure.error)),
         }
