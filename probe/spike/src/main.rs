@@ -167,7 +167,7 @@ fn on_screen() -> u32 {
     use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
     unsafe {
         let screen = GetDC(std::ptr::null_mut());
-        let color = GetPixel(screen, X + 6, Y + 6);
+        let color = GetPixel(screen, X + 14, Y + 6);
         ReleaseDC(std::ptr::null_mut(), screen);
         color
     }
