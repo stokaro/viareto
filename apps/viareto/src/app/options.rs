@@ -85,7 +85,7 @@ struct Toggle {
 
 const MUSIC: &str = "Links to songs and albums of Spotify, Apple Music, Tidal and Deezer, and to songs of YouTube Music, become links to song.link, a site of another company. Nothing is sent for this.";
 
-const TOGGLES: [Toggle; 15] = [
+const TOGGLES: [Toggle; 16] = [
     Toggle {
         page: GENERAL,
         feature: "tray.hide-icon",
@@ -147,6 +147,16 @@ const TOGGLES: [Toggle; 15] = [
         words: &["lock"],
         get: |settings| settings.picker.skip_when_locked,
         set: |settings, on| settings.picker.skip_when_locked = on,
+    },
+    Toggle {
+        page: PICKER,
+        feature: "integration.browser-extension",
+        key: "for-extension",
+        label: "Always ask for links from the browser extension",
+        help: Some("Hold the key for the alternative browser to do the opposite for one link."),
+        words: &["add-on", "toolbar", "page"],
+        get: |settings| settings.picker.for_extension,
+        set: |settings, on| settings.picker.for_extension = on,
     },
     Toggle {
         page: LINKS,

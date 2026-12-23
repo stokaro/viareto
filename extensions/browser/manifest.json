@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Viareto",
+  "version": "0.1.0",
+  "description": "Sends the page or a link to Viareto, which opens it in the browser or the app that your rules choose.",
+  "homepage_url": "https://github.com/stokaro/viareto",
+  "minimum_chrome_version": "123",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "extension@viareto.stokaro.com",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "permissions": ["activeTab", "contextMenus"],
+  "background": {
+    "service_worker": "src/background.js",
+    "scripts": ["src/background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open this page with Viareto",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

@@ -1,6 +1,7 @@
 //! Portable development commands for the Viareto workspace.
 
 mod bundle;
+mod extension;
 mod layers;
 
 use std::ffi::OsString;
@@ -24,6 +25,7 @@ Usage: cargo xtask <command> [options]
   build        Build the workspace with the committed dependency lockfile
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
+  extension    Make the store packages of the browser extension in target/extension
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
 check/build/test/bundle: [--target TARGET] [--release]
@@ -73,6 +75,7 @@ fn execute() -> Result<()> {
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
         "test" => cargo(&root, &options, TESTS),
         "bundle" => bundle::bundle(&root, &options),
+        "extension" => extension::extension(&root),
         "ci-matrix" => ci_matrix(&root),
         other => Err(format!("unknown command {other:?}; try cargo xtask --help").into()),
     }

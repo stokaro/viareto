@@ -25,6 +25,8 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
 
+`extensions/browser` is no crate. It is the [browser extension](browser-extension.md), under MIT, and talks to the application only with `viareto:` links.
+
 ```mermaid
 flowchart TD
     A["apps/viareto"] --> S["Platform shell"]

@@ -15,7 +15,7 @@ use crate::feature::Platform;
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
 use crate::ports::{App, Availability, NotOpened, Place, Ports};
-use crate::request::{Confidence, Request, RequestId, Source};
+use crate::request::{Channel, Confidence, Request, RequestId, Source};
 use crate::rules::{Hit, Position, Rule, Rules, Subject};
 use crate::script;
 use crate::services::Service;
@@ -505,22 +505,26 @@ impl Router<'_> {
             .settings
             .alternative_key
             .unwrap_or(default_alternative_key(self.platform));
-        match &request.keys {
-            Availability::Available(keys) if keys.contains(key) => {
-                return self.settle(
-                    &self.settings.alternative,
-                    options,
-                    Reason::Alternative { key },
-                    request,
-                    browsers,
-                    trail,
-                );
+        let is_held = match &request.keys {
+            Availability::Available(keys) => keys.contains(key),
+            Availability::Unavailable(why) => {
+                trail.report(|| EventKind::OptionDropped {
+                    option: "alternative browser",
+                    why: why.to_string(),
+                });
+                false
             }
-            Availability::Available(_) => {}
-            Availability::Unavailable(why) => trail.report(|| EventKind::OptionDropped {
-                option: "alternative browser",
-                why: why.to_string(),
-            }),
+        };
+        // The key means the opposite of the option for the extension. The
+        // picker has the alternative browser too.
+        let special = if request.channel == Channel::Extension {
+            (is_held != self.settings.picker.for_extension)
+                .then_some((&Target::Prompt, Reason::Extension))
+        } else {
+            is_held.then_some((&self.settings.alternative, Reason::Alternative { key }))
+        };
+        if let Some((target, reason)) = special {
+            return self.settle(target, options, reason, request, browsers, trail);
         }
         let subject = Subject::new(link, &request.source, request.channel);
         for position in [Position::BeforeApps, Position::AfterApps] {
