@@ -434,14 +434,9 @@ fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -
     let back = NSVisualEffectView::new(mtm);
     back.setMaterial(NSVisualEffectMaterial::Popover);
     back.setState(NSVisualEffectState::Active);
-    back.setWantsLayer(true);
-    if let Some(layer) = back.layer() {
-        // SAFETY: both methods of CALayer take the value that is passed.
-        unsafe {
-            let () = msg_send![&layer, setCornerRadius: 14.0_f64];
-            let () = msg_send![&layer, setMasksToBounds: true];
-        }
-    }
+    // The shadow of the window takes this shape too. It stays a rectangle when
+    // only a layer is round.
+    back.setMaskImage(Some(&images::round(14.0)));
     back.addSubview(&content);
     pin(&content, &back);
     let size = content.fittingSize();

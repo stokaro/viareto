@@ -171,6 +171,7 @@ mod mac {
 
     fn the_picker_closes_and_an_update_keeps_the_focus(bench: &mut Bench) {
         bench.picker(|_| {});
+        assert!(bench.probe.has_mask());
         bench.key(RIGHT, "\u{f703}", &[]);
         let mut screen = bench.screen.take().unwrap();
         let mut content = screen.frame().content.clone();
