@@ -183,8 +183,6 @@ fn serve<S: Shell>(
             }
             other => other,
         };
-        let label = format!("{message:?}"); let label: String = label.chars().take(50).collect();
-        eprintln!("t {} message {label}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
         for effect in app.handle(message) {
             match effect {
                 Effect::Pass(passed) => token = Some(passed),
@@ -195,6 +193,7 @@ fn serve<S: Shell>(
                     shell.show(&frame);
                 }
                 Effect::Hide(surface) => shell.hide(surface),
+                Effect::Prepare(picker) => shell.prepare(&picker),
                 Effect::Do(job) => start_job(job, token.take(), platform, sender.clone()),
                 Effect::Claim => {
                     if !shell.claim_links() {

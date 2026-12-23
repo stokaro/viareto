@@ -51,6 +51,8 @@ struct Bench {
     /// What the shell shows now.
     tray: Option<Frame>,
     picker: Option<Frame>,
+    /// What the shell got ready without showing it.
+    prepared: Vec<Picker>,
     options: Option<Frame>,
     welcome: Option<Frame>,
     editor: Option<Frame>,
@@ -118,6 +120,7 @@ impl Bench {
             calendar,
             tray: None,
             picker: None,
+            prepared: Vec::new(),
             options: None,
             welcome: None,
             editor: None,
@@ -201,6 +204,7 @@ impl Bench {
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
                 Effect::Size(_) => {}
+                Effect::Prepare(picker) => self.prepared.push(*picker),
             }
         }
         for job in jobs {
@@ -519,6 +523,30 @@ fn the_picker_asks_and_the_choice_opens_the_link_once() {
 }
 
 #[test]
+fn the_shell_gets_a_picker_ready_before_the_first_link() {
+    let mut bench = Bench::asking();
+    assert!(bench.picker.is_none(), "nobody sees it");
+    let [ready] = &bench.prepared[..] else {
+        panic!("one picker: {:?}", bench.prepared);
+    };
+    let ready: Vec<_> = ready
+        .entries
+        .iter()
+        .map(|entry| entry.key.clone())
+        .collect();
+    bench.click(&["https://example.com/"]);
+    let asked: Vec<_> = bench
+        .picker()
+        .entries
+        .iter()
+        .map(|entry| entry.key.clone())
+        .collect();
+    assert_eq!(ready, asked);
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    assert_eq!(bench.prepared.len(), 1, "once is enough");
+}
+
+#[test]
 fn escape_closes_the_picker_and_opens_nothing() {
     let mut bench = Bench::asking();
     bench.click(&["https://a.example/"]);
@@ -827,6 +855,41 @@ fn the_menu_sets_the_primary_browser_and_starts_browsers() {
     bench.press(Surface::TrayMenu, "primary/prompt", &[]);
     assert_eq!(bench.app.settings().primary, Some(Target::Prompt));
     assert_eq!(bench.commands().1, ["primary/prompt"]);
+}
+
+#[test]
+fn a_browser_starts_from_a_menu_of_its_own_where_no_held_key_is_known() {
+    for is_known in [true, false] {
+        let prepare = |system: &FakeSystem| {
+            if !is_known {
+                *system.keys.borrow_mut() = Availability::unavailable("Wayland does not tell");
+            }
+        };
+        let firefox = |settings: &mut Settings| settings.primary = Some(Target::browser("firefox"));
+        let mut bench = Bench::started(Platform::Linux, true, prepare, firefox);
+        let mut starts = Vec::new();
+        for entry in &bench.tray().entries {
+            match entry {
+                Entry::Submenu(submenu) => starts.extend(submenu.entries.clone()),
+                Entry::Command(command) => assert!(is_known || command.alternate.is_none()),
+                _ => {}
+            }
+        }
+        if is_known {
+            assert_eq!(starts, []);
+            continue;
+        }
+        let key = |entry: &Entry| match entry {
+            Entry::Command(command) => command.key.clone(),
+            other => panic!("{other:?}"),
+        };
+        let keys: Vec<Key> = starts.iter().map(key).collect();
+        assert_eq!(keys[0].as_str(), "start/browser:firefox");
+        assert_eq!(keys.len(), 5);
+        bench.press(Surface::TrayMenu, "start/browser:safari", &[]);
+        assert_eq!(bench.opened(), [to("Safari", &[])]);
+        assert_eq!(bench.commands().1, ["primary/browser:firefox"]);
+    }
 }
 
 #[test]

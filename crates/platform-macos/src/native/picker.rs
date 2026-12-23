@@ -194,6 +194,37 @@ impl Panel {
     }
 }
 
+/// Fills the panel while nobody sees it. AppKit loads its fonts, symbols and
+/// the icons of the apps for this, and has them for the first link.
+pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
+    let free = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.frame.is_none().then(|| panel.window.clone())
+    });
+    if let Some(window) = free {
+        let warm = std::env::var("VIARETO_WARM").unwrap_or_default();
+        if warm == "none" { return; }
+        eprintln!("t {} warm", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
+        fill(&window, picker, 1280.0, mtm);
+        window.displayIfNeeded();
+        if warm == "alpha" {
+            window.setAlphaValue(0.0);
+            window.orderFrontRegardless();
+            window.displayIfNeeded();
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                super::on_main(|_| {
+                    if let Some(window) = with(|state| state.picker.as_ref().map(|panel| panel.window.clone())) {
+                        window.orderOut(None);
+                        window.setAlphaValue(1.0);
+                    }
+                });
+            });
+        }
+        eprintln!("t {} warmed", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
+    }
+}
+
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Content::Picker(picker) = &frame.content else {
         return;
@@ -201,7 +232,6 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Some(window) = with(|state| state.picker.as_ref().map(|panel| panel.window.clone())) else {
         return;
     };
-    eprintln!("t {} show", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     let was_open = with(|state| {
         state
             .picker
@@ -210,6 +240,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     });
     let pointer = NSEvent::mouseLocation();
     let screen = screen_at(pointer, mtm);
+    eprintln!("t {} show", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     let filled = fill(&window, picker, screen.size.width, mtm);
     eprintln!("t {} filled", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
 
@@ -252,9 +283,8 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
     window.setFrameOrigin(corner);
     window.orderFrontRegardless();
-    eprintln!("t {} in front", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     window.makeKeyWindow();
-    eprintln!("t {} key", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
+    // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
     eprintln!("t {} displayed", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
 }
@@ -395,7 +425,6 @@ fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -
         let row = stack(ROW, 4.0, mtm);
         for entry in entries {
             let cell = cell(window, entry, picker, icon, cell_width, mtm);
-    eprintln!("t {} cell {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000, entry.label);
             row.addArrangedSubview(&cell.around);
             cells.push(cell);
         }
