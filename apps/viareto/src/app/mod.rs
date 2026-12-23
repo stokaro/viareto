@@ -41,8 +41,8 @@ use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
-    Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Frame, Key, Listened,
-    Modifier, Screen, Shortcut, Signal, Surface, Tone,
+    Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
+    Listened, Modifier, Screen, Shortcut, Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
@@ -104,6 +104,8 @@ pub enum Effect {
     /// From now on these keys work in every app.
     Listen(Vec<(Key, Shortcut)>),
     OpenMenu,
+    /// The sizes for the windows, before the first one opens.
+    Size(Vec<(Surface, Extent)>),
     /// For the log. The user sees it in the menu as well.
     Tell(String),
     Quit,
@@ -146,6 +148,9 @@ pub struct App<S> {
     /// [`Message::Woke`] is on its way.
     will_wake: bool,
     memory: Memory,
+    /// The user has deleted everything. Nothing is remembered before the next
+    /// start, or the file would be back at once.
+    forgets: bool,
     /// What [`Effect::Tidy`] said last.
     tidy: settings::Clipboard,
     shortcuts: Shortcuts,
@@ -187,6 +192,7 @@ impl<S: Store> App<S> {
             unclaimed: None,
             will_wake: false,
             memory,
+            forgets: false,
             tidy: settings::Clipboard::default(),
             shortcuts: Shortcuts::default(),
             waiting: VecDeque::new(),
@@ -248,6 +254,7 @@ impl<S: Store> App<S> {
         match signal {
             Signal::Started => {
                 self.is_first_start = !self.memory.welcomed;
+                self.effects.push(Effect::Size(self.sizes()));
                 self.draw_tray();
                 self.look();
             }
@@ -301,6 +308,12 @@ impl<S: Store> App<S> {
                 self.has_tray = has_tray;
                 self.draw_options();
                 self.draw_welcome();
+            }
+            Signal::Sized(surface, extent) => {
+                let size = (extent.width, extent.height);
+                self.remember(|memory| {
+                    memory.windows.insert(surface.name().to_owned(), size);
+                });
             }
             Signal::Failed(problem) => self.tell(problem),
             // `handle` has taken it apart.
@@ -818,7 +831,10 @@ impl<S: Store> App<S> {
                 }
             }
             options::Wish::DeleteAll => match self.file.reset() {
-                Ok(_) => self.memory = Memory::default(),
+                Ok(_) => {
+                    self.memory = Memory::default();
+                    self.forgets = true;
+                }
                 Err(error) => window.fail(error.to_string()),
             },
             options::Wish::BecomeDefault => self.claim(),
@@ -1335,10 +1351,7 @@ impl<S: Store> App<S> {
             log::Wish::Nothing => {}
             log::Wish::Copy(text) => self.start(Job::Copy(text)),
             log::Wish::Explained => {
-                self.memory.log_explained = true;
-                // Without the file the note comes once more, which does no
-                // harm.
-                let _ = self.memory.write(self.file.store());
+                self.remember(|memory| memory.log_explained = true);
             }
         }
         self.draw_log();
@@ -1462,9 +1475,7 @@ impl<S: Store> App<S> {
             self.change(|settings| settings.primary = Some(before));
         }
         self.open_welcome();
-        self.memory.welcomed = true;
-        // Without the file the window opens once more, which does no harm.
-        let _ = self.memory.write(self.file.store());
+        self.remember(|memory| memory.welcomed = true);
     }
 
     fn describe_welcome(&self) -> (Content, Option<Dialog>) {
@@ -1544,14 +1555,28 @@ impl<S: Store> App<S> {
         let Some((window, _)) = &self.options else {
             return;
         };
-        let page = Some(window.page());
-        if self.memory.settings_page.as_deref() == page {
-            return;
+        let page = window.page().to_owned();
+        self.remember(|memory| memory.settings_page = Some(page));
+    }
+
+    /// Changes what is there at the next start. Without the file a window
+    /// opens at another page or a note comes once more, which is no reason to
+    /// bother the user.
+    fn remember(&mut self, change: impl FnOnce(&mut Memory)) {
+        let before = self.memory.clone();
+        change(&mut self.memory);
+        if self.memory != before && !self.forgets {
+            let _ = self.memory.write(self.file.store());
         }
-        self.memory.settings_page = page.map(str::to_owned);
-        // Without the file the window opens at another page next time, which
-        // is no reason to bother the user.
-        let _ = self.memory.write(self.file.store());
+    }
+
+    /// The sizes that the windows had last.
+    fn sizes(&self) -> Vec<(Surface, Extent)> {
+        let known = |surface: Surface| {
+            let &(width, height) = self.memory.windows.get(surface.name())?;
+            Some((surface, Extent { width, height }))
+        };
+        Surface::ALL.into_iter().filter_map(known).collect()
     }
 
     fn picker_used(&mut self, key: &Key, held: &[Modifier]) {

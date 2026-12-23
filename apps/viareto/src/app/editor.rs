@@ -377,6 +377,7 @@ impl Editor {
             },
             page: page.key.clone(),
             pages: vec![page],
+            search: None,
             buttons: vec![
                 Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
                 Button::new(SAVE, "Save").role(ButtonRole::Default),

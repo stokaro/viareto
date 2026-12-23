@@ -1,10 +1,13 @@
 //! A window with a form or a list to read. Several pages have a sidebar, as in
 //! the settings of GNOME, and an editor has its buttons in the header bar.
 
+use std::cell::Cell;
+
 use adw::prelude::*;
 use gtk::{Align, glib};
 use viareto_ui_model::{
-    Action, Button, ButtonRole, Change, Content, Entry, Form, Frame, Key, Page, Signal, Surface,
+    Action, Button, ButtonRole, Change, Content, Entry, Extent, Form, Frame, Key, Page, Signal,
+    Surface,
 };
 
 use crate::dialog::Front;
@@ -12,6 +15,7 @@ use crate::field::{self, Late};
 use crate::form::{self, Body, Focus};
 use crate::images;
 use crate::menu::Menu;
+use crate::search::Finder;
 use crate::shell::{act, on_main, press, report, with};
 use crate::table;
 use crate::tray;
@@ -38,6 +42,9 @@ pub enum Inside {
 pub struct Rows {
     layout: Layout,
     pub body: Option<Body>,
+    /// The page and the row that the user chose in the search, until the page
+    /// is there.
+    wanted: Option<(Key, Key)>,
 }
 
 /// The parts around the rows.
@@ -71,6 +78,7 @@ struct Sidebar {
     title: adw::NavigationPage,
     page: adw::NavigationPage,
     pages: Vec<(Key, String)>,
+    finder: Finder,
 }
 
 fn page(form: &Form) -> Option<&Page> {
@@ -78,7 +86,7 @@ fn page(form: &Form) -> Option<&Page> {
 }
 
 /// Reads something from the form that a window has now.
-fn read<T>(surface: Surface, what: impl FnOnce(&Form) -> Option<T>) -> Option<T> {
+pub fn read<T>(surface: Surface, what: impl FnOnce(&Form) -> Option<T>) -> Option<T> {
     with(|state| {
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
@@ -153,6 +161,7 @@ fn refit(surface: Surface) {
     {
         body.set(&page.sections, &mut late);
         rows.fit(&this.window);
+        rows.reveal(&this.window, &form.page);
     }
     put(this);
     for (key, typed) in late {
@@ -170,12 +179,44 @@ pub fn hide(surface: Surface) {
     if let Inside::Table(table) = &this.inside {
         table.remember();
     }
-    let size = this.window.default_size();
-    with(|state| {
-        state.sizes.retain(|(of, _, _)| *of != surface);
-        state.sizes.push((surface, size.0, size.1));
-    });
+    tell_size(surface, &this.window);
     this.window.destroy();
+}
+
+/// Reports the size of the window when it is another one than before. One that
+/// is as high as its rows has none yet.
+fn tell_size(surface: Surface, window: &adw::ApplicationWindow) {
+    let (width, height) = window.default_size();
+    let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height)) else {
+        return;
+    };
+    let extent = Extent { width, height };
+    let is_new = with(|state| {
+        let is_new = !state.sizes.contains(&(surface, extent));
+        state.sizes.retain(|(of, _)| *of != surface);
+        state.sizes.push((surface, extent));
+        is_new
+    });
+    if is_new {
+        report(Signal::Sized(surface, extent));
+    }
+}
+
+/// Shows a row that the search has found.
+pub fn go_to(surface: Surface, page: Key, row: Key) {
+    let is_there = read(surface, |form| Some(form.page == page)) == Some(true);
+    with(|state| {
+        let mut windows = state.windows.iter_mut();
+        let window = windows.find(|window| window.frame.surface == surface);
+        if let Some(Inside::Form(rows)) = window.map(|window| &mut window.inside) {
+            rows.wanted = Some((page.clone(), row));
+        }
+    });
+    if is_there {
+        refit(surface);
+    } else {
+        press(surface, &page);
+    }
 }
 
 impl Window {
@@ -195,11 +236,12 @@ impl Window {
             state
                 .sizes
                 .iter()
-                .find(|(of, _, _)| *of == surface)
-                .copied()
+                .find(|(of, _)| *of == surface)
+                .map(|(_, extent)| *extent)
         });
+        let points = |length| i32::try_from(length).unwrap_or(i32::MAX);
         let (width, height) = match known {
-            Some((_, width, height)) => (width, height),
+            Some(extent) => (points(extent.width), points(extent.height)),
             None if has_pages => (860, 640),
             None if !is_editor => table::SIZE,
             // As high as the rows are, up to what the screen has.
@@ -215,6 +257,7 @@ impl Window {
             _ => Inside::Form(Rows {
                 layout: Layout::new(surface, &window, has_pages),
                 body: None,
+                wanted: None,
             }),
         };
         window.connect_close_request(move |_| {
@@ -240,6 +283,8 @@ impl Window {
         window.connect_is_active_notify(move |window| {
             if window.is_active() {
                 report(Signal::Opening(surface));
+            } else {
+                tell_size(surface, window);
             }
         });
         Window {
@@ -285,7 +330,7 @@ impl Rows {
         form: &Form,
         late: &mut Late,
     ) {
-        self.layout.set_pages(surface, form);
+        self.layout.set_pages(form);
         self.layout.set_main_menu();
         self.layout.set_buttons(surface, window, form);
         if let Some(page) = page(form) {
@@ -315,6 +360,34 @@ impl Rows {
             }
         }
         self.fit(window);
+        self.reveal(window, &form.page);
+    }
+
+    /// Scrolls to the row that the user chose in the search and gives it the
+    /// keyboard, when its page is the one that is shown.
+    fn reveal(&mut self, window: &adw::ApplicationWindow, shown: &Key) {
+        let Some(body) = &self.body else { return };
+        let Some((_, row)) = self.wanted.take_if(|(page, _)| page == shown) else {
+            return;
+        };
+        let window = window.clone();
+        let is_drawn = Cell::new(false);
+        body.root.add_tick_callback(move |root, _| {
+            // The rows have their places only after one frame.
+            if !is_drawn.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(row) = form::find(root, row.as_str()) {
+                if let Some(view) = root.child().and_downcast::<gtk::Viewport>() {
+                    view.scroll_to(&row, None);
+                }
+                if !row.grab_focus() {
+                    row.child_focus(gtk::DirectionType::TabForward);
+                }
+                window.set_focus_visible(true);
+            }
+            glib::ControlFlow::Break
+        });
     }
 
     /// Arranges the rows for the width of the window. They come as for a wide
@@ -385,7 +458,10 @@ impl Layout {
         }
         window.add_breakpoint(narrow);
         match &sidebar {
-            Some(sidebar) => window.set_content(Some(&sidebar.split)),
+            Some(sidebar) => {
+                window.set_content(Some(&sidebar.split));
+                sidebar.finder.connect(surface, &sidebar.split);
+            }
             None => window.set_content(Some(&view)),
         }
         Layout {
@@ -418,9 +494,9 @@ impl Layout {
         field::label(button, &tray.label);
     }
 
-    fn set_pages(&mut self, surface: Surface, form: &Form) {
+    fn set_pages(&mut self, form: &Form) {
         if let Some(sidebar) = &mut self.sidebar {
-            sidebar.set(surface, form);
+            sidebar.set(form);
         }
     }
 
@@ -485,11 +561,10 @@ impl Sidebar {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&list)
             .build();
-        let view = adw::ToolbarView::builder().content(&scrolls).build();
-        view.add_top_bar(&adw::HeaderBar::new());
+        let finder = Finder::new(surface, &scrolls);
         let title = adw::NavigationPage::builder()
             .title(surface.name())
-            .child(&view)
+            .child(&finder.root)
             .build();
         let page = adw::NavigationPage::builder()
             .title(surface.name())
@@ -524,11 +599,13 @@ impl Sidebar {
             title,
             page,
             pages: Vec::new(),
+            finder,
         }
     }
 
-    fn set(&mut self, _: Surface, form: &Form) {
+    fn set(&mut self, form: &Form) {
         self.title.set_title(&form.title);
+        self.finder.set(form);
         let pages: Vec<(Key, String)> = form
             .pages
             .iter()

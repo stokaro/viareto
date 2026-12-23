@@ -75,7 +75,7 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 `cargo test -p viareto-platform-linux --all-features` draws the samples with GTK and uses them. The windows are on the screen meanwhile and take the keyboard, so it does so only with `VIARETO_TEST_SCREEN` set. A virtual screen keeps them away from yours:
 
 ```sh
-VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-noreset" cargo test -p viareto-platform-linux --all-features
+VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" cargo test -p viareto-platform-linux --all-features
 ```
 
 The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes.

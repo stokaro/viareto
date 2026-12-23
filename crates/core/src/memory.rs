@@ -4,6 +4,8 @@
 //! None of it is a setting: an export does not have it, and nothing breaks
 //! when the file is gone. So a file that cannot be read counts as empty.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::ports::{PortError, Record, Store};
@@ -19,6 +21,10 @@ pub struct Memory {
     pub welcomed: bool,
     /// The user has read what the log keeps.
     pub log_explained: bool,
+    /// The width and the height of a window by its name, where the system does
+    /// not keep them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub windows: BTreeMap<String, (u32, u32)>,
     #[serde(flatten)]
     pub extra: Extra,
 }

@@ -215,6 +215,7 @@ fn problems(rows: Vec<Row>, buttons: Vec<Button>) -> Vec<Problem> {
         title: "Window".into(),
         pages: vec![Page::new("page", "Page", vec![Section::new(rows)])],
         page: "page".into(),
+        search: None,
         buttons,
     };
     audit(

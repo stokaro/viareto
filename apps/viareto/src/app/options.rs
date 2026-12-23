@@ -20,7 +20,8 @@ use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
-    Item, Items, Key, Page, Reorder, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
+    Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
+    Tone,
 };
 
 use super::place;
@@ -451,6 +452,9 @@ impl Window {
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
                 })
                 .collect(),
+            // A window with a toolbar of panes has no search on macOS.
+            search: (platform != Platform::Macos)
+                .then(|| Search::new("Find a setting", "No setting has these words")),
             buttons: Vec::new(),
         };
         let dialog = self

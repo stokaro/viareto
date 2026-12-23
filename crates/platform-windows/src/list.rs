@@ -33,6 +33,13 @@ pub enum Small {
     Text(TextBlock),
 }
 
+/// The sign of a search.
+pub fn glass() -> Result<FontIcon> {
+    let glass = FontIcon::new()?;
+    glass.SetGlyph(&text("\u{E721}"))?;
+    Ok(glass)
+}
+
 /// A field with a magnifying glass.
 pub struct Search {
     pub field: AutoSuggestBox,
@@ -43,9 +50,7 @@ impl Search {
     fn new(surface: Surface, key: &Key) -> Result<Search> {
         let field = AutoSuggestBox::new()?;
         field.SetWidth(240.0)?;
-        let glass = FontIcon::new()?;
-        glass.SetGlyph(&text("\u{E721}"))?;
-        field.SetQueryIcon(&glass)?;
+        field.SetQueryIcon(&glass()?)?;
         mark(&field, key)?;
         let known: Rc<RefCell<String>> = Rc::default();
         let (there, own) = (known.clone(), key.clone());

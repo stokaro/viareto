@@ -165,6 +165,7 @@ impl ScriptEditor {
             .to_owned(),
             page: page.key.clone(),
             pages: vec![page],
+            search: None,
             buttons: vec![
                 Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
                 Button::new(KEEP, self.keep_word()).role(ButtonRole::Default),
