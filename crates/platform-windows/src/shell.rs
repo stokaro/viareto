@@ -12,6 +12,7 @@ use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Signal, Surfa
 use crate::NoWindows;
 use crate::native::application;
 use crate::picker::{self, Panel};
+use crate::table::Width;
 use crate::window::{self, Window};
 use crate::{keys, ui};
 
@@ -25,6 +26,8 @@ pub struct State {
     pub picker: Option<Panel>,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, (f64, f64))>,
+    /// The widths of the columns in a window that was open before.
+    pub widths: Vec<(Surface, Vec<Width>)>,
 }
 
 thread_local! {
@@ -79,10 +82,10 @@ pub fn press(surface: Surface, key: &Key) {
 
 pub fn show(frame: Frame) {
     match &frame.content {
-        Content::Form(_) => window::show_form(frame),
+        Content::Form(_) | Content::Table(_) => window::show(frame),
         Content::Picker(_) => picker::show(frame),
-        // `surfaces` says that the shell does not draw these yet.
-        Content::Table(_) | Content::Tray(_) => {}
+        // `surfaces` says that the shell does not draw this yet.
+        Content::Tray(_) => {}
     }
 }
 

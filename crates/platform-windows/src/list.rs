@@ -239,7 +239,7 @@ fn order(list: &ListView) -> Result<Vec<Key>> {
 }
 
 /// The keys of the selected lines, from the top.
-fn selected(list: &ListView) -> Result<Vec<Key>> {
+pub fn selected(list: &ListView) -> Result<Vec<Key>> {
     let chosen = list.SelectedItems()?;
     let mut keys = Vec::new();
     for at in 0..chosen.Size()? {
