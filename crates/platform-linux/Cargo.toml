@@ -14,13 +14,16 @@ probe = []
 # The crate is empty on the other systems.
 [target.'cfg(target_os = "linux")'.dependencies]
 adw.workspace = true
+gdk4-x11.workspace = true
 gio-unix.workspace = true
 glib-unix.workspace = true
 gtk.workspace = true
 viareto-ui-model.workspace = true
+x11rb.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 viareto-ui-model = { workspace = true, features = ["samples"] }
+x11rb = { workspace = true, features = ["xtest"] }
 
 # GTK needs the thread that started it, which the usual test harness keeps to
 # itself.

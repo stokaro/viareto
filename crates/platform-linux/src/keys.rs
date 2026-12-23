@@ -27,8 +27,25 @@ fn mask(modifiers: &[Modifier]) -> gdk::ModifierType {
         .fold(gdk::ModifierType::empty(), |all, (mask, _)| all | mask)
 }
 
+/// The modifier that a key is, or nothing.
+pub fn modifier(key: gdk::Key) -> gdk::ModifierType {
+    use gdk::Key;
+    match key {
+        Key::Control_L | Key::Control_R => gdk::ModifierType::CONTROL_MASK,
+        Key::Shift_L | Key::Shift_R => gdk::ModifierType::SHIFT_MASK,
+        // With Shift down, Alt is Meta in the usual layouts.
+        Key::Alt_L | Key::Alt_R | Key::Meta_L | Key::Meta_R => gdk::ModifierType::ALT_MASK,
+        Key::Super_L | Key::Super_R => gdk::ModifierType::SUPER_MASK,
+        _ => gdk::ModifierType::empty(),
+    }
+}
+
 /// The modifiers that are down now.
 pub fn held() -> Vec<Modifier> {
+    // GDK does not always know them under X11.
+    if let Some(server) = crate::shell::server() {
+        return modifiers(server.held());
+    }
     gdk::Display::default()
         .and_then(|display| display.default_seat())
         .and_then(|seat| seat.keyboard())
@@ -135,6 +152,29 @@ const SIGNS: [(char, &str); 6] = [
     ('+', "plus"),
 ];
 
+/// The place of a key on the keyboard.
+pub fn place(code: u32) -> Option<&'static str> {
+    let place = code.checked_sub(OFFSET)?;
+    let (_, name) = PLACES.iter().find(|(number, _)| *number == place)?;
+    Some(name)
+}
+
+/// What a key types: in the layout that is on, and in the first Latin one of
+/// the user, both without other keys and in lower case.
+pub fn letters(key: gdk::Key, code: u32) -> Vec<char> {
+    let lower = |key: gdk::Key| key.to_lower().to_unicode();
+    let layouts = gdk::Display::default().and_then(|display| display.map_keycode(code));
+    let latin = layouts
+        .into_iter()
+        .flatten()
+        .filter(|(map, _)| map.level() == 0)
+        .filter_map(|(_, key)| lower(key))
+        .find(char::is_ascii_alphanumeric);
+    let mut letters: Vec<char> = lower(key).into_iter().chain(latin).collect();
+    letters.dedup();
+    letters
+}
+
 /// The name of a key that was pressed. `None` for one that a shortcut cannot
 /// have, such as a modifier.
 pub fn name(key: gdk::Key, code: u32) -> Option<KeyName> {
@@ -147,9 +187,7 @@ pub fn name(key: gdk::Key, code: u32) -> Option<KeyName> {
     if let Some(at) = FUNCTIONS.iter().position(|function| *function == key) {
         return u8::try_from(at + 1).ok().map(KeyName::Function);
     }
-    let place = code.checked_sub(OFFSET)?;
-    let (_, name) = PLACES.iter().find(|(number, _)| *number == place)?;
-    Some(KeyName::Place(name))
+    place(code).map(KeyName::Place)
 }
 
 /// What the key at this place types without another key.

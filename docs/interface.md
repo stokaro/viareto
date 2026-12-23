@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws all surfaces. The one for Linux draws the forms and the dialogs, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws all surfaces. The one for Linux draws the picker, the forms and the dialogs, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -47,6 +47,7 @@ When the system asks the application to end, the shell reports it and keeps runn
 No platform has a control for the picker, so each shell composes it.
 
 - **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` in an `NSBox` that marks the focus. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The panel appears below the pointer, or above it where there is no room, so that the second half of a double click hits nothing.
+- **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The digits work by the place of the key there too. Under X11 the window appears below the pointer, or above it where there is no room, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland the compositor chooses the place. Sway puts the window in the middle of the screen with the keyboard; what the other compositors do is the question of [#7](https://github.com/stokaro/viareto/issues/7). There is no button to share, because Linux has no share menu.
 
 Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered.
 

@@ -8,6 +8,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use viareto_ui_model::{Choice, Signal, Surface};
 
+use crate::picker::Panel;
 use crate::{NoDisplay, field, form, shell};
 
 pub struct Probe(());
@@ -22,6 +23,8 @@ impl Probe {
         }
         app.register(None::<&gio::Cancellable>)
             .map_err(|error| NoDisplay(error.to_string()))?;
+        let panel = Panel::new(&app);
+        shell::with(|state| state.picker = Some(panel));
         Ok(Probe(()))
     }
 
@@ -43,11 +46,15 @@ impl Probe {
         });
     }
 
-    fn window(&self, surface: Surface) -> Option<adw::ApplicationWindow> {
+    fn window(&self, surface: Surface) -> Option<gtk::Window> {
         shell::with(|state| {
+            if surface == Surface::Picker {
+                let panel = state.picker.as_ref()?;
+                return Some(panel.window.clone().upcast());
+            }
             let mut windows = state.windows.iter();
             let window = windows.find(|window| window.frame.surface == surface)?;
-            Some(window.window.clone())
+            Some(window.window.clone().upcast())
         })
     }
 
@@ -239,6 +246,12 @@ impl Probe {
         if let Some(window) = self.window(surface) {
             window.set_default_size(width, height);
         }
+    }
+
+    /// The corner and the size of the window on the screen, without its
+    /// shadow. X11 only.
+    pub fn area(&self, surface: Surface) -> Option<[i32; 4]> {
+        crate::x11::area_of(&self.window(surface)?)
     }
 
     /// The width below which the rows of the page would be cut off.

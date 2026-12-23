@@ -160,6 +160,12 @@ Mastodon has a server for every community, and a server can have any name. NodeI
 
 Viareto ships its own list under MIT, built from public documentation of each parameter. The `url` crate (MIT or Apache-2.0) parses links by the same standard that browsers use.
 
+## Picker placement under X11
+
+Any client can read the pointer's position and ask for a place of its window. The window manager puts a new window where it wants, so the request has to come after the window is on the screen. `_NET_WM_STATE_ABOVE` keeps the window above the others. GTK 4 has no functions for this: `gtk_window_move()` and `gtk_window_set_keep_above()` are gone. <https://docs.gtk.org/gtk4/migrating-3to4.html>, <https://specifications.freedesktop.org/wm-spec/latest/>
+
+The picker of the Linux shell does this over a connection of its own. Under Openbox on a virtual screen the window is at the pointer at most 25 ms after the shell gets it, drawn by the processor.
+
 ## Picker placement on Wayland
 
 A Wayland client cannot place a normal window or read the pointer's position. Layer-shell allows an overlay on KWin, Sway, Hyprland, niri and COSMIC; Mutter does not implement it. A client cannot take focus by itself: it needs an activation token, and it passes one on to the browser it starts so that the browser comes forward. Global shortcuts go through a portal. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>, <https://release.gnome.org/48/developers/>

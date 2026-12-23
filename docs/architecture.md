@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The core has the whole link pipeline. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar, asks with the picker, and has a settings window with an editor for the rules. The shell for Linux has the settings, the editors and the dialogs, and the program does not use it yet. The one for Windows does not exist. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
+The core has the whole link pipeline. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar, asks with the picker, and has a settings window with an editor for the rules. The shell for Linux has the picker, the settings, the editors and the dialogs, and the program does not use it yet. The one for Windows does not exist. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
