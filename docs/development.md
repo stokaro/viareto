@@ -51,7 +51,7 @@ cargo bench -p viareto-core
 cargo run --locked -p viareto
 ```
 
-`viareto LINK...` opens links where the rules say. Without a link it runs as an application, or shows the settings of the one that runs. `viareto --resident` starts the application without a window, as the start at login does. Where it can show no window, it stays without an interface and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
+`viareto LINK...` opens links where the rules say. Without a link it runs as an application, or shows the settings of the one that runs. `viareto --resident` starts the application without a window, as the start at login does. Where it can show no window, it stays without an interface and opens the links that later starts hand to it, until you end it. `viareto --dbus-service` is for the session bus of a Linux desktop, see [the session bus](architecture.md#the-session-bus-on-linux). The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
 
 ### Trying the macOS application
 

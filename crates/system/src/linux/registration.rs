@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 use viareto_core::browsers;
 use viareto_core::ports::{
-    Availability, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
+    Availability, BUS_SWITCH, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
 };
 use viareto_core::rules::file::EXTENSION;
 use viareto_core::target::AppId;
@@ -19,6 +19,7 @@ use crate::{desktop, mimeapps};
 
 /// The entry has the application's identity, which D-Bus activation needs.
 pub(super) const ENTRY: &str = "com.stokaro.viareto.desktop";
+const NAME: &str = "com.stokaro.viareto";
 
 /// Marks an entry that Viareto wrote itself, not a package.
 pub(super) const MARK: &str = "X-Viareto-Generated=true";
@@ -31,6 +32,8 @@ const OWN: &str = "x-scheme-handler/viareto";
 /// The type of a file with rules, and its description for the desktop.
 const RULES: &str = "application/x-viareto-rules";
 const TYPES: &str = "com.stokaro.viareto.xml";
+/// What tells the session bus how to start Viareto.
+const SERVICE: &str = "com.stokaro.viareto.service";
 
 /// Registers a program as the browser of this user.
 #[derive(Clone, Debug)]
@@ -50,7 +53,14 @@ impl Registrar {
         }
     }
 
-    fn entry(&self) -> String {
+    /// `has_service` lets the desktop pass a link over the session bus. The
+    /// command stays for everything that does not know the bus.
+    fn entry(&self, has_service: bool) -> String {
+        let bus = if has_service {
+            "DBusActivatable=true\n"
+        } else {
+            ""
+        };
         format!(
             "[Desktop Entry]\n\
              Type=Application\n\
@@ -62,6 +72,7 @@ impl Registrar {
              Terminal=false\n\
              Categories=Network;WebBrowser;\n\
              MimeType={};{OWN};{RULES};\n\
+             {bus}\
              {MARK}\n",
             desktop::quote(&self.program.to_string_lossy()),
             KINDS.join(";"),
@@ -75,6 +86,40 @@ impl Registrar {
             .first()
             .map(|folder| folder.join(ENTRY))
             .ok_or_else(|| PortError::new("there is no home folder"))
+    }
+
+    /// The file for the session bus, in the user's own folder.
+    fn service_file(&self) -> Option<PathBuf> {
+        let data = self.system.folders.first()?.parent()?;
+        Some(data.join("dbus-1/services").join(SERVICE))
+    }
+
+    /// <https://dbus.freedesktop.org/doc/dbus-daemon.1.html>. The bus reads
+    /// the command like a shell. `None` for a path that needs more than quotes.
+    fn service(&self) -> Option<String> {
+        let program = self.program.to_str()?;
+        let is_plain = !program.contains(|c: char| c == '\'' || c == '\\' || c.is_control());
+        is_plain.then(|| format!("[D-BUS Service]\nName={NAME}\nExec='{program}' {BUS_SWITCH}\n"))
+    }
+
+    /// Whether the session bus starts Viareto from now on. A desktop does not
+    /// use the command of an entry that names the bus, so a link would get
+    /// lost if the bus did not know the service.
+    fn set_service(&self) -> bool {
+        let (Some(file), Some(service)) = (self.service_file(), self.service()) else {
+            return false;
+        };
+        self.system.has_bus
+            && self.use_tools
+            && replace(&file, &service).is_ok()
+            && bus_knows_viareto()
+    }
+
+    fn remove_service(&self) {
+        let file = self.service_file();
+        if file.is_some_and(|file| fs::remove_file(file).is_ok()) && self.use_tools {
+            ask_bus("ReloadConfig");
+        }
     }
 
     /// The user's own folder for the types of files.
@@ -148,6 +193,27 @@ fn run(tool: &str, arguments: &[impl AsRef<OsStr>]) {
         .status();
 }
 
+/// Calls the session bus itself. `gdbus` belongs to the library through which
+/// the desktops open links.
+fn ask_bus(method: &str) -> Option<String> {
+    let answer = Command::new("gdbus")
+        .args(["call", "--session", "--timeout", "3"])
+        .args(["--dest", "org.freedesktop.DBus"])
+        .args(["--object-path", "/org/freedesktop/DBus"])
+        .args(["--method", &format!("org.freedesktop.DBus.{method}")])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&answer.stdout).into_owned();
+    answer.status.success().then_some(text)
+}
+
+fn bus_knows_viareto() -> bool {
+    ask_bus("ReloadConfig").is_some()
+        && ask_bus("ListActivatableNames").is_some_and(|names| names.contains(&format!("'{NAME}'")))
+}
+
 /// <https://specifications.freedesktop.org/shared-mime-info/latest/>
 fn type_of_rules() -> String {
     format!(
@@ -205,7 +271,13 @@ impl Registration for Registrar {
                     self.program.display()
                 )));
             }
-            replace(&own, &self.entry())?;
+            // The service comes first and goes last, so that the entry never
+            // names one that is not there.
+            let has_service = self.set_service();
+            replace(&own, &self.entry(has_service))?;
+            if !has_service {
+                self.remove_service();
+            }
             self.set_type(true);
         }
         self.tell_desktop(ENTRY);
@@ -240,6 +312,7 @@ impl Registration for Registrar {
             fs::remove_file(&own)
                 .map_err(|error| PortError::new(format!("{}: {error}", own.display())))?;
             self.set_type(false);
+            self.remove_service();
         }
         for list in &self.system.lists {
             let Ok(text) = fs::read_to_string(list) else {
@@ -396,6 +469,42 @@ mod tests {
                 .join(ENTRY)
                 .exists()
         );
+    }
+
+    #[test]
+    fn the_bus_starts_viareto_where_it_can() {
+        let Desk {
+            folder,
+            mut registrar,
+        } = desk();
+        assert!(registrar.system.has_bus);
+        let program = registrar.program.to_str().unwrap().to_owned();
+        assert_eq!(
+            registrar.service().unwrap(),
+            format!("[D-BUS Service]\nName=com.stokaro.viareto\nExec='{program}' --dbus-service\n")
+        );
+        assert!(
+            registrar
+                .entry(true)
+                .contains("\nDBusActivatable=true\nX-Viareto")
+        );
+
+        // Nobody has asked the bus here, so the desktop uses the command, and
+        // a file from before goes.
+        let file = registrar.service_file().unwrap();
+        assert!(file.starts_with(folder.path().join("home/.local/share")));
+        replace(&file, "old").unwrap();
+        registrar.request().unwrap();
+        assert!(!file.exists());
+        let entry = fs::read_to_string(registrar.own_entry().unwrap()).unwrap();
+        assert!(!entry.contains("DBusActivatable"), "{entry}");
+
+        replace(&file, "old").unwrap();
+        registrar.remove(None).unwrap();
+        assert!(!file.exists());
+
+        registrar.program = "/opt/it's/viareto".into();
+        assert_eq!(registrar.service(), None);
     }
 
     #[test]
