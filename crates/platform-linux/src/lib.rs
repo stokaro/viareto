@@ -2,7 +2,8 @@
 //!
 //! The picker, the settings, the editors, the lists, the welcome window and
 //! the dialogs use GTK 4 and libadwaita, driven by the descriptions in
-//! `viareto-ui-model`. The status notifier item is not built yet. A Qt shell for KDE Plasma is a separate decision, see
+//! `viareto-ui-model`. The panel of the desktop draws the tray icon and its
+//! menu. A Qt shell for KDE Plasma is a separate decision, see
 //! `docs/decisions/ui-toolkit.md`.
 //!
 //! License: MIT, like the core, so a distribution can build and package the
@@ -24,6 +25,7 @@ mod picker;
 pub mod probe;
 mod shell;
 mod table;
+mod tray;
 mod window;
 mod x11;
 
@@ -37,6 +39,7 @@ pub const TOOLKIT: &str = "GTK 4 and libadwaita";
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
     &[
+        Surface::TrayMenu,
         Surface::Picker,
         Surface::Settings,
         Surface::RuleEditor,
@@ -90,7 +93,7 @@ mod tests {
 
     #[test]
     fn only_built_surfaces_are_claimed() {
-        assert!(!surfaces().contains(&Surface::TrayMenu));
+        assert_eq!(surfaces().len(), Surface::ALL.len());
         assert!(!TOOLKIT.is_empty());
     }
 }

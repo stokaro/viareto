@@ -15,19 +15,23 @@ fn main() {
 }
 
 #[cfg(target_os = "linux")]
+mod host;
+
+#[cfg(target_os = "linux")]
 mod linux {
     use std::cell::RefCell;
     use std::ops::Range;
     use std::path::Path;
     use std::rc::Rc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use viareto_platform_linux::LinuxShell;
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
-        Accepts, Action, Alert, Button, ButtonRole, Cell, Change, Content, Control, Dialog, Event,
-        Form, Group, Item, Items, Key, Modifier, Page, Picker, Record, Reorder, Row, Screen,
-        Section, Shell as _, Signal, Surface, Table, TextField, TextKind, Tone, samples,
+        Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
+        Dialog, Entry, Event, Form, Group, Icon, Item, Items, Key, Modifier, Page, Picker, Record,
+        Reorder, Row, Screen, Section, Shell as _, Signal, Surface, Table, TextField, TextKind,
+        Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -38,12 +42,15 @@ mod linux {
     use x11rb::protocol::xtest::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
 
+    use super::host::Host;
+
     type Test = fn(&mut Bench);
 
     const SETTINGS: Surface = Surface::Settings;
     /// What the frame of a window takes on both sides together.
     const FRAME: i32 = 10;
     const EDITOR: Surface = Surface::RuleEditor;
+    const TRAY: Surface = Surface::TrayMenu;
     const PICKER: Surface = Surface::Picker;
     const HISTORY: Surface = Surface::History;
     const LOG: Surface = Surface::Log;
@@ -73,6 +80,22 @@ mod linux {
             LinuxShell.show(screen.frame());
             self.screen = Some(screen);
             self.settle();
+        }
+
+        /// Shows a surface beside the one that is open.
+        fn add(&self, surface: Surface, content: Content) {
+            let screen = Screen::new(surface, content).expect("the content fits");
+            LinuxShell.show(screen.frame());
+            self.settle();
+        }
+
+        /// Waits until something is so.
+        fn until(&self, what: &str, is_so: impl Fn() -> bool) {
+            let start = Instant::now();
+            while !is_so() {
+                assert!(start.elapsed() < Duration::from_secs(5), "{what}");
+                self.settle();
+            }
         }
 
         fn settle(&self) {
@@ -904,6 +927,141 @@ mod linux {
         assert_eq!(bench.changes(), []);
     }
 
+    fn sample_tray(change: impl FnOnce(&mut Tray)) -> Content {
+        let mut content = samples::content(TRAY);
+        if let Content::Tray(tray) = &mut content {
+            change(tray);
+        }
+        content
+    }
+
+    fn the_panel_has_the_icon_and_its_menu(bench: &mut Bench) {
+        let mut host = Host::new();
+        host.start();
+        bench.settle();
+        let letters = Badge::Initials("WP".into());
+        let content = sample_tray(|tray| {
+            for entry in &mut tray.entries {
+                if let Entry::Command(command) = entry
+                    && command.checked == Some(false)
+                {
+                    command.label = "My_Browser".into();
+                    command.icon = Some(Icon::Symbol(viareto_ui_model::Symbol::Browser));
+                    command.badge = Some(letters.clone());
+                    break;
+                }
+            }
+        });
+        let Content::Tray(tray) = &content else {
+            unreachable!("the sample of the tray");
+        };
+        let tray = tray.clone();
+        bench.open(TRAY, content);
+        bench.until("the icon is there", || host.item().is_some());
+
+        let text = |name: &str| host.property(name).get::<String>().expect("a text");
+        assert_eq!(text("Title"), "Viareto");
+        let icon = Path::new(&text("IconThemePath")).join(format!("{}.svg", text("IconName")));
+        assert!(icon.is_file(), "{icon:?}");
+        assert_eq!(host.property("ItemIsMenu").get::<bool>(), Some(true));
+
+        bench.signals.borrow_mut().clear();
+        let entries = host.open();
+        bench.settle();
+        assert_eq!(*bench.signals.borrow(), [Signal::Opening(TRAY)]);
+        fn labels(entries: &[Entry], into: &mut Vec<String>) {
+            for entry in entries {
+                match entry {
+                    Entry::Command(command) => into.push(command.label.replace('_', "__")),
+                    Entry::Heading(text) => into.push(text.clone()),
+                    Entry::Submenu(submenu) => {
+                        into.push(submenu.label.clone());
+                        labels(&submenu.entries, into);
+                    }
+                    Entry::Separator => {}
+                }
+            }
+        }
+        let mut wanted = Vec::new();
+        labels(&tray.entries, &mut wanted);
+        let seen: Vec<String> = entries.iter().map(|entry| entry.label.clone()).collect();
+        assert_eq!(seen, wanted);
+        // The profile has a picture with its letters, a symbol only a name.
+        let find = |label: &str| {
+            let found = entries.iter().find(|entry| entry.label == label);
+            found.unwrap_or_else(|| panic!("{label}")).clone()
+        };
+        let profile = find("My__Browser");
+        assert_eq!(profile.checked, Some(false));
+        assert!(profile.picture.starts_with(b"\x89PNG"), "{profile:?}");
+        if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
+            let file = Path::new(&folder).join("menu-entry.png");
+            std::fs::write(file, &profile.picture).expect("the picture");
+        }
+        assert!(entries.iter().any(|entry| entry.checked == Some(true)));
+        assert!(entries.iter().any(|entry| !entry.icon.is_empty()));
+        assert!(entries.iter().any(|entry| !entry.enabled));
+
+        bench.signals.borrow_mut().clear();
+        host.choose("Quit Viareto");
+        assert_eq!(bench.changes(), [pressed("quit")]);
+        // Another menu arrives while the icon is there.
+        let label = "Another Entry";
+        let content = sample_tray(|tray| {
+            tray.entries = vec![Command::new("another", label).into()];
+        });
+        if let Some(frame) = bench.screen().update(content, None) {
+            LinuxShell.show(&frame.clone());
+        }
+        bench.until("the new menu is there", || {
+            host.open().iter().any(|entry| entry.label == label)
+        });
+        host.choose(label);
+        assert_eq!(bench.changes(), [pressed("another")]);
+
+        // A hidden icon goes.
+        bench.add(TRAY, sample_tray(|tray| tray.visible = false));
+        bench.until("the icon is gone", || host.item().is_none());
+        host.stop();
+    }
+
+    fn the_settings_have_the_menu_without_a_tray(bench: &mut Bench) {
+        let has_button = |bench: &Bench| {
+            let [button] = ["main-menu"].map(|key| bench.probe.is_visible(SETTINGS, key));
+            button
+        };
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        bench.add(TRAY, sample_tray(|_| {}));
+        bench.until("the menu is in the settings", || has_button(bench));
+        assert!(
+            bench
+                .probe
+                .menu_of(SETTINGS, "main-menu")
+                .contains(&"Quit Viareto".to_owned())
+        );
+        bench.signals.borrow_mut().clear();
+        assert!(bench.probe.choose_in(SETTINGS, "main-menu", "Quit Viareto"));
+        bench.settle();
+        let signals = std::mem::take(&mut *bench.signals.borrow_mut());
+        assert!(
+            matches!(&signals[..], [Signal::Used(event)]
+                if event.surface == TRAY
+                && event.action == Action::Used("quit".into(), Change::Pressed(Vec::new()))),
+            "{signals:?}"
+        );
+        // A panel can start later than Viareto, and again.
+        let mut host = Host::new();
+        for _ in 0..2 {
+            host.start();
+            bench.until("the icon is there", || host.item().is_some());
+            bench.until("the icon has the menu", || !has_button(bench));
+            host.stop();
+            bench.until("the menu is back", || has_button(bench));
+        }
+        LinuxShell.hide(TRAY);
+        bench.settle();
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
         for is_dark in [false, true] {
             bench.probe.dark(is_dark);
@@ -973,6 +1131,18 @@ mod linux {
             );
             return;
         }
+        // A bus of its own keeps the desktop of the user out of the test.
+        if std::env::var_os("VIARETO_TEST_BUS").is_none() {
+            let program = std::env::current_exe().expect("the path of the test");
+            let mut again = std::process::Command::new("dbus-run-session");
+            again
+                .arg("--")
+                .arg(program)
+                .args(std::env::args_os().skip(1));
+            let status = again.env("VIARETO_TEST_BUS", "1").status();
+            let status = status.expect("dbus-run-session is installed");
+            std::process::exit(status.code().unwrap_or(1));
+        }
         let signals: Rc<RefCell<Vec<Signal>>> = Rc::default();
         let probe = Probe::start({
             let signals = signals.clone();
@@ -992,7 +1162,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 17] = [
+        let tests: [(&str, Test); 19] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             (
@@ -1025,6 +1195,14 @@ mod linux {
             ("the_lists_are_drawn", the_lists_are_drawn),
             ("a_list_to_read_is_used", a_list_to_read_is_used),
             ("lines_keep_their_place", lines_keep_their_place),
+            (
+                "the_panel_has_the_icon_and_its_menu",
+                the_panel_has_the_icon_and_its_menu,
+            ),
+            (
+                "the_settings_have_the_menu_without_a_tray",
+                the_settings_have_the_menu_without_a_tray,
+            ),
         ];
         for (name, test) in tests {
             test(&mut bench);

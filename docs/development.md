@@ -69,7 +69,7 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 VIARETO_TEST_SCREEN=1 xvfb-run -a cargo test -p viareto-platform-linux --all-features
 ```
 
-`--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
+The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 
 ## Command-line contract
 
