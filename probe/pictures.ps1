@@ -217,4 +217,73 @@ foreach ($look in "light", "dark") {
   if (-not $app.WaitForExit(10000)) { "it does not end"; Stop-Process -Id $app.Id -Force }
   "ended with $($app.ExitCode)"
 }
+
+# A file with rules, opened the way of the Explorer.
+if (Select-String -Quiet 'ViaretoRules' crates\system\src\windows\registration.rs) {
+  $env:VIARETO_DATA_DIR = "$PWD\rulesdemo"
+  New-Item -ItemType Directory -Force $env:VIARETO_DATA_DIR | Out-Null
+  [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\memory.json", '{"welcomed":true}', $utf8)
+  $file = "$PWD\My Rules.viareto-rules"
+  & $cli rules export $file 2>&1 | ForEach-Object { "$_" }
+  [IO.File]::WriteAllText($file, '{"format":"viareto-rules","version":1,"rules":[{"id":"a","name":"Work","target":{"type":"prompt"},"matchers":[{"type":"domain","values":["example.com"]}]},{"id":"b","name":"Videos","target":{"type":"prompt"},"matchers":[{"type":"domain","values":["video.example"]}]}]}', $utf8)
+  & $cli default-browser set 2>&1 | ForEach-Object { "$_" }
+  Start-Sleep -Seconds 3
+  Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+  "class: $((Get-ItemProperty 'HKCU:\Software\Classes\.viareto-rules').'(default)')"
+  foreach ($time in "first", "second") {
+    Invoke-Item $file
+    Start-Sleep -Seconds 4
+    $running = Get-Process viareto -ErrorAction SilentlyContinue
+    "programs: $(@($running).Count)"
+    $window = Wait-Window $running[0].Id "*Settings*"
+    if ($window) {
+      $rule = Find $window $A::NameProperty "Work"
+      "rule in the preview: $([bool]$rule)"
+      Shoot-Window $window "rule-file-$time"
+      Press-Key $window "cancel"
+      Start-Sleep -Milliseconds 500
+      $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+    }
+  }
+  [void][Win]::SendMessage([Win]::FindWindow("ViaretoTray", [IntPtr]::Zero), 0x16, [IntPtr]1, [IntPtr]::Zero)
+  Start-Sleep -Seconds 2
+  & $cli default-browser remove 2>&1 | ForEach-Object { "$_" }
+  "left: $(Test-Path 'HKCU:\Software\Classes\.viareto-rules') $(Test-Path 'HKCU:\Software\Classes\ViaretoRules')"
+}
+
+# Private and new windows of the real browsers.
+if (Select-String -Quiet 'if takes.new_window' apps\viareto\src\app\editor.rs) {
+  $env:VIARETO_DATA_DIR = "$PWD\privdemo"
+  New-Item -ItemType Directory -Force $env:VIARETO_DATA_DIR, "$PWD\www" | Out-Null
+  [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\memory.json", '{"welcomed":true}', $utf8)
+  foreach ($page in "private-1", "private-2", "tab", "new") { "<title>Page $page</title><h1>$page</h1>" | Set-Content "www\$page.html" }
+  $server = Start-Process python -ArgumentList "-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "$PWD\www" -PassThru -WindowStyle Hidden
+  New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Edge | Out-Null
+  Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge HideFirstRunExperience 1 -Type DWord
+  if (Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data") { New-Item -ItemType File -Force "$env:LOCALAPPDATA\Google\Chrome\User Data\First Run" | Out-Null }
+  function Titles { $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like '*Page *' -or $_.Current.Name -match 'Edge|Chrome|Firefox' } | ForEach-Object { "    '$($_.Current.Name)'" } }
+  foreach ($pair in @("msedge", $edge), @("chrome", $chrome), @("firefox", $firefox)) {
+    $name, $id = $pair
+    "=== $name $id"
+    Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 2
+    $at = "http://localhost:8000"
+    $rules = @{ schema_version = 1; links = @{ expand = $false }; rules = @(
+      @{ id = "a"; name = "p"; target = @{ type = "private"; app = $id }; matchers = @(@{ type = "prefix"; values = @("$at/private") }) },
+      @{ id = "b"; name = "n"; new_window = $true; target = @{ type = "browser"; browser = $id }; matchers = @(@{ type = "prefix"; values = @("$at/new") }) },
+      @{ id = "c"; name = "t"; target = @{ type = "browser"; browser = $id }; matchers = @(@{ type = "prefix"; values = @("$at/") }) }) }
+    [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\settings.json", ($rules | ConvertTo-Json -Depth 9), $utf8)
+    foreach ($step in @("private-1", 14), @("tab", 8), @("new", 6), @("private-2", 6)) {
+      Start-Process $program -ArgumentList "--open-link", "$at/$($step[0]).html"
+      Start-Sleep -Seconds $step[1]
+      "  $($step[0])"
+      Titles
+      if ($step[0] -like "private*") { Shoot "private-$name-$($step[0])" 0 0 $screen.Width $screen.Height }
+    }
+    [void][Win]::SendMessage([Win]::FindWindow("ViaretoTray", [IntPtr]::Zero), 0x16, [IntPtr]1, [IntPtr]::Zero)
+    Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 1
+  }
+  Stop-Process -Id $server.Id -Force
+}
 exit 0

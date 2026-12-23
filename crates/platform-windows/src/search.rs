@@ -105,18 +105,21 @@ impl Finder {
                 fill(field, lines)
             },
         )))?;
-        // Return without a choice takes the first row.
+        // Return without a choice takes the first row. The field tells about a
+        // new text only after a moment, so the list can still be the one of the
+        // text before.
         keep(field.QuerySubmitted(handler(
             move |field: &AutoSuggestBox, event: &AutoSuggestBoxQuerySubmittedEventArgs| {
                 let chosen = event.ChosenSuggestion().ok();
-                let hit = {
-                    let found = found.borrow();
-                    match &chosen {
-                        Some(line) => {
-                            let key = key_of(line);
-                            found.iter().find(|hit| Some(hit.key()) == key).cloned()
-                        }
-                        None => found.first().cloned(),
+                let hit = match &chosen {
+                    Some(line) => {
+                        let key = key_of(line);
+                        let found = found.borrow();
+                        found.iter().find(|hit| Some(hit.key()) == key).cloned()
+                    }
+                    None => {
+                        let typed = field.Text()?.to_string_lossy();
+                        read(surface, |form| hits(form, &typed).into_iter().next())
                     }
                 };
                 let Some(hit) = hit else { return Ok(()) };

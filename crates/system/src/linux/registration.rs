@@ -1,6 +1,7 @@
 //! Viareto as the default browser on Linux: a desktop entry and the lists of
 //! default apps.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use viareto_core::browsers;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
 };
+use viareto_core::rules::file::EXTENSION;
 use viareto_core::target::AppId;
 
 use super::System;
@@ -26,6 +28,9 @@ const HTTPS: &str = "x-scheme-handler/https";
 const KINDS: &[&str] = &[HTTP, HTTPS, "text/html", "application/xhtml+xml"];
 /// The scheme of Viareto's own commands, which no other browser takes.
 const OWN: &str = "x-scheme-handler/viareto";
+/// The type of a file with rules, and its description for the desktop.
+const RULES: &str = "application/x-viareto-rules";
+const TYPES: &str = "com.stokaro.viareto.xml";
 
 /// Registers a program as the browser of this user.
 #[derive(Clone, Debug)]
@@ -56,7 +61,7 @@ impl Registrar {
              Icon=com.stokaro.viareto\n\
              Terminal=false\n\
              Categories=Network;WebBrowser;\n\
-             MimeType={};{OWN};\n\
+             MimeType={};{OWN};{RULES};\n\
              {MARK}\n",
             desktop::quote(&self.program.to_string_lossy()),
             KINDS.join(";"),
@@ -70,6 +75,27 @@ impl Registrar {
             .first()
             .map(|folder| folder.join(ENTRY))
             .ok_or_else(|| PortError::new("there is no home folder"))
+    }
+
+    /// The user's own folder for the types of files.
+    fn types(&self) -> Option<PathBuf> {
+        let data = self.system.folders.first()?.parent()?;
+        Some(data.join("mime"))
+    }
+
+    /// Tells the desktop what a file with rules is, or that nobody opens one
+    /// any more. Without it such a file is a text, and nothing else changes.
+    fn set_type(&self, is_known: bool) {
+        let Some(folder) = self.types() else { return };
+        let file = folder.join("packages").join(TYPES);
+        let is_changed = if is_known {
+            replace(&file, &type_of_rules()).is_ok()
+        } else {
+            fs::remove_file(&file).is_ok()
+        };
+        if is_changed && self.use_tools {
+            run("update-mime-database", &[folder.as_os_str()]);
+        }
     }
 
     fn own_list(&self) -> Result<PathBuf, PortError> {
@@ -107,14 +133,34 @@ impl Registrar {
     /// setting of its own. Whether it worked is read from the lists.
     fn tell_desktop(&self, entry: &str) {
         if self.use_tools {
-            let _ = Command::new("xdg-settings")
-                .args(["set", "default-web-browser", entry])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            run("xdg-settings", &["set", "default-web-browser", entry]);
         }
     }
+}
+
+/// Runs a tool of the desktop, which can be missing.
+fn run(tool: &str, arguments: &[impl AsRef<OsStr>]) {
+    let _ = Command::new(tool)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// <https://specifications.freedesktop.org/shared-mime-info/latest/>
+fn type_of_rules() -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="{RULES}">
+    <comment>Viareto rules</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.{EXTENSION}"/>
+  </mime-type>
+</mime-info>
+"#
+    )
 }
 
 /// Replaces a file in one step. A list that is a link to another file, as in
@@ -160,10 +206,14 @@ impl Registration for Registrar {
                 )));
             }
             replace(&own, &self.entry())?;
+            self.set_type(true);
         }
         self.tell_desktop(ENTRY);
-        let is_own = self.system.default_app(OWN).as_deref() == ENTRY.strip_suffix(".desktop");
-        for (is_set, kinds) in [(is_own, &[OWN][..]), (self.current().is_viareto(), KINDS)] {
+        let has = |kind| self.system.default_app(kind).as_deref() == ENTRY.strip_suffix(".desktop");
+        for (is_set, kinds) in [
+            (has(OWN) && has(RULES), &[OWN, RULES][..]),
+            (self.current().is_viareto(), KINDS),
+        ] {
             if !is_set {
                 let list = self.own_list()?;
                 let text = fs::read_to_string(&list).unwrap_or_default();
@@ -189,6 +239,7 @@ impl Registration for Registrar {
         if fs::read_to_string(&own).is_ok_and(|text| text.contains(MARK)) {
             fs::remove_file(&own)
                 .map_err(|error| PortError::new(format!("{}: {error}", own.display())))?;
+            self.set_type(false);
         }
         for list in &self.system.lists {
             let Ok(text) = fs::read_to_string(list) else {
@@ -312,12 +363,25 @@ mod tests {
             Some("com.stokaro.viareto")
         );
         assert!(entry.opens(OWN));
+        assert!(entry.opens(RULES));
+        assert_eq!(
+            registrar.system.default_app(RULES),
+            registrar.system.default_app(OWN)
+        );
+        let types = folder.path().join("home/.local/share/mime/packages");
+        let types = types.join(TYPES);
+        assert!(
+            fs::read_to_string(&types)
+                .unwrap()
+                .contains("*.viareto-rules")
+        );
         // A second request changes nothing.
         let changed = fs::read_to_string(&list).unwrap();
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
         assert_eq!(fs::read_to_string(&list).unwrap(), changed);
 
         registrar.remove(None).unwrap();
+        assert!(!types.exists());
         assert_eq!(status(&registrar).current, Some("firefox".into()));
         assert_eq!(
             fs::read_to_string(&list)

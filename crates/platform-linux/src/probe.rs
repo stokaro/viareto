@@ -94,8 +94,8 @@ impl Probe {
         (title.unwrap_or_default().into(), lines)
     }
 
-    /// Presses a button, a page of the sidebar or a switch. `false` when it
-    /// is not there or is disabled.
+    /// Presses a button, a page of the sidebar or a switch, or Return in the
+    /// field of the search. `false` when it is not there or is disabled.
     pub fn press(&self, surface: Surface, key: &str) -> bool {
         let found = self.front(surface).and_then(|root| form::find(&root, key));
         let Some(widget) = found.filter(|widget| widget.is_sensitive()) else {
@@ -107,6 +107,8 @@ impl Probe {
             row.set_active(!row.is_active());
         } else if let Some(switch) = widget.downcast_ref::<gtk::Switch>() {
             switch.set_active(!switch.is_active());
+        } else if let Some(entry) = widget.downcast_ref::<gtk::SearchEntry>() {
+            entry.emit_activate();
         } else if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
             let Some(list) = widget.parent().and_downcast::<gtk::ListBox>() else {
                 return false;

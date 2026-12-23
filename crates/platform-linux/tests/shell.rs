@@ -312,6 +312,15 @@ mod linux {
         });
         assert_eq!(bench.changes(), []);
 
+        // Return comes before the rows for the text do.
+        assert!(bench.probe.press(SETTINGS, "search"));
+        assert!(bench.probe.focus(SETTINGS, "search-text"));
+        bench.probe.write(SETTINGS, "tracking remove copied");
+        assert!(bench.probe.press(SETTINGS, "search-text"));
+        bench.until("the first row has the keyboard", || {
+            focus(bench).as_deref() == Some("clean-copied")
+        });
+
         assert!(bench.probe.press(SETTINGS, "search"));
         assert!(bench.probe.focus(SETTINGS, "search-text"));
         bench.probe.write(SETTINGS, "xyz");

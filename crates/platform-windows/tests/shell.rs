@@ -484,9 +484,9 @@ mod windows {
         bench.update(form, None);
         bench.wait_for_focus("clean-copied");
 
-        // Return takes the first row. Its page is there already.
+        // Return takes the first row, even before the list has it. The page is
+        // there already.
         search(bench, "redirect");
-        assert!(bench.probe.has_text("Take links out of redirect pages"));
         probe::keys(&[RETURN]);
         bench.wait_for_focus("unwrap");
         bench.quiet();

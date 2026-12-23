@@ -5,16 +5,32 @@
 //! nothing in it runs a program before the user has allowed it.
 
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{Rule, fresh_id};
 use crate::feature::Platform;
+use crate::link::Link;
 use crate::target::Target;
 
 /// The ending of the file's name, without the dot.
 pub const EXTENSION: &str = "viareto-rules";
+
+/// Whether the name of a file has the ending.
+pub fn has_name(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|name| name.eq_ignore_ascii_case(EXTENSION))
+}
+
+/// The path when a system passes such a file in place of a link: a full path
+/// or a `file:` link.
+pub fn path_of(argument: &str) -> Option<PathBuf> {
+    let link = Link::from_argument(argument).ok()?;
+    let path = link.is_file().then(|| link.url().to_file_path().ok())?;
+    path.filter(|path| has_name(path))
+}
 
 /// The version of the format this program writes.
 pub const VERSION: u64 = 1;
@@ -215,6 +231,26 @@ mod tests {
     use crate::rules::{Matcher, MatcherKind, Position};
     use crate::target::{AutomationTarget, Extra};
     use serde_json::json;
+
+    #[test]
+    fn a_file_with_rules_is_known_by_its_path() {
+        let path = std::env::temp_dir().join("My Rules.Viareto-Rules");
+        let text = path.to_str().unwrap();
+        let link = Link::from_argument(text).unwrap();
+        assert!(link.is_file());
+        assert_eq!(path_of(text), Some(path.clone()));
+        assert_eq!(path_of(link.as_str()), Some(path.clone()));
+        let page = std::env::temp_dir().join("page.html");
+        for other in [
+            page.to_str().unwrap(),
+            "My Rules.viareto-rules",
+            "https://a.example/a.viareto-rules",
+            "viareto:open?url=file:///a.viareto-rules",
+            "",
+        ] {
+            assert_eq!(path_of(other), None, "{other}");
+        }
+    }
 
     fn rule(name: &str, host: &str) -> Rule {
         let mut rule = Rule::new("mine", name, Target::browser("firefox"));

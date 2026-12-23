@@ -98,18 +98,21 @@ impl Finder {
             nothing,
             hits: Rc::default(),
         };
-        entry.connect_search_changed({
+        let look = {
             let list = list.clone();
-            move |entry| {
+            move |entry: &gtk::SearchEntry| {
                 let text = entry.text();
                 let found = read(surface, |form| Some(hits(form, &text)));
                 list.set(&text, found.unwrap_or_default());
             }
-        });
-        // Return goes to the first row.
+        };
+        entry.connect_search_changed(look.clone());
+        // Return goes to the first row. The field tells about a new text only
+        // after a moment, so the rows can still be those of the text before.
         entry.connect_activate({
             let rows = list.rows.clone();
-            move |_| {
+            move |entry| {
+                look(entry);
                 if let Some(row) = rows.row_at_index(0) {
                     row.activate();
                 }

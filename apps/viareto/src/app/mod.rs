@@ -35,7 +35,7 @@ use viareto_core::memory::Memory;
 use viareto_core::ports::{AtLogin, Availability, Calendar, NextStep, PortError, Store};
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::route::{Opened, Question};
-use viareto_core::rules::file::{EXTENSION, Import};
+use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{HostRule, Rule, add_for_host, put};
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
@@ -267,16 +267,11 @@ impl<S: Store> App<S> {
                     }),
                     None => Source::Unknown("the system did not name the sender".to_owned()),
                 };
-                let (rules, files): (Vec<PathBuf>, Vec<PathBuf>) =
-                    arrived.files.into_iter().partition(|file| {
-                        file.extension()
-                            .is_some_and(|name| name.eq_ignore_ascii_case(EXTENSION))
-                    });
-                // One preview is open at a time.
-                if let Some(file) = rules.into_iter().next() {
-                    self.open_options();
-                    self.start(Job::ReadRules(file));
-                }
+                let (rules, files): (Vec<PathBuf>, Vec<PathBuf>) = arrived
+                    .files
+                    .into_iter()
+                    .partition(|path| file::has_name(path));
+                self.open_rules(rules);
                 let files = files.iter().map(|file| file.to_string_lossy().into_owned());
                 let texts: Vec<String> = arrived.links.into_iter().chain(files).collect();
                 if !texts.is_empty() {
@@ -490,7 +485,27 @@ impl<S: Store> App<S> {
 
     // Links.
 
-    fn route(&mut self, arrival: Arrival) {
+    /// Shows what is in a file with rules. One preview is open at a time.
+    fn open_rules(&mut self, files: Vec<PathBuf>) {
+        if let Some(file) = files.into_iter().next() {
+            self.open_options();
+            self.start(Job::ReadRules(file));
+        }
+    }
+
+    fn route(&mut self, mut arrival: Arrival) {
+        // Windows and Linux pass a file the way of a link.
+        let rules: Vec<PathBuf> = arrival
+            .texts
+            .extract_if(.., |text| file::path_of(text).is_some())
+            .filter_map(|text| file::path_of(&text))
+            .collect();
+        if !rules.is_empty() {
+            self.open_rules(rules);
+            if arrival.texts.is_empty() {
+                return;
+            }
+        }
         self.refresh();
         self.route_with(arrival, self.settings().clone());
     }
