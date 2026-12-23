@@ -266,6 +266,12 @@ impl Probe {
         self.wait(Duration::from_millis(200));
     }
 
+    /// Writes a picture of the whole screen.
+    pub fn screen(&self, file: &Path) {
+        let (left, top, right, bottom, _) = self.area();
+        hand::picture([left, top, right, bottom], file).expect("the picture is written");
+    }
+
     /// Writes a picture of a window, with what stands in front of it.
     pub fn picture(&self, surface: Surface, file: &Path) {
         let frame = self.frame(surface).expect("the window is there");

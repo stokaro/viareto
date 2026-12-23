@@ -969,6 +969,13 @@ mod windows {
             let file = folder.join(format!("picker-{size:?}-{look}.png").to_lowercase());
             bench.probe.picture(PICKER, &file);
         }
+        if bench.probe.press(PICKER, "share") {
+            // The dialog of Windows is over the picker, not in it.
+            bench.probe.wait(Duration::from_millis(3000));
+            println!("shared: {:?}", bench.signals());
+            let file = folder.join(format!("picker-share-{look}.png"));
+            bench.probe.screen(&file);
+        }
         for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
             if !FORMS.contains(&surface) {
                 continue;

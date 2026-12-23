@@ -1,6 +1,9 @@
 //! The keyboard, the screens and the place of a window.
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MonitorFromPoint, MonitorFromWindow,
@@ -110,6 +113,23 @@ fn handle(window: u64) -> HWND {
 pub fn to_front(window: u64) {
     // SAFETY: the function takes any handle.
     let _ = unsafe { SetForegroundWindow(handle(window)) };
+}
+
+/// Gives a window without a title bar the round corners of Windows 11. The
+/// older one has none, and refuses.
+pub fn round(window: u64) {
+    let corner = DWMWCP_ROUND;
+    let size = size_of_val(&corner) as u32;
+    // SAFETY: the value is ours, has this size and lives until the call
+    // returns. The function takes any handle.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            handle(window),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const corner).cast(),
+            size,
+        )
+    };
 }
 
 /// Whether a key was down when the user did what the window handles now. `key`

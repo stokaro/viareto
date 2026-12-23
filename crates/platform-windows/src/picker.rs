@@ -26,6 +26,8 @@ use crate::{images, keys, menu};
 const SURFACE: Surface = Surface::Picker;
 const MARGIN: f64 = 12.0;
 const SPACE: f64 = 4.0;
+/// The line around the window, in pixels.
+const LINE: i32 = 1;
 /// The side of a button for the link.
 const ACTION: f64 = 32.0;
 
@@ -71,6 +73,7 @@ impl Panel {
         // A question is no window to go back to later.
         frame.SetIsShownInSwitchers(false)?;
         window.SetSystemBackdrop(&DesktopAcrylicBackdrop::new()?)?;
+        win32::round(handle(&window)?);
         let root = Grid::new()?;
         window.SetContent(&root)?;
         keep(frame.Closing(handler(
@@ -244,17 +247,18 @@ impl Panel {
             Width: outer.Width - inner.Width + points(size.Width),
             Height: outer.Height - inner.Height + points(size.Height),
         })?;
-        // The frame has a part at three sides that nobody sees.
-        let (outer, size) = (window.Size()?, window.ClientSize()?);
-        let side = (outer.Width - size.Width) / 2;
+        // The frame has a part at three sides that nobody sees, and a line.
+        let (outer, inner) = (window.Size()?, window.ClientSize()?);
+        let side = (outer.Width - inner.Width) / 2 - LINE;
+        let (width, height) = (inner.Width + 2 * LINE, inner.Height + 2 * LINE);
         let gap = (12.0 * scale) as i32;
         let (across, down) = self.pointer;
-        let most = (right - size.Width).max(left);
+        let most = (right - width).max(left);
         let below = down + gap;
-        let above = down - gap - size.Height;
+        let above = down - gap - height;
         window.Move(PointInt32 {
-            X: (across - size.Width / 2).clamp(left, most) - side,
-            Y: match below + size.Height <= bottom {
+            X: (across - width / 2).clamp(left, most) - side,
+            Y: match below + height <= bottom {
                 true => below,
                 false => above.max(top),
             },
