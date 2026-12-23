@@ -16,6 +16,7 @@ pub mod draw;
 pub mod files;
 #[cfg(feature = "probe")]
 pub mod hand;
+pub mod hot_keys;
 mod local;
 pub mod message;
 pub mod share;
