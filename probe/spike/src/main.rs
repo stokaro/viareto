@@ -131,6 +131,8 @@ fn picker() -> Result<(Window, StackPanel)> {
 fn fill(row: &StackPanel) -> Result<()> {
     let children = row.Children()?;
     children.Clear()?;
+    let mark: Border = xaml("<Border Background='#FF00FF' Width='12' Height='12' Margin='-10,-10,0,0' VerticalAlignment='Top'/>")?;
+    children.Append(&mark)?;
     for (index, name) in ["Edge", "Firefox", "Chrome", "Work", "Vivaldi", "Reader"].iter().enumerate() {
         let button = Button::new()?;
         button.SetWidth(92.0)?;
@@ -157,40 +159,55 @@ fn fill(row: &StackPanel) -> Result<()> {
     Ok(())
 }
 
+const X: i32 = 200;
+const Y: i32 = 200;
+
+/// The color on the screen, as the user sees it.
+fn on_screen() -> u32 {
+    use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        let color = GetPixel(screen, X + 6, Y + 6);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        color
+    }
+}
+
 fn time() -> Result<()> {
     let (window, row) = picker()?;
     let app_window = window.AppWindow()?;
-    let begun: Rc<Cell<Option<Instant>>> = Rc::default();
-    let times: Rc<RefCell<Vec<Duration>>> = Rc::default();
-    let frames = Rc::new(Cell::new(0));
-    keep(CompositionTarget::Rendered({
-        let (begun, times, frames, app_window) = (begun.clone(), times.clone(), frames.clone(), app_window.clone());
-        local(move |_: &windows_core::IInspectable, _: &RenderedEventArgs| {
-            let Some(start) = begun.get() else { return };
-            frames.set(frames.get() + 1);
-            if frames.get() == 2 {
-                unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush(); }
-                times.borrow_mut().push(start.elapsed());
-                begun.set(None);
-                if times.borrow().len() < 20 { let _ = app_window.Hide(); }
+    let count = Cell::new(0);
+    let (asked, asks) = std::sync::mpsc::channel::<Option<Instant>>();
+    std::thread::spawn(move || {
+        let mut times = Vec::new();
+        for start in asks {
+            match start {
+                Some(start) => {
+                    while on_screen() != 0x00ff00ff {
+                        if start.elapsed() > Duration::from_secs(5) { println!("never seen, color {:x}", on_screen()); std::process::exit(1); }
+                    }
+                    times.push(start.elapsed());
+                }
+                None => {
+                    println!("the first link: {:?}", times[0]);
+                    times.sort();
+                    println!("median {:?}, slowest {:?} of {}", times[times.len() / 2], times[times.len() - 1], times.len());
+                    std::process::exit(0);
+                }
             }
-        })
-    })?);
-    let shown = Cell::new(0);
-    let tick = Rc::new(move || {
-        if begun.get().is_some() { println!("no frame came"); std::process::exit(1); }
-        if times.borrow().len() == 20 {
-            let mut sorted = times.borrow().clone();
-            println!("the first link: {:?}", sorted[0]);
-            sorted.sort();
-            println!("median {:?}, slowest {:?}", sorted[10], sorted[19]);
-            std::process::exit(0);
         }
-        shown.set(shown.get() + 1);
-        frames.set(0);
-        begun.set(Some(Instant::now()));
+    });
+    let tick = Rc::new(move || {
+        let number = count.replace(count.get() + 1);
+        if number % 2 == 1 {
+            let _ = app_window.Hide();
+            return;
+        }
+        if number == 60 { asked.send(None).unwrap(); return; }
+        asked.send(Some(Instant::now())).unwrap();
+        // Another place each time, so that an old picture does not count.
         let shown = fill(&row).and_then(|()| {
-            app_window.MoveAndResize(RectInt32 { X: 200, Y: 200, Width: 620, Height: 150 })?;
+            app_window.MoveAndResize(RectInt32 { X, Y, Width: 620, Height: 150 })?;
             window.Activate()
         });
         if let Err(error) = shown { println!("failed: {error:?}"); std::process::exit(1); }

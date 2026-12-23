@@ -11,7 +11,28 @@ $exe = "$PWD\probe\spike\target\release\winspike.exe"
 $folder = Split-Path $exe
 $files = Get-ChildItem $folder -File -Recurse -Include *.dll, *.exe, *.pri, *.mui, *.winmd | Where-Object FullName -notmatch '\\(build|deps|examples|incremental)\\'
 "program: $((Get-Item $exe).Length) bytes, beside it: $($files.Count) files, $([math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)) MB"
+# What is in front of the desktop of a fresh machine.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$all = [System.Windows.Automation.Condition]::TrueCondition
+function Windows { $root.FindAll('Children', $all) | ForEach-Object { "window: '$($_.Current.Name)' $($_.Current.ClassName) $((Get-Process -Id $_.Current.ProcessId).Name)" } }
+Windows
+# The questions of the first start are answered as a user would do it.
+foreach ($i in 1..12) {
+  $button = $null
+  foreach ($name in 'Next', 'Accept') {
+    $condition = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
+    foreach ($window in $root.FindAll('Children', $all)) {
+      if ($window.Current.ClassName -ne 'Shell_TrayWnd') { $found = $window.FindFirst('Descendants', $condition); if ($found) { $button = $found } }
+    }
+  }
+  if (-not $button) { break }
+  "pressing $($button.Current.Name)"
+  try { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { "$_" }
+  Start-Sleep 2
+}
 (New-Object -ComObject Shell.Application).MinimizeAll()
+Windows
 Start-Sleep 2
 foreach ($theme in 1, 0) {
   Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme $theme
