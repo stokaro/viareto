@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use viareto_ui_model::Surface;
 use windows::Win32::UI::Accessibility::{
@@ -166,16 +166,31 @@ impl Probe {
             .is_some_and(|line| line.act(Way::Select).is_ok())
     }
 
-    /// The first element of all windows for which this is so.
+    /// The first element of all windows for which this is so. A menu and a
+    /// list of options need a moment to open.
     fn anywhere(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {
-        let mut waiting = self.reader.windows().ok()?;
-        while let Some(seen) = waiting.pop() {
-            if is_it(&seen) {
-                return Some(seen);
+        self.soon(|| {
+            let mut waiting = self.reader.windows().ok()?;
+            while let Some(seen) = waiting.pop() {
+                if is_it(&seen) {
+                    return Some(seen);
+                }
+                waiting.extend(self.reader.children(&seen));
             }
-            waiting.extend(self.reader.children(&seen));
+            None
+        })
+    }
+
+    /// Looks again until there is something, for five seconds at most.
+    fn soon<T>(&self, look: impl Fn() -> Option<T>) -> Option<T> {
+        let start = Instant::now();
+        loop {
+            let seen = look();
+            if seen.is_some() || start.elapsed() > Duration::from_secs(5) {
+                return seen;
+            }
+            self.wait(Duration::from_millis(100));
         }
-        None
     }
 
     /// Opens the menu of a line in a list.
@@ -187,6 +202,11 @@ impl Probe {
 
     /// The names in the menu that is open.
     pub fn menu(&self) -> Vec<String> {
+        let names = self.soon(|| Some(self.commands()).filter(|names| !names.is_empty()));
+        names.unwrap_or_default()
+    }
+
+    fn commands(&self) -> Vec<String> {
         let mut names = Vec::new();
         let mut waiting = self.reader.windows().unwrap_or_default();
         waiting.reverse();
