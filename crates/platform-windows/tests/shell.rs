@@ -1254,6 +1254,14 @@ mod windows {
     fn sample_tray(change: impl FnOnce(&mut Tray)) -> Content {
         let mut content = samples::content(TRAY);
         if let Content::Tray(tray) = &mut content {
+            // The samples have the keys of macOS.
+            for entry in &mut tray.entries {
+                if let Entry::Command(command) = entry
+                    && let Some(shortcut) = &mut command.shortcut
+                {
+                    shortcut.modifiers = vec![Modifier::Control];
+                }
+            }
             change(tray);
         }
         content
@@ -1438,7 +1446,8 @@ mod windows {
                 title: "A link was not opened".into(),
                 text: text.into(),
                 tone: Tone::Error,
-                buttons: vec![Button::new("close", "Close").role(ButtonRole::Default)],
+                // The button in the title bar is called "Close".
+                buttons: vec![Button::new("close", "Go On").role(ButtonRole::Default)],
             })
         };
         bench.open(TRAY, sample_tray(|_| {}));
@@ -1458,7 +1467,7 @@ mod windows {
         tell(bench, Some(alert("The second reason.")));
         assert!(bench.probe.has_text("The second reason."));
         bench.quiet();
-        assert!(bench.probe.press_named("Close"));
+        assert!(bench.probe.press_named("Go On"));
         assert_eq!(bench.changes(), [pressed("close")]);
         tell(bench, None);
         // Escape is the way out without an answer.
@@ -1474,7 +1483,7 @@ mod windows {
         assert!(bench.probe.has_text("The fourth reason."));
         tell(bench, None);
         bench.probe.wait(Duration::from_millis(800));
-        assert!(!bench.probe.has_button("Close"));
+        assert!(!bench.probe.has_button("Go On"));
         bench.quiet();
     }
 
@@ -1514,7 +1523,7 @@ mod windows {
             let file = folder.join(format!("picker-share-{look}.png"));
             bench.probe.screen(&file);
         }
-        bench.open(TRAY, samples::content(TRAY));
+        bench.open(TRAY, sample_tray(|_| {}));
         bench.probe.click_icon(corner(bench));
         bench.probe.menu();
         bench.probe.wait(Duration::from_millis(600));

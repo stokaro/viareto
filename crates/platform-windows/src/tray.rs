@@ -4,6 +4,7 @@
 //! one of WinUI, with the icons and the look of the others. Such a menu needs
 //! a window, so there is one that nobody sees.
 
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use viareto_ui_model::{
@@ -169,11 +170,6 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
     let menu = MenuFlyout::new()?;
     menu.SetShouldConstrainToRootBounds(false)?;
     menu.SetPlacement(placement(place, win32::area_at(place)))?;
-    keep(
-        menu.Opened(handler(|menu: &IInspectable, _: &IInspectable| {
-            watch_keys(&menu.cast()?)
-        })),
-    )?;
     let window = host.window.clone();
     keep(
         menu.Closed(handler(move |_: &IInspectable, _: &IInspectable| {
@@ -192,6 +188,7 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
         Some(tray_of(&item.frame)?.entries.clone())
     });
     fill(&menu, &entries.unwrap_or_default())?;
+    watch_keys(&menu)?;
 
     let frame = host.window.AppWindow()?;
     frame.Move(PointInt32 {
@@ -209,7 +206,7 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
         return menu.ShowAt(&root);
     }
     // The first menu waits for the window.
-    let menu = std::cell::RefCell::new(Some(menu));
+    let menu = RefCell::new(Some(menu));
     keep(root.Loaded(handler(
         move |root: &IInspectable, _: &RoutedEventArgs| match menu.take() {
             Some(menu) => menu.ShowAt(&root.cast::<FrameworkElement>()?),
@@ -289,13 +286,28 @@ fn watch_keys(menu: &MenuFlyout) -> Result<()> {
     if items.Size()? == 0 {
         return Ok(());
     }
-    let mut at: DependencyObject = items.GetAt(0)?.cast()?;
-    let presenter = loop {
-        if let Ok(presenter) = at.cast::<MenuFlyoutPresenter>() {
-            break presenter;
-        }
-        at = VisualTreeHelper::GetParent(&at)?;
-    };
+    // The part that is on the screen comes with the entries.
+    let menu = menu.clone();
+    let is_watched = Cell::new(false);
+    keep(
+        items
+            .GetAt(0)?
+            .Loaded(handler(move |item: &IInspectable, _: &RoutedEventArgs| {
+                let mut at: DependencyObject = item.cast()?;
+                while !is_watched.get() {
+                    if let Ok(presenter) = at.cast::<MenuFlyoutPresenter>() {
+                        is_watched.set(true);
+                        watch_keys_of(&menu, &presenter)?;
+                        break;
+                    }
+                    at = VisualTreeHelper::GetParent(&at)?;
+                }
+                Ok(())
+            })),
+    )
+}
+
+fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<()> {
     let this = menu.clone();
     keep(presenter.PreviewKeyDown(handler(
         move |_: &IInspectable, event: &KeyRoutedEventArgs| {

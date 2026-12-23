@@ -169,6 +169,14 @@ Viareto ships its own list under MIT, built from public documentation of each pa
 
 An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. There is no title for a group, no word about the held keys, and no way for the program to open the menu. The panel can pass an activation token before it reports a click, with the method `ProvideXdgActivationToken`. xfce4-panel prints a shortcut next to the entry, and a press of these keys does nothing; observed on 23 December 2026. Other panels were not tried with shortcuts.
 
+## The notification area on Windows
+
+`Shell_NotifyIcon` puts an icon beside the clock and sends the clicks on it to a window of the program. With version 4 of its messages, a click, a right click and the keys each come as a message of their own, with the place of the icon. When the task bar starts again it sends the message `TaskbarCreated` to every window of the top level, and the program has to add its icon again. A window that only gets messages does not hear this, nor that the colors change or that the session ends. <https://learn.microsoft.com/en-us/windows/win32/shell/notification-area>, <https://learn.microsoft.com/en-us/windows/win32/shell/taskbar>
+
+The color of the task bar is a choice of its own, apart from the one for apps. There is no documented function for it. Programs read `SystemUsesLightTheme` below `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`.
+
+When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSESSION`. The program can be stopped as soon as it has answered the second one, and it has five seconds for that. <https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession>
+
 ## Picker placement under X11
 
 Any client can read the pointer's position and ask for a place of its window. The window manager puts a new window where it wants, so the request has to come after the window is on the screen. `_NET_WM_STATE_ABOVE` keeps the window above the others. GTK 4 has no functions for this: `gtk_window_move()` and `gtk_window_set_keep_above()` are gone. <https://docs.gtk.org/gtk4/migrating-3to4.html>, <https://specifications.freedesktop.org/wm-spec/latest/>
