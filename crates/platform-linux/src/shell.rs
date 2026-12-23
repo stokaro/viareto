@@ -9,7 +9,9 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Modifier, Signal, Surface};
+use viareto_ui_model::{
+    Action, Change, Content, Event, Extent, Frame, Key, Modifier, Signal, Surface,
+};
 
 use crate::NoDisplay;
 use crate::bus;
@@ -41,7 +43,7 @@ pub struct State {
     /// The X server, where there is one.
     server: Option<Rc<Server>>,
     /// The size of the windows that were open before.
-    pub sizes: Vec<(Surface, i32, i32)>,
+    pub sizes: Vec<(Surface, Extent)>,
     /// The widths of the columns in a window that was open before.
     pub widths: Vec<(Surface, Vec<i32>)>,
 }

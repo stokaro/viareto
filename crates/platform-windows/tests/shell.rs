@@ -30,9 +30,10 @@ mod windows {
     use viareto_platform_windows::{WindowsShell, run};
     use viareto_ui_model::{
         self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
-        Dialog, Entry, Event, Form, Group, Icon, Item, Items, Key, KeyName, Listened, Modifier,
-        Page, Picker, PickerEntry, Record, Recorder, Reorder, Row, Screen, Section, Shell as _,
-        Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Listened,
+        Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Row, Screen, Section,
+        Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind, Tone, Tray,
+        samples,
     };
 
     type Case = fn(&mut Bench);
@@ -45,9 +46,15 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 29] = [
+    const CASES: [(&str, Uses, Case); 31] = [
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
+        ("a setting is found", Uses::Hands, a_setting_is_found),
+        (
+            "a window keeps its size",
+            Uses::Reader,
+            a_window_keeps_its_size,
+        ),
         (
             "a switch goes back when nothing changed",
             Uses::Reader,
@@ -296,7 +303,7 @@ mod windows {
                         assert_eq!(result, Ok(()), "{event:?}");
                         events.push(event);
                     }
-                    Signal::Opening(_) | Signal::Listening(_) => {}
+                    Signal::Opening(_) | Signal::Listening(_) | Signal::Sized(..) => {}
                     signal => panic!("{signal:?}"),
                 }
             }
@@ -354,6 +361,7 @@ mod windows {
             title: "Test".into(),
             pages: vec![Page::new("only", "Only", vec![Section::new(rows)])],
             page: "only".into(),
+            search: None,
             buttons: Vec::new(),
         }
     }
@@ -449,6 +457,71 @@ mod windows {
         bench.open(SETTINGS, samples::content(SETTINGS));
         assert!(bench.probe.press(SETTINGS, "links"));
         assert_eq!(bench.changes(), [pressed("links")]);
+    }
+
+    fn a_setting_is_found(bench: &mut Bench) {
+        let search = |bench: &Bench, typed: &str| {
+            probe::keys(&[CONTROL, LETTER_F]);
+            // The field inside the control.
+            bench.wait_for_focus("TextBox");
+            probe::write(typed);
+        };
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        search(bench, "tracking remove");
+        assert!(
+            bench
+                .probe
+                .has_text("Remove tracking parameters from copied links")
+        );
+        // Nothing but the text of the search has changed.
+        bench.quiet();
+        probe::keys(&[DOWN]);
+        probe::keys(&[DOWN]);
+        probe::keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed("links")]);
+        let mut form = bench.form();
+        form.page = "links".into();
+        bench.update(form, None);
+        bench.wait_for_focus("clean-copied");
+
+        // Return takes the first row, even before the list has it. The page is
+        // there already.
+        search(bench, "redirect");
+        probe::keys(&[RETURN]);
+        bench.wait_for_focus("unwrap");
+        bench.quiet();
+        let is_left = |line: &String| line.ends_with(" = redirect");
+        assert!(!bench.lines().iter().any(is_left), "{:?}", bench.lines());
+
+        search(bench, "xyz");
+        assert!(bench.probe.has_text("No setting has these words"));
+        probe::keys(&[RETURN]);
+        bench.quiet();
+    }
+
+    fn a_window_keeps_its_size(bench: &mut Bench) {
+        let extent = |width, height| Extent { width, height };
+        let sizes = |bench: &Bench| {
+            WindowsShell.hide(SETTINGS);
+            bench.settle();
+            let sizes = bench
+                .signals()
+                .into_iter()
+                .filter_map(|signal| match signal {
+                    Signal::Sized(surface, extent) => Some((surface, extent)),
+                    _ => None,
+                });
+            sizes.collect::<Vec<_>>()
+        };
+        // The window of the test before tells its own size.
+        sizes(bench);
+        WindowsShell.size(&[(SETTINGS, extent(900, 600))]);
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        assert_eq!(sizes(bench), [], "it has the size from before");
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        bench.probe.resize(SETTINGS, 960.0, 640.0);
+        assert_eq!(sizes(bench), [(SETTINGS, extent(960, 640))]);
+        WindowsShell.size(&[]);
     }
 
     fn a_switch_goes_back_when_nothing_changed(bench: &mut Bench) {
@@ -1640,6 +1713,13 @@ mod windows {
                 println!("{}", file.display());
             }
         }
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        probe::keys(&[CONTROL, LETTER_F]);
+        bench.settle();
+        probe::write("tracking");
+        bench.probe.wait(Duration::from_millis(600));
+        let file = folder.join(format!("settings-search-{look}.png"));
+        bench.probe.picture(SETTINGS, &file);
         for surface in [HISTORY, LOG] {
             bench.open(surface, samples::content(surface));
             let file = folder.join(format!("{}-{look}.png", surface.name()));

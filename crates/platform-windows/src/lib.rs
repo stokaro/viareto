@@ -27,6 +27,7 @@ mod native;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
+mod search;
 mod shell;
 mod shortcuts;
 mod table;
@@ -36,7 +37,7 @@ mod window;
 
 use std::fmt;
 
-use viareto_ui_model::{Frame, Key, Shell, Shortcut, Signal, Surface};
+use viareto_ui_model::{Extent, Frame, Key, Shell, Shortcut, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "WinUI 3";
@@ -58,6 +59,11 @@ impl Shell for WindowsShell {
 
     fn hide(&self, surface: Surface) {
         shell::on_main(move || shell::hide(surface));
+    }
+
+    fn size(&self, sizes: &[(Surface, Extent)]) {
+        let sizes = sizes.to_vec();
+        shell::on_main(move || shell::with(|state| state.sizes = sizes));
     }
 
     fn listen(&self, shortcuts: &[(Key, Shortcut)]) {

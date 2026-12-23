@@ -200,6 +200,7 @@ impl Bench {
                 Effect::OpenMenu => self.menus += 1,
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
+                Effect::Size(_) => {}
             }
         }
         for job in jobs {
@@ -1166,6 +1167,39 @@ fn everything_is_deleted_after_a_question_only() {
     assert_eq!(bench.app.settings(), &Settings::default());
     assert_eq!(bench.dialog(), None);
     assert!(bench.options.is_some());
+
+    // The open window does not bring a file back.
+    let extent = Extent {
+        width: 900,
+        height: 700,
+    };
+    bench.press(Surface::Settings, "links", &[]);
+    bench.signal(Signal::Sized(Surface::Settings, extent));
+    let read = |record| Store::read(bench.app.file.store(), record).unwrap();
+    assert_eq!(read(viareto_core::ports::Record::Memory), None);
+}
+
+#[test]
+fn a_window_has_its_size_again_after_a_new_start() {
+    let mut bench = Bench::new(|_| {});
+    let extent = Extent {
+        width: 900,
+        height: 700,
+    };
+    bench.signal(Signal::Sized(Surface::RuleEditor, extent));
+    assert_eq!(bench.app.sizes(), [(Surface::RuleEditor, extent)]);
+    let memory = Memory::read(bench.app.file.store());
+    assert_eq!(memory.windows.get("rule editor"), Some(&(900, 700)));
+
+    let started = bench.app.handle(Message::Signal(
+        Signal::Started,
+        Availability::Unavailable("nobody asked".into()),
+    ));
+    let told = started.iter().find_map(|effect| match effect {
+        Effect::Size(sizes) => Some(sizes.clone()),
+        _ => None,
+    });
+    assert_eq!(told, Some(vec![(Surface::RuleEditor, extent)]));
 }
 
 #[test]

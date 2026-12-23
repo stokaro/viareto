@@ -88,6 +88,10 @@ pub fn audit(frame: &Frame) -> Vec<Problem> {
                 audit.sections(&page.sections);
             }
             audit.roles(&form.buttons);
+            if let Some(search) = &form.search {
+                audit.label(&search.label, "the search");
+                audit.label(&search.empty, "a search without a result");
+            }
         }
         Content::Table(table) => audit.table(table),
     }

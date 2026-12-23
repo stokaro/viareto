@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Signal, Surface};
+use viareto_ui_model::{Action, Change, Content, Event, Extent, Frame, Key, Signal, Surface};
 
 use crate::NoWindows;
 use crate::native::application;
@@ -33,7 +33,7 @@ pub struct State {
     /// The keys that work in every app.
     pub shortcuts: Shortcuts,
     /// The size of the windows that were open before.
-    pub sizes: Vec<(Surface, (f64, f64))>,
+    pub sizes: Vec<(Surface, Extent)>,
     /// The widths of the columns in a window that was open before.
     pub widths: Vec<(Surface, Vec<Width>)>,
 }

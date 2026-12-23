@@ -544,6 +544,15 @@ impl AutoSuggestBox {
             .ok()
         }
     }
+    pub fn SetUpdateTextOnSelect(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetUpdateTextOnSelect)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn SetPlaceholderText(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetPlaceholderText)(
@@ -589,6 +598,33 @@ impl AutoSuggestBox {
                 self.clone(),
                 token__,
                 windows_core::Interface::vtable(self).RemoveTextChanged,
+            ))
+        }
+    }
+    pub fn QuerySubmitted<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<Self>, windows_core::Ref<AutoSuggestBoxQuerySubmittedEventArgs>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let handler =
+            <TypedEventHandler<Self, AutoSuggestBoxQuerySubmittedEventArgs>>::new(move |a0, a1| {
+                handler(a0, a1);
+                Ok(())
+            });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).QuerySubmitted)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveQuerySubmitted,
             ))
         }
     }
@@ -818,6 +854,19 @@ impl AutoSuggestBox {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
@@ -1179,6 +1228,15 @@ impl AutoSuggestBox {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -1221,6 +1279,53 @@ unsafe impl Send for AutoSuggestBox {}
 unsafe impl Sync for AutoSuggestBox {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AutoSuggestBoxQuerySubmittedEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    AutoSuggestBoxQuerySubmittedEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(AutoSuggestBoxQuerySubmittedEventArgs, DependencyObject);
+impl AutoSuggestBoxQuerySubmittedEventArgs {
+    pub fn ChosenSuggestion(&self) -> windows_core::Result<windows_core::IInspectable> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).ChosenSuggestion)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeType for AutoSuggestBoxQuerySubmittedEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IAutoSuggestBoxQuerySubmittedEventArgs>();
+}
+unsafe impl windows_core::Interface for AutoSuggestBoxQuerySubmittedEventArgs {
+    type Vtable = <IAutoSuggestBoxQuerySubmittedEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <IAutoSuggestBoxQuerySubmittedEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for AutoSuggestBoxQuerySubmittedEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.AutoSuggestBoxQuerySubmittedEventArgs";
+}
+unsafe impl Send for AutoSuggestBoxQuerySubmittedEventArgs {}
+unsafe impl Sync for AutoSuggestBoxQuerySubmittedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AutoSuggestBoxTextChangedEventArgs(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     AutoSuggestBoxTextChangedEventArgs,
@@ -1229,6 +1334,16 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(AutoSuggestBoxTextChangedEventArgs, DependencyObject);
 impl AutoSuggestBoxTextChangedEventArgs {
+    pub fn Reason(&self) -> windows_core::Result<AutoSuggestionBoxTextChangeReason> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Reason)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
         let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
         unsafe {
@@ -1256,6 +1371,25 @@ impl windows_core::RuntimeName for AutoSuggestBoxTextChangedEventArgs {
 }
 unsafe impl Send for AutoSuggestBoxTextChangedEventArgs {}
 unsafe impl Sync for AutoSuggestBoxTextChangedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AutoSuggestionBoxTextChangeReason(pub i32);
+impl AutoSuggestionBoxTextChangeReason {
+    pub const UserInput: Self = Self(0);
+    pub const ProgrammaticChange: Self = Self(1);
+    pub const SuggestionChosen: Self = Self(2);
+}
+impl windows_core::imp::TypeKind for AutoSuggestionBoxTextChangeReason {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for AutoSuggestionBoxTextChangeReason {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Controls.AutoSuggestionBoxTextChangeReason;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Xaml.Controls.AutoSuggestionBoxTextChangeReason",
+    );
+}
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AutomationHeadingLevel(pub i32);
@@ -1986,6 +2120,15 @@ impl Border {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -2723,6 +2866,15 @@ impl Button {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -3423,6 +3575,15 @@ impl ButtonBase {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -3977,6 +4138,19 @@ impl ComboBox {
             ))
         }
     }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
         let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
         unsafe {
@@ -4410,6 +4584,15 @@ impl ComboBox {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -5116,6 +5299,15 @@ impl ComboBoxItem {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -6109,6 +6301,15 @@ impl ContentDialog {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -6950,6 +7151,15 @@ impl Control {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -8214,6 +8424,20 @@ impl FocusManager {
             .map(|| result__)
         })
     }
+    pub fn FindFirstFocusableElement<P0>(searchscope: P0) -> windows_core::Result<DependencyObject>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IFocusManagerStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).FindFirstFocusableElement)(
+                windows_core::Interface::as_raw(this),
+                searchscope.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
     pub fn GetFocusedElement() -> windows_core::Result<windows_core::IInspectable> {
         Self::IFocusManagerStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -9003,6 +9227,15 @@ impl FontIcon {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -9575,6 +9808,15 @@ impl FrameworkElement {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -10322,6 +10564,15 @@ impl Grid {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -11087,6 +11338,15 @@ impl HyperlinkButton {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -11406,7 +11666,8 @@ pub struct IAutoSuggestBox_Vtbl {
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     UpdateTextOnSelect: usize,
-    SetUpdateTextOnSelect: usize,
+    pub SetUpdateTextOnSelect:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
     PlaceholderText: usize,
     pub SetPlaceholderText: unsafe extern "system" fn(
         *mut core::ffi::c_void,
@@ -11436,6 +11697,28 @@ pub struct IAutoSuggestBox_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemoveTextChanged:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    pub QuerySubmitted: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveQuerySubmitted:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IAutoSuggestBoxQuerySubmittedEventArgs,
+    IAutoSuggestBoxQuerySubmittedEventArgs_Vtbl,
+    0x26da5de4_57a6_57bf_acc9_aac599c0b22b,
+    b"Microsoft.UI.Xaml.Controls.IAutoSuggestBoxQuerySubmittedEventArgs"
+);
+#[repr(C)]
+pub struct IAutoSuggestBoxQuerySubmittedEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    QueryText: usize,
+    pub ChosenSuggestion: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IAutoSuggestBoxTextChangedEventArgs,
@@ -11446,6 +11729,10 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IAutoSuggestBoxTextChangedEventArgs_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    pub Reason: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut AutoSuggestionBoxTextChangeReason,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IAutomationProperties,
@@ -12513,7 +12800,11 @@ pub struct IFocusManagerStatics_Vtbl {
         *mut bool,
     ) -> windows_core::HRESULT,
     FindNextElement: usize,
-    FindFirstFocusableElement: usize,
+    pub FindFirstFocusableElement: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     FindLastFocusableElement: usize,
     FindNextElementWithOptions: usize,
     FindNextFocusableElement: usize,
@@ -13040,7 +13331,10 @@ windows_core::imp::define_winrt_interface!(
 pub struct IItemsControl_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     ItemsSource: usize,
-    SetItemsSource: usize,
+    pub SetItemsSource: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub Items: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -13221,6 +13515,22 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IListViewItem_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IListViewItemFactory,
+    IListViewItemFactory_Vtbl,
+    0xd9f4d0b8_ee59_5036_bd7a_7c89cf0bc2ac,
+    b"Microsoft.UI.Xaml.Controls.IListViewItemFactory"
+);
+#[repr(C)]
+pub struct IListViewItemFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IMenuFlyout,
@@ -13488,7 +13798,10 @@ pub struct INavigationView_Vtbl {
     SetMenuItemsSource: usize,
     SettingsItem: usize,
     AutoSuggestBox: usize,
-    SetAutoSuggestBox: usize,
+    pub SetAutoSuggestBox: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     MenuItemTemplate: usize,
     SetMenuItemTemplate: usize,
     MenuItemTemplateSelector: usize,
@@ -14841,7 +15154,8 @@ pub struct IUIElement_Vtbl {
     pub UpdateLayout: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
     CancelDirectManipulations: usize,
     StartDragAsync: usize,
-    StartBringIntoView: usize,
+    pub StartBringIntoView:
+        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
     StartBringIntoViewWithOptions: usize,
     TryInvokeKeyboardAccelerator: usize,
     pub Focus: unsafe extern "system" fn(
@@ -16198,6 +16512,15 @@ impl IconElement {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -16799,6 +17122,15 @@ impl Image {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -17430,6 +17762,15 @@ impl ImageIcon {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -18302,6 +18643,15 @@ impl InfoBar {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -19327,6 +19677,19 @@ impl ListView {
             ))
         }
     }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
         let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
         unsafe {
@@ -19872,6 +20235,15 @@ impl ListView {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -20156,6 +20528,19 @@ impl ListViewBase {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
@@ -20696,6 +21081,15 @@ impl ListViewBase {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -21005,6 +21399,36 @@ impl ListViewItem {
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
         }
+    }
+    pub fn new() -> windows_core::Result<Self> {
+        Self::IListViewItemFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                &mut None::<windows_core::IInspectable> as *mut _ as _,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn compose<T>(compose: T) -> windows_core::Result<Self>
+    where
+        T: windows_core::Compose,
+    {
+        Self::IListViewItemFactory(|this| unsafe {
+            let (derived__, base__) = windows_core::Compose::compose(compose);
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::mem::transmute_copy(&derived__),
+                base__ as *mut _ as _,
+                &mut result__,
+            )
+            .ok()?;
+            let _ = &derived__;
+            windows_core::imp::from_abi(result__)
+        })
     }
     pub fn IsSelected(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<ISelectorItem>(self)?;
@@ -21365,6 +21789,15 @@ impl ListViewItem {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -21389,6 +21822,13 @@ impl ListViewItem {
             )
             .ok()
         }
+    }
+    fn IListViewItemFactory<R, F: FnOnce(&IListViewItemFactory) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<ListViewItem, IListViewItemFactory> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
     }
 }
 impl windows_core::RuntimeType for ListViewItem {
@@ -22410,6 +22850,15 @@ impl MenuFlyoutItem {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -23049,6 +23498,15 @@ impl MenuFlyoutItemBase {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -23332,6 +23790,19 @@ impl MenuFlyoutPresenter {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn SetItemsSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IItemsControl>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetItemsSource)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn Items(&self) -> windows_core::Result<ItemCollection> {
@@ -23703,6 +24174,15 @@ impl MenuFlyoutPresenter {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -24366,6 +24846,15 @@ impl MenuFlyoutSeparator {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -25070,6 +25559,15 @@ impl MenuFlyoutSubItem {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -25560,6 +26058,18 @@ impl NavigationView {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetAutoSuggestBox<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<AutoSuggestBox>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetAutoSuggestBox)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
     pub fn SelectionChanged<F>(
         &self,
         handler: F,
@@ -26038,6 +26548,15 @@ impl NavigationView {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -26845,6 +27364,15 @@ impl NavigationViewItem {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -27745,6 +28273,15 @@ impl Panel {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -28862,6 +29399,15 @@ impl ScrollViewer {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -29758,6 +30304,15 @@ impl StackPanel {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -30635,6 +31190,15 @@ impl TextBlock {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -31482,6 +32046,15 @@ impl TextBox {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -32352,6 +32925,15 @@ impl Thumb {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -33099,6 +33681,15 @@ impl TitleBar {
             (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
                 this,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
             .ok()
         }
     }
@@ -33867,6 +34458,15 @@ impl ToggleMenuFlyoutItem {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -34556,6 +35156,15 @@ impl ToggleSwitch {
             .ok()
         }
     }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoView)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -35167,6 +35776,14 @@ impl UIElement {
             (windows_core::Interface::vtable(self).UpdateLayout)(windows_core::Interface::as_raw(
                 self,
             ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoView(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).StartBringIntoView)(
+                windows_core::Interface::as_raw(self),
+            )
             .ok()
         }
     }

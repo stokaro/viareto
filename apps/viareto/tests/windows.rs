@@ -150,6 +150,8 @@ mod mac {
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),
+                    // AppKit keeps the sizes itself.
+                    Effect::Size(_) => {}
                     Effect::Quit => {}
                 }
             }

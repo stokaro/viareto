@@ -5,8 +5,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use viareto_ui_model::{
-    Action, Button, ButtonLook, ButtonRole, Change, Content, Form, Frame, Key, Page, Signal,
-    Surface,
+    Action, Button, ButtonLook, ButtonRole, Change, Content, Extent, Form, Frame, Key, Page,
+    Signal, Surface,
 };
 use windows_core::{IInspectable, Interface, Result};
 
@@ -16,6 +16,7 @@ use crate::form::Body;
 use crate::images;
 use crate::native::win32;
 use crate::native::winui::*;
+use crate::search::Finder;
 use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
 use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, xaml};
@@ -46,6 +47,9 @@ pub struct Window {
     buttons: Buttons,
     pub front: Option<Front>,
     stage: Stage,
+    /// The page and the row that the user chose in the search, until the page
+    /// is there.
+    wanted: Option<(Key, Key)>,
     /// The shell closes the window, and not the user.
     is_over: Rc<Cell<bool>>,
 }
@@ -53,6 +57,7 @@ pub struct Window {
 struct Navigation {
     view: NavigationView,
     pages: Vec<(Key, String)>,
+    finder: Finder,
 }
 
 fn page(form: &Form) -> Option<&Page> {
@@ -60,7 +65,7 @@ fn page(form: &Form) -> Option<&Page> {
 }
 
 /// Reads something from the form that a window has now.
-fn read<T>(surface: Surface, what: impl FnOnce(&Form) -> Option<T>) -> Option<T> {
+pub fn read<T>(surface: Surface, what: impl FnOnce(&Form) -> Option<T>) -> Option<T> {
     with(|state| {
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
@@ -150,6 +155,57 @@ pub fn hide(surface: Surface) {
     failed(this.close());
 }
 
+/// Shows a row that the search has found.
+pub fn go_to(surface: Surface, page: Key, row: Key) {
+    let is_there = read(surface, |form| Some(form.page == page)) == Some(true);
+    let Some(mut this) = take(surface) else {
+        return;
+    };
+    if let Some(navigation) = &this.navigation {
+        failed(navigation.close());
+    }
+    this.wanted = Some((page.clone(), row));
+    if is_there {
+        failed(this.reveal());
+    }
+    with(|state| state.windows.push(this));
+    if !is_there {
+        press(surface, &page);
+    }
+}
+
+/// The size of a window that is neither minimized nor as large as the screen.
+fn extent(frame: &AppWindow) -> Result<Option<Extent>> {
+    let presenter: OverlappedPresenter = frame.Presenter()?.cast()?;
+    if presenter.State()? != OverlappedPresenterState::Restored {
+        return Ok(None);
+    }
+    let scale = win32::area_of(frame.Id()?.Value).scale;
+    let size = frame.Size()?;
+    let length = |pixels: i32| (f64::from(pixels) / scale).round() as u32;
+    Ok(Some(Extent {
+        width: length(size.Width),
+        height: length(size.Height),
+    }))
+}
+
+/// Reports the size of the window when it is another one than before.
+fn tell_size(surface: Surface, window: &crate::native::winui::Window) -> Result<()> {
+    let Some(extent) = extent(&window.AppWindow()?)? else {
+        return Ok(());
+    };
+    let is_new = with(|state| {
+        let is_new = !state.sizes.contains(&(surface, extent));
+        state.sizes.retain(|(of, _)| *of != surface);
+        state.sizes.push((surface, extent));
+        is_new
+    });
+    if is_new {
+        report(Signal::Sized(surface, extent));
+    }
+    Ok(())
+}
+
 /// The points of the screen for a length.
 fn points(length: f64, scale: f64) -> i32 {
     (length * scale).round() as i32
@@ -228,6 +284,7 @@ impl Window {
             buttons,
             front: None,
             stage: Stage::default(),
+            wanted: None,
             is_over: Rc::default(),
         };
         this.connect(surface)?;
@@ -253,17 +310,32 @@ impl Window {
             move |_: &IInspectable, event: &WindowActivatedEventArgs| {
                 if event.WindowActivationState()? != WindowActivationState::Deactivated {
                     report(Signal::Opening(surface));
+                    return Ok(());
                 }
-                Ok(())
+                let window = with(|state| {
+                    let mut windows = state.windows.iter();
+                    let window = windows.find(|window| window.frame.surface == surface)?;
+                    Some(window.window.clone())
+                });
+                window.map_or(Ok(()), |window| tell_size(surface, &window))
             },
         )))?;
-        if let Some(search) = self.view.as_ref().and_then(|view| view.search.clone()) {
+        let pane = self.navigation.as_ref().map(|part| part.view.clone());
+        let search = match (&self.view, &self.navigation) {
+            (Some(view), _) => view.search.clone(),
+            (_, Some(navigation)) => Some(navigation.finder.field.clone()),
+            _ => None,
+        };
+        if let Some(search) = search {
             // Control+F goes to the search from any place of the window.
             let find = KeyboardAccelerator::new()?;
             find.SetKey(VirtualKey::F)?;
             find.SetModifiers(VirtualKeyModifiers::Control)?;
             keep(find.Invoked(handler(
                 move |_: &KeyboardAccelerator, event: &KeyboardAcceleratorInvokedEventArgs| {
+                    if let Some(pane) = &pane {
+                        pane.SetIsPaneOpen(true)?;
+                    }
                     search.Focus(FocusState::Keyboard)?;
                     event.SetHandled(true)
                 },
@@ -312,7 +384,8 @@ impl Window {
         presenter.SetPreferredMinimumWidth(Some(points(least, area.scale)))?;
         presenter.SetPreferredMinimumHeight(Some(points(LEAST_HEIGHT, area.scale)))?;
         let known = with(|state| state.sizes.iter().find(|(of, _)| *of == surface).copied());
-        if let Some((_, size)) = known {
+        if let Some((_, extent)) = known {
+            let size = (f64::from(extent.width), f64::from(extent.height));
             return place(&frame, area, size);
         }
         place(&frame, area, (width, height))?;
@@ -415,7 +488,19 @@ impl Window {
             }
         }
         self.frame = frame;
-        Ok(())
+        self.reveal()
+    }
+
+    /// Goes to the row that the user chose in the search, when its page is the
+    /// one that is shown.
+    fn reveal(&mut self) -> Result<()> {
+        let (Some(body), Content::Form(form)) = (&self.body, &self.frame.content) else {
+            return Ok(());
+        };
+        match self.wanted.take_if(|(page, _)| *page == form.page) {
+            Some((_, row)) => body.go_to(&row),
+            None => Ok(()),
+        }
     }
 
     /// Closes the window and remembers its size.
@@ -427,21 +512,7 @@ impl Window {
         if let Some(view) = &self.view {
             view.remember();
         }
-        let surface = self.frame.surface;
-        let frame = self.window.AppWindow()?;
-        let presenter: OverlappedPresenter = frame.Presenter()?.cast()?;
-        if presenter.State()? == OverlappedPresenterState::Restored {
-            let scale = win32::area_of(frame.Id()?.Value).scale;
-            let size = frame.Size()?;
-            let size = (
-                f64::from(size.Width) / scale,
-                f64::from(size.Height) / scale,
-            );
-            with(|state| {
-                state.sizes.retain(|(of, _)| *of != surface);
-                state.sizes.push((surface, size));
-            });
-        }
+        failed(tell_size(self.frame.surface, &self.window));
         self.window.Close()
     }
 }
@@ -458,6 +529,8 @@ impl Navigation {
         view.SetExpandedModeThresholdWidth(NARROW)?;
         view.SetOpenPaneLength(240.0)?;
         view.SetContent(content)?;
+        let finder = Finder::new(surface)?;
+        view.SetAutoSuggestBox(&finder.field)?;
         keep(view.SelectionChanged(handler(
             move |_: &NavigationView, event: &NavigationViewSelectionChangedEventArgs| {
                 let item = event.SelectedItem();
@@ -486,10 +559,20 @@ impl Navigation {
         Ok(Navigation {
             view,
             pages: Vec::new(),
+            finder,
         })
     }
 
+    /// Closes the names of the pages where they are open over the page.
+    fn close(&self) -> Result<()> {
+        if self.view.DisplayMode()? != NavigationViewDisplayMode::Expanded {
+            self.view.SetIsPaneOpen(false)?;
+        }
+        Ok(())
+    }
+
     fn set(&mut self, form: &Form) -> Result<()> {
+        self.finder.set(form)?;
         let items = self.view.MenuItems()?;
         let pages: Vec<(Key, String)> = form
             .pages

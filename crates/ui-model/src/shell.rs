@@ -39,11 +39,21 @@ pub enum Signal {
     /// Whether the desktop has a place for the icon. The shell tells it only
     /// where there may be none, as on GNOME.
     HasTray(bool),
+    /// The size of a window, when it closes or another one comes to the
+    /// front. A shell whose platform remembers it does not tell.
+    Sized(Surface, Extent),
     /// Something the application asked for did not work.
     Failed(String),
     /// This happened, and a Linux desktop gave out a token for it: the right
     /// to bring one window to the front, of this program or of another one.
     WithToken(String, Box<Signal>),
+}
+
+/// The size of a window in the points of the platform.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Extent {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Whether the system listens for a shortcut now.
@@ -91,6 +101,10 @@ pub trait Shell {
     fn show(&self, frame: &Frame);
 
     fn hide(&self, surface: Surface);
+
+    /// The sizes that the windows had last, from [`Signal::Sized`]. They take
+    /// the place of all that the shell knows.
+    fn size(&self, _sizes: &[(Surface, Extent)]) {}
 
     /// Lets the window of the next frame come to the front with a token, see
     /// [`Signal::WithToken`].

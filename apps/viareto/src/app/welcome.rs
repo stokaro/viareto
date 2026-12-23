@@ -81,6 +81,7 @@ pub fn describe(
         title: "Welcome to Viareto".to_owned(),
         page: page.key.clone(),
         pages: vec![page],
+        search: None,
         buttons: vec![Button::new(DONE, "Done").role(ButtonRole::Default)],
     };
     (
