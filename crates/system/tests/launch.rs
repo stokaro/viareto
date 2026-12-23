@@ -66,7 +66,7 @@ const BEHIND: OpenOptions = OpenOptions {
 #[cfg(target_os = "macos")]
 mod on {
     use super::*;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
     use viareto_core::ports::{Availability, Session as _};
     use viareto_system::System;
 
@@ -159,6 +159,14 @@ mod on {
         assert_eq!(same(arrived), same(sent));
     }
 
+    /// The program that plays a browser that runs: this one, with this test
+    /// only.
+    #[test]
+    #[ignore = "it only waits"]
+    fn stays_open() {
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
     #[test]
     fn options_arrive_as_arguments() {
         if !has_windows() {
@@ -184,15 +192,33 @@ mod on {
         System::default()
             .open(&place, &links(&AWKWARD[..2]), BEHIND)
             .unwrap();
-        assert_eq!(
-            lines(&log, 4),
-            [
-                "--private-window",
-                AWKWARD[0],
-                "--private-window",
-                AWKWARD[1]
-            ]
-        );
+        let mut expected = vec![
+            "--private-window",
+            AWKWARD[0],
+            "--private-window",
+            AWKWARD[1],
+        ];
+        assert_eq!(lines(&log, 4), expected);
+
+        // They take another way to an app that runs.
+        let running = contents.join("MacOS/running");
+        fs::copy(std::env::current_exe().unwrap(), &running).unwrap();
+        let mut process = Command::new(&running)
+            .args(["--ignored", "--exact", "on::stays_open"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(process.try_wait().unwrap().is_none(), "it stays open");
+        let result = System::default().open(&place, &links(&AWKWARD[2..]), BEHIND);
+        for link in &AWKWARD[2..] {
+            expected.extend(["--private-window", link]);
+        }
+        let arrived = lines(&log, expected.len());
+        process.kill().unwrap();
+        process.wait().unwrap();
+        result.unwrap();
+        assert_eq!(arrived, expected);
     }
 }
 
