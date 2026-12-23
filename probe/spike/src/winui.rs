@@ -114,11 +114,6 @@ impl Application {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
-    pub fn Exit(&self) -> windows_core::Result<()> {
-        unsafe {
-            (windows_core::Interface::vtable(self).Exit)(windows_core::Interface::as_raw(self)).ok()
-        }
-    }
     pub fn SetDispatcherShutdownMode(
         &self,
         value: DispatcherShutdownMode,
@@ -1362,22 +1357,20 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl CompositionTarget {
-    pub fn Rendering<F>(handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    pub fn Rendered<F>(handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
-        F: Fn(
-                windows_core::Ref<windows_core::IInspectable>,
-                windows_core::Ref<windows_core::IInspectable>,
-            ) + Send
+        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RenderedEventArgs>)
+            + Send
             + Sync
             + 'static,
     {
-        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+        let handler = <EventHandler<RenderedEventArgs>>::new(move |a0, a1| {
             handler(a0, a1);
             Ok(())
         });
         Self::ICompositionTargetStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).Rendering)(
+            let token__ = (windows_core::Interface::vtable(this).Rendered)(
                 windows_core::Interface::as_raw(this),
                 windows_core::Interface::as_raw(&handler),
                 &mut result__,
@@ -1386,7 +1379,7 @@ impl CompositionTarget {
             Ok(windows_core::EventRevoker::new(
                 this.clone(),
                 token__,
-                windows_core::Interface::vtable(this).RemoveRendering,
+                windows_core::Interface::vtable(this).RemoveRendered,
             ))
         })
     }
@@ -2486,17 +2479,6 @@ pub struct IApplication_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    SetResources: usize,
-    DebugSettings: usize,
-    RequestedTheme: usize,
-    SetRequestedTheme: usize,
-    FocusVisualKind: usize,
-    SetFocusVisualKind: usize,
-    HighContrastAdjustment: usize,
-    SetHighContrastAdjustment: usize,
-    UnhandledException: usize,
-    RemoveUnhandledException: usize,
-    pub Exit: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IApplication3,
@@ -2802,12 +2784,14 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ICompositionTargetStatics_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    pub Rendering: unsafe extern "system" fn(
+    Rendering: usize,
+    RemoveRendering: usize,
+    pub Rendered: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
         *mut i64,
     ) -> windows_core::HRESULT,
-    pub RemoveRendering:
+    pub RemoveRendered:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
@@ -3686,6 +3670,16 @@ pub struct IRadioMenuFlyoutItemFactory_Vtbl {
         *mut *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IRenderedEventArgs,
+    IRenderedEventArgs_Vtbl,
+    0xb268b885_118d_5b66_8099_3b6bb8644726,
+    b"Microsoft.UI.Xaml.Media.IRenderedEventArgs"
+);
+#[repr(C)]
+pub struct IRenderedEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
     IResourceDictionary,
@@ -7315,6 +7309,28 @@ impl windows_core::RuntimeType for RectInt32 {
     const NAME: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::from_slice(b"Windows.Graphics.RectInt32");
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RenderedEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    RenderedEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for RenderedEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IRenderedEventArgs>();
+}
+unsafe impl windows_core::Interface for RenderedEventArgs {
+    type Vtable = <IRenderedEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IRenderedEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for RenderedEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.RenderedEventArgs";
+}
+unsafe impl Send for RenderedEventArgs {}
+unsafe impl Sync for RenderedEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResourceDictionary(windows_core::IUnknown);

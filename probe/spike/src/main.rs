@@ -86,7 +86,8 @@ impl IXamlMetadataProvider_Impl for Overrides_Impl {
 const NS: &str = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
 
 fn xaml<T: Interface>(text: &str) -> Result<T> {
-    let text = text.replacen(' ', &format!(" {NS} "), 1);
+    let end = text.find([' ', '>', '/']).unwrap();
+    let text = format!("{} {NS}{}", &text[..end], &text[end..]);
     XamlReader::Load(&HSTRING::from(text))?.cast()
 }
 
@@ -161,41 +162,49 @@ fn time() -> Result<()> {
     let app_window = window.AppWindow()?;
     let begun: Rc<Cell<Option<Instant>>> = Rc::default();
     let times: Rc<RefCell<Vec<Duration>>> = Rc::default();
-    let pause = Rc::new(Cell::new(0));
-    keep(CompositionTarget::Rendering({
-        let (begun, times) = (begun.clone(), times.clone());
-        // Every frame comes by here before it is made. The one after the
-        // picker's is the first moment at which its own is done.
-        local(move |_: &windows_core::IInspectable, _: &windows_core::IInspectable| {
-            pause.set(pause.get() + 1);
-            if let Some(start) = begun.get() {
-                if pause.get() == 3 {
-                    unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush(); }
-                    times.borrow_mut().push(start.elapsed());
-                    begun.set(None);
-                    let _ = app_window.Hide();
-                }
-                return;
+    let frames = Rc::new(Cell::new(0));
+    keep(CompositionTarget::Rendered({
+        let (begun, times, frames, app_window) = (begun.clone(), times.clone(), frames.clone(), app_window.clone());
+        local(move |_: &windows_core::IInspectable, _: &RenderedEventArgs| {
+            let Some(start) = begun.get() else { return };
+            frames.set(frames.get() + 1);
+            if frames.get() == 2 {
+                unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush(); }
+                times.borrow_mut().push(start.elapsed());
+                begun.set(None);
+                if times.borrow().len() < 20 { let _ = app_window.Hide(); }
             }
-            if pause.get() < 30 { return; }
-            if times.borrow().len() == 20 {
-                let mut sorted = times.borrow().clone();
-                println!("the first link: {:?}", sorted[0]);
-                sorted.sort();
-                println!("median {:?}, slowest {:?}", sorted[10], sorted[19]);
-                let _ = Application::Current().and_then(|app| app.Exit());
-                std::process::exit(0);
-            }
-            begun.set(Some(Instant::now()));
-            pause.set(0);
-            let shown = fill(&row).and_then(|()| {
-                app_window.MoveAndResize(RectInt32 { X: 200, Y: 200, Width: 620, Height: 150 })?;
-                window.Activate()
-            });
-            if let Err(error) = shown { println!("failed: {error:?}"); std::process::exit(1); }
         })
     })?);
+    let shown = Cell::new(0);
+    let tick = Rc::new(move || {
+        if begun.get().is_some() { println!("no frame came"); std::process::exit(1); }
+        if times.borrow().len() == 20 {
+            let mut sorted = times.borrow().clone();
+            println!("the first link: {:?}", sorted[0]);
+            sorted.sort();
+            println!("median {:?}, slowest {:?}", sorted[10], sorted[19]);
+            std::process::exit(0);
+        }
+        shown.set(shown.get() + 1);
+        frames.set(0);
+        begun.set(Some(Instant::now()));
+        let shown = fill(&row).and_then(|()| {
+            app_window.MoveAndResize(RectInt32 { X: 200, Y: 200, Width: 620, Height: 150 })?;
+            window.Activate()
+        });
+        if let Err(error) = shown { println!("failed: {error:?}"); std::process::exit(1); }
+    });
+    TICK.with_borrow_mut(|slot| *slot = Some(tick));
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(std::ptr::null_mut(), 0, 400, Some(tick_now)); }
     Ok(())
+}
+
+thread_local! { static TICK: RefCell<Option<Rc<dyn Fn()>>> = RefCell::default(); }
+
+unsafe extern "system" fn tick_now(_: windows_sys::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+    let tick = TICK.with_borrow(Clone::clone);
+    if let Some(tick) = tick { tick(); }
 }
 
 fn card(label: &str, help: &str, control: &UIElement) -> Result<Border> {
