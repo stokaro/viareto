@@ -62,6 +62,9 @@ impl Probe {
     /// The dialog in front, or else the window.
     fn front(&self, surface: Surface) -> Option<gtk::Widget> {
         let dialog = shell::with(|state| {
+            if surface == Surface::TrayMenu {
+                return state.tray.as_ref()?.front.as_ref()?.widget().cloned();
+            }
             let mut windows = state.windows.iter();
             let window = windows.find(|window| window.frame.surface == surface)?;
             window.front.as_ref()?.widget().cloned()

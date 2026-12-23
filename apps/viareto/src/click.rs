@@ -11,7 +11,7 @@ use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::Source;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_script::Scripts;
-use viareto_system::handover::{self, Click, Resident, Sent};
+use viareto_system::handover::{self, About, Click, Resident, Sent};
 use viareto_system::store::FileStore;
 use viareto_system::{System, Web};
 
@@ -24,29 +24,31 @@ pub struct Outcome {
 }
 
 /// What the system says about the click that started this program.
-fn seen(links: &[String]) -> Click {
+pub fn seen(links: &[String]) -> Click {
     // The token is for one window, so only the click it came with has it.
     let token = viareto_system::activation_token();
     Click::new(links.to_vec(), &System::default().held(), token)
 }
 
-/// Opens the links of the click that started this program. The running
-/// application does it, if there is one.
-pub fn arrived(links: &[String]) -> Outcome {
-    let click = seen(links);
-    let sent = match handover::folder() {
-        Ok(folder) => handover::send(&folder, &click),
+/// Offers a click to the application that runs.
+pub fn hand_over(click: &Click) -> Sent {
+    match handover::folder() {
+        Ok(folder) => handover::send(&folder, click),
         // Without a folder there is no running application either.
         Err(_) => Sent::NoResident,
-    };
+    }
+}
+
+/// Opens the links here, unless the application has taken them.
+pub fn settle(click: &Click, sent: Sent) -> Outcome {
     match sent {
         Sent::Taken => Outcome {
             messages: Vec::new(),
             is_complete: true,
         },
-        Sent::NoResident => open(&click),
+        Sent::NoResident => open(click),
         Sent::Refused(why) => {
-            let mut outcome = open(&click);
+            let mut outcome = open(click);
             outcome.messages.insert(
                 0,
                 format!("the running Viareto did not take the link: {why}"),
@@ -61,11 +63,10 @@ pub fn stay(report: fn(&[String])) -> String {
     let started = handover::folder().and_then(|folder| Resident::start(&folder));
     match started {
         Ok(Some(resident)) => resident
-            .without_picker()
+            .without_windows()
             .run(move |click| {
-                // Without a link the message is about the settings, which are
-                // read again for every link here.
-                if !click.links.is_empty() {
+                // The settings are read again for every link here.
+                if click.about == About::Links {
                     report(&open(&click).messages);
                 }
             })
@@ -75,14 +76,15 @@ pub fn stay(report: fn(&[String])) -> String {
     }
 }
 
-/// The services of the system for this click.
+/// The services of the system for one click. The token lets the browser come
+/// to the front.
 #[cfg(target_os = "linux")]
-fn system(click: &Click) -> System {
-    System::default().with_activation_token(click.activation_token.clone())
+pub fn system(token: Option<String>) -> System {
+    System::default().with_activation_token(token)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn system(_: &Click) -> System {
+pub fn system(_: Option<String>) -> System {
     System::default()
 }
 
@@ -96,7 +98,7 @@ fn open(click: &Click) -> Outcome {
         };
     };
     let settings = settings(&mut messages);
-    let system = system(click);
+    let system = system(click.activation_token.clone());
     let ports = Ports {
         catalog: &system,
         launcher: &system,

@@ -121,7 +121,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - Password managers mark a secret with `org.nspasteboard.ConcealedType`, and a content that is there for a moment with `org.nspasteboard.TransientType`. <https://nspasteboard.org>
 - song.link and album.link have a page for the same music in all services. The address is a letter for the service (`s` Spotify, `i` Apple Music, `t` Tidal, `d` Deezer, `y` YouTube) and the number that the service gives the song or album. Each form was opened once with a song, and all but YouTube's with an album, on 23 December 2026. The operator's own description could not be read.
 - On Linux the program that copied something keeps it and hands it out for each paste, so it is gone when that program ends, unless a clipboard manager took it over. Under X11 any program can ask for it. <https://x.org/releases/current/doc/xorg-docs/icccm/icccm.html>
-- A Wayland program gets the clipboard only while one of its windows has the keyboard. The protocols `ext-data-control-v1` and `wlr-data-control-unstable-v1` are for programs without a window, and a compositor need not have them. <https://wayland.app/protocols/ext-data-control-v1> Viareto uses them, and XWayland where they are missing. It was tried under sway 1.10 and under Xvfb on 23 December 2026. A desktop without the protocols was not tried.
+- A Wayland program gets the clipboard only while one of its windows has the keyboard. The protocols `ext-data-control-v1` and `wlr-data-control-unstable-v1` are for programs without a window, and a compositor need not have them. <https://wayland.app/protocols/ext-data-control-v1> Viareto uses them, and XWayland where they are missing. It was tried under sway 1.10 and under Xvfb on 23 December 2026. GNOME Shell 48.7 does not have them. There a text of Viareto reached Wayland programs through XWayland, and one of `wl-copy` came back, on the same day. Without XWayland a copy fails there, and Viareto says so.
 - `xclip` hands out what it has under any name that is asked for, a picture too. A program has to read the list of formats first.
 
 ## Links into desktop apps
@@ -167,7 +167,7 @@ Viareto ships its own list under MIT, built from public documentation of each pa
 
 `StatusNotifierItem` puts an icon into the panel, and `com.canonical.dbusmenu` describes its menu. The panel draws both. Plasma has it built in; GNOME needs an extension, which Ubuntu brings. A panel can start later than the program or start again, so the program watches the bus name `org.kde.StatusNotifierWatcher`. <https://specifications.freedesktop.org/status-notifier-item-spec/latest/>, <https://github.com/ubuntu/gnome-shell-extension-appindicator>
 
-An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. There is no title for a group, no word about the held keys, and no way for the program to open the menu. The panel can pass an activation token before it reports a click, with the method `ProvideXdgActivationToken`.
+An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. There is no title for a group, no word about the held keys, and no way for the program to open the menu. The panel can pass an activation token before it reports a click, with the method `ProvideXdgActivationToken`. xfce4-panel prints a shortcut next to the entry, and a press of these keys does nothing; observed on 23 December 2026. Other panels were not tried with shortcuts.
 
 ## Picker placement under X11
 
@@ -178,6 +178,12 @@ The picker of the Linux shell does this over a connection of its own. Under Open
 ## Picker placement on Wayland
 
 A Wayland client cannot place a normal window or read the pointer's position. Layer-shell allows an overlay on KWin, Sway, Hyprland, niri and COSMIC; Mutter does not implement it. A client cannot take focus by itself: it needs an activation token, and it passes one on to the browser it starts so that the browser comes forward. Global shortcuts go through a portal. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>, <https://release.gnome.org/48/developers/>
+
+Observed on 23 December 2026 with GNOME Shell 48.7, Plasma 6.3.6 and sway 1.10.1, each without a monitor:
+
+- Mutter gives a useful token only to a window that has the keyboard, and takes the token only while that window still has it. A picker that closes at once leaves a running browser behind the other windows with the note that it demands attention. Viareto keeps the window, invisible, until the browser has the keyboard.
+- All three put a window in front when it opens. A window that is open and not active comes to the front with a token, or when the program closes and opens it again.
+- GTK 4 shows the mark of the focus only for three seconds after a key, so the picker switches it on again.
 
 The token comes in `XDG_ACTIVATION_TOKEN`. A program that is linked with GTK 4 does not find it there: the library takes the variable out of the environment while it loads, before `main`. `/proc/self/environ` still has it. <https://gitlab.gnome.org/GNOME/gtk/-/blob/gtk-4-18/gdk/gdk.c>
 

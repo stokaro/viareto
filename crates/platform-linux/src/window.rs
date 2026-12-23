@@ -112,7 +112,7 @@ fn put(window: Window) {
     with(|state| state.windows.push(window));
 }
 
-pub fn show(frame: Frame) {
+pub fn show(frame: Frame, token: Option<String>) {
     let surface = frame.surface;
     let Some(app) = with(|state| state.app.clone()) else {
         return;
@@ -129,13 +129,13 @@ pub fn show(frame: Frame) {
     let opens = this.wants_front(&mut late);
     put(this);
     if comes_forward {
-        if let Some(token) = with(|state| state.token.take()) {
+        if let Some(token) = token {
             window.set_startup_id(&token);
         }
         window.present();
     }
     if let Some(opens) = opens {
-        opens.begin(surface, &window);
+        opens.begin(surface, Some(&window), None);
     }
     for (key, typed) in late {
         act(surface, Action::Used(key, Change::Typed(typed)));
@@ -269,18 +269,8 @@ impl Window {
     /// Brings the dialog to the state of the frame. Returns one that has to
     /// open.
     fn wants_front(&mut self, late: &mut Late) -> Option<crate::dialog::Opens> {
-        let wanted = self.frame.dialog.clone();
-        if let (Some(front), Some(wanted)) = (&mut self.front, &wanted)
-            && front.stays_for(wanted, late)
-        {
-            return None;
-        }
-        if let Some(old) = self.front.take() {
-            old.end();
-        }
-        let (front, opens) = Front::new(self.frame.surface, wanted?, late);
-        self.front = Some(front);
-        Some(opens)
+        let wanted = self.frame.dialog.as_ref();
+        Front::change(&mut self.front, self.frame.surface, wanted, late)
     }
 }
 

@@ -1,6 +1,7 @@
 //! The menu of the menu bar or tray item, described from the settings and
 //! from what the system has.
 
+use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
@@ -102,11 +103,13 @@ pub fn describe(
     );
 
     entries.push(Entry::Separator);
-    entries.push(
-        Command::new(OPEN_COPIED, "Open Copied Link")
-            .shortcut(shortcut('v'))
-            .into(),
-    );
+    if is_built("clipboard.open", platform) {
+        entries.push(
+            Command::new(OPEN_COPIED, "Open Copied Link")
+                .shortcut(shortcut('v'))
+                .into(),
+        );
+    }
     entries.push(Command::new(HISTORY, "History").into());
     entries.push(Command::new(LOG, "Log").into());
     entries.push(

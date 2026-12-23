@@ -6,19 +6,20 @@
 //! chooses the place.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::{Align, gdk, glib, pango};
 use viareto_ui_model::{
-    Action, Content, Frame, KeyName, Modifier, Picker, PickerAction, PickerEntry, Shortcut, Size,
-    Surface, Tone,
+    Action, Content, Frame, Key, KeyName, Modifier, Picker, PickerAction, PickerEntry, Shortcut,
+    Size, Surface, Tone,
 };
 
 use crate::field::{label, name};
 use crate::menu::{self, Menu};
 use crate::shell::{act, press_with, server, with};
 use crate::x11::Spot;
-use crate::{images, keys};
+use crate::{front, images, keys};
 
 const SURFACE: Surface = Surface::Picker;
 const MARGIN: i32 = 16;
@@ -36,7 +37,22 @@ pub struct Panel {
     down: HashSet<u32>,
     /// Where the user was when the picker opened.
     spot: Option<Spot>,
+    /// When the last question went away.
+    closed: Option<Instant>,
+    /// The user has chosen a place, and a browser may be about to open.
+    chosen: bool,
+    /// Takes the window away that nobody sees any more.
+    leaves: Option<glib::SourceId>,
+    /// Until when the picker takes the keyboard back, and how many times.
+    keeps: Option<(Instant, u8)>,
 }
+
+/// How long a browser may need to open its window after an answer.
+const STARTS: Duration = Duration::from_secs(10);
+/// How long a browser that runs already may need to come to the front.
+const TOKEN_LASTS: Duration = Duration::from_millis(1500);
+/// How many windows it may open then: the ones from its last session too.
+const WINDOWS: u8 = 3;
 
 impl Panel {
     /// The window is made once and hidden between two questions, so that it
@@ -45,6 +61,10 @@ impl Panel {
         let window = adw::Window::builder()
             .application(app)
             .resizable(false)
+            // Instead of the least size of a window of libadwaita, which is
+            // more than two browsers need.
+            .width_request(1)
+            .height_request(1)
             .build();
         window.connect_close_request(|_| {
             act(SURFACE, Action::Dismissed);
@@ -59,6 +79,16 @@ impl Panel {
         window.connect_is_active_notify(|window| {
             if window.is_active() {
                 show_held(&keys::held());
+            } else {
+                leave();
+                come_back();
+            }
+        });
+        // GTK takes the mark of the focus away after a few seconds, but here it
+        // tells what Return chooses.
+        window.connect_focus_visible_notify(|window| {
+            if !window.gets_focus_visible() {
+                window.set_focus_visible(true);
             }
         });
         let typing = gtk::EventControllerKey::new();
@@ -86,6 +116,10 @@ impl Panel {
             actions: Vec::new(),
             down: HashSet::new(),
             spot: None,
+            closed: None,
+            chosen: false,
+            leaves: None,
+            keeps: None,
         }
     }
 
@@ -175,11 +209,15 @@ impl Panel {
         content.append(&foot);
         // The screen reader says the title when the window gets the focus.
         self.window.set_title(Some(&picker.label));
+        // GTK gives the focus of a removed control to the one after it. In a
+        // hidden window it does so after the next picture, whatever has got
+        // the focus since.
+        GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
         self.window.set_content(Some(&content));
     }
 }
 
-pub fn show(frame: Frame) {
+pub fn show(frame: Frame, token: Option<String>) {
     let Content::Picker(picker) = &frame.content else {
         return;
     };
@@ -191,6 +229,15 @@ pub fn show(frame: Frame) {
     let display = WidgetExt::display(&panel.window);
     if old.is_none() {
         panel.down.clear();
+        panel.chosen = false;
+        if let Some(leaves) = panel.leaves.take() {
+            leaves.remove();
+        }
+        panel.window.set_opacity(1.0);
+        // The browser of the question before comes to the front about now.
+        let just = |at: Instant| at.elapsed() < Duration::from_secs(1);
+        let follows = panel.closed.is_some_and(just);
+        panel.keeps = follows.then(|| (Instant::now() + STARTS, WINDOWS));
         if let Some(server) = server() {
             panel.spot = server.spot(&display);
             // A key that is still down from before must not choose.
@@ -216,18 +263,103 @@ pub fn show(frame: Frame) {
     if comes_forward {
         // The entry that Return chooses is marked from the start.
         window.set_focus_visible(true);
-        window.present();
+        present(&window, token);
     }
 }
 
+/// Brings the window to the front. It opens only after the user has clicked a
+/// link, so it may take the keyboard.
+fn present(window: &adw::Window, token: Option<String>) {
+    let now = front::now(window);
+    if now.is_none() && window.is_visible() && !window.is_active() {
+        // Without a token, and with one from before the browser started, a
+        // compositor leaves an open window where it is. It puts a new window
+        // in front.
+        window.set_visible(false);
+    }
+    if let Some(token) = now.or(token) {
+        window.set_startup_id(&token);
+    }
+    window.present();
+}
+
+/// Notes that the user has chosen a place. A command such as the one that
+/// copies the link opens nothing.
+pub fn note_choice(key: &Key) {
+    with(|state| {
+        let Some(panel) = &mut state.picker else {
+            return;
+        };
+        if let Some(Content::Picker(picker)) = panel.frame.as_ref().map(|it| &it.content) {
+            let mut actions = picker.actions.iter();
+            panel.chosen = !actions.any(|action| action.button.key == *key);
+        }
+    });
+}
+
+/// The browser comes to the front with a token of the picker. GNOME takes the
+/// token only while the window that asked for it has the keyboard, so that
+/// window stays for a moment, and nobody sees it.
 pub fn hide() {
+    let has_compositor = server().is_none();
+    let is_seen = with(|state| {
+        let panel = state.picker.as_mut()?;
+        if panel.frame.take().is_some() {
+            panel.closed = Some(Instant::now());
+        }
+        let has_chosen = std::mem::take(&mut panel.chosen);
+        if !has_compositor || !has_chosen || !panel.window.is_active() {
+            return None;
+        }
+        panel.window.set_opacity(0.0);
+        let leaves = glib::timeout_add_local_once(TOKEN_LASTS, || {
+            with(|state| state.picker.as_mut()?.leaves.take());
+            leave();
+        });
+        if let Some(earlier) = panel.leaves.replace(leaves) {
+            earlier.remove();
+        }
+        Some(())
+    });
+    if is_seen.is_none() {
+        leave();
+    }
+}
+
+/// Takes the window from the screen if there is no question in it.
+fn leave() {
+    let found = with(|state| {
+        let panel = state.picker.as_mut()?;
+        panel.frame.is_none().then_some(())?;
+        Some((panel.window.clone(), panel.leaves.take()))
+    });
+    if let Some((window, leaves)) = found {
+        if let Some(leaves) = leaves {
+            leaves.remove();
+        }
+        window.set_visible(false);
+    }
+}
+
+/// The browser that got the link before has just taken the keyboard, while the
+/// next link still waits for an answer.
+fn come_back() {
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
-        panel.frame = None;
+        panel.frame.as_ref()?;
+        let (until, left) = panel.keeps.take()?;
+        if until < Instant::now() {
+            return None;
+        }
+        panel.keeps = (left > 1).then_some((until, left - 1));
         Some(panel.window.clone())
     });
     if let Some(window) = window {
-        window.set_visible(false);
+        glib::idle_add_local_once(move || {
+            if window.is_visible() && !window.is_active() {
+                present(&window, None);
+            }
+        });
     }
 }
 

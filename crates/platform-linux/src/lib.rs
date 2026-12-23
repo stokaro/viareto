@@ -13,9 +13,11 @@
 //! builds everywhere.
 #![cfg(target_os = "linux")]
 
+mod calendar;
 mod dialog;
 mod field;
 mod form;
+mod front;
 mod images;
 mod keys;
 mod list;
@@ -35,6 +37,8 @@ use viareto_ui_model::{Frame, Shell, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "GTK 4 and libadwaita";
+
+pub use calendar::{day, time};
 
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
@@ -64,6 +68,11 @@ impl Shell for LinuxShell {
         shell::on_main(move || shell::hide(surface));
     }
 
+    fn pass(&self, token: &str) {
+        let token = token.to_owned();
+        shell::on_main(move || shell::pass(token));
+    }
+
     fn quit(&self) {
         shell::on_main(shell::quit);
     }
@@ -80,6 +89,12 @@ impl fmt::Display for NoDisplay {
 }
 
 impl std::error::Error for NoDisplay {}
+
+/// Whether there is a desktop to draw on. Call it on the thread that will run
+/// the shell.
+pub fn look_for_display() -> Result<(), NoDisplay> {
+    shell::look_for_display()
+}
 
 /// Runs the shell until the program ends. `report` gets the signals on the
 /// thread that called this, so it must not wait for anything.

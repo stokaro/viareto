@@ -1,0 +1,14 @@
+[package]
+name = "viareto-windows-bindings"
+description = "Writes the bindings to WinUI that the Windows shell uses"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+regex = "1"
+windows-bindgen = "=0.101.0"
+
+# It is not part of the workspace, so that nobody has to build it.
+[workspace]

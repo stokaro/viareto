@@ -66,6 +66,8 @@ mod linux {
     struct Bench {
         probe: Probe,
         signals: Rc<RefCell<Vec<Signal>>>,
+        /// The tokens that came with them.
+        tokens: Rc<RefCell<Vec<String>>>,
         screen: Option<Screen>,
     }
 
@@ -702,6 +704,21 @@ mod linux {
         assert_eq!(events, [Action::Dismissed]);
     }
 
+    /// Return must choose the same entry for every link.
+    fn every_question_starts_at_its_own_entry(bench: &mut Bench) {
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry with the focus");
+        for _ in 0..3 {
+            bench.open(PICKER, Content::Picker(picker.clone()));
+            // The window is drawn several times meanwhile.
+            bench.probe.wait(Duration::from_millis(200));
+            assert_eq!(
+                bench.probe.focused(PICKER).map(|focus| focus.0),
+                Some(first.to_string())
+            );
+        }
+    }
+
     fn a_key_that_stays_down_chooses_once(bench: &mut Bench) {
         let hand = Hand::new();
         let content = || Content::Picker(sample_picker());
@@ -720,6 +737,47 @@ mod linux {
         bench.settle();
         hand.keys(&[DIGIT_1]);
         assert_eq!(bench.changes().len(), 1);
+    }
+
+    /// The browser of the first link comes to the front while the next link
+    /// waits for its answer.
+    fn the_next_question_keeps_the_keyboard(bench: &mut Bench) {
+        let hand = Hand::new();
+        let content = || Content::Picker(sample_picker());
+        let other = Screen::new(LOG, samples::content(LOG)).expect("the content fits");
+        // Another window comes to the front. Does the picker get the key?
+        let chooses = |bench: &mut Bench| {
+            LinuxShell.hide(LOG);
+            LinuxShell.show(other.frame());
+            bench.probe.wait(Duration::from_millis(400));
+            bench.signals.borrow_mut().clear();
+            hand.keys(&[DIGIT_1]);
+            bench.settle();
+            let signals = bench.signals.take();
+            let is_choice =
+                |signal: &Signal| matches!(signal, Signal::Used(event) if event.surface == PICKER);
+            signals.iter().any(is_choice)
+        };
+        bench.open(PICKER, content());
+        // The first question does not fight for the keyboard.
+        LinuxShell.hide(PICKER);
+        bench.probe.wait(Duration::from_millis(1200));
+        bench.open(PICKER, content());
+        assert!(!chooses(bench));
+        // The next one does, but not forever: the user may want to go away.
+        bench.open(PICKER, content());
+        for _ in 0..3 {
+            assert!(chooses(bench));
+        }
+        assert!(!chooses(bench));
+        // The application can bring it back.
+        let frame = bench.screen().frame().clone();
+        LinuxShell.show(&frame);
+        bench.probe.wait(Duration::from_millis(400));
+        bench.changes();
+        hand.keys(&[DIGIT_1]);
+        assert_eq!(bench.changes().len(), 1);
+        LinuxShell.hide(LOG);
     }
 
     fn the_picker_is_at_the_pointer(bench: &mut Bench) {
@@ -1003,8 +1061,15 @@ mod linux {
         assert!(entries.iter().any(|entry| !entry.enabled));
 
         bench.signals.borrow_mut().clear();
+        bench.tokens.borrow_mut().clear();
         host.choose("Quit Viareto");
         assert_eq!(bench.changes(), [pressed("quit")]);
+        // The panel gives the right to open a window, or it does not.
+        assert_eq!(*bench.tokens.borrow(), Vec::<String>::new());
+        host.pass("from the panel");
+        host.choose("Quit Viareto");
+        assert_eq!(bench.changes(), [pressed("quit")]);
+        assert_eq!(*bench.tokens.borrow(), ["from the panel"]);
         // Another menu arrives while the icon is there.
         let label = "Another Entry";
         let content = sample_tray(|tray| {
@@ -1033,6 +1098,10 @@ mod linux {
         bench.open(SETTINGS, samples::content(SETTINGS));
         bench.add(TRAY, sample_tray(|_| {}));
         bench.until("the menu is in the settings", || has_button(bench));
+        let is_told = |bench: &Bench, is_there: bool| {
+            bench.signals.borrow().last() == Some(&Signal::HasTray(is_there))
+        };
+        bench.until("the application knows", || is_told(bench, false));
         assert!(
             bench
                 .probe
@@ -1055,8 +1124,48 @@ mod linux {
             host.start();
             bench.until("the icon is there", || host.item().is_some());
             bench.until("the icon has the menu", || !has_button(bench));
+            bench.until("the application knows", || is_told(bench, true));
             host.stop();
             bench.until("the menu is back", || has_button(bench));
+            bench.until("the application knows", || is_told(bench, false));
+        }
+        LinuxShell.hide(TRAY);
+        bench.settle();
+    }
+
+    /// The menu in the panel is no window that the messages could stand in.
+    fn the_menu_opens_the_messages(bench: &mut Bench) {
+        bench.open(TRAY, samples::content(TRAY));
+        let content = bench.screen().frame().content.clone();
+        let messages = Dialog::Alert(Alert {
+            title: "Messages".into(),
+            text: "Something broke".into(),
+            tone: Tone::Info,
+            buttons: vec![Button::new("close", "OK").role(ButtonRole::Default)],
+        });
+        let show = |bench: &mut Bench, dialog: Option<Dialog>| {
+            let frame = bench.screen().update(content.clone(), dialog).cloned();
+            LinuxShell.show(&frame.expect("the dialog is new"));
+            bench.settle();
+        };
+        for is_answered in [true, false] {
+            show(bench, Some(messages.clone()));
+            let lines = bench.probe.read(TRAY).1;
+            for wanted in ["Messages", "Something broke", "<OK>"] {
+                assert!(lines.iter().any(|line| line == wanted), "{lines:#?}");
+            }
+            let expected = if is_answered {
+                assert!(bench.probe.answer(TRAY, "close"));
+                Action::Used("close".into(), Change::Pressed(Vec::new()))
+            } else {
+                bench.probe.close(TRAY);
+                Action::Dismissed
+            };
+            bench.settle();
+            let actions = bench.events().into_iter().map(|event| event.action);
+            assert_eq!(actions.collect::<Vec<_>>(), [expected]);
+            show(bench, None);
+            assert_eq!(bench.probe.read(TRAY).1, [""; 0]);
         }
         LinuxShell.hide(TRAY);
         bench.settle();
@@ -1144,14 +1253,24 @@ mod linux {
             std::process::exit(status.code().unwrap_or(1));
         }
         let signals: Rc<RefCell<Vec<Signal>>> = Rc::default();
+        let tokens: Rc<RefCell<Vec<String>>> = Rc::default();
         let probe = Probe::start({
-            let signals = signals.clone();
-            move |signal| signals.borrow_mut().push(signal)
+            let (signals, tokens) = (signals.clone(), tokens.clone());
+            move |signal| {
+                signals.borrow_mut().push(match signal {
+                    Signal::WithToken(token, signal) => {
+                        tokens.borrow_mut().push(token);
+                        *signal
+                    }
+                    signal => signal,
+                });
+            }
         })
         .expect("a display is there");
         let mut bench = Bench {
             probe,
             signals,
+            tokens,
             screen: None,
         };
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -1162,7 +1281,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 19] = [
+        let tests: [(&str, Test); 22] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             (
@@ -1187,6 +1306,14 @@ mod linux {
             ),
             ("the_picker_takes_the_keys", the_picker_takes_the_keys),
             (
+                "the_next_question_keeps_the_keyboard",
+                the_next_question_keeps_the_keyboard,
+            ),
+            (
+                "every_question_starts_at_its_own_entry",
+                every_question_starts_at_its_own_entry,
+            ),
+            (
                 "a_key_that_stays_down_chooses_once",
                 a_key_that_stays_down_chooses_once,
             ),
@@ -1199,6 +1326,7 @@ mod linux {
                 "the_panel_has_the_icon_and_its_menu",
                 the_panel_has_the_icon_and_its_menu,
             ),
+            ("the_menu_opens_the_messages", the_menu_opens_the_messages),
             (
                 "the_settings_have_the_menu_without_a_tray",
                 the_settings_have_the_menu_without_a_tray,

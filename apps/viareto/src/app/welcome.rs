@@ -20,6 +20,7 @@ pub fn describe(
     attempt: &Attempt,
     failed: Option<&str>,
     platform: Platform,
+    has_tray: bool,
 ) -> (Content, Option<Dialog>) {
     let note = |key: &str, label: &str, text: String| {
         Row::new(
@@ -32,10 +33,11 @@ pub fn describe(
             },
         )
     };
-    let icon = match platform {
-        Platform::Macos => "in the menu bar",
-        Platform::Windows => "in the notification area",
-        Platform::Linux => "in the panel",
+    let menu = match platform {
+        _ if !has_tray => "the menu of the settings",
+        Platform::Macos => "the icon in the menu bar",
+        Platform::Windows => "the icon in the notification area",
+        Platform::Linux => "the icon in the panel",
     };
     let list = choice::all(settings, &seen.browsers);
     let mut choices = vec![
@@ -64,7 +66,7 @@ pub fn describe(
                 "Links inside a browser stay there",
                 format!(
                     "A browser opens the links on its own pages itself. To send one through \
-                     Viareto, copy it and choose Open Copied Link from the icon {icon}."
+                     Viareto, copy it and choose Open Copied Link from {menu}."
                 ),
             )]),
         ],

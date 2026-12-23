@@ -57,7 +57,7 @@ Not checked yet:
 
 - Windows: every part.
 - macOS: the keyboard, dragging, VoiceOver, an Intel Mac, and the time until the picture is on the display.
-- Linux: GNOME and Plasma on Wayland, Orca, and hardware rendering. The accessibility tree of the settings listed the rules more than once, which needs a look.
+- Linux: Orca, and hardware rendering. The accessibility tree of the settings listed the rules more than once, which needs a look. The shell itself has since run on GNOME 48 and Plasma 6.3 on Wayland, without a monitor.
 
 What the prototypes changed or showed:
 

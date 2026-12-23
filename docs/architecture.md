@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The core has the whole link pipeline. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions. On Linux and Windows it also registers the desktop program as a browser, and the program opens the links the system starts it with. On macOS the program runs as an application: it receives links, has a menu in the menu bar, asks with the picker, and has a settings window with an editor for the rules. The shell for Linux has all surfaces, and the program does not use it yet. The one for Windows does not exist. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
+The core has the whole link pipeline. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions, and on Linux and Windows it can register the desktop program as a browser. On macOS and Linux the program runs as an application: it receives links, has a menu in the menu bar or the tray, asks with the picker, and has a settings window with an editor for the rules. The shell for Windows does not exist, and there the program opens the links the system starts it with. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
@@ -85,9 +85,9 @@ How a link arrives differs by system, and the design follows it.
 
 - **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. Handoff, the Services menu and the extensions arrive in the same process.
 - **Windows.** Windows starts the registered program with the link on its command line for every click. That program must be small and fast: it forwards the link to the resident application and exits, or does the work itself when there is none.
-- **Linux.** The desktop entry starts Viareto with the link, or activates it over D-Bus. A second start forwards to the resident application the same way.
+- **Linux.** The desktop entry starts Viareto with the link. When an application runs already, the started program forwards the link to it and exits. Otherwise it becomes the application itself and stays, because a rule may want to ask, and that takes a window. Without a display it does the work and exits. The list of apps starts the same entry without a link, which counts as a start by the user.
 
-On every platform `viareto-cli` uses the same channel: for links that need the picker, and to say that it changed the settings. A resident program without windows refuses links for the picker, and they stay with the sender.
+On every platform `viareto-cli` uses the same channel: for links that need the picker, and to say that it changed the settings. A start by the user is a message too, and the running application opens the settings for it. A resident program without windows refuses links for the picker and starts by the user, and they stay with the sender.
 
 The program that the system starts gets `--open-link` and the link; nothing after that switch is read as an option. It hands the click to the resident application with the held keys and the activation token. A link must not open twice and must not get lost, so the hand-over has three steps, and only the last one moves the click:
 
@@ -105,7 +105,22 @@ A program that gets no answer within half a second opens the links itself and sa
 
 The channel is a Unix domain socket on every platform. Windows has had them since Windows 10 version 1803, and a socket in a folder of the user needs no check of who made it, while any user can create a named pipe with a name that is known. The folder is `XDG_RUNTIME_DIR/viareto` on Linux, `%LOCALAPPDATA%\Viareto\run` on Windows and `run` below the settings on macOS.
 
-On macOS the application with the menu is the resident one. On Windows and Linux there is no shell yet that stays resident; `viareto --resident` does so without a window. The entry for the start at login uses it on both. There a link for the picker opens in the primary browser, with a message on standard error.
+The application with the menu is the resident one on macOS and Linux. The entry for the start at login has `viareto --resident`, which opens no window. On Windows, and on Linux without a display, this command stays without an interface: a link for the picker opens in the primary browser, with a message on standard error.
+
+### The right to come to the front
+
+A Linux desktop keeps a window behind the others when nobody asked for it. A program that the user just clicked in gets a token and can pass it on, and the window or the browser that gets it comes to the front.
+
+```mermaid
+flowchart LR
+    P[program with the link] -->|token| V[Viareto]
+    M[menu in the panel] -->|token| V
+    V -->|token| W[window of Viareto]
+    V -->|token| B[browser]
+    W -->|click or key<br/>makes a new one| V
+```
+
+A signal of the shell can carry a token, and so can a message of a click. The application gives it to the first thing that comes to the front because of that signal: a frame that opens a window, or a job that starts a program. An answer of a job brings the token of its question back. The application does not look into a token. On macOS the system does this by itself, and there are none.
 
 ### The running application
 
@@ -146,7 +161,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Network | Follow a redirect of a shortened link, with a deadline |
 | Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
 | Clock | The time for deadlines |
-| Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. Only macOS has it; it comes with the windows of the other platforms |
+| Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. macOS and Linux have it; it comes with the windows on Windows |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
 

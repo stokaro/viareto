@@ -42,7 +42,7 @@ cargo bench -p viareto-core
 cargo run --locked -p viareto
 ```
 
-`viareto LINK...` opens links where the rules say. Without a link it runs as an application on macOS; on Windows and Linux it reports that it has no windows yet and exits with status 2. `viareto --resident` stays and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
+`viareto LINK...` opens links where the rules say. Without a link it runs as an application on macOS and Linux, or shows the settings of the one that runs; on Windows it reports that it has no windows yet and exits with status 2. `viareto --resident` starts the application without a window, as the start at login does. Where there is no shell or no display, it stays without an interface and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
 
 ### Trying the macOS application
 
@@ -66,10 +66,22 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 `cargo test -p viareto-platform-linux --all-features` draws the samples with GTK and uses them. The windows are on the screen meanwhile and take the keyboard, so it does so only with `VIARETO_TEST_SCREEN` set. A virtual screen keeps them away from yours:
 
 ```sh
-VIARETO_TEST_SCREEN=1 xvfb-run -a cargo test -p viareto-platform-linux --all-features
+VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-noreset" cargo test -p viareto-platform-linux --all-features
 ```
 
+The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes.
+
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
+
+### Trying a Linux desktop without a monitor
+
+The rules about focus, tokens and the tray belong to the desktop, and a virtual X screen has none of them. These desktops run in a container without a graphics card, each with a D-Bus session of its own:
+
+- **GNOME.** `gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode` with `LIBGL_ALWAYS_SOFTWARE=1`. It wants a login service on the system bus; `python3 -m dbusmock --system --template logind` on a private bus is enough. With `--unsafe-mode` the method `org.gnome.Shell.Eval` runs JavaScript in the shell, which can press keys and click through a virtual device, and `org.gnome.Shell.Screenshot` takes pictures. Leave XWayland on: the clipboard needs it there.
+- **Plasma.** `kwin_wayland` and `plasmashell` in a window of a Sway that runs with `WLR_BACKENDS=headless`. `grim` takes pictures of Sway.
+- **X11.** `openbox` and `xfce4-panel` in Xvfb, with `xdotool` for the keys and the pointer.
+
+Set `VIARETO_DATA_DIR`, or use a home folder made for the trial.
 
 ### Trying the clipboard
 

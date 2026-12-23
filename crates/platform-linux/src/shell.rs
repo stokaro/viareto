@@ -12,6 +12,7 @@ use gtk::{gio, glib};
 use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Modifier, Signal, Surface};
 
 use crate::NoDisplay;
+use crate::front;
 use crate::picker::{self, Panel};
 use crate::tray;
 use crate::window::{self, Window};
@@ -32,8 +33,8 @@ pub struct State {
     pub windows: Vec<Window>,
     pub picker: Option<Panel>,
     pub tray: Option<tray::Item>,
-    /// Lets the next window come to the front on Wayland.
-    pub token: Option<String>,
+    /// The token for the next frame.
+    token: Option<String>,
     /// The X server, where there is one.
     server: Option<Rc<Server>>,
     /// The size of the windows that were open before.
@@ -77,6 +78,14 @@ pub fn report(signal: Signal) {
 /// Reports an action with the number of the frame that the user sees. There is
 /// none while the shell itself changes the window.
 pub fn act(surface: Surface, action: Action) {
+    // A button can open a window or a browser.
+    let is_press = matches!(action, Action::Used(_, Change::Pressed(_)));
+    let token = is_press.then(front::token).flatten();
+    act_with(surface, action, token);
+}
+
+/// The same with a token from elsewhere.
+pub fn act_with(surface: Surface, action: Action, token: Option<String>) {
     let serial = with(|state| {
         let picker = state.picker.as_ref().and_then(|panel| panel.frame.as_ref());
         let tray = state.tray.as_ref().map(|item| &item.frame);
@@ -85,13 +94,16 @@ pub fn act(surface: Surface, action: Action) {
         let frame = frames.find(|frame| frame.surface == surface)?;
         Some(frame.serial)
     });
-    if let Some(serial) = serial {
-        report(Signal::Used(Event {
-            surface,
-            serial,
-            action,
-        }));
-    }
+    let Some(serial) = serial else { return };
+    let signal = Signal::Used(Event {
+        surface,
+        serial,
+        action,
+    });
+    report(match token {
+        Some(token) => Signal::WithToken(token, Box::new(signal)),
+        None => signal,
+    });
 }
 
 pub fn change(surface: Surface, key: &Key, change: Change) {
@@ -103,14 +115,22 @@ pub fn press(surface: Surface, key: &Key) {
 }
 
 pub fn press_with(surface: Surface, key: &Key, held: Vec<Modifier>) {
+    if surface == Surface::Picker {
+        picker::note_choice(key);
+    }
     change(surface, key, Change::Pressed(held));
 }
 
+pub fn pass(token: String) {
+    with(|state| state.token = Some(token));
+}
+
 pub fn show(frame: Frame) {
+    let token = with(|state| state.token.take());
     match &frame.content {
-        Content::Form(_) | Content::Table(_) => window::show(frame),
-        Content::Picker(_) => picker::show(frame),
-        Content::Tray(_) => tray::show(frame),
+        Content::Form(_) | Content::Table(_) => window::show(frame, token),
+        Content::Picker(_) => picker::show(frame, token),
+        Content::Tray(_) => tray::show(frame, token),
     }
 }
 
@@ -133,9 +153,13 @@ pub fn quit() {
     }
 }
 
+pub fn look_for_display() -> Result<(), NoDisplay> {
+    adw::init().map_err(|error| NoDisplay(error.to_string()))
+}
+
 /// Prepares the application object. Nothing is on the screen after it.
 pub fn prepare(report: impl Fn(Signal) + 'static) -> Result<adw::Application, NoDisplay> {
-    adw::init().map_err(|error| NoDisplay(error.to_string()))?;
+    look_for_display()?;
     // Viareto has its own way to stay single, which also works for the
     // command line.
     let app = adw::Application::builder()

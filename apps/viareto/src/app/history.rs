@@ -1,6 +1,8 @@
 //! The window with the links that opened lately.
 
+use viareto_core::catalog::is_built;
 use viareto_core::choice::{self, Choice};
+use viareto_core::feature::Platform;
 use viareto_core::history::{Entry as Kept, MOST};
 use viareto_core::ports::Calendar;
 use viareto_core::settings::Settings;
@@ -27,6 +29,8 @@ const LINE_AGAIN: &str = "again";
 const LINE_COPY: &str = "copy";
 const LINE_REMOVE: &str = "remove";
 const LINE_OPEN: &str = "open/";
+/// The place of the app that a link came from, among the columns.
+const FROM: usize = 2;
 
 /// What the window wants the application to do.
 #[derive(Debug, PartialEq)]
@@ -114,6 +118,7 @@ impl History {
         settings: &Settings,
         seen: &Seen,
         calendar: &dyn Calendar,
+        platform: Platform,
     ) -> (Content, Option<Dialog>) {
         let choices = choice::shown(settings, &seen.browsers);
         let mut groups: Vec<Group> = Vec::new();
@@ -128,6 +133,18 @@ impl History {
                 }),
             }
         }
+        let mut columns = vec![
+            Column::new("Time", Room::For("10:00 PM".to_owned())),
+            Column::new("Link", Room::Rest),
+            Column::new("From", Room::For("Microsoft Outlook".to_owned())),
+            Column::new("Opened in", Room::For("Google Chrome, Work".to_owned())),
+        ];
+        // The column would be empty where Viareto does not see the app.
+        if !is_built("rules.source-apps", platform) {
+            columns.remove(FROM);
+            let records = groups.iter_mut().flat_map(|group| &mut group.records);
+            records.for_each(|record| drop(record.cells.remove(FROM)));
+        }
         let has_chosen = !self.chosen().is_empty();
         let table = Table {
             title: "History".to_owned(),
@@ -135,12 +152,7 @@ impl History {
             label: "Opened links".to_owned(),
             tools: vec![search(&self.search)],
             notes: self.note(settings).into_iter().collect(),
-            columns: vec![
-                Column::new("Time", Room::For("10:00 PM".to_owned())),
-                Column::new("Link", Room::Rest),
-                Column::new("From", Room::For("Microsoft Outlook".to_owned())),
-                Column::new("Opened in", Room::For("Google Chrome, Work".to_owned())),
-            ],
+            columns,
             groups,
             selected: self.chosen().into_iter().map(line_key).collect(),
             removes: true,
