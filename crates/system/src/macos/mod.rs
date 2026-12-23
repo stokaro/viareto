@@ -23,12 +23,18 @@ use viareto_core::request::{Key, Keys};
 use viareto_core::target::{AppId, Browser, OpenOptions, ProfileId};
 
 use crate::found::{self, Found};
+use crate::web_app;
 
 pub use login::LoginItem;
 pub use pasteboard::copies;
 
 /// Any https link: Launch Services only looks at the scheme.
 const WEB_LINK: &str = "https://example.com/";
+
+/// Full Disk Access in the settings of the system. macOS 27.3 stops at the
+/// page above it, Privacy & Security.
+const PERMISSIONS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
 /// The services of this Mac.
 #[derive(Clone, Debug)]
@@ -112,15 +118,8 @@ impl WebApp {
             .ok_or_else(|| PortError::new("no profile of its browser has the app"))
     }
 
-    /// For a link of another site the browser would show the first page.
     fn arguments(&self, profile: &ProfileId, link: &Link) -> Result<Vec<String>, PortError> {
-        let site = self.page.url().origin();
-        if link.url().origin() != site {
-            return Err(PortError::new(format!(
-                "it opens only pages of {}",
-                site.unicode_serialization()
-            )));
-        }
+        web_app::takes(&self.page, link)?;
         Ok(vec![
             format!("--profile-directory={profile}"),
             format!("{WEB_APP}{}", self.id),
@@ -226,6 +225,10 @@ impl Catalog for System {
 
     fn app_at(&self, path: &Path) -> Option<App> {
         app_from(path)
+    }
+
+    fn open_permissions(&self) -> Result<(), PortError> {
+        run_open(&[PERMISSIONS.to_owned()])
     }
 
     fn apps_for(&self, scheme: &str) -> Vec<App> {
