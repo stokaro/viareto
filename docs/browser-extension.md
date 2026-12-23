@@ -41,12 +41,14 @@ The folder is the extension: no step builds it, and it has no dependencies. Load
 - Chrome, Edge, Brave, Vivaldi: the page `chrome://extensions`, Developer mode, "Load unpacked", then the folder `extensions/browser`.
 - Firefox: the page `about:debugging#/runtime/this-firefox`, "Load Temporary Add-on", then `extensions/browser/manifest.json`.
 
-Each family warns about the fields in the manifest that belong to the other one. The packages have only their own:
+Each family warns about the fields in the manifest that belong to another one. The packages have only their own:
 
 ```sh
 node --test 'extensions/browser/tests/*.test.js'   # the addresses, with Node 22 or later
 cargo xtask extension                              # target/extension/viareto-{chromium,firefox}-VERSION.zip
 ```
+
+Safari takes an extension only from an application. `cargo xtask bundle` puts the same files into `Viareto.app/Contents/PlugIns/ViaretoSafari.appex`, with a program that has no code of its own, and macOS finds the extension there once the application has run. Without a signature from Apple, Safari shows it only after "Allow unsigned extensions" on the page Developer of its settings. That option needs the password of the user and is off again when Safari quits. Then turn on Viareto on the page Extensions.
 
 `src/address.js` decides what can be sent and writes the command. The tests of `crates/core/src/scheme.rs` read the same text that its tests expect. The icon is drawn from `icons/icon.svg` with `rsvg-convert -w 128 -h 128 icon.svg -o 128.png`, and so on for 16, 32 and 48.
 
@@ -74,5 +76,5 @@ Description:
 
 ## Limits
 
-- Safari needs an extension inside the application. It is not built yet.
+- Safari 16.4 or later. There the extension loads and has its button, but nobody has seen it send a page yet: an automated session of Safari opens no other application, and an unsigned extension needs a password. The [feature ledger](parity.md) keeps it as planned on macOS until somebody has tried it by hand.
 - A profile or a private window that sends the link is not known to Viareto, only the browser is.
