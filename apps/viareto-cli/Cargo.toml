@@ -16,5 +16,13 @@ serde_json.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-registry.workspace = true
+
+# It plays the browser as well, so it has a main function of its own.
+[[test]]
+name = "opening"
+harness = false
+
 [lints]
 workspace = true

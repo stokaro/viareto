@@ -64,7 +64,7 @@ The first script for every link is switched on when you save it. The script of a
 The command line tries the whole way of a link:
 
 ```sh
-viareto-cli route --dry-run https://example.com/
+viareto-cli route https://example.com/
 ```
 
 It shows what each script changed, what it wrote to the console and why it failed, and opens nothing.

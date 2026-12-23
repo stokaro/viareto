@@ -1,0 +1,480 @@
+//! Opens links and starts browsers with the built program and a fake browser.
+//!
+//! The fake is a copy of this program: under the name `fake browser` it
+//! writes its arguments to a file beside itself, one per line. On Linux only
+//! the test sees it. macOS and Windows have one list of browsers for all
+//! programs of a user, so there the test needs `VIARETO_TEST_SCREEN`.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use viareto_system::handover::{Click, Resident};
+
+const FAKE: &str = "fake browser";
+const NAME: &str = "Viareto Test Browser";
+/// A relative of Firefox takes a private window as an argument on every
+/// platform.
+const ID: &str = if cfg!(target_os = "macos") {
+    "net.waterfox.waterfox"
+} else if cfg!(windows) {
+    "Waterfox"
+} else {
+    "waterfox"
+};
+
+fn main() {
+    let program = std::env::current_exe().expect("this program has a path");
+    if program.file_stem().is_some_and(|name| name == FAKE) {
+        record(&program);
+        return;
+    }
+    if !cfg!(target_os = "linux") && std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+        eprintln!("skipped: it needs VIARETO_TEST_SCREEN");
+        return;
+    }
+    let tests: &[(&str, fn())] = &[
+        (
+            "links_open_where_the_rules_say",
+            links_open_where_the_rules_say,
+        ),
+        (
+            "a_named_browser_wins_over_the_rules",
+            a_named_browser_wins_over_the_rules,
+        ),
+        (
+            "a_place_that_is_not_there_opens_nothing",
+            a_place_that_is_not_there_opens_nothing,
+        ),
+        (
+            "without_the_application_nobody_is_asked",
+            without_the_application_nobody_is_asked,
+        ),
+        ("the_running_application_asks", the_running_application_asks),
+        (
+            "browsers_start_without_a_link",
+            browsers_start_without_a_link,
+        ),
+        ("an_app_is_no_primary_browser", an_app_is_no_primary_browser),
+        (
+            "the_two_browsers_can_be_changed",
+            the_two_browsers_can_be_changed,
+        ),
+    ];
+    for (name, test) in tests {
+        test();
+        println!("{name}: ok");
+    }
+}
+
+fn record(program: &Path) {
+    let mut text: String = std::env::args().skip(1).map(|text| text + "\n").collect();
+    if text.is_empty() {
+        text.push_str("no arguments\n");
+    }
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(program.with_file_name("log"))
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .expect("the log takes the arguments");
+}
+
+/// A folder with the settings and the fake browser.
+struct Desk {
+    folder: tempfile::TempDir,
+    /// The program that plays the browser.
+    fake: PathBuf,
+}
+
+impl Desk {
+    fn new(settings: &Value) -> Desk {
+        let folder = tempfile::tempdir().unwrap();
+        let mut settings = settings.clone();
+        settings["schema_version"] = json!(1);
+        settings["primary"] = json!({ "type": "browser", "browser": ID });
+        // The screen of a test machine can be locked.
+        settings["picker"] = json!({ "skip_when_locked": false });
+        settings["history"] = json!({ "keep": true });
+        fs::write(folder.path().join("settings.json"), settings.to_string()).unwrap();
+        let fake = platform::install(folder.path());
+        Desk { folder, fake }
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
+            .args(arguments)
+            .env("VIARETO_DATA_DIR", self.folder.path())
+            .env("XDG_DATA_DIRS", self.folder.path().join("share"))
+            .env("XDG_DATA_HOME", self.folder.path().join("home"))
+            .stdin(Stdio::null())
+            .output()
+            .expect("the program starts")
+    }
+
+    /// Runs a command that succeeds and returns its document.
+    fn json(&self, arguments: &[&str]) -> Value {
+        let output = self.run(&[arguments, &["--json"]].concat());
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+        let document: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+        assert_eq!(document["schema_version"], 1);
+        document
+    }
+
+    /// Runs a command that fails with this status and returns its message.
+    fn fails(&self, status: i32, arguments: &[&str]) -> String {
+        let output = self.run(arguments);
+        assert_eq!(
+            output.status.code(),
+            Some(status),
+            "{arguments:?}: {output:?}"
+        );
+        String::from_utf8(output.stderr).unwrap()
+    }
+
+    /// What the browser got, once there are this many lines. It gets a new
+    /// log for the next call.
+    fn got(&self, count: usize) -> Vec<String> {
+        let log = self.fake.with_file_name("log");
+        let start = Instant::now();
+        loop {
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            if text.lines().count() >= count || start.elapsed() > Duration::from_secs(30) {
+                let _ = fs::remove_file(&log);
+                return text.lines().map(str::to_owned).collect();
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn got_nothing(&self) -> bool {
+        thread::sleep(Duration::from_millis(500));
+        !self.fake.with_file_name("log").exists()
+    }
+
+    fn history(&self) -> Vec<Value> {
+        let text = fs::read_to_string(self.folder.path().join("history.json"));
+        let text = text.unwrap_or_else(|_| r#"{"links": []}"#.to_owned());
+        let history: Value = serde_json::from_str(&text).unwrap();
+        history["links"].as_array().unwrap().clone()
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        platform::remove(self.folder.path());
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::*;
+
+    pub fn install(folder: &Path) -> PathBuf {
+        let fake = folder.join(FAKE);
+        fs::copy(std::env::current_exe().unwrap(), &fake).unwrap();
+        let entries = folder.join("share/applications");
+        fs::create_dir_all(&entries).unwrap();
+        fs::write(
+            entries.join(format!("{ID}.desktop")),
+            format!(
+                "[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{}\" %u\n\
+                 MimeType=x-scheme-handler/https;\nCategories=WebBrowser;\n",
+                fake.display()
+            ),
+        )
+        .unwrap();
+        fake
+    }
+
+    pub fn remove(_: &Path) {}
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::*;
+
+    const REGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+    fn register(option: &str, bundle: &Path) {
+        let result = Command::new(REGISTER).arg(option).arg(bundle).output();
+        assert!(
+            result.is_ok_and(|result| result.status.success()),
+            "{option}"
+        );
+    }
+
+    pub fn install(folder: &Path) -> PathBuf {
+        let bundle = folder.join("Fake.app");
+        let contents = bundle.join("Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>CFBundleIdentifier</key><string>{ID}</string>\
+                 <key>CFBundleName</key><string>{NAME}</string>\
+                 <key>CFBundlePackageType</key><string>APPL</string>\
+                 <key>CFBundleExecutable</key><string>{FAKE}</string>\
+                 <key>CFBundleURLTypes</key><array><dict>\
+                 <key>CFBundleURLName</key><string>Web page</string>\
+                 <key>CFBundleURLSchemes</key><array>\
+                 <string>http</string><string>https</string></array></dict></array>\
+                 <key>LSUIElement</key><true/></dict></plist>"
+            ),
+        )
+        .unwrap();
+        let fake = contents.join("MacOS").join(FAKE);
+        fs::copy(std::env::current_exe().unwrap(), &fake).unwrap();
+        register("-f", &bundle);
+        fake
+    }
+
+    pub fn remove(folder: &Path) {
+        register("-u", &folder.join("Fake.app"));
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::*;
+    use windows_registry::CURRENT_USER;
+
+    fn key() -> String {
+        format!(r"Software\Clients\StartMenuInternet\{ID}")
+    }
+
+    pub fn install(folder: &Path) -> PathBuf {
+        let fake = folder.join(format!("{FAKE}.exe"));
+        fs::copy(std::env::current_exe().unwrap(), &fake).unwrap();
+        let set = |path: &str, text: &str| {
+            CURRENT_USER
+                .create(format!("{}{path}", key()))
+                .and_then(|key| key.set_string("", text))
+                .expect("the registry takes a value");
+        };
+        set("", NAME);
+        let command = format!("\"{}\"", fake.display());
+        set(r"\shell\open\command", &command);
+        fake
+    }
+
+    pub fn remove(_: &Path) {
+        let _ = CURRENT_USER.remove_tree(key());
+    }
+}
+
+/// A plain link reaches a browser on macOS as an event, which the fake does
+/// not see. So the rules here choose a private window.
+fn links_open_where_the_rules_say() {
+    let desk = Desk::new(&json!({
+        "links": { "expand": false },
+        "rules": [
+            { "id": "a", "name": "Terminal", "channel": "command-line",
+              "matchers": [{ "type": "domain", "values": ["a.example"] }],
+              "target": { "type": "private", "app": ID } },
+            { "id": "b", "name": "Click", "channel": "click",
+              "target": { "type": "app", "app": "com.example.gone" } },
+        ],
+    }));
+    let links = ["https://a.example/?utm_source=x&b=ü", "https://a.example/2"];
+    let document = desk.json(&["open", links[0], links[1]]);
+    assert_eq!(document["opened"][0]["link"], links[0]);
+    assert_eq!(document["opened"][0]["opened"], "https://a.example/?b=ü");
+    assert_eq!(document["opened"][0]["target"]["type"], "private");
+    assert_eq!(document["opened"].as_array().unwrap().len(), 2);
+    for empty in ["asked", "not_opened", "messages"] {
+        assert_eq!(document[empty], json!([]), "{empty}");
+    }
+    assert_eq!(
+        desk.got(4),
+        [
+            "--private-window",
+            "https://a.example/?b=ü",
+            "--private-window",
+            links[1]
+        ]
+    );
+    // A private window leaves nothing in the history, another link does.
+    assert_eq!(desk.history(), [] as [Value; 0]);
+    let output = desk.run(&["open", "https://b.example/"]);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text.trim_end(),
+        format!("https://b.example/ opened in {NAME}")
+    );
+    assert_eq!(desk.history()[0]["link"], "https://b.example/");
+}
+
+fn a_named_browser_wins_over_the_rules() {
+    let desk = Desk::new(&json!({
+        "rules": [{ "id": "a", "name": "Ask", "channel": "command-line",
+                    "target": { "type": "prompt" } }],
+    }));
+    for name in [ID, "viareto test browser"] {
+        let link = "https://a.example/";
+        let document = desk.json(&["open", "--app", name, "--private", "--background", link]);
+        assert_eq!(document["opened"][0]["target"]["app"], ID);
+        assert_eq!(desk.got(2), ["--private-window", link]);
+    }
+}
+
+fn a_place_that_is_not_there_opens_nothing() {
+    let desk = Desk::new(&json!({}));
+    let link = "https://a.example/";
+    for (arguments, why) in [
+        (&["open", link, "--app", "Nobody"][..], "\"Nobody\""),
+        (
+            &["open", link, "--app", ID, "--profile", "Nobody"],
+            "profile",
+        ),
+        (&["start", "--app", "Nobody"], "\"Nobody\""),
+        (&["primary", "set", "--app", "Nobody"], "\"Nobody\""),
+    ] {
+        let message = desk.fails(2, arguments);
+        assert!(message.contains(why), "{arguments:?}: {message}");
+    }
+    for arguments in [
+        &["open", link, "--private"][..],
+        &["open", link, "--profile", "Work"],
+        &["open", link, "--prompt", "--app", ID],
+        &["open", link, "--app", ID, "--private", "--profile", "Work"],
+        &["start", "--alternative", "--app", ID],
+        &["primary", "set"],
+        &["alternative", "set", "--app", ID, "--prompt"],
+    ] {
+        desk.fails(64, arguments);
+    }
+    // One bad link among good ones stops the command before it opens any.
+    desk.fails(1, &["open", link, "javascript:alert(1)"]);
+    desk.fails(1, &["open", link, "viareto:start"]);
+    assert!(desk.got_nothing());
+}
+
+fn without_the_application_nobody_is_asked() {
+    let desk = Desk::new(&json!({
+        "rules": [{ "id": "a", "name": "Ask", "channel": "command-line",
+                    "target": { "type": "prompt" } }],
+    }));
+    // Whoever asks for the picker does not want another place.
+    let link = "https://a.example/";
+    let message = desk.fails(1, &["open", "--prompt", link]);
+    assert!(message.contains("Viareto does not run"), "{message}");
+    assert!(
+        message.contains("https://a.example/ did not open"),
+        "{message}"
+    );
+    assert_eq!(desk.history(), [] as [Value; 0]);
+    // A rule that wants it does not lose the link.
+    let document = desk.json(&["open", link]);
+    assert_eq!(document["opened"][0]["target"]["browser"], ID);
+    assert!(!document["messages"].as_array().unwrap().is_empty());
+}
+
+/// Starts what the application has to receive messages.
+fn application(desk: &Desk) -> mpsc::Receiver<Click> {
+    let (sender, receiver) = mpsc::channel();
+    let resident = Resident::start(&desk.folder.path().join("run"));
+    let resident = resident.unwrap().expect("no other one runs");
+    thread::spawn(move || {
+        resident.run(move |click| {
+            let _ = sender.send(click);
+        })
+    });
+    receiver
+}
+
+fn the_running_application_asks() {
+    let desk = Desk::new(&json!({
+        "links": { "expand": false },
+        "rules": [
+            { "id": "a", "name": "Ask",
+              "matchers": [{ "type": "domain", "values": ["ask.example"] }],
+              "target": { "type": "prompt" } },
+            { "id": "b", "name": "Private", "channel": "command-line",
+              "target": { "type": "private", "app": ID } },
+        ],
+    }));
+    let messages = application(&desk);
+    let next = || messages.recv_timeout(Duration::from_secs(20)).unwrap();
+    let (asked, other) = ("https://ask.example/?utm_source=x", "https://b.example/");
+    let document = desk.json(&["open", asked, other]);
+    assert_eq!(document["asked"], json!([asked]));
+    assert_eq!(document["opened"][0]["link"], other);
+    assert_eq!(desk.got(2), ["--private-window", other]);
+    let click = next();
+    assert_eq!(click.links, [asked]);
+    assert!(click.force.prompt && !click.force.background);
+
+    let output = desk.run(&["open", "--prompt", "--background", other]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(text.trim_end(), format!("{other} waits in the picker"));
+    let click = next();
+    assert_eq!(click.links, [other]);
+    assert!(click.force.prompt && click.force.background);
+
+    // A message without links says that the settings have changed.
+    desk.json(&["alternative", "set", "--app", ID]);
+    assert!(next().links.is_empty());
+    assert!(messages.try_recv().is_err());
+}
+
+fn browsers_start_without_a_link() {
+    let desk = Desk::new(&json!({ "alternative": { "type": "private", "app": ID } }));
+    let document = desk.json(&["start"]);
+    assert_eq!(document["name"], NAME);
+    assert_eq!(desk.got(1), ["no arguments"]);
+    desk.json(&["start", "--alternative"]);
+    assert_eq!(desk.got(1), ["--private-window"]);
+    desk.json(&["start", "--app", NAME, "--private"]);
+    assert_eq!(desk.got(1), ["--private-window"]);
+    let desk = Desk::new(&json!({ "alternative": { "type": "prompt" } }));
+    let message = desk.fails(2, &["start", "--alternative"]);
+    assert!(message.contains("picker"), "{message}");
+}
+
+/// The app of a service gets links by name, and is no browser. Only on Linux
+/// can the test add one without a change of the user's system.
+fn an_app_is_no_primary_browser() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let desk = Desk::new(&json!({}));
+    fs::write(
+        desk.folder.path().join("share/applications/slack.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Slack\nExec=/bin/true %u\n\
+         MimeType=x-scheme-handler/slack;\n",
+    )
+    .unwrap();
+    let link = "https://a.example/";
+    let document = desk.json(&["open", "--app", "Slack", link]);
+    assert_eq!(document["opened"][0]["name"], "Slack");
+    let message = desk.fails(2, &["primary", "set", "--app", "Slack"]);
+    assert!(message.contains("Slack is not a browser"), "{message}");
+}
+
+fn the_two_browsers_can_be_changed() {
+    let desk = Desk::new(&json!({ "from_the_future": 1 }));
+    assert_eq!(desk.json(&["primary"])["name"], NAME);
+    let document = desk.json(&["alternative"]);
+    assert_eq!(document["target"]["type"], "prompt");
+    assert!(document["key"].is_string());
+    let document = desk.json(&["alternative", "set", "--app", NAME, "--private"]);
+    assert_eq!(document["target"]["type"], "private");
+    assert_eq!(document["target"]["app"], ID);
+    assert_eq!(
+        desk.json(&["primary", "set", "--prompt"])["target"]["type"],
+        "prompt"
+    );
+    let settings = fs::read_to_string(desk.folder.path().join("settings.json")).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(settings["primary"]["type"], "prompt");
+    assert_eq!(settings["alternative"]["app"], ID);
+    assert_eq!(settings["from_the_future"], 1);
+}

@@ -1,6 +1,7 @@
 //! The command-line contract, through the built program.
 
-use std::process::{Command, Output};
+use std::io::{Read as _, Write as _};
+use std::process::{Command, Output, Stdio};
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
@@ -63,13 +64,13 @@ fn an_unknown_command_is_a_usage_error() {
         &["route"],
         &["rules"],
         &["rules", "test"],
-        &[
-            "route",
-            "https://a.example/",
-            "--dry-run",
-            "--keys",
-            "space",
-        ],
+        &["route", "https://a.example/", "--keys", "space"],
+        &["route", "https://a.example/", "--dry-run"],
+        &["open"],
+        &["expand"],
+        &["primary", "get"],
+        &["completions"],
+        &["completions", "tcsh"],
         &["features", "--yaml"],
         &["features", "--json", "--markdown"],
         &["doctor", "extra"],
@@ -133,14 +134,13 @@ fn with_settings(settings: &str, args: &[&str]) -> Output {
 }
 
 #[test]
-fn a_dry_run_prints_the_decision_and_the_events() {
+fn route_prints_the_decision_and_the_events() {
     let wrapped =
         "https://www.google.com/url?q=https%3A%2F%2Fdocs.example.com%2Fa%3Futm_source%3Dx";
     let document = json(
         SETTINGS,
         &[
             "route",
-            "--dry-run",
             "--offline",
             "--json",
             wrapped,
@@ -167,13 +167,12 @@ fn a_dry_run_prints_the_decision_and_the_events() {
 }
 
 #[test]
-fn a_dry_run_names_the_source_and_reports_a_destination_that_is_gone() {
+fn route_names_the_source_and_reports_a_destination_that_is_gone() {
     let document = json(
         SETTINGS,
         &[
             "route",
             "https://other.example/",
-            "--dry-run",
             "--source=com.example.chat",
             "--json",
         ],
@@ -186,14 +185,14 @@ fn a_dry_run_names_the_source_and_reports_a_destination_that_is_gone() {
 }
 
 #[test]
-fn a_dry_run_shows_what_a_script_did() {
+fn route_shows_what_a_script_did() {
     let settings = r#"{"schema_version": 1, "links": {"expand": false, "run_script": true,
         "script": "console.log($.url.host); $.url.searchParams.delete('id')"},
         "rules": [{"id": "r", "name": "Loop", "script": "while (true) {}",
         "matchers": [{"type": "domain", "values": ["loop.example"]}],
         "target": {"type": "app", "app": "com.example.missing"}}]}"#;
     let text = |link: &str| {
-        let output = with_settings(settings, &["route", "--dry-run", link]);
+        let output = with_settings(settings, &["route", link]);
         stdout(&output)
     };
     let changed = text("https://example.com/?id=1&x=2");
@@ -204,13 +203,6 @@ fn a_dry_run_shows_what_a_script_did() {
     );
     let stopped = text("https://loop.example/");
     assert!(stopped.contains("the script ran too long"), "{stopped}");
-}
-
-#[test]
-fn opening_from_the_command_line_says_that_it_is_not_built() {
-    let output = with_settings(SETTINGS, &["route", "https://a.example/"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty() && !output.stderr.is_empty());
 }
 
 #[test]
@@ -384,4 +376,226 @@ fn an_import_from_another_platform_says_so() {
     assert!(output.status.success(), "{output:?}");
     assert!(stdout(&output).contains("The file comes from"));
     assert!(stdout(&in_folder(&home, &["settings", "export"])).contains("com.example.gone"));
+}
+
+#[test]
+fn rules_travel_through_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let (here, there) = (folder.path().join("here"), folder.path().join("there"));
+    let file = folder.path().join("some.viareto-rules");
+    let file = file.to_str().unwrap();
+    std::fs::create_dir(&here).unwrap();
+    std::fs::write(here.join("settings.json"), SETTINGS).unwrap();
+    let document = |folder: &std::path::Path, args: &[&str]| -> serde_json::Value {
+        let output = in_folder(folder, args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        serde_json::from_str(&stdout(&output)).expect("valid JSON")
+    };
+
+    let list = stdout(&in_folder(&here, &["rules", "list"]));
+    assert_eq!(list.lines().count(), 3, "{list}");
+    assert!(
+        list.starts_with("1. \"Off\" opens the picker (off)\n"),
+        "{list}"
+    );
+    assert_eq!(
+        stdout(&in_folder(&there, &["rules", "list"])),
+        "There are no rules.\n"
+    );
+
+    let export = ["rules", "export", "--json", "--to", file];
+    assert_eq!(document(&here, &export)["file"], file);
+    assert_eq!(in_folder(&here, &export).status.code(), Some(1));
+    let printed = document(&here, &["rules", "export"]);
+    assert_eq!(printed["format"], "viareto-rules");
+    let import = ["rules", "import", "--json", file];
+    let first = document(&there, &import);
+    assert_eq!(
+        (&first["added"], &first["there_already"]),
+        (&3.into(), &0.into())
+    );
+    let second = document(&there, &import);
+    assert_eq!(
+        (&second["added"], &second["there_already"]),
+        (&0.into(), &3.into())
+    );
+    let rules = document(&there, &["rules", "list", "--json"]);
+    assert_eq!(rules["rules"].as_array().unwrap().len(), 3);
+    assert_eq!(rules["rules"][2]["name"], "Docs");
+
+    // A rule with a mistake stays out, and the others come in.
+    std::fs::write(
+        file,
+        r#"{"format": "viareto-rules", "version": 1, "rules": [
+            {"name": "Good", "channel": "file", "target": {"type": "prompt"}},
+            {"name": "Bad", "target": {"type": "prompt"}}]}"#,
+    )
+    .unwrap();
+    let output = in_folder(&there, &import);
+    assert_eq!(output.status.code(), Some(1));
+    let partly: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(partly["added"], 1);
+    assert_eq!(partly["refused"][0]["name"], "Bad");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("\"Bad\" was left out"));
+    std::fs::write(file, "{}").unwrap();
+    assert_eq!(in_folder(&there, &import).status.code(), Some(1));
+}
+
+/// A server that sends every request to another place.
+fn redirecting_server(target: &'static str) -> u16 {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 301 Moved\r\nLocation: {target}\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            );
+        }
+    });
+    port
+}
+
+#[test]
+fn expand_follows_only_shortened_links() {
+    let port = redirecting_server("https://a.example/page?utm_source=x");
+    let short = format!("http://127.0.0.1:{port}/abc");
+    let other = "https://b.example/abc";
+    let settings = r#"{"schema_version": 1, "links": {"expand_hosts": ["127.0.0.1"]}}"#;
+    let output = with_settings(settings, &["expand", &short, other]);
+    assert_eq!(
+        stdout(&output),
+        format!("https://a.example/page?utm_source=x\n{other}\n"),
+        "{output:?}"
+    );
+    let document = json(settings, &["expand", "--json", &short, other]);
+    assert_eq!(document["links"][0]["steps"].as_array().unwrap().len(), 1);
+    assert_eq!(document["links"][1]["expanded"], other);
+    // Without the setting nobody asks this server.
+    let output = with_settings("{\"schema_version\": 1}", &["expand", &short]);
+    assert_eq!(stdout(&output), format!("{short}\n"));
+    // A server that does not answer is a failure, and the link stays.
+    let gone = "http://127.0.0.1:1/abc";
+    let output = with_settings(settings, &["expand", gone]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), format!("{gone}\n"));
+    assert!(!output.stderr.is_empty());
+}
+
+/// Text in every script goes through a pipe, so the encoding of a console
+/// does not matter.
+#[test]
+fn output_is_unicode_in_a_pipe() {
+    let output = run(&[
+        "clean",
+        "https://пример.example/страница?utm_source=x&имя=ü",
+    ]);
+    assert_eq!(
+        stdout(&output),
+        "https://пример.example/страница?имя=ü\n",
+        "{output:?}"
+    );
+}
+
+/// Runs a program of the system. `None` when it is not installed.
+fn shell(name: &str, args: &[&str], script: &str) -> Option<String> {
+    let mut child = Command::new(name)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{name}: {output:?}");
+    assert!(output.stderr.is_empty(), "{name}: {output:?}");
+    Some(stdout(&output))
+}
+
+/// The answers of a shell for the words of a command line, the last of which
+/// is not complete. The driver gets the script and a file for the answers.
+fn completed(shell_name: &str, word: &str, driver: &str) -> Option<Vec<String>> {
+    let script = stdout(&run(&["completions", word]));
+    let (name, args): (&str, &[&str]) = match shell_name {
+        "bash" => ("bash", &["--norc", "-s"]),
+        "zsh" => ("zsh", &["-f", "-s"]),
+        "fish" => ("fish", &["--no-config"]),
+        other => (other, &["-NoProfile", "-NonInteractive", "-Command", "-"]),
+    };
+    let text = shell(name, args, &format!("{script}\n{driver}\n"))?;
+    Some(text.lines().map(|line| line.trim().to_owned()).collect())
+}
+
+/// What the commands of two words begin with, and what follows them.
+const RULES: [&str; 4] = ["list", "test", "export", "import"];
+
+#[cfg(unix)]
+#[test]
+fn bash_completes_commands_and_options() {
+    let driver = "COMP_WORDS=(viareto-cli rules ''); COMP_CWORD=2; _viareto_cli\n\
+                  printf '%s\\n' \"${COMPREPLY[@]}\"\n\
+                  COMP_WORDS=(viareto-cli open https://a.example/ --p); COMP_CWORD=3; _viareto_cli\n\
+                  printf '%s\\n' \"${COMPREPLY[@]}\"";
+    let found = completed("bash", "bash", driver).expect("every Unix here has bash");
+    assert_eq!(found[..4], RULES);
+    assert_eq!(found[4..], ["--profile", "--private", "--prompt"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn zsh_completes_commands_and_options() {
+    // `compdef` and the others come with the interactive part of zsh.
+    let script = stdout(&run(&["completions", "zsh"]));
+    let before = "compdef() { }\n\
+                  _describe() { local name=$@[-1]; print -rl -- \"${(@P)name}\" }\n\
+                  _files() { print files }\n";
+    let driver = "words=(viareto-cli rules ''); CURRENT=3; _viareto_cli\n\
+                  words=(viareto-cli rules import ''); CURRENT=4; _viareto_cli\n";
+    let Some(text) = shell("zsh", &["-f", "-s"], &format!("{before}{script}\n{driver}")) else {
+        eprintln!("skipped: zsh is not installed");
+        return;
+    };
+    let names: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split(':').next())
+        .collect();
+    assert_eq!(names[..4], RULES);
+    assert_eq!(names[4..], ["--json", "files"]);
+}
+
+#[test]
+fn fish_completes_commands_and_options() {
+    let driver = "complete -C 'viareto-cli rules ' | string split -f1 \\t\n\
+                  complete -C 'viareto-cli rules export --' | string split -f1 \\t";
+    let Some(mut found) = completed("fish", "fish", driver) else {
+        eprintln!("skipped: fish is not installed");
+        return;
+    };
+    found.sort();
+    let mut wanted = [&RULES[..], &["--force", "--json", "--to"]].concat();
+    wanted.sort();
+    assert_eq!(found, wanted);
+}
+
+#[test]
+fn powershell_completes_commands_and_options() {
+    let driver = "foreach ($line in 'viareto-cli rules ', 'viareto-cli open https://a.example/ --p') {\n\
+                  (TabExpansion2 -inputScript $line -cursorColumn $line.Length).CompletionMatches.CompletionText }\n";
+    let mut was_there = false;
+    for name in ["powershell", "pwsh"] {
+        if let Some(found) = completed(name, "powershell", driver) {
+            was_there = true;
+            assert_eq!(found[..4], RULES, "{name}");
+            assert_eq!(found[4..], ["--profile", "--private", "--prompt"], "{name}");
+        }
+    }
+    if !was_there {
+        eprintln!("skipped: PowerShell is not installed");
+    }
 }

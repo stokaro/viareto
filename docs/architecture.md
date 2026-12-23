@@ -85,6 +85,8 @@ How a link arrives differs by system, and the design follows it.
 - **Windows.** Windows starts the registered program with the link on its command line for every click. That program must be small and fast: it forwards the link to the resident application and exits, or does the work itself when there is none.
 - **Linux.** The desktop entry starts Viareto with the link, or activates it over D-Bus. A second start forwards to the resident application the same way.
 
+On every platform `viareto-cli` uses the same channel: for links that need the picker, and to say that it changed the settings. A resident program without windows refuses links for the picker, and they stay with the sender.
+
 The program that the system starts gets `--open-link` and the link; nothing after that switch is read as an option. It hands the click to the resident application with the held keys and the activation token. A link must not open twice and must not get lost, so the hand-over has three steps, and only the last one moves the click:
 
 ```mermaid

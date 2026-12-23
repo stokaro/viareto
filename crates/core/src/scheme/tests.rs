@@ -1,4 +1,5 @@
 use super::*;
+use crate::named::NotFound;
 use crate::ports::fake::{FakeSystem, app, browser, profile};
 use crate::request::{Channel, Request};
 use crate::target::{Family, ProfilesUnknown};
@@ -218,10 +219,10 @@ fn a_browser_is_found_by_its_identity_or_its_name() {
     assert_eq!(target("app=chrome"), Ok(Target::browser("chrome")));
     assert_eq!(target("app=CHROME"), Ok(Target::browser("chrome")));
     assert_eq!(target("app=safari&profile"), {
-        Err(Refusal::UnknownProfile {
+        Err(Refusal::NotFound(NotFound::UnknownProfile {
             browser: "Safari".to_owned(),
             name: String::new(),
-        })
+        }))
     });
     assert_eq!(
         target("app=Chrome&profile=Profile%201"),
@@ -237,14 +238,14 @@ fn a_browser_is_found_by_its_identity_or_its_name() {
     );
     assert_eq!(
         target("app=firefox&profile=Work"),
-        Err(Refusal::UnknownProfile {
+        Err(Refusal::NotFound(NotFound::UnknownProfile {
             browser: "Firefox".to_owned(),
             name: "Work".to_owned(),
-        })
+        }))
     );
     assert!(matches!(
         target("app=safari&private"),
-        Err(Refusal::CannotOpen { .. })
+        Err(Refusal::NotFound(NotFound::CannotOpen { .. }))
     ));
 }
 
@@ -266,11 +267,13 @@ fn a_name_that_two_have_is_refused() {
     system.browsers.borrow_mut()[0].id = "firefox-stable".into();
     assert_eq!(
         find("app=Firefox"),
-        Err(Refusal::SeveralApps("Firefox".to_owned()))
+        Err(Refusal::NotFound(NotFound::SeveralApps(
+            "Firefox".to_owned()
+        )))
     );
     assert!(matches!(
         find("app=firefox-beta&profile=me"),
-        Err(Refusal::SeveralProfiles { .. })
+        Err(Refusal::NotFound(NotFound::SeveralProfiles { .. }))
     ));
 }
 
@@ -284,9 +287,9 @@ fn a_profile_that_nobody_can_check_is_refused() {
     ));
     assert_eq!(
         opening.force(&Settings::default(), &system, Platform::Macos),
-        Err(Refusal::ProfilesUnknown {
+        Err(Refusal::NotFound(NotFound::ProfilesUnknown {
             browser: "Chrome".to_owned()
-        })
+        }))
     );
 }
 
@@ -297,7 +300,9 @@ fn an_app_is_one_that_gets_links_anyway() {
     // It is installed, and nobody has sent links there.
     assert_eq!(
         target("app=calculator"),
-        Err(Refusal::UnknownApp("calculator".to_owned()))
+        Err(Refusal::NotFound(NotFound::UnknownApp(
+            "calculator".to_owned()
+        )))
     );
     let mut settings = Settings::default();
     settings.apps.insert(
@@ -318,13 +323,13 @@ fn an_app_is_one_that_gets_links_anyway() {
         let encoded: String = url::form_urlencoded::byte_serialize(path.as_bytes()).collect();
         assert_eq!(
             target(&format!("app={encoded}")),
-            Err(Refusal::UnknownApp(path.to_owned())),
+            Err(Refusal::NotFound(NotFound::UnknownApp(path.to_owned()))),
             "{path}"
         );
     }
     assert!(matches!(
         target("app=slack&private"),
-        Err(Refusal::CannotOpen { .. })
+        Err(Refusal::NotFound(NotFound::CannotOpen { .. }))
     ));
 }
 
@@ -357,9 +362,9 @@ fn only_a_browser_gets_a_file() {
 #[test]
 fn a_refusal_is_short_and_plain() {
     let long = "x".repeat(5000);
-    let text = Refusal::UnknownApp(long).to_string();
+    let text = NotFound::UnknownApp(long).to_string();
     assert!(text.len() < 200, "{text}");
-    let turned = Refusal::UnknownApp("a\u{202e}b\nc\u{200b}".to_owned()).to_string();
+    let turned = NotFound::UnknownApp("a\u{202e}b\nc\u{200b}".to_owned()).to_string();
     assert!(turned.contains("\"abc\""), "{turned}");
 }
 
@@ -368,7 +373,7 @@ fn a_request_goes_where_the_command_says() {
     let system = system();
     let rules = crate::rules::Rules::compile(&[]);
     let settings = Settings::default();
-    let router = route::Router {
+    let router = crate::route::Router {
         settings: &settings,
         rules: &rules,
         ports: system.ports(),

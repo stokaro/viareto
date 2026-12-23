@@ -17,6 +17,8 @@ pub struct Opt {
 pub enum Operands {
     None,
     One(&'static str),
+    /// One of these words.
+    OneOf(&'static str, &'static [&'static str]),
     Many(&'static str),
 }
 
@@ -38,9 +40,14 @@ pub type Outcome = Result<String, Failure>;
 pub enum Failure {
     /// The program does not understand the command line.
     Usage(String),
-    /// The command exists and this part of it is not built yet.
-    NotBuilt(String),
+    /// A browser, a profile or an app is not there.
+    NotFound(String),
     Failed(String),
+    /// A part of the work was done, and the output says which.
+    Incomplete {
+        output: String,
+        why: String,
+    },
 }
 
 /// The options and operands of one call.
@@ -113,11 +120,17 @@ pub fn parse(command: &Command, arguments: &[String]) -> Result<Parsed, Failure>
         parsed.options.push((option.name, value));
     }
     match (&command.operands, parsed.operands.as_slice()) {
-        (Operands::None, []) | (Operands::One(_), [_]) | (Operands::Many(_), [_, ..]) => Ok(parsed),
-        (Operands::None, [extra, ..]) | (Operands::One(_), [_, extra, ..]) => {
+        (Operands::OneOf(name, choices), [one]) if !choices.contains(&one.as_str()) => Err(
+            Failure::Usage(format!("{name} is one of {}", choices.join(", "))),
+        ),
+        (Operands::None, [])
+        | (Operands::One(_) | Operands::OneOf(..), [_])
+        | (Operands::Many(_), [_, ..]) => Ok(parsed),
+        (Operands::None, [extra, ..])
+        | (Operands::One(_) | Operands::OneOf(..), [_, extra, ..]) => {
             Err(Failure::Usage(format!("{extra} is one argument too many")))
         }
-        (Operands::One(name) | Operands::Many(name), []) => {
+        (Operands::One(name) | Operands::OneOf(name, _) | Operands::Many(name), []) => {
             Err(Failure::Usage(format!("{name} is missing")))
         }
     }
@@ -127,7 +140,7 @@ fn usage(command: &Command) -> String {
     let mut text = command.name.to_owned();
     match command.operands {
         Operands::None => {}
-        Operands::One(name) => {
+        Operands::One(name) | Operands::OneOf(name, _) => {
             let _ = write!(text, " {name}");
         }
         Operands::Many(name) => {
@@ -220,6 +233,14 @@ mod tests {
             run: |_| Ok(String::new()),
         },
         Command {
+            name: "send as",
+            about: "Choose",
+            details: "",
+            operands: Operands::OneOf("KIND", &["text", "page"]),
+            options: &[],
+            run: |_| Ok(String::new()),
+        },
+        Command {
             name: "send test",
             about: "Try",
             details: "",
@@ -267,6 +288,9 @@ mod tests {
             ("send a --json=1", "--json takes no value"),
             ("send a --json --json", "--json is there twice"),
             ("send test a b", "b is one argument too many"),
+            ("send as", "KIND is missing"),
+            ("send as sound", "KIND is one of text, page"),
+            ("send as text page", "page is one argument too many"),
         ] {
             assert_eq!(
                 parse(line).unwrap_err(),

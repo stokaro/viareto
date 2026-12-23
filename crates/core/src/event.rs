@@ -1,4 +1,4 @@
-//! What happened to a link, for the log and for `route --dry-run`.
+//! What happened to a link, for the log and for `viareto-cli route`.
 //!
 //! Events exist only while someone listens. Without a listener the pipeline
 //! never builds one, so they cost nothing.

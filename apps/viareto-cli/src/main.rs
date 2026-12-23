@@ -1,14 +1,17 @@
 //! Viareto's command-line program.
 //!
 //! It runs the same core as the desktop application and needs no display
-//! server. Every `--json` document carries `schema_version`. A command that
-//! is not built reports that with a failure status.
+//! server. Every command has `--json`, and its document carries
+//! `schema_version`.
 
 mod args;
+mod completions;
 mod configuration;
 mod default_browser;
 mod ledger;
 mod links;
+mod opening;
+mod rules;
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -21,12 +24,15 @@ use viareto_core::{PRODUCT_NAME, VERSION};
 /// meaning or goes away; adding a field does not change it.
 const SCHEMA_VERSION: u32 = 1;
 
-/// The command could not do its work.
+/// The command could not do its work, or only a part of it.
 const FAILED: u8 = 1;
-/// The command, or the part of it that was asked for, is not built.
-const NOT_BUILT: u8 = 2;
+/// The browser, the profile or the app that was named is not there.
+const NOT_FOUND: u8 = 2;
 /// The program does not understand the command line.
 const USAGE: u8 = 64;
+
+/// The name of a value that is a file. The shells complete it.
+const FILE: &str = "FILE";
 
 const JSON: Opt = Opt {
     name: "--json",
@@ -40,21 +46,95 @@ const SOURCE: Opt = Opt {
     about: "Act as if the link was clicked in this app, by its identity",
 };
 
+const APP: Opt = Opt {
+    name: "--app",
+    value: Some("APP"),
+    about: "A browser, or an app that gets links, by its name or identity",
+};
+
+const PROFILE: Opt = Opt {
+    name: "--profile",
+    value: Some("PROFILE"),
+    about: "A profile of that browser, by its name or identity",
+};
+
+const PRIVATE: Opt = Opt {
+    name: "--private",
+    value: None,
+    about: "A private window of that browser",
+};
+
+const TO: Opt = Opt {
+    name: "--to",
+    value: Some(FILE),
+    about: "Write to this file",
+};
+
+const FORCE: Opt = Opt {
+    name: "--force",
+    value: None,
+    about: "Replace the file when it exists",
+};
+
+const TO_PICKER: Opt = Opt {
+    name: "--prompt",
+    value: None,
+    about: "Ask with the picker instead of a browser",
+};
+
 const COMMANDS: &[Command] = &[
     Command {
-        name: "route",
-        about: "Show where links go",
-        details: "The links take the way of a click: unwrapping, clean-up, rules and the choice of a\n\
-                  browser, with the settings of the desktop application. A shortened link is looked\n\
-                  up on the network when the settings say so. Opening links from here is not built\n\
-                  yet, so --dry-run is required.",
+        name: "open",
+        about: "Open links",
+        details: "The links take the way of a click, and rules can test that they came from the\n\
+                  command line. With --app or --prompt the rules are not asked. The picker is a\n\
+                  window of the application, so it has to run for --prompt. A rule that wants the\n\
+                  picker opens the primary browser while the application does not run.",
         operands: Operands::Many("LINK"),
         options: &[
+            APP,
+            PROFILE,
+            PRIVATE,
             Opt {
-                name: "--dry-run",
+                name: "--prompt",
                 value: None,
-                about: "Open nothing",
+                about: "Ask with the picker where the links open",
             },
+            Opt {
+                name: "--background",
+                value: None,
+                about: "Leave the browser behind the current window, where the system can",
+            },
+            JSON,
+        ],
+        run: opening::open,
+    },
+    Command {
+        name: "start",
+        about: "Start the primary browser without a link",
+        details: "",
+        operands: Operands::None,
+        options: &[
+            Opt {
+                name: "--alternative",
+                value: None,
+                about: "Start the alternative browser",
+            },
+            APP,
+            PROFILE,
+            PRIVATE,
+            JSON,
+        ],
+        run: opening::start,
+    },
+    Command {
+        name: "route",
+        about: "Show where links go, without opening them",
+        details: "The links take the way of a click: unwrapping, clean-up, rules and the choice of a\n\
+                  browser, with the settings of the desktop application. A shortened link is looked\n\
+                  up on the network when the settings say so.",
+        operands: Operands::Many("LINK"),
+        options: &[
             SOURCE,
             Opt {
                 name: "--keys",
@@ -71,15 +151,6 @@ const COMMANDS: &[Command] = &[
         run: links::route,
     },
     Command {
-        name: "rules test",
-        about: "Show which rule matches a link, and why the ones before it do not",
-        details: "The link is compared as it is written here. `route --dry-run` also applies the\n\
-                  steps before the rules.",
-        operands: Operands::One("LINK"),
-        options: &[SOURCE, JSON],
-        run: links::test_rules,
-    },
-    Command {
         name: "clean",
         about: "Remove tracking parameters from links",
         details: "Prints one link per line. A link without tracking parameters stays as it is.",
@@ -88,8 +159,17 @@ const COMMANDS: &[Command] = &[
         run: links::clean,
     },
     Command {
+        name: "expand",
+        about: "Show where shortened links lead",
+        details: "Prints one link per line. Only links of the known services and of those in the\n\
+                  settings are looked up on the network. Another link stays as it is.",
+        operands: Operands::Many("LINK"),
+        options: &[JSON],
+        run: links::expand,
+    },
+    Command {
         name: "browsers",
-        about: "List the installed browsers",
+        about: "List the installed browsers and their profiles",
         details: "An app that opens web links and is not a browser, such as a terminal, is marked.\n\
                   Viareto and other link routers are left out.",
         operands: Operands::None,
@@ -97,22 +177,36 @@ const COMMANDS: &[Command] = &[
         run: links::browsers,
     },
     Command {
-        name: "default-browser set",
-        about: "Register Viareto and ask the system to make it the default browser",
-        details: "The browser that was the default until now becomes the primary one, unless the settings\n\
-                  name another. Windows opens its settings, where you make the choice.",
+        name: "primary",
+        about: "Show the primary browser",
+        details: "Links that no rule handles open there.",
         operands: Operands::None,
-        options: &[],
-        run: default_browser::set,
+        options: &[JSON],
+        run: opening::primary,
     },
     Command {
-        name: "default-browser remove",
-        about: "Remove the registration",
-        details: "On Linux the primary browser becomes the default browser again. Windows asks for\n\
-                  another browser at the next link.",
+        name: "primary set",
+        about: "Choose the primary browser",
+        details: "",
         operands: Operands::None,
-        options: &[],
-        run: default_browser::remove,
+        options: &[APP, PROFILE, PRIVATE, TO_PICKER, JSON],
+        run: opening::set_primary,
+    },
+    Command {
+        name: "alternative",
+        about: "Show the alternative browser",
+        details: "Links open there while its key is held.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: opening::alternative,
+    },
+    Command {
+        name: "alternative set",
+        about: "Choose the alternative browser",
+        details: "",
+        operands: Operands::None,
+        options: &[APP, PROFILE, PRIVATE, TO_PICKER, JSON],
+        run: opening::set_alternative,
     },
     Command {
         name: "default-browser",
@@ -123,22 +217,63 @@ const COMMANDS: &[Command] = &[
         run: default_browser::show,
     },
     Command {
-        name: "settings export",
-        about: "Print the settings and rules, or write them to a file",
+        name: "default-browser set",
+        about: "Register Viareto and ask the system to make it the default browser",
+        details: "The browser that was the default until now becomes the primary one, unless the settings\n\
+                  name another. Windows opens its settings, where you make the choice.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: default_browser::set,
+    },
+    Command {
+        name: "default-browser remove",
+        about: "Remove the registration",
+        details: "On Linux the primary browser becomes the default browser again. Windows asks for\n\
+                  another browser at the next link.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: default_browser::remove,
+    },
+    Command {
+        name: "rules list",
+        about: "List the rules in their order",
         details: "",
         operands: Operands::None,
-        options: &[
-            Opt {
-                name: "--to",
-                value: Some("FILE"),
-                about: "Write to this file",
-            },
-            Opt {
-                name: "--force",
-                value: None,
-                about: "Replace the file when it exists",
-            },
-        ],
+        options: &[JSON],
+        run: rules::list,
+    },
+    Command {
+        name: "rules test",
+        about: "Show which rule matches a link, and why the ones before it do not",
+        details: "The link is compared as it is written here. `route` also applies the steps before\n\
+                  the rules.",
+        operands: Operands::One("LINK"),
+        options: &[SOURCE, JSON],
+        run: links::test_rules,
+    },
+    Command {
+        name: "rules export",
+        about: "Print the rules, or write them to a file",
+        details: "The document is JSON with or without --json.",
+        operands: Operands::None,
+        options: &[TO, FORCE, JSON],
+        run: rules::export,
+    },
+    Command {
+        name: "rules import",
+        about: "Add the rules of a file after the present ones",
+        details: "A rule that is there already is not added again. A rule with a mistake is left out.\n\
+                  Rules with an automation are off until you confirm them.",
+        operands: Operands::One(FILE),
+        options: &[JSON],
+        run: rules::import,
+    },
+    Command {
+        name: "settings export",
+        about: "Print the settings and rules, or write them to a file",
+        details: "The document is JSON with or without --json.",
+        operands: Operands::None,
+        options: &[TO, FORCE, JSON],
         run: configuration::export,
     },
     Command {
@@ -146,8 +281,8 @@ const COMMANDS: &[Command] = &[
         about: "Replace the settings and rules with an exported file",
         details: "A file that cannot be read completely changes nothing. Automations in the file do\n\
                   not run until you confirm them.",
-        operands: Operands::One("FILE"),
-        options: &[],
+        operands: Operands::One(FILE),
+        options: &[JSON],
         run: configuration::import,
     },
     Command {
@@ -155,12 +290,24 @@ const COMMANDS: &[Command] = &[
         about: "Delete the settings, the rules and the history",
         details: "Files that Viareto did not create stay.",
         operands: Operands::None,
-        options: &[Opt {
-            name: "--yes",
-            value: None,
-            about: "Do not ask",
-        }],
+        options: &[
+            Opt {
+                name: "--yes",
+                value: None,
+                about: "Do not ask",
+            },
+            JSON,
+        ],
         run: configuration::reset,
+    },
+    Command {
+        name: "completions",
+        about: "Print a script that completes commands and options in a shell",
+        details: "The shell is bash, zsh, fish or powershell. For zsh, for example, put this line into\n\
+                  ~/.zshrc after compinit:\n\n  source <(viareto-cli completions zsh)",
+        operands: Operands::OneOf("SHELL", completions::SHELLS),
+        options: &[JSON],
+        run: completions::print,
     },
     Command {
         name: "features",
@@ -193,21 +340,29 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
-    match run(&arguments) {
+    let (status, message) = match run(&arguments) {
         Ok(output) => {
-            // A closed pipe, as with `| head`, is not a failure of the command.
-            let _ = writeln!(std::io::stdout().lock(), "{output}");
-            ExitCode::SUCCESS
+            print(&output);
+            return ExitCode::SUCCESS;
         }
-        Err(failure) => {
-            let (status, message) = match failure {
-                Failure::Usage(why) => (USAGE, format!("{why}. Try viareto-cli --help.")),
-                Failure::NotBuilt(why) => (NOT_BUILT, why),
-                Failure::Failed(why) => (FAILED, why),
-            };
-            eprintln!("viareto-cli: {message}");
-            ExitCode::from(status)
+        Err(Failure::Usage(why)) => (USAGE, format!("{why}. Try viareto-cli --help.")),
+        Err(Failure::NotFound(why)) => (NOT_FOUND, why),
+        Err(Failure::Failed(why)) => (FAILED, why),
+        Err(Failure::Incomplete { output, why }) => {
+            print(&output);
+            (FAILED, why)
         }
+    };
+    for line in message.lines() {
+        eprintln!("viareto-cli: {line}");
+    }
+    ExitCode::from(status)
+}
+
+fn print(output: &str) {
+    if !output.is_empty() {
+        // A closed pipe, as with `| head`, is not a failure of the command.
+        let _ = writeln!(std::io::stdout().lock(), "{output}");
     }
 }
 
@@ -244,8 +399,12 @@ mod tests {
 
     #[test]
     fn every_command_and_option_is_explained() {
+        let overview = run(&[]).expect("the overview is always there");
         for command in COMMANDS {
             assert!(!command.about.is_empty(), "{}", command.name);
+            assert!(overview.contains(command.name), "{}", command.name);
+            let has_json = command.options.iter().any(|option| option.name == "--json");
+            assert!(has_json, "{} has no --json", command.name);
             let words: Vec<String> = command
                 .name
                 .split(' ')
