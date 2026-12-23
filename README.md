@@ -53,7 +53,7 @@ The core and the CLI cannot depend on a toolkit, and a shell cannot depend on th
 | Platform | Architectures | Native interface |
 | --- | --- | --- |
 | macOS | Apple silicon and Intel | AppKit |
-| Windows 10 and 11 | x86_64 and ARM64 | Windows shell controls |
+| Windows 10 and 11 | x86_64 and ARM64 | WinUI 3 |
 | Linux | x86_64 and ARM64 | GTK 4 and libadwaita; a Qt shell for KDE Plasma is planned |
 
 CI builds and tests each of the six targets on a native runner. Packages, installers and signed releases are planned work.

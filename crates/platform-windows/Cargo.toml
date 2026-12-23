@@ -13,18 +13,39 @@ links = "viareto-windows-runtime"
 
 [features]
 # Reads and uses the windows the way a person does, for the tests.
-probe = []
+probe = [
+    "windows/Win32_Graphics_Dwm",
+    "windows/Win32_System_Com_StructuredStorage",
+    "windows/Win32_System_Ole",
+    "windows/Win32_System_Variant",
+    "windows/Win32_UI_Accessibility",
+]
 
 # The crate is empty on the other systems.
 [target.'cfg(windows)'.dependencies]
 viareto-ui-model.workspace = true
-windows = { workspace = true, features = ["Win32_System_Com"] }
+windows = { workspace = true, features = [
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 windows-collections.workspace = true
 windows-core.workspace = true
 windows-future.workspace = true
 windows-numerics.workspace = true
 windows-reference.workspace = true
 windows-time.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+viareto-ui-model = { workspace = true, features = ["samples"] }
 
 # WinUI needs a manifest in the program and a thread of its own.
 [[test]]

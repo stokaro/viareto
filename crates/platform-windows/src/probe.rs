@@ -1,0 +1,263 @@
+//! Reads and uses the windows the way a person does, for the tests. They are
+//! on the screen meanwhile. The tests run on a thread of their own, because
+//! the windows have the first one.
+
+use std::path::Path;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use viareto_ui_model::Surface;
+use windows::Win32::UI::Accessibility::{
+    UIA_ButtonControlTypeId, UIA_ComboBoxControlTypeId, UIA_EditControlTypeId,
+    UIA_HyperlinkControlTypeId, UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId,
+    UIA_TextControlTypeId, UIA_TitleBarControlTypeId,
+};
+
+use crate::native::hand::{self, Reader, Seen, Way};
+use crate::native::win32;
+use crate::shell::{self, on_main};
+
+pub use crate::native::hand::{keys, point, press as press_pointer, release, write};
+
+pub struct Probe {
+    reader: Reader,
+}
+
+/// Runs the closure on the thread of the windows and waits for its answer.
+fn ask<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (answers, answer) = mpsc::channel();
+    on_main(move || {
+        let _ = answers.send(work());
+    });
+    answer
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the windows answer")
+}
+
+impl Probe {
+    /// On the thread that will use it.
+    pub fn new() -> Probe {
+        Probe {
+            reader: Reader::new().expect("the system can read windows"),
+        }
+    }
+
+    /// Lets the shell work.
+    pub fn wait(&self, duration: Duration) {
+        ask(|| ());
+        std::thread::sleep(duration);
+        ask(|| ());
+    }
+
+    fn handle(&self, surface: Surface) -> Option<u64> {
+        ask(move || {
+            let window = shell::with(|state| {
+                let mut windows = state.windows.iter();
+                let window = windows.find(|window| window.frame.surface == surface)?;
+                Some(window.window.clone())
+            })?;
+            Some(window.AppWindow().ok()?.Id().ok()?.Value)
+        })
+    }
+
+    fn window(&self, surface: Surface) -> Option<Seen> {
+        self.reader.window(self.handle(surface)?).ok()
+    }
+
+    pub fn is_open(&self, surface: Surface) -> bool {
+        self.handle(surface).is_some()
+    }
+
+    fn find(&self, surface: Surface, key: &str) -> Option<Seen> {
+        self.reader.find(&self.window(surface)?, key)
+    }
+
+    pub fn has(&self, surface: Surface, key: &str) -> bool {
+        self.find(surface, key).is_some()
+    }
+
+    /// The title of the window, and a line for each text and control.
+    pub fn read(&self, surface: Surface) -> (String, Vec<String>) {
+        let mut lines = Vec::new();
+        let Some(window) = self.window(surface) else {
+            return (String::new(), lines);
+        };
+        self.lines(&window, &mut lines);
+        (window.name, lines)
+    }
+
+    fn lines(&self, of: &Seen, lines: &mut Vec<String>) {
+        for seen in self.reader.children(of) {
+            if seen.kind == UIA_TitleBarControlTypeId {
+                continue;
+            }
+            let off = if seen.is_enabled { "" } else { " (off)" };
+            let name = &seen.name;
+            let line = match seen.kind {
+                _ if seen.is_on().is_some() => {
+                    let mark = if seen.is_on() == Some(true) { 'x' } else { ' ' };
+                    Some(format!("[{mark}] {name}{off}"))
+                }
+                kind if kind == UIA_ButtonControlTypeId || kind == UIA_HyperlinkControlTypeId => {
+                    Some(format!("<{name}>{off}"))
+                }
+                kind if kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId => {
+                    let value = seen.value().unwrap_or_default();
+                    Some(format!("{name} = {value}{off}"))
+                }
+                kind if kind == UIA_TextControlTypeId => Some(name.clone()),
+                _ => None,
+            };
+            if let Some(line) = line {
+                lines.push(line);
+                continue;
+            }
+            if seen.kind == UIA_ListItemControlTypeId && seen.is_selected() {
+                lines.push(">".to_owned());
+            }
+            self.lines(&seen, lines);
+        }
+    }
+
+    /// Presses a button, a page of the navigation, a switch or a line. `false`
+    /// when it is not there or is disabled.
+    pub fn press(&self, surface: Surface, key: &str) -> bool {
+        self.find(surface, key)
+            .is_some_and(|seen| Self::use_it(&seen))
+    }
+
+    fn use_it(seen: &Seen) -> bool {
+        let ways = [Way::Toggle, Way::Press, Way::Select, Way::Open];
+        seen.is_enabled && ways.into_iter().any(|way| seen.act(way).is_ok())
+    }
+
+    pub fn focus(&self, surface: Surface, key: &str) -> bool {
+        let seen = self.find(surface, key);
+        seen.is_some_and(|seen| seen.focus().is_ok())
+    }
+
+    /// The key of the control with the keyboard.
+    pub fn focused(&self) -> Option<String> {
+        Some(self.reader.focused()?.key)
+    }
+
+    /// The text in a field.
+    pub fn written(&self, surface: Surface, key: &str) -> Option<String> {
+        self.find(surface, key)?.value()
+    }
+
+    /// Opens a choice and takes the option with this name.
+    pub fn select(&self, surface: Surface, key: &str, option: &str) -> bool {
+        let Some(choice) = self.find(surface, key) else {
+            return false;
+        };
+        if choice.act(Way::Open).is_err() {
+            return false;
+        }
+        self.wait(Duration::from_millis(300));
+        self.anywhere(|seen| seen.kind == UIA_ListItemControlTypeId && seen.name == option)
+            .is_some_and(|line| line.act(Way::Select).is_ok())
+    }
+
+    /// The first element of all windows for which this is so.
+    fn anywhere(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {
+        let mut waiting = self.reader.windows().ok()?;
+        while let Some(seen) = waiting.pop() {
+            if is_it(&seen) {
+                return Some(seen);
+            }
+            waiting.extend(self.reader.children(&seen));
+        }
+        None
+    }
+
+    /// Opens the menu of a line in a list.
+    pub fn open_menu(&self, surface: Surface, line: &str) -> bool {
+        let is_open = self.press(surface, &format!("{line}/menu"));
+        self.wait(Duration::from_millis(300));
+        is_open
+    }
+
+    /// The names in the menu that is open.
+    pub fn menu(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut waiting = self.reader.windows().unwrap_or_default();
+        waiting.reverse();
+        while let Some(seen) = waiting.pop() {
+            if seen.kind == UIA_MenuItemControlTypeId {
+                names.push(seen.name);
+                continue;
+            }
+            let mut children = self.reader.children(&seen);
+            children.reverse();
+            waiting.extend(children);
+        }
+        names
+    }
+
+    /// Chooses an entry of the menu that is open.
+    pub fn choose(&self, name: &str) -> bool {
+        let entry =
+            self.anywhere(|seen| seen.kind == UIA_MenuItemControlTypeId && seen.name == name);
+        entry.is_some_and(|entry| Self::use_it(&entry))
+    }
+
+    /// Presses a button of a dialog by its name.
+    pub fn answer(&self, surface: Surface, name: &str) -> bool {
+        let Some(window) = self.window(surface) else {
+            return false;
+        };
+        let mut waiting = vec![window];
+        while let Some(seen) = waiting.pop() {
+            if seen.kind == UIA_ButtonControlTypeId && seen.name == name {
+                return Self::use_it(&seen);
+            }
+            waiting.extend(self.reader.children(&seen));
+        }
+        false
+    }
+
+    /// Left, top, right and bottom on the screen.
+    pub fn bounds(&self, surface: Surface, key: &str) -> Option<[i32; 4]> {
+        Some(self.find(surface, key)?.bounds())
+    }
+
+    pub fn frame(&self, surface: Surface) -> Option<[i32; 4]> {
+        hand::frame(self.handle(surface)?).ok()
+    }
+
+    /// Gives the window a size, in points of the usual scale.
+    pub fn resize(&self, surface: Surface, width: f64, height: f64) {
+        let Some(handle) = self.handle(surface) else {
+            return;
+        };
+        ask(move || {
+            let window = shell::with(|state| {
+                let mut windows = state.windows.iter();
+                let window = windows.find(|window| window.frame.surface == surface)?;
+                Some(window.window.clone())
+            });
+            let scale = win32::area_of(handle).scale;
+            let size = crate::native::winui::SizeInt32 {
+                Width: (width * scale) as i32,
+                Height: (height * scale) as i32,
+            };
+            if let Some(frame) = window.and_then(|window| window.AppWindow().ok()) {
+                let _ = frame.Resize(size);
+            }
+        });
+        self.wait(Duration::from_millis(200));
+    }
+
+    /// Writes a picture of a window, with what stands in front of it.
+    pub fn picture(&self, surface: Surface, file: &Path) {
+        let frame = self.frame(surface).expect("the window is there");
+        hand::picture(frame, file).expect("the picture is written");
+    }
+}
+
+impl Default for Probe {
+    fn default() -> Probe {
+        Probe::new()
+    }
+}
