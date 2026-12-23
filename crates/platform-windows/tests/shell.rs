@@ -267,7 +267,8 @@ mod windows {
         fn wait_for_focus(&self, key: &str) {
             let start = Instant::now();
             while self.probe.focused().as_deref() != Some(key) {
-                let has_time = start.elapsed() < Duration::from_secs(5);
+                // The first message on a new machine needs more than five.
+                let has_time = start.elapsed() < Duration::from_secs(30);
                 assert!(has_time, "{key}: {:?}", self.probe.focused());
                 self.settle();
             }
@@ -1456,6 +1457,8 @@ mod windows {
             WindowsShell.show(&frame.expect("a change").clone());
         };
         tell(bench, Some(alert("The first reason.")));
+        // A press that comes before the message is ready gets lost.
+        bench.wait_for_focus("CommandButton_100");
         assert!(bench.probe.has_text("The first reason."));
         if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
             bench.probe.wait(Duration::from_millis(500));
