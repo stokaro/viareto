@@ -15,6 +15,8 @@ use crate::report;
 use viareto_platform_linux::{self as shell, LinuxShell as DesktopShell};
 #[cfg(target_os = "macos")]
 use viareto_platform_macos::{self as shell, MacShell as DesktopShell};
+#[cfg(windows)]
+use viareto_platform_windows::{self as shell, WindowsShell as DesktopShell};
 
 fn failed(error: &dyn Display) -> ExitCode {
     report(&[error.to_string()]);
@@ -28,19 +30,14 @@ fn resident() -> Result<Option<Resident>, ExitCode> {
         .map_err(|error| failed(&error))
 }
 
-/// Runs the application until the user quits. `prepare` can put something in
-/// front of everything else, and `pass` gets the signals of the shell.
-fn run(
-    resident: Resident,
-    prepare: impl FnOnce(&Inbox),
-    pass: impl Fn(&Inbox, Signal) + 'static,
-) -> ExitCode {
+/// Runs the application until the user quits. `pass` gets the signals of the
+/// shell.
+fn run(resident: Resident, pass: impl Fn(&Inbox, Signal) + 'static) -> ExitCode {
     let store = match FileStore::standard() {
         Ok(store) => store,
         Err(error) => return failed(&error),
     };
     let inbox = desktop::start(store, DesktopShell);
-    prepare(&inbox);
     inbox.listen(resident);
     match shell::run(move |signal| pass(&inbox, signal)) {
         Ok(()) => ExitCode::SUCCESS,
@@ -51,7 +48,7 @@ fn run(
 #[cfg(target_os = "macos")]
 pub fn by_user() -> ExitCode {
     match resident() {
-        Ok(Some(resident)) => run(resident, |_| {}, Inbox::signal),
+        Ok(Some(resident)) => run(resident, Inbox::signal),
         Ok(None) => beside(),
         Err(code) => code,
     }
@@ -95,11 +92,14 @@ fn beside() -> ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub use linux::{by_user, for_click, has_display, with_session};
+#[cfg(not(target_os = "macos"))]
+pub use each::{by_user, for_click, has_display, with_session};
 
-#[cfg(target_os = "linux")]
-mod linux {
+/// Windows and the Linux desktops start a program for each link.
+#[cfg(not(target_os = "macos"))]
+mod each {
+    use std::cell::Cell;
+    use std::rc::Rc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -128,7 +128,8 @@ mod linux {
     }
 
     /// Starts the application, or shows the settings of the one that runs. A
-    /// desktop may have no tray, so nothing would show that it started.
+    /// desktop may have no tray, and Windows puts a new icon among the hidden
+    /// ones, so nothing would show that it started.
     pub fn by_user() -> ExitCode {
         let start = Click::from_start(viareto_system::activation_token());
         let answered = |sent| match sent {
@@ -149,31 +150,45 @@ mod linux {
             Ok(None) => return answered(hand_over_soon(&start)),
             Err(code) => return code,
         };
-        run(
-            resident,
-            |_| {},
-            |inbox, signal| {
-                let has_started = signal == Signal::Started;
-                inbox.signal(signal);
-                if has_started {
-                    inbox.signal(Signal::Reopened);
-                }
-            },
-        )
+        run(resident, |inbox, signal| {
+            let has_started = signal == Signal::Started;
+            inbox.signal(signal);
+            if has_started {
+                inbox.signal(Signal::Reopened);
+            }
+        })
     }
 
     pub fn with_session() -> ExitCode {
         match resident() {
-            Ok(Some(resident)) => run(resident, |_| {}, Inbox::signal),
+            Ok(Some(resident)) => run(resident, Inbox::signal),
             Ok(None) => failed(&"another Viareto is running"),
             Err(code) => code,
+        }
+    }
+
+    /// Runs the application and gives it a click. The click waits until there
+    /// is a shell, so it opens here when that does not start.
+    fn open_in(resident: Resident, click: &Click) -> ExitCode {
+        let waiting = Rc::new(Cell::new(Some(click.clone())));
+        let given = Rc::clone(&waiting);
+        let code = run(resident, move |inbox, signal| {
+            let has_started = signal == Signal::Started;
+            inbox.signal(signal);
+            if has_started && let Some(click) = given.take() {
+                inbox.take(&click);
+            }
+        });
+        match waiting.take() {
+            Some(click) => finish(&click::settle(&click, Sent::NoResident)),
+            None => code,
         }
     }
 
     /// Becomes the application because of a click, and opens its links.
     pub fn for_click(click: &Click) -> ExitCode {
         match handover::folder().and_then(|folder| Resident::start(&folder)) {
-            Ok(Some(resident)) => run(resident, |inbox| inbox.take(click), Inbox::signal),
+            Ok(Some(resident)) => open_in(resident, click),
             // Two clicks at once, and the other one was faster.
             Ok(None) => finish(&click::settle(click, hand_over_soon(click))),
             Err(error) => {

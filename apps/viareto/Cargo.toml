@@ -32,6 +32,14 @@ tempfile.workspace = true
 viareto-core = { workspace = true, features = ["fakes"] }
 viareto-ui-model = { workspace = true, features = ["samples"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-registry.workspace = true
+
+# The fake browser of this test is the test itself.
+[[test]]
+name = "application"
+harness = false
+
 # AppKit needs the main thread, which the usual test harness keeps to itself.
 [[test]]
 name = "windows"

@@ -19,7 +19,7 @@ pub fn failed(result: Result<()>) {
 }
 
 /// A handler that keeps what only the thread of the windows may touch. WinUI
-/// calls its handlers there.
+/// calls its handlers there. It runs only for an event that has both values.
 pub fn handler<A, B>(
     work: impl Fn(&A, &B) -> Result<()> + 'static,
 ) -> impl Fn(InRef<'_, A>, InRef<'_, B>) + Send + Sync + 'static
@@ -31,6 +31,23 @@ where
     move |sender, event| {
         if let (Some(work), Ok(sender), Ok(event)) = (work.get(), sender.ok(), event.ok()) {
             failed(work(sender, event));
+        }
+    }
+}
+
+/// A handler for an event that brings nothing with it, such as the one of a
+/// timer. [`handler`] never hears of these.
+pub fn bare_handler<A, B>(
+    work: impl Fn() -> Result<()> + 'static,
+) -> impl Fn(InRef<'_, A>, InRef<'_, B>) + Send + Sync + 'static
+where
+    A: RuntimeType + 'static,
+    B: RuntimeType + 'static,
+{
+    let work = Local::new(work);
+    move |_, _| {
+        if let Some(work) = work.get() {
+            failed(work());
         }
     }
 }

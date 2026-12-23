@@ -51,7 +51,7 @@ cargo bench -p viareto-core
 cargo run --locked -p viareto
 ```
 
-`viareto LINK...` opens links where the rules say. Without a link it runs as an application on macOS and Linux, or shows the settings of the one that runs; on Windows it reports that it has no windows yet and exits with status 2. `viareto --resident` starts the application without a window, as the start at login does. Where there is no shell or no display, it stays without an interface and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
+`viareto LINK...` opens links where the rules say. Without a link it runs as an application, or shows the settings of the one that runs. `viareto --resident` starts the application without a window, as the start at login does. Where it can show no window, it stays without an interface and opens the links that later starts hand to it, until you end it. The example `open` opens links in one installed browser through the launcher, for the manual check of a platform. Set `VIARETO_DATA_DIR` to a folder to keep a trial away from your own settings.
 
 ### Trying the macOS application
 
@@ -94,6 +94,8 @@ cargo test -p viareto-platform-windows --all-features --test shell -- pictures C
 ```
 
 The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows.
+
+`cargo test -p viareto --test application` starts the program itself with settings of its own, sends it clicks and looks at what reaches the browser. The browser is a copy of the test, registered under your account for that time. It needs `VIARETO_TEST_SCREEN` too.
 
 `cargo clippy -p viareto-platform-windows --target aarch64-pc-windows-msvc` checks the shell on any system that has the Rust target.
 

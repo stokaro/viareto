@@ -1084,6 +1084,22 @@ mod windows {
             for key in keys.chain(records.map(|record| &record.key)) {
                 assert!(bench.probe.has(surface, key.as_str()), "{key}");
             }
+            // The buttons are in one line, whatever the width of the window.
+            for width in [2000.0, 100.0] {
+                bench.probe.resize(surface, width, 480.0);
+                let [left, _, right, _] = bench.probe.frame(surface).expect("a window");
+                let buttons = table.buttons.iter();
+                let places = buttons.map(|button| bench.probe.bounds(surface, button.key.as_str()));
+                let places: Vec<_> = places.map(|place| place.expect("a button")).collect();
+                assert!(places.iter().all(|place| place[1] == places[0][1]));
+                assert!(
+                    places
+                        .iter()
+                        .all(|place| place[0] >= left && place[2] <= right)
+                );
+            }
+            // The next window of this kind opens as large as this one was.
+            bench.probe.resize(surface, 860.0, 480.0);
             bench.quiet();
         }
     }
@@ -1379,6 +1395,15 @@ mod windows {
         assert_eq!(bench.changes(), [pressed(quit.as_str())]);
         bench.probe.wait(Duration::from_millis(600));
         assert!(!bench.probe.has_menu());
+        // With the key for the other meaning of the entry.
+        open_tray(bench);
+        probe::keys(&[CONTROL, ALT, DIGIT_1 + 1]);
+        let wanted = Change::Pressed(vec![Modifier::Alt]);
+        assert_eq!(
+            bench.changes(),
+            [("primary/chrome:work".to_owned(), wanted)]
+        );
+        bench.probe.wait(Duration::from_millis(600));
         // An entry says what it does while a key is held.
         let two = commands
             .iter()
@@ -1401,6 +1426,33 @@ mod windows {
         probe::let_go(ALT);
         assert_eq!(changes, [wanted]);
         bench.probe.wait(Duration::from_millis(600));
+        // The key was part of the shortcut that opened the menu. It goes up
+        // before the menu is there, while it opens, or later.
+        // The shell is busy at that time, or at work.
+        let times = [0, 20, 50, 100, 200, 400, 800].into_iter();
+        for (held, is_busy) in times.flat_map(|held| [(held, true), (held, false)]) {
+            probe::hold(ALT);
+            WindowsShell.open_menu();
+            if is_busy {
+                std::thread::sleep(Duration::from_millis(held));
+            } else {
+                // The answer of the application to `Signal::Opening`.
+                let more = ui::Command::new("more", format!("After {held} ms"));
+                let content = sample_tray(|tray| tray.entries.push(more.into()));
+                if let Some(frame) = bench.screen().update(content, None) {
+                    WindowsShell.show(&frame.clone());
+                }
+                bench.probe.wait(Duration::from_millis(held));
+            }
+            probe::let_go(ALT);
+            bench.probe.wait(Duration::from_millis(600));
+            let names = bench.probe.menu();
+            assert!(names.contains(&command.label), "{held} ms: {names:?}");
+            assert!(!names.contains(&other.label), "{held} ms: {names:?}");
+            probe::keys(&[ESCAPE]);
+            bench.probe.wait(Duration::from_millis(600));
+        }
+        bench.quiet();
     }
 
     fn the_icon_comes_and_goes(bench: &mut Bench) {
