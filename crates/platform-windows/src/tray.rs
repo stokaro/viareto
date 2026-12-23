@@ -18,7 +18,7 @@ use crate::native::message::{self, Message, Open, Sign};
 use crate::native::tray::{self as bar, Notice};
 use crate::native::{win32, winui::*};
 use crate::shell::{act, change, on_main, press, report, with};
-use crate::ui::{failed, handler, keep, key_of, text};
+use crate::ui::{bare_handler, failed, handler, keep, key_of, text};
 use crate::{images, keys, menu};
 
 const SURFACE: Surface = Surface::TrayMenu;
@@ -204,9 +204,7 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
     let look = host.window.DispatcherQueue()?.CreateTimer()?;
     look.SetInterval(LOOK)?;
     let this = menu.clone();
-    keep(look.Tick(handler(
-        move |_: &DispatcherQueueTimer, _: &IInspectable| name_now(&this),
-    )))?;
+    keep(look.Tick(bare_handler(move || name_now(&this))))?;
     let entries = with(|state| {
         let item = state.tray.as_mut()?;
         item.menu = Some(menu.clone());
