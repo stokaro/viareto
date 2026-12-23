@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The core has the whole link pipeline. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions, and on Linux and Windows it can register the desktop program as a browser. On macOS and Linux the program runs as an application: it receives links, has a menu in the menu bar or the tray, asks with the picker, and has a settings window with an editor for the rules. The shell for Windows does not exist, and there the program opens the links the system starts it with. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
+The core has the whole link pipeline. The system crate finds browsers, starts them, reads the held keys and the state of the session, stores the files and asks a shortener for its target, on all three platforms. The CLI shows decisions, and on Linux and Windows it can register the desktop program as a browser. On macOS and Linux the program runs as an application: it receives links, has a menu in the menu bar or the tray, asks with the picker, and has a settings window with an editor for the rules. The shell for Windows can start WinUI and draws nothing yet, and there the program opens the links the system starts it with. This page describes the design the [implementation epic](https://github.com/stokaro/viareto/issues/1) builds.
 
 ## What Viareto is
 
@@ -44,9 +44,9 @@ flowchart TD
     X -.-> L
 ```
 
-[research](../research/README.md) has prototypes outside the workspace.
+[research](../research/README.md) has prototypes outside the workspace. `tools/windows-bindings` is outside as well: it [writes the bindings to WinUI](decisions/ui-toolkit.md#winui-3-from-rust), and only somebody who changes the Windows shell needs it.
 
-`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. The shell for Windows still holds only its boundary; the stories in the epic fill it.
+`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency. The shell for Windows is being built.
 
 ## One click, start to end
 
