@@ -286,8 +286,7 @@ impl System {
             .filter(|(id, path, entry)| fits(id, path, entry) && self.is_installed(entry))
             .map(|(id, path, entry)| App {
                 id: AppId::new(id),
-                // Chromium starts a page as an app with this switch.
-                is_web_app: entry.exec.iter().any(|word| word.starts_with("--app-id=")),
+                is_web_app: entry.is_web_app(),
                 name: entry.name,
                 path,
             })
