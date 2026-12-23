@@ -308,6 +308,15 @@ mod on {
         let desk = Desk::new();
         let resident = Resident::start(&desk, &["--resident"]);
         takes_every_click_once(&desk, 0);
+        // A program starts for each click, so it has to be quick.
+        for number in 0..5 {
+            let link = format!("https://a.example/quick/{number}");
+            let start = Instant::now();
+            let mut click = desk.command(PROGRAM, &["--open-link", &link]);
+            is_fine(&click.output().unwrap());
+            println!("a click is handed over in {:.0?}", start.elapsed());
+        }
+        assert_eq!(desk.wait_for(13).len(), 13);
         let second = desk.run(&["--resident"]);
         assert_eq!(second.status.code(), Some(1), "{second:?}");
         is_fine(&resident.end());

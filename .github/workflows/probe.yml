@@ -35,19 +35,3 @@ jobs:
         with:
           name: win-${{ matrix.runner }}
           path: pics
-  cold:
-    runs-on: windows-11-arm
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        copy: [1, 2, 3, 4, 5, 6]
-    env:
-      VIARETO_TEST_SCREEN: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: cargo xtask windows-runtime
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/cold.ps1

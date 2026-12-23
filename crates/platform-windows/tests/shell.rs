@@ -272,7 +272,8 @@ mod windows {
         fn wait_for_focus(&self, key: &str) {
             let start = Instant::now();
             while self.probe.focused().as_deref() != Some(key) {
-                let has_time = start.elapsed() < Duration::from_secs(5);
+                // The first message on a new machine needs more than five.
+                let has_time = start.elapsed() < Duration::from_secs(30);
                 assert!(has_time, "{key}: {:?}", self.probe.focused());
                 self.settle();
             }
@@ -1083,6 +1084,20 @@ mod windows {
             for key in keys.chain(records.map(|record| &record.key)) {
                 assert!(bench.probe.has(surface, key.as_str()), "{key}");
             }
+            // The buttons are in one line, whatever the width of the window.
+            for width in [2000.0, 100.0] {
+                bench.probe.resize(surface, width, 480.0);
+                let [left, _, right, _] = bench.probe.frame(surface).expect("a window");
+                let buttons = table.buttons.iter();
+                let places = buttons.map(|button| bench.probe.bounds(surface, button.key.as_str()));
+                let places: Vec<_> = places.map(|place| place.expect("a button")).collect();
+                assert!(places.iter().all(|place| place[1] == places[0][1]));
+                assert!(
+                    places
+                        .iter()
+                        .all(|place| place[0] >= left && place[2] <= right)
+                );
+            }
             bench.quiet();
         }
     }
@@ -1461,6 +1476,8 @@ mod windows {
             WindowsShell.show(&frame.expect("a change").clone());
         };
         tell(bench, Some(alert("The first reason.")));
+        // A press that comes before the message is ready gets lost.
+        bench.wait_for_focus("CommandButton_100");
         assert!(bench.probe.has_text("The first reason."));
         if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
             bench.probe.wait(Duration::from_millis(500));
@@ -1472,8 +1489,6 @@ mod windows {
         tell(bench, Some(alert("The second reason.")));
         assert!(bench.probe.has_text("The second reason."));
         bench.quiet();
-        // A press that comes before the message is ready gets lost.
-        bench.wait_for_focus("CommandButton_100");
         assert!(bench.probe.press_named("Go On"));
         assert_eq!(bench.changes(), [pressed("close")]);
         tell(bench, None);

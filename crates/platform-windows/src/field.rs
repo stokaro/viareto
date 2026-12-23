@@ -30,15 +30,19 @@ const CHOICE: f64 = 220.0;
 
 /// What the space around the name of a button takes, in characters.
 const PADDING: usize = 5;
-/// The names that fit next to each other, in characters. More buttons are one
-/// below the other.
-const LONGEST: usize = 44;
+/// The names that fit next to each other in a row, in characters. More
+/// buttons are one below the other.
+const IN_ROW: usize = 44;
+/// The same for a bar as wide as the narrowest window.
+pub const IN_BAR: usize = 54;
 
 /// The buttons of a row or of a window, in their order.
 pub struct Buttons {
     surface: Surface,
     pub holder: StackPanel,
     list: Vec<(Description, ButtonBase)>,
+    /// How long the names together can be next to each other.
+    pub room: usize,
 }
 
 impl Buttons {
@@ -50,6 +54,7 @@ impl Buttons {
             surface,
             holder,
             list: Vec::new(),
+            room: IN_ROW,
         })
     }
 
@@ -86,7 +91,7 @@ impl Buttons {
             .filter(|button| button.look != ButtonLook::Icon)
             .map(|button| button.label.chars().count() + PADDING)
             .sum();
-        self.holder.SetOrientation(match length > LONGEST {
+        self.holder.SetOrientation(match length > self.room {
             true => Orientation::Vertical,
             false => Orientation::Horizontal,
         })?;

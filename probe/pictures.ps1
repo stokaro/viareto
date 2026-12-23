@@ -11,6 +11,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wide, string text, uint how, uint wait, out IntPtr result);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, IntPtr title);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wide, IntPtr long_);
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -131,6 +132,8 @@ foreach ($look in "light", "dark") {
   $light = [int]($look -eq "light")
   Set-ItemProperty $theme AppsUseLightTheme $light
   Set-ItemProperty $theme SystemUsesLightTheme $light
+  $none = [IntPtr]::Zero
+  [void][Win]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$none)
   Start-Sleep -Seconds 1
   # The first start.
   $env:VIARETO_DATA_DIR = "$PWD\fresh-$look"
@@ -164,7 +167,7 @@ foreach ($look in "light", "dark") {
   }
   Start-Sleep -Milliseconds 700
   # The picker, for a link of the third rule.
-  [void][Win]::SetCursorPos(500, 380)
+  [void][Win]::SetCursorPos(690, 60)
   & $program --open-link "https://video.example/watch?v=1" | Out-Null
   Start-Sleep -Milliseconds 1800
   Windows-Of $app.Id | ForEach-Object { "window '$($_.Current.Name)' $($_.Current.ClassName) $($_.Current.BoundingRectangle)" }
@@ -182,6 +185,10 @@ foreach ($look in "light", "dark") {
     $item = Find $A::RootElement $A::NameProperty $name
     if ($item) { Use $item }
     $list = Wait-Window $app.Id "*$name*"
+    if ($list -and $name -eq 'Log') {
+      & $program --open-link 'https://video.example/watch?v=2&utm_source=mail' | Out-Null
+      Start-Sleep -Milliseconds 1200; Hold @(0x1B); Start-Sleep -Milliseconds 700
+    }
     if ($list) { Shoot-Window $list "$($name.ToLower())-$look"; $list.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }
     Start-Sleep -Milliseconds 600
     [void][Win]::SetCursorPos(420, 240)
