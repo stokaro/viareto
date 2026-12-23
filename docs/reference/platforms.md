@@ -164,6 +164,8 @@ Viareto ships its own list under MIT, built from public documentation of each pa
 
 A Wayland client cannot place a normal window or read the pointer's position. Layer-shell allows an overlay on KWin, Sway, Hyprland, niri and COSMIC; Mutter does not implement it. A client cannot take focus by itself: it needs an activation token, and it passes one on to the browser it starts so that the browser comes forward. Global shortcuts go through a portal. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>, <https://release.gnome.org/48/developers/>
 
+The token comes in `XDG_ACTIVATION_TOKEN`. A program that is linked with GTK 4 does not find it there: the library takes the variable out of the environment while it loads, before `main`. `/proc/self/environ` still has it. <https://gitlab.gnome.org/GNOME/gtk/-/blob/gtk-4-18/gdk/gdk.c>
+
 [#7](https://github.com/stokaro/viareto/issues/7) establishes what works on each compositor.
 
 ## Other link routers

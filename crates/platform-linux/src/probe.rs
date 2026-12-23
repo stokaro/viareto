@@ -1,0 +1,430 @@
+//! Reads and uses the windows the way a person does, for the tests. They are
+//! on the screen meanwhile.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+use viareto_ui_model::{Choice, Signal, Surface};
+
+use crate::{NoDisplay, field, form, shell};
+
+pub struct Probe(());
+
+impl Probe {
+    /// Prepares the shell. It gets its turn only in [`Probe::wait`].
+    pub fn start(report: impl Fn(Signal) + 'static) -> Result<Probe, NoDisplay> {
+        let app = shell::prepare(report)?;
+        // Nothing moves, so nothing has to be waited for.
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_enable_animations(false);
+        }
+        app.register(None::<&gio::Cancellable>)
+            .map_err(|error| NoDisplay(error.to_string()))?;
+        Ok(Probe(()))
+    }
+
+    /// Lets the shell work.
+    pub fn wait(&self, duration: Duration) {
+        let context = glib::MainContext::default();
+        let end = Instant::now() + duration;
+        while Instant::now() < end {
+            if !context.iteration(false) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+
+    pub fn dark(&self, is_dark: bool) {
+        adw::StyleManager::default().set_color_scheme(match is_dark {
+            true => adw::ColorScheme::ForceDark,
+            false => adw::ColorScheme::ForceLight,
+        });
+    }
+
+    fn window(&self, surface: Surface) -> Option<adw::ApplicationWindow> {
+        shell::with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            Some(window.window.clone())
+        })
+    }
+
+    /// The dialog in front, or else the window.
+    fn front(&self, surface: Surface) -> Option<gtk::Widget> {
+        let dialog = shell::with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            window.front.as_ref()?.widget().cloned()
+        });
+        dialog
+            .map(Cast::upcast)
+            .or_else(|| self.window(surface).map(Cast::upcast))
+    }
+
+    pub fn is_open(&self, surface: Surface) -> bool {
+        self.window(surface)
+            .is_some_and(|window| window.is_visible())
+    }
+
+    pub fn has(&self, surface: Surface, key: &str) -> bool {
+        let front = self.front(surface);
+        front.is_some_and(|root| form::find(&root, key).is_some())
+    }
+
+    /// The title of the window, and a line for each text and control.
+    pub fn read(&self, surface: Surface) -> (String, Vec<String>) {
+        let title = self.window(surface).and_then(|window| window.title());
+        let mut lines = Vec::new();
+        if let Some(front) = self.front(surface) {
+            read(&front, &mut lines);
+        }
+        (title.unwrap_or_default().into(), lines)
+    }
+
+    /// Presses a button, a page of the sidebar or a switch. `false` when it
+    /// is not there or is disabled.
+    pub fn press(&self, surface: Surface, key: &str) -> bool {
+        let found = self.front(surface).and_then(|root| form::find(&root, key));
+        let Some(widget) = found.filter(|widget| widget.is_sensitive()) else {
+            return false;
+        };
+        if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+            button.emit_clicked();
+        } else if let Some(row) = widget.downcast_ref::<adw::SwitchRow>() {
+            row.set_active(!row.is_active());
+        } else if let Some(switch) = widget.downcast_ref::<gtk::Switch>() {
+            switch.set_active(!switch.is_active());
+        } else if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+            let Some(list) = widget.parent().and_downcast::<gtk::ListBox>() else {
+                return false;
+            };
+            list.unselect_all();
+            list.select_row(Some(row));
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Chooses the option with this name.
+    pub fn select(&self, surface: Surface, key: &str, option: &str) -> bool {
+        let Some(widget) = self.front(surface).and_then(|root| form::find(&root, key)) else {
+            return false;
+        };
+        let (row, list) = (
+            widget.downcast_ref::<adw::ComboRow>(),
+            widget.downcast_ref::<gtk::DropDown>(),
+        );
+        let model = row
+            .and_then(ComboRowExt::model)
+            .or_else(|| list.and_then(gtk::DropDown::model));
+        let Some(at) = model.and_then(|model| {
+            (0..model.n_items()).find(|at| name_of(model.item(*at)).as_deref() == Some(option))
+        }) else {
+            return false;
+        };
+        if let Some(row) = row {
+            row.set_selected(at);
+        }
+        if let Some(list) = list {
+            list.set_selected(at);
+        }
+        true
+    }
+
+    /// Gives the focus to a control.
+    pub fn focus(&self, surface: Surface, key: &str) -> bool {
+        self.front(surface)
+            .and_then(|root| form::find(&root, key))
+            .is_some_and(|widget| widget.grab_focus())
+    }
+
+    /// The key of the control with the focus, and the cursor in its text.
+    pub fn focused(&self, surface: Surface) -> Option<(String, Option<i32>)> {
+        form::Focus::of(&self.window(surface)?).map(form::Focus::into_parts)
+    }
+
+    /// Types at the cursor of the field with the focus.
+    pub fn write(&self, surface: Surface, typed: &str) -> bool {
+        let focus = self
+            .window(surface)
+            .and_then(|window| GtkWindowExt::focus(&window));
+        let Some(widget) = focus else {
+            return false;
+        };
+        if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
+            return view.buffer().insert_interactive_at_cursor(typed, true);
+        }
+        let Some(text) = widget.dynamic_cast_ref::<gtk::Editable>() else {
+            return false;
+        };
+        let mut at = text.position();
+        text.insert_text(typed, &mut at);
+        text.set_position(at);
+        true
+    }
+
+    pub fn written(&self, surface: Surface, key: &str) -> Option<String> {
+        let widget = form::find(&self.front(surface)?, key)?;
+        if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
+            return Some(field::content(&view.buffer()));
+        }
+        let text = widget.dynamic_cast_ref::<gtk::Editable>()?;
+        Some(text.text().into())
+    }
+
+    /// Opens the line of a list, as a double click does.
+    pub fn open_line(&self, surface: Surface, key: &str) -> bool {
+        let row = self.front(surface).and_then(|root| form::find(&root, key));
+        let list = row
+            .as_ref()
+            .and_then(WidgetExt::parent)
+            .and_downcast::<gtk::ListBox>();
+        let (Some(row), Some(list)) = (row.and_downcast::<gtk::ListBoxRow>(), list) else {
+            return false;
+        };
+        list.emit_by_name::<()>("row-activated", &[&row]);
+        true
+    }
+
+    /// The entries in the menu of a line, by section.
+    pub fn line_menu(&self, surface: Surface, key: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(model) = self.menu_model(surface, key) {
+            read_menu(&model, &mut lines);
+        }
+        lines
+    }
+
+    pub fn choose_in_line(&self, surface: Surface, key: &str, label: &str) -> bool {
+        let row = self.front(surface).and_then(|root| form::find(&root, key));
+        let action = self
+            .menu_model(surface, key)
+            .and_then(|model| action_of(&model, label));
+        match (row, action) {
+            (Some(row), Some(action)) => {
+                row.activate_action(&action, None::<&glib::Variant>).is_ok()
+            }
+            _ => false,
+        }
+    }
+
+    fn menu_model(&self, surface: Surface, key: &str) -> Option<gio::MenuModel> {
+        let button = form::find(&self.front(surface)?, &format!("{key}/menu"))?;
+        button.downcast_ref::<gtk::MenuButton>()?.menu_model()
+    }
+
+    /// Answers the question in front.
+    pub fn answer(&self, surface: Surface, key: &str) -> bool {
+        let front = self.front(surface).and_downcast::<adw::AlertDialog>();
+        front.is_some_and(|alert| {
+            alert.emit_by_name::<()>("response", &[&key]);
+            true
+        })
+    }
+
+    /// Asks the window or the dialog in front to close, as Escape does.
+    pub fn close(&self, surface: Surface) {
+        let front = self.front(surface);
+        if let Some(dialog) = front.and_downcast_ref::<adw::Dialog>() {
+            dialog.close();
+        } else if let Some(window) = self.window(surface) {
+            window.close();
+        }
+    }
+
+    pub fn resize(&self, surface: Surface, width: i32, height: i32) {
+        if let Some(window) = self.window(surface) {
+            window.set_default_size(width, height);
+        }
+    }
+
+    /// The width below which the rows of the page would be cut off.
+    pub fn least_width(&self, surface: Surface) -> Option<i32> {
+        shell::with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            let body = window.body.as_ref()?;
+            Some(body.root.measure(gtk::Orientation::Horizontal, -1).0)
+        })
+    }
+
+    /// The names of the symbols that no theme and no library has.
+    pub fn missing_symbols(&self) -> Vec<&'static str> {
+        use viareto_ui_model::Symbol::*;
+        let Some(display) = gtk::gdk::Display::default() else {
+            return Vec::new();
+        };
+        let theme = gtk::IconTheme::for_display(&display);
+        [
+            Add,
+            Remove,
+            Edit,
+            Duplicate,
+            Copy,
+            Share,
+            Open,
+            Ask,
+            PrivateWindow,
+            NewWindow,
+            Browser,
+            App,
+            Rule,
+            Script,
+            Link,
+            Keyboard,
+            History,
+            Log,
+            Settings,
+            Advanced,
+            Info,
+            Success,
+            Warning,
+            Error,
+        ]
+        .into_iter()
+        .map(crate::images::symbol)
+        .filter(|name| !theme.has_icon(name))
+        .collect()
+    }
+
+    /// Writes a picture of the window as it is drawn on the screen.
+    pub fn photograph(&self, surface: Surface, file: &Path) -> Result<(), String> {
+        let window = self.window(surface).ok_or("the window is not open")?;
+        let paintable = gtk::WidgetPaintable::new(Some(&window));
+        let (width, height) = (window.width(), window.height());
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+        let node = snapshot.to_node().ok_or("the window has no picture")?;
+        let renderer = window.renderer().ok_or("the window is not drawn")?;
+        let texture = renderer.render_texture(node, None);
+        texture.save_to_png(file).map_err(|error| error.to_string())
+    }
+}
+
+fn name_of(item: Option<glib::Object>) -> Option<String> {
+    let item = item?.downcast::<glib::BoxedAnyObject>().ok()?;
+    let choice = item.try_borrow::<Choice>().ok()?;
+    Some(choice.label.clone())
+}
+
+fn read_menu(model: &gio::MenuModel, lines: &mut Vec<String>) {
+    for at in 0..model.n_items() {
+        let label = model
+            .item_attribute_value(at, "label", None)
+            .and_then(|label| label.get::<String>());
+        if let Some(section) = model.item_link(at, "section") {
+            lines.extend(label.map(|label| format!("# {label}")));
+            read_menu(&section, lines);
+        } else if let Some(submenu) = model.item_link(at, "submenu") {
+            lines.extend(label.map(|label| format!("{label} >")));
+            read_menu(&submenu, lines);
+        } else {
+            lines.extend(label);
+        }
+    }
+}
+
+fn action_of(model: &gio::MenuModel, wanted: &str) -> Option<String> {
+    (0..model.n_items()).find_map(|at| {
+        for link in ["section", "submenu"] {
+            if let Some(inner) = model.item_link(at, link) {
+                return action_of(&inner, wanted);
+            }
+        }
+        let text = |name| {
+            model
+                .item_attribute_value(at, name, None)
+                .and_then(|value| value.get::<String>())
+        };
+        (text("label").as_deref() == Some(wanted)).then(|| text("action"))?
+    })
+}
+
+/// A line for each text and control below a widget, in reading order.
+fn read(widget: &gtk::Widget, lines: &mut Vec<String>) {
+    if !widget.is_visible() {
+        return;
+    }
+    let end = match widget.is_sensitive() {
+        true => "",
+        false => " (disabled)",
+    };
+    let subtitle = |row: &adw::ActionRow, lines: &mut Vec<String>| {
+        lines.extend(
+            row.subtitle()
+                .filter(|text| !text.is_empty())
+                .map(Into::into),
+        );
+    };
+    let mark = |on: bool| if on { "[x]" } else { "[ ]" };
+    if let Some(row) = widget.downcast_ref::<adw::SwitchRow>() {
+        lines.push(format!("{} {}{end}", mark(row.is_active()), row.title()));
+        subtitle(row.upcast_ref(), lines);
+        return;
+    }
+    if let Some(row) = widget.downcast_ref::<adw::ComboRow>() {
+        let chosen = name_of(row.selected_item()).unwrap_or_default();
+        lines.push(format!("{} = {chosen}{end}", row.title()));
+        subtitle(row.upcast_ref(), lines);
+        return;
+    }
+    if let Some(list) = widget.downcast_ref::<gtk::DropDown>() {
+        let chosen = name_of(list.selected_item()).unwrap_or_default();
+        lines.push(format!("= {chosen}{end}"));
+        return;
+    }
+    if let Some(switch) = widget.downcast_ref::<gtk::Switch>() {
+        lines.push(format!("{}{end}", mark(switch.is_active())));
+        return;
+    }
+    if let Some(entry) = widget.downcast_ref::<gtk::Entry>() {
+        lines.push(format!("= {:?}{end}", entry.text()));
+        return;
+    }
+    if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
+        lines.push(format!("= {:?}{end}", field::content(&view.buffer())));
+        return;
+    }
+    if widget.is::<gtk::MenuButton>() || widget.is::<gtk::WindowControls>() {
+        return;
+    }
+    if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+        let text = button.label().or_else(|| button.tooltip_text());
+        let mut inner = Vec::new();
+        let mut child = button.first_child();
+        while let Some(widget) = child {
+            read(&widget, &mut inner);
+            child = widget.next_sibling();
+        }
+        let text = text.map_or_else(|| inner.join(" "), Into::into);
+        lines.push(format!("<{text}>{end}"));
+        return;
+    }
+    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+        lines.extend(
+            Some(label.text())
+                .filter(|text| !text.is_empty())
+                .map(Into::into),
+        );
+        return;
+    }
+    if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>()
+        && row.is_selected()
+    {
+        lines.push(">".to_owned());
+    }
+    let start = lines.len();
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        read(&widget, lines);
+        child = widget.next_sibling();
+    }
+    if widget.is::<adw::HeaderBar>() {
+        // The title is known, and the rest are buttons.
+        let buttons = lines.split_off(start);
+        lines.extend(buttons.into_iter().filter(|line| line.starts_with('<')));
+    }
+}

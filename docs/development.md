@@ -4,7 +4,9 @@
 
 Install [rustup](https://rustup.rs). The repository pins Rust **1.100.1** in `rust-toolchain.toml`; rustup selects it, with Clippy and rustfmt.
 
-The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. Each shell names its native prerequisites here when it starts to use them: the macOS SDK for AppKit, the Windows SDK for the Windows shell, and the GTK 4 and libadwaita development packages on Linux.
+The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. The macOS shell needs the macOS SDK. The Windows shell will name its prerequisites here when it starts to use them.
+
+The Linux shell needs GTK 4.12 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
 
 ## Shared build interface
 
@@ -58,6 +60,16 @@ The first command signs the bundle for this machine only. The second one starts 
 `cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing.
 
 Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
+
+### Trying the Linux windows
+
+`cargo test -p viareto-platform-linux --all-features` draws the samples with GTK and uses them. The windows are on the screen meanwhile and take the keyboard, so it does so only with `VIARETO_TEST_SCREEN` set. A virtual screen keeps them away from yours:
+
+```sh
+VIARETO_TEST_SCREEN=1 xvfb-run -a cargo test -p viareto-platform-linux --all-features
+```
+
+`--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 
 ## Command-line contract
 

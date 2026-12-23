@@ -33,7 +33,7 @@ use viareto_core::feature::Platform;
 use viareto_core::ports::{Copies, PortError};
 
 #[cfg(target_os = "linux")]
-pub use linux::{LoginItem, Registrar, System};
+pub use linux::{LoginItem, Registrar, System, activation_token};
 #[cfg(target_os = "macos")]
 pub use macos::{LoginItem, Registrar, System, copies};
 #[cfg(windows)]
@@ -41,6 +41,13 @@ pub use windows::{LoginItem, Registrar, System};
 
 pub use files::Disk;
 pub use network::Web;
+
+/// The right to bring a window to the front that came with the click. Only a
+/// Linux desktop hands it over with the start of the program.
+#[cfg(not(target_os = "linux"))]
+pub fn activation_token() -> Option<String> {
+    None
+}
 
 /// Looks at what the user copies from now on.
 #[cfg(not(target_os = "macos"))]

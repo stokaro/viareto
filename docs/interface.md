@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws all surfaces. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws all surfaces. The one for Linux draws the forms and the dialogs, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -71,8 +71,11 @@ The window has the pages General, Browsers, Picker, Links, Apps, Rules, Shortcut
 A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back.
 
 - **macOS.** An `NSWindow` with a toolbar of panes, as the settings of the system's own apps have it. The rows are an `NSGridView`. A setting that is on or off is a check box and not a switch: Apple's guidelines ask for check boxes in a window with a grid of labels, and for a switch only to turn on a group of settings. A list is an `NSTableView`. A dialog with rows is a sheet, and a question is an `NSAlert` in which Return never deletes anything.
+- **Linux.** An `AdwApplicationWindow` with a sidebar for the pages, an `AdwNavigationSplitView`, as the settings of GNOME have it. In a narrow window the sidebar and the page take turns, and the buttons of a row stand below each other. The rows are those of `AdwPreferencesGroup`, with switches, and everything about a row stands below its label. The window of an editor has "Cancel" and the main button in its header bar in place of the buttons of the window; Escape stands for "Cancel". The welcome window keeps its close button and has its own button below the rows. A dialog with rows is an `AdwDialog`, and a question is an `AdwAlertDialog` in which Return never deletes anything.
 
-The order of a list changes by drag, with Option and an arrow key, and from the context menu of a line. Space switches a line on or off, and Delete removes it where lines can be removed.
+A list that the user edits is a `GtkListBox` on Linux, in a group of its own, because libadwaita has no list inside a group. Each line has a handle to drag it and a button for its menu, which a right click opens too. A line that can only be removed has a button for that instead.
+
+The order of a list changes by drag, with Option (Alt on Linux) and an arrow key, and from the context menu of a line. Space switches a line on or off, and Delete removes it where lines can be removed.
 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
@@ -98,6 +101,7 @@ While the menu is open, its shortcut closes it, and another shortcut closes the 
 The settings get a new shortcut only after the system has taken it. A shortcut that stops working later, because another program was faster, shows that in its field and once in the menu.
 
 - **macOS.** AppKit has no control for this. The field is a push button with the keys as its title, and a small button beside it removes them. A combination that the system or another app has never reaches the window: its own command runs instead, and the recording ends when the window loses the keyboard.
+- **Linux.** libadwaita can show a shortcut and not record one, so the field is a push button there too. It shows the keys in the way of GTK, such as "Ctrl+Alt+O".
 
 ## The clipboard
 
@@ -127,6 +131,7 @@ An app comes from the system's own panel, as a destination and as the source of 
 The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The row "Order" decides whether the rule comes before the desktop apps of the services or after them. A script of the rule has [its own window](#the-script-editor). What a rule has and the editor has no row for, such as the way a link has to come, stays as it is, and a note says so.
 
 - **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
+- **Linux.** The panel for a file is a `GtkFileDialog`, which shows the one of the desktop. There is no panel for an app: GTK 4 only has one that chooses an app for a given file, and it is deprecated. The shell has a dialog with the installed apps in a boxed list and a search above them.
 
 ## The script editor
 
@@ -137,6 +142,7 @@ A test runs beside the thread of the windows, and only the answer to the last ru
 The field for the code is a multi-line text control with a font of fixed widths and without corrections by the system. It has no syntax coloring and no line numbers; an error names its line.
 
 - **macOS.** An `NSTextView` with automatic quotes, dashes, spelling, completion and links off.
+- **Linux.** A `GtkTextView` with the font for code. The Tab key types a tab there, and Control+Tab leaves the field.
 
 ## The history
 
