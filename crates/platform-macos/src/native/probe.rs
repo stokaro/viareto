@@ -72,6 +72,17 @@ impl Probe {
         self.send(NSEventType::KeyDown, code, typed, held, repeats);
     }
 
+    /// Offers a key to the picker before the main menu gets it, as the system
+    /// does. Returns whether the picker took it.
+    pub fn key_before_menu(&self, code: u16, typed: &str, held: &[Modifier]) -> bool {
+        with(|state| state.picker.as_ref().map(|panel| panel.window.clone())).is_some_and(
+            |window| {
+                key_event(&window, NSEventType::KeyDown, code, typed, held, false)
+                    .is_some_and(|event| window.performKeyEquivalent(&event))
+            },
+        )
+    }
+
     /// Presses or releases modifier keys in the picker.
     pub fn hold(&self, held: &[Modifier]) {
         self.send(NSEventType::FlagsChanged, 0, "", held, false);
@@ -82,20 +93,7 @@ impl Probe {
         else {
             return;
         };
-        let typed = text(typed);
-        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-            kind,
-            NSPoint::new(0.0, 0.0),
-            flags(held),
-            0.0,
-            window.windowNumber(),
-            None,
-            &typed,
-            &typed,
-            repeats,
-            code,
-        );
-        if let Some(event) = event {
+        if let Some(event) = key_event(&window, kind, code, typed, held, repeats) {
             window.sendEvent(&event);
         }
     }
@@ -989,6 +987,29 @@ pub fn press_for_real(code: u16, held: &[Modifier], repeats: usize) {
     for (code, before) in down.into_iter().rev() {
         post(code, before, false, false);
     }
+}
+
+fn key_event(
+    window: &NSWindow,
+    kind: NSEventType,
+    code: u16,
+    typed: &str,
+    held: &[Modifier],
+    repeats: bool,
+) -> Option<Retained<NSEvent>> {
+    let typed = text(typed);
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        kind,
+        NSPoint::new(0.0, 0.0),
+        flags(held),
+        0.0,
+        window.windowNumber(),
+        None,
+        &typed,
+        &typed,
+        repeats,
+        code,
+    )
 }
 
 /// Whether the system takes one of the modifier keys for held.

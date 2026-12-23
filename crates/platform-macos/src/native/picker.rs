@@ -34,8 +34,8 @@ const SURFACE: Surface = Surface::Picker;
 const GAP: f64 = 12.0;
 
 define_class!(
-    // SAFETY: NSPanel allows subclasses to override these methods, and
-    // `sendEvent:` passes on what it does not use. The class has no `Drop`.
+    // SAFETY: NSPanel allows subclasses to override these methods, and those
+    // that get an event pass on what they do not use. The class has no `Drop`.
     #[unsafe(super(NSPanel))]
     #[thread_kind = MainThreadOnly]
     #[ivars = ()]
@@ -67,6 +67,15 @@ define_class!(
             }
             // SAFETY: the method of the superclass with the same argument.
             let () = unsafe { msg_send![super(self), sendEvent: event] };
+        }
+
+        /// A key together with Command goes to the main menu unless the
+        /// window with the keyboard takes it here. Copy in that menu would
+        /// copy from a table that is open behind the picker.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            // SAFETY: the method of the superclass with the same argument.
+            typed(event) || unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
 
         #[unsafe(method(chooseEntry:))]

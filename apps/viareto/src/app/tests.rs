@@ -267,6 +267,16 @@ impl Bench {
         self.act(Surface::Welcome, Action::Used(key.into(), change));
     }
 
+    /// Changes the settings behind Viareto's back.
+    fn edit_file(&mut self, change: impl FnOnce(&mut Settings)) {
+        let mut settings = self.app.settings().clone();
+        change(&mut settings);
+        self.app.file.store().files.borrow_mut().insert(
+            viareto_core::ports::Record::Settings.file_name().to_owned(),
+            write(&settings),
+        );
+    }
+
     /// Changes the default browser behind Viareto's back.
     fn default_browser(&mut self, is_viareto: bool, current: Option<&str>) {
         *self.system.default_browser.borrow_mut() = stands(is_viareto, current);
@@ -653,12 +663,7 @@ fn a_change_from_the_command_line_shows_at_once() {
     let checked = |bench: &Bench| bench.commands().1;
     let before = checked(&bench);
     let drawn = bench.drawn;
-    let mut settings = bench.app.settings().clone();
-    settings.primary = Some(Target::browser("safari"));
-    bench.app.file.store().files.borrow_mut().insert(
-        viareto_core::ports::Record::Settings.file_name().to_owned(),
-        write(&settings),
-    );
+    bench.edit_file(|settings| settings.primary = Some(Target::browser("safari")));
     assert_eq!(checked(&bench), before);
     bench.send(Message::SettingsChanged);
     assert!(
@@ -672,6 +677,23 @@ fn a_change_from_the_command_line_shows_at_once() {
     bench.send(Message::SettingsChanged);
     assert_eq!(bench.drawn, drawn);
     assert!(bench.told.is_empty(), "{:?}", bench.told);
+}
+
+/// Nobody tells the application that the file was edited, but it reads the
+/// file for the next link.
+#[test]
+fn an_edited_file_shows_with_the_next_link() {
+    let mut bench = Bench::new(|settings| settings.tray.hidden = true);
+    let visible = |bench: &Bench| {
+        let Content::Tray(tray) = &bench.tray.as_ref().unwrap().content else {
+            panic!("the menu is a tray menu");
+        };
+        tray.visible
+    };
+    assert!(!visible(&bench));
+    bench.edit_file(|settings| settings.tray.hidden = false);
+    bench.click(&["https://a.example/"]);
+    assert!(visible(&bench));
 }
 
 #[test]
@@ -1254,6 +1276,23 @@ fn the_welcome_window_reacts_to_both_answers_of_the_system() {
         bench.app.settings().primary,
         Some(Target::browser("safari"))
     );
+}
+
+#[test]
+fn an_error_about_the_default_browser_is_checked_before_it_is_told() {
+    let mut bench = Bench::new(|_| {});
+    // macOS has changed it and reports an error all the same.
+    bench.default_browser(true, None);
+    bench.signal(Signal::Claimed(Err("no file".to_owned())));
+    assert_eq!(bench.told, [""; 0]);
+
+    // The user refused, and knows it.
+    bench.default_browser(false, Some("safari"));
+    bench.signal(Signal::Claimed(Ok(())));
+    assert_eq!(bench.told, [""; 0]);
+
+    bench.signal(Signal::Claimed(Err("no file".to_owned())));
+    assert_eq!(bench.told, ["Viareto is not the default browser: no file"]);
 }
 
 #[test]

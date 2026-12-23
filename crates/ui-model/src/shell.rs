@@ -27,8 +27,9 @@ pub enum Signal {
     /// The system or the user ends the program. It goes on until the
     /// application calls [`Shell::quit`].
     Ending,
-    /// The answer to [`Shell::claim_links`]: Viareto is the default browser
-    /// now, or why it is not. The user can refuse, too.
+    /// The answer to [`Shell::claim_links`]: the user has agreed or refused,
+    /// or the system reported an error. An error does not prove that nothing
+    /// changed, so the application looks in every case.
     Claimed(Result<(), String>),
     /// The user pressed the shortcut with this key, in any app. When the menu
     /// of the tray was open, it has closed for that.

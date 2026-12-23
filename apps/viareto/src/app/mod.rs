@@ -134,6 +134,9 @@ pub struct App<S> {
     /// Why a change in the welcome window failed.
     welcome_failed: Option<String>,
     attempt: Attempt,
+    /// Why Viareto could not become the default browser, for a message in the
+    /// menu once it is certain that it is not.
+    unclaimed: Option<String>,
     /// [`Message::Woke`] is on its way.
     will_wake: bool,
     memory: Memory,
@@ -174,6 +177,7 @@ impl<S: Store> App<S> {
             is_first_start: false,
             welcome_failed: None,
             attempt: Attempt::None,
+            unclaimed: None,
             will_wake: false,
             memory,
             tidy: settings::Clipboard::default(),
@@ -201,12 +205,7 @@ impl<S: Store> App<S> {
         match message {
             Message::Signal(signal, keys) => self.signal(signal, keys),
             Message::Arrived(arrival) => self.route(arrival),
-            Message::SettingsChanged => {
-                self.refresh();
-                self.draw_tray();
-                self.draw_windows();
-                self.look_for_apps();
-            }
+            Message::SettingsChanged => self.refresh(),
             Message::Logged(events) => self.logged(events),
             Message::Done(outcome) => {
                 self.jobs = self.jobs.saturating_sub(1);
@@ -385,11 +384,17 @@ impl<S: Store> App<S> {
         }
     }
 
-    /// Reads the settings again if another program changed them.
+    /// Reads the settings again if another program or the user changed the
+    /// file, and shows what is different.
     fn refresh(&mut self) {
-        let (_, problem) = self.file.refresh();
+        let (changed, problem) = self.file.refresh();
         if let Some(problem) = problem {
             self.tell(problem);
+        }
+        if changed {
+            self.draw_tray();
+            self.draw_windows();
+            self.look_for_apps();
         }
     }
 
@@ -1329,19 +1334,25 @@ impl<S: Store> App<S> {
         self.draw_windows();
     }
 
+    /// macOS reports an error for https also when the answer to its question
+    /// about http has changed both. So the system is asked who gets the links
+    /// before a message says that it is not Viareto.
     fn not_claimed(&mut self, problem: String) {
         if self.has_window() {
             self.attempt = Attempt::Failed(problem);
         } else {
-            self.tell(format!("Viareto is not the default browser: {problem}"));
+            self.unclaimed = Some(problem);
         }
         self.start(Job::LookAtDefault);
         self.draw_windows();
     }
 
     fn stands(&mut self, standing: Standing) {
+        let unclaimed = self.unclaimed.take();
         if standing.is_viareto == Some(true) {
             self.attempt = Attempt::None;
+        } else if let Some(problem) = unclaimed {
+            self.tell(format!("Viareto is not the default browser: {problem}"));
         }
         self.seen.standing = standing;
         self.draw_tray();

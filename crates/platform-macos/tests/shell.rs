@@ -123,6 +123,12 @@ mod mac {
         let command = [Modifier::Command];
         assert_eq!(bench.key(18, "1", &command), pressed("firefox", &command));
         assert_eq!(bench.key(8, "c", &command), pressed("copy", &[]));
+        // The main menu has a command with this key too.
+        assert!(bench.probe.key_before_menu(8, "c", &command));
+        assert_eq!(bench.used(), pressed("copy", &[]));
+        // The picker leaves the other keys to the menu.
+        assert!(!bench.probe.key_before_menu(12, "q", &command));
+        assert_eq!(bench.used(), []);
         // A key that is held down must not answer the next question as well.
         bench.probe.key(RETURN, "\r", &[], true);
         assert_eq!(bench.used(), []);
