@@ -351,6 +351,14 @@ fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<(
         presenter.PreviewKeyUp(handler(move |_: &IInspectable, _: &KeyRoutedEventArgs| {
             name_for(&this, &keys::held())
         })),
+    )?;
+    // The user lets go of the shortcut for the menu while the menu opens. It
+    // hears nothing of that before it has the keyboard.
+    let this = menu.clone();
+    keep(
+        presenter.GotFocus(handler(move |_: &IInspectable, _: &RoutedEventArgs| {
+            name_for(&this, &keys::held_now())
+        })),
     )
 }
 

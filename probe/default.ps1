@@ -161,12 +161,13 @@ Shoot "default-page" 0 0 $screen.Width $screen.Height
 $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings"
 $page = $A::RootElement.FindFirst($Scope::Children, $is)
 if ($page) {
-  Tree $page 0
   # The button that Windows 11 has for the whole browser.
   $all = New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Button)
-  $button = $page.FindAll($Scope::Descendants, $all) | Where-Object { $_.Current.Name -like "*default*" } | Select-Object -First 1
+  $button = $page.FindAll($Scope::Descendants, $all) | Where-Object { $_.Current.AutomationId -like "*DefaultBrowser*_Button" } | Select-Object -First 1
   if ($button) { "pressing '$($button.Current.Name)'"; Use $button } else { "no button for the default" }
   Start-Sleep -Seconds 5
+  $again = $A::RootElement.FindFirst($Scope::Children, $is)
+  if ($again) { Tree $again 0 | Select-Object -First 60 }
   Shoot "default-chosen" 0 0 $screen.Width $screen.Height
 } else { "no page of Windows" }
 Choices "after"

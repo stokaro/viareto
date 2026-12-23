@@ -1098,6 +1098,8 @@ mod windows {
                         .all(|place| place[0] >= left && place[2] <= right)
                 );
             }
+            // The next window of this kind opens as large as this one was.
+            bench.probe.resize(surface, 860.0, 480.0);
             bench.quiet();
         }
     }
@@ -1415,6 +1417,21 @@ mod windows {
         probe::let_go(ALT);
         assert_eq!(changes, [wanted]);
         bench.probe.wait(Duration::from_millis(600));
+        // The key was part of the shortcut that opened the menu. It goes up
+        // before the menu is there, while it opens, or later.
+        for held in [0, 20, 50, 100, 200, 400, 800] {
+            probe::hold(ALT);
+            WindowsShell.open_menu();
+            std::thread::sleep(Duration::from_millis(held));
+            probe::let_go(ALT);
+            bench.probe.wait(Duration::from_millis(600));
+            let names = bench.probe.menu();
+            assert!(names.contains(&command.label), "{held} ms: {names:?}");
+            assert!(!names.contains(&other.label), "{held} ms: {names:?}");
+            probe::keys(&[ESCAPE]);
+            bench.probe.wait(Duration::from_millis(600));
+        }
+        bench.quiet();
     }
 
     fn the_icon_comes_and_goes(bench: &mut Bench) {
