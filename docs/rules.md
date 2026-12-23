@@ -81,7 +81,7 @@ Shift with a choice in the picker, or the context menu of an entry, adds a rule 
 
 ## Rules in a file
 
-"Export…" on the page Rules writes all rules to a file with the ending `.viareto-rules`, and "Import…" reads one. On macOS a double click on such a file opens the same import. The file is JSON:
+"Export…" on the page Rules writes all rules to a file with the ending `.viareto-rules`, and "Import…" reads one. A double click on such a file opens the same import, on Windows and Linux once Viareto is registered as a browser. Without a window, the file is not opened, and a message names `viareto-cli rules import`, which adds the rules. The file is JSON:
 
 ```json
 {

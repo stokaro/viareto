@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use viareto_core::history;
 use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
 use viareto_core::request::Source;
+use viareto_core::rules::file;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_script::Scripts;
 use viareto_system::handover::{self, About, Click, Resident, Sent};
@@ -108,8 +109,20 @@ fn open(click: &Click) -> Outcome {
         scripts: &Scripts,
         clock: &ProcessClock::default(),
     };
+    // Whoever opens such a file wants to see what is in it first, and that
+    // takes a window.
+    let (rules, texts): (Vec<String>, Vec<String>) = click
+        .links
+        .iter()
+        .cloned()
+        .partition(|text| file::path_of(text).is_some());
+    for file in &rules {
+        messages.push(format!(
+            "no window can show the rules in {file}; add them with viareto-cli rules import"
+        ));
+    }
     let arrival = Arrival {
-        texts: click.links.clone(),
+        texts,
         channel: click.channel,
         keys: click.keys(),
         source: Source::Unknown("the sender did not say".to_owned()),
@@ -117,7 +130,7 @@ fn open(click: &Click) -> Outcome {
     };
     let mut routed = work::route(arrival, &settings, ports, platform, None);
     messages.append(&mut routed.messages);
-    let mut lost = routed.lost;
+    let mut lost = routed.lost + rules.len();
     if let Some(question) = routed.question {
         let mut opened = work::answer(question, None, &settings, ports, platform, None);
         messages.append(&mut opened.messages);

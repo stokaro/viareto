@@ -12,6 +12,7 @@ use viareto_core::link::OWN_SCHEME;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
 };
+use viareto_core::rules::file::EXTENSION;
 use viareto_core::target::AppId;
 use windows_registry::CURRENT_USER;
 
@@ -29,11 +30,20 @@ const FILE: &str = "ViaretoHTML";
 const CLASSES: &[(&str, &str)] = &[
     (LINK, "Viareto Link"),
     (FILE, "Viareto HTML Document"),
+    RULES,
     (OWN_SCHEME, "URL:Viareto Command"),
 ];
+/// The class for a file with rules. Nothing else opens one, so the ending
+/// names its class itself, and the user has nothing to choose.
+const RULES: (&str, &str) = ("ViaretoRules", "Viareto Rules");
 const FILES: &[&str] = &[".htm", ".html", ".shtml", ".xht", ".xhtml"];
 
 const SETTINGS: &str = "ms-settings:defaultapps?registeredAppUser=Viareto";
+
+/// The key for the ending of a file with rules.
+fn ending() -> String {
+    format!(r"Software\Classes\.{EXTENSION}")
+}
 
 /// Registers a program as a browser of this user. No administrator is
 /// needed.
@@ -79,12 +89,13 @@ impl Registrar {
         for &(class, label) in CLASSES {
             let key = format!(r"Software\Classes\{class}");
             self.set(&key, "", label)?;
-            if class != FILE {
+            if class != FILE && class != RULES.0 {
                 self.set(&key, "URL Protocol", "")?;
             }
             self.set(&format!(r"{key}\DefaultIcon"), "", &icon)?;
             self.set(&format!(r"{key}\shell\open\command"), "", &open)?;
         }
+        self.set(&ending(), "", RULES.0)?;
         self.set(CLIENT, "", NAME)?;
         self.set(&format!(r"{CLIENT}\DefaultIcon"), "", &icon)?;
         self.set(
@@ -131,7 +142,7 @@ impl Registrar {
         }
         let classes = CLASSES.iter();
         let classes = classes.map(|(class, _)| format!(r"Software\Classes\{class}"));
-        for path in classes.chain([CLIENT.to_owned()]) {
+        for path in classes.chain([ending(), CLIENT.to_owned()]) {
             let path = format!("{}{path}", self.root);
             if CURRENT_USER.open(&path).is_ok() {
                 CURRENT_USER.remove_tree(&path).map_err(failed)?;
@@ -230,6 +241,19 @@ mod tests {
         assert_eq!(own.get_string("URL Protocol").unwrap(), "");
         let open = CURRENT_USER.open(format!(r"{class}\shell\open\command"));
         assert_eq!(open.unwrap().get_string("").unwrap(), app.command);
+        // And so does the one for a file with rules.
+        let class = CURRENT_USER.open(format!(r"{root}\Software\Classes\.viareto-rules"));
+        let class = class.unwrap().get_string("").unwrap();
+        let class = format!(r"{root}\Software\Classes\{class}");
+        assert!(
+            CURRENT_USER
+                .open(&class)
+                .unwrap()
+                .get_string("URL Protocol")
+                .is_err()
+        );
+        let open = CURRENT_USER.open(format!(r"{class}\shell\open\command"));
+        assert_eq!(open.unwrap().get_string("").unwrap(), app.command);
         // Viareto never offers itself.
         assert!(system.browsers().unwrap().is_empty());
 
@@ -241,6 +265,8 @@ mod tests {
             r"Software\Classes\ViaretoURL",
             r"Software\Classes\ViaretoHTML",
             r"Software\Classes\viareto",
+            r"Software\Classes\ViaretoRules",
+            r"Software\Classes\.viareto-rules",
         ] {
             assert!(
                 CURRENT_USER.open(format!(r"{root}\{path}")).is_err(),

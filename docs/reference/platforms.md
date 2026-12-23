@@ -42,6 +42,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 - A desktop entry lists `x-scheme-handler/http` and `x-scheme-handler/https` in `MimeType`. `%u` passes one link, `%U` several. <https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html>
 - With `DBusActivatable=true` the desktop calls `org.freedesktop.Application.Open` on the running application, with an activation token in the platform data. <https://specifications.freedesktop.org/desktop-entry/latest/dbus.html>
+- A type of file comes from an XML file in `mime/packages` of a data folder, and counts after `update-mime-database` has run there. A desktop entry then lists the type in `MimeType` like a scheme. <https://specifications.freedesktop.org/shared-mime-info/latest/>
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
 - `xdg-settings get default-web-browser` does not name an application whose `Exec` has the program in quotes, even when it needs none. Observed with Debian 13 on 22 December 2026.
