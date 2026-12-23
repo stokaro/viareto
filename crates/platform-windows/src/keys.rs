@@ -16,11 +16,41 @@ const MODIFIERS: [(Modifier, &[u16], &str); 4] = [
 
 /// The modifiers that the user holds.
 pub fn held() -> Vec<Modifier> {
-    let is_down = |keys: &[u16]| keys.iter().any(|key| win32::is_down(*key));
+    held_by(win32::is_down)
+}
+
+fn held_by(is_down: impl Fn(u16) -> bool) -> Vec<Modifier> {
+    let is_down = |keys: &[u16]| keys.iter().any(|key| is_down(*key));
     let held = MODIFIERS.iter().filter(|(_, keys, _)| is_down(keys));
     let mut held: Vec<Modifier> = held.map(|(modifier, _, _)| *modifier).collect();
     held.sort_unstable();
     held
+}
+
+/// The same while no key is being handled, such as when a window opens.
+pub fn held_now() -> Vec<Modifier> {
+    held_by(win32::is_down_now)
+}
+
+/// What a key types without another one: a small letter of the user's layout,
+/// and the Latin one that the layout keeps for shortcuts.
+pub fn letters(key: VirtualKey, code: u32) -> Vec<char> {
+    let digit = key.0 - VirtualKey::NumberPad0.0;
+    if let Some(digit) = u32::try_from(digit)
+        .ok()
+        .and_then(|digit| char::from_digit(digit, 10))
+    {
+        return vec![digit];
+    }
+    let typed = u16::try_from(code).ok().and_then(win32::typed);
+    let mut letters: Vec<char> = typed.into_iter().flat_map(char::to_lowercase).collect();
+    let latin = u8::try_from(key.0).ok().map(char::from);
+    letters.extend(
+        latin
+            .filter(char::is_ascii_uppercase)
+            .map(|letter| letter.to_ascii_lowercase()),
+    );
+    letters
 }
 
 /// The modifier that a key is.
