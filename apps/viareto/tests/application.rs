@@ -42,6 +42,22 @@ mod on {
       ]
     }"#;
 
+    /// Asks the window that Windows talks to whether the session may end, and
+    /// says then that it does.
+    const END_OF_SESSION: &str = r#"
+        $ErrorActionPreference = "Stop"
+        Add-Type -Namespace Viareto -Name Window -MemberDefinition '
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          public static extern IntPtr FindWindow(string kind, IntPtr title);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wide, IntPtr narrow);'
+        $window = [Viareto.Window]::FindWindow("ViaretoTray", [IntPtr]::Zero)
+        if ($window -eq [IntPtr]::Zero) { throw "no window" }
+        $may = [Viareto.Window]::SendMessage($window, 0x11, [IntPtr]::Zero, [IntPtr]::Zero)
+        if ($may -ne [IntPtr]1) { throw "it wants to stay" }
+        [void][Viareto.Window]::SendMessage($window, 0x16, [IntPtr]1, [IntPtr]::Zero)
+    "#;
+
     pub fn main() {
         let program = std::env::current_exe().expect("this program has a path");
         if program.file_stem().is_some_and(|name| name == FAKE) {
@@ -187,15 +203,15 @@ mod on {
             resident
         }
 
-        /// Asks it to end, as an installer does, and waits for that.
+        /// Tells it that the session ends, as Windows does, and waits for
+        /// its end.
         fn end(mut self) -> Output {
-            let child = self.0.take().unwrap();
-            let asked = Command::new("taskkill")
-                .args(["/PID", &child.id().to_string()])
+            let told = Command::new("powershell")
+                .args(["-NoProfile", "-Command", END_OF_SESSION])
                 .output()
                 .unwrap();
-            assert!(asked.status.success(), "{asked:?}");
-            finished(child, &["the application"])
+            assert!(told.status.success(), "{told:?}");
+            finished(self.0.take().unwrap(), &["the application"])
         }
     }
 
