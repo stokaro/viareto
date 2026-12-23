@@ -2,13 +2,13 @@
 //! from what the system has.
 
 use viareto_core::catalog::is_built;
-use viareto_core::choice;
+use viareto_core::choice::{self, Choice};
 use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
 use viareto_core::settings::{Settings, TrayIcon};
 use viareto_core::target::Target;
 use viareto_ui_model::{
-    Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Symbol, Tone, Tray,
+    Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Submenu, Symbol, Tone, Tray,
 };
 
 use super::place;
@@ -24,6 +24,7 @@ pub const FEEDBACK: &str = "feedback";
 pub const QUIT: &str = "quit";
 const PRIMARY: &str = "primary";
 const ASK: &str = "primary/prompt";
+const START: &str = "start";
 
 /// The modifier of the menu's shortcuts.
 const fn command(platform: Platform) -> Modifier {
@@ -86,8 +87,10 @@ pub fn describe(
         let mut entry = Command::new(key, &choice.name)
             .icon(place::icon(&choice.place))
             .badge(place::chosen_badge(&choice.place, settings))
-            .checked(checked)
-            .alternate(Modifier::Alt, format!("Start {}", choice.name));
+            .checked(checked);
+        if seen.keys_unknown.is_none() {
+            entry = entry.alternate(Modifier::Alt, format!("Start {}", choice.name));
+        }
         entry.shortcut = digit.map(shortcut);
         entries.push(entry.into());
     }
@@ -101,6 +104,23 @@ pub fn describe(
             .shortcut(shortcut('0'))
             .into(),
     );
+    // Nobody can tell that a key is held, so the second meaning of the entries
+    // needs a place of its own.
+    if seen.keys_unknown.is_some() && !choices.is_empty() {
+        let start = |choice: &Choice| {
+            let key = Key::from(START).part(&place::key(&choice.place));
+            Command::new(key, &choice.name)
+                .icon(place::icon(&choice.place))
+                .badge(place::chosen_badge(&choice.place, settings))
+                .into()
+        };
+        entries.push(Entry::Submenu(Submenu {
+            label: "Start a Browser".into(),
+            icon: None,
+            enabled: true,
+            entries: choices.iter().map(start).collect(),
+        }));
+    }
 
     entries.push(Entry::Separator);
     if is_built("clipboard.open", platform) {
@@ -141,9 +161,10 @@ pub fn describe(
     }
 }
 
-/// What a menu entry stands for: a place, or the picker.
+/// What a menu entry stands for: a place, a place to start, or the picker.
 pub enum Entered {
     Place(Place),
+    Start(Place),
     Ask,
 }
 
@@ -152,9 +173,14 @@ pub fn entered(key: &Key, settings: &Settings, seen: &Seen) -> Option<Entered> {
     if key.as_str() == ASK {
         return Some(Entered::Ask);
     }
-    let name = key.as_str().strip_prefix(PRIMARY)?.strip_prefix('/')?;
+    let (group, name) = key.as_str().split_once('/')?;
+    let entered = match group {
+        PRIMARY => Entered::Place,
+        START => Entered::Start,
+        _ => return None,
+    };
     choice::shown(settings, &seen.browsers)
         .into_iter()
         .find(|choice| place::key(&choice.place) == name)
-        .map(|choice| Entered::Place(choice.place))
+        .map(|choice| entered(choice.place))
 }
