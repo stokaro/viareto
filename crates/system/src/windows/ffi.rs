@@ -17,17 +17,14 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, LPARAM, PROPERTYKEY,
-    SYSTEMTIME, SetHandleInformation,
+    CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, LPARAM, SYSTEMTIME,
+    SetHandleInformation,
 };
 use windows::Win32::Globalization::{
     DATE_LONGDATE, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
-use windows::Win32::Storage::EnhancedStorage::{
-    PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath,
-};
 use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -44,9 +41,8 @@ use windows::Win32::System::Time::{
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Shell::{
     ASSOCF_IS_PROTOCOL, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_PROGID,
-    AssocQueryStringW, FOLDERID_AppsFolder, IShellItem2, KF_FLAG_DONT_VERIFY, SHCNE_ASSOCCHANGED,
-    SHCNF_IDLIST, SHChangeNotify, SHCreateItemFromParsingName, SHCreateItemInKnownFolder,
-    SHLoadIndirectString, SIGDN_NORMALDISPLAY, ShellExecuteW,
+    AssocQueryStringW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHLoadIndirectString,
+    ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW,
@@ -173,67 +169,6 @@ pub fn open(link: &str) -> Result<(), String> {
     } else {
         Err(windows::core::Error::from_thread().message())
     }
-}
-
-/// What the shell says about an app or about a shortcut to one.
-#[derive(Clone, Debug)]
-pub struct Item {
-    pub name: String,
-    /// What the task bar groups the windows of the app by.
-    pub id: Option<String>,
-    /// A packaged app has none.
-    pub program: Option<PathBuf>,
-    pub arguments: String,
-}
-
-/// An app in the folder of all apps, which holds what the start menu shows.
-pub fn installed_app(id: &str) -> Option<Item> {
-    let _com = Com::start();
-    // SAFETY: the text lives until the call returns, and the item counts its
-    // references.
-    let item: IShellItem2 = unsafe {
-        SHCreateItemInKnownFolder(
-            &FOLDERID_AppsFolder,
-            KF_FLAG_DONT_VERIFY,
-            &HSTRING::from(id),
-        )
-    }
-    .ok()?;
-    about(&item)
-}
-
-/// An app from a panel: a program, a shortcut, or an entry of the folder of
-/// all apps.
-pub fn app_item(path: &Path) -> Option<Item> {
-    let _com = Com::start();
-    // SAFETY: as in `installed_app`.
-    let item: IShellItem2 =
-        unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }.ok()?;
-    about(&item)
-}
-
-fn about(item: &IShellItem2) -> Option<Item> {
-    /// Copies the text and gives it back to the system.
-    fn copied(text: windows::core::Result<PWSTR>) -> Option<String> {
-        let text = text.ok()?;
-        // SAFETY: the system allocated the text, which ends with a null, and
-        // it is freed once.
-        let copy = unsafe {
-            let copy = String::from_utf16_lossy(text.as_wide());
-            CoTaskMemFree(Some(text.0.cast()));
-            copy
-        };
-        Some(copy).filter(|copy| !copy.is_empty())
-    }
-    // SAFETY: the keys are constants.
-    let get = |key: &PROPERTYKEY| copied(unsafe { item.GetString(key) });
-    Some(Item {
-        // SAFETY: the call takes a plain number.
-        name: copied(unsafe { item.GetDisplayName(SIGDN_NORMALDISPLAY) })?,
-        id: get(&PKEY_AppUserModel_ID),
-        program: get(&PKEY_Link_TargetParsingPath).map(PathBuf::from),
-        arguments: get(&PKEY_Link_Arguments).unwrap_or_default(),
-    })
 }
 
 /// The class that opens links with this scheme, by the user's choice.

@@ -224,7 +224,7 @@ pub const FEATURES: &[Feature] = &[
             built(
                 "The web app's application bundle. One of a Chromium browser gets its links through the browser",
             ),
-            built("The entry of the installed web app in the start menu"),
+            planned("The browser's app-id launch for the installed web app", 12),
             built("The desktop entry of the installed web app"),
         ],
     },
@@ -783,7 +783,6 @@ mod tests {
                     "browsers.new-window",
                     "browsers.background",
                     "browsers.launch-only",
-                    "browsers.web-apps",
                     "rules.match-domain",
                     "rules.match-hostname",
                     "rules.match-prefix",
