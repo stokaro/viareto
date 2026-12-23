@@ -85,6 +85,18 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - Linux: an X server returns the modifiers with the pointer's position. Under Wayland an application only sees keys while its own window has the focus. <https://wayland.app/protocols/wayland#wl_keyboard> The login manager knows the lock state as `LockedHint`, if the desktop sets it. <https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html>
 - The key for the alternative browser is Fn on macOS, as in the reference. Shift stands in for it on Windows and Linux until [#18](https://github.com/stokaro/viareto/issues/18) has tried it with real apps, some of which give Shift-click a meaning of their own.
 
+## Shortcuts for every app
+
+- macOS: `RegisterEventHotKey` needs no permission, and the program hears of its own keys only. `CGEventTap` and a global event monitor would need one. The functions are not thread safe (`CarbonEvents.h` in the SDK).
+- With `kEventHotKeyExclusive` the program is the only one that gets the press, and a second registration with this option fails with -9878. The header also promises an error when another program has the same keys without the option. That did not happen: the registration went through. Observed on macOS 27.3 on 23 December 2026.
+- `CopySymbolicHotKeys` lists the shortcuts in the Keyboard settings of the system with their keys and whether they are on, but not what they do. The arrow and function keys have the flag of the Fn key there. A letter with this flag is a combination with the Globe key.
+- While a menu is open, AppKit does not dispatch the presses. They wait in the queue of the Event Manager, and without help they arrive after the menu has closed. `ReceiveNextEvent` takes them from there in the meantime. Observed on macOS 15.8 and 26.7 in December 2026, with keys that a program pressed.
+- A shortcut with F1 to F19 is registered without the Fn flag, although a press has it: the system adds the flag to both sides. It does not count F20 among these keys. A press of F19 without the flag did not arrive, nor one of F20 with it. `CGEventCreateKeyboardEvent` shows which keys have the flag. Observed on the same systems with F19 and F20.
+- `PushSymbolicHotKeyMode`, which would keep the system's shortcuts away while a field records, works only for a program with access to Accessibility, says the header.
+- macOS 15.0 refused shortcuts that have Option, Shift or both and no other modifier, for all programs in the App Sandbox. An engineer of Apple called that intended, against programs that read passwords. <https://developer.apple.com/forums/thread/763878> Reports disagree about whether 15.2 allows them again. Viareto refuses them in any case, because these keys type characters.
+- Windows: `RegisterHotKey` fails when another program has the keys. Combinations with the Windows key are reserved for the system, and F12 for a debugger. <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey>
+- Linux: an X server lets one program grab a key. Under Wayland the GlobalShortcuts portal asks the user, who can choose other keys. <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html>
+
 ## The clipboard
 
 - macOS has no message about a change of the clipboard. A program compares `NSPasteboard.changeCount` from time to time, or calls `PasteboardSynchronize`, which needs no AppKit. <https://developer.apple.com/documentation/appkit/nspasteboard/changecount>

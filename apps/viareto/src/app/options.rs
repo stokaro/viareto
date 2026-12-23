@@ -15,6 +15,7 @@ use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
 use viareto_core::settings::{IconSize, Settings, TrayIcon, Use, default_alternative_key};
+use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
@@ -25,14 +26,18 @@ use super::place;
 use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES};
 use super::services::{self, APPS};
+use super::shortcuts::{self, Shortcuts};
 use crate::work::Seen;
 
 pub const GENERAL: &str = "general";
 const BROWSERS: &str = "browsers";
 const PICKER: &str = "picker";
 const LINKS: &str = "links";
+const SHORTCUTS: &str = "shortcuts";
 const ADVANCED: &str = "advanced";
-const PAGES: [&str; 7] = [GENERAL, BROWSERS, PICKER, LINKS, APPS, RULES, ADVANCED];
+const PAGES: [&str; 8] = [
+    GENERAL, BROWSERS, PICKER, LINKS, APPS, RULES, SHORTCUTS, ADVANCED,
+];
 
 const PRIMARY: &str = "primary";
 const ALTERNATIVE: &str = "alternative";
@@ -268,6 +273,8 @@ pub enum Wish {
     NameApp(PathBuf),
     ReadRules(PathBuf),
     WriteRules(PathBuf),
+    /// Makes these keys the shortcut of a command, if they are free.
+    Record(Command, Shortcut),
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -389,6 +396,7 @@ impl Window {
         settings: &Settings,
         seen: &Seen,
         attempt: &Attempt,
+        shortcuts: &Shortcuts,
         platform: Platform,
     ) -> (Content, Option<Dialog>) {
         let page = |key: &str, label: &str, symbol, sections| {
@@ -423,6 +431,12 @@ impl Window {
                     "Rules",
                     Symbol::Rule,
                     rules::describe(settings, seen, self.selected(rules::LIST), platform),
+                ),
+                page(
+                    SHORTCUTS,
+                    "Shortcuts",
+                    Symbol::Keyboard,
+                    shortcuts.describe(&settings.shortcuts),
                 ),
                 page(
                     ADVANCED,
@@ -707,7 +721,15 @@ impl Window {
                     _ => Wish::Nothing,
                 }
             }
-            Change::Recorded(_) | Change::Copied(_) => Wish::Nothing,
+            Change::Recorded(keys) => match (shortcuts::command(key), keys) {
+                (Some(command), Some(keys)) => shortcuts::recorded(keys)
+                    .map_or(Wish::Nothing, |keys| Wish::Record(command, keys)),
+                (Some(command), None) => {
+                    self::change(move |settings| settings.shortcuts.set(command, None))
+                }
+                (None, _) => Wish::Nothing,
+            },
+            Change::Copied(_) => Wish::Nothing,
         }
     }
 
@@ -1297,9 +1319,10 @@ mod tests {
     fn names(value: &serde_json::Value, path: &str, found: &mut Vec<(String, String)>) {
         match value {
             // A destination is one setting, and so are the choices for the
-            // services.
+            // services and the keys of a shortcut.
             serde_json::Value::Object(fields)
-                if !["primary", "alternative", "apps"].contains(&path) =>
+                if !["primary", "alternative", "apps"].contains(&path)
+                    && !path.starts_with("shortcuts.") =>
             {
                 for (name, value) in fields {
                     let path = if path.is_empty() {
@@ -1349,6 +1372,7 @@ mod tests {
                 }
                 changes
             }
+            Control::Shortcut(_) => vec![Change::Recorded(None)],
             _ => Vec::new(),
         }
     }
@@ -1357,7 +1381,12 @@ mod tests {
     fn every_setting_has_exactly_one_row() {
         use viareto_core::ports::Catalog as _;
         use viareto_core::ports::fake::FakeSystem;
+        use viareto_core::shortcuts::Place;
 
+        let keys = |place| {
+            let held = [HeldKey::Control, HeldKey::Alt].into_iter().collect();
+            Some(Shortcut::new(held, Place::find(place)?))
+        };
         for platform in Platform::ALL {
             let settings = Settings {
                 primary: Some(Target::browser("firefox")),
@@ -1370,6 +1399,12 @@ mod tests {
                     ..Default::default()
                 },
                 apps: [("zoom".to_owned(), Use::Off)].into(),
+                shortcuts: viareto_core::settings::Shortcuts {
+                    menu: keys("KeyM"),
+                    open_copied: keys("KeyO"),
+                    open_copied_alternative: keys("KeyP"),
+                    ..Default::default()
+                },
                 ..Settings::default()
             };
             let seen = Seen {
@@ -1377,9 +1412,13 @@ mod tests {
                 ..Seen::default()
             };
             let mut window = Window::new(None);
-            let (Content::Form(form), None) =
-                window.describe(&settings, &seen, &Attempt::None, platform)
-            else {
+            let (Content::Form(form), None) = window.describe(
+                &settings,
+                &seen,
+                &Attempt::None,
+                &Shortcuts::default(),
+                platform,
+            ) else {
                 panic!("the settings are a form");
             };
             let before = all_settings(&settings);

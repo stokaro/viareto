@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Event, Frame, Surface};
+use crate::{Event, Frame, Key, Shortcut, Surface};
 
 /// What a shell tells the application.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -30,8 +30,32 @@ pub enum Signal {
     /// The answer to [`Shell::claim_links`]: Viareto is the default browser
     /// now, or why it is not. The user can refuse, too.
     Claimed(Result<(), String>),
+    /// The user pressed the shortcut with this key, in any app. When the menu
+    /// of the tray was open, it has closed for that.
+    Shortcut { key: Key, closed_menu: bool },
+    /// The answer to [`Shell::listen`]: what became of each shortcut.
+    Listening(Vec<Listened>),
     /// Something the application asked for did not work.
     Failed(String),
+}
+
+/// Whether the system listens for a shortcut now.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Listened {
+    pub key: Key,
+    pub shortcut: Shortcut,
+    pub result: Result<(), Taken>,
+}
+
+/// Why a shortcut does not work.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Taken {
+    /// The system has a command of its own with these keys.
+    BySystem,
+    /// Another app was first.
+    ByApp,
+    /// Something else, in the words of the system.
+    Otherwise(String),
 }
 
 /// Links or files from the system.
@@ -67,6 +91,14 @@ pub trait Shell {
     fn claim_links(&self) -> bool {
         false
     }
+
+    /// From now on these shortcuts work in every app, and no others. Nothing
+    /// changes for one that is there already. The answer is
+    /// [`Signal::Listening`].
+    fn listen(&self, _shortcuts: &[(Key, Shortcut)]) {}
+
+    /// Opens the menu of the tray, wherever the user is.
+    fn open_menu(&self) {}
 
     /// Ends the program.
     fn quit(&self);

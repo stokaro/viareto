@@ -21,7 +21,7 @@ mod native;
 use std::fmt;
 
 use objc2::MainThreadMarker;
-use viareto_ui_model::{Frame, Shell, Signal, Surface};
+use viareto_ui_model::{Frame, Key, Shell, Shortcut, Signal, Surface};
 
 /// Drives the shell without anything on the screen, for the tests.
 #[cfg(feature = "probe")]
@@ -52,6 +52,15 @@ impl Shell for MacShell {
     fn claim_links(&self) -> bool {
         native::on_main(native::claim_links);
         true
+    }
+
+    fn listen(&self, shortcuts: &[(Key, Shortcut)]) {
+        let shortcuts = shortcuts.to_vec();
+        native::on_main(move |mtm| native::listen(shortcuts, mtm));
+    }
+
+    fn open_menu(&self) {
+        native::on_main(native::open_menu);
     }
 
     fn quit(&self) {

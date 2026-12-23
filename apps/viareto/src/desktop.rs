@@ -130,6 +130,8 @@ fn serve<S: Shell>(
                     });
                 }
                 Effect::Tidy(options) => tidier.set(options),
+                Effect::Listen(shortcuts) => shell.listen(&shortcuts),
+                Effect::OpenMenu => shell.open_menu(),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
                     shell.quit();

@@ -627,7 +627,7 @@ fn rules() -> Page {
 }
 
 fn shortcuts() -> Page {
-    let open = with(&[Modifier::Control, Modifier::Alt], 'o');
+    let open = Shortcut::new(&[Modifier::Control, Modifier::Alt], KeyName::Place("KeyO"));
     Page::new(
         "shortcuts",
         "Shortcuts",

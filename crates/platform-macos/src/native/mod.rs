@@ -14,6 +14,9 @@
 //!   a control does not keep it alive.
 //! - [`STATE`] is never borrowed while AppKit runs a menu, an alert or an
 //!   event handler of ours, because each of them can call back.
+//! - The functions of HIToolbox that AppKit has no words for are declared in
+//!   [`hot_keys`] and [`keyboard`], as the headers have them. They run on the
+//!   main thread only.
 #![allow(unsafe_code)]
 
 mod alert;
@@ -22,12 +25,15 @@ mod controls;
 mod events;
 mod files;
 mod form;
+mod hot_keys;
 mod images;
+mod keyboard;
 mod list;
 mod menu;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
+mod recorder;
 mod table;
 mod window;
 
@@ -39,10 +45,10 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventModifierFlags};
-use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
+use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::NSString;
 use viareto_ui_model::{
-    Action, Change, Content, Event, Frame, Key, Modifier, Serial, Signal, Surface,
+    Action, Change, Content, Event, Frame, Key, Modifier, Serial, Shortcut, Signal, Surface,
 };
 
 use events::Delegate;
@@ -58,6 +64,11 @@ struct State {
     picker: Option<picker::Panel>,
     /// The open windows with a form or a list.
     windows: Vec<window::Window>,
+    hot_keys: hot_keys::HotKeys,
+    /// Looks for shortcuts while the menu is open.
+    menu_looks: Option<CFRetained<CFRunLoopTimer>>,
+    /// The keyboard goes to a control that records a shortcut.
+    recording: Option<recorder::Recording>,
     /// The application has finished and agrees to end.
     may_quit: bool,
     /// The system waits for an answer to its request to end.
@@ -198,8 +209,16 @@ pub fn hide(surface: Surface, mtm: MainThreadMarker) {
     match surface {
         Surface::Picker => picker::hide(mtm),
         Surface::TrayMenu => menu::hide(mtm),
-        _ => window::hide(surface),
+        _ => window::hide(surface, mtm),
     }
+}
+
+pub fn listen(shortcuts: Vec<(Key, Shortcut)>, mtm: MainThreadMarker) {
+    hot_keys::listen(shortcuts, mtm);
+}
+
+pub fn open_menu(mtm: MainThreadMarker) {
+    menu::open(mtm);
 }
 
 pub fn quit(mtm: MainThreadMarker) {

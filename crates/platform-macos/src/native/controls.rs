@@ -18,10 +18,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSNotification, NSObjectProtocol};
 use viareto_ui_model::{
-    Action, Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, KeyName, Modifier,
-    Shortcut, Size, Symbol, TextField, TextKind, Tone,
+    Action, Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, Size, Symbol, TextField,
+    TextKind, Tone,
 };
 
+use super::recorder::{self, RecordButton};
 use super::{act, flags, held, images, list, menu, on_main, text, window};
 
 /// The width that text wraps at.
@@ -104,7 +105,7 @@ impl Target {
 /// Tells the application what the user did with the control of this view.
 /// Nothing is told about a view that is being changed by the shell itself,
 /// because its window is not in the state then.
-fn report(view: &NSView, change: Change) {
+pub fn report(view: &NSView, change: Change) {
     if let (Some(surface), Some(key)) = (window::surface_of(view), view.identifier()) {
         act(surface, Action::Used(Key::new(key.to_string()), change));
     }
@@ -428,13 +429,7 @@ pub fn control(
             field.setPreferredMaxLayoutWidth(WORDS);
             field.into_super().into_super()
         }
-        Control::Shortcut(_) => {
-            // Recording comes with the first shortcut that can be set. Until
-            // then the combination is text.
-            let field = label("", mtm);
-            field.setIdentifier(Some(&text(key.as_str())));
-            field.into_super().into_super()
-        }
+        Control::Shortcut(texts) => recorder::view(key, name, texts, mtm),
         Control::Buttons(buttons) => {
             let views: Vec<_> = buttons
                 .iter()
@@ -542,9 +537,9 @@ pub fn set(root: &NSView, key: &Key, enabled: bool, control: &Control, late: &mu
             }
         }
         Control::Shortcut(recorder) => {
-            if let Some(field) = view.downcast_ref::<NSTextField>() {
-                let value = recorder.shortcut.as_ref().map(written);
-                field.setStringValue(&text(value.as_deref().unwrap_or(&recorder.empty)));
+            if let Some(button) = view.downcast_ref::<RecordButton>() {
+                button.set(recorder.shortcut.as_ref());
+                button.enable(enabled);
             }
         }
         Control::Buttons(_) | Control::Items(_) | Control::Note { .. } => {}
@@ -578,40 +573,4 @@ fn set_text(view: &NSView, key: &Key, value: &str, late: &mut Late) {
             lines.setString(&text(value));
         }
     }
-}
-
-/// A combination of keys the way macOS writes it.
-fn written(shortcut: &Shortcut) -> String {
-    let signs = [
-        (Modifier::Fn, "fn "),
-        (Modifier::Control, "⌃"),
-        (Modifier::Alt, "⌥"),
-        (Modifier::Shift, "⇧"),
-        (Modifier::Command, "⌘"),
-    ];
-    let mut written: String = signs
-        .into_iter()
-        .filter(|(modifier, _)| shortcut.modifiers.contains(modifier))
-        .map(|(_, sign)| sign)
-        .collect();
-    match shortcut.key {
-        KeyName::Character(key) => written.extend(key.to_uppercase()),
-        KeyName::Function(number) => written.push_str(&format!("F{number}")),
-        KeyName::Return => written.push('↩'),
-        KeyName::Space => written.push('␣'),
-        KeyName::Tab => written.push('⇥'),
-        KeyName::Escape => written.push('⎋'),
-        KeyName::Backspace => written.push('⌫'),
-        KeyName::Delete => written.push('⌦'),
-        KeyName::Insert => written.push_str("Ins"),
-        KeyName::Home => written.push('↖'),
-        KeyName::End => written.push('↘'),
-        KeyName::PageUp => written.push('⇞'),
-        KeyName::PageDown => written.push('⇟'),
-        KeyName::Left => written.push('←'),
-        KeyName::Right => written.push('→'),
-        KeyName::Up => written.push('↑'),
-        KeyName::Down => written.push('↓'),
-    }
-    written
 }

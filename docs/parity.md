@@ -6,7 +6,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 2 | 69 | 0 |
+| macOS | 4 | 67 | 0 |
 | Windows | 1 | 65 | 5 |
 | Linux | 2 | 64 | 5 |
 
@@ -100,7 +100,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Start a browser from the menu<br>`tray.launch-browsers` | With a modifier key, a click or a number shortcut in the menu starts the browser or profile instead of selecting it. | Planned ([#16](https://github.com/stokaro/viareto/issues/16)) | Planned ([#16](https://github.com/stokaro/viareto/issues/16)) | Planned ([#16](https://github.com/stokaro/viareto/issues/16)) |
 | Choose the icon<br>`tray.icon-style` | The icon is one of several styles, or the icon of the current primary browser. | Planned ([#16](https://github.com/stokaro/viareto/issues/16)) | Planned ([#16](https://github.com/stokaro/viareto/issues/16)) | Planned ([#16](https://github.com/stokaro/viareto/issues/16)) |
 | Hide the icon<br>`tray.hide-icon` | The icon can be hidden. Starting the app again shows it for a few seconds. | Planned ([#31](https://github.com/stokaro/viareto/issues/31)) | Planned ([#31](https://github.com/stokaro/viareto/issues/31)) | Planned ([#31](https://github.com/stokaro/viareto/issues/31)) |
-| Open the menu with a shortcut<br>`tray.menu-shortcut` | A global shortcut opens the menu. | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) |
+| Open the menu with a shortcut<br>`tray.menu-shortcut` | A global shortcut opens the menu. | Built: System hot keys | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) |
 
 ## History and log
 
@@ -134,7 +134,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | --- | --- | --- | --- |
 | Change everything in a native settings window<br>`settings.window` | A settings window has panes for browsers, apps, rules, extras and advanced options. | Planned ([#17](https://github.com/stokaro/viareto/issues/17)): AppKit settings window | Planned ([#17](https://github.com/stokaro/viareto/issues/17)): Windows settings window | Planned ([#17](https://github.com/stokaro/viareto/issues/17)): libadwaita preferences window |
 | Keep, back up and reset settings<br>`settings.store` | Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data. | Built | Built | Built |
-| Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): Key grabs on X11; the GlobalShortcuts portal on Wayland |
+| Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Built: System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): Key grabs on X11; the GlobalShortcuts portal on Wayland |
 | Guide the first run<br>`settings.first-run` | A welcome window explains the app, offers start at login and asks to become the default browser. | Planned ([#19](https://github.com/stokaro/viareto/issues/19)) | Planned ([#19](https://github.com/stokaro/viareto/issues/19)) | Planned ([#19](https://github.com/stokaro/viareto/issues/19)) |
 | Help with a support request<br>`settings.support` | A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service. | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) |
 

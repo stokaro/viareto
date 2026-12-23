@@ -19,11 +19,12 @@ mod mac {
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-    use viareto_platform_macos::{MacShell, probe::Probe};
+    use viareto_platform_macos::MacShell;
+    use viareto_platform_macos::probe::{Probe, holds_modifiers, may_press, press_for_real};
     use viareto_ui_model::{
         Action, Button, ButtonRole, Change, Content, Control, Dialog, Entry, Event, Form, Items,
-        Modifier, Picker, Row, Screen, Section, Sheet, Shell as _, Signal, Surface, TextField,
-        samples,
+        KeyName, Listened, Modifier, Picker, Row, Screen, Section, Sheet, Shell as _, Shortcut,
+        Signal, Surface, Taken, TextField, samples,
     };
 
     const RETURN: u16 = 36;
@@ -32,6 +33,8 @@ mod mac {
     const ESCAPE: u16 = 53;
     const RIGHT: u16 = 124;
     const LEFT: u16 = 123;
+    const DOWN: u16 = 125;
+    const F5: u16 = 96;
 
     struct Bench {
         probe: Probe,
@@ -563,7 +566,14 @@ mod mac {
     }
 
     fn nothing_in_the_settings_is_cut_off(bench: &mut Bench) {
-        for page in ["general", "browsers", "picker", "links", "advanced"] {
+        for page in [
+            "general",
+            "browsers",
+            "picker",
+            "links",
+            "shortcuts",
+            "advanced",
+        ] {
             bench.settings(page, |_| {});
             let Content::Form(form) = &bench.screen.as_ref().unwrap().frame().content else {
                 unreachable!("the window has a form");
@@ -588,6 +598,337 @@ mod mac {
                 assert!(x + w <= width - 20.0 && y + h <= height - 10.0, "{key}");
             }
         }
+    }
+
+    /// The number of the key that types an O on most keyboards.
+    const O: u16 = 31;
+    const BACKSPACE: u16 = 51;
+    const CONTROL_ALT: [Modifier; 2] = [Modifier::Control, Modifier::Alt];
+
+    fn combination(held: &[Modifier], place: &'static str) -> Shortcut {
+        Shortcut::new(held, KeyName::Place(place))
+    }
+
+    fn a_shortcut_is_recorded(bench: &mut Bench) {
+        const MENU: &str = "key-menu";
+        let has = |bench: &Bench, line: &str| bench.lines().contains(&line.to_owned());
+        let press = |bench: &Bench, code, held: &[Modifier]| {
+            bench.probe.key_in_app(SETTINGS, code, held, true, false);
+        };
+        let release = |bench: &Bench, code, held: &[Modifier]| {
+            bench.probe.key_in_app(SETTINGS, code, held, false, false);
+        };
+        bench.settings("shortcuts", |_| {});
+        for line in [
+            "(Open the menu: None)",
+            "(Open the copied link: ⌃⌥O)",
+            "(Clear: Open the copied link)",
+            "Another shortcut of Viareto uses these keys.",
+        ] {
+            assert!(has(bench, line), "{line}: {:#?}", bench.lines());
+        }
+        assert!(!has(bench, "(Clear: Open the menu)"));
+
+        assert!(bench.probe.press(SETTINGS, MENU));
+        assert!(has(bench, "(Open the menu: Press the keys)"));
+        bench.probe.hold_in_app(SETTINGS, &[Modifier::Control]);
+        assert!(has(bench, "(Open the menu: ⌃)"));
+        bench.probe.hold_in_app(SETTINGS, &CONTROL_ALT);
+        press(bench, O, &CONTROL_ALT);
+        bench
+            .probe
+            .key_in_app(SETTINGS, O, &CONTROL_ALT, true, true);
+        assert!(has(bench, "(Open the menu: ⌃⌥O)"));
+        // The keyboard still repeats the keys, and the system would take that
+        // for a press of the new shortcut.
+        assert_eq!(bench.changes(), []);
+        release(bench, O, &CONTROL_ALT);
+        let open = combination(&CONTROL_ALT, "KeyO");
+        assert_eq!(
+            bench.changes(),
+            change(MENU, Change::Recorded(Some(open.clone())))
+        );
+        // The recording is over.
+        press(bench, O, &CONTROL_ALT);
+        release(bench, O, &CONTROL_ALT);
+        assert_eq!(bench.changes(), []);
+
+        // The Escape key gives the old one back, and so does another page.
+        let recorded = |form: &mut Form| {
+            if let Control::Shortcut(recorder) = &mut row(form, MENU).control {
+                recorder.shortcut = Some(open.clone());
+            }
+        };
+        bench.update(recorded, None);
+        assert!(bench.probe.press(SETTINGS, MENU));
+        press(bench, ESCAPE, &[]);
+        assert!(has(bench, "(Open the menu: ⌃⌥O)"));
+        assert!(bench.probe.press(SETTINGS, MENU));
+        bench.update(|form| form.page = "general".into(), None);
+        press(bench, O, &CONTROL_ALT);
+        release(bench, O, &CONTROL_ALT);
+        assert_eq!(bench.changes(), []);
+        bench.update(|form| form.page = "shortcuts".into(), None);
+
+        // Two ways to remove it.
+        assert!(bench.probe.press(SETTINGS, MENU));
+        press(bench, BACKSPACE, &[]);
+        assert_eq!(bench.changes(), change(MENU, Change::Recorded(None)));
+        assert!(has(bench, "(Open the menu: None)"));
+        bench.update(
+            |form| row(form, MENU).problem = Some("Not now.".into()),
+            None,
+        );
+        assert!(bench.probe.press(SETTINGS, "remove:key-open-copied"));
+        assert_eq!(
+            bench.changes(),
+            change("key-open-copied", Change::Recorded(None))
+        );
+        // A key without a place, such as the one for the volume, is no
+        // shortcut.
+        assert!(bench.probe.press(SETTINGS, MENU));
+        press(bench, 72, &CONTROL_ALT);
+        release(bench, 72, &CONTROL_ALT);
+        assert!(has(bench, "(Open the menu: Press the keys)"));
+        MacShell.hide(SETTINGS);
+        bench.wait();
+    }
+
+    fn pressed_keys(key: &str) -> Signal {
+        Signal::Shortcut {
+            key: key.into(),
+            closed_menu: false,
+        }
+    }
+
+    /// What the shell has told about shortcuts since the last call.
+    fn heard(bench: &Bench) -> Vec<Signal> {
+        bench.wait();
+        let mut signals = std::mem::take(&mut *bench.signals.borrow_mut());
+        signals.retain(|signal| matches!(signal, Signal::Listening(_) | Signal::Shortcut { .. }));
+        signals
+    }
+
+    fn listening(entries: &[(&str, &Shortcut, Result<(), Taken>)]) -> Vec<Signal> {
+        let listened = entries.iter().map(|(key, shortcut, result)| Listened {
+            key: (*key).into(),
+            shortcut: (*shortcut).clone(),
+            result: result.clone(),
+        });
+        vec![Signal::Listening(listened.collect())]
+    }
+
+    fn shortcuts_work_until_they_are_changed(bench: &mut Bench) {
+        let menu = combination(&CONTROL_ALT, "KeyM");
+        let open = combination(&CONTROL_ALT, "KeyO");
+        let taken = vec![(open.clone(), Taken::ByApp)];
+        bench.probe.pretend_hot_keys(Some(taken));
+        // The recorder of the last test has answered as well.
+        heard(bench);
+        MacShell.listen(&[("menu".into(), menu.clone()), ("open".into(), open.clone())]);
+        assert_eq!(
+            heard(bench),
+            listening(&[("menu", &menu, Ok(())), ("open", &open, Err(Taken::ByApp))])
+        );
+        assert!(bench.probe.press_hot_key(&menu));
+        assert_eq!(heard(bench), [pressed_keys("menu")]);
+        assert!(!bench.probe.press_hot_key(&open));
+
+        // The other app is gone, and the two commands change their keys.
+        bench.probe.pretend_hot_keys(Some(Vec::new()));
+        MacShell.listen(&[("menu".into(), open.clone()), ("open".into(), menu.clone())]);
+        assert_eq!(
+            heard(bench),
+            listening(&[("menu", &open, Ok(())), ("open", &menu, Ok(()))])
+        );
+        assert!(bench.probe.press_hot_key(&menu));
+        assert_eq!(heard(bench), [pressed_keys("open")]);
+
+        // While the user records, the keys go to the window.
+        bench.settings("shortcuts", |_| {});
+        assert!(bench.probe.press(SETTINGS, "key-menu"));
+        assert!(!bench.probe.press_hot_key(&menu));
+        bench.probe.key_in_app(SETTINGS, ESCAPE, &[], true, false);
+        assert!(bench.probe.press_hot_key(&menu));
+        MacShell.hide(SETTINGS);
+
+        MacShell.listen(&[]);
+        assert_eq!(heard(bench).pop(), listening(&[]).pop());
+        assert!(!bench.probe.press_hot_key(&menu));
+    }
+
+    /// The only test that takes keys of the real keyboard, for a moment, and
+    /// they are ones that nobody uses.
+    fn the_system_listens_for_the_keys(bench: &mut Bench) {
+        let all = [
+            Modifier::Control,
+            Modifier::Alt,
+            Modifier::Shift,
+            Modifier::Command,
+        ];
+        let free = combination(&all, "F20");
+        // Command+Option+Escape is always on.
+        let quit = combination(&[Modifier::Command, Modifier::Alt], "Escape");
+        let missing = combination(&all, "F24");
+        bench.probe.pretend_hot_keys(None);
+        MacShell.listen(&[
+            ("free".into(), free.clone()),
+            ("quit".into(), quit.clone()),
+            ("twice".into(), free.clone()),
+            ("missing".into(), missing.clone()),
+        ]);
+        let why = Taken::Otherwise("macOS has no number for the key".into());
+        assert_eq!(
+            heard(bench),
+            listening(&[
+                ("free", &free, Ok(())),
+                ("quit", &quit, Err(Taken::BySystem)),
+                ("twice", &free, Err(Taken::ByApp)),
+                ("missing", &missing, Err(why)),
+            ])
+        );
+        assert!(bench.probe.press_hot_key(&free));
+        assert_eq!(heard(bench), [pressed_keys("free")]);
+        // The keys are free again at once.
+        MacShell.listen(&[]);
+        MacShell.listen(&[("other".into(), free.clone())]);
+        let mut signals = heard(bench);
+        assert_eq!(signals.pop(), listening(&[("other", &free, Ok(()))]).pop());
+        MacShell.listen(&[]);
+        bench.wait();
+        bench.probe.pretend_hot_keys(Some(Vec::new()));
+    }
+
+    /// The command that opens the menu in the tests with real keys.
+    const REAL_MENU: &str = "real menu";
+
+    /// What the user does while the program works.
+    fn while_it_works(bench: &Bench, does: impl FnOnce() + Send + 'static) {
+        let user = std::thread::spawn(move || {
+            does();
+            pause();
+        });
+        while !user.is_finished() {
+            bench.probe.work(Duration::from_millis(50));
+        }
+        user.join().expect("the user is done");
+    }
+
+    fn pause() {
+        std::thread::sleep(Duration::from_millis(600));
+    }
+
+    /// Needs a computer that nobody uses: it presses real keys, and the menu
+    /// is on the screen.
+    fn real_keys_open_and_close_the_menu(bench: &mut Bench) {
+        const F19: u16 = 80;
+        const F20: u16 = 90;
+        const ALL: [Modifier; 4] = [
+            Modifier::Control,
+            Modifier::Alt,
+            Modifier::Shift,
+            Modifier::Command,
+        ];
+        let used = |bench: &Bench| {
+            let mut signals = std::mem::take(&mut *bench.signals.borrow_mut());
+            signals.retain(|signal| !matches!(signal, Signal::Listening(_)));
+            signals
+        };
+        let closes = |key: &str| Signal::Shortcut {
+            key: key.into(),
+            closed_menu: true,
+        };
+        let opens = Signal::Opening(Surface::TrayMenu);
+        for visible in [true, false] {
+            let mut content = samples::content(Surface::TrayMenu);
+            if let Content::Tray(tray) = &mut content {
+                tray.visible = visible;
+            }
+            bench.show(Surface::TrayMenu, content);
+            MacShell.listen(&[
+                (REAL_MENU.into(), combination(&ALL, "F20")),
+                ("open".into(), combination(&ALL, "F19")),
+                ("letter".into(), combination(&CONTROL_ALT, "KeyO")),
+            ]);
+            bench.probe.work(Duration::from_secs(1));
+            used(bench);
+            // Both kinds of keys work without the menu.
+            while_it_works(bench, || {
+                press_for_real(F19, &ALL, 0);
+                press_for_real(O, &CONTROL_ALT, 0);
+            });
+            assert_eq!(used(bench), [pressed_keys("open"), pressed_keys("letter")]);
+            while_it_works(bench, || {
+                // The menu opens once, however long the keys are down.
+                press_for_real(F20, &ALL, 25);
+                pause();
+                press_for_real(F20, &ALL, 0);
+                pause();
+                press_for_real(F20, &ALL, 0);
+                pause();
+                press_for_real(F19, &ALL, 0);
+                pause();
+                press_for_real(F20, &ALL, 0);
+                pause();
+                press_for_real(ESCAPE, &[], 0);
+            });
+            assert_eq!(
+                used(bench),
+                [
+                    pressed_keys(REAL_MENU),
+                    opens.clone(),
+                    closes(REAL_MENU),
+                    pressed_keys(REAL_MENU),
+                    opens.clone(),
+                    closes("open"),
+                    pressed_keys(REAL_MENU),
+                    opens.clone(),
+                ]
+            );
+        }
+        // The arrow keys choose in the menu. Where they begin depends on the
+        // place of the pointer.
+        while_it_works(bench, || {
+            press_for_real(F20, &ALL, 0);
+            pause();
+            for code in [DOWN, DOWN, RETURN] {
+                press_for_real(code, &[], 0);
+            }
+        });
+        let used = used(bench);
+        let serial = bench.screen.as_ref().unwrap().frame().serial;
+        let chosen = used.iter().filter(|signal| {
+            matches!(
+                signal,
+                Signal::Used(Event {
+                    surface: Surface::TrayMenu,
+                    serial: seen,
+                    action: Action::Used(_, Change::Pressed(_)),
+                }) if *seen == serial
+            )
+        });
+        assert_eq!(chosen.count(), 1, "one entry of the menu: {used:?}");
+    }
+
+    fn real_keys_are_recorded(bench: &mut Bench) {
+        bench.settings("shortcuts", |_| {});
+        bench.probe.work(Duration::from_secs(1));
+        for (code, held, place) in [
+            (O, &CONTROL_ALT[..], "KeyO"),
+            (O, &[Modifier::Command, Modifier::Alt], "KeyO"),
+            (F5, &CONTROL_ALT, "F5"),
+        ] {
+            bench.changes();
+            assert!(bench.probe.press(SETTINGS, "key-menu"));
+            while_it_works(bench, move || press_for_real(code, held, 5));
+            assert_eq!(
+                bench.changes(),
+                change("key-menu", Change::Recorded(Some(combination(held, place))))
+            );
+        }
+        MacShell.listen(&[]);
+        MacShell.hide(SETTINGS);
+        bench.wait();
     }
 
     fn a_window_has_the_shortcuts_of_the_system(bench: &mut Bench) {
@@ -705,7 +1046,14 @@ mod mac {
     pub fn main() {
         let signals = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&signals);
-        let Some(probe) = Probe::start(move |signal| seen.borrow_mut().push(signal)) else {
+        let hear = move |signal| {
+            // The application answers these keys with the menu.
+            if signal == pressed_keys(REAL_MENU) {
+                MacShell.open_menu();
+            }
+            seen.borrow_mut().push(signal);
+        };
+        let Some(probe) = Probe::start(hear) else {
             println!("skipped: there is no window session");
             return;
         };
@@ -744,6 +1092,15 @@ mod mac {
                 "the_menu_is_the_one_of_the_system",
                 the_menu_is_the_one_of_the_system,
             ),
+            ("a_shortcut_is_recorded", a_shortcut_is_recorded),
+            (
+                "shortcuts_work_until_they_are_changed",
+                shortcuts_work_until_they_are_changed,
+            ),
+            (
+                "the_system_listens_for_the_keys",
+                the_system_listens_for_the_keys,
+            ),
             (
                 "the_settings_are_a_window_with_panes",
                 the_settings_are_a_window_with_panes,
@@ -778,6 +1135,24 @@ mod mac {
             ),
         ] {
             test(&mut bench);
+            println!("test {name} ... ok");
+        }
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            println!("skipped: the tests with real keys, which need a computer that nobody uses");
+            return;
+        }
+        assert!(may_press(), "the system lets this program press keys");
+        bench.probe.appear();
+        for (name, test) in [
+            (
+                "real_keys_open_and_close_the_menu",
+                real_keys_open_and_close_the_menu as fn(&mut Bench),
+            ),
+            ("real_keys_are_recorded", real_keys_are_recorded),
+        ] {
+            test(&mut bench);
+            // The next program would start with them.
+            assert!(!holds_modifiers(), "the keys are released");
             println!("test {name} ... ok");
         }
     }

@@ -49,8 +49,10 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       TARGET: ${{ matrix.target }}
-      # Nobody works on this machine, so a test may use its clipboard.
+      # Nobody works on this machine, so a test may use its clipboard, its
+      # keyboard and its screen.
       VIARETO_TEST_CLIPBOARD: "1"
+      VIARETO_TEST_SCREEN: "1"
       # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain
       # and runs its tests under Rosetta 2.
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}

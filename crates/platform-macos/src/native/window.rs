@@ -24,7 +24,9 @@ use viareto_ui_model::{
 };
 
 use super::controls::{self, Late, find};
-use super::{act, alert, files, form, images, is_hidden, list, press, report, table, text, with};
+use super::{
+    act, alert, files, form, images, is_hidden, list, press, recorder, report, table, text, with,
+};
 
 pub struct Window {
     pub frame: Frame,
@@ -90,6 +92,11 @@ define_class!(
         #[unsafe(method(windowDidBecomeKey:))]
         fn became_key(&self, _: &NSNotification) {
             report(Signal::Opening(self.ivars().surface));
+        }
+
+        #[unsafe(method(windowDidResignKey:))]
+        fn resigned_key(&self, _: &NSNotification) {
+            recorder::stop(self.mtm());
         }
     }
 
@@ -262,7 +269,8 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
 }
 
-pub fn hide(surface: Surface) {
+pub fn hide(surface: Surface, mtm: MainThreadMarker) {
+    recorder::stop(mtm);
     if let Some(mut window) = take(surface) {
         window.end_front();
         window.window.orderOut(None);
