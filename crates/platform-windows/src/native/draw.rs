@@ -5,7 +5,8 @@ use std::path::Path;
 
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
+    D2D1_FIGURE_END_CLOSED, D2D1_FILL_MODE_ALTERNATE, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BRUSH_PROPERTIES,
@@ -15,8 +16,9 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWriteCreateFactory,
+    IDWriteFactory,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{DeleteObject, HPALETTE};
@@ -30,7 +32,7 @@ use windows::Win32::System::WinRT::IBufferByteAccess;
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
-use windows_core::{Error, HSTRING, Interface, Result, w};
+use windows_core::{BOOL, Error, HSTRING, Interface, PCWSTR, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::winui::WriteableBitmap;
@@ -138,6 +140,25 @@ pub fn draw(
     let Some(sign) = sign else {
         return read(&picture, side);
     };
+    on_canvas(&wic, side, |canvas, _| {
+        // SAFETY: the calls take objects that count their references, and
+        // structures of ours that live until the call returns.
+        unsafe {
+            let whole = rectangle(0.0, side as f32);
+            let bitmap = canvas.CreateBitmapFromWicBitmap(&picture, None)?;
+            let smooth = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
+            canvas.DrawBitmap(&bitmap, Some(&whole), 1.0, smooth, None);
+        }
+        draw_sign(&wic, canvas, sign, side, accent)
+    })
+}
+
+/// Draws on an empty square with this side.
+fn on_canvas(
+    wic: &IWICImagingFactory,
+    side: u32,
+    work: impl FnOnce(&ID2D1RenderTarget, &ID2D1Factory) -> Result<()>,
+) -> Result<Pixels> {
     // SAFETY: the target lives until the drawing ends, every structure is
     // filled in, and the calls take objects that count their references.
     unsafe {
@@ -156,15 +177,100 @@ pub fn draw(
         let canvas = factory.CreateWicBitmapRenderTarget(&sheet, &properties)?;
         canvas.BeginDraw();
         canvas.Clear(None);
-        let whole = rectangle(0.0, side as f32);
-        let bitmap = canvas.CreateBitmapFromWicBitmap(&picture, None)?;
-        let smooth = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
-        canvas.DrawBitmap(&bitmap, Some(&whole), 1.0, smooth, None);
-        let drawn = draw_sign(&wic, &canvas, sign, side, accent);
+        let drawn = work(&canvas, &factory);
         canvas.EndDraw(None, None)?;
         drawn?;
         read(&sheet.cast()?, side)
     }
+}
+
+/// What is drawn in one color.
+#[derive(Clone, Copy, Debug)]
+pub enum Drawing<'a> {
+    /// The corners of its figures in a square of 16. What lies in two of them
+    /// is empty.
+    Shape(&'a [Vec<[f32; 2]>]),
+    /// A letter of the font with the symbols of Windows.
+    Symbol(&'a str),
+}
+
+/// The font of Windows 11, and the one of Windows 10.
+const SYMBOLS: [PCWSTR; 2] = [w!("Segoe Fluent Icons"), w!("Segoe MDL2 Assets")];
+
+/// Draws a sign in a color: red, green and blue.
+pub fn draw_in(drawing: Drawing<'_>, side: u32, color: [u8; 3]) -> Result<Pixels> {
+    // SAFETY: as in `draw`.
+    let wic: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }?;
+    on_canvas(&wic, side, |canvas, factory| {
+        let [r, g, b] = color.map(|part| f32::from(part) / 255.0);
+        let color = D2D1_COLOR_F { r, g, b, a: 1.0 };
+        let plain = D2D1_BRUSH_PROPERTIES {
+            opacity: 1.0,
+            transform: Matrix3x2::identity(),
+        };
+        // SAFETY: as in `on_canvas`. The binding passes the length of a slice.
+        unsafe {
+            let ink = canvas.CreateSolidColorBrush(&color, Some(&plain))?;
+            match drawing {
+                Drawing::Shape(figures) => {
+                    let shape = factory.CreatePathGeometry()?;
+                    let sink = shape.Open()?;
+                    sink.SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+                    let scale = side as f32 / 16.0;
+                    let corner = |[x, y]: &[f32; 2]| Vector2 {
+                        x: x * scale,
+                        y: y * scale,
+                    };
+                    for figure in figures {
+                        let Some((first, others)) = figure.split_first() else {
+                            continue;
+                        };
+                        let others: Vec<Vector2> = others.iter().map(corner).collect();
+                        sink.BeginFigure(corner(first), D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddLines(&others);
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    }
+                    sink.Close()?;
+                    canvas.FillGeometry(&shape, &ink, None);
+                }
+                Drawing::Symbol(letter) => {
+                    let fonts: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+                    let mut all = None;
+                    fonts.GetSystemFontCollection(&raw mut all, false)?;
+                    let is_there = |name: &PCWSTR| {
+                        let (mut at, mut is_there) = (0, BOOL::default());
+                        let all = all.as_ref();
+                        let looked = all
+                            .map(|all| all.FindFamilyName(*name, &raw mut at, &raw mut is_there));
+                        matches!(looked, Some(Ok(()))) && is_there.as_bool()
+                    };
+                    let name = SYMBOLS.into_iter().find(is_there).unwrap_or(SYMBOLS[1]);
+                    let format = fonts.CreateTextFormat(
+                        name,
+                        None,
+                        DWRITE_FONT_WEIGHT_NORMAL,
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        side as f32,
+                        w!(""),
+                    )?;
+                    format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                    format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                    let letter: Vec<u16> = letter.encode_utf16().collect();
+                    canvas.DrawText(
+                        &letter,
+                        &format,
+                        &rectangle(0.0, side as f32),
+                        &ink,
+                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                }
+            }
+        }
+        Ok(())
+    })
 }
 
 fn rectangle(from: f32, to: f32) -> D2D_RECT_F {

@@ -17,7 +17,9 @@ pub mod files;
 #[cfg(feature = "probe")]
 pub mod hand;
 mod local;
+pub mod message;
 pub mod share;
+pub mod tray;
 pub mod win32;
 #[rustfmt::skip]
 #[allow(
