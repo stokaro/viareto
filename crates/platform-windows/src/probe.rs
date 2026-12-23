@@ -14,6 +14,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use crate::native::hand::{self, Reader, Seen, Way};
+use crate::native::tray as bar;
 use crate::native::win32;
 use crate::native::winui::ListView;
 use crate::shell::{self, on_main};
@@ -183,16 +184,18 @@ impl Probe {
     /// The first element of all windows for which this is so. A menu and a
     /// list of options need a moment to open.
     fn anywhere(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {
-        self.soon(|| {
-            let mut waiting = self.reader.windows().ok()?;
-            while let Some(seen) = waiting.pop() {
-                if is_it(&seen) {
-                    return Some(seen);
-                }
-                waiting.extend(self.reader.children(&seen));
+        self.soon(|| self.now(&is_it))
+    }
+
+    fn now(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {
+        let mut waiting = self.reader.windows().ok()?;
+        while let Some(seen) = waiting.pop() {
+            if is_it(&seen) {
+                return Some(seen);
             }
-            None
-        })
+            waiting.extend(self.reader.children(&seen));
+        }
+        None
     }
 
     /// Looks again until there is something, for five seconds at most.
@@ -245,6 +248,56 @@ impl Probe {
         let entry =
             self.anywhere(|seen| seen.kind == UIA_MenuItemControlTypeId && seen.name == name);
         entry.is_some_and(|entry| Self::use_it(&entry))
+    }
+
+    fn ear(&self) -> Option<u64> {
+        ask(|| shell::with(|state| state.tray.as_ref()?.ear))
+    }
+
+    /// Where the icon of the tray is. `None` without one.
+    pub fn icon(&self) -> Option<(i32, i32)> {
+        bar::middle(self.ear()?)
+    }
+
+    /// Clicks the icon, which can be among the hidden ones. The menu opens at
+    /// this place.
+    pub fn click_icon(&self, place: (i32, i32)) {
+        bar::click(self.ear().expect("a tray"), place);
+    }
+
+    /// The task bar of Windows starts again and knows no icons.
+    pub fn renew_bar(&self) {
+        bar::renew(self.ear().expect("a tray"));
+    }
+
+    /// Another program asks this one to end.
+    pub fn ask_to_end(&self) {
+        bar::ask_to_end(self.ear().expect("a tray"));
+    }
+
+    /// Whether a menu is open.
+    pub fn has_menu(&self) -> bool {
+        !self.commands().is_empty()
+    }
+
+    /// Whether a window of the program has this text, for a message that
+    /// belongs to none of the surfaces.
+    pub fn has_text(&self, text: &str) -> bool {
+        self.anywhere(|seen| seen.kind == UIA_TextControlTypeId && seen.name == text)
+            .is_some()
+    }
+
+    /// Whether a button with this name is in any window now.
+    pub fn has_button(&self, name: &str) -> bool {
+        let is_it = |seen: &Seen| seen.kind == UIA_ButtonControlTypeId && seen.name == name;
+        self.now(is_it).is_some()
+    }
+
+    /// Presses a button in any window by its name.
+    pub fn press_named(&self, name: &str) -> bool {
+        let button =
+            self.anywhere(|seen| seen.kind == UIA_ButtonControlTypeId && seen.name == name);
+        button.is_some_and(|button| Self::use_it(&button))
     }
 
     /// Presses a button of a dialog by its name.

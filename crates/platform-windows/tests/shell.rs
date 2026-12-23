@@ -30,9 +30,9 @@ mod windows {
     use viareto_platform_windows::{WindowsShell, run};
     use viareto_ui_model::{
         self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
-        Dialog, Entry, Event, Form, Group, Item, Items, Key, KeyName, Modifier, Page, Picker,
+        Dialog, Entry, Event, Form, Group, Icon, Item, Items, Key, KeyName, Modifier, Page, Picker,
         PickerEntry, Record, Recorder, Reorder, Row, Screen, Section, Shell as _, Shortcut, Signal,
-        Size, Surface, Table, TextField, TextKind, Tone, samples,
+        Size, Surface, Table, TextField, TextKind, Tone, Tray, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -45,7 +45,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 24] = [
+    const CASES: [(&str, Uses, Case); 28] = [
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         (
@@ -126,11 +126,24 @@ mod windows {
             lines_keep_their_place,
         ),
         ("a column is dragged", Uses::Hands, a_column_is_dragged),
+        ("the icon has a menu", Uses::Hands, the_icon_has_a_menu),
+        (
+            "the menu takes the keys",
+            Uses::Hands,
+            the_menu_takes_the_keys,
+        ),
+        (
+            "the icon comes and goes",
+            Uses::Reader,
+            the_icon_comes_and_goes,
+        ),
+        ("a message is read", Uses::Hands, a_message_is_read),
     ];
 
     const SETTINGS: Surface = Surface::Settings;
     const EDITOR: Surface = Surface::RuleEditor;
     const PICKER: Surface = Surface::Picker;
+    const TRAY: Surface = Surface::TrayMenu;
     const HISTORY: Surface = Surface::History;
     const LOG: Surface = Surface::Log;
     const FORMS: [Surface; 4] = [
@@ -158,6 +171,7 @@ mod windows {
     const LETTER_C: u16 = 0x43;
     const LETTER_F: u16 = 0x46;
     const LETTER_L: u16 = 0x4C;
+    const LETTER_Q: u16 = 0x51;
     const PAD_2: u16 = 0x62;
     const F4: u16 = 0x73;
     const F10: u16 = 0x79;
@@ -171,7 +185,7 @@ mod windows {
 
     impl Bench {
         fn open(&mut self, surface: Surface, content: Content) {
-            for surface in FORMS.into_iter().chain([PICKER, HISTORY, LOG]) {
+            for surface in FORMS.into_iter().chain([PICKER, HISTORY, LOG, TRAY]) {
                 WindowsShell.hide(surface);
             }
             self.settle();
@@ -179,7 +193,7 @@ mod windows {
             WindowsShell.show(screen.frame());
             self.screen = Some(screen);
             self.probe.wait(Duration::from_millis(400));
-            if surface == PICKER {
+            if surface == PICKER || surface == TRAY {
                 self.signals();
                 return;
             }
@@ -1237,6 +1251,233 @@ mod windows {
         bench.quiet();
     }
 
+    fn sample_tray(change: impl FnOnce(&mut Tray)) -> Content {
+        let mut content = samples::content(TRAY);
+        if let Content::Tray(tray) = &mut content {
+            change(tray);
+        }
+        content
+    }
+
+    /// The names in the menu while it is closed.
+    fn names(entries: &[Entry]) -> Vec<String> {
+        let name = |entry: &Entry| match entry {
+            Entry::Command(command) => Some(command.label.clone()),
+            Entry::Submenu(submenu) => Some(submenu.label.clone()),
+            Entry::Heading(title) => Some(title.clone()),
+            Entry::Separator => None,
+        };
+        entries.iter().filter_map(name).collect()
+    }
+
+    /// A place for the menu, at the end of the screen where the clock is.
+    fn corner(bench: &Bench) -> (i32, i32) {
+        let (_, _, right, bottom, _) = bench.probe.area();
+        (right - 200, bottom + 10)
+    }
+
+    /// Clicks the icon. The first signal says that the menu opens.
+    fn open_tray(bench: &mut Bench) {
+        bench.probe.click_icon(corner(bench));
+        assert!(!bench.probe.menu().is_empty(), "the menu opens");
+        assert_eq!(bench.signals(), [Signal::Opening(TRAY)]);
+    }
+
+    fn entries_of(content: &Content) -> &[Entry] {
+        match content {
+            Content::Tray(tray) => &tray.entries,
+            _ => unreachable!("the sample of the tray"),
+        }
+    }
+
+    fn the_icon_has_a_menu(bench: &mut Bench) {
+        let content = sample_tray(|_| {});
+        let wanted = names(entries_of(&content));
+        bench.open(TRAY, content.clone());
+        assert!(bench.probe.icon().is_some());
+        open_tray(bench);
+        assert_eq!(bench.probe.menu(), wanted);
+        // The menu has the keyboard, and Escape closes it.
+        probe::keys(&[ESCAPE]);
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(!bench.probe.has_menu());
+        bench.quiet();
+        // The other entries come while it is open.
+        open_tray(bench);
+        let label = "Another Entry";
+        let other = ui::Command::new("another", label).into();
+        let content = sample_tray(|tray| tray.entries = vec![other]);
+        if let Some(frame) = bench.screen().update(content, None) {
+            WindowsShell.show(&frame.clone());
+        }
+        bench.probe.wait(Duration::from_millis(400));
+        assert_eq!(bench.probe.menu(), [label]);
+        assert!(bench.probe.choose(label));
+        assert_eq!(bench.changes(), [pressed("another")]);
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(!bench.probe.has_menu());
+        // Another click on the icon closes the menu.
+        open_tray(bench);
+        bench.probe.click_icon(corner(bench));
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(!bench.probe.has_menu());
+        // The application opens it without a click, such as for a shortcut.
+        WindowsShell.open_menu();
+        assert_eq!(bench.probe.menu(), [label]);
+        assert_eq!(bench.signals(), [Signal::Opening(TRAY)]);
+        // A window that the user goes to closes it.
+        let settings = Screen::new(SETTINGS, samples::content(SETTINGS)).expect("a form");
+        WindowsShell.show(settings.frame());
+        bench.probe.wait(Duration::from_millis(1000));
+        assert!(!bench.probe.has_menu());
+        WindowsShell.hide(SETTINGS);
+        bench.quiet();
+    }
+
+    fn the_menu_takes_the_keys(bench: &mut Bench) {
+        let content = sample_tray(|_| {});
+        let commands: Vec<ui::Command> = entries_of(&content)
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Command(command) => Some(command.clone()),
+                _ => None,
+            })
+            .collect();
+        bench.open(TRAY, content);
+        // The arrow keys and Return, as in every menu.
+        open_tray(bench);
+        probe::keys(&[UP]);
+        probe::keys(&[RETURN]);
+        let last = commands.iter().rfind(|command| command.enabled);
+        assert_eq!(
+            bench.changes(),
+            [pressed(last.expect("a command").key.as_str())]
+        );
+        bench.probe.wait(Duration::from_millis(600));
+        // The keys next to an entry.
+        let quit = commands.iter().find(|command| {
+            let shortcut = command.shortcut.as_ref();
+            shortcut.is_some_and(|shortcut| shortcut.key == KeyName::Character('q'))
+        });
+        let quit = quit.expect("an entry with Q").key.clone();
+        open_tray(bench);
+        probe::keys(&[CONTROL, LETTER_Q]);
+        assert_eq!(bench.changes(), [pressed(quit.as_str())]);
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(!bench.probe.has_menu());
+        // An entry says what it does while a key is held.
+        let two = commands
+            .iter()
+            .find_map(|command| Some((command.clone(), command.alternate.clone()?)));
+        let (command, other) = two.expect("an entry with two meanings");
+        open_tray(bench);
+        probe::hold(ALT);
+        bench.probe.wait(Duration::from_millis(400));
+        let held = bench.probe.menu();
+        assert!(held.contains(&other.label), "{held:?}");
+        if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
+            bench.probe.screen(&Path::new(&folder).join("tray-alt.png"));
+        }
+        assert!(bench.probe.choose(&other.label));
+        let wanted = (
+            command.key.to_string(),
+            Change::Pressed(vec![Modifier::Alt]),
+        );
+        let changes = bench.changes();
+        probe::let_go(ALT);
+        assert_eq!(changes, [wanted]);
+        bench.probe.wait(Duration::from_millis(600));
+    }
+
+    fn the_icon_comes_and_goes(bench: &mut Bench) {
+        bench.open(TRAY, sample_tray(|_| {}));
+        assert!(bench.probe.icon().is_some());
+        bench.probe.renew_bar();
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(bench.probe.icon().is_some());
+        // Every kind of icon that the settings have.
+        let icons = [
+            Icon::Viareto("tray-outline".into()),
+            Icon::Viareto("tray-filled".into()),
+            Icon::Symbol(ui::Symbol::Ask),
+            Icon::App {
+                id: "notepad".into(),
+                path: r"C:\Windows\System32\notepad.exe".into(),
+            },
+        ];
+        for icon in icons {
+            let content = sample_tray(|tray| tray.icon = icon);
+            if let Some(frame) = bench.screen().update(content, None) {
+                WindowsShell.show(&frame.clone());
+            }
+            bench.probe.wait(Duration::from_millis(300));
+            assert!(bench.probe.icon().is_some());
+        }
+        let hidden = sample_tray(|tray| tray.visible = false);
+        if let Some(frame) = bench.screen().update(hidden, None) {
+            WindowsShell.show(&frame.clone());
+        }
+        bench.probe.wait(Duration::from_millis(300));
+        assert!(bench.probe.icon().is_none());
+        assert_eq!(bench.signals(), []);
+        // The menu opens without the icon too.
+        WindowsShell.open_menu();
+        assert!(!bench.probe.menu().is_empty());
+        assert_eq!(bench.signals(), [Signal::Opening(TRAY)]);
+        // The program can be asked to end, and goes on until the application
+        // agrees.
+        bench.probe.ask_to_end();
+        bench.probe.wait(Duration::from_millis(300));
+        assert_eq!(bench.signals(), [Signal::Ending]);
+        assert!(bench.probe.has_menu());
+    }
+
+    fn a_message_is_read(bench: &mut Bench) {
+        let alert = |text: &str| {
+            Dialog::Alert(Alert {
+                title: "A link was not opened".into(),
+                text: text.into(),
+                tone: Tone::Error,
+                buttons: vec![Button::new("close", "Close").role(ButtonRole::Default)],
+            })
+        };
+        bench.open(TRAY, sample_tray(|_| {}));
+        let tell = |bench: &mut Bench, dialog: Option<Dialog>| {
+            let frame = bench.screen().update(sample_tray(|_| {}), dialog);
+            WindowsShell.show(&frame.expect("a change").clone());
+        };
+        tell(bench, Some(alert("The first reason.")));
+        assert!(bench.probe.has_text("The first reason."));
+        if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
+            bench.probe.wait(Duration::from_millis(500));
+            bench
+                .probe
+                .screen(&Path::new(&folder).join("tray-message.png"));
+        }
+        // The message is still there, with another text.
+        tell(bench, Some(alert("The second reason.")));
+        assert!(bench.probe.has_text("The second reason."));
+        bench.quiet();
+        assert!(bench.probe.press_named("Close"));
+        assert_eq!(bench.changes(), [pressed("close")]);
+        tell(bench, None);
+        // Escape is the way out without an answer.
+        tell(bench, Some(alert("The third reason.")));
+        assert!(bench.probe.has_text("The third reason."));
+        bench.probe.wait(Duration::from_millis(500));
+        probe::keys(&[ESCAPE]);
+        let events = bench.events().into_iter().map(|event| event.action);
+        assert_eq!(events.collect::<Vec<_>>(), [Action::Dismissed]);
+        tell(bench, None);
+        // The application takes one away without an answer.
+        tell(bench, Some(alert("The fourth reason.")));
+        assert!(bench.probe.has_text("The fourth reason."));
+        tell(bench, None);
+        bench.probe.wait(Duration::from_millis(800));
+        assert!(!bench.probe.has_button("Close"));
+        bench.quiet();
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
         std::fs::create_dir_all(folder).expect("a folder for the pictures");
         for surface in FORMS {
@@ -1273,6 +1514,12 @@ mod windows {
             let file = folder.join(format!("picker-share-{look}.png"));
             bench.probe.screen(&file);
         }
+        bench.open(TRAY, samples::content(TRAY));
+        bench.probe.click_icon(corner(bench));
+        bench.probe.menu();
+        bench.probe.wait(Duration::from_millis(600));
+        bench.probe.screen(&folder.join(format!("tray-{look}.png")));
+        probe::keys(&[ESCAPE]);
         for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
             if !FORMS.contains(&surface) {
                 continue;
