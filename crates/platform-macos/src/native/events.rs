@@ -13,7 +13,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSBundle, NSError, NSNotification,
-    NSObjectProtocol, NSString, NSURL,
+    NSObjectProtocol, NSString, NSURL, NSUnderlyingErrorKey,
 };
 use viareto_ui_model::{Arrived, Sender, Signal, Surface};
 
@@ -189,6 +189,23 @@ pub fn claim_links(_: MainThreadMarker) {
     });
 }
 
+/// What an error of the system means. The user's refusal comes as an error
+/// about a file, and only the error under it tells the two apart.
+fn answer(error: &NSError) -> Result<(), String> {
+    const REFUSED: isize = -128;
+    let words = error.localizedDescription();
+    // SAFETY: the system documents an error as the value for this key.
+    let cause = error
+        .userInfo()
+        .objectForKey(unsafe { NSUnderlyingErrorKey })
+        .and_then(|cause| cause.downcast::<NSError>().ok());
+    match cause {
+        Some(cause) if cause.code() == REFUSED => Ok(()),
+        Some(cause) => Err(format!("{words} ({} {})", cause.domain(), cause.code())),
+        None => Err(words.to_string()),
+    }
+}
+
 fn ask_for(scheme: &str, then: fn()) {
     let bundle = NSBundle::mainBundle();
     if bundle.bundleIdentifier().is_none() {
@@ -200,12 +217,11 @@ fn ask_for(scheme: &str, then: fn()) {
     }
     let done = RcBlock::new(move |error: *mut NSError| {
         // SAFETY: the system passes null or an error that lives for the call.
-        let problem = unsafe { error.as_ref() }.map(|error| error.localizedDescription());
-        match problem {
+        match unsafe { error.as_ref() } {
             None => then(),
-            Some(problem) => {
-                let problem = problem.to_string();
-                on_main(move |_| report(Signal::Claimed(Err(problem))));
+            Some(error) => {
+                let answer = answer(error);
+                on_main(move |_| report(Signal::Claimed(answer)));
             }
         }
     });
@@ -216,4 +232,37 @@ fn ask_for(scheme: &str, then: fn()) {
             &scheme,
             Some(&done),
         );
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSDictionary;
+
+    use super::*;
+
+    /// The errors that macOS 15.8 and 26.7 return.
+    #[test]
+    fn a_refusal_is_no_error() {
+        let file = |under: isize| {
+            let domain = NSString::from_str("NSOSStatusErrorDomain");
+            let cause = NSError::new(under, &domain);
+            // SAFETY: the key is a constant, and its value is an error.
+            let info = NSDictionary::<NSString, AnyObject>::from_slices(
+                &[unsafe { NSUnderlyingErrorKey }],
+                &[&cause],
+            );
+            // SAFETY: the dictionary has the types that the key asks for.
+            unsafe {
+                NSError::errorWithDomain_code_userInfo(
+                    &NSString::from_str("NSCocoaErrorDomain"),
+                    256,
+                    Some(&info),
+                )
+            }
+        };
+        assert_eq!(answer(&file(-128)), Ok(()));
+        let failed = answer(&file(-54)).unwrap_err();
+        assert!(failed.ends_with("(NSOSStatusErrorDomain -54)"), "{failed}");
+    }
 }
