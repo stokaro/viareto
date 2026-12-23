@@ -504,6 +504,9 @@ fn output_is_unicode_in_a_pipe() {
 fn shell(name: &str, args: &[&str], script: &str) -> Option<String> {
     let mut child = Command::new(name)
         .args(args)
+        // PowerShell on Unix writes the codes of a terminal between the lines
+        // otherwise, also into a pipe.
+        .env("TERM", "dumb")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
