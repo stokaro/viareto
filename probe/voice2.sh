@@ -15,10 +15,10 @@ downs() { for i in $(seq 1 $1); do key 'key code 125' ${3:-1.1}; [ -n "$2" ] && 
 tabs() { for i in $(seq 1 $1); do key 'key code 48'; shot "$2-tab"; done; }
 menu; shot menu; downs 9 menu; key 'key code 53'
 choose() { menu; downs $1 "" 0.4; shot "menu-at-$2"; key 'key code 36' 3; shot "$2"; }
-choose ${HISTORY_AT:-7} history; downs 2 history; tabs 4 history; ui 'get name of every window'; key 'keystroke "w" using command down'
-choose ${LOG_AT:-8} log; /usr/bin/open -g -a "$PWD/target/bundle/Viareto.app" "https://video.example/watch?utm_source=mail"; sleep 3; key 'key code 53' 2; shot log-again; downs 3 log; tabs 4 log; ui 'get name of every window'; key 'keystroke "w" using command down'
-/usr/bin/open -a "$PWD/target/bundle/Viareto.app"; sleep 3; ui 'click button "Rules" of toolbar 1 of window 1'; sleep 2; shot rules; tabs 4 rules; downs 2 rules
-ui 'get name of every button of window 1'; ui 'click button "Edit…" of window 1'; sleep 3; shot editor; tabs 12 editor; ui 'get name of every window'
+choose ${HISTORY_AT:-9} history; downs 2 history; tabs 4 history; ui 'get name of every window'; key 'keystroke "w" using command down'
+choose ${LOG_AT:-10} log; /usr/bin/open -g -a "$PWD/target/bundle/Viareto.app" "https://video.example/watch?utm_source=mail"; sleep 3; key 'key code 53' 2; shot log-again; downs 3 log; tabs 4 log; ui 'get name of every window'; key 'keystroke "w" using command down'
+/usr/bin/open -a "$PWD/target/bundle/Viareto.app"; sleep 3; ui 'click button "Rules" of toolbar 1 of window 1'; sleep 2; shot rules; downs 2 rules; tabs 4 rules; ui 'set focused of table 1 of scroll area 1 of scroll area 1 of window 1 to true'
+key 'key code 36' 3; ui 'get name of every window'; shot editor; tabs 12 editor; ui 'get name of every window'
 osascript -e 'tell application "System Events" to tell process "Viareto"
 repeat with part in (get entire contents of window 1)
 try
