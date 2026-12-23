@@ -107,8 +107,6 @@ fn as_text(content: Vec<u8>) -> Option<String> {
 mod tests {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
-    use std::time::Instant;
 
     use super::*;
 
@@ -134,32 +132,12 @@ mod tests {
         assert!(program.wait().unwrap().success());
     }
 
-    /// Reads until the other program has taken the clipboard over, which it
-    /// may do after it seems to have ended. Until then the text from before
-    /// is there, and never anything else.
-    fn arrives(system: &System, before: Option<&str>, wanted: Option<&str>) {
-        let start = Instant::now();
-        loop {
-            let text = system.text().unwrap();
-            if text.as_deref() == wanted {
-                return;
-            }
-            assert!(text.as_deref() == before, "it is another text");
-            assert!(start.elapsed() < Duration::from_secs(10));
-        }
-    }
-
-    /// These tests overwrite the clipboard, so they run only where nobody
-    /// works, and one after the other.
-    pub fn alone() -> Option<MutexGuard<'static, ()>> {
-        static ONE: Mutex<()> = Mutex::new(());
-        std::env::var_os("VIARETO_TEST_CLIPBOARD")?;
-        Some(ONE.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
+    /// This one overwrites the clipboard, so it runs only where nobody works.
     #[test]
     fn a_text_goes_to_other_programs_and_comes_back() {
-        let Some(_alone) = alone() else { return };
+        if std::env::var_os("VIARETO_TEST_CLIPBOARD").is_none() {
+            return;
+        }
         let system = System::default();
         let link = "https://a.example/?q=příklad";
         system.set_text(link).unwrap();
@@ -170,13 +148,12 @@ mod tests {
         let output = other(false, None).output().unwrap();
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "two\nlines");
 
-        copy(link.as_bytes(), None);
-        arrives(&system, Some("two\nlines"), Some(link));
-        // This one is too long for one answer.
-        let long = "x".repeat(1 << 20);
-        copy(long.as_bytes(), None);
-        arrives(&system, Some(link), Some(&long));
+        // The second one is too long for one answer.
+        for text in [link.to_owned(), "x".repeat(1 << 20)] {
+            copy(text.as_bytes(), None);
+            assert!(system.text().unwrap() == Some(text));
+        }
         copy(b"\x89PNG", Some("image/png"));
-        arrives(&system, Some(&long), None);
+        assert_eq!(system.text().unwrap(), None);
     }
 }

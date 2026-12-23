@@ -18,7 +18,7 @@ mod on {
     use std::fs::{self, OpenOptions as FileOptions};
     use std::io::Write as _;
     use std::path::{Path, PathBuf};
-    use std::process::{Command, ExitCode};
+    use std::process::ExitCode;
     use std::time::{Duration, Instant};
 
     use viareto_core::link::Link;
@@ -29,12 +29,6 @@ mod on {
     use windows_registry::CURRENT_USER;
 
     const FAKE: &str = "fake browser";
-    /// Under this name it stays open until a file `stop` is beside it.
-    const LASTING: &str = "lasting browser";
-    const LASTS: Duration = Duration::from_secs(20);
-    /// Names the key with the browsers. With it this program opens a link and
-    /// ends, as the command-line program does.
-    const OPENS: &str = "VIARETO_TEST_OPENS";
 
     /// Links with everything a command line could trip over.
     const AWKWARD: &[&str] = &[
@@ -93,49 +87,6 @@ mod on {
             if lines.len() >= count || start.elapsed() > Duration::from_secs(30) {
                 return lines;
             }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    fn last(program: &Path) {
-        let start = Instant::now();
-        while !program.with_file_name("stop").exists() && start.elapsed() < LASTS {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    fn open_one(key: String) {
-        let mut browser = browser(LASTING, LASTING, Family::Firefox);
-        browser.path = PathBuf::new();
-        let place = Place::Browser {
-            browser,
-            profile: None,
-        };
-        let link = Link::parse("https://a.example/").expect("a link");
-        System::in_key(key)
-            .open(&place, &[link], OpenOptions::default())
-            .expect("the browser starts");
-        println!("opened");
-    }
-
-    /// Whoever reads the output of a program gets its end when the program
-    /// ends, not when the browser is closed.
-    fn a_browser_does_not_hold_the_output(root: &Registration, program: &Path, folder: &Path) {
-        let folder = folder.join("lasting");
-        fs::create_dir(&folder).unwrap();
-        let lasting = folder.join(format!("{LASTING}.exe"));
-        fs::copy(program, &lasting).unwrap();
-        root.browser(LASTING, &format!("\"{}\"", lasting.display()));
-        let start = Instant::now();
-        let output = Command::new(program).env(OPENS, &root.0).output().unwrap();
-        let took = start.elapsed();
-        // A program that runs cannot be removed.
-        let still_runs = fs::remove_file(&lasting).is_err();
-        fs::write(folder.join("stop"), "").unwrap();
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "opened\n");
-        assert!(took < LASTS / 2, "the output was open for {took:?}");
-        assert!(still_runs);
-        while fs::remove_file(&lasting).is_err() && start.elapsed() < LASTS {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -203,14 +154,6 @@ mod on {
         let program = std::env::current_exe().expect("this program has a path");
         if program.file_stem().is_some_and(|name| name == FAKE) {
             record(&program);
-            return ExitCode::SUCCESS;
-        }
-        if program.file_stem().is_some_and(|name| name == LASTING) {
-            last(&program);
-            return ExitCode::SUCCESS;
-        }
-        if let Ok(key) = std::env::var(OPENS) {
-            open_one(key);
             return ExitCode::SUCCESS;
         }
 
@@ -302,7 +245,6 @@ mod on {
         assert_eq!(error.opened, 0);
 
         an_app_opens_links_of_its_own(&system, &reader, &copy.join("log"));
-        a_browser_does_not_hold_the_output(&root, &program, folder.path());
         println!("the fake browser got every link unchanged");
         ExitCode::SUCCESS
     }

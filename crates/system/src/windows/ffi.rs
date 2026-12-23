@@ -12,14 +12,10 @@
 
 pub mod clipboard;
 
-use std::os::windows::io::AsRawHandle as _;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SYSTEMTIME,
-    SetHandleInformation,
-};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, SYSTEMTIME};
 use windows::Win32::Globalization::{
     DATE_LONGDATE, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
@@ -83,24 +79,6 @@ pub fn is_down(key: u16) -> bool {
     let state = unsafe { GetAsyncKeyState(i32::from(key)) };
     // The highest bit is the state; the lowest one is a past press.
     state < 0
-}
-
-/// Keeps what this program reads from and writes to away from the programs
-/// that it starts. Without this a new process gets every handle that this one
-/// has from its parent, whatever its own output is, and somebody who reads
-/// ours to the end waits until the browser is closed.
-pub fn keep_streams() {
-    let streams = [
-        std::io::stdin().as_raw_handle(),
-        std::io::stdout().as_raw_handle(),
-        std::io::stderr().as_raw_handle(),
-    ];
-    for stream in streams {
-        // SAFETY: the handles stay open as long as the program runs, and only
-        // the flag changes. Without a stream the call fails and does nothing.
-        let _ =
-            unsafe { SetHandleInformation(HANDLE(stream), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)) };
-    }
 }
 
 /// Lets a process that was just started bring its window to the front. The

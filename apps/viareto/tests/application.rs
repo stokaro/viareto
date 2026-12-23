@@ -1,0 +1,324 @@
+//! The program on Windows with its real windows, a fake browser and clicks as
+//! the system sends them.
+//!
+//! The fake is a copy of this program: under the name `fake browser` it writes
+//! its arguments to a file beside itself, one per line. Windows has one list
+//! of browsers for all programs of a user, and the windows are on the screen,
+//! so the test needs `VIARETO_TEST_SCREEN`.
+
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+fn main() {
+    on::main();
+}
+
+#[cfg(windows)]
+mod on {
+    use std::fs::{self, OpenOptions};
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Output, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use windows_registry::CURRENT_USER;
+
+    const FAKE: &str = "fake browser";
+    const BROWSER: &str = r"Software\Clients\StartMenuInternet\Waterfox";
+    const PROGRAM: &str = env!("CARGO_BIN_EXE_viareto");
+    const SETTINGS: &str = r#"{
+      "schema_version": 1,
+      "primary": { "type": "browser", "browser": "Waterfox" },
+      "links": { "expand": false },
+      "rules": [
+        { "id": "a", "name": "Private",
+          "matchers": [{ "type": "domain", "values": ["secret.example"] }],
+          "target": { "type": "private", "app": "Waterfox" } },
+        { "id": "b", "name": "Ask",
+          "matchers": [{ "type": "domain", "values": ["ask.example"] }],
+          "target": { "type": "prompt" } }
+      ]
+    }"#;
+
+    /// Asks the window that Windows talks to whether the session may end, and
+    /// says then that it does.
+    const END_OF_SESSION: &str = r#"
+        $ErrorActionPreference = "Stop"
+        Add-Type -Namespace Viareto -Name Window -MemberDefinition '
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          public static extern IntPtr FindWindow(string kind, IntPtr title);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wide, IntPtr narrow);'
+        $window = [Viareto.Window]::FindWindow("ViaretoTray", [IntPtr]::Zero)
+        if ($window -eq [IntPtr]::Zero) { throw "no window" }
+        $may = [Viareto.Window]::SendMessage($window, 0x11, [IntPtr]::Zero, [IntPtr]::Zero)
+        if ($may -ne [IntPtr]1) { throw "it wants to stay" }
+        [void][Viareto.Window]::SendMessage($window, 0x16, [IntPtr]1, [IntPtr]::Zero)
+    "#;
+
+    pub fn main() {
+        let program = std::env::current_exe().expect("this program has a path");
+        if program.file_stem().is_some_and(|name| name == FAKE) {
+            record(&program);
+            return;
+        }
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            eprintln!("skipped: it needs VIARETO_TEST_SCREEN");
+            return;
+        }
+        let cases: [(&str, fn()); 3] = [
+            ("a link opens without windows", a_link_opens_without_windows),
+            (
+                "a click starts the application",
+                a_click_starts_the_application,
+            ),
+            (
+                "it stays from the start of the session",
+                it_stays_from_the_start,
+            ),
+        ];
+        for (name, case) in cases {
+            case();
+            println!("ok: {name}");
+        }
+    }
+
+    fn record(program: &Path) {
+        let mut text = String::new();
+        for argument in std::env::args().skip(1) {
+            text.push_str(&argument);
+            text.push('\n');
+        }
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(program.with_file_name("log"))
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .expect("the log takes the arguments");
+    }
+
+    /// A folder with the data of Viareto and the only browser of the test.
+    struct Desk(tempfile::TempDir);
+
+    impl Drop for Desk {
+        fn drop(&mut self) {
+            let _ = CURRENT_USER.remove_tree(BROWSER);
+        }
+    }
+
+    impl Desk {
+        fn new() -> Desk {
+            let desk = Desk(tempfile::tempdir().unwrap());
+            let fake = desk.at(&format!("{FAKE}.exe"));
+            fs::copy(std::env::current_exe().unwrap(), &fake).unwrap();
+            let set = |path: &str, text: &str| {
+                CURRENT_USER
+                    .create(format!("{BROWSER}{path}"))
+                    .and_then(|key| key.set_string("", text))
+                    .expect("the registry takes a value");
+            };
+            set("", "Viareto Test Browser");
+            set(r"\shell\open\command", &format!("\"{}\"", fake.display()));
+            fs::write(desk.at("settings.json"), SETTINGS).unwrap();
+            fs::write(desk.at("memory.json"), r#"{ "welcomed": true }"#).unwrap();
+            desk
+        }
+
+        fn at(&self, path: &str) -> PathBuf {
+            self.0.path().join(path)
+        }
+
+        fn command(&self, program: impl AsRef<Path>, arguments: &[&str]) -> Command {
+            let mut command = Command::new(program.as_ref());
+            command
+                .args(arguments)
+                .env("VIARETO_DATA_DIR", self.0.path())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            command
+        }
+
+        /// Starts the program and waits for its end.
+        fn run(&self, arguments: &[&str]) -> Output {
+            let child = self.command(PROGRAM, arguments).spawn().unwrap();
+            finished(child, arguments)
+        }
+
+        fn got(&self) -> Vec<String> {
+            let log = fs::read_to_string(self.at("log")).unwrap_or_default();
+            log.lines().map(str::to_owned).collect()
+        }
+
+        /// What the browser got, once there is this much.
+        fn wait_for(&self, count: usize) -> Vec<String> {
+            let start = Instant::now();
+            loop {
+                let got = self.got();
+                if got.len() >= count {
+                    return got;
+                }
+                assert!(start.elapsed() < Duration::from_secs(30), "{got:?}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    /// Waits for a program that has to end by itself.
+    #[track_caller]
+    fn finished(mut child: Child, what: &[&str]) -> Output {
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if start.elapsed() > Duration::from_secs(30) {
+                let _ = child.kill();
+                panic!("{what:?} does not end");
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        child.wait_with_output().unwrap()
+    }
+
+    #[track_caller]
+    fn is_fine(output: &Output) {
+        let is_silent = output.stdout.is_empty() && output.stderr.is_empty();
+        assert!(output.status.success() && is_silent, "{output:?}");
+    }
+
+    /// The application that stays. It ends with the test.
+    struct Resident(Option<Child>);
+
+    impl Resident {
+        fn start(desk: &Desk, arguments: &[&str]) -> Resident {
+            let child = desk.command(PROGRAM, arguments).spawn().unwrap();
+            let mut resident = Resident(Some(child));
+            let start = Instant::now();
+            while !desk.at("run/links.sock").exists() {
+                let status = resident.0.as_mut().unwrap().try_wait().unwrap();
+                assert_eq!(status, None, "it has ended");
+                assert!(start.elapsed() < Duration::from_secs(30));
+                thread::sleep(Duration::from_millis(20));
+            }
+            resident
+        }
+
+        /// Tells it that the session ends, as Windows does, and waits for
+        /// its end.
+        fn end(mut self) -> Output {
+            let told = Command::new("powershell")
+                .args(["-NoProfile", "-Command", END_OF_SESSION])
+                .output()
+                .unwrap();
+            assert!(told.status.success(), "{told:?}");
+            finished(self.0.take().unwrap(), &["the application"])
+        }
+    }
+
+    impl Drop for Resident {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    /// The files of WinUI are beside the program that was built, and not
+    /// beside this copy.
+    fn a_link_opens_without_windows() {
+        let desk = Desk::new();
+        let alone = desk.at("viareto.exe");
+        fs::copy(PROGRAM, &alone).unwrap();
+        let links = [
+            "https://a.example/?utm_source=x&b=1",
+            "https://secret.example/",
+        ];
+        for link in links {
+            let child = desk
+                .command(&alone, &["--open-link", link])
+                .spawn()
+                .unwrap();
+            is_fine(&finished(child, &[link]));
+        }
+        let wanted = [
+            "https://a.example/?b=1",
+            "--private-window",
+            "https://secret.example/",
+        ];
+        assert_eq!(desk.wait_for(3), wanted);
+        // Nobody can be asked, and the link opens all the same.
+        let link = "https://ask.example/";
+        let child = desk
+            .command(&alone, &["--open-link", link])
+            .spawn()
+            .unwrap();
+        let output = finished(child, &[link]);
+        assert!(output.status.success(), "{output:?}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(said.contains("the picker"), "{said}");
+        assert_eq!(desk.wait_for(4)[3], link);
+    }
+
+    fn a_click_starts_the_application() {
+        let desk = Desk::new();
+        let first = "https://a.example/first";
+        let resident = Resident::start(&desk, &["--open-link", first]);
+        assert_eq!(desk.wait_for(1), [first]);
+        takes_every_click_once(&desk, 1);
+
+        // A second start shows the settings of the first and ends.
+        is_fine(&desk.run(&[]));
+        // A link for the picker waits for the user and opens nowhere. When the
+        // session ends, nobody has chosen a place for it.
+        is_fine(&desk.run(&["--open-link", "https://ask.example/"]));
+        thread::sleep(Duration::from_secs(1));
+        assert_eq!(desk.got().len(), 9);
+        is_fine(&resident.end());
+        assert_eq!(desk.got().len(), 9);
+
+        // The next click finds nothing in its way.
+        let late = "https://a.example/late";
+        let resident = Resident::start(&desk, &["--open-link", late]);
+        assert_eq!(desk.wait_for(10)[9], late);
+        is_fine(&resident.end());
+    }
+
+    /// Eight programs at once bring a link each.
+    fn takes_every_click_once(desk: &Desk, before: usize) {
+        let links: Vec<String> = (0..8)
+            .map(|number| format!("https://a.example/{number}"))
+            .collect();
+        let clicks: Vec<Child> = links
+            .iter()
+            .map(|link| {
+                let mut command = desk.command(PROGRAM, &["--open-link", link]);
+                command.spawn().unwrap()
+            })
+            .collect();
+        for click in clicks {
+            is_fine(&finished(click, &["a click"]));
+        }
+        let mut got = desk.wait_for(before + 8).split_off(before);
+        got.sort_unstable();
+        assert_eq!(got, links);
+    }
+
+    fn it_stays_from_the_start() {
+        let desk = Desk::new();
+        let resident = Resident::start(&desk, &["--resident"]);
+        takes_every_click_once(&desk, 0);
+        // A program starts for each click, so it has to be quick.
+        for number in 0..5 {
+            let link = format!("https://a.example/quick/{number}");
+            let start = Instant::now();
+            let mut click = desk.command(PROGRAM, &["--open-link", &link]);
+            is_fine(&click.output().unwrap());
+            println!("a click is handed over in {:.0?}", start.elapsed());
+        }
+        assert_eq!(desk.wait_for(13).len(), 13);
+        let second = desk.run(&["--resident"]);
+        assert_eq!(second.status.code(), Some(1), "{second:?}");
+        is_fine(&resident.end());
+    }
+}

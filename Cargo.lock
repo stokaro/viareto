@@ -2591,6 +2591,7 @@ dependencies = [
  "viareto-script",
  "viareto-system",
  "viareto-ui-model",
+ "windows-registry",
 ]
 
 [[package]]

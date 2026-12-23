@@ -159,7 +159,6 @@ fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), P
     if let Some(folder) = program.parent().filter(|folder| folder.is_dir()) {
         command.current_dir(folder);
     }
-    ffi::keep_streams();
     let mut child = command.spawn().map_err(|error| failed(&error))?;
     if !background {
         ffi::give_foreground(child.id());
