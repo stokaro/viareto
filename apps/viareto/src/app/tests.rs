@@ -51,6 +51,8 @@ struct Bench {
     /// What the shell shows now.
     tray: Option<Frame>,
     picker: Option<Frame>,
+    /// What the shell got ready without showing it.
+    prepared: Vec<Picker>,
     options: Option<Frame>,
     welcome: Option<Frame>,
     editor: Option<Frame>,
@@ -118,6 +120,7 @@ impl Bench {
             calendar,
             tray: None,
             picker: None,
+            prepared: Vec::new(),
             options: None,
             welcome: None,
             editor: None,
@@ -201,6 +204,7 @@ impl Bench {
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
                 Effect::Size(_) => {}
+                Effect::Prepare(picker) => self.prepared.push(*picker),
             }
         }
         for job in jobs {
@@ -516,6 +520,30 @@ fn the_picker_asks_and_the_choice_opens_the_link_once() {
         ),
     }));
     assert_eq!(bench.opened(), expected);
+}
+
+#[test]
+fn the_shell_gets_a_picker_ready_before_the_first_link() {
+    let mut bench = Bench::asking();
+    assert!(bench.picker.is_none(), "nobody sees it");
+    let [ready] = &bench.prepared[..] else {
+        panic!("one picker: {:?}", bench.prepared);
+    };
+    let ready: Vec<_> = ready
+        .entries
+        .iter()
+        .map(|entry| entry.key.clone())
+        .collect();
+    bench.click(&["https://example.com/"]);
+    let asked: Vec<_> = bench
+        .picker()
+        .entries
+        .iter()
+        .map(|entry| entry.key.clone())
+        .collect();
+    assert_eq!(ready, asked);
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    assert_eq!(bench.prepared.len(), 1, "once is enough");
 }
 
 #[test]
