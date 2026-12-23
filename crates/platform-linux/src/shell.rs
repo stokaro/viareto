@@ -153,13 +153,17 @@ pub fn stand_in(report: impl Fn(Signal) + 'static) -> Result<(), glib::Error> {
     bus::stand_in()
 }
 
+/// Lets the bus start another one for the next call.
+pub fn close() {
+    drop(with(|state| state.name.take()));
+}
+
 pub fn quit() {
-    let (app, name) = with(|state| {
+    close();
+    let app = with(|state| {
         state.hold = None;
-        (state.app.clone(), state.name.take())
+        state.app.clone()
     });
-    // From now on the desktop starts another one.
-    drop(name);
     tray::hide();
     if let Some(app) = app {
         app.quit();

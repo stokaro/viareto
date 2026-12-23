@@ -37,8 +37,7 @@ fn run(resident: Resident, pass: impl Fn(&Inbox, Signal) + 'static) -> ExitCode 
         Ok(store) => store,
         Err(error) => return failed(&error),
     };
-    let inbox = desktop::start(store, DesktopShell);
-    inbox.listen(resident);
+    let inbox = desktop::start(store, DesktopShell, resident);
     match shell::run(move |signal| pass(&inbox, signal)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => failed(&error),

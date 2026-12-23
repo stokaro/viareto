@@ -103,7 +103,7 @@ sequenceDiagram
     Note over R: opens the links
 ```
 
-A program that gets no answer within half a second opens the links itself and says so on standard error. The resident application forgets a click that it was never given. A lock on a file decides who is the resident application, because a socket file stays behind after a crash.
+A program that gets no answer within half a second opens the links itself and says so on standard error. The resident application forgets a click that it was never given. When it ends, it refuses new clicks first, so that they stay with their senders, and then waits a tenth of a second for those that it has accepted and opens them. A lock on a file decides who is the resident application, because a socket file stays behind after a crash.
 
 The channel is a Unix domain socket on every platform. Windows has had them since Windows 10 version 1803, and a socket in a folder of the user needs no check of who made it, while any user can create a named pipe with a name that is known. The folder is `XDG_RUNTIME_DIR/viareto` on Linux, `%LOCALAPPDATA%\Viareto\run` on Windows and `run` below the settings on macOS.
 

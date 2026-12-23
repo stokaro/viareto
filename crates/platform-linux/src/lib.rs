@@ -80,6 +80,10 @@ impl Shell for LinuxShell {
         shell::on_main(move || shell::pass(token));
     }
 
+    fn close(&self) {
+        shell::on_main(shell::close);
+    }
+
     fn quit(&self) {
         shell::on_main(shell::quit);
     }
