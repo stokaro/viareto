@@ -34,18 +34,18 @@ $window = Wait-Window $app.Id "*Settings*"; Press-Key $window "rules"; Start-Sle
 $editor = Windows-Of $app.Id | Where-Object { $_.Current.Name -like "*Rule*" } | Select-Object -First 1
 $Item = New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::ListItem)
 $round = 0
-$webs = @(Web-Apps); foreach ($wanted in @(@{ Name = "Character Map" }, @{ Name = "Google Chrome" }, @{ Name = "Calculator" }) + $webs) { $round++
+$webs = @(Web-Apps); foreach ($wanted in @(@{ Name = "Google Chrome" }) + $webs + @(@{ Name = "Google Chrome" }, @{ Name = "Character Map" })) { $round++
   "  round ${round}: $($wanted.Name)"
   $box = Find $editor $A::AutomationIdProperty "target"
   $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
   $entry = Find $A::RootElement $A::NameProperty "Another App$([char]0x2026)"; if ($entry) { Use $entry }; Start-Sleep 5
-  $kind = New-Object System.Windows.Automation.PropertyCondition $A::ClassNameProperty, "#32770"
+  $kind = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Choose the app that opens the links."
   $panel = $A::RootElement.FindFirst($Scope::Descendants, $kind); if (-not $panel) { "  no panel; $($entry.Current.Name)"; Shoot "round-$round" 0 0 $screen.Width $screen.Height; continue }
   "  panel '$($panel.Current.Name)'"; if ($round -eq 1) { Shoot "panel" 0 0 $screen.Width $screen.Height }
   [void][Win]::SetForegroundWindow([IntPtr]$panel.Current.NativeWindowHandle); Start-Sleep 1
   [System.Windows.Forms.SendKeys]::SendWait("+{TAB}"); Start-Sleep 1; "  focus: $($A::FocusedElement.Current.ClassName) '$($A::FocusedElement.Current.Name)'"
   [System.Windows.Forms.SendKeys]::SendWait($wanted.Name.ToLower()); Start-Sleep 2
-  if ($round -eq 5) { [System.Windows.Forms.SendKeys]::SendWait("{DOWN}"); Start-Sleep 1 }
+  if ($round -eq 3) { [System.Windows.Forms.SendKeys]::SendWait("{DOWN}"); Start-Sleep 1 }
   "  chosen: $($A::FocusedElement.Current.ClassName) '$($A::FocusedElement.Current.Name)'"
   Shoot "chosen-$round" 0 0 $screen.Width $screen.Height
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 3

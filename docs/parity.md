@@ -7,7 +7,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
 | macOS | 57 | 14 | 0 |
-| Windows | 55 | 11 | 5 |
+| Windows | 56 | 10 | 5 |
 | Linux | 51 | 15 | 5 |
 
 ## Routing links
@@ -45,7 +45,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Force a new window<br>`browsers.new-window` | A rule or the prompt can make Chromium- and Firefox-family browsers open the link in a new window instead of a tab. | Built | Built | Built |
 | Open a link without bringing the browser forward<br>`browsers.background` | A rule, the prompt and the automation actions can open a link in the background. Chromium-family browsers ignore it. | Built: Launch without activation | Built: Best effort: Windows lets a started program take the foreground | Built: Best effort: the compositor decides which window gets focus |
 | Start a browser or profile without a link<br>`browsers.launch-only` | The menu, the automation actions and the URL scheme can bring a browser forward or start it without a new tab, or open an empty private window. | Built | Built | Built |
-| Use an installed web app as a destination<br>`browsers.web-apps` | Installed web apps of Chromium browsers and Dock web apps can be rule targets, with a warning that they only take links of their own site. | Built: The web app's application bundle. One of a Chromium browser gets its links through the browser | Planned ([#12](https://github.com/stokaro/viareto/issues/12)): The browser's app-id launch for the installed web app | Built: The desktop entry of the installed web app |
+| Use an installed web app as a destination<br>`browsers.web-apps` | Installed web apps of Chromium browsers and Dock web apps can be rule targets, with a warning that they only take links of their own site. | Built: The web app's application bundle. One of a Chromium browser gets its links through the browser | Built: The entry of the installed web app in the start menu | Built: The desktop entry of the installed web app |
 
 ## Rules
 

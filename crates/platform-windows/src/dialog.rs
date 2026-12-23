@@ -223,7 +223,7 @@ fn body(surface: Surface, sections: &[Section], late: &mut Late) -> Result<(Scro
 }
 
 fn panel(file: &FileDialog) -> Panel {
-    let mut kinds: Vec<(String, Vec<String>)> = file
+    let kinds = file
         .kinds
         .iter()
         .map(|kind| (kind.label.clone(), kind.extensions.clone()))
@@ -231,12 +231,7 @@ fn panel(file: &FileDialog) -> Panel {
     let purpose = match &file.purpose {
         FileUse::Open => Use::Open,
         FileUse::Save { name } => Use::Save(name.clone()),
-        FileUse::App => {
-            if kinds.is_empty() {
-                kinds.push(("*.exe; *.lnk".into(), vec!["exe".into(), "lnk".into()]));
-            }
-            Use::App
-        }
+        FileUse::App => Use::App,
     };
     Panel {
         title: file.title.clone(),
