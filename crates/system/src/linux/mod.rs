@@ -43,6 +43,27 @@ const EXPORTS: &[&str] = &["/var/lib/flatpak/exports/share", "/var/lib/snapd/des
 pub use login::LoginItem;
 pub use registration::Registrar;
 
+/// The right to bring a window to the front that came with the click.
+///
+/// GTK takes the variable away while the program loads, before `main`, so
+/// that no child inherits it. The environment that the program was started
+/// with still has it.
+pub fn activation_token() -> Option<String> {
+    let name = "XDG_ACTIVATION_TOKEN";
+    std::env::var(name)
+        .ok()
+        .or_else(|| from_start(&fs::read("/proc/self/environ").ok()?, name))
+        .filter(|token| !token.is_empty())
+}
+
+fn from_start(environment: &[u8], name: &str) -> Option<String> {
+    environment
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| std::str::from_utf8(entry).ok()?.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_owned())
+}
+
 /// The services of this desktop session.
 #[derive(Clone, Debug)]
 pub struct System {
@@ -131,8 +152,7 @@ impl System {
             locales: desktop::locales(&locale.to_string_lossy()),
             config,
             home,
-            activation_token: variable("XDG_ACTIVATION_TOKEN")
-                .map(|token| token.to_string_lossy().into_owned()),
+            activation_token: activation_token(),
         }
     }
 
@@ -611,6 +631,14 @@ mod tests {
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_variable_is_found_in_the_environment_of_the_start() {
+        let environment = b"HOME=/home/me\0TOKEN2=no\0BAD=\xff\0TOKEN=a=b\0";
+        assert_eq!(from_start(environment, "TOKEN").as_deref(), Some("a=b"));
+        assert_eq!(from_start(environment, "OTHER"), None);
+        assert_eq!(from_start(b"", "TOKEN"), None);
     }
 
     #[test]

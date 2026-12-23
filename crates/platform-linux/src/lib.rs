@@ -1,22 +1,82 @@
 //! Viareto's shell on Linux desktops.
 //!
-//! The status notifier item and its menu, the browser picker, the settings
-//! window and the dialogs use GTK 4 and libadwaita, driven by the
-//! descriptions in `viareto-ui-model`. Desktop services are reached over
-//! D-Bus and the XDG portals. A Qt shell for KDE Plasma is a separate
-//! decision, see `docs/decisions/ui-toolkit.md`.
+//! The settings, the editors, the welcome window and the dialogs use GTK 4
+//! and libadwaita, driven by the descriptions in `viareto-ui-model`. The
+//! picker, the lists and the status notifier item are not built yet. A Qt
+//! shell for KDE Plasma is a separate decision, see
+//! `docs/decisions/ui-toolkit.md`.
 //!
 //! License: MIT, like the core, so a distribution can build and package the
 //! whole Linux application.
+//!
+//! On the other systems the crate is empty, so that the whole workspace
+//! builds everywhere.
+#![cfg(target_os = "linux")]
 
-use viareto_ui_model::Surface;
+mod dialog;
+mod field;
+mod form;
+mod images;
+mod keys;
+mod list;
+mod menu;
+#[cfg(feature = "probe")]
+pub mod probe;
+mod shell;
+mod window;
+
+use std::fmt;
+
+use viareto_ui_model::{Frame, Shell, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "GTK 4 and libadwaita";
 
 /// The surfaces this shell draws today. It grows as each one is built.
 pub const fn surfaces() -> &'static [Surface] {
-    &[]
+    &[
+        Surface::Settings,
+        Surface::RuleEditor,
+        Surface::ScriptEditor,
+        Surface::Welcome,
+    ]
+}
+
+/// The way to the windows, from any thread.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LinuxShell;
+
+impl Shell for LinuxShell {
+    fn show(&self, frame: &Frame) {
+        let frame = frame.clone();
+        shell::on_main(move || shell::show(frame));
+    }
+
+    fn hide(&self, surface: Surface) {
+        shell::on_main(move || shell::hide(surface));
+    }
+
+    fn quit(&self) {
+        shell::on_main(shell::quit);
+    }
+}
+
+/// There is no desktop to draw on.
+#[derive(Clone, Debug)]
+pub struct NoDisplay(String);
+
+impl fmt::Display for NoDisplay {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "the windows need a desktop: {}", self.0)
+    }
+}
+
+impl std::error::Error for NoDisplay {}
+
+/// Runs the shell until the program ends. `report` gets the signals on the
+/// thread that called this, so it must not wait for anything.
+pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
+    shell::run(report)
 }
 
 #[cfg(test)]
@@ -24,8 +84,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_surface_is_claimed_before_it_is_built() {
-        assert!(surfaces().is_empty());
+    fn only_built_surfaces_are_claimed() {
+        assert!(!surfaces().contains(&Surface::Picker));
         assert!(!TOOLKIT.is_empty());
     }
 }

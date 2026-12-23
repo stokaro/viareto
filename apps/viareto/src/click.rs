@@ -26,7 +26,7 @@ pub struct Outcome {
 /// What the system says about the click that started this program.
 fn seen(links: &[String]) -> Click {
     // The token is for one window, so only the click it came with has it.
-    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    let token = viareto_system::activation_token();
     Click::new(links.to_vec(), &System::default().held(), token)
 }
 

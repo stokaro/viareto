@@ -82,5 +82,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
+      - name: Install GTK, libadwaita and a virtual screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme xvfb xauth
       - name: Format, layers, parity, Clippy, tests and build
-        run: cargo xtask check --target "$TARGET"
+        run: |
+          screen=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            screen=(xvfb-run --auto-servernum --server-args "-screen 0 1400x1000x24")
+          fi
+          "${screen[@]}" cargo xtask check --target "$TARGET"

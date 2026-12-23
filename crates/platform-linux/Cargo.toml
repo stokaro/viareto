@@ -7,8 +7,27 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[dependencies]
+[features]
+# Reads and uses the windows the way a person does, for the tests.
+probe = []
+
+# The crate is empty on the other systems.
+[target.'cfg(target_os = "linux")'.dependencies]
+adw.workspace = true
+gio-unix.workspace = true
+glib-unix.workspace = true
+gtk.workspace = true
 viareto-ui-model.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+viareto-ui-model = { workspace = true, features = ["samples"] }
+
+# GTK needs the thread that started it, which the usual test harness keeps to
+# itself.
+[[test]]
+name = "shell"
+harness = false
+required-features = ["probe"]
 
 [lints]
 workspace = true

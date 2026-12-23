@@ -1,0 +1,473 @@
+//! A window with a form. Several pages have a sidebar, as in the settings of
+//! GNOME, and an editor has its buttons in the header bar.
+
+use adw::prelude::*;
+use gtk::{Align, glib};
+use viareto_ui_model::{
+    Action, Button, ButtonRole, Change, Content, Form, Frame, Key, Page, Signal, Surface,
+};
+
+use crate::dialog::Front;
+use crate::field::{self, Late};
+use crate::form::{self, Body, Focus};
+use crate::images;
+use crate::shell::{act, on_main, press, report, with};
+
+/// The width below which the sidebar and the page are one after the other.
+const NARROW: f64 = 560.0;
+/// The least width of a window with one page.
+const EDITOR: i32 = 480;
+
+pub struct Window {
+    pub frame: Frame,
+    pub window: adw::ApplicationWindow,
+    layout: Layout,
+    pub body: Option<Body>,
+    pub front: Option<Front>,
+}
+
+/// The parts around the rows.
+struct Layout {
+    /// Has the rows as its content.
+    view: adw::ToolbarView,
+    header: adw::HeaderBar,
+    bottom: gtk::Box,
+    sidebar: Option<Sidebar>,
+    /// The buttons as they were when they were made.
+    buttons: Vec<(Button, gtk::Button)>,
+}
+
+struct Sidebar {
+    split: adw::NavigationSplitView,
+    list: gtk::ListBox,
+    title: adw::NavigationPage,
+    page: adw::NavigationPage,
+    pages: Vec<(Key, String)>,
+}
+
+fn page(form: &Form) -> Option<&Page> {
+    form.pages.iter().find(|page| page.key == form.page)
+}
+
+/// Reads something from the form that a window has now.
+fn read<T>(surface: Surface, what: impl FnOnce(&Form) -> Option<T>) -> Option<T> {
+    with(|state| {
+        let mut windows = state.windows.iter();
+        let window = windows.find(|window| window.frame.surface == surface)?;
+        match &window.frame.content {
+            Content::Form(form) => what(form),
+            _ => None,
+        }
+    })
+}
+
+/// The button that Escape stands for.
+fn cancel(surface: Surface) -> Option<Key> {
+    read(surface, |form| {
+        let mut buttons = form.buttons.iter();
+        let button = buttons.find(|button| button.role == ButtonRole::Cancel)?;
+        Some(button.key.clone())
+    })
+}
+
+/// Takes a window out of the state. While it is out, its controls report
+/// nothing, so the shell can change them.
+fn take(surface: Surface) -> Option<Window> {
+    with(|state| {
+        let mut windows = state.windows.iter();
+        let at = windows.position(|window| window.frame.surface == surface)?;
+        Some(state.windows.swap_remove(at))
+    })
+}
+
+fn put(window: Window) {
+    with(|state| state.windows.push(window));
+}
+
+pub fn show(frame: Frame) {
+    let surface = frame.surface;
+    let Some(app) = with(|state| state.app.clone()) else {
+        return;
+    };
+    let old = take(surface);
+    // The same frame again asks for the window itself.
+    let comes_forward = old
+        .as_ref()
+        .is_none_or(|old| old.frame.serial == frame.serial);
+    let mut late = Late::new();
+    let mut this = old.unwrap_or_else(|| Window::new(&app, frame.clone()));
+    this.draw(frame, &mut late);
+    let window = this.window.clone();
+    let opens = this.wants_front(&mut late);
+    put(this);
+    if comes_forward {
+        window.present();
+    }
+    if let Some(opens) = opens {
+        opens.begin(surface, &window);
+    }
+    for (key, typed) in late {
+        act(surface, Action::Used(key, Change::Typed(typed)));
+    }
+}
+
+/// Draws the rows again for a window that became narrow or wide.
+fn refit(surface: Surface) {
+    let Some(mut this) = take(surface) else {
+        return;
+    };
+    let mut late = Late::new();
+    if let (Some(body), Content::Form(form)) = (&mut this.body, &this.frame.content)
+        && let Some(page) = page(form)
+    {
+        body.set(&page.sections, &mut late);
+    }
+    this.fit();
+    put(this);
+    for (key, typed) in late {
+        act(surface, Action::Used(key, Change::Typed(typed)));
+    }
+}
+
+pub fn hide(surface: Surface) {
+    let Some(mut this) = take(surface) else {
+        return;
+    };
+    if let Some(front) = this.front.take() {
+        front.end();
+    }
+    let size = this.window.default_size();
+    with(|state| {
+        state.sizes.retain(|(of, _, _)| *of != surface);
+        state.sizes.push((surface, size.0, size.1));
+    });
+    this.window.destroy();
+}
+
+impl Window {
+    fn new(app: &adw::Application, frame: Frame) -> Window {
+        let surface = frame.surface;
+        let has_pages = matches!(&frame.content, Content::Form(form) if form.pages.len() > 1);
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            // The lines of an editor have several controls next to each other.
+            .width_request(if has_pages { 360 } else { EDITOR })
+            .height_request(294)
+            .build();
+        let known = with(|state| {
+            state
+                .sizes
+                .iter()
+                .find(|(of, _, _)| *of == surface)
+                .copied()
+        });
+        let (width, height) = match known {
+            Some((_, width, height)) => (width, height),
+            None if has_pages => (860, 640),
+            // As high as the rows are, up to what the screen has.
+            None => (640, -1),
+        };
+        window.set_default_size(width, height);
+        let layout = Layout::new(surface, &window, has_pages);
+        window.connect_close_request(move |_| {
+            // The application closes the window, because something may still
+            // have to be asked.
+            act(surface, Action::Dismissed);
+            glib::Propagation::Stop
+        });
+        // Escape does what "Cancel" does, after the control with the focus
+        // had its turn.
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, typed, _, _| {
+            match cancel(surface).filter(|_| typed == gtk::gdk::Key::Escape) {
+                Some(key) => {
+                    press(surface, &key);
+                    glib::Propagation::Stop
+                }
+                None => glib::Propagation::Proceed,
+            }
+        });
+        window.add_controller(keys);
+        // The settings can have changed while another app was in front.
+        window.connect_is_active_notify(move |window| {
+            if window.is_active() {
+                report(Signal::Opening(surface));
+            }
+        });
+        Window {
+            frame,
+            window,
+            layout,
+            body: None,
+            front: None,
+        }
+    }
+
+    fn draw(&mut self, frame: Frame, late: &mut Late) {
+        let Content::Form(form) = &frame.content else {
+            return;
+        };
+        self.window.set_title(Some(&form.title));
+        self.layout.set_pages(frame.surface, form);
+        self.layout.set_buttons(frame.surface, &self.window, form);
+        if let Some(page) = page(form) {
+            let was = match &self.frame.content {
+                Content::Form(old) if self.body.is_some() => Some(old.page.clone()),
+                _ => None,
+            };
+            let is_same_page = was.as_ref() == Some(&form.page);
+            let shape = form::shape(&page.sections);
+            if !is_same_page || self.body.as_ref().is_none_or(|body| body.shape != shape) {
+                // The focus and the place stay when only a row came or went.
+                let focus = Focus::of(&self.window).filter(|_| is_same_page);
+                let place = self.body.as_ref().filter(|_| is_same_page);
+                let place = place.map(|body| body.root.vadjustment().value());
+                let mut body = Body::new(frame.surface, &page.sections);
+                body.set(&page.sections, late);
+                self.layout.view.set_content(Some(&body.root));
+                if let Some(focus) = focus {
+                    focus.restore(&self.window);
+                }
+                if let Some(place) = place {
+                    keep_place(&body.root, place);
+                }
+                self.body = Some(body);
+            } else if let Some(body) = &mut self.body {
+                body.set(&page.sections, late);
+            }
+        }
+        self.frame = frame;
+        self.fit();
+    }
+
+    /// Arranges the rows for the width of the window. They come as for a wide
+    /// one.
+    fn fit(&self) {
+        if let Some(body) = &self.body
+            && self.window.current_breakpoint().is_some()
+        {
+            field::stack_buttons(&body.root);
+        }
+    }
+
+    /// Brings the dialog to the state of the frame. Returns one that has to
+    /// open.
+    fn wants_front(&mut self, late: &mut Late) -> Option<crate::dialog::Opens> {
+        let wanted = self.frame.dialog.clone();
+        if let (Some(front), Some(wanted)) = (&mut self.front, &wanted)
+            && front.stays_for(wanted, late)
+        {
+            return None;
+        }
+        if let Some(old) = self.front.take() {
+            old.end();
+        }
+        let (front, opens) = Front::new(self.frame.surface, wanted?, late);
+        self.front = Some(front);
+        Some(opens)
+    }
+}
+
+/// Scrolls to where the page was, once the new rows have their size.
+fn keep_place(root: &gtk::ScrolledWindow, place: f64) {
+    let adjustment = root.vadjustment();
+    let done = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let handler = adjustment.connect_changed({
+        let done = done.clone();
+        move |adjustment| {
+            adjustment.set_value(place);
+            if let Some(handler) = done.take() {
+                adjustment.disconnect(handler);
+            }
+        }
+    });
+    done.replace(Some(handler));
+}
+
+impl Layout {
+    fn new(surface: Surface, window: &adw::ApplicationWindow, has_pages: bool) -> Layout {
+        let header = adw::HeaderBar::new();
+        let bottom = gtk::Box::builder()
+            .halign(Align::Center)
+            .spacing(12)
+            .margin_top(12)
+            .margin_bottom(18)
+            .visible(false)
+            .build();
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&header);
+        view.add_bottom_bar(&bottom);
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            NARROW,
+            adw::LengthUnit::Sp,
+        ));
+        let sidebar = has_pages.then(|| Sidebar::new(surface, &narrow, &view));
+        for is_narrow in [true, false] {
+            let refit = move |_: &adw::Breakpoint| {
+                // The window has the new width after this signal.
+                on_main(move || refit(surface));
+            };
+            match is_narrow {
+                true => narrow.connect_apply(refit),
+                false => narrow.connect_unapply(refit),
+            };
+        }
+        window.add_breakpoint(narrow);
+        match &sidebar {
+            Some(sidebar) => window.set_content(Some(&sidebar.split)),
+            None => window.set_content(Some(&view)),
+        }
+        Layout {
+            view,
+            header,
+            bottom,
+            sidebar,
+            buttons: Vec::new(),
+        }
+    }
+
+    fn set_pages(&mut self, surface: Surface, form: &Form) {
+        if let Some(sidebar) = &mut self.sidebar {
+            sidebar.set(surface, form);
+        }
+    }
+
+    /// An editor has "Cancel" at the start of its header bar and "Save" at
+    /// the end, in place of the buttons of the window. Without a button to
+    /// cancel, the window keeps its own, and the others are below the rows.
+    fn set_buttons(&mut self, surface: Surface, window: &adw::ApplicationWindow, form: &Form) {
+        let is_same = self.buttons.len() == form.buttons.len()
+            && form.buttons.iter().all(|new| {
+                let mut old = self.buttons.iter();
+                old.any(|(old, _)| (&old.key, old.role) == (&new.key, new.role))
+            });
+        if !is_same {
+            for (_, button) in self.buttons.drain(..) {
+                if let Some(bar) = button.parent().and_downcast::<gtk::Box>() {
+                    if bar == self.bottom {
+                        bar.remove(&button);
+                    } else {
+                        self.header.remove(&button);
+                    }
+                }
+            }
+            let cancels = form.buttons.iter().any(|b| b.role == ButtonRole::Cancel);
+            self.header.set_show_start_title_buttons(!cancels);
+            self.header.set_show_end_title_buttons(!cancels);
+            // The last place of the header bar belongs to the main button.
+            let mut buttons: Vec<&Button> = form.buttons.iter().collect();
+            buttons.sort_by_key(|button| button.role != ButtonRole::Default);
+            for description in buttons {
+                let button = field::button(surface, description);
+                if !cancels {
+                    button.add_css_class("pill");
+                    self.bottom.append(&button);
+                } else if description.role == ButtonRole::Cancel {
+                    self.header.pack_start(&button);
+                } else {
+                    self.header.pack_end(&button);
+                }
+                if description.role == ButtonRole::Default {
+                    window.set_default_widget(Some(&button));
+                }
+                self.buttons.push((description.clone(), button));
+            }
+            self.bottom
+                .set_visible(!cancels && !form.buttons.is_empty());
+        }
+        for (old, button) in &self.buttons {
+            if let Some(new) = form.buttons.iter().find(|new| new.key == old.key) {
+                field::set_button(button, new);
+            }
+        }
+    }
+}
+
+impl Sidebar {
+    fn new(surface: Surface, narrow: &adw::Breakpoint, content: &adw::ToolbarView) -> Sidebar {
+        let list = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::Browse)
+            .css_classes(["navigation-sidebar"])
+            .build();
+        let scrolls = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&list)
+            .build();
+        let view = adw::ToolbarView::builder().content(&scrolls).build();
+        view.add_top_bar(&adw::HeaderBar::new());
+        let title = adw::NavigationPage::builder()
+            .title(surface.name())
+            .child(&view)
+            .build();
+        let page = adw::NavigationPage::builder()
+            .title(surface.name())
+            .child(content)
+            .build();
+        let split = adw::NavigationSplitView::builder()
+            .sidebar(&title)
+            .content(&page)
+            .min_sidebar_width(180.0)
+            .max_sidebar_width(240.0)
+            .show_content(true)
+            .build();
+        narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
+        list.connect_row_selected(move |_, row| {
+            // The list also reports the page that is there already, when it
+            // gets the focus.
+            let chosen = row.map(|row| Key::new(row.widget_name().as_str()));
+            if let Some(chosen) = chosen
+                && read(surface, |form| Some(form.page != chosen)) == Some(true)
+            {
+                press(surface, &chosen);
+            }
+        });
+        // In a narrow window the page takes the place of the list.
+        list.connect_row_activated({
+            let split = split.clone();
+            move |_, _| split.set_show_content(true)
+        });
+        Sidebar {
+            split,
+            list,
+            title,
+            page,
+            pages: Vec::new(),
+        }
+    }
+
+    fn set(&mut self, _: Surface, form: &Form) {
+        self.title.set_title(&form.title);
+        let pages: Vec<(Key, String)> = form
+            .pages
+            .iter()
+            .map(|page| (page.key.clone(), page.label.clone()))
+            .collect();
+        if self.pages != pages {
+            self.list.remove_all();
+            for page in &form.pages {
+                let line = gtk::Box::builder().spacing(12).build();
+                if let Some(icon) = &page.icon {
+                    line.append(&images::image(icon, 16));
+                }
+                let text = gtk::Label::builder().label(&page.label).xalign(0.0).build();
+                line.append(&text);
+                let row = gtk::ListBoxRow::builder().child(&line).build();
+                field::name(&row, &page.key);
+                field::label(&row, &page.label);
+                self.list.append(&row);
+            }
+            self.pages = pages;
+        }
+        let at = form.pages.iter().position(|page| page.key == form.page);
+        let row = at
+            .and_then(|at| i32::try_from(at).ok())
+            .and_then(|at| self.list.row_at_index(at));
+        if self.list.selected_row() != row {
+            self.list.select_row(row.as_ref());
+        }
+        if let Some(page) = page(form) {
+            self.page.set_title(&page.label);
+        }
+    }
+}

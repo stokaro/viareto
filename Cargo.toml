@@ -18,9 +18,13 @@ viareto-script = { path = "crates/script" }
 viareto-platform-macos = { path = "crates/platform-macos" }
 viareto-platform-windows = { path = "crates/platform-windows" }
 viareto-platform-linux = { path = "crates/platform-linux" }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 base64 = "0.23"
 block2 = "0.6"
 getrandom = "0.3"
+gio-unix = "0.22"
+glib-unix = "0.22"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 idna = "1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["objc2-uniform-type-identifiers"] }
