@@ -21,20 +21,15 @@ function Asked { Start-Sleep 1; "  asked: $((Get-Content site.log | Select-Strin
 $cli = (Resolve-Path target\debug\viareto-cli.exe).Path
 New-Item demo -ItemType Directory -Force | Out-Null; $env:VIARETO_DATA_DIR = (Resolve-Path demo).Path
 [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\settings.json", '{"schema_version":1,"links":{"expand":false}}')
-"== rights"
-foreach ($p in "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "C:\Program Files\Google\Chrome\Application\chrome.exe") { "  $((Get-Item $p).VersionInfo.ProductVersion) $p" }
-foreach ($key in "HKLM:\SOFTWARE\Policies\Google\Chrome", "HKLM:\SOFTWARE\Policies\Microsoft\Edge") { New-Item $key -Force | Out-Null; Set-ItemProperty $key HideFirstRunExperience 1 -Type DWord }
-foreach ($browser in @("Google Chrome", "chrome"), @("Microsoft Edge", "msedge"), @("Mozilla Firefox", "firefox")) {
-  "== $($browser[0]), an empty private window, closed"; & $cli start --app $browser[0] --private; Start-Sleep 12; Titles
-  "== $($browser[0]), an ordinary one"; & $cli open --app $browser[0] "$b/one.html"; Start-Sleep 5; Titles
-  "== $($browser[0]), an empty private window, it runs"; & $cli start --app $browser[0] --private; Start-Sleep 5; Titles
-  Get-Process $browser[1] -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
-foreach ($key in "HKLM:\SOFTWARE\Policies\Google\Chrome", "HKLM:\SOFTWARE\Policies\Microsoft\Edge") {
+foreach ($key in "HKLM:\SOFTWARE\Policies\Microsoft\Edge") { New-Item $key -Force | Out-Null; Set-ItemProperty $key HideFirstRunExperience 1 -Type DWord
+  Set-ItemProperty $key StartupBoostEnabled 0 -Type DWord; Set-ItemProperty $key BackgroundModeEnabled 0 -Type DWord
   Set-ItemProperty $key WebAppInstallForceList '[{"url":"http://localhost:8080/app/index.html","default_launch_container":"window","create_desktop_shortcut":false}]' }
+"== rights"; Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 Start-Process $edge -ArgumentList "--no-first-run", "about:blank"
 for ($i = 0; $i -lt 24; $i++) { Start-Sleep 5; $file = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "*.lnk" | Where-Object { $_.Name -match "Chat|localhost" } | Select-Object -First 1; if ($file) { break } }
 "  after $($i * 5) s: $($file.FullName)"
+if (-not $file) { Asked; "  no web app"; Stop-Process -Id $server.Id; exit 0 }
 $l = (New-Object -ComObject WScript.Shell).CreateShortcut($file.FullName); "  $($l.TargetPath)"; "  $($l.Arguments)"
 Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Edge\User Data" -Directory | Where-Object { Test-Path "$($_.FullName)\Preferences" } | ForEach-Object { "  profile $($_.Name)" }
 $id = "mngddbpmggnankblpddpmdlnkjlkeolh"; $proxy = $l.TargetPath
