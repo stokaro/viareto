@@ -75,7 +75,7 @@ The stages and their order are the reference application's. A stage reports an e
 - **A link always opens.** A failing stage is skipped with an event, and a failing target falls back to the default browser. A slow stage has a deadline.
 - **A link opens once.** A request has an identity from entry to target, and Viareto never routes a link to itself.
 
-A request carries what the system knows about the click: the app it came from, the modifier keys held, and the channel (a click, a hand-over from another device, a share, the clipboard command, the extension, the URL scheme, the CLI). Rules can test the link, the source app and the channel.
+A request carries what the system knows about the click: the app it came from, the modifier keys held, and the channel (a click, a hand-over from another device, a share, the clipboard command, the extension, the URL scheme, the CLI). Rules can test the link, the source app and the channel. [url-scheme.md](url-scheme.md) describes the links with which other programs give commands.
 
 ## Entry on each platform
 

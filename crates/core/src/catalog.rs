@@ -532,12 +532,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Integration,
         title: "Take commands through a URL scheme",
         reference: "A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser.",
-        platforms: each(
-            32,
-            "Scheme in the application's property list",
-            "Protocol registration",
-            "Scheme handler in the desktop entry",
-        ),
+        platforms: [
+            built("Scheme in the application's property list"),
+            planned("Protocol registration", 32),
+            planned("Scheme handler in the desktop entry", 32),
+        ],
     },
     Feature {
         key: "integration.focus-filter",
@@ -670,6 +669,7 @@ mod tests {
                 &[
                     "browsers.discover",
                     "tray.menu-shortcut",
+                    "integration.url-scheme",
                     "settings.store",
                     "settings.shortcuts",
                 ],

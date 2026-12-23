@@ -771,6 +771,66 @@ fn the_sender_of_a_link_reaches_the_rules() {
 }
 
 #[test]
+fn a_command_opens_its_links_where_it_says() {
+    let mut bench = Bench::new(|settings| {
+        let mut rule = Rule::new("r", "Mine", Target::browser("safari"));
+        rule.matchers = vec![viareto_core::rules::Matcher::new(
+            viareto_core::rules::MatcherKind::Domain,
+            &["mine.example"],
+        )];
+        settings.rules = vec![rule];
+    });
+    bench.click(&[
+        "viareto:open?url=https://mine.example/&url=https://b.example/%3Futm_source%3Dx",
+        "viareto:open?url=https://mine.example/&app=Chrome&profile=Work",
+        "viareto://start",
+    ]);
+    let opened = |place: &str, links: &[&str]| {
+        let links = links.iter().map(|link| (*link).to_owned()).collect();
+        (place.to_owned(), links)
+    };
+    assert_eq!(
+        bench.opened(),
+        [
+            opened("Safari", &["https://mine.example/"]),
+            opened("Firefox", &["https://b.example/"]),
+            opened("Chrome (Work)", &["https://mine.example/"]),
+            opened("Firefox", &[]),
+        ]
+    );
+    assert!(bench.told.is_empty(), "{:?}", bench.told);
+}
+
+#[test]
+fn a_command_that_is_refused_opens_nothing_and_says_why() {
+    let mut bench = Bench::new(|_| {});
+    let page = "viareto:open?url=https://a.example/";
+    for (command, why) in [
+        (format!("{page}&app=Opera"), "called \"Opera\""),
+        (
+            format!("{page}&app=chrome&profile=Nobody"),
+            "no profile \"Nobody\"",
+        ),
+        ("viareto:open".to_owned(), "no link"),
+        ("viareto:erase".to_owned(), "no command \"erase\""),
+    ] {
+        bench.click(&[&command, &command]);
+        let told = bench.told.pop().expect("a message");
+        assert!(told.contains(why), "{command}: {told}");
+        assert!(bench.told.is_empty(), "one message: {:?}", bench.told);
+    }
+    assert!(bench.opened().is_empty());
+}
+
+#[test]
+fn a_command_can_ask_for_the_picker() {
+    let mut bench = Bench::new(|_| {});
+    bench.click(&["viareto:open?url=https://a.example/&prompt"]);
+    assert!(bench.picker.is_some());
+    assert!(bench.opened().is_empty());
+}
+
+#[test]
 fn the_keys_held_at_the_click_count() {
     let mut bench = Bench::new(|settings| {
         settings.alternative = Target::browser("safari");

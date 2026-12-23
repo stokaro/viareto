@@ -24,6 +24,8 @@ pub(super) const MARK: &str = "X-Viareto-Generated=true";
 const HTTP: &str = "x-scheme-handler/http";
 const HTTPS: &str = "x-scheme-handler/https";
 const KINDS: &[&str] = &[HTTP, HTTPS, "text/html", "application/xhtml+xml"];
+/// The scheme of Viareto's own commands, which no other browser takes.
+const OWN: &str = "x-scheme-handler/viareto";
 
 /// Registers a program as the browser of this user.
 #[derive(Clone, Debug)]
@@ -54,7 +56,7 @@ impl Registrar {
              Icon=com.stokaro.viareto\n\
              Terminal=false\n\
              Categories=Network;WebBrowser;\n\
-             MimeType={};\n\
+             MimeType={};{OWN};\n\
              {MARK}\n",
             desktop::quote(&self.program.to_string_lossy()),
             KINDS.join(";"),
@@ -160,10 +162,13 @@ impl Registration for Registrar {
             replace(&own, &self.entry())?;
         }
         self.tell_desktop(ENTRY);
-        if !self.current().is_viareto() {
-            let list = self.own_list()?;
-            let text = fs::read_to_string(&list).unwrap_or_default();
-            replace(&list, &mimeapps::with_default(&text, KINDS, ENTRY))?;
+        let is_own = self.system.default_app(OWN).as_deref() == ENTRY.strip_suffix(".desktop");
+        for (is_set, kinds) in [(is_own, &[OWN][..]), (self.current().is_viareto(), KINDS)] {
+            if !is_set {
+                let list = self.own_list()?;
+                let text = fs::read_to_string(&list).unwrap_or_default();
+                replace(&list, &mimeapps::with_default(&text, kinds, ENTRY))?;
+            }
         }
         if self.current().is_viareto() {
             Ok(NextStep::Done)
@@ -302,6 +307,11 @@ mod tests {
                 "https://a.example/"
             ]]
         );
+        assert_eq!(
+            registrar.system.default_app(OWN).as_deref(),
+            Some("com.stokaro.viareto")
+        );
+        assert!(entry.opens(OWN));
         // A second request changes nothing.
         let changed = fs::read_to_string(&list).unwrap();
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
@@ -332,6 +342,8 @@ mod tests {
         registrar.request().unwrap();
         registrar.remove(Some(&"chromium".into())).unwrap();
         assert_eq!(status(&registrar).current, Some("chromium".into()));
+        // Another browser knows nothing about the commands.
+        assert_eq!(registrar.system.default_app(OWN), None);
     }
 
     #[test]

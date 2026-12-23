@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 use viareto_core::copied;
 use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
-use viareto_core::link::Link;
+use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, Files, NextStep, Place, Ports, Registration, Startup,
 };
-use viareto_core::request::{Channel, Keys, Request, Source, SourceApp};
+use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Opened, Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
+use viareto_core::scheme::{Command, Refusal};
 use viareto_core::script::{self, Ran};
 use viareto_core::services::{SERVICES, Service};
 use viareto_core::settings::Settings;
@@ -36,15 +37,20 @@ pub struct Arrival {
 pub struct Routed {
     /// The links that opened.
     pub opened: Vec<Opened>,
-    /// How many texts opened or wait in the question.
-    pub handled: usize,
+    /// How many texts and links did not open and do not wait in the question.
+    pub lost: usize,
     pub question: Option<Question>,
     pub messages: Vec<String>,
 }
 
 impl Routed {
-    fn add(&mut self, mut report: Report) {
-        self.handled += report.opened.len();
+    /// Adds what came of this many links.
+    fn add(&mut self, links: usize, mut report: Report) {
+        let waiting = report
+            .question
+            .as_ref()
+            .map_or(0, |question| question.decisions.len());
+        self.lost += links.saturating_sub(report.opened.len() + waiting);
         self.opened.append(&mut report.opened);
         for notice in report.notices.drain(..) {
             if !self.messages.contains(&notice) {
@@ -54,7 +60,6 @@ impl Routed {
         let Some(question) = report.question else {
             return;
         };
-        self.handled += question.decisions.len();
         match &mut self.question {
             Some(asked) => asked.decisions.extend(question.decisions),
             None => self.question = Some(question),
@@ -78,8 +83,8 @@ fn router<'a>(
     }
 }
 
-/// Decides where the links go and opens them. A text that is no link becomes
-/// a message.
+/// Decides where the links go and opens them, and does what `viareto:` links
+/// ask for. A text that is no link becomes a message.
 pub fn route(
     arrival: Arrival,
     settings: &Settings,
@@ -88,27 +93,60 @@ pub fn route(
     listener: Option<&dyn Listener>,
 ) -> Routed {
     let mut routed = Routed::default();
-    let (mut files, mut links) = (Vec::new(), Vec::new());
+    let (mut files, mut links, mut commands) = (Vec::new(), Vec::new(), Vec::new());
     for text in &arrival.texts {
         match Link::from_argument(text) {
+            Ok(link) if link.is_own() => commands.push(link),
             Ok(link) if link.is_file() => files.push(link),
             Ok(link) => links.push(link),
-            Err(error) => routed.messages.push(format!("{text}: {error}")),
+            Err(error) => {
+                routed.lost += 1;
+                routed.messages.push(format!("{text}: {error}"));
+            }
         }
     }
     let rules = Rules::compile(&settings.rules);
     let router = router(settings, &rules, ports, platform, listener);
-    for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
-        if links.is_empty() {
-            continue;
-        }
+    let mut send = |channel, links: Vec<Link>, force| {
+        let count = links.len();
         let mut request = Request::new(channel, links);
         request.keys = arrival.keys.clone();
         request.source = arrival.source.clone();
-        request.force.target = arrival.to.clone();
-        routed.add(router.route(&request));
+        request.force = force;
+        routed.add(count, router.route(&request));
+    };
+    for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
+        if !links.is_empty() {
+            let force = Force {
+                target: arrival.to.clone(),
+                ..Force::default()
+            };
+            send(channel, links, force);
+        }
+    }
+    let mut problems = Vec::new();
+    for command in &commands {
+        let done = match Command::read(command) {
+            Ok(Command::Open(opening)) => opening
+                .force(settings, ports.catalog, platform)
+                .map(|force| send(Channel::UrlScheme, opening.links, force))
+                .map_err(refused),
+            Ok(Command::Start) => router.start().map(drop),
+            Err(refusal) => Err(refused(refusal)),
+        };
+        problems.extend(done.err());
+    }
+    routed.lost += problems.len();
+    for problem in problems {
+        if !routed.messages.contains(&problem) {
+            routed.messages.push(problem);
+        }
     }
     routed
+}
+
+fn refused(refusal: Refusal) -> String {
+    format!("A {OWN_SCHEME}: link did nothing: {refusal}.")
 }
 
 /// Opens the links of a question where the user chose, or without asking
@@ -123,11 +161,13 @@ pub fn answer(
 ) -> Routed {
     let rules = Rules::compile(&settings.rules);
     let router = router(settings, &rules, ports, platform, listener);
-    let mut routed = Routed::default();
-    routed.add(match chosen {
+    let count = question.decisions.len();
+    let report = match chosen {
         Some((target, options)) => router.answer(question, target, options),
         None => router.open_without_picker(question),
-    });
+    };
+    let mut routed = Routed::default();
+    routed.add(count, report);
     routed
 }
 

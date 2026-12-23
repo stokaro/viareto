@@ -319,6 +319,20 @@ pub const fn default_alternative_key(platform: Platform) -> Key {
 }
 
 impl Settings {
+    /// Every destination that the user has chosen somewhere.
+    pub fn destinations(&self) -> impl Iterator<Item = &Target> {
+        let of_services = self.apps.values().filter_map(|chosen| match chosen {
+            Use::Target(target) => Some(target),
+            Use::App | Use::Off => None,
+        });
+        self.primary
+            .iter()
+            .chain([&self.alternative])
+            .chain(self.browsers.iter().map(|shown| &shown.target))
+            .chain(self.rules.iter().map(|rule| &rule.target))
+            .chain(of_services)
+    }
+
     /// Marks every automation as not confirmed, because the rules come from
     /// somewhere else. Returns how many there are.
     pub fn distrust_automations(&mut self) -> usize {
