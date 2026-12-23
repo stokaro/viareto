@@ -34,6 +34,8 @@ pub struct State {
     server: Option<Rc<Server>>,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, i32, i32)>,
+    /// The widths of the columns in a window that was open before.
+    pub widths: Vec<(Surface, Vec<i32>)>,
 }
 
 thread_local! {
@@ -101,10 +103,10 @@ pub fn press_with(surface: Surface, key: &Key, held: Vec<Modifier>) {
 
 pub fn show(frame: Frame) {
     match &frame.content {
-        Content::Form(_) => window::show(frame),
+        Content::Form(_) | Content::Table(_) => window::show(frame),
         Content::Picker(_) => picker::show(frame),
-        // These surfaces are not built yet, and `surfaces` says so.
-        Content::Tray(_) | Content::Table(_) => {}
+        // It is not built yet, and `surfaces` says so.
+        Content::Tray(_) => {}
     }
 }
 
@@ -134,6 +136,7 @@ pub fn prepare(report: impl Fn(Signal) + 'static) -> Result<adw::Application, No
         .application_id(ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
+    app.set_accels_for_action("window.close", &["<Control>w"]);
     crate::images::prepare();
     let display = gtk::gdk::Display::default();
     let server = display.and_then(|display| Server::of(&display));

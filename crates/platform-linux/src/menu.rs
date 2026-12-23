@@ -113,28 +113,46 @@ impl Menu {
     }
 }
 
+/// Opens a menu in a widget, at a place of it.
+pub fn popup(
+    widget: &impl IsA<gtk::Widget>,
+    model: &gio::Menu,
+    place: Option<gtk::gdk::Rectangle>,
+) {
+    let popover = gtk::PopoverMenu::from_model(Some(model));
+    popover.set_parent(widget);
+    popover.set_has_arrow(false);
+    popover.set_halign(gtk::Align::Start);
+    popover.set_pointing_to(place.as_ref());
+    let focus = widget.as_ref().root().and_then(|root| root.focus());
+    // The action runs after the popover has closed.
+    popover.connect_closed(move |popover| {
+        // GTK would give the focus to the first control of the widget.
+        if let Some(focus) = focus.as_ref().filter(|focus| focus.is_mapped()) {
+            focus.grab_focus();
+        }
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
+}
+
 /// Opens the menu at the pointer or at the widget that has the focus.
 pub fn on_right_click(widget: &impl IsA<gtk::Widget>, model: &gio::Menu) {
+    let model = model.clone();
+    on_request(widget, move |widget, pointer| {
+        let point = pointer.map(|(x, y)| gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1));
+        popup(widget, &model, point);
+    });
+}
+
+/// Calls back when the user asks for a menu: with the pointer, a finger or
+/// the keyboard. The pointer comes in the coordinates of the widget.
+pub fn on_request(
+    widget: &impl IsA<gtk::Widget>,
+    open: impl Fn(&gtk::Widget, Option<(f64, f64)>) + Clone + 'static,
+) {
     let widget = widget.as_ref();
-    let open = {
-        let model = model.clone();
-        move |widget: &gtk::Widget, at: Option<(f64, f64)>| {
-            let popover = gtk::PopoverMenu::from_model(Some(&model));
-            popover.set_parent(widget);
-            popover.set_has_arrow(false);
-            popover.set_halign(gtk::Align::Start);
-            if let Some((x, y)) = at {
-                let point = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-                popover.set_pointing_to(Some(&point));
-            }
-            // The action runs after the popover has closed.
-            popover.connect_closed(|popover| {
-                let popover = popover.clone();
-                glib::idle_add_local_once(move || popover.unparent());
-            });
-            popover.popup();
-        }
-    };
     let click = gtk::GestureClick::builder()
         .button(gtk::gdk::BUTTON_SECONDARY)
         .build();
