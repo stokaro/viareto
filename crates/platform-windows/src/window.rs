@@ -1,4 +1,4 @@
-//! A window with rows. Several pages have a navigation at the side, as in the
+//! A window with rows, or with a list to read. Several pages have a navigation at the side, as in the
 //! settings of Windows, and an editor has its buttons at the end.
 
 use std::cell::Cell;
@@ -17,7 +17,8 @@ use crate::images;
 use crate::native::win32;
 use crate::native::winui::*;
 use crate::shell::{act, press, report, with};
-use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show, text, xaml};
+use crate::table::{self, View};
+use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, xaml};
 
 /// The width below which the navigation opens over the page.
 const NARROW: f64 = 760.0;
@@ -38,6 +39,7 @@ pub struct Window {
     scroll: ScrollViewer,
     navigation: Option<Navigation>,
     body: Option<Body>,
+    pub view: Option<View>,
     /// The bar at the end with the buttons.
     end: Border,
     buttons: Buttons,
@@ -87,7 +89,7 @@ fn take(surface: Surface) -> Option<Window> {
     })
 }
 
-pub fn show_form(frame: Frame) {
+pub fn show(frame: Frame) {
     let surface = frame.surface;
     let old = take(surface);
     // The same frame again asks for the window itself.
@@ -186,9 +188,14 @@ impl Window {
             true => Some(Navigation::new(surface, &bar, &scroll)?),
             false => None,
         };
-        let middle: FrameworkElement = match &navigation {
-            Some(navigation) => navigation.view.cast()?,
-            None => scroll.cast()?,
+        let view = match &frame.content {
+            Content::Table(table) => Some(View::new(surface, table)?),
+            _ => None,
+        };
+        let middle: FrameworkElement = match (&navigation, &view) {
+            (_, Some(view)) => view.root.cast()?,
+            (Some(navigation), _) => navigation.view.cast()?,
+            _ => scroll.cast()?,
         };
         Grid::SetRow(&middle, 1)?;
         root.Children()?.Append(&middle)?;
@@ -214,6 +221,7 @@ impl Window {
             scroll,
             navigation,
             body: None,
+            view,
             end,
             buttons,
             front: None,
@@ -247,6 +255,22 @@ impl Window {
                 Ok(())
             },
         )))?;
+        if let Some(search) = self.view.as_ref().and_then(|view| view.search.clone()) {
+            // Control+F goes to the search from any place of the window.
+            let find = KeyboardAccelerator::new()?;
+            find.SetKey(VirtualKey::F)?;
+            find.SetModifiers(VirtualKeyModifiers::Control)?;
+            keep(find.Invoked(handler(
+                move |_: &KeyboardAccelerator, event: &KeyboardAcceleratorInvokedEventArgs| {
+                    search.Focus(FocusState::Keyboard)?;
+                    event.SetHandled(true)
+                },
+            )))?;
+            self.root.KeyboardAccelerators()?.Append(&find)?;
+            // Without a tip about the keys over every part of the window.
+            self.root
+                .SetKeyboardAcceleratorPlacementMode(KeyboardAcceleratorPlacementMode::Hidden)?;
+        }
         // After the control with the keyboard had its turn.
         keep(self.root.KeyDown(handler(
             move |_: &IInspectable, event: &KeyRoutedEventArgs| {
@@ -278,6 +302,10 @@ impl Window {
             Some(_) => SETTINGS,
             None => EDITOR,
         };
+        let (width, height) = match self.view {
+            Some(_) => table::SIZE,
+            None => (width, HEIGHT),
+        };
         let presenter: OverlappedPresenter = frame.Presenter()?.cast()?;
         presenter.SetPreferredMinimumWidth(Some(points(least, area.scale)))?;
         presenter.SetPreferredMinimumHeight(Some(points(LEAST_HEIGHT, area.scale)))?;
@@ -285,8 +313,8 @@ impl Window {
         if let Some((_, size)) = known {
             return place(&frame, area, size);
         }
-        place(&frame, area, (width, HEIGHT))?;
-        if self.navigation.is_some() {
+        place(&frame, area, (width, height))?;
+        if self.navigation.is_some() || self.view.is_some() {
             return Ok(());
         }
         // An editor is as high as its rows, up to what the screen has. They
@@ -309,9 +337,19 @@ impl Window {
 
     fn draw(&mut self, frame: Frame, late: &mut Late) -> Result<()> {
         let surface = frame.surface;
-        let Content::Form(form) = &frame.content else {
+        let form = match (&frame.content, &mut self.view) {
+            (Content::Form(form), _) => form,
+            (Content::Table(table), Some(view)) => {
+                self.window.SetTitle(&text(&table.title))?;
+                self.bar.SetTitle(&text(&table.title))?;
+                view.set(table, late)?;
+                self.buttons.set(&table.buttons)?;
+                show_part(&self.end, !table.buttons.is_empty())?;
+                self.frame = frame;
+                return Ok(());
+            }
             // A surface has one kind of content.
-            return Ok(());
+            _ => return Ok(()),
         };
         self.window.SetTitle(&text(&form.title))?;
         self.bar.SetTitle(&text(&form.title))?;
@@ -328,7 +366,7 @@ impl Window {
         });
         debug_assert!(buttons.iter().all(|button| button.look != ButtonLook::Icon));
         self.buttons.set(&buttons)?;
-        show(&self.end, !buttons.is_empty())?;
+        show_part(&self.end, !buttons.is_empty())?;
         if let Some(page) = page(form) {
             let shown = match &self.frame.content {
                 Content::Form(old) if self.body.is_some() => Some(&old.page),
@@ -372,6 +410,9 @@ impl Window {
         self.is_over.set(true);
         if let Some(front) = self.front.take() {
             failed(front.end(&self.stage));
+        }
+        if let Some(view) = &self.view {
+            view.remember();
         }
         let surface = self.frame.surface;
         let frame = self.window.AppWindow()?;

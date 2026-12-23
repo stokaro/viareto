@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The shells for macOS and Linux draw all surfaces. The one for Windows draws the windows with rows and the picker so far. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The shells for macOS and Linux draw all surfaces. The one for Windows draws every window so far, and not the icon in the tray and its menu. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -172,6 +172,7 @@ A list that `follows` gets lines while the user works in it. The newest line sta
 
 - **macOS.** An `NSTableView` with group rows, in a window that the user can resize. The search is an `NSSearchToolbarItem`, which Command+F reaches, and a filter is a pop-up button beside it. The system keeps the widths of the columns.
 - **Linux.** A `GtkColumnView` with section headers. The tools are in a bar below the title bar, a note is an `AdwBanner`, and the buttons are in a `GtkActionBar`. Control+F goes to the search, and so does a text that is typed in the list. A right click selects the line that its menu is for. The widths of the columns last until Viareto ends. A note has at most one button, because a banner has no room for more.
+- **Windows.** WinUI has no table. This one is composed of a `ListView`, a line with the names of the columns above it, and a `Thumb` between two columns, which moves the line between them. The title of a group is a line that cannot be chosen. The tools and the notes are above the list, and the buttons are in a bar at the end of the window. Control+F goes to the search. A right click selects the line that its menu is for. The widths of the columns last until Viareto ends.
 
 ## Late events
 

@@ -15,10 +15,12 @@ use windows::Win32::UI::Accessibility::{
 
 use crate::native::hand::{self, Reader, Seen, Way};
 use crate::native::win32;
+use crate::native::winui::ListView;
 use crate::shell::{self, on_main};
+use crate::ui::key_of;
 
 pub use crate::native::hand::{
-    hold, keys, let_go, point, press as press_pointer, release, stranger, write,
+    click_right, hold, keys, let_go, point, press as press_pointer, release, stranger, write,
 };
 
 pub struct Probe {
@@ -34,6 +36,18 @@ fn ask<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     answer
         .recv_timeout(Duration::from_secs(20))
         .expect("the windows answer")
+}
+
+fn go_to(list: &ListView, wanted: &str) -> windows_core::Result<bool> {
+    let items = list.Items()?;
+    for at in 0..items.Size()? {
+        let line = items.GetAt(at)?;
+        if key_of(&line).is_some_and(|key| key.as_str() == wanted) {
+            list.ScrollIntoView(&line)?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 impl Probe {
@@ -246,6 +260,35 @@ impl Probe {
             waiting.extend(self.reader.children(&seen));
         }
         false
+    }
+
+    /// Scrolls a list to one of its lines and gives it the keyboard.
+    pub fn go_to_line(&self, surface: Surface, line: &str) -> bool {
+        let wanted = line.to_owned();
+        let is_there = ask(move || {
+            let list = shell::with(|state| {
+                let mut windows = state.windows.iter();
+                let window = windows.find(|window| window.frame.surface == surface)?;
+                Some(window.view.as_ref()?.list.clone())
+            });
+            list.is_some_and(|list| go_to(&list, &wanted).unwrap_or(false))
+        });
+        is_there
+            && self
+                .soon(|| self.focus(surface, line).then_some(()))
+                .is_some()
+    }
+
+    /// Where a text of the window is.
+    pub fn bounds_of_text(&self, surface: Surface, text: &str) -> Option<[i32; 4]> {
+        let mut waiting = vec![self.window(surface)?];
+        while let Some(seen) = waiting.pop() {
+            if seen.kind == UIA_TextControlTypeId && seen.name == text {
+                return Some(seen.bounds());
+            }
+            waiting.extend(self.reader.children(&seen));
+        }
+        None
     }
 
     /// Left, top, right and bottom on the screen.

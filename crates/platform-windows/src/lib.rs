@@ -28,6 +28,7 @@ mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
 mod shell;
+mod table;
 mod ui;
 mod window;
 
@@ -46,6 +47,8 @@ pub const fn surfaces() -> &'static [Surface] {
         Surface::ScriptEditor,
         Surface::Welcome,
         Surface::Picker,
+        Surface::History,
+        Surface::Log,
     ]
 }
 
@@ -93,7 +96,7 @@ mod tests {
 
     #[test]
     fn only_built_surfaces_are_claimed() {
-        assert_eq!(surfaces().len(), 5);
+        assert_eq!(surfaces().len(), 7);
         assert!(!TOOLKIT.is_empty());
     }
 }
