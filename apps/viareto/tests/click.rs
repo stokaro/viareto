@@ -211,6 +211,21 @@ mod with_a_fake_browser {
         }
     }
 
+    /// Nobody could look at the rules first, and a browser would show their
+    /// text.
+    #[test]
+    fn a_file_with_rules_opens_no_browser() {
+        let desk = Desk::new(SETTINGS);
+        let output = desk
+            .command(&["--open-link", "/tmp/Some.viareto-rules"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(said.contains("viareto-cli rules import"), "{said}");
+        assert!(!desk.at("log").exists());
+    }
+
     /// The file manager passes the path of a page.
     #[test]
     fn a_local_page_opens_by_the_rules() {

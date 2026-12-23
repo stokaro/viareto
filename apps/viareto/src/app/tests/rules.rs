@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde_json::json;
 use viareto_core::catalog::is_built;
+use viareto_core::link::Link;
 use viareto_core::ports::fake::app;
 use viareto_core::request::Channel as Way;
 use viareto_core::rules::{Position, SourceMatch, file};
@@ -787,4 +788,34 @@ fn a_file_with_rules_that_the_user_opens_is_shown_first() {
     assert_eq!(bench.stored(), []);
     // The link beside it goes its own way.
     assert_eq!(bench.opened(), [to("Firefox", &["https://a.example/"])]);
+}
+
+#[test]
+fn a_file_with_rules_can_arrive_the_way_of_a_link() {
+    let mut bench = Bench::new(|_| {});
+    let path = std::env::temp_dir().join("My Rules.viareto-rules");
+    let link = Link::from_argument(path.to_str().unwrap()).unwrap();
+    let rules = [rule("a", MatcherKind::Domain, &["a"], Target::Prompt)];
+    let content = file::write(&rules, None);
+    bench
+        .system
+        .files
+        .borrow_mut()
+        .insert(path.clone(), content);
+    let web = "https://a.example/Rules.viareto-rules";
+    for text in [path.to_str().unwrap(), link.as_str()] {
+        bench.send(Message::Arrived(Arrival {
+            texts: vec![text.to_owned(), web.to_owned()],
+            channel: Channel::Click,
+            keys: Availability::Available(Keys::NONE),
+            source: Source::Unknown("a program of Viareto".to_owned()),
+            force: Force::default(),
+        }));
+        assert_eq!(bench.form().page.as_str(), "rules");
+        assert_eq!(list_in(bench.sheet(), "import-new").unwrap().len(), 1);
+        // The one from the web is a link like any other.
+        assert_eq!(bench.opened().last(), Some(&to("Firefox", &[web])));
+        bench.act(Surface::Settings, Action::Dismissed);
+    }
+    assert_eq!(bench.stored(), []);
 }
