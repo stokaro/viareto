@@ -139,6 +139,28 @@ const NAMED: [(VirtualKey, KeyName, &str); 15] = [
     (VirtualKey::Down, KeyName::Down, "Down"),
 ];
 
+/// The number that Windows has for a key.
+pub fn number(name: KeyName) -> Option<u32> {
+    let code = |name: &str| {
+        let mut places = PLACES.iter();
+        places.find(|(_, place)| *place == name)
+    };
+    match name {
+        KeyName::Character(letter) => {
+            let letter = letter.to_ascii_uppercase();
+            letter.is_ascii_alphanumeric().then_some(letter.into())
+        }
+        KeyName::Place(place) => win32::key_at(code(place)?.0),
+        KeyName::Function(number @ 1..=24) => {
+            u32::try_from(VirtualKey::F1.0 + i32::from(number) - 1).ok()
+        }
+        name => {
+            let (key, ..) = NAMED.iter().find(|(_, named, _)| *named == name)?;
+            u32::try_from(key.0).ok()
+        }
+    }
+}
+
 /// The place of a key on the keyboard.
 pub fn place(code: u32) -> Option<&'static str> {
     let mut places = PLACES.iter();
@@ -203,6 +225,18 @@ mod tests {
         assert_eq!(written(&shortcut), "Win+Ctrl+Shift+F5");
         let shortcut = Shortcut::new(&[Modifier::Alt], KeyName::PageDown);
         assert_eq!(written(&shortcut), "Alt+Page Down");
+    }
+
+    #[test]
+    fn every_key_of_a_shortcut_has_a_number() {
+        assert_eq!(number(KeyName::Function(1)), Some(0x70));
+        assert_eq!(number(KeyName::Function(24)), Some(0x87));
+        assert_eq!(number(KeyName::Function(25)), None);
+        assert_eq!(number(KeyName::Character('q')), Some(0x51));
+        assert_eq!(number(KeyName::Up), Some(0x26));
+        assert_eq!(number(KeyName::Place("NoSuchKey")), None);
+        // The layouts of the test machines have the letters of English.
+        assert_eq!(number(KeyName::Place("Digit1")), Some(0x31));
     }
 
     #[test]

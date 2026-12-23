@@ -163,6 +163,17 @@ pub fn is_down_now(key: u16) -> bool {
     state < 0
 }
 
+/// The number that Windows has for the key at a place, in the layout that the
+/// user has now. `code` is the number that the keyboard sends.
+pub fn key_at(code: u16) -> Option<u32> {
+    // SAFETY: the functions take any number.
+    let key = unsafe {
+        let layout = GetKeyboardLayout(0);
+        MapVirtualKeyExW(u32::from(code), MAPVK_VSC_TO_VK_EX, Some(layout))
+    };
+    (key != 0).then_some(key)
+}
+
 /// What the key at a place types without another one, in the layout that the
 /// user has now. `code` is the number that the keyboard sends.
 pub fn typed(code: u16) -> Option<char> {
