@@ -12,7 +12,8 @@ use objc2_app_kit::{
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType,
     NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage, NSImageView, NSMenu,
     NSMenuItem, NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField,
-    NSTextInputClient as _, NSTextView, NSView, NSWindow, NSWindowDelegate as _,
+    NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
+    NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
@@ -64,6 +65,18 @@ impl Probe {
                 .as_ref()
                 .is_some_and(|panel| panel.frame.is_some() && panel.window.isVisible())
         })
+    }
+
+    /// Whether the shape of the picker is a mask. Only then does the shadow of
+    /// the window follow its round corners.
+    pub fn has_mask(&self) -> bool {
+        with(|state| {
+            let panel = state.picker.as_ref()?;
+            let back = panel.window.contentView()?;
+            let back = back.downcast::<NSVisualEffectView>().ok()?;
+            back.maskImage()
+        })
+        .is_some()
     }
 
     /// Presses a key in the picker. `code` is the place of the key, `typed`

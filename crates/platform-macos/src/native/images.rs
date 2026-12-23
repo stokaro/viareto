@@ -7,10 +7,10 @@ use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2_app_kit::{
     NSBezierPath, NSColor, NSCompositingOperation, NSFont, NSFontAttributeName,
-    NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageSymbolConfiguration,
-    NSStringDrawing as _, NSWorkspace,
+    NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageResizingMode,
+    NSImageSymbolConfiguration, NSStringDrawing as _, NSWorkspace,
 };
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSDictionary, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 use viareto_ui_model::{Badge, Icon, Symbol, Tone};
 
 use super::text;
@@ -160,6 +160,32 @@ fn sign(size: NSSize, filled: bool) -> Retained<NSImage> {
     });
     let image = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
     image.setTemplate(true);
+    image
+}
+
+/// `NSImageResizingModeStretch` as `NSImage.h` has it. The constants of
+/// objc2-app-kit 0.3.2 are the wrong way around, and AppKit refuses a mask that
+/// it should tile.
+const STRETCH: NSImageResizingMode =
+    NSImageResizingMode(if cfg!(target_arch = "x86_64") { 0 } else { 1 });
+
+/// A shape with round corners. It stretches between them to any size.
+pub fn round(radius: f64) -> Retained<NSImage> {
+    let draw = RcBlock::new(move |area: NSRect| {
+        NSColor::blackColor().set();
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(area, radius, radius).fill();
+        Bool::YES
+    });
+    let side = 2.0 * radius + 1.0;
+    let size = NSSize::new(side, side);
+    let image = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    image.setCapInsets(NSEdgeInsets {
+        top: radius,
+        left: radius,
+        bottom: radius,
+        right: radius,
+    });
+    image.setResizingMode(STRETCH);
     image
 }
 
