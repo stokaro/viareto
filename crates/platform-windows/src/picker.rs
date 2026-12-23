@@ -26,6 +26,8 @@ use crate::{images, keys, menu};
 const SURFACE: Surface = Surface::Picker;
 const MARGIN: f64 = 12.0;
 const SPACE: f64 = 4.0;
+/// The side of a button for the link.
+const ACTION: f64 = 32.0;
 
 pub struct Panel {
     pub window: Window,
@@ -171,11 +173,13 @@ impl Panel {
 
     /// The line below the entries, with the buttons for the link.
     fn foot(&mut self, picker: &Picker) -> Result<Grid> {
-        let foot: Grid = xaml(
-            "<Grid ColumnSpacing='8'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/>\
-             <ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/>\
-             </Grid.ColumnDefinitions></Grid>",
-        )?;
+        // The line stays in the middle, whether the buttons are there or not.
+        let side = ACTION * picker.actions.len() as f64;
+        let foot: Grid = xaml(&format!(
+            "<Grid ColumnSpacing='8'><Grid.ColumnDefinitions>\
+             <ColumnDefinition Width='*' MinWidth='{side}'/><ColumnDefinition Width='Auto'/>\
+             <ColumnDefinition Width='*' MinWidth='{side}'/></Grid.ColumnDefinitions></Grid>"
+        ))?;
         let block = |content: &str| -> Result<TextBlock> {
             let block = label(content, Look::Caption, Tone::Secondary)?;
             block.SetTextWrapping(TextWrapping::NoWrap)?;
@@ -199,7 +203,6 @@ impl Panel {
         }
         self.line = block("")?;
         foot.Children()?.Append(&self.line)?;
-        // The line stays in the middle, whether the buttons are there or not.
         let actions = field::line(0.0)?;
         actions.SetHorizontalAlignment(HorizontalAlignment::Right)?;
         Grid::SetColumn(&actions, 2)?;
@@ -235,18 +238,22 @@ impl Panel {
         })?;
         let size = self.root.DesiredSize()?;
         let points = |length: f32| (f64::from(length) * scale).ceil() as i32;
-        window.ResizeClient(SizeInt32 {
-            Width: points(size.Width),
-            Height: points(size.Height),
+        // `ResizeClient` leaves room for the title bar that is not there.
+        let (outer, inner) = (window.Size()?, window.ClientSize()?);
+        window.Resize(SizeInt32 {
+            Width: outer.Width - inner.Width + points(size.Width),
+            Height: outer.Height - inner.Height + points(size.Height),
         })?;
-        let size = window.Size()?;
+        // The frame has a part at three sides that nobody sees.
+        let (outer, size) = (window.Size()?, window.ClientSize()?);
+        let side = (outer.Width - size.Width) / 2;
         let gap = (12.0 * scale) as i32;
         let (across, down) = self.pointer;
         let most = (right - size.Width).max(left);
         let below = down + gap;
         let above = down - gap - size.Height;
         window.Move(PointInt32 {
-            X: (across - size.Width / 2).clamp(left, most),
+            X: (across - size.Width / 2).clamp(left, most) - side,
             Y: match below + size.Height <= bottom {
                 true => below,
                 false => above.max(top),
@@ -412,6 +419,9 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
 
 fn action(description: &PickerAction) -> Result<ButtonBase> {
     let button = field::button(SURFACE, &description.button)?;
+    button.SetWidth(ACTION)?;
+    button.SetHeight(ACTION)?;
+    button.SetPadding(Thickness::default())?;
     // Its keys work anywhere in the window. Tab stays with the entries.
     button.SetIsTabStop(false)?;
     button.SetAllowFocusOnInteraction(false)?;

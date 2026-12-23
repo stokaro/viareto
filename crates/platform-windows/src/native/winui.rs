@@ -146,14 +146,15 @@ impl AppWindow {
             ))
         }
     }
-    pub fn ResizeClient(&self, size: SizeInt32) -> windows_core::Result<()> {
+    pub fn ClientSize(&self) -> windows_core::Result<SizeInt32> {
         let this = &windows_core::Interface::cast::<IAppWindow2>(self)?;
         unsafe {
-            (windows_core::Interface::vtable(this).ResizeClient)(
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).ClientSize)(
                 windows_core::Interface::as_raw(this),
-                size,
+                &mut result__,
             )
-            .ok()
+            .map(|| result__)
         }
     }
 }
@@ -9207,12 +9208,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IAppWindow2_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    ClientSize: usize,
-    MoveInZOrderAtBottom: usize,
-    MoveInZOrderAtTop: usize,
-    MoveInZOrderBelow: usize,
-    pub ResizeClient:
-        unsafe extern "system" fn(*mut core::ffi::c_void, SizeInt32) -> windows_core::HRESULT,
+    pub ClientSize:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut SizeInt32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IAppWindowClosingEventArgs,
