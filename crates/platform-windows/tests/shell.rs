@@ -731,7 +731,7 @@ mod windows {
             }
             _ => {}
         }
-        let mut failed = 0;
+        let (mut failed, mut left_out) = (0, 0);
         for (name, uses, case) in CASES {
             if !arguments.iter().all(|part| name.contains(part)) {
                 continue;
@@ -739,9 +739,8 @@ mod windows {
             if uses == Uses::Hands {
                 bench.open(SETTINGS, Content::Form(form(vec![text("one", "")])));
                 if let Some(other) = probe::stranger() {
-                    // A fresh machine of GitHub can still show its setup. A
-                    // line of this form is a warning on the page of the run.
-                    println!("::warning::NOT RUN: {name}: \"{other}\" has the keyboard");
+                    println!("NOT RUN: {name}: \"{other}\" has the keyboard");
+                    left_out += 1;
                     continue;
                 }
             }
@@ -765,6 +764,11 @@ mod windows {
                 }
             };
             println!("{result}: {name} ({:.1?})", start.elapsed());
+        }
+        if left_out > 0 {
+            // A new machine of GitHub can still show its setup. A line of this
+            // form is a warning on the page of the run.
+            println!("::warning::{left_out} cases of the Windows shell did not run");
         }
         failed
     }

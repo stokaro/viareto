@@ -67,6 +67,10 @@ impl Buttons {
             self.list.clear();
             for description in buttons {
                 let button = button(self.surface, description)?;
+                if description.look == ButtonLook::Button {
+                    // Below each other they are equally wide.
+                    button.SetHorizontalAlignment(HorizontalAlignment::Stretch)?;
+                }
                 children.Append(&button)?;
                 self.list.push((description.clone(), button));
             }

@@ -232,7 +232,7 @@ fn panel(file: &FileDialog) -> Panel {
         FileUse::Save { name } => Use::Save(name.clone()),
         FileUse::App => {
             if kinds.is_empty() {
-                kinds.push((file.title.clone(), vec!["exe".into(), "lnk".into()]));
+                kinds.push(("*.exe; *.lnk".into(), vec!["exe".into(), "lnk".into()]));
             }
             Use::App
         }
