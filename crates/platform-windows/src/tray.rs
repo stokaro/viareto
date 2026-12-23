@@ -12,6 +12,7 @@ use viareto_ui_model::{
     Modifier, Shortcut, Signal, Surface, Tone, Tray,
 };
 use windows_core::{IInspectable, Interface, Result};
+use windows_time::TimeSpan;
 
 use crate::native::message::{self, Message, Open, Sign};
 use crate::native::tray::{self as bar, Notice};
@@ -21,6 +22,9 @@ use crate::ui::{failed, handler, keep, key_of, text};
 use crate::{images, keys, menu};
 
 const SURFACE: Surface = Surface::TrayMenu;
+
+/// How often to look whether the user still holds a key.
+const LOOK: TimeSpan = TimeSpan::from_millis(50);
 
 /// What the task bar shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +42,8 @@ pub struct Item {
     pub ear: Option<u64>,
     drawn: Option<Drawn>,
     menu: Option<MenuFlyout>,
+    /// Looks at the keys that are held while the menu opens.
+    release: Option<DispatcherQueueTimer>,
     /// When the menu was closed.
     closed: Option<Instant>,
     message: Option<Shown>,
@@ -183,12 +189,15 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
     let window = host.window.clone();
     keep(
         menu.Closed(handler(move |_: &IInspectable, _: &IInspectable| {
-            with(|state| {
-                if let Some(item) = &mut state.tray {
-                    item.menu = None;
-                    item.closed = Some(Instant::now());
-                }
+            let release = with(|state| {
+                let item = state.tray.as_mut()?;
+                item.menu = None;
+                item.closed = Some(Instant::now());
+                item.release.take()
             });
+            if let Some(timer) = release {
+                timer.Stop()?;
+            }
             window.AppWindow()?.Hide()
         })),
     )?;
@@ -199,6 +208,7 @@ fn show_menu(place: (i32, i32)) -> Result<()> {
     });
     fill(&menu, &entries.unwrap_or_default())?;
     watch_keys(&menu)?;
+    wait_for_release(&host.window, &menu)?;
 
     let frame = host.window.AppWindow()?;
     frame.Move(PointInt32 {
@@ -352,14 +362,34 @@ fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<(
             name_for(&this, &keys::held())
         })),
     )?;
-    // The user lets go of the shortcut for the menu while the menu opens. It
-    // hears nothing of that before it has the keyboard.
-    let this = menu.clone();
-    keep(
-        presenter.GotFocus(handler(move |_: &IInspectable, _: &RoutedEventArgs| {
-            name_for(&this, &keys::held_now())
-        })),
-    )
+    Ok(())
+}
+
+/// The user lets go of the shortcut for the menu while the menu opens. No
+/// event says so before the menu has the keyboard, so the shell looks until
+/// no key is held.
+fn wait_for_release(host: &Window, menu: &MenuFlyout) -> Result<()> {
+    if keys::held_now().is_empty() {
+        return Ok(());
+    }
+    let timer = host.DispatcherQueue()?.CreateTimer()?;
+    timer.SetInterval(LOOK)?;
+    with(|state| {
+        if let Some(item) = &mut state.tray {
+            item.release = Some(timer.clone());
+        }
+    });
+    let menu = menu.clone();
+    keep(timer.Tick(handler(
+        move |timer: &DispatcherQueueTimer, _: &IInspectable| {
+            let held = keys::held_now();
+            if held.is_empty() {
+                timer.Stop()?;
+            }
+            name_for(&menu, &held)
+        },
+    )))?;
+    timer.Start()
 }
 
 /// Draws the icon again when the task bar has changed.
@@ -421,6 +451,7 @@ pub fn show(frame: Frame) {
                 ear,
                 drawn: None,
                 menu: None,
+                release: None,
                 closed: None,
                 message: None,
             });

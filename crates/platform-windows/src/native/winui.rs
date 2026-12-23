@@ -167,6 +167,17 @@ impl AppWindow {
             .map(|| result__)
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IAppWindow3>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Create() -> windows_core::Result<Self> {
         Self::IAppWindowStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -624,6 +635,17 @@ impl AutoSuggestBox {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -982,33 +1004,6 @@ impl AutoSuggestBox {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -1233,6 +1228,19 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 windows_core::imp::required_hierarchy!(AutoSuggestBoxTextChangedEventArgs, DependencyObject);
+impl AutoSuggestBoxTextChangedEventArgs {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
 impl windows_core::RuntimeType for AutoSuggestBoxTextChangedEventArgs {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, IAutoSuggestBoxTextChangedEventArgs>();
@@ -1446,6 +1454,17 @@ impl Border {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -1792,33 +1811,6 @@ impl Border {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -2198,6 +2190,17 @@ impl Button {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -2542,33 +2545,6 @@ impl Button {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -2914,6 +2890,17 @@ impl ButtonBase {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -3261,33 +3248,6 @@ impl ButtonBase {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -3582,6 +3542,17 @@ impl ColumnDefinition {
             .map(|| result__)
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
 }
 impl windows_core::RuntimeType for ColumnDefinition {
     const SIGNATURE: windows_core::imp::ConstBuffer =
@@ -3819,6 +3790,17 @@ impl ComboBox {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -4256,33 +4238,6 @@ impl ComboBox {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -4618,6 +4573,17 @@ impl ComboBoxItem {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -4975,33 +4941,6 @@ impl ComboBoxItem {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -5637,6 +5576,17 @@ impl ContentDialog {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -5981,33 +5931,6 @@ impl ContentDialog {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -6497,6 +6420,17 @@ impl Control {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -6844,33 +6778,6 @@ impl Control {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -7154,6 +7061,18 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IUnknown,
     windows_core::IInspectable
 );
+impl DependencyObject {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).DispatcherQueue)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
 impl windows_core::RuntimeType for DependencyObject {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, IDependencyObject>();
@@ -7178,6 +7097,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(DesktopAcrylicBackdrop, SystemBackdrop, DependencyObject);
 impl DesktopAcrylicBackdrop {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn new() -> windows_core::Result<Self> {
         Self::IDesktopAcrylicBackdropFactory(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -7244,6 +7174,16 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl DispatcherQueue {
+    pub fn CreateTimer(&self) -> windows_core::Result<DispatcherQueueTimer> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateTimer)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn TryEnqueue<P0>(&self, callback: P0) -> windows_core::Result<bool>
     where
         P0: windows_core::Param<DispatcherQueueHandler>,
@@ -7343,6 +7283,76 @@ impl<F: Fn() -> windows_core::Result<()> + Send + Sync + 'static> DispatcherQueu
         }
     }
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DispatcherQueueTimer(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    DispatcherQueueTimer,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl DispatcherQueueTimer {
+    pub fn SetInterval(&self, value: windows_time::TimeSpan) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetInterval)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn Start(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Start)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
+    pub fn Stop(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Stop)(windows_core::Interface::as_raw(self)).ok()
+        }
+    }
+    pub fn Tick<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<Self>, windows_core::Ref<windows_core::IInspectable>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <TypedEventHandler<Self, windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).Tick)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveTick,
+            ))
+        }
+    }
+}
+impl windows_core::RuntimeType for DispatcherQueueTimer {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IDispatcherQueueTimer>();
+}
+unsafe impl windows_core::Interface for DispatcherQueueTimer {
+    type Vtable = <IDispatcherQueueTimer as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IDispatcherQueueTimer as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for DispatcherQueueTimer {
+    const NAME: &'static str = "Microsoft.UI.Dispatching.DispatcherQueueTimer";
+}
+unsafe impl Send for DispatcherQueueTimer {}
+unsafe impl Sync for DispatcherQueueTimer {}
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DispatcherShutdownMode(pub i32);
@@ -8158,34 +8168,6 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl FocusManager {
-    pub fn GotFocus<F>(handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(
-                windows_core::Ref<windows_core::IInspectable>,
-                windows_core::Ref<FocusManagerGotFocusEventArgs>,
-            ) + Send
-            + Sync
-            + 'static,
-    {
-        let handler = <EventHandler<FocusManagerGotFocusEventArgs>>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        Self::IFocusManagerStatics(|this| unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        })
-    }
     pub fn LostFocus<F>(handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(
@@ -8280,29 +8262,6 @@ impl windows_core::RuntimeName for FocusManager {
 }
 unsafe impl Send for FocusManager {}
 unsafe impl Sync for FocusManager {}
-#[repr(transparent)]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FocusManagerGotFocusEventArgs(windows_core::IUnknown);
-windows_core::imp::interface_hierarchy!(
-    FocusManagerGotFocusEventArgs,
-    windows_core::IUnknown,
-    windows_core::IInspectable
-);
-impl windows_core::RuntimeType for FocusManagerGotFocusEventArgs {
-    const SIGNATURE: windows_core::imp::ConstBuffer =
-        windows_core::imp::ConstBuffer::for_class::<Self, IFocusManagerGotFocusEventArgs>();
-}
-unsafe impl windows_core::Interface for FocusManagerGotFocusEventArgs {
-    type Vtable = <IFocusManagerGotFocusEventArgs as windows_core::Interface>::Vtable;
-    const IID: windows_core::GUID =
-        <IFocusManagerGotFocusEventArgs as windows_core::Interface>::IID;
-    const INSPECTABLE: bool = true;
-}
-impl windows_core::RuntimeName for FocusManagerGotFocusEventArgs {
-    const NAME: &'static str = "Microsoft.UI.Xaml.Input.FocusManagerGotFocusEventArgs";
-}
-unsafe impl Send for FocusManagerGotFocusEventArgs {}
-unsafe impl Sync for FocusManagerGotFocusEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FocusManagerLostFocusEventArgs(windows_core::IUnknown);
@@ -8451,6 +8410,17 @@ windows_core::imp::required_hierarchy!(
     DependencyObject
 );
 impl FontIcon {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetGlyph(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetGlyph)(
@@ -8858,33 +8828,6 @@ impl FontIcon {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -9117,6 +9060,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(FrameworkElement, UIElement, DependencyObject);
 impl FrameworkElement {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -9449,33 +9403,6 @@ impl FrameworkElement {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -9701,6 +9628,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(GeneralTransform, DependencyObject);
 impl GeneralTransform {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn TransformPoint(&self, point: Point) -> windows_core::Result<Point> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -9733,6 +9671,17 @@ pub struct Grid(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(Grid, windows_core::IUnknown, windows_core::IInspectable);
 windows_core::imp::required_hierarchy!(Grid, Panel, FrameworkElement, UIElement, DependencyObject);
 impl Grid {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -10201,33 +10150,6 @@ impl Grid {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -10632,6 +10554,17 @@ impl HyperlinkButton {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -10979,33 +10912,6 @@ impl HyperlinkButton {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -11292,6 +11198,21 @@ pub struct IAppWindow2_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     pub ClientSize:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut SizeInt32) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IAppWindow3,
+    IAppWindow3_Vtbl,
+    0x2f260cea_193d_5dd6_a904_d7649a608d2f,
+    b"Microsoft.UI.Windowing.IAppWindow3"
+);
+#[repr(C)]
+pub struct IAppWindow3_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    AssociateWithDispatcherQueue: usize,
+    pub DispatcherQueue: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IAppWindowClosingEventArgs,
@@ -12219,6 +12140,18 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IDependencyObject_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    GetValue: usize,
+    SetValue: usize,
+    ClearValue: usize,
+    ReadLocalValue: usize,
+    GetAnimationBaseValue: usize,
+    RegisterPropertyChangedCallback: usize,
+    UnregisterPropertyChangedCallback: usize,
+    Dispatcher: usize,
+    pub DispatcherQueue: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IDesktopAcrylicBackdrop,
@@ -12255,7 +12188,10 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IDispatcherQueue_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    CreateTimer: usize,
+    pub CreateTimer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub TryEnqueue: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -12275,6 +12211,32 @@ pub struct IDispatcherQueueStatics_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IDispatcherQueueTimer,
+    IDispatcherQueueTimer_Vtbl,
+    0xad4d63fd_88fe_541f_ac11_bf2dc1ed2ce5,
+    b"Microsoft.UI.Dispatching.IDispatcherQueueTimer"
+);
+#[repr(C)]
+pub struct IDispatcherQueueTimer_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Interval: usize,
+    pub SetInterval: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        windows_time::TimeSpan,
+    ) -> windows_core::HRESULT,
+    IsRunning: usize,
+    IsRepeating: usize,
+    SetIsRepeating: usize,
+    pub Start: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub Stop: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub Tick: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveTick: unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IDoubleTappedRoutedEventArgs,
@@ -12510,16 +12472,6 @@ pub struct IFocusManager_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
-    IFocusManagerGotFocusEventArgs,
-    IFocusManagerGotFocusEventArgs_Vtbl,
-    0x50aca341_4519_59cf_83b1_c9c45cfdb816,
-    b"Microsoft.UI.Xaml.Input.IFocusManagerGotFocusEventArgs"
-);
-#[repr(C)]
-pub struct IFocusManagerGotFocusEventArgs_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-}
-windows_core::imp::define_winrt_interface!(
     IFocusManagerLostFocusEventArgs,
     IFocusManagerLostFocusEventArgs_Vtbl,
     0xfdaf2c3f_a22e_5902_abce_b60758fbed1e,
@@ -12538,13 +12490,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IFocusManagerStatics_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    pub GotFocus: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-        *mut i64,
-    ) -> windows_core::HRESULT,
-    pub RemoveGotFocus:
-        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    GotFocus: usize,
+    RemoveGotFocus: usize,
     pub LostFocus: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -14776,13 +14723,8 @@ pub struct IUIElement_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemoveKeyDown:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
-    pub GotFocus: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-        *mut i64,
-    ) -> windows_core::HRESULT,
-    pub RemoveGotFocus:
-        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    GotFocus: usize,
+    RemoveGotFocus: usize,
     pub LostFocus: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -15031,7 +14973,10 @@ pub struct IWindow_Vtbl {
     CoreWindow: usize,
     Compositor: usize,
     Dispatcher: usize,
-    DispatcherQueue: usize,
+    pub DispatcherQueue: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub Title: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -15720,6 +15665,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(IconElement, FrameworkElement, UIElement, DependencyObject);
 impl IconElement {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -16067,33 +16023,6 @@ impl IconElement {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -16327,6 +16256,17 @@ impl Image {
         static SHARED: windows_core::imp::FactoryCache<Image, windows_core::imp::IGenericFactory> =
             windows_core::imp::FactoryCache::new();
         SHARED.call(callback)
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
@@ -16687,33 +16627,6 @@ impl Image {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -16945,6 +16858,17 @@ windows_core::imp::required_hierarchy!(
     DependencyObject
 );
 impl ImageIcon {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -17334,33 +17258,6 @@ impl ImageIcon {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -17592,6 +17489,19 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 windows_core::imp::required_hierarchy!(ImageSource, DependencyObject);
+impl ImageSource {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
 impl windows_core::RuntimeType for ImageSource {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, IImageSource>();
@@ -17663,6 +17573,17 @@ impl InfoBar {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -18206,33 +18127,6 @@ impl InfoBar {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -18980,6 +18874,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(KeyboardAccelerator, DependencyObject);
 impl KeyboardAccelerator {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Key(&self) -> windows_core::Result<VirtualKey> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -19235,6 +19140,17 @@ impl ListView {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -19781,33 +19697,6 @@ impl ListView {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -20082,6 +19971,17 @@ impl ListViewBase {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -20621,33 +20521,6 @@ impl ListViewBase {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -20946,6 +20819,17 @@ impl ListViewItem {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -21306,33 +21190,6 @@ impl ListViewItem {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -21558,6 +21415,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(MenuFlyout, FlyoutBase, DependencyObject);
 impl MenuFlyout {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetPlacement(&self, value: FlyoutPlacementMode) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
         unsafe {
@@ -21898,6 +21766,17 @@ impl MenuFlyoutItem {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -22356,33 +22235,6 @@ impl MenuFlyoutItem {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -22662,6 +22514,17 @@ impl MenuFlyoutItemBase {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -23011,33 +22874,6 @@ impl MenuFlyoutItemBase {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -23311,6 +23147,17 @@ impl MenuFlyoutPresenter {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -23684,33 +23531,6 @@ impl MenuFlyoutPresenter {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -23984,6 +23804,17 @@ impl MenuFlyoutSeparator {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -24363,33 +24194,6 @@ impl MenuFlyoutSeparator {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -24690,6 +24494,17 @@ impl MenuFlyoutSubItem {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -25080,33 +24895,6 @@ impl MenuFlyoutSubItem {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -25332,6 +25120,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(MicaBackdrop, SystemBackdrop, DependencyObject);
 impl MicaBackdrop {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn new() -> windows_core::Result<Self> {
         Self::IMicaBackdropFactory(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -25466,6 +25265,17 @@ impl NavigationView {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -26056,33 +25866,6 @@ impl NavigationView {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -26464,6 +26247,17 @@ impl NavigationViewItem {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -26876,33 +26670,6 @@ impl NavigationViewItem {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -27408,6 +27175,17 @@ pub struct Panel(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(Panel, windows_core::IUnknown, windows_core::IInspectable);
 windows_core::imp::required_hierarchy!(Panel, FrameworkElement, UIElement, DependencyObject);
 impl Panel {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -27795,33 +27573,6 @@ impl Panel {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -28160,6 +27911,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(ResourceDictionary, windows_collections::IMap < windows_core::IInspectable, windows_core::IInspectable >, DependencyObject);
 impl ResourceDictionary {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Lookup<P0>(&self, key: P0) -> windows_core::Result<windows_core::IInspectable>
     where
         P0: windows_core::Param<windows_core::IInspectable>,
@@ -28393,6 +28155,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(RowDefinition, DependencyObject);
 impl RowDefinition {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetHeight(&self, value: GridLength) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetHeight)(
@@ -28509,6 +28282,17 @@ impl ScrollViewer {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -28900,33 +28684,6 @@ impl ScrollViewer {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -29400,6 +29157,17 @@ windows_core::imp::required_hierarchy!(
     DependencyObject
 );
 impl StackPanel {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -29815,33 +29583,6 @@ impl StackPanel {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -30087,6 +29828,19 @@ impl windows_core::RuntimeType for Stretch {
 pub struct Style(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(Style, windows_core::IUnknown, windows_core::IInspectable);
 windows_core::imp::required_hierarchy!(Style, DependencyObject);
+impl Style {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
 impl windows_core::RuntimeType for Style {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, IStyle>();
@@ -30169,6 +29923,17 @@ impl TextBlock {
             windows_core::imp::IGenericFactory,
         > = windows_core::imp::FactoryCache::new();
         SHARED.call(callback)
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
@@ -30695,33 +30460,6 @@ impl TextBlock {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -30994,6 +30732,17 @@ impl TextBox {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -31561,33 +31310,6 @@ impl TextBox {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -32071,6 +31793,17 @@ impl Thumb {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -32444,33 +32177,6 @@ impl Thumb {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -32743,6 +32449,17 @@ impl TitleBar {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -33210,33 +32927,6 @@ impl TitleBar {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -33518,6 +33208,17 @@ impl ToggleMenuFlyoutItem {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -33991,33 +33692,6 @@ impl ToggleMenuFlyoutItem {
             ))
         }
     }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
-            ))
-        }
-    }
     pub fn LostFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
@@ -34302,6 +33976,17 @@ impl ToggleSwitch {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
@@ -34693,33 +34378,6 @@ impl ToggleSwitch {
                 this.clone(),
                 token__,
                 windows_core::Interface::vtable(this).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(this).GotFocus)(
-                windows_core::Interface::as_raw(this),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                this.clone(),
-                token__,
-                windows_core::Interface::vtable(this).RemoveGotFocus,
             ))
         }
     }
@@ -35176,6 +34834,17 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(UIElement, DependencyObject);
 impl UIElement {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn DesiredSize(&self) -> windows_core::Result<Size> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -35332,32 +35001,6 @@ impl UIElement {
                 self.clone(),
                 token__,
                 windows_core::Interface::vtable(self).RemoveKeyDown,
-            ))
-        }
-    }
-    pub fn GotFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
-    where
-        F: Fn(windows_core::Ref<windows_core::IInspectable>, windows_core::Ref<RoutedEventArgs>)
-            + Send
-            + Sync
-            + 'static,
-    {
-        let handler = <RoutedEventHandler>::new(move |a0, a1| {
-            handler(a0, a1);
-            Ok(())
-        });
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            let token__ = (windows_core::Interface::vtable(self).GotFocus)(
-                windows_core::Interface::as_raw(self),
-                windows_core::Interface::as_raw(&handler),
-                &mut result__,
-            )
-            .map(|| result__)?;
-            Ok(windows_core::EventRevoker::new(
-                self.clone(),
-                token__,
-                windows_core::Interface::vtable(self).RemoveGotFocus,
             ))
         }
     }
@@ -36125,6 +35768,16 @@ impl Window {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).DispatcherQueue)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn Title(&self) -> windows_core::Result<windows_core::HSTRING> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -36453,6 +36106,17 @@ impl WriteableBitmap {
             .ok()
         }
     }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn PixelBuffer(&self) -> windows_core::Result<IBuffer> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -36535,6 +36199,17 @@ impl XamlControlsResources {
             windows_core::imp::IGenericFactory,
         > = windows_core::imp::FactoryCache::new();
         SHARED.call(callback)
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
     }
     pub fn Lookup<P0>(&self, key: P0) -> windows_core::Result<windows_core::IInspectable>
     where

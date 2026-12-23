@@ -3,6 +3,7 @@
 mod bundle;
 mod extension;
 mod layers;
+mod notices;
 mod runtime;
 
 use std::ffi::OsString;
@@ -19,10 +20,13 @@ const HELP: &str = "Viareto workspace tooling
 
 Usage: cargo xtask <command> [options]
 
-  check        Check formatting, dependency layers, the parity page, Clippy, tests and builds
+  check        Check formatting, dependency layers, the parity page, the licenses of the
+               dependencies, Clippy, tests and builds
   layers       Check workspace layering, licenses and headless core/CLI dependencies
   parity       Check that docs/parity.md matches the feature ledger
   parity-sync  Regenerate docs/parity.md from the feature ledger
+  notices      Check that licenses/dependencies.md matches the dependencies
+  notices-sync Regenerate licenses/dependencies.md (needs cargo-about)
   build        Build the workspace with the committed dependency lockfile
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
@@ -77,6 +81,8 @@ fn execute() -> Result<()> {
         "layers" => layers::check(&root),
         "parity" => parity(&root, false),
         "parity-sync" => parity(&root, true),
+        "notices" => notices::check(&root),
+        "notices-sync" => notices::sync(&root),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
         "test" => cargo(&root, &options, TESTS),
         "bundle" => bundle::bundle(&root, &options),
@@ -116,6 +122,7 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     run(root, cargo_command().args(["fmt", "--all", "--check"]))?;
     layers::check(root)?;
     parity(root, false)?;
+    notices::check(root)?;
     cargo(
         root,
         options,

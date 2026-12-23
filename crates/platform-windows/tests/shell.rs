@@ -1419,10 +1419,22 @@ mod windows {
         bench.probe.wait(Duration::from_millis(600));
         // The key was part of the shortcut that opened the menu. It goes up
         // before the menu is there, while it opens, or later.
-        for held in [0, 20, 50, 100, 200, 400, 800] {
+        // The shell is busy at that time, or at work.
+        let times = [0, 20, 50, 100, 200, 400, 800].into_iter();
+        for (held, is_busy) in times.flat_map(|held| [(held, true), (held, false)]) {
             probe::hold(ALT);
             WindowsShell.open_menu();
-            std::thread::sleep(Duration::from_millis(held));
+            if is_busy {
+                std::thread::sleep(Duration::from_millis(held));
+            } else {
+                // The answer of the application to `Signal::Opening`.
+                let more = ui::Command::new("more", format!("After {held} ms"));
+                let content = sample_tray(|tray| tray.entries.push(more.into()));
+                if let Some(frame) = bench.screen().update(content, None) {
+                    WindowsShell.show(&frame.clone());
+                }
+                bench.probe.wait(Duration::from_millis(held));
+            }
             probe::let_go(ALT);
             bench.probe.wait(Duration::from_millis(600));
             let names = bench.probe.menu();

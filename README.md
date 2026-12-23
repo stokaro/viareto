@@ -29,7 +29,7 @@ cargo run --locked -p viareto-cli -- doctor --json
 cargo xtask check
 ```
 
-`cargo xtask check` runs formatting, the dependency and license boundaries, the parity page check, Clippy, tests and builds. See [development.md](docs/development.md).
+`cargo xtask check` runs formatting, the dependency and license boundaries, the checks of the parity page and the license list, Clippy, tests and builds. See [development.md](docs/development.md).
 
 ## Workspace
 

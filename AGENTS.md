@@ -29,6 +29,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | Reference behavior is observed or corrected | [docs/reference/velja.md](docs/reference/velja.md), with the evidence |
 | A fact about an operating system or a browser is verified or corrected | [docs/reference/platforms.md](docs/reference/platforms.md), with the source |
 | Crate boundaries, ports or the license of a crate | [docs/architecture.md](docs/architecture.md) and `xtask/src/layers.rs` |
+| A dependency is added, updated or removed | `cargo xtask notices-sync`, see [licenses/README.md](licenses/README.md) |
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
 | A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |

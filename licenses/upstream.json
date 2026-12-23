@@ -1,0 +1,58 @@
+{
+  "texts": [
+    {
+      "file": "licenses/upstream/objc2-LICENSE.md",
+      "source": "https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md",
+      "crates": [
+        "block2 0.6.2",
+        "objc2 0.6.5",
+        "objc2-app-kit 0.3.2",
+        "objc2-application-services 0.3.2",
+        "objc2-cloud-kit 0.3.2",
+        "objc2-core-data 0.3.2",
+        "objc2-core-foundation 0.3.2",
+        "objc2-core-graphics 0.3.2",
+        "objc2-core-image 0.3.2",
+        "objc2-core-services 0.3.2",
+        "objc2-core-text 0.3.2",
+        "objc2-core-video 0.3.2",
+        "objc2-encode 4.1.0",
+        "objc2-foundation 0.3.2",
+        "objc2-quartz-core 0.3.2",
+        "objc2-service-management 0.3.2",
+        "objc2-uniform-type-identifiers 0.3.2"
+      ]
+    },
+    {
+      "file": "licenses/upstream/objc2-MIT.txt",
+      "source": "https://spdx.org/licenses/MIT.html",
+      "crates": [
+        "block2 0.6.2",
+        "objc2 0.6.5",
+        "objc2-app-kit 0.3.2",
+        "objc2-application-services 0.3.2",
+        "objc2-cloud-kit 0.3.2",
+        "objc2-core-data 0.3.2",
+        "objc2-core-foundation 0.3.2",
+        "objc2-core-graphics 0.3.2",
+        "objc2-core-image 0.3.2",
+        "objc2-core-services 0.3.2",
+        "objc2-core-text 0.3.2",
+        "objc2-core-video 0.3.2",
+        "objc2-encode 4.1.0",
+        "objc2-foundation 0.3.2",
+        "objc2-quartz-core 0.3.2",
+        "objc2-service-management 0.3.2",
+        "objc2-uniform-type-identifiers 0.3.2"
+      ]
+    },
+    {
+      "file": "licenses/upstream/rquickjs-MIT.txt",
+      "source": "https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE",
+      "crates": [
+        "rquickjs-core 0.15.0",
+        "rquickjs-sys 0.15.0"
+      ]
+    }
+  ]
+}
