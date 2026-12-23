@@ -14,10 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025]
+        runner: [windows-2025, windows-11-arm]
     env:
       VIARETO_TEST_SCREEN: "1"
-      ONLY: "li"
       VIARETO_TEST_CLIPBOARD: "1"
       RUST_BACKTRACE: "1"
     steps:

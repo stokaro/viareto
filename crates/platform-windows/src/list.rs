@@ -192,14 +192,29 @@ fn step(items: &Items, item: &Key, down: bool) -> Option<Change> {
     })
 }
 
-/// What the user moved, from the order before and after it.
-fn moved(before: &[Key], after: &[Key], item: &Key) -> Option<Change> {
+/// The part of the list with the keyboard, and how it has got it.
+fn focused(list: &ListView) -> Option<(UIElement, FocusState)> {
+    let root = list.XamlRoot().ok()?;
+    let element = FocusManager::GetFocusedElementWithRoot(&root).ok()?;
+    let element: UIElement = element.cast().ok()?;
+    let how = element.FocusState().ok()?;
+    crate::ui::has_focus(list).then_some((element, how))
+}
+
+/// What the user moved, from the order before and after it. The event of the
+/// list has only what is drawn in the line.
+fn moved(before: &[Key], after: &[Key]) -> Option<Change> {
     if before == after {
         return None;
     }
-    let at = after.iter().position(|key| key == item)?;
+    let is_it = |item: &Key| {
+        let rest = |keys: &[Key]| keys.iter().filter(|key| *key != item).cloned().collect();
+        let (before, after): (Vec<Key>, Vec<Key>) = (rest(before), rest(after));
+        before == after
+    };
+    let at = after.iter().position(is_it)?;
     Some(Change::Moved {
-        item: item.clone(),
+        item: after[at].clone(),
         before: after.get(at + 1).cloned(),
     })
 }
@@ -295,17 +310,21 @@ impl List {
                 Ok(())
             },
         )))?;
+        // A line moves alone, as on the other platforms.
+        keep(self.list.DragItemsStarting(handler(
+            |_: &IInspectable, event: &DragItemsStartingEventArgs| {
+                event.SetCancel(event.Items()?.Size()? > 1)
+            },
+        )))?;
         let (key, now) = (self.key.clone(), self.now.clone());
         keep(self.list.DragItemsCompleted(handler(
-            move |list: &ListViewBase, event: &DragItemsCompletedEventArgs| {
+            move |list: &ListViewBase, _: &DragItemsCompletedEventArgs| {
                 let before: Vec<Key> = {
                     let items = now.borrow();
                     items.items.iter().map(|item| item.key.clone()).collect()
                 };
-                let item = key_of(&event.Items()?.GetAt(0)?);
                 let after = order(&list.cast()?)?;
-                eprintln!("dragged {item:?}: {before:?} -> {after:?}");
-                if let Some(moved) = item.and_then(|item| moved(&before, &after, &item)) {
+                if let Some(moved) = moved(&before, &after) {
                     change(surface, &key, moved);
                 }
                 Ok(())
@@ -549,12 +568,17 @@ impl List {
         }
         self.arrange()?;
         if selected(&self.list)? != items.selected {
+            let focus = focused(&self.list);
             let chosen = self.list.SelectedItems()?;
             chosen.Clear()?;
             for line in &self.lines {
                 if items.selected.contains(&line.item.key) {
                     chosen.Append(&line.root)?;
                 }
+            }
+            // The list gives the keyboard to a line that is selected.
+            if let Some((element, how)) = focus {
+                element.Focus(how)?;
             }
         }
         self.list.SetCanReorderItems(able.order.is_some())?;
@@ -638,9 +662,18 @@ mod tests {
     fn a_drag_is_seen_in_the_new_order() {
         let keys = |keys: &[&str]| -> Vec<Key> { keys.iter().map(|key| (*key).into()).collect() };
         let old = keys(&["a", "b", "c"]);
-        let moved = |after: &[&str], item: &str| before(moved(&old, &keys(after), &item.into()));
-        assert_eq!(moved(&["b", "a", "c"], "a"), Some(Some("c".into())));
-        assert_eq!(moved(&["b", "c", "a"], "a"), Some(None));
-        assert_eq!(moved(&["a", "b", "c"], "a"), None);
+        let moved = |after: &[&str]| match moved(&old, &keys(after)) {
+            Some(Change::Moved { item, before }) => {
+                Some((item.to_string(), before.map(|key| key.to_string())))
+            }
+            _ => None,
+        };
+        let is =
+            |item: &str, before: Option<&str>| Some((item.to_owned(), before.map(str::to_owned)));
+        assert_eq!(moved(&["b", "c", "a"]), is("a", None));
+        assert_eq!(moved(&["c", "a", "b"]), is("c", Some("a")));
+        // One line went down, or the other one up. It is the same.
+        assert_eq!(moved(&["b", "a", "c"]), is("b", Some("a")));
+        assert_eq!(moved(&["a", "b", "c"]), None);
     }
 }
