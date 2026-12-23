@@ -590,7 +590,8 @@ mod tests {
         };
         let two = r#"{ "installed_profiles": ["Default", "Profile 2"], "last_active_profiles": ["Gone", "Profile 2"] }"#;
         assert_eq!(find(two).unwrap(), "Profile 2");
-        let first = r#"{ "installed_profiles": ["Profile 1", "Default"], "last_active_profiles": [] }"#;
+        let first =
+            r#"{ "installed_profiles": ["Profile 1", "Default"], "last_active_profiles": [] }"#;
         assert_eq!(find(first).unwrap(), "Profile 1");
         for nothing in [
             "null",

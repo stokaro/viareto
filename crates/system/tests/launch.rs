@@ -69,7 +69,7 @@ const BEHIND: OpenOptions = OpenOptions {
 mod on {
     use super::*;
     use std::process::{Command, Stdio};
-    use viareto_core::ports::{Availability, Session as _};
+    use viareto_core::ports::{Availability, Catalog as _, Session as _};
     use viareto_system::System;
 
     const REGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -202,6 +202,101 @@ mod on {
         std::thread::sleep(Duration::from_secs(120));
     }
 
+    /// An app that writes down its arguments. `more` goes into what it says
+    /// about itself.
+    fn takes_arguments(path: PathBuf, id: &str, more: &str, log: &Path) -> Bundle {
+        let bundle = Bundle(path);
+        let contents = bundle.0.join("Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>CFBundleIdentifier</key><string>{id}</string>\
+                 <key>CFBundlePackageType</key><string>APPL</string>\
+                 <key>CFBundleExecutable</key><string>fake</string>\
+                 <key>LSUIElement</key><true/>{more}</dict></plist>"
+            ),
+        )
+        .unwrap();
+        write_script(&contents.join("MacOS/fake"), log);
+        bundle
+    }
+
+    #[test]
+    fn a_page_opens_in_a_web_app_through_its_browser() {
+        if !has_windows() {
+            return;
+        }
+        // macOS starts an app from a temporary folder but does not list it.
+        let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let log = folder.path().join("log");
+        let app_log = folder.path().join("app.log");
+        let number = std::process::id();
+        let browser = format!("com.example.viareto-browser-{number}");
+        let id = format!("{browser}.app.abc");
+        let data = folder.path().join("Data");
+        let own = data.join("-/Web Applications/_crx_abc");
+        let more = format!(
+            "<key>CrAppModeShortcutID</key><string>abc</string>\
+             <key>CrAppModeShortcutURL</key><string>https://a.example/</string>\
+             <key>CrBundleIdentifier</key><string>{browser}</string>\
+             <key>CrAppModeUserDataDir</key><string>{}</string>",
+            own.display()
+        );
+        let path = |name: &str| folder.path().join(name);
+        let starts = takes_arguments(path("Browser.app"), &browser, "", &log);
+        let page = takes_arguments(path("Page.app"), &id, &more, &app_log);
+        for bundle in [&starts, &page] {
+            run(Command::new(REGISTER).arg("-f").arg(&bundle.0));
+        }
+        let app = System::default().app(&id.as_str().into()).unwrap();
+        assert!(app.is_web_app);
+        let place = Place::App { app };
+        let sent = links(&AWKWARD[..2]);
+
+        // Without its profile the browser would open nothing.
+        let error = System::default().open(&place, &sent, BEHIND).unwrap_err();
+        assert_eq!(error.opened, 0);
+        assert!(error.error.0.contains("Local State"), "{error:?}");
+        fs::create_dir(&data).unwrap();
+        let state = data.join("Local State");
+        fs::write(&state, r#"{ "app_shims": {} }"#).unwrap();
+        let error = System::default().open(&place, &sent, BEHIND).unwrap_err();
+        assert!(error.error.0.contains("no profile"), "{error:?}");
+
+        let shims = r#"{ "app_shims": { "abc": { "installed_profiles": ["Profile 2"] } } }"#;
+        fs::write(&state, shims).unwrap();
+        System::default().open(&place, &sent, BEHIND).unwrap();
+        let mut expected = Vec::new();
+        for link in &sent {
+            expected.extend([
+                "--profile-directory=Profile 2".to_owned(),
+                "--app-id=abc".to_owned(),
+                format!("--app-launch-url-for-shortcuts-menu-item={link}"),
+            ]);
+        }
+        // Each link has its own start, and both write at the same time.
+        let mut arrived = lines(&log, expected.len());
+        arrived.sort();
+        expected.sort();
+        assert_eq!(arrived, expected);
+        assert!(!app_log.exists(), "the app itself was started");
+        // The second link is of another site and goes elsewhere.
+        let mixed = links(&[AWKWARD[0], "https://b.example/"]);
+        let error = System::default().open(&place, &mixed, BEHIND).unwrap_err();
+        assert_eq!(error.opened, 1);
+        // Without a link the app starts as usual.
+        System::default().open(&place, &[], BEHIND).unwrap();
+        for _ in 0..100 {
+            if app_log.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("the app was not started");
+    }
+
     #[test]
     fn options_arrive_as_arguments() {
         if !has_windows() {
@@ -209,19 +304,13 @@ mod on {
         }
         let folder = tempfile::tempdir().unwrap();
         let log = folder.path().join("log");
-        let bundle = Bundle(folder.path().join("Fake Arguments.app"));
+        let bundle = takes_arguments(
+            folder.path().join("Fake Arguments.app"),
+            "com.example.viareto-fake-arguments",
+            "",
+            &log,
+        );
         let contents = bundle.0.join("Contents");
-        fs::create_dir_all(contents.join("MacOS")).unwrap();
-        fs::write(
-            contents.join("Info.plist"),
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
-             <key>CFBundleIdentifier</key><string>com.example.viareto-fake-arguments</string>\
-             <key>CFBundlePackageType</key><string>APPL</string>\
-             <key>CFBundleExecutable</key><string>fake</string>\
-             <key>LSUIElement</key><true/></dict></plist>",
-        )
-        .unwrap();
-        write_script(&contents.join("MacOS/fake"), &log);
 
         let place = place(bundle.0.clone(), "com.example.fake", Family::Firefox, true);
         System::default()

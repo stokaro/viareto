@@ -29,9 +29,9 @@ $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 "  $((Get-Item $edge).VersionInfo.ProductVersion)"
 function Quit { Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 4 }
 $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
-for ($n = 0; $n -lt 4 -and -not $file; $n++) {
+for ($n = 0; $n -lt 6 -and -not $file; $n++) {
   Quit; Start-Process $edge -ArgumentList "--no-first-run", "about:blank"
-  for ($i = 0; $i -lt 12; $i++) { Start-Sleep 5; $file = Get-ChildItem $menu -Recurse -Filter "*.lnk" | Where-Object { $_.Name -match "Chat|localhost" } | Select-Object -First 1; if ($file) { break } } }
+  for ($i = 0; $i -lt 18; $i++) { Start-Sleep 5; $file = Get-ChildItem $menu -Recurse -Filter "*.lnk" | Where-Object { $_.Name -match "Chat|localhost" } | Select-Object -First 1; if ($file) { break } } }
 "  start $n, after $($i * 5) s: $($file.FullName)"
 if (-not $file) { Asked; "  no web app"; Stop-Process -Id $server.Id; exit 0 }
 $l = (New-Object -ComObject WScript.Shell).CreateShortcut($file.FullName); "  $($l.TargetPath)"; "  $($l.Arguments)"
@@ -40,18 +40,14 @@ $script:before = 0
 function New-Pages { Start-Sleep 1; $all = @(Get-Content site.log | Select-String 'GET (\S+html\S*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }); "  asked: $(($all | Select-Object -Skip $script:before) -join ' ')"; $script:before = $all.Count }
 function Attempt($what, $arguments, $program = $proxy) { "== $what"; Start-Process $program -ArgumentList $arguments; Start-Sleep 7; Titles; New-Pages }
 function Jumps { Get-ChildItem "$env:APPDATA\Microsoft\Windows\Recent\CustomDestinations" -ErrorAction SilentlyContinue | ForEach-Object { $text = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName)); $odd = [Text.Encoding]::Unicode.GetString(([IO.File]::ReadAllBytes($_.FullName) | Select-Object -Skip 1)); foreach ($t in $text, $odd) { [regex]::Matches($t, '--[ -~]*app-id[ -~]*') | ForEach-Object { "  jump list: $($_.Value)" } } } }
-New-Pages; Jumps
-Attempt "it runs, just installed" "$where $switch=$page`?1"
-Quit; Start-Process $edge -ArgumentList "--no-first-run", "about:blank"; Start-Sleep 15
-Attempt "it runs after a new start" "$where $switch=$page`?2"
-Attempt "it runs, once more" "$where $switch=$page`?3"
-Attempt "it runs, with the first page as app-url" "$where --app-url=$b/app/index.html $switch=$page`?4 --app-launch-source=4"
-Attempt "it runs, the switch before the app" "$switch=$page`?5 $where"
-Attempt "it runs, the program itself" "$where $switch=$page`?6" $edge
-foreach ($source in 1, 2, 5, 6, 7, 8, 10, 12, 14, 16) { Attempt "it runs, source $source" "$where $switch=$page`?s$source --app-launch-source=$source" }
-Jumps
-Quit; Attempt "closed" "$where $switch=$page`?7"; Attempt "only the app runs" "$where $switch=$page`?8"
-Start-Process $edge -ArgumentList "about:blank"; Start-Sleep 5; Attempt "the app runs, then the browser" "$where $switch=$page`?9"
+New-Pages
+function Fresh { Quit; $script:clock = [Diagnostics.Stopwatch]::StartNew(); Start-Process $edge -ArgumentList "--no-first-run", "about:blank"; Start-Sleep 8 }
+function Timed($what, $arguments) { "== $what, $([int]$script:clock.Elapsed.TotalSeconds) s"; Start-Process $proxy -ArgumentList $arguments; Start-Sleep 6; New-Pages }
+Fresh; for ($k = 0; $k -lt 12; $k++) { Timed "without a source" "$where $switch=$page`?a$k" }
+Fresh; for ($k = 0; $k -lt 6; $k++) { Timed "source 1" "$where $switch=$page`?b$k --app-launch-source=1" }
+Fresh; for ($k = 0; $k -lt 6; $k++) { Timed "source 7" "$where $switch=$page`?c$k --app-launch-source=7" }
+Fresh; for ($k = 0; $k -lt 6; $k++) { Timed "without a source, only this app" "--app-id=$id $switch=$page`?d$k" }
+Fresh; Start-Sleep 60; for ($k = 0; $k -lt 3; $k++) { Timed "without a source, late" "$where $switch=$page`?e$k" }
 "== the first line of Edge's processes"; Get-CimInstance Win32_Process -Filter "name='msedge.exe'" | Where-Object { $_.CommandLine -notmatch "--type=" } | ForEach-Object { "  $($_.CommandLine)" }
 Stop-Process -Id $server.Id
 exit 0
