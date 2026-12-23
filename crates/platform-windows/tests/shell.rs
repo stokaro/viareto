@@ -223,6 +223,18 @@ mod windows {
             }
         }
 
+        /// The window of another program that does not give the keyboard to
+        /// a new window. A new machine of GitHub opens some at any time, and
+        /// most of them go again.
+        fn stranger(&mut self) -> Option<String> {
+            for _ in 0..5 {
+                self.open(SETTINGS, Content::Form(form(vec![text("one", "")])));
+                probe::stranger()?;
+                self.probe.wait(Duration::from_secs(1));
+            }
+            probe::stranger()
+        }
+
         /// Shows other lines or another selection.
         fn relist(&mut self, change: impl FnOnce(&mut Table)) {
             let mut content = self.screen().frame().content.clone();
@@ -1175,7 +1187,10 @@ mod windows {
         let first = place(bench, HISTORY, "event/100");
         assert!(first.is_some());
         bench.relist(|table| table.groups = long_log(98..200));
-        assert_eq!(place(bench, HISTORY, "event/98"), first);
+        let newest = place(bench, HISTORY, "event/98");
+        // The two are rounded apart.
+        let distance = newest.zip(first).map(|(now, then)| (now - then).abs());
+        assert!(distance.is_some_and(|by| by <= 1), "{newest:?}, {first:?}");
     }
 
     fn a_column_is_dragged(bench: &mut Bench) {
@@ -1305,13 +1320,12 @@ mod windows {
             if !arguments.iter().all(|part| name.contains(part)) {
                 continue;
             }
-            if uses == Uses::Hands {
-                bench.open(SETTINGS, Content::Form(form(vec![text("one", "")])));
-                if let Some(other) = probe::stranger() {
-                    println!("FAILED: {name}: \"{other}\" has the keyboard");
-                    failed += 1;
-                    continue;
-                }
+            if uses == Uses::Hands
+                && let Some(other) = bench.stranger()
+            {
+                println!("FAILED: {name}: \"{other}\" has the keyboard");
+                failed += 1;
+                continue;
             }
             let start = Instant::now();
             // The message is there already, and the next case opens a window
@@ -1322,7 +1336,6 @@ mod windows {
                 && result.is_err()
                 && let Some(other) = probe::stranger()
             {
-                // A new machine of GitHub opens windows of its own at any time.
                 println!("AGAIN: {name}: \"{other}\" has taken the keyboard");
                 result = run();
             }
