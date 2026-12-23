@@ -1,6 +1,6 @@
 //! The keyboard, the screens and the place of a window.
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
@@ -13,7 +13,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX,
     MapVirtualKeyExW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, LWA_ALPHA, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+};
 use windows_core::BOOL;
 
 /// The points of a screen that has the usual size of a text.
@@ -113,6 +116,18 @@ fn handle(window: u64) -> HWND {
 pub fn to_front(window: u64) {
     // SAFETY: the function takes any handle.
     let _ = unsafe { SetForegroundWindow(handle(window)) };
+}
+
+/// Makes a window that nobody sees and that still can have the keyboard.
+pub fn vanish(window: u64) {
+    let window = handle(window);
+    // SAFETY: the functions take any handle and plain numbers.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let style = style | (WS_EX_LAYERED | WS_EX_TOOLWINDOW).0 as isize;
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+        let _ = SetLayeredWindowAttributes(window, COLORREF(0), 0, LWA_ALPHA);
+    }
 }
 
 /// Gives a window without a title bar the round corners of Windows 11. The

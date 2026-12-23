@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use viareto_ui_model::{Badge, Icon, Symbol};
 use windows_core::{Interface, Result};
 
-use crate::native::draw::{self, Sign, Source};
+use crate::native::draw::{self, Drawing, Pixels, Sign, Source};
 use crate::native::{win32, winui::*};
 use crate::ui::{text, xaml};
 
@@ -56,6 +56,41 @@ pub fn sign(name: &str) -> &'static str {
     match name.ends_with("filled") {
         true => FILLED.trim(),
         false => OUTLINE.trim(),
+    }
+}
+
+/// The corners of the figures in the outline of a sign.
+fn figures(outline: &str) -> Vec<Vec<[f32; 2]>> {
+    // The first word says that a figure in another one is a hole.
+    let figures = outline.split_once(' ').map_or(outline, |(_, rest)| rest);
+    let corner = |text: &str| {
+        let (x, y) = text.split_once(' ')?;
+        Some([x.parse().ok()?, y.parse().ok()?])
+    };
+    figures
+        .split('z')
+        .map(|figure| {
+            let corners = figure.trim_start_matches('M').split('L');
+            corners.filter_map(corner).collect()
+        })
+        .filter(|figure: &Vec<_>| !figure.is_empty())
+        .collect()
+}
+
+/// The icon for the task bar. A sign gets this color, and a picture keeps its
+/// own ones.
+pub fn on_bar(icon: &Icon, side: u32, ink: [u8; 3]) -> Result<Pixels> {
+    if let Some(from) = source(icon)
+        && let Ok(pixels) = draw::draw(from, None, side, accent())
+    {
+        return Ok(pixels);
+    }
+    match icon {
+        Icon::Viareto(name) => draw::draw_in(Drawing::Shape(&figures(sign(name))), side, ink),
+        Icon::Symbol(meaning) => draw::draw_in(Drawing::Symbol(symbol(*meaning)), side, ink),
+        Icon::App { .. } | Icon::File(_) => {
+            draw::draw_in(Drawing::Symbol(symbol(Symbol::App)), side, ink)
+        }
     }
 }
 
@@ -182,5 +217,23 @@ pub fn icon(icon: &Icon, badge: Option<&Badge>, size: f64) -> Result<IconElement
         Icon::Symbol(meaning) => glyph(symbol(*meaning), 16.0)?.cast(),
         Icon::Viareto(name) => xaml(&format!("<PathIcon Data='{}'/>", sign(name))),
         Icon::App { .. } | Icon::File(_) => glyph(symbol(Symbol::App), 16.0)?.cast(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sign_has_its_figures_inside_the_square() {
+        // The filled one has the fork as a hole in the square.
+        for (name, count) in [("tray-filled", 2), ("tray-outline", 1)] {
+            let figures = figures(sign(name));
+            assert_eq!(figures.len(), count, "{name}");
+            for corner in figures.iter().flatten().flatten() {
+                assert!((0.0..=16.0).contains(corner), "{name}: {corner}");
+            }
+            assert!(figures.iter().all(|figure| figure.len() > 10));
+        }
     }
 }

@@ -29,6 +29,7 @@ mod picker;
 pub mod probe;
 mod shell;
 mod table;
+mod tray;
 mod ui;
 mod window;
 
@@ -39,17 +40,9 @@ use viareto_ui_model::{Frame, Shell, Signal, Surface};
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "WinUI 3";
 
-/// The surfaces this shell draws today. It grows as each one is built.
+/// The surfaces this shell draws today.
 pub const fn surfaces() -> &'static [Surface] {
-    &[
-        Surface::Settings,
-        Surface::RuleEditor,
-        Surface::ScriptEditor,
-        Surface::Welcome,
-        Surface::Picker,
-        Surface::History,
-        Surface::Log,
-    ]
+    &Surface::ALL
 }
 
 /// The shell on the thread of the windows. It can be used from any thread.
@@ -66,7 +59,13 @@ impl Shell for WindowsShell {
         shell::on_main(move || shell::hide(surface));
     }
 
+    fn open_menu(&self) {
+        shell::on_main(tray::open_menu);
+    }
+
     fn quit(&self) {
+        // Windows may wait for this on the thread of the shell.
+        native::tray::done();
         shell::on_main(shell::quit);
     }
 }
@@ -95,8 +94,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_built_surfaces_are_claimed() {
-        assert_eq!(surfaces().len(), 7);
+    fn every_surface_is_drawn() {
+        assert_eq!(surfaces(), Surface::ALL);
         assert!(!TOOLKIT.is_empty());
     }
 }
