@@ -202,26 +202,8 @@ pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
         panel.frame.is_none().then(|| panel.window.clone())
     });
     if let Some(window) = free {
-        let warm = std::env::var("VIARETO_WARM").unwrap_or_default();
-        if warm == "none" { return; }
-        eprintln!("t {} warm", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
         fill(&window, picker, 1280.0, mtm);
         window.displayIfNeeded();
-        if warm == "alpha" {
-            window.setAlphaValue(0.0);
-            window.orderFrontRegardless();
-            window.displayIfNeeded();
-            std::thread::spawn(|| {
-                std::thread::sleep(std::time::Duration::from_millis(300));
-                super::on_main(|_| {
-                    if let Some(window) = with(|state| state.picker.as_ref().map(|panel| panel.window.clone())) {
-                        window.orderOut(None);
-                        window.setAlphaValue(1.0);
-                    }
-                });
-            });
-        }
-        eprintln!("t {} warmed", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     }
 }
 
@@ -240,9 +222,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     });
     let pointer = NSEvent::mouseLocation();
     let screen = screen_at(pointer, mtm);
-    eprintln!("t {} show", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     let filled = fill(&window, picker, screen.size.width, mtm);
-    eprintln!("t {} filled", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
 
     let had_focus = with(|state| {
         let panel = state.picker.as_ref()?;
@@ -286,7 +266,6 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     window.makeKeyWindow();
     // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
-    eprintln!("t {} displayed", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
 }
 
 pub fn hide(_: MainThreadMarker) {
