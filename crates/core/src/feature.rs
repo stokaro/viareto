@@ -113,6 +113,12 @@ pub const fn on_macos([macos, windows, linux]: [Support; 3]) -> [Support; 3] {
     [built(macos.note()), windows, linux]
 }
 
+/// The same support, with the work done on macOS and Linux.
+#[must_use]
+pub const fn on_macos_and_linux([macos, windows, linux]: [Support; 3]) -> [Support; 3] {
+    [built(macos.note()), windows, built(linux.note())]
+}
+
 impl Support {
     /// The state in machine-readable output.
     pub const fn key(self) -> &'static str {

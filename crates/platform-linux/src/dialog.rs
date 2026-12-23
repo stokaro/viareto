@@ -16,7 +16,7 @@ use crate::form::{self, Body, Focus};
 use crate::images;
 use crate::shell::{act, change, press};
 
-/// The dialog of a window.
+/// The dialog of a window, or of the menu in the panel.
 pub struct Front {
     dialog: Dialog,
     drawn: Drawn,
@@ -44,6 +44,8 @@ enum Opening {
 
 fn alert(surface: Surface, alert: &Alert, is_over: &Rc<Cell<bool>>) -> adw::AlertDialog {
     let dialog = adw::AlertDialog::builder()
+        // The list of windows has it when the alert has its own.
+        .title(&alert.title)
         .heading(&alert.title)
         .body(&alert.text)
         .build();
@@ -259,7 +261,28 @@ fn apps(surface: Surface, file: &FileDialog, is_over: &Rc<Cell<bool>>) -> adw::D
 }
 
 impl Front {
-    pub fn new(surface: Surface, dialog: Dialog, late: &mut Late) -> (Front, Opens) {
+    /// Brings what stands in front to what is wanted. Returns a dialog that
+    /// has to open.
+    pub fn change(
+        front: &mut Option<Front>,
+        surface: Surface,
+        wanted: Option<&Dialog>,
+        late: &mut Late,
+    ) -> Option<Opens> {
+        if let (Some(front), Some(wanted)) = (&mut *front, wanted)
+            && front.stays_for(wanted, late)
+        {
+            return None;
+        }
+        if let Some(old) = front.take() {
+            old.end();
+        }
+        let (new, opens) = Front::new(surface, wanted?.clone(), late);
+        *front = Some(new);
+        Some(opens)
+    }
+
+    fn new(surface: Surface, dialog: Dialog, late: &mut Late) -> (Front, Opens) {
         let is_over: Rc<Cell<bool>> = Rc::default();
         let (drawn, opening) = match &dialog {
             Dialog::Alert(description) => {
@@ -295,7 +318,7 @@ impl Front {
     }
 
     /// Whether this dialog can show what is wanted now.
-    pub fn stays_for(&mut self, wanted: &Dialog, late: &mut Late) -> bool {
+    fn stays_for(&mut self, wanted: &Dialog, late: &mut Late) -> bool {
         // The user has answered, and the application did not take it.
         if self.is_over.get() {
             return false;
@@ -348,9 +371,34 @@ impl Front {
 }
 
 impl Opens {
-    pub fn begin(self, surface: Surface, window: &adw::ApplicationWindow) {
+    /// Opens the dialog over the window. Without one the dialog gets a window
+    /// of its own, and the token brings that to the front.
+    pub fn begin(
+        self,
+        surface: Surface,
+        window: Option<&adw::ApplicationWindow>,
+        token: Option<&str>,
+    ) {
         match self.drawn {
-            Opening::Dialog(dialog) => dialog.present(Some(window)),
+            Opening::Dialog(dialog) => {
+                dialog.present(window);
+                if window.is_none()
+                    && let Some(own) = dialog.root().and_downcast::<gtk::Window>()
+                {
+                    // libadwaita before 1.6.4 says nothing when such a window
+                    // closes.
+                    own.connect_close_request(move |_| {
+                        if !self.is_over.replace(true) {
+                            act(surface, Action::Dismissed);
+                        }
+                        glib::Propagation::Proceed
+                    });
+                    if let Some(token) = token {
+                        own.set_startup_id(token);
+                        own.present();
+                    }
+                }
+            }
             Opening::File(file, stop) => {
                 let is_over = self.is_over;
                 let panel = panel(&file);
@@ -364,8 +412,8 @@ impl Opens {
                     }
                 };
                 match file.purpose {
-                    FileUse::Save { .. } => panel.save(Some(window), Some(&stop), answer),
-                    FileUse::Open | FileUse::App => panel.open(Some(window), Some(&stop), answer),
+                    FileUse::Save { .. } => panel.save(window, Some(&stop), answer),
+                    FileUse::Open | FileUse::App => panel.open(window, Some(&stop), answer),
                 }
             }
         }

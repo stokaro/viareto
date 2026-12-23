@@ -143,6 +143,14 @@ impl Host {
         entries
     }
 
+    /// Lets the next thing that the user chooses open a window.
+    pub fn pass(&self, token: &str) {
+        let item = self.item().expect("an icon in the tray");
+        let interface = "org.kde.StatusNotifierItem";
+        let method = "ProvideXdgActivationToken";
+        self.call(&item, ITEM, interface, method, &(token,).to_variant());
+    }
+
     pub fn choose(&self, label: &str) {
         let entries = self.open();
         let entry = entries.iter().find(|entry| entry.label == label);

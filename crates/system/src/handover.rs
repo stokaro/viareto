@@ -35,14 +35,14 @@ use crate::store::create_folder;
 
 /// The version of the messages. A resident of another version does not take a
 /// click, and the sender opens it.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const SOCKET: &str = "links.sock";
 const LOCK: &str = "links.lock";
 /// The resident's answer, with its process number behind it.
 const READY: &str = "ready ";
 const YOURS: &str = "yours";
-/// The answer to links for the picker from a resident that has none.
-const NO_PICKER: &str = "no picker";
+/// The answer to what needs a window from a resident that has none.
+const NO_WINDOWS: &str = "no windows";
 
 /// How long the sender waits for the resident. The user waits as well.
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -52,12 +52,23 @@ const RESIDENT_PATIENCE: Duration = Duration::from_secs(5);
 /// More than any click has.
 const LIMIT: u64 = 4 * 1024 * 1024;
 
-/// A click as the started program saw it.
+/// What the resident is told.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum About {
+    /// The links are to open.
+    Links,
+    /// Another program changed the settings.
+    Settings,
+    /// The user started Viareto once more.
+    Start,
+}
+
+/// A click as the started program saw it, or another message to the resident.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Click {
     version: u32,
-    /// The arguments, each one a link or the path of a file. Without one the
-    /// message says that the settings have changed.
+    pub about: About,
+    /// The arguments, each one a link or the path of a file.
     pub links: Vec<String>,
     pub channel: Channel,
     /// What the sender asks for regardless of the rules.
@@ -76,6 +87,7 @@ impl Click {
     ) -> Click {
         Click {
             version: VERSION,
+            about: About::Links,
             links,
             channel: Channel::Click,
             force: Force::default(),
@@ -94,6 +106,19 @@ impl Click {
             force,
             ..Click::new(links, &Availability::Available(Keys::NONE), None)
         }
+    }
+
+    /// A second start by the user, with the right to show a window.
+    pub fn from_start(activation_token: Option<String>) -> Click {
+        Click {
+            about: About::Start,
+            activation_token,
+            ..Click::from_command(Vec::new(), Force::default())
+        }
+    }
+
+    const fn needs_window(&self) -> bool {
+        self.force.prompt || matches!(self.about, About::Start)
     }
 
     pub fn keys(&self) -> Availability<Keys> {
@@ -119,7 +144,11 @@ pub enum Sent {
 /// Tells the application that uses this folder that another program changed
 /// the settings. One that does not run needs no message.
 pub fn announce_settings(folder: &Path) {
-    send(folder, &Click::from_command(Vec::new(), Force::default()));
+    let click = Click {
+        about: About::Settings,
+        ..Click::from_command(Vec::new(), Force::default())
+    };
+    send(folder, &click);
 }
 
 /// Offers a click to the application that uses this folder.
@@ -154,8 +183,8 @@ fn offer(stream: &UnixStream, click: &Click) -> io::Result<()> {
     message.push('\n');
     write(stream, &message)?;
     let answer = line(stream, 64)?;
-    if answer == NO_PICKER {
-        return Err(io::Error::other("it has no picker on this system"));
+    if answer == NO_WINDOWS {
+        return Err(io::Error::other("it runs without windows"));
     }
     let process: u32 = answer
         .strip_prefix(READY)
@@ -198,7 +227,7 @@ fn line(stream: &UnixStream, limit: u64) -> io::Result<String> {
 #[derive(Debug)]
 pub struct Resident {
     listener: UnixListener,
-    has_picker: bool,
+    has_windows: bool,
     /// Held as long as the application runs. The system lets go of it even
     /// after a crash, which a socket file does not show.
     _lock: File,
@@ -232,16 +261,16 @@ impl Resident {
             .map_err(failed)?;
         Ok(Some(Resident {
             listener,
-            has_picker: true,
+            has_windows: true,
             _lock: lock,
         }))
     }
 
     /// For a program that has no windows. It does not take links whose sender
-    /// asks for the picker.
-    pub fn without_picker(self) -> Resident {
+    /// asks for the picker, and no second start.
+    pub fn without_windows(self) -> Resident {
         Resident {
-            has_picker: false,
+            has_windows: false,
             ..self
         }
     }
@@ -254,10 +283,10 @@ impl Resident {
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     let take = Arc::clone(&take);
-                    let has_picker = self.has_picker;
+                    let has_windows = self.has_windows;
                     thread::spawn(move || {
                         // A sender that went away has kept its click.
-                        if let Ok(click) = accept(&stream, has_picker) {
+                        if let Ok(click) = accept(&stream, has_windows) {
                             take(click);
                         }
                     });
@@ -270,16 +299,16 @@ impl Resident {
 }
 
 /// The resident's side of the three steps.
-fn accept(stream: &UnixStream, has_picker: bool) -> io::Result<Click> {
+fn accept(stream: &UnixStream, has_windows: bool) -> io::Result<Click> {
     stream.set_read_timeout(Some(RESIDENT_PATIENCE))?;
     stream.set_write_timeout(Some(RESIDENT_PATIENCE))?;
     let click: Click = serde_json::from_str(&line(stream, LIMIT)?)?;
     if click.version != VERSION {
         return Err(io::Error::other("a click of another version"));
     }
-    if click.force.prompt && !has_picker {
-        write(stream, &format!("{NO_PICKER}\n"))?;
-        return Err(io::Error::other("a click for the picker"));
+    if click.needs_window() && !has_windows {
+        write(stream, &format!("{NO_WINDOWS}\n"))?;
+        return Err(io::Error::other("a click for a window"));
     }
     write(stream, &format!("{READY}{}\n", std::process::id()))?;
     if line(stream, 64)? == YOURS {
@@ -361,12 +390,12 @@ mod tests {
     }
 
     #[test]
-    fn links_for_the_picker_stay_with_the_sender_when_there_is_none() {
+    fn what_needs_a_window_stays_with_the_sender_when_there_is_none() {
         let folder = tempfile::tempdir().unwrap();
         let (sender, clicks) = mpsc::channel();
         let resident = Resident::start(folder.path()).unwrap().unwrap();
         thread::spawn(move || {
-            resident.without_picker().run(move |click| {
+            resident.without_windows().run(move |click| {
                 let _ = sender.send(click);
             })
         });
@@ -376,11 +405,13 @@ mod tests {
         };
         let links = || vec!["https://a.example/".to_owned()];
         let asked = Click::from_command(links(), force.clone());
-        let sent = send(folder.path(), &asked);
-        assert!(
-            matches!(&sent, Sent::Refused(why) if why.contains("no picker")),
-            "{sent:?}"
-        );
+        for click in [asked, Click::from_start(None)] {
+            let sent = send(folder.path(), &click);
+            assert!(
+                matches!(&sent, Sent::Refused(why) if why.contains("without windows")),
+                "{sent:?}"
+            );
+        }
         force.prompt = false;
         let plain = Click::from_command(links(), force);
         assert_eq!(send(folder.path(), &plain), Sent::Taken);
@@ -398,7 +429,19 @@ mod tests {
         let clicks = resident(folder.path());
         announce_settings(folder.path());
         let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+        assert_eq!(got.about, About::Settings);
         assert!(got.links.is_empty());
+    }
+
+    #[test]
+    fn a_second_start_reaches_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let clicks = resident(folder.path());
+        let start = Click::from_start(Some("token".into()));
+        assert_eq!(send(folder.path(), &start), Sent::Taken);
+        let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+        assert_eq!(got.about, About::Start);
+        assert_eq!(got.activation_token.as_deref(), Some("token"));
     }
 
     #[test]

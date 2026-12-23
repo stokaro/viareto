@@ -9,20 +9,23 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::time::SystemTime;
 
 use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
-use viareto_core::ports::{HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock};
+use viareto_core::ports::{Calendar, HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock};
 use viareto_core::request::Source;
 use viareto_core::settings;
 use viareto_script::Scripts;
-use viareto_system::handover::{Click, Resident};
+use viareto_system::handover::{About, Click, Resident};
 use viareto_system::store::FileStore;
 use viareto_system::{Disk, LoginItem, Registrar, System, Web};
 use viareto_ui_model::{Shell, Signal};
 
 use crate::app::{App, Effect, Message};
+use crate::click;
 use crate::work::{self, Arrival, Desk, Job, Outcome};
 
 /// How long a change that the user makes in the system may take to show.
@@ -44,18 +47,37 @@ impl Inbox {
         let _ = self.0.send(Message::Signal(signal, keys));
     }
 
+    /// Takes the click that started this program.
+    #[cfg(target_os = "linux")]
+    pub fn take(&self, click: &Click) {
+        let _ = self.0.send(message(click));
+    }
+
     /// Takes over the clicks of programs that the system starts.
     pub fn listen(&self, resident: Resident) {
         let inbox = self.0.clone();
         thread::spawn(move || {
             let why = resident.run(move |click| {
-                let _ = inbox.send(match click.links.is_empty() {
-                    true => Message::SettingsChanged,
-                    false => Message::Arrived(arrival(&click)),
-                });
+                let _ = inbox.send(message(&click));
             });
             eprintln!("viareto: links from other programs do not arrive any more: {why}");
         });
+    }
+}
+
+fn message(click: &Click) -> Message {
+    let message = match click.about {
+        About::Links => Message::Arrived(arrival(click)),
+        About::Settings => Message::SettingsChanged,
+        About::Start => Message::Signal(Signal::Reopened, click.keys()),
+    };
+    with_token(click.activation_token.clone(), message)
+}
+
+fn with_token(token: Option<String>, message: Message) -> Message {
+    match token {
+        Some(token) => Message::WithToken(token, Box::new(message)),
+        None => message,
     }
 }
 
@@ -70,16 +92,13 @@ fn arrival(click: &Click) -> Arrival {
 }
 
 /// Starts the application's thread. It ends the program through the shell.
-pub fn start<S: Shell + Clone + Send + 'static>(
-    store: FileStore,
-    platform: Platform,
-    shell: S,
-) -> Inbox {
+pub fn start<S: Shell + Clone + Send + 'static>(store: FileStore, shell: S) -> Inbox {
+    let platform = viareto_system::host().expect("a shell is for one of the platforms");
     let (sender, receiver) = channel();
     let inbox = Inbox(sender.clone());
     thread::spawn(move || {
         serve(
-            App::new(store, Box::new(System::default()), platform),
+            App::new(store, Box::new(calendar()), platform),
             platform,
             &shell,
             &sender,
@@ -87,6 +106,33 @@ pub fn start<S: Shell + Clone + Send + 'static>(
         )
     });
     inbox
+}
+
+#[cfg(target_os = "macos")]
+fn calendar() -> impl Calendar {
+    System::default()
+}
+
+/// The language settings belong to the library of the windows on Linux.
+#[cfg(target_os = "linux")]
+fn calendar() -> impl Calendar {
+    struct Language;
+
+    impl Calendar for Language {
+        fn now(&self) -> SystemTime {
+            SystemTime::now()
+        }
+
+        fn day(&self, at: SystemTime) -> String {
+            viareto_platform_linux::day(at, self.now())
+        }
+
+        fn time(&self, at: SystemTime, with_seconds: bool) -> String {
+            viareto_platform_linux::time(at, with_seconds)
+        }
+    }
+
+    Language
 }
 
 fn serve<S: Shell>(
@@ -98,6 +144,7 @@ fn serve<S: Shell>(
 ) {
     let mut next = None;
     let mut tidier = Tidier::default();
+    let mut token = None;
     while let Some(message) = next.take().or_else(|| receiver.recv().ok()) {
         let message = match message {
             // A script can write many lines at once. The log is drawn once
@@ -117,12 +164,18 @@ fn serve<S: Shell>(
         };
         for effect in app.handle(message) {
             match effect {
-                Effect::Show(frame) => shell.show(&frame),
+                Effect::Pass(passed) => token = Some(passed),
+                Effect::Show(frame) => {
+                    if let Some(token) = token.take() {
+                        shell.pass(&token);
+                    }
+                    shell.show(&frame);
+                }
                 Effect::Hide(surface) => shell.hide(surface),
-                Effect::Do(job) => start_job(job, platform, sender.clone()),
+                Effect::Do(job) => start_job(job, token.take(), platform, sender.clone()),
                 Effect::Claim => {
                     if !shell.claim_links() {
-                        start_job(Job::Register, platform, sender.clone());
+                        start_job(Job::Register, None, platform, sender.clone());
                     }
                 }
                 Effect::Wake => {
@@ -202,36 +255,37 @@ impl Listener for Reports {
     }
 }
 
-fn start_job(job: Job, platform: Platform, sender: Sender<Message>) {
+fn start_job(job: Job, token: Option<String>, platform: Platform, sender: Sender<Message>) {
     thread::spawn(move || {
         let reports = Reports(sender.clone());
         // The application counts the answers, so a job that breaks has one
         // as well.
-        let outcome = catch_unwind(AssertUnwindSafe(|| run(job, platform, &reports)))
+        let system = click::system(token.clone());
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(job, &system, platform, &reports)))
             .unwrap_or_else(|_| {
                 Outcome::Done(Err(
                     "Viareto made a mistake. The link may not be open.".to_owned()
                 ))
             });
-        let _ = sender.send(Message::Done(outcome));
+        // The picker needs the token when the answer is a question.
+        let _ = sender.send(with_token(token, Message::Done(outcome)));
     });
 }
 
-fn run(job: Job, platform: Platform, reports: &Reports) -> Outcome {
-    let system = System::default();
+fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outcome {
     let program = std::env::current_exe().unwrap_or_default();
     let login_item = LoginItem::new(program.clone());
     let desk = Desk {
         ports: Ports {
-            catalog: &system,
-            launcher: &system,
+            catalog: system,
+            launcher: system,
             automations: &NoAutomations,
-            session: &system,
+            session: system,
             network: &Web::default(),
             scripts: &Scripts,
             clock: &ProcessClock::default(),
         },
-        clipboard: &system,
+        clipboard: system,
         files: &Disk,
         registration: &Registrar::new(program),
         startup: &login_item,

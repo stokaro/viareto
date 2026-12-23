@@ -68,6 +68,8 @@ struct Bench {
     listens: Vec<(Key, Shortcut)>,
     /// Keys that are not free.
     taken: Vec<(Shortcut, Taken)>,
+    /// The tokens, with what each was for.
+    passed: Vec<(String, &'static str)>,
     menus: usize,
     claims: usize,
     quits: usize,
@@ -128,6 +130,7 @@ impl Bench {
             tidy: settings::Clipboard::default(),
             listens: Vec::new(),
             taken: Vec::new(),
+            passed: Vec::new(),
             menus: 0,
             claims: 0,
             quits: 0,
@@ -151,8 +154,18 @@ impl Bench {
         // A job answers after everything else of the message has happened.
         let mut jobs = Vec::new();
         let mut listened = None;
+        let mut token = None;
         for effect in effects {
+            if let Some(token) = token.take() {
+                let what = match &effect {
+                    Effect::Show(_) => "a window",
+                    Effect::Do(_) => "a job",
+                    other => panic!("a token for {other:?}"),
+                };
+                self.passed.push((token, what));
+            }
             match effect {
+                Effect::Pass(passed) => token = Some(passed),
                 Effect::Show(frame) => {
                     let frame = *frame;
                     assert_eq!(audit(&frame), [], "{frame:?}");
@@ -198,6 +211,11 @@ impl Bench {
     }
 
     fn run(&mut self, job: Job) {
+        let outcome = self.outcome(job);
+        self.send(Message::Done(outcome));
+    }
+
+    fn outcome(&mut self, job: Job) -> Outcome {
         let events = Recorder::default();
         let desk = Desk {
             ports: self.system.ports(),
@@ -213,7 +231,7 @@ impl Bench {
         if !events.is_empty() {
             self.send(Message::Logged(events));
         }
-        self.send(Message::Done(outcome));
+        outcome
     }
 
     fn click(&mut self, links: &[&str]) {
@@ -1380,4 +1398,119 @@ fn a_problem_in_the_welcome_window_is_told_there() {
     bench.signal(Signal::Ending);
     assert!(bench.welcome.is_none());
     assert_eq!(bench.quits, 1);
+}
+
+#[test]
+fn a_token_goes_to_the_window_that_opens() {
+    let taken = |bench: &mut Bench| std::mem::take(&mut bench.passed);
+    let with = |signal| Signal::WithToken("t".to_owned(), Box::new(signal));
+    let mut bench = Bench::on(Platform::Linux, |_| {});
+    bench.signal(with(Signal::Reopened));
+    assert_eq!(taken(&mut bench), [("t".to_owned(), "a window")]);
+    bench.act(Surface::Settings, Action::Dismissed);
+
+    // A link opens in a browser at once.
+    let arrived = Signal::Arrived(Arrived {
+        links: vec!["https://a.example/".to_owned()],
+        ..Arrived::default()
+    });
+    bench.signal(with(arrived.clone()));
+    assert_eq!(taken(&mut bench), [("t".to_owned(), "a job")]);
+
+    // Or the picker needs the token first, which comes back with the job.
+    bench.edit_file(|settings| settings.primary = Some(Target::Prompt));
+    bench.hold = true;
+    bench.signal(with(arrived));
+    assert_eq!(taken(&mut bench), [("t".to_owned(), "a job")]);
+    bench.hold = false;
+    let job = bench.held.pop().expect("the job of the link");
+    let outcome = bench.outcome(job);
+    let done = Message::WithToken("t".to_owned(), Box::new(Message::Done(outcome)));
+    bench.send(done);
+    assert_eq!(taken(&mut bench), [("t".to_owned(), "a window")]);
+
+    // Nothing that draws the menu needs it, except the messages.
+    bench.signal(with(Signal::Opening(Surface::TrayMenu)));
+    bench.signal(with(Signal::Failed("Something broke".to_owned())));
+    assert_eq!(taken(&mut bench), []);
+    let serial = bench.tray.as_ref().unwrap().serial;
+    bench.signal(with(Signal::Used(Event {
+        surface: Surface::TrayMenu,
+        serial,
+        action: Action::Used(menu::MESSAGES.into(), Change::Pressed(Vec::new())),
+    })));
+    assert_eq!(taken(&mut bench), [("t".to_owned(), "a window")]);
+}
+
+#[test]
+fn the_first_start_by_the_user_opens_one_window() {
+    let mut bench = Bench::first(Platform::Linux, |_| {});
+    // The signal comes while the application still looks at the system.
+    let effects = {
+        let store = FakeStore::default();
+        let calendar = Box::new(FakeCalendar::default());
+        let mut app = App::new(store, calendar, Platform::Linux);
+        let keys = || Availability::Available(Keys::NONE);
+        app.handle(Message::Signal(Signal::Started, keys()));
+        app.handle(Message::Signal(Signal::Reopened, keys()))
+    };
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(bench.welcome.is_some());
+    bench.act(Surface::Welcome, Action::Dismissed);
+    bench.signal(Signal::Reopened);
+    assert!(bench.options.is_some());
+}
+
+#[test]
+fn a_desktop_without_a_tray_has_no_settings_for_the_icon() {
+    let mut bench = Bench::first(Platform::Linux, |_| {});
+    let texts = |frame: &Option<Frame>| format!("{:?}", frame.as_ref().unwrap().content);
+    assert!(texts(&bench.welcome).contains("from the icon in the panel"));
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert!(texts(&bench.options).contains("Show the icon"));
+
+    bench.signal(Signal::HasTray(false));
+    assert!(texts(&bench.welcome).contains("from the menu of the settings"));
+    let text = texts(&bench.options);
+    assert!(text.contains("No place for the icon"));
+    assert!(!text.contains("Show the icon") && !text.contains("Icon in the panel"));
+
+    // The user has added a place meanwhile.
+    bench.signal(Signal::HasTray(true));
+    assert!(texts(&bench.options).contains("Show the icon"));
+}
+
+#[test]
+fn a_new_link_brings_the_picker_back() {
+    let mut bench = Bench::on(Platform::Linux, |settings| {
+        settings.primary = Some(Target::Prompt);
+    });
+    let shown = |bench: &Bench| bench.picker.as_ref().unwrap().serial;
+    bench.click(&["https://a.example/"]);
+    let before = shown(&bench);
+    bench.passed.clear();
+    let arrived = Signal::Arrived(Arrived {
+        links: vec!["https://b.example/".to_owned()],
+        ..Arrived::default()
+    });
+    let done = |bench: &mut Bench, signal| {
+        bench.hold = true;
+        bench.signal(signal);
+        bench.hold = false;
+        let job = bench.held.pop().expect("the job of the link");
+        let outcome = bench.outcome(job);
+        bench.app.handle(Message::Done(outcome))
+    };
+    let effects = done(&mut bench, arrived);
+    let frames: Vec<_> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Show(frame) if frame.surface == Surface::Picker => Some(frame.serial),
+            _ => None,
+        })
+        .collect();
+    // The change, and the same frame again, which comes to the front.
+    assert_eq!(frames.len(), 2, "{effects:?}");
+    assert_eq!(frames[0], frames[1]);
+    assert_ne!(frames[0], before);
 }

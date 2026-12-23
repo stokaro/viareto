@@ -5,7 +5,7 @@ A script changes a link before it opens. There are two places for one:
 - `links.script` runs for every link when `links.run_script` is on. It runs after the cleanup and before the rules, so the rules match the link it leaves.
 - `script` of a rule runs after that rule matched. What it leaves is what opens.
 
-[settings.md](settings.md) has the fields. On macOS the page Links of the settings and the rule editor open the editor for scripts. Its windows for Windows and Linux are part of [#27](https://github.com/stokaro/viareto/issues/27).
+[settings.md](settings.md) has the fields. On macOS and Linux the page Links of the settings and the rule editor open the editor for scripts. Its window for Windows is part of [#27](https://github.com/stokaro/viareto/issues/27).
 
 A script is JavaScript. It changes `$.url` or puts another link there:
 
@@ -33,7 +33,7 @@ $.url.setAnyProtocol('tickets')
 | --- | --- |
 | `$.url` | The link as a [`URL`](https://developer.mozilla.org/docs/Web/API/URL). Change it, or replace it with another `URL` or a text |
 | `$.url.setAnyProtocol(scheme)` | Changes the scheme to any other one. The standard does not let `$.url.protocol` turn a web link into the link of an app |
-| `$.sourceApp` | The app the link came from, with `id` and `name`. It is `undefined` when the app is not known |
+| `$.sourceApp` | The app the link came from, with `id` and `name`. It is `undefined` when the app is not known, which is always so on Windows and Linux until [#23](https://github.com/stokaro/viareto/issues/23) |
 | `URL`, `URLSearchParams` | The classes of the web standard |
 | `crypto.randomUUID()` | A new random identifier |
 | `console.log()` | Writes a line for you to read. `info`, `debug`, `warn` and `error` do the same. The first 1000 lines are kept, with 4000 letters each |

@@ -4,7 +4,7 @@ A link router for the desktop, written in Rust. Viareto registers as the system 
 
 It runs on macOS, Windows and Linux, and on each of them it uses the system's own controls. The functional target is [Velja](https://sindresorhus.com/velja) for macOS: everything Velja does, on every platform that can do it.
 
-**Status: early development.** Viareto can be the default browser and sends each link where the rules say. On macOS it runs as an application with a menu in the menu bar, the picker, and windows for the settings, the rules and the history. Windows and Linux have no windows yet: `viareto-cli` and the settings file take their place, and a link that needs the picker opens in the primary browser. The [implementation epic](https://github.com/stokaro/viareto/issues/1) has the plan.
+**Status: early development.** Viareto can be the default browser and sends each link where the rules say. On macOS and Linux it runs as an application with a menu in the menu bar or the tray, the picker, and windows for the settings, the rules and the history. On Windows it has no windows yet: `viareto-cli` and the settings file take their place, and a link that needs the picker opens in the primary browser. The [implementation epic](https://github.com/stokaro/viareto/issues/1) has the plan.
 
 ## What it will do
 
