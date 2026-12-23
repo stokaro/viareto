@@ -201,6 +201,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Some(window) = with(|state| state.picker.as_ref().map(|panel| panel.window.clone())) else {
         return;
     };
+    eprintln!("t {} show", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     let was_open = with(|state| {
         state
             .picker
@@ -210,6 +211,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let pointer = NSEvent::mouseLocation();
     let screen = screen_at(pointer, mtm);
     let filled = fill(&window, picker, screen.size.width, mtm);
+    eprintln!("t {} filled", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
 
     let had_focus = with(|state| {
         let panel = state.picker.as_ref()?;
@@ -250,9 +252,11 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
     window.setFrameOrigin(corner);
     window.orderFrontRegardless();
+    eprintln!("t {} in front", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     window.makeKeyWindow();
-    // The panel is on its way to the display before anything else happens.
+    eprintln!("t {} key", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
     window.displayIfNeeded();
+    eprintln!("t {} displayed", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
 }
 
 pub fn hide(_: MainThreadMarker) {
@@ -391,6 +395,7 @@ fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -
         let row = stack(ROW, 4.0, mtm);
         for entry in entries {
             let cell = cell(window, entry, picker, icon, cell_width, mtm);
+    eprintln!("t {} cell {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000, entry.label);
             row.addArrangedSubview(&cell.around);
             cells.push(cell);
         }

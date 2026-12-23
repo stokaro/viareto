@@ -183,6 +183,8 @@ fn serve<S: Shell>(
             }
             other => other,
         };
+        let label = format!("{message:?}"); let label: String = label.chars().take(50).collect();
+        eprintln!("t {} message {label}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() % 100_000_000);
         for effect in app.handle(message) {
             match effect {
                 Effect::Pass(passed) => token = Some(passed),
