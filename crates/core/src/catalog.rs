@@ -721,6 +721,7 @@ mod tests {
                     "browsers.new-window",
                     "browsers.background",
                     "browsers.launch-only",
+                    "browsers.web-apps",
                     "rules.match-domain",
                     "rules.match-hostname",
                     "rules.match-prefix",
