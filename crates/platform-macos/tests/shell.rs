@@ -397,17 +397,28 @@ mod mac {
         assert!(bench.lines().is_empty());
     }
 
-    fn tab_goes_into_another_page(bench: &mut Bench) {
+    /// AppKit finds the controls for Tab only in a window on the screen.
+    fn another_page_takes_the_keyboard(bench: &mut Bench) {
         bench.settings("general", |_| {});
-        for page in ["browsers", "links", "rules", "general"] {
-            eprintln!("{page}: before {:?}", bench.probe.tab(SETTINGS));
+        for page in ["browsers", "rules", "general", "browsers"] {
             bench.update(|form| form.page = page.into(), None);
-            for _ in 0..3 { eprintln!("   tab {:?}", bench.probe.tab(SETTINGS)); }
+            // Without the option of macOS for the keyboard, only lists and
+            // fields of a page take it, and this one has none.
+            if page == "general" {
+                continue;
+            }
+            assert!(bench.probe.focused(SETTINGS).is_some(), "{page}");
+            assert!(bench.probe.tab(SETTINGS).is_some(), "{page}");
         }
+        MacShell.hide(SETTINGS);
+        bench.wait();
+        bench.changes();
     }
 
     fn an_update_puts_the_controls_back(bench: &mut Bench) {
         bench.settings("links", |_| {});
+        let help = |bench: &Bench| bench.probe.help(SETTINGS, "https");
+        let first = help(bench).expect("the option has a help");
         assert!(bench.probe.press(SETTINGS, "clean"));
         assert!(
             bench
@@ -432,6 +443,9 @@ mod mac {
             },
             None,
         );
+        // A problem takes the place of the help for a screen reader too.
+        assert_ne!(first, "Not now.");
+        assert_eq!(help(bench).as_deref(), Some("Not now."));
         let lines = bench.lines();
         for line in [
             "[ ] Take links out of redirect pages",
@@ -1195,7 +1209,10 @@ mod mac {
                 "real_keys_open_and_close_the_menu",
                 real_keys_open_and_close_the_menu as fn(&mut Bench),
             ),
-            ("tab_goes_into_another_page", tab_goes_into_another_page),
+            (
+                "another_page_takes_the_keyboard",
+                another_page_takes_the_keyboard,
+            ),
             ("real_keys_are_recorded", real_keys_are_recorded),
         ] {
             test(&mut bench);

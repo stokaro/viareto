@@ -120,6 +120,14 @@ impl Reader {
         Self::look(found).ok()
     }
 
+    /// What a screen reader says after the name and the state.
+    pub fn description(&self, of: &Seen) -> Option<String> {
+        let element: IUIAutomationElement6 = of.element.cast().ok()?;
+        // SAFETY: as above.
+        let words = unsafe { element.CurrentFullDescription() }.ok()?;
+        Some(words.display().to_string())
+    }
+
     pub fn children(&self, of: &Seen) -> Vec<Seen> {
         let mut children = Vec::new();
         // SAFETY: as above.

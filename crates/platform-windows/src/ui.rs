@@ -181,6 +181,13 @@ pub fn name(element: &impl Interface, label: &str) -> Result<()> {
     AutomationProperties::SetName(&element, &text(label))
 }
 
+/// What a screen reader says after the name and the state, such as the help
+/// below an option.
+pub fn describe(element: &impl Interface, words: &str) -> Result<()> {
+    let element: DependencyObject = element.cast()?;
+    AutomationProperties::SetFullDescription(&element, &text(words))
+}
+
 pub fn tooltip(element: &impl Interface, label: &str) -> Result<()> {
     let element: DependencyObject = element.cast()?;
     ToolTipService::SetToolTip(&element, &boxed(label)?)

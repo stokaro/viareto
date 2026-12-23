@@ -1484,6 +1484,22 @@ impl AutomationProperties {
             .ok()
         })
     }
+    pub fn SetFullDescription<P0>(
+        element: P0,
+        value: &windows_core::HSTRING,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IAutomationPropertiesStatics(|this| unsafe {
+            (windows_core::Interface::vtable(this).SetFullDescription)(
+                windows_core::Interface::as_raw(this),
+                element.param().abi(),
+                core::mem::transmute_copy(value),
+            )
+            .ok()
+        })
+    }
     pub fn SetHeadingLevel<P0>(
         element: P0,
         value: AutomationHeadingLevel,
@@ -11829,7 +11845,11 @@ pub struct IAutomationPropertiesStatics_Vtbl {
     SetIsDataValidForForm: usize,
     FullDescriptionProperty: usize,
     GetFullDescription: usize,
-    SetFullDescription: usize,
+    pub SetFullDescription: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     LocalizedControlTypeProperty: usize,
     GetLocalizedControlType: usize,
     SetLocalizedControlType: usize,

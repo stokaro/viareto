@@ -365,21 +365,19 @@ impl Probe {
         const TAB: u16 = 48;
         let window = self.front(surface)?;
         let event = key_event(&window, NSEventType::KeyDown, TAB, "\t", &[], false)?;
-        let name = |what: Option<Retained<objc2_app_kit::NSResponder>>| what.map(|what| what.class().name().to_string_lossy().into_owned());
-        eprintln!("     initial {:?} first {:?} visible {} key {}", window.initialFirstResponder().map(|view| view.class().name().to_string_lossy().into_owned()), name(window.firstResponder()), window.isVisible(), window.isKeyWindow());
         window.sendEvent(&event);
-        eprintln!("     after the event {:?}", name(window.firstResponder()));
-        if window.firstResponder().is_some_and(|first| first.downcast_ref::<objc2_app_kit::NSWindow>().is_some()) {
-            unsafe { window.selectNextKeyView(None) };
-            eprintln!("     after selectNext {:?}", name(window.firstResponder()));
-            window.recalculateKeyViewLoop();
-            let of = |view: Option<Retained<objc2_app_kit::NSView>>| view.map(|view| view.class().name().to_string_lossy().into_owned());
-            let root = window.contentView();
-            eprintln!("     root next {:?} valid {:?}", of(root.as_ref().and_then(|root| unsafe { root.nextKeyView() })), of(root.as_ref().and_then(|root| unsafe { root.nextValidKeyView() })));
-            unsafe { window.selectNextKeyView(None) };
-            eprintln!("     after recalculate {:?} initial {:?}", name(window.firstResponder()), window.initialFirstResponder().map(|view| view.class().name().to_string_lossy().into_owned()));
-        }
-        super::window::focused(&window)
+        self.focused(surface)
+    }
+
+    /// What a screen reader says about the control after its state.
+    pub fn help(&self, surface: Surface, key: &str) -> Option<String> {
+        let help = self.view(surface, key)?.accessibilityHelp()?;
+        Some(help.to_string())
+    }
+
+    /// The key of the control that has the focus.
+    pub fn focused(&self, surface: Surface) -> Option<String> {
+        super::window::focused(&*self.front(surface)?)
     }
 
     /// Types into the control that has the focus.
