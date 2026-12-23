@@ -19,7 +19,6 @@ use crate::native::tray::{self as bar, Notice};
 use crate::native::{win32, winui::*};
 use crate::shell::{act, change, on_main, press, report, with};
 use crate::ui::{bare_handler, failed, handler, keep, key_of, text};
-use crate::window::PROGRAM;
 use crate::{images, keys, menu};
 
 const SURFACE: Surface = Surface::TrayMenu;
@@ -68,8 +67,6 @@ pub struct Host {
 impl Host {
     fn new() -> Result<Host> {
         let window = Window::new()?;
-        // A screen reader says it when the menu opens.
-        window.SetTitle(&text(PROGRAM))?;
         let frame = window.AppWindow()?;
         let presenter: OverlappedPresenter = frame.Presenter()?.cast()?;
         presenter.SetBorderAndTitleBar(false, false)?;

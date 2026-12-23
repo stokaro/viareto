@@ -37,7 +37,7 @@ fn hits(form: &Form, text: &str) -> Vec<Hit> {
 
 pub struct Finder {
     pub root: adw::ToolbarView,
-    pub button: gtk::ToggleButton,
+    button: gtk::ToggleButton,
     bar: gtk::SearchBar,
     entry: gtk::SearchEntry,
     list: Results,

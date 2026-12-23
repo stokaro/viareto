@@ -278,39 +278,6 @@ mod linux {
         assert_eq!(bench.changes(), [pressed("links")]);
     }
 
-    fn tab_leaves_the_list_of_pages(bench: &mut Bench) {
-        let hand = Hand::new();
-        bench.open(SETTINGS, samples::content(SETTINGS));
-        let form = bench.form();
-        let pages: Vec<String> = form.pages.iter().map(|page| page.key.to_string()).collect();
-        let focus = |bench: &Bench| bench.probe.focused(SETTINGS).map(|(key, _)| key);
-        assert!(bench.probe.focus(SETTINGS, form.page.as_str()));
-        let at = pages.iter().position(|page| *page == form.page.as_str());
-        let next = pages[at.expect("the page is in the list") + 1].clone();
-        hand.keys(&[DOWN]);
-        assert_eq!(bench.changes(), [pressed(&next)]);
-        let mut form = bench.form();
-        form.page = Key::new(next.as_str());
-        bench.update(form, None);
-
-        // Into the page, which stays.
-        hand.keys(&[TAB]);
-        bench.settle();
-        let inside = focus(bench).expect("a control has the keyboard");
-        assert!(!pages.contains(&inside), "{inside}");
-        for (codes, place) in [
-            (&[SHIFT, TAB][..], next.as_str()),
-            (&[SHIFT, TAB], "search"),
-            (&[TAB], next.as_str()),
-            (&[CONTROL, TAB], inside.as_str()),
-        ] {
-            hand.keys(codes);
-            bench.settle();
-            assert_eq!(focus(bench).as_deref(), Some(place), "{codes:?}");
-        }
-        assert_eq!(bench.changes(), []);
-    }
-
     fn a_setting_is_found(bench: &mut Bench) {
         bench.open(SETTINGS, samples::content(SETTINGS));
         assert!(bench.probe.press(SETTINGS, "search"));
@@ -1398,10 +1365,9 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 25] = [
+        let tests: [(&str, Test); 24] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
-            ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
             ("a_setting_is_found", a_setting_is_found),
             ("a_window_keeps_its_size", a_window_keeps_its_size),
             (

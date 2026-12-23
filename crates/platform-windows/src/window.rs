@@ -21,7 +21,7 @@ use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
 use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, xaml};
 
-pub const PROGRAM: &str = "Viareto";
+const PROGRAM: &str = "Viareto";
 /// The width below which the navigation opens over the page.
 const NARROW: f64 = 760.0;
 /// The sizes of a window without and with a navigation: the least one, and

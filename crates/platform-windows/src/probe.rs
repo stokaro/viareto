@@ -98,11 +98,6 @@ impl Probe {
         self.find(surface, key).is_some()
     }
 
-    /// What a screen reader says about the control after its state.
-    pub fn description(&self, surface: Surface, key: &str) -> Option<String> {
-        self.reader.description(&self.find(surface, key)?)
-    }
-
     /// The title of the window, and a line for each text and control.
     pub fn read(&self, surface: Surface) -> (String, Vec<String>) {
         let mut lines = Vec::new();
@@ -278,12 +273,6 @@ impl Probe {
     /// Another program asks this one to end.
     pub fn ask_to_end(&self) {
         bar::ask_to_end(self.ear().expect("a tray"));
-    }
-
-    /// The titles of the windows, with the ones that nobody sees.
-    pub fn titles(&self) -> Vec<String> {
-        let windows = self.reader.windows().unwrap_or_default();
-        windows.into_iter().map(|window| window.name).collect()
     }
 
     /// Whether a menu is open.

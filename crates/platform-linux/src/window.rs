@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use adw::prelude::*;
-use gtk::{Align, gdk, glib};
+use gtk::{Align, glib};
 use viareto_ui_model::{
     Action, Button, ButtonRole, Change, Content, Entry, Extent, Form, Frame, Key, Page, Signal,
     Surface,
@@ -270,7 +270,7 @@ impl Window {
         // had its turn.
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, typed, _, _| {
-            match cancel(surface).filter(|_| typed == gdk::Key::Escape) {
+            match cancel(surface).filter(|_| typed == gtk::gdk::Key::Escape) {
                 Some(key) => {
                     press(surface, &key);
                     glib::Propagation::Stop
@@ -588,29 +588,6 @@ impl Sidebar {
                 press(surface, &chosen);
             }
         });
-        // By itself the list gives Tab to the next page, and so opens it.
-        let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed({
-            let (split, page) = (split.clone(), page.clone());
-            let search = finder.button.clone();
-            move |_, typed, _, held| {
-                let back = held.contains(gdk::ModifierType::SHIFT_MASK);
-                let has_moved = match typed {
-                    gdk::Key::Tab | gdk::Key::KP_Tab if !back && !split.is_collapsed() => {
-                        page.child_focus(gtk::DirectionType::TabForward)
-                    }
-                    gdk::Key::Tab | gdk::Key::KP_Tab | gdk::Key::ISO_Left_Tab => {
-                        search.grab_focus()
-                    }
-                    _ => false,
-                };
-                match has_moved {
-                    true => glib::Propagation::Stop,
-                    false => glib::Propagation::Proceed,
-                }
-            }
-        });
-        list.add_controller(keys);
         // In a narrow window the page takes the place of the list.
         list.connect_row_activated({
             let split = split.clone();
