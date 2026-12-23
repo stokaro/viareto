@@ -48,6 +48,8 @@ const TRAY_STYLE: &str = "tray-style";
 const ICON_SIZE: &str = "icon-size";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
+const FOR_EXTENSION: &str = "for-extension";
+const FORGET_MISSING: &str = "forget-missing";
 const ADD_HOST: &str = "add-host";
 const RUN_SCRIPT: &str = "run-script";
 const EDIT_SCRIPT: &str = "edit-script";
@@ -154,7 +156,7 @@ const TOGGLES: [Toggle; 16] = [
         // The extension sends its links this way, and it works where the
         // record of the extension still has a browser to come.
         feature: "integration.url-scheme",
-        key: "for-extension",
+        key: FOR_EXTENSION,
         label: "Always ask for links from the browser extension",
         help: Some("Hold the key for the alternative browser to do the opposite for one link."),
         words: &["add-on", "toolbar", "page"],
@@ -423,7 +425,7 @@ impl Window {
                             Symbol::Browser,
                             self.browsers(settings, seen, platform),
                         ),
-                        PICKER => ("Picker", Symbol::Ask, picker(settings, platform)),
+                        PICKER => ("Picker", Symbol::Ask, picker(settings, seen, platform)),
                         LINKS => ("Links", Symbol::Link, self.links(settings, platform)),
                         APPS => (
                             "Apps",
@@ -456,19 +458,27 @@ impl Window {
 
     fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let mut sections = vec![Section::new(vec![
-            primary(settings, &list, seen).help("Opens every link that no rule handles."),
-            destination(
-                ALTERNATIVE,
-                "Alternative browser",
-                &list,
-                Some(&settings.alternative),
-                seen,
-            )
-            .help("Opens the link while you hold the key below.")
-            .words(&["second", "modifier"]),
-            alternative_key(settings, platform),
-        ])];
+        let mut rows =
+            vec![primary(settings, &list, seen).help("Opens every link that no rule handles.")];
+        let label = "Alternative browser";
+        rows.extend(match &seen.keys_unknown {
+            None => vec![
+                destination(ALTERNATIVE, label, &list, Some(&settings.alternative), seen)
+                    .help("Opens the link while you hold the key below.")
+                    .words(&["second", "modifier"]),
+                alternative_key(settings, platform),
+            ],
+            Some(why) => vec![note(
+                "no-keys",
+                label,
+                Tone::Plain,
+                &format!(
+                    "Another browser could open a link while you hold a key. That does not work \
+                     here, because {why}."
+                ),
+            )],
+        });
+        let mut sections = vec![Section::new(rows)];
         let reorder = match platform {
             Platform::Macos => {
                 "Drag a browser to change the order, or press Option and an arrow key."
@@ -507,6 +517,9 @@ impl Window {
                 Tone::Error,
                 problem,
             ));
+        }
+        if !seen.browsers.is_empty() {
+            notes.extend(missing(settings, seen));
         }
         for browser in &seen.browsers {
             if browser.profiles_unknown.is_some()
@@ -639,6 +652,10 @@ impl Window {
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
         match change {
+            Change::Pressed(_) if key.as_str() == FORGET_MISSING => {
+                let browsers = seen.browsers.clone();
+                self::change(move |settings| choice::forget_missing(settings, &browsers))
+            }
             Change::Pressed(_) => self.pressed(key.as_str(), settings),
             Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
             Change::Switched(on) if key.as_str() == RUN_SCRIPT => {
@@ -942,7 +959,7 @@ pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
     })
 }
 
-fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
+fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
     let sizes = [IconSize::Small, IconSize::Medium, IconSize::Large];
     let mut rows = Vec::new();
     if is_built("picker.appearance", platform) {
@@ -958,6 +975,13 @@ fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
         ));
     }
     rows.extend(toggles(PICKER, settings, platform));
+    if seen.keys_unknown.is_some() {
+        for row in &mut rows {
+            if row.key.as_str() == FOR_EXTENSION {
+                row.help = None;
+            }
+        }
+    }
     vec![Section::new(rows)]
 }
 
@@ -1076,6 +1100,28 @@ pub fn failure(title: &str, text: &str) -> Dialog {
         tone: Tone::Error,
         buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
     })
+}
+
+/// The browsers of the list that this computer does not have, such as after
+/// an import from another one.
+fn missing(settings: &Settings, seen: &Seen) -> Option<Row> {
+    let names: Vec<String> = choice::missing(settings, &seen.browsers)
+        .into_iter()
+        .map(|target| place::stored(target, seen).name)
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let text = format!(
+        "{}. Viareto keeps their place, letter and switch for the day they come back.",
+        names.join(", ")
+    );
+    let control = Control::Note {
+        tone: Tone::Plain,
+        text,
+        buttons: vec![Button::new(FORGET_MISSING, "Remove from the List")],
+    };
+    Some(Row::new("missing", "Not on this computer", control))
 }
 
 fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {

@@ -12,9 +12,13 @@ Viareto keeps the settings and the rules in one JSON file, `settings.json`. The 
 
 `VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
 
-Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below. `viareto-cli settings reset` deletes all of these, the history, the memory and the folder. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder.
+Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below.
 
-`memory.json` is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset does not delete that.
+While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
+
+`viareto-cli settings reset` deletes all of these, the history, the memory and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder. The files of an application that runs stay until it ends.
+
+`memory.json` is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
 
 On macOS and Linux only the user can read the files.
 
@@ -127,6 +131,6 @@ This moves all settings. To carry only the rules to another machine, use a [rule
 
 `viareto-cli settings export` prints the file with the name of its platform, and `settings import FILE` replaces the settings with it. A file that cannot be read completely changes nothing.
 
-Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message.
+Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message. Browsers of the list that this computer does not have are kept too. The page Browsers names them and can remove them.
 
 Automations in an imported file do not run until the user confirms them, because an automation starts a program.
