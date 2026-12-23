@@ -9,7 +9,7 @@
     "crates/platform-linux/Cargo.toml": "b017b401a71310e08630f61443d2aef6d9ecdca529aed9cfc888305f337d6318",
     "crates/platform-macos/Cargo.toml": "fd8af6047132fc8c8d9d08ef7898eef95413b06b9a8a17ac4b8ad4bf1a68d1c9",
     "crates/platform-windows/Cargo.toml": "9939691e13ea34a1dad312e20b35cfffceeecd3fb2763da28843525b52accac8",
-    "crates/script/Cargo.toml": "33095e5c32f2da07736e21240cf2c9b46b40db762629c7b3f1f4b6bd138cd272",
+    "crates/script/Cargo.toml": "faaa4df9b5616d9148ea16903cd72e7fd9d2d32125c0dc152eefb534c16a3f22",
     "crates/system/Cargo.toml": "a79a94514bc5d0f7a63762552445ad54a8acad44b762ba49745844ac7d745502",
     "crates/ui-model/Cargo.toml": "bd4c9ef1a65212f93faacbb4e989bfc02927b0619617da706a9c5802022e4d0e",
     "licenses/dependencies.md": "270328df0d785ec320b71d9f18bcf4fd5bacf97a57976c2ef884087f21444804",
