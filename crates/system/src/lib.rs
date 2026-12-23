@@ -29,16 +29,26 @@ pub mod store;
 mod windows;
 
 use viareto_core::feature::Platform;
+#[cfg(not(target_os = "macos"))]
+use viareto_core::ports::{Copies, PortError};
 
 #[cfg(target_os = "linux")]
 pub use linux::{LoginItem, Registrar, System};
 #[cfg(target_os = "macos")]
-pub use macos::{LoginItem, Registrar, System};
+pub use macos::{LoginItem, Registrar, System, copies};
 #[cfg(windows)]
 pub use windows::{LoginItem, Registrar, System};
 
 pub use files::Disk;
 pub use network::Web;
+
+/// Looks at what the user copies from now on.
+#[cfg(not(target_os = "macos"))]
+pub fn copies() -> Result<Box<dyn Copies>, PortError> {
+    Err(PortError::new(
+        "Viareto does not see yet what is copied on this system",
+    ))
+}
 
 /// The platform this build runs on, or `None` on a system Viareto has no
 /// desktop support for.

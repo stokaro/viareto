@@ -112,9 +112,12 @@ flowchart LR
     A -->|jobs| J[one thread per job]
     J -->|one answer each| A
     R[hand-over] -->|clicks| A
+    A -->|options| C[copied links<br/>while an option is on]
 ```
 
 `apps/viareto/src/app` holds the state: the settings, the open surfaces and the questions that wait for the user. It takes one message after the other and returns what has to happen. It never waits. Routing a link, starting a browser and listing the browsers are jobs with a thread of their own, so a slow short link holds up neither the menu nor the next link. The tests run the same code with a system in memory and without threads.
+
+What the user copies has a thread as well, while an [option](interface.md#the-clipboard) needs it. macOS sends no message about a change of the clipboard, so the thread asks for one every 0.4 seconds. The question does not read the content.
 
 The application counts the jobs, and it ends only when each has answered. When the user quits, the picker that is open closes like with Escape. Links that still wait behind it open in the primary browser.
 
@@ -134,7 +137,8 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Source app | The app a link came from, when the system can tell |
 | Keys | The modifier keys held at the click |
 | Session | Whether the screen is locked, which apps are running |
-| Clipboard | Read and replace a copied link; observe changes |
+| Clipboard | Read and replace the text on the clipboard |
+| Copies | See what the user copies and change it, with its other formats kept. Only macOS has it; it comes with the windows of the other platforms |
 | Network | Follow a redirect of a shortened link, with a deadline |
 | Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
 | Clock | The time for deadlines |
@@ -161,6 +165,8 @@ The workspace forbids unsafe code. The three shells and `viareto-system` will ca
 ## Privacy
 
 Links, rules and history stay on the machine. Viareto makes one kind of network request on its own: following the redirect of a shortened link, which the user can turn off. It has no telemetry. Crash reporting, if it is ever added, is off until the user turns it on. A script the user writes runs in an embedded engine without network or file access.
+
+Viareto reads the clipboard when the user opens the copied link, and after each copy while an option for copied links is on. It keeps nothing of what it reads there. The option for music links makes links to song.link, a site of another company, and sends that site nothing; whoever opens such a link visits it.
 
 ## Decisions
 

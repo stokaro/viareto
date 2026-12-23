@@ -24,7 +24,8 @@ getrandom = "0.3"
 idna = "1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["objc2-uniform-type-identifiers"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDate", "CFDateFormatter", "CFDictionary", "CFError", "CFLocale", "CFNumber", "CFString", "CFURL"] }
+objc2-application-services = { version = "0.3.2", default-features = false, features = ["std", "HIServices", "Pasteboard"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFData", "CFDate", "CFDateFormatter", "CFDictionary", "CFError", "CFLocale", "CFNumber", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGSession"] }
 objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "LaunchServices", "LSConstants", "LSInfo"] }
 objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }

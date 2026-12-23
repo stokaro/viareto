@@ -12,6 +12,7 @@ use viareto_ui_model::{
 
 use crate::work::{self, Desk};
 
+mod clipboard;
 mod history;
 mod log;
 mod rules;
@@ -60,6 +61,8 @@ struct Bench {
     /// How often the settings window was shown or drawn again.
     drawn: usize,
     told: Vec<String>,
+    /// What the application wants done with copied links.
+    tidy: settings::Clipboard,
     claims: usize,
     quits: usize,
     /// Keeps jobs instead of doing them.
@@ -116,6 +119,7 @@ impl Bench {
             wakes: 0,
             drawn: 0,
             told: Vec::new(),
+            tidy: settings::Clipboard::default(),
             claims: 0,
             quits: 0,
             hold: false,
@@ -168,6 +172,7 @@ impl Bench {
                 Effect::Do(job) => jobs.push(job),
                 Effect::Claim => self.claims += 1,
                 Effect::Wake => self.wakes += 1,
+                Effect::Tidy(options) => self.tidy = options,
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
             }
@@ -723,18 +728,6 @@ fn the_icon_can_be_the_one_of_the_primary_browser() {
     assert_eq!(id(&bench), "firefox");
     bench.press(Surface::TrayMenu, "primary/prompt", &[]);
     assert_eq!(id(&bench), "Symbol(Ask)");
-}
-
-#[test]
-fn the_copied_link_opens_and_other_text_does_not() {
-    let mut bench = Bench::new(|_| {});
-    *bench.system.clipboard.borrow_mut() = Some("  https://a.example/ \n".to_owned());
-    bench.press(Surface::TrayMenu, "open-copied", &[]);
-    assert_eq!(bench.opened(), [to("Firefox", &["https://a.example/"])]);
-    *bench.system.clipboard.borrow_mut() = Some("a shopping list".to_owned());
-    bench.press(Surface::TrayMenu, "open-copied", &[]);
-    assert_eq!(bench.opened().len(), 1);
-    assert_eq!(bench.told, ["There is no link on the clipboard."]);
 }
 
 #[test]
