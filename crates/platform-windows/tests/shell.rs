@@ -207,7 +207,8 @@ mod windows {
             }
         }
 
-        fn events(&mut self) -> Vec<Event> {
+        /// What has arrived since the last call.
+        fn arrived(&mut self) -> Vec<Event> {
             self.settle();
             let mut events = Vec::new();
             for signal in self.signals() {
@@ -222,6 +223,26 @@ mod windows {
                 }
             }
             events
+        }
+
+        /// The same for something that has to come. A busy machine needs its
+        /// time.
+        fn events(&mut self) -> Vec<Event> {
+            let mut events = self.arrived();
+            let start = Instant::now();
+            while events.is_empty() && start.elapsed() < Duration::from_secs(5) {
+                events = self.arrived();
+                if !events.is_empty() {
+                    events.extend(self.arrived());
+                }
+            }
+            events
+        }
+
+        /// Nothing has happened.
+        #[track_caller]
+        fn quiet(&mut self) {
+            assert_eq!(self.arrived(), []);
         }
 
         /// What the user did since the last call. Each event passes the check
@@ -342,7 +363,7 @@ mod windows {
                     assert!(is_there || in_menu, "{} of {}", part.key, surface.name());
                 }
             }
-            assert_eq!(bench.changes(), [], "drawing is not using");
+            bench.quiet();
         }
     }
 
@@ -364,7 +385,7 @@ mod windows {
         // The application did not take it and shows the frame again.
         let frame = bench.screen().frame().clone();
         WindowsShell.show(&frame);
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
         assert!(bench.says("[x] Switch"));
     }
 
@@ -400,7 +421,7 @@ mod windows {
         assert!(bench.probe.focus(EDITOR, "two"));
         bench.update(form(rows("new", "y")), None);
         assert_eq!(bench.probe.written(EDITOR, "one").as_deref(), Some("new"));
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
     }
 
     fn code_is_typed_as_it_is(bench: &mut Bench) {
@@ -454,8 +475,10 @@ mod windows {
             assert_eq!(bench.probe.menu(), labels);
             assert!(bench.probe.choose(label), "{label}");
             bench.settle();
-            let seen: Vec<_> = change.into_iter().flat_map(used).collect();
-            assert_eq!(bench.changes(), seen, "{label} of {line}");
+            match change {
+                Some(change) => assert_eq!(bench.changes(), used(change), "{label} of {line}"),
+                None => bench.quiet(),
+            }
         }
         assert!(bench.probe.open_menu(SETTINGS, "a"));
         assert!(bench.probe.choose("Duplicate"));
@@ -466,7 +489,7 @@ mod windows {
         assert_eq!(bench.changes(), [switched]);
         // Lines move, come and go, and the others stay as they are.
         assert!(bench.probe.focus(SETTINGS, "b"));
-        bench.changes();
+        bench.arrived();
         bench.update(form(vec![list(&["b", "d", "a"], &["d"])]), None);
         let lines = bench.lines();
         let lines: Vec<&str> = lines
@@ -483,14 +506,14 @@ mod windows {
         assert_eq!(bench.changes(), used(moved("a", Some("d"))));
         bench.update(form(vec![list(&[], &[])]), None);
         assert!(bench.says("Nothing here"));
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
     }
 
     fn a_list_takes_the_keys(bench: &mut Bench) {
         let content = form(vec![list(&["a", "b", "c"], &[])]);
         bench.open(SETTINGS, Content::Form(content));
         assert!(bench.probe.focus(SETTINGS, "b"));
-        bench.changes();
+        bench.arrived();
         for (keys, wanted) in [
             (&[ALT, UP][..], used(moved("b", Some("a")))),
             (&[ALT, DOWN], used(moved("b", None))),
@@ -561,7 +584,7 @@ mod windows {
         options.insert(0, Choice::new("zero", "New"));
         bench.update(form(vec![choice(&options, "one")]), None);
         assert!(bench.says("Choice = First"), "{:?}", bench.lines());
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
     }
 
     fn a_combination_is_recorded(bench: &mut Bench) {
@@ -592,7 +615,7 @@ mod windows {
         // Escape ends it, and Backspace takes the combination away.
         probe::keys(&[SPACE]);
         probe::keys(&[ESCAPE]);
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
         probe::keys(&[SPACE]);
         probe::keys(&[BACKSPACE]);
         let nothing = ("keys".to_owned(), Change::Recorded(None));
@@ -651,7 +674,7 @@ mod windows {
         // The application takes a dialog away without an answer.
         bench.update(content, None);
         bench.probe.wait(Duration::from_millis(500));
-        assert_eq!(bench.events(), []);
+        bench.quiet();
         assert!(!bench.says("Five?"));
         for (surface, dialog) in samples::dialogs() {
             if !FORMS.contains(&surface) || matches!(dialog, Dialog::File(_)) {
@@ -674,7 +697,7 @@ mod windows {
                 );
             }
             bench.update(form, None);
-            assert_eq!(bench.events(), []);
+            bench.quiet();
         }
     }
 
@@ -855,7 +878,7 @@ mod windows {
         for _ in 0..5 {
             probe::hold(DIGIT_1);
         }
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
         probe::let_go(DIGIT_1);
         probe::keys(&[DIGIT_1]);
         assert_eq!(bench.changes().len(), 1);
@@ -944,7 +967,7 @@ mod windows {
             probe::let_go(code);
             bench.settle();
         }
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
         // Each entry has the menu of the description.
         probe::keys(&[SHIFT, F10]);
         bench.probe.wait(Duration::from_millis(400));

@@ -20,9 +20,9 @@ Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName
 for ($at = 0; $at -lt 10; $at++) {
   $front = Front
   "in front: $($front.ProcessName) $($front.Id) '$($front.MainWindowTitle)'"
-  $setup = Get-Process WWAHost, UserOOBEBroker, CloudExperienceHost* -ErrorAction SilentlyContinue
+  $setup = Get-Process WWAHost -ErrorAction SilentlyContinue
   if (-not $setup) { break }
   $setup | ForEach-Object { "stopping $($_.ProcessName) $($_.Id)"; Stop-Process -Id $_.Id -Force }
-  Start-Sleep -Seconds 2
+  Start-Sleep -Seconds 15
 }
 exit 0
