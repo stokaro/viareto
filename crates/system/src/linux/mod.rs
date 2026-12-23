@@ -1,6 +1,7 @@
 //! Linux: desktop entries for the list of apps, their commands for starting
 //! them.
 
+mod clipboard;
 mod login;
 mod registration;
 

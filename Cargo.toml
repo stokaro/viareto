@@ -51,6 +51,7 @@ ureq = { version = "3.6", default-features = false }
 url = "2.5"
 windows = { version = "0.101", default-features = false, features = ["std", "Win32_Foundation", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows-registry = "0.101"
+wl-clipboard-rs = "0.9"
 x11rb = "0.14"
 
 [workspace.lints.rust]
