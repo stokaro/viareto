@@ -119,7 +119,8 @@ pub fn is_router(id: &AppId) -> bool {
 
 /// Windows adds a suffix to the name of a browser that was installed for one
 /// user or more than once: `Firefox-308046B0AF4A39CB`,
-/// `Google Chrome.ABCDEFGH`.
+/// `Google Chrome.ABCDEFGH`. After the name of a package come its publisher
+/// and the app in it: `Mozilla.Firefox_0123456789abc!App`.
 fn is_named(id: &str, listed: &str, platform: Platform) -> bool {
     if platform != Platform::Windows {
         return id.eq_ignore_ascii_case(listed);
@@ -128,11 +129,16 @@ fn is_named(id: &str, listed: &str, platform: Platform) -> bool {
         return false;
     };
     let rest = &id[listed.len()..];
+    let is_word =
+        |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    let is_package = |rest: &str| {
+        rest.split_once('!')
+            .is_some_and(|(publisher, app)| is_word(publisher) && !app.is_empty())
+    };
     start.eq_ignore_ascii_case(listed)
         && (rest.is_empty()
-            || (rest.starts_with(['.', '-'])
-                && rest.len() > 1
-                && rest[1..].bytes().all(|byte| byte.is_ascii_alphanumeric())))
+            || rest.strip_prefix(['.', '-']).is_some_and(is_word)
+            || rest.strip_prefix('_').is_some_and(is_package))
 }
 
 impl Known {
@@ -439,6 +445,18 @@ mod tests {
             key("Firefox-308046B0AF4A39CB", Platform::Windows),
             Some("firefox")
         );
+        for (id, expected) in [
+            ("Mozilla.Firefox_n80bbvh6b1yt2!App", Some("firefox")),
+            ("Mozilla.MozillaFirefox_jag0gd4e3s9p2!App", Some("firefox")),
+            (
+                "Mozilla.FirefoxNightly_n80bbvh6b1yt2!App",
+                Some("firefox-nightly"),
+            ),
+            ("Mozilla.Firefox_n80bbvh6b1yt2", None),
+            ("Mozilla.FirefoxOther_n80bbvh6b1yt2!App", None),
+        ] {
+            assert_eq!(key(id, Platform::Windows), expected, "{id}");
+        }
         assert_eq!(key("Firefox-", Platform::Windows), None);
         assert_eq!(key("Firefoxy", Platform::Windows), None);
         assert_eq!(key("google-chrome.x", Platform::Linux), None);

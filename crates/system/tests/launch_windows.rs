@@ -24,7 +24,7 @@ mod on {
     use viareto_core::link::Link;
     use viareto_core::ports::fake::browser;
     use viareto_core::ports::{Catalog as _, Launcher as _, NotOpened, Place};
-    use viareto_core::target::{Family, OpenOptions};
+    use viareto_core::target::{AppId, Family, OpenOptions};
     use viareto_system::System;
     use windows_registry::CURRENT_USER;
 
@@ -200,6 +200,68 @@ mod on {
         assert_eq!(error.unwrap_err().opened, 1);
     }
 
+    /// Windows keeps the files of a packaged browser in a folder of the
+    /// package, and the browser finds them in the usual one.
+    fn a_packaged_browser_has_its_profiles(root: &Registration, program: &Path, folder: &Path) {
+        struct Package(PathBuf);
+        impl Drop for Package {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let folder = folder.join("package");
+        fs::create_dir(&folder).unwrap();
+        let fake = folder.join(format!("{FAKE}.exe"));
+        fs::copy(program, &fake).unwrap();
+        let family = format!("Mozilla.Firefox_viaretotest{}", std::process::id());
+        let id = format!("{family}!App");
+        root.set("RegisteredApplications", "AppX1", r"Software\AppX1");
+        root.set("AppX1", "ApplicationName", "A Packaged Browser");
+        root.set(r"AppX1\URLAssociations", "https", "AppX2");
+        root.set(r"Classes\AppX2\Application", "AppUserModelID", &id);
+        let command = format!("\"{}\" -osint -url \"%1\"", fake.display());
+        root.set(r"Classes\AppX2\shell\open\command", "", &command);
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("a user"));
+        let package = Package(local.join("Packages").join(family));
+        let data = package.0.join(r"LocalCache\Roaming\Mozilla\Firefox");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(
+            data.join("profiles.ini"),
+            "[Profile0]\nName=work\nIsRelative=1\nPath=Profiles/abc.work\n",
+        )
+        .unwrap();
+
+        let system = System::in_key(root.0.clone());
+        let browser = system
+            .browsers()
+            .unwrap()
+            .into_iter()
+            .find(|browser| browser.id == AppId::new(id.as_str()))
+            .expect("the packaged browser is listed");
+        assert_eq!(browser.family, Family::Firefox);
+        let [profile] = &browser.profiles[..] else {
+            panic!("{:?}", browser.profiles);
+        };
+        assert_eq!(profile.name, "work");
+        let profile = Some(profile.id.clone());
+        let link = Link::parse(AWKWARD[0]).expect("a link");
+        let sent = link.to_string();
+        system
+            .open(
+                &Place::Browser { browser, profile },
+                &[link],
+                OpenOptions::default(),
+            )
+            .unwrap();
+        let usual = PathBuf::from(std::env::var_os("APPDATA").expect("a user"));
+        let usual = usual.join(r"Mozilla\Firefox\Profiles\abc.work");
+        assert_eq!(
+            lines(&folder.join("log"), 3),
+            ["--profile".to_owned(), usual.display().to_string(), sent]
+        );
+    }
+
     pub fn main() -> ExitCode {
         let program = std::env::current_exe().expect("this program has a path");
         if program.file_stem().is_some_and(|name| name == FAKE) {
@@ -304,6 +366,7 @@ mod on {
 
         an_app_opens_links_of_its_own(&system, &reader, &copy.join("log"));
         a_browser_does_not_hold_the_output(&root, &program, folder.path());
+        a_packaged_browser_has_its_profiles(&root, &program, folder.path());
         println!("the fake browser got every link unchanged");
         ExitCode::SUCCESS
     }
