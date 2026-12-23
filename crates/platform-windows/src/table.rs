@@ -304,6 +304,22 @@ fn line_of(part: &IInspectable) -> Option<ListViewItem> {
     }
 }
 
+fn focused_line(list: &ListView) -> Option<ListViewItem> {
+    let focus = FocusManager::GetFocusedElementWithRoot(&list.XamlRoot().ok()?);
+    line_of(&focus.ok()?).filter(|_| has_focus(list))
+}
+
+/// Whether the user sees a part of the line.
+fn is_in_view(list: &ListView, line: &ListViewItem) -> bool {
+    let place = || -> Result<(f64, f64)> {
+        let start = line.TransformToVisual(list)?;
+        let top = f64::from(start.TransformPoint(Point::default())?.Y);
+        Ok((top, top + line.ActualHeight()?))
+    };
+    let height = list.ActualHeight().unwrap_or_default();
+    place().is_ok_and(|(top, bottom)| bottom > 0.0 && top < height)
+}
+
 /// The part that scrolls, once the list is on the screen.
 fn scroller(part: &DependencyObject) -> Option<ScrollViewer> {
     if let Ok(scroller) = part.cast() {
@@ -632,7 +648,7 @@ impl View {
     /// place on the screen.
     fn change(&mut self, new: &[Line]) -> Result<()> {
         let items = self.list.Items()?;
-        let had_focus = has_focus(&self.list);
+        let focused = focused_line(&self.list).filter(|line| is_in_view(&self.list, line));
         let widths = self.widths.borrow().clone();
         let stays = staying(&self.lines, new);
         let mut place = 0;
@@ -652,13 +668,30 @@ impl View {
             place = at;
         }
         self.lines = new.to_vec();
-        let count = items.Size()?;
-        if had_focus && !has_focus(&self.list) && count > 0 {
-            // The line with the keyboard is gone or drawn again.
-            let line: ListViewItem = items.GetAt(place.min(count - 1))?.cast()?;
-            line.Focus(FocusState::Programmatic)?;
+        match focused {
+            Some(focused) => self.keep_focus(key_of(&focused), place),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// The line with the keyboard may be gone or drawn again, and WinUI also
+    /// takes the others out of the window for a moment when the list gets
+    /// shorter. `place` is where the last change was.
+    fn keep_focus(&self, key: Option<Key>, place: u32) -> Result<()> {
+        self.list.UpdateLayout()?;
+        let items = self.list.Items()?;
+        let count = items.Size()?;
+        if has_focus(&self.list) || count == 0 {
+            return Ok(());
+        }
+        let mut wanted = place.min(count - 1);
+        for at in 0..count {
+            if key.is_some() && key_of(&items.GetAt(at)?) == key {
+                wanted = at;
+            }
+        }
+        let line: ListViewItem = items.GetAt(wanted)?.cast()?;
+        line.Focus(FocusState::Programmatic).map(drop)
     }
 }
 

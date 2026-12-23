@@ -35,7 +35,7 @@ Microsoft.UI.Xaml.Input.{
     RightTappedRoutedEventArgs
 }
 Microsoft.UI.Xaml.Media.{
-    Brush, CompositionTarget, DesktopAcrylicBackdrop, FontFamily, ImageSource, MicaBackdrop,
+    Brush, CompositionTarget, DesktopAcrylicBackdrop, FontFamily, GeneralTransform, ImageSource, MicaBackdrop,
     RenderedEventArgs, RenderingEventArgs, SolidColorBrush, Stretch, SystemBackdrop,
     VisualTreeHelper
 }

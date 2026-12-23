@@ -1100,6 +1100,9 @@ mod windows {
         assert_eq!(bench.changes(), [typed]);
         // Every line is gone, and a text says so.
         bench.relist(|table| {
+            if let Control::Text(search) = &mut table.tools[0].control {
+                search.text = "c".into();
+            }
             table.groups.clear();
             table.selected.clear();
         });
@@ -1155,7 +1158,8 @@ mod windows {
         for lines in [0..230, 25..260] {
             bench.relist(|table| table.groups = long_log(lines.clone()));
             assert_eq!(place(bench, LOG, "event/100"), middle, "{lines:?}");
-            assert_eq!(bench.probe.focused().as_deref(), Some("event/100"));
+            let focused = bench.probe.focused();
+            assert_eq!(focused.as_deref(), Some("event/100"), "{lines:?}");
         }
         // A line that is drawn again keeps the keyboard.
         bench.relist(|table| {
@@ -1312,7 +1316,16 @@ mod windows {
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.
-            let result = catch_unwind(AssertUnwindSafe(|| case(&mut bench)));
+            let mut run = || catch_unwind(AssertUnwindSafe(|| case(&mut bench)));
+            let mut result = run();
+            if uses == Uses::Hands
+                && result.is_err()
+                && let Some(other) = probe::stranger()
+            {
+                // A new machine of GitHub opens windows of its own at any time.
+                println!("AGAIN: {name}: \"{other}\" has taken the keyboard");
+                result = run();
+            }
             let result = match result {
                 Ok(()) => "ok",
                 Err(_) => {
