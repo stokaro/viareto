@@ -128,6 +128,8 @@ mod mac {
             for effect in self.app.handle(message) {
                 match effect {
                     Effect::Show(frame) => MacShell.show(&frame),
+                    // macOS lets the application come forward by itself.
+                    Effect::Pass(_) => {}
                     Effect::Hide(surface) => MacShell.hide(surface),
                     Effect::Do(job) => {
                         let desk = Desk {

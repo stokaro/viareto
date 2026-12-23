@@ -91,6 +91,6 @@ jobs:
         run: |
           screen=()
           if [ "$RUNNER_OS" = Linux ]; then
-            screen=(xvfb-run --auto-servernum --server-args "-screen 0 1400x1000x24")
+            screen=(xvfb-run --auto-servernum --server-args "-screen 0 1400x1000x24 -noreset")
           fi
           "${screen[@]}" cargo xtask check --target "$TARGET"

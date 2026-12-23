@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws all surfaces. So does the one for Linux, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The shells for macOS and Linux draw all surfaces. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -38,7 +38,7 @@ A field that has the focus keeps what the user typed. When its text differs from
 
 ## Shell and application
 
-A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, listen for shortcuts, open the menu, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the user answered the question about the default browser, a shortcut was pressed or could not be taken, the system wants it to end. No call in either direction waits for an answer.
+A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, listen for shortcuts, open the menu, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the desktop has a place for the icon or not, the user answered the question about the default browser, a shortcut was pressed or could not be taken, the system wants it to end. No call in either direction waits for an answer. On Linux a signal can come with a token, which the application passes back before the frame that has to come [to the front](architecture.md#the-right-to-come-to-the-front).
 
 When the system asks the application to end, the shell reports it and keeps running until the application calls `quit`, so that links on their way still open.
 
@@ -47,9 +47,9 @@ When the system asks the application to end, the shell reports it and keeps runn
 No platform has a control for the picker, so each shell composes it.
 
 - **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` in an `NSBox` that marks the focus. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The panel appears below the pointer, or above it where there is no room, so that the second half of a double click hits nothing.
-- **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The digits work by the place of the key there too. Under X11 the window appears below the pointer, or above it where there is no room, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland the compositor chooses the place. Sway puts the window in the middle of the screen with the keyboard; what the other compositors do is the question of [#7](https://github.com/stokaro/viareto/issues/7). There is no button to share, because Linux has no share menu.
+- **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The digits work by the place of the key there too. Under X11 the window appears below the pointer, or above it where there is no room, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland the compositor chooses the place: Sway, GNOME and Plasma put the window in the middle of the screen and give it the keyboard, and it is in the task bar like any window. Whether a layer-shell surface does better is the question of [#7](https://github.com/stokaro/viareto/issues/7). GNOME lets a browser come to the front only while the window that the user clicked in has the keyboard. So on Wayland the picker stays after a choice, invisible, until the browser has the keyboard or 1.5 seconds have passed. There is no button to share, because Linux has no share menu.
 
-Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered.
+Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered, and brings the picker back to the front. When the browser of the first link takes the keyboard from the next question, the picker takes it back.
 
 ## The welcome window
 
@@ -61,7 +61,7 @@ It opens on the first start, once the system has been looked at, and later from 
 
 The menu has the icon of a place next to its name, and the icon of a profile has the picture or the initials of that profile, the same as in the picker. Several profiles of one browser would look the same otherwise. On macOS these icons are 24 points wide instead of the usual 16, because a badge on a smaller one cannot be read. The switch that turns the badges off is about the picker only.
 
-- **Linux.** The panel of the desktop draws the icon and the menu, over the D-Bus interfaces `StatusNotifierItem` and `com.canonical.dbusmenu`. The shell sends names from the icon theme, and a picture only where a profile needs a badge. The sign of Viareto is a symbolic icon, so the panel gives it its color. The protocol has no title for a part of a menu, so a title is an entry that cannot be chosen, and none for an entry with a second meaning while a key is held. GNOME has no tray without an extension. The settings have the same menu there, behind the usual button in the title bar, and also while the user hides the icon.
+- **Linux.** The panel of the desktop draws the icon and the menu, over the D-Bus interfaces `StatusNotifierItem` and `com.canonical.dbusmenu`. The shell sends names from the icon theme, and a picture only where a profile needs a badge. The sign of Viareto is a symbolic icon, so the panel gives it its color. The protocol has no title for a part of a menu, so a title is an entry that cannot be chosen, and none for an entry with a second meaning while a key is held. The entries show no shortcuts, because the protocol only passes them on for display and a press does nothing where it was tried. GNOME has no tray without an extension. The settings have the same menu there, behind the usual button in the title bar, and also while the user hides the icon. Without a tray the page General says so in place of the settings for the icon. The messages are an `AdwAlertDialog` in a window of its own, because a menu has no window to put them over.
 
 ## The hidden icon
 

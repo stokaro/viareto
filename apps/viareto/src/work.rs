@@ -230,6 +230,16 @@ pub enum Job {
     },
 }
 
+impl Job {
+    /// Whether the window of a browser can appear.
+    pub const fn starts_a_program(&self) -> bool {
+        matches!(
+            self,
+            Job::Route { .. } | Job::Answer { .. } | Job::OpenCopied { .. } | Job::Start(_)
+        )
+    }
+}
+
 /// The answer to one job. Every job gets one.
 #[derive(Debug)]
 pub enum Outcome {

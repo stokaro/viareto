@@ -12,10 +12,12 @@ use std::time::Duration;
 use ksni::blocking::{Handle, TrayMethods as _};
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem, SubMenu};
 use ksni::{Category, OfflineReason, ToolTip};
-use viareto_ui_model::{Entry, Frame, Key, KeyName, Modifier, Shortcut, Signal, Surface, Tray};
+use viareto_ui_model::{Action, Change, Entry, Frame, Key, Signal, Surface, Tray};
 
+use crate::dialog::Front;
+use crate::field::Late;
 use crate::images::{self, Sent};
-use crate::shell::{on_main, press_with, report, with};
+use crate::shell::{act_with, on_main, report, with};
 use crate::{keys, window};
 
 const SURFACE: Surface = Surface::TrayMenu;
@@ -37,7 +39,6 @@ enum Line {
         label: String,
         icon: Sent,
         checked: Option<bool>,
-        shortcut: Vec<Vec<String>>,
         enabled: bool,
     },
     Submenu {
@@ -55,25 +56,8 @@ fn plain(label: &str) -> String {
     label.replace('_', "__")
 }
 
-/// The names of the keys that the menu protocol has.
-fn keys_of(shortcut: &Shortcut) -> Vec<Vec<String>> {
-    let modifiers = shortcut.modifiers.iter().filter_map(|held| match held {
-        Modifier::Control => Some("Control"),
-        Modifier::Shift => Some("Shift"),
-        Modifier::Alt => Some("Alt"),
-        Modifier::Command => Some("Super"),
-        Modifier::Fn => None,
-    });
-    let KeyName::Character(key) = shortcut.key else {
-        return Vec::new();
-    };
-    let key = match key {
-        ',' => "comma".to_owned(),
-        key => key.to_string(),
-    };
-    vec![modifiers.map(str::to_owned).chain([key]).collect()]
-}
-
+/// The protocol of the menu has shortcuts, but only for display: a press of the
+/// keys did nothing in the panel of Xfce, so the entries leave them out.
 fn lines(entries: &[Entry]) -> Vec<Line> {
     let line = |entry: &Entry| match entry {
         Entry::Command(command) => Line::Command {
@@ -81,7 +65,6 @@ fn lines(entries: &[Entry]) -> Vec<Line> {
             label: plain(&command.label),
             icon: images::sent(command.icon.as_ref(), command.badge.as_ref()),
             checked: command.checked,
-            shortcut: command.shortcut.as_ref().map(keys_of).unwrap_or_default(),
             enabled: command.enabled,
         },
         Entry::Submenu(submenu) => Line::Submenu {
@@ -106,10 +89,8 @@ fn chosen(key: &Key) {
     });
     let key = key.clone();
     on_main(move || {
-        if token.is_some() {
-            with(|state| state.token = token);
-        }
-        press_with(SURFACE, &key, keys::held());
+        let action = Action::Used(key, Change::Pressed(keys::held()));
+        act_with(SURFACE, action, token);
     });
 }
 
@@ -120,7 +101,6 @@ fn items(lines: &[Line]) -> Vec<MenuItem<Look>> {
             label,
             icon,
             checked: Some(checked),
-            shortcut,
             enabled,
         } => CheckmarkItem {
             label,
@@ -128,7 +108,6 @@ fn items(lines: &[Line]) -> Vec<MenuItem<Look>> {
             checked,
             icon_name: icon.name,
             icon_data: icon.data,
-            shortcut,
             activate: Box::new(move |_| chosen(&key)),
             ..CheckmarkItem::default()
         }
@@ -138,14 +117,12 @@ fn items(lines: &[Line]) -> Vec<MenuItem<Look>> {
             label,
             icon,
             checked: None,
-            shortcut,
             enabled,
         } => StandardItem {
             label,
             enabled,
             icon_name: icon.name,
             icon_data: icon.data,
-            shortcut,
             activate: Box::new(move |_| chosen(&key)),
             ..StandardItem::default()
         }
@@ -216,11 +193,11 @@ impl ksni::Tray for Look {
     }
 
     fn watcher_online(&self) {
-        on_main(|| set_shown(true));
+        on_main(|| tell_whether(true));
     }
 
     fn watcher_offline(&self, _: OfflineReason) -> bool {
-        on_main(|| set_shown(false));
+        on_main(|| tell_whether(false));
         // The panel can come later, or again.
         true
     }
@@ -230,6 +207,7 @@ impl ksni::Tray for Look {
 /// another program can take its time.
 fn serve(wanted: &Receiver<Option<Look>>) {
     let mut item: Option<Handle<Look>> = None;
+    let mut has_told = false;
     while let Ok(mut look) = wanted.recv() {
         // Only the last one counts.
         while let Ok(newer) = wanted.try_recv() {
@@ -245,8 +223,10 @@ fn serve(wanted: &Receiver<Option<Look>>) {
                 item = match look.assume_sni_available(true).spawn() {
                     Ok(shown) => Some(shown),
                     Err(error) => {
-                        eprintln!("viareto: there is no icon in the tray: {error}");
-                        on_main(|| set_shown(false));
+                        if !std::mem::replace(&mut has_told, true) {
+                            eprintln!("viareto: there is no icon in the tray: {error}");
+                        }
+                        on_main(|| tell_whether(false));
                         None
                     }
                 };
@@ -267,9 +247,17 @@ fn serve(wanted: &Receiver<Option<Look>>) {
 /// The tray as the application described it last.
 pub struct Item {
     pub frame: Frame,
+    /// The messages, which the menu opens.
+    pub front: Option<Front>,
     sender: Sender<Option<Look>>,
     /// Whether a panel shows the icon.
     is_shown: bool,
+}
+
+/// A panel has come or gone.
+fn tell_whether(has_tray: bool) {
+    set_shown(has_tray);
+    report(Signal::HasTray(has_tray));
 }
 
 fn set_shown(is_shown: bool) {
@@ -293,7 +281,7 @@ pub fn missing() -> Option<Tray> {
     })
 }
 
-pub fn show(frame: Frame) {
+pub fn show(frame: Frame, token: Option<String>) {
     let viareto_ui_model::Content::Tray(tray) = &frame.content else {
         return;
     };
@@ -311,21 +299,31 @@ pub fn show(frame: Frame) {
     });
     // The thread listens as long as there is a sender.
     let _ = sender.send(look);
+    let mut front = with(|state| state.tray.as_mut()?.front.take());
+    // Only a sheet has fields with something to report.
+    let mut late = Late::new();
+    let opens = Front::change(&mut front, SURFACE, frame.dialog.as_ref(), &mut late);
     with(|state| {
         let is_shown = state.tray.as_ref().is_none_or(|item| item.is_shown);
         state.tray = Some(Item {
             frame,
+            front,
             sender,
             is_shown,
         });
     });
     window::draw_main_menu();
+    if let Some(opens) = opens {
+        opens.begin(SURFACE, None, token.as_deref());
+    }
 }
 
 /// Takes the icon away for good.
 pub fn hide() {
-    let item = with(|state| state.tray.take());
-    drop(item);
+    let front = with(|state| state.tray.take()).and_then(|item| item.front);
+    if let Some(front) = front {
+        front.end();
+    }
 }
 
 #[cfg(test)]
@@ -333,10 +331,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_panel_gets_the_keys_in_its_own_words() {
-        let shortcut = |key| Shortcut::new(&[Modifier::Control], KeyName::Character(key));
-        assert_eq!(keys_of(&shortcut('q')), [["Control", "q"]]);
-        assert_eq!(keys_of(&shortcut(',')), [["Control", "comma"]]);
+    fn an_underscore_marks_no_access_key() {
         assert_eq!(plain("my_profile"), "my__profile");
     }
 }

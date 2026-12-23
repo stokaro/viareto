@@ -1,4 +1,5 @@
 use super::*;
+use viareto_core::catalog::is_built;
 use viareto_core::history::MOST;
 use viareto_core::ports::Record;
 
@@ -215,4 +216,21 @@ fn a_full_history_is_described_in_one_piece() {
     }
     bench.press(Surface::TrayMenu, "history", &[]);
     assert_eq!(listed(&bench).len(), MOST);
+}
+
+#[test]
+fn a_column_is_there_only_where_it_can_have_something() {
+    for platform in [Platform::Macos, Platform::Linux] {
+        let mut bench = Bench::on(platform, |settings| {
+            settings.primary = Some(Target::browser("firefox"));
+            settings.history.keep = true;
+        });
+        bench.click(&["https://a.example/"]);
+        bench.press(Surface::TrayMenu, "history", &[]);
+        let table = bench.table(Surface::History);
+        let has_source = table.columns.iter().any(|column| column.label == "From");
+        assert_eq!(has_source, is_built("rules.source-apps", platform));
+        let cells = table.groups[0].records[0].cells.len();
+        assert_eq!(cells, table.columns.len());
+    }
 }

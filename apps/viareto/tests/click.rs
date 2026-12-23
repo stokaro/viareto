@@ -6,6 +6,8 @@ fn start(folder: &std::path::Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_viareto"))
         .args(arguments)
         .env("VIARETO_DATA_DIR", folder)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .stdin(Stdio::null())
         .output()
         .unwrap()
@@ -104,7 +106,14 @@ mod with_a_fake_browser {
             self.at(path).to_str().unwrap().to_owned()
         }
 
+        /// Without a screen the program has no windows.
         fn command(&self, arguments: &[&str]) -> Command {
+            let mut command = self.command_on_screen(arguments);
+            command.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+            command
+        }
+
+        fn command_on_screen(&self, arguments: &[&str]) -> Command {
             let mut command = Command::new(env!("CARGO_BIN_EXE_viareto"));
             command
                 .args(arguments)
@@ -157,8 +166,12 @@ mod with_a_fake_browser {
     }
 
     fn stay(desk: &Desk) -> Resident {
+        wait_for_resident(desk, desk.command(&["--resident"]))
+    }
+
+    fn wait_for_resident(desk: &Desk, mut command: Command) -> Resident {
         let _ = fs::remove_file(desk.at("run/links.sock"));
-        let resident = Resident(desk.command(&["--resident"]).spawn().unwrap());
+        let resident = Resident(command.spawn().unwrap());
         let start = Instant::now();
         while !desk.at("run/links.sock").exists() {
             assert!(start.elapsed() < Duration::from_secs(20));
@@ -168,9 +181,83 @@ mod with_a_fake_browser {
     }
 
     #[test]
-    fn the_running_application_opens_every_click_once() {
+    fn the_running_program_opens_every_click_once() {
         let desk = Desk::new(SETTINGS);
         let resident = stay(&desk);
+        opens_every_click_once(&desk);
+
+        // After it ended, the program that gets the click does the work.
+        drop(resident);
+        let output = desk
+            .command(&["--open-link", "https://a.example/late"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert!(
+            desk.wait_for(18)
+                .contains(&"https://a.example/late".to_owned())
+        );
+        // And the next one finds nothing in its way.
+        let _resident = stay(&desk);
+        let output = desk
+            .command(&["--open-link", "https://a.example/again"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert!(
+            desk.wait_for(20)
+                .contains(&"https://a.example/again".to_owned())
+        );
+    }
+
+    /// The application with its windows shows them, so it needs a screen that
+    /// nobody uses.
+    #[test]
+    fn the_application_with_windows_does_the_same() {
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            return;
+        }
+        let desk = Desk::new(SETTINGS);
+        // A click starts the application, and opens in it.
+        let link = "https://a.example/first";
+        let command = desk.command_on_screen(&["--open-link", link]);
+        let mut resident = wait_for_resident(&desk, command);
+        assert_eq!(desk.wait_for(2)[0], link);
+        fs::remove_file(desk.at("log")).unwrap();
+        opens_every_click_once(&desk);
+
+        // A second start shows the window of the first and ends. The list of
+        // apps starts the command for links without one.
+        for arguments in [&[][..], &["--open-link"]] {
+            let second = desk.command_on_screen(arguments).output().unwrap();
+            assert!(
+                second.status.success() && second.stderr.is_empty(),
+                "{second:?}"
+            );
+        }
+        // A link for the picker waits for the user and opens nowhere.
+        let asked = desk
+            .command(&["--open-link", "https://ask.example/"])
+            .output()
+            .unwrap();
+        assert!(asked.status.success(), "{asked:?}");
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(desk.wait_for(16).len(), 16);
+
+        // It ends when the session does.
+        let process = resident.0.id().to_string();
+        let killed = Command::new("kill").arg(process).status().unwrap();
+        assert!(killed.success());
+        assert!(resident.0.wait().unwrap().success());
+    }
+
+    fn opens_every_click_once(desk: &Desk) {
         // A second one does not start.
         let second = desk.command(&["--resident"]).output().unwrap();
         assert_eq!(second.status.code(), Some(1), "{second:?}");
@@ -204,35 +291,6 @@ mod with_a_fake_browser {
                 "{got:?}"
             );
         }
-
-        // After it ended, the program that gets the click does the work.
-        drop(resident);
-        let output = desk
-            .command(&["--open-link", "https://a.example/late"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success() && output.stderr.is_empty(),
-            "{output:?}"
-        );
-        assert!(
-            desk.wait_for(18)
-                .contains(&"https://a.example/late".to_owned())
-        );
-        // And the next one finds nothing in its way.
-        let _resident = stay(&desk);
-        let output = desk
-            .command(&["--open-link", "https://a.example/again"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success() && output.stderr.is_empty(),
-            "{output:?}"
-        );
-        assert!(
-            desk.wait_for(20)
-                .contains(&"https://a.example/again".to_owned())
-        );
     }
 
     #[test]

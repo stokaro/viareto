@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
@@ -24,6 +25,9 @@ use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, arrival};
 use crate::work::Seen;
+
+/// The feature behind the list of apps.
+const SOURCE_APPS: &str = "rules.source-apps";
 
 const NAME: &str = "name";
 const TARGET: &str = "target";
@@ -359,17 +363,12 @@ impl Editor {
         platform: Platform,
     ) -> (Content, Option<Dialog>) {
         let problems = self.result(seen).problems();
-        let page = Page::new(
-            "rule",
-            "Rule",
-            vec![
-                self.what(settings, seen, &problems),
-                self.links(&problems),
-                self.apps_section(seen, platform),
-                self.options(seen),
-                self.test(),
-            ],
-        );
+        let mut sections = vec![self.what(settings, seen, &problems), self.links(&problems)];
+        if is_built(SOURCE_APPS, platform) || !self.draft.sources.is_empty() {
+            sections.push(self.apps_section(seen, platform));
+        }
+        sections.extend([self.options(seen), self.test()]);
+        let page = Page::new("rule", "Rule", sections);
         let form = Form {
             title: if self.rule.id.is_empty() {
                 "New Rule".to_owned()
@@ -556,6 +555,10 @@ impl Editor {
             );
         }
         let words = match platform {
+            _ if !is_built(SOURCE_APPS, platform) => {
+                "Viareto does not see on this system yet which app a link comes from. The rule \
+                 applies to no link while an app is in this list."
+            }
             Platform::Macos => {
                 "The rule then applies only to clicks in these apps. macOS does not name \
                  terminals, or a program that opens a link with the open command."

@@ -36,8 +36,14 @@ pub enum Signal {
     Shortcut { key: Key, closed_menu: bool },
     /// The answer to [`Shell::listen`]: what became of each shortcut.
     Listening(Vec<Listened>),
+    /// Whether the desktop has a place for the icon. The shell tells it only
+    /// where there may be none, as on GNOME.
+    HasTray(bool),
     /// Something the application asked for did not work.
     Failed(String),
+    /// This happened, and a Linux desktop gave out a token for it: the right
+    /// to bring one window to the front, of this program or of another one.
+    WithToken(String, Box<Signal>),
 }
 
 /// Whether the system listens for a shortcut now.
@@ -85,6 +91,10 @@ pub trait Shell {
     fn show(&self, frame: &Frame);
 
     fn hide(&self, surface: Surface);
+
+    /// Lets the window of the next frame come to the front with a token, see
+    /// [`Signal::WithToken`].
+    fn pass(&self, _token: &str) {}
 
     /// Asks the system to make Viareto the default browser, where only the
     /// application with the windows can ask. `false` where it is done another

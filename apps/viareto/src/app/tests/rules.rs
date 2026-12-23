@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use serde_json::json;
+use viareto_core::catalog::is_built;
 use viareto_core::ports::fake::app;
 use viareto_core::request::Channel as Way;
 use viareto_core::rules::{Position, SourceMatch, file};
@@ -480,17 +481,31 @@ fn apps_are_added_from_the_panel_and_by_identity() {
 
 #[test]
 fn the_editor_says_how_well_the_system_names_the_app() {
+    let mut from_chat = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    from_chat.sources = vec![SourceMatch {
+        app: "chat".into(),
+        label: None,
+        extra: Extra::default(),
+    }];
     for platform in Platform::ALL {
-        let mut bench = Bench::on(platform, |_| {});
+        let is_built = is_built("rules.source-apps", platform);
+        let rules = vec![from_chat.clone()];
+        let mut bench = Bench::on(platform, |settings| settings.rules = rules);
         bench.press(Surface::TrayMenu, "settings", &[]);
         bench.set("rules", pressed());
-        bench.set("rule-add", pressed());
-        let form = form(bench.editor.as_ref().unwrap());
-        let section = &form.pages[0].sections[2];
-        assert!(section.note.as_ref().unwrap().contains("name"));
+        bench.set(LIST, Change::Opened("rule:a".into()));
+        let editor = form(bench.editor.as_ref().unwrap());
+        let note = editor.pages[0].sections[2].note.as_ref().unwrap();
+        assert_eq!(note.contains("does not see"), !is_built, "{note}");
         // Only a system that guesses has something to accept.
-        let is_offered = find_row(form, "accept-likely-source").is_some();
+        let is_offered = find_row(editor, "accept-likely-source").is_some();
         assert_eq!(is_offered, platform != Platform::Macos);
+        bench.edit("cancel", pressed());
+
+        // A new rule has no list that does nothing.
+        bench.set("rule-add", pressed());
+        let editor = form(bench.editor.as_ref().unwrap());
+        assert_eq!(find_row(editor, "sources").is_some(), is_built);
     }
 }
 

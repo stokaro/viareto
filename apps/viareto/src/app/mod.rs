@@ -82,6 +82,8 @@ pub enum Message {
     Done(Outcome),
     /// The time of [`Effect::Wake`] is over.
     Woke,
+    /// See [`Signal::WithToken`]. A job gives the token back with its answer.
+    WithToken(String, Box<Message>),
 }
 
 /// Something the application wants.
@@ -90,6 +92,8 @@ pub enum Effect {
     Show(Box<Frame>),
     Hide(Surface),
     Do(Job),
+    /// The token for the next effect, which can bring a window to the front.
+    Pass(String),
     /// The shell asks the system for the default browser. If it cannot, the
     /// job [`Job::Register`] does.
     Claim,
@@ -114,6 +118,8 @@ pub struct App<S> {
     file: SettingsFile<S>,
     calendar: Box<dyn Calendar>,
     platform: Platform,
+    /// Whether there is a place for the icon.
+    has_tray: bool,
     seen: Seen,
     tray: Option<Screen>,
     asked: Option<Asked>,
@@ -174,6 +180,7 @@ impl<S: Store> App<S> {
             history: None,
             log: None,
             welcome: None,
+            has_tray: true,
             is_first_start: false,
             welcome_failed: None,
             attempt: Attempt::None,
@@ -203,6 +210,12 @@ impl<S: Store> App<S> {
     /// Takes one message and returns what has to happen, in this order.
     pub fn handle(&mut self, message: Message) -> Vec<Effect> {
         match message {
+            Message::WithToken(token, message) => {
+                return with_token(&token, self.handle(*message));
+            }
+            Message::Signal(Signal::WithToken(token, signal), keys) => {
+                return with_token(&token, self.handle(Message::Signal(*signal, keys)));
+            }
             Message::Signal(signal, keys) => self.signal(signal, keys),
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
@@ -276,7 +289,8 @@ impl<S: Store> App<S> {
                 self.draw_windows();
             }
             // Somebody who starts a program that has no window wants to see
-            // one.
+            // one. At the first start it comes by itself.
+            Signal::Reopened if self.is_first_start => {}
             Signal::Reopened if self.welcome.is_some() => self.open_welcome(),
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
@@ -288,7 +302,14 @@ impl<S: Store> App<S> {
             Signal::Claimed(Err(problem)) => self.not_claimed(problem),
             Signal::Shortcut { key, closed_menu } => self.shortcut_pressed(&key, closed_menu),
             Signal::Listening(listened) => self.listening(&listened),
+            Signal::HasTray(has_tray) => {
+                self.has_tray = has_tray;
+                self.draw_options();
+                self.draw_welcome();
+            }
             Signal::Failed(problem) => self.tell(problem),
+            // `handle` has taken it apart.
+            Signal::WithToken(_, signal) => self.signal(*signal, keys),
         }
     }
 
@@ -489,6 +510,12 @@ impl<S: Store> App<S> {
         if self.asked.is_some() {
             self.waiting.push_back(question);
             self.draw_picker();
+            // The user has clicked a link and looks for the picker, which can
+            // be behind another window. The same frame again brings it back.
+            if let Some(asked) = &self.asked {
+                let frame = Box::new(asked.screen.frame().clone());
+                self.effects.push(Effect::Show(frame));
+            }
             return;
         }
         let content = Content::Picker(picker::describe(
@@ -690,6 +717,7 @@ impl<S: Store> App<S> {
                 &self.attempt,
                 &self.shortcuts,
                 self.platform,
+                self.has_tray,
             );
             self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
         } else {
@@ -711,6 +739,7 @@ impl<S: Store> App<S> {
             &self.attempt,
             &self.shortcuts,
             self.platform,
+            self.has_tray,
         );
         match screen.update(content, dialog) {
             Some(frame) => {
@@ -1129,7 +1158,12 @@ impl<S: Store> App<S> {
         self.refresh();
         if self.history.is_none() {
             let history = History::default();
-            let (content, _) = history.describe(self.file.settings(), &self.seen, &*self.calendar);
+            let (content, _) = history.describe(
+                self.file.settings(),
+                &self.seen,
+                &*self.calendar,
+                self.platform,
+            );
             self.history = Screen::new(Surface::History, content).map(|screen| (history, screen));
         }
         self.read_history();
@@ -1152,7 +1186,12 @@ impl<S: Store> App<S> {
         let Some((history, screen)) = &mut self.history else {
             return false;
         };
-        let (content, dialog) = history.describe(self.file.settings(), &self.seen, &*self.calendar);
+        let (content, dialog) = history.describe(
+            self.file.settings(),
+            &self.seen,
+            &*self.calendar,
+            self.platform,
+        );
         match screen.update(content, dialog) {
             Some(frame) => {
                 self.effects.push(Effect::Show(Box::new(frame.clone())));
@@ -1420,6 +1459,7 @@ impl<S: Store> App<S> {
             &self.attempt,
             self.welcome_failed.as_deref(),
             self.platform,
+            self.has_tray,
         )
     }
 
@@ -1573,6 +1613,24 @@ impl<S: Store> App<S> {
             self.answer(question, None);
         }
     }
+}
+
+/// Puts the token before everything that can bring a window to the front.
+fn with_token(token: &str, effects: Vec<Effect>) -> Vec<Effect> {
+    let mut all = Vec::with_capacity(effects.len());
+    for effect in effects {
+        let comes_forward = match &effect {
+            // The menu itself is no window, but the messages have one.
+            Effect::Show(frame) => frame.surface != Surface::TrayMenu || frame.dialog.is_some(),
+            Effect::Do(job) => job.starts_a_program(),
+            _ => false,
+        };
+        if comes_forward {
+            all.push(Effect::Pass(token.to_owned()));
+        }
+        all.push(effect);
+    }
+    all
 }
 
 /// A link that Viareto opens for itself.

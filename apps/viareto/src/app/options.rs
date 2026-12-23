@@ -6,8 +6,9 @@
 
 use std::path::PathBuf;
 
+use viareto_core::catalog::is_built;
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
-use viareto_core::feature::{Platform, Support};
+use viareto_core::feature::Platform;
 use viareto_core::links::expand::ShortHost;
 use viareto_core::ports::{App, AtLogin};
 use viareto_core::request::Key as HeldKey;
@@ -150,7 +151,9 @@ const TOGGLES: [Toggle; 16] = [
     },
     Toggle {
         page: PICKER,
-        feature: "integration.browser-extension",
+        // The extension sends its links this way, and it works where the
+        // record of the extension still has a browser to come.
+        feature: "integration.url-scheme",
         key: "for-extension",
         label: "Always ask for links from the browser extension",
         help: Some("Hold the key for the alternative browser to do the opposite for one link."),
@@ -253,14 +256,6 @@ const TOGGLES: [Toggle; 16] = [
         set: |settings, on| settings.history.keep = on,
     },
 ];
-
-/// Whether the platform can have a feature at all.
-fn is_possible(feature: &str, platform: Platform) -> bool {
-    viareto_core::catalog::FEATURES
-        .iter()
-        .find(|record| record.key == feature)
-        .is_none_or(|record| !matches!(record.support(platform), Support::Unavailable { .. }))
-}
 
 pub type Edit = Box<dyn FnOnce(&mut Settings)>;
 
@@ -408,53 +403,48 @@ impl Window {
         attempt: &Attempt,
         shortcuts: &Shortcuts,
         platform: Platform,
+        has_tray: bool,
     ) -> (Content, Option<Dialog>) {
-        let page = |key: &str, label: &str, symbol, sections| {
-            Page::new(key, label, sections).icon(Icon::Symbol(symbol))
-        };
         let form = Form {
             title: "Settings".to_owned(),
             page: self.page.clone(),
-            pages: vec![
-                page(
-                    GENERAL,
-                    "General",
-                    Symbol::Settings,
-                    general(settings, seen, attempt, platform),
-                ),
-                page(
-                    BROWSERS,
-                    "Browsers",
-                    Symbol::Browser,
-                    self.browsers(settings, seen, platform),
-                ),
-                page(PICKER, "Picker", Symbol::Ask, picker(settings, platform)),
-                page(LINKS, "Links", Symbol::Link, self.links(settings, platform)),
-                page(
-                    APPS,
-                    "Apps",
-                    Symbol::App,
-                    services::describe(settings, seen, platform),
-                ),
-                page(
-                    RULES,
-                    "Rules",
-                    Symbol::Rule,
-                    rules::describe(settings, seen, self.selected(rules::LIST), platform),
-                ),
-                page(
-                    SHORTCUTS,
-                    "Shortcuts",
-                    Symbol::Keyboard,
-                    shortcuts.describe(&settings.shortcuts),
-                ),
-                page(
-                    ADVANCED,
-                    "Advanced",
-                    Symbol::Advanced,
-                    advanced(settings, platform),
-                ),
-            ],
+            pages: PAGES
+                .into_iter()
+                .filter(|&page| page != SHORTCUTS || is_built("settings.shortcuts", platform))
+                .map(|page| {
+                    let (label, symbol, sections) = match page {
+                        GENERAL => (
+                            "General",
+                            Symbol::Settings,
+                            general(settings, seen, attempt, platform, has_tray),
+                        ),
+                        BROWSERS => (
+                            "Browsers",
+                            Symbol::Browser,
+                            self.browsers(settings, seen, platform),
+                        ),
+                        PICKER => ("Picker", Symbol::Ask, picker(settings, platform)),
+                        LINKS => ("Links", Symbol::Link, self.links(settings, platform)),
+                        APPS => (
+                            "Apps",
+                            Symbol::App,
+                            services::describe(settings, seen, platform),
+                        ),
+                        RULES => (
+                            "Rules",
+                            Symbol::Rule,
+                            rules::describe(settings, seen, self.selected(rules::LIST), platform),
+                        ),
+                        SHORTCUTS => (
+                            "Shortcuts",
+                            Symbol::Keyboard,
+                            shortcuts.describe(&settings.shortcuts),
+                        ),
+                        _ => ("Advanced", Symbol::Advanced, advanced(settings, platform)),
+                    };
+                    Page::new(page, label, sections).icon(Icon::Symbol(symbol))
+                })
+                .collect(),
             buttons: Vec::new(),
         };
         let dialog = self
@@ -621,19 +611,20 @@ impl Window {
         )
         .words(&["short", "host", "domain"])
         .enabled(settings.links.expand);
-        let copied = Section::new(toggles(COPIED, settings, platform))
-            .title("Clipboard")
-            .note(
-                "Viareto looks at what you copy only while one of these is on, and never at what a password manager marks as secret.",
-            );
-        vec![
+        let mut sections = vec![
             Section::new(rows),
             Section::new(vec![hosts])
                 .title("More Shortening Services")
                 .note("Your company may have its own, such as go.example.com."),
             script,
-            copied,
-        ]
+        ];
+        let copied = toggles(COPIED, settings, platform);
+        if !copied.is_empty() {
+            sections.push(Section::new(copied).title("Clipboard").note(
+                "Viareto looks at what you copy only while one of these is on, and never at what a password manager marks as secret.",
+            ));
+        }
+        sections
     }
 
     fn selected(&self, list: &str) -> Vec<Key> {
@@ -876,12 +867,29 @@ fn general(
     seen: &Seen,
     attempt: &Attempt,
     platform: Platform,
+    has_tray: bool,
 ) -> Vec<Section> {
     let mut rows = Vec::new();
     if let Some(state) = seen.at_login {
         rows.push(start_at_login(state, platform));
     }
-    if is_possible("tray.icon-style", platform) {
+    if !has_tray {
+        rows.push(
+            Row::new(
+                "no-tray",
+                "No place for the icon",
+                Control::Note {
+                    tone: Tone::Plain,
+                    text: "The panel of this desktop shows no icons of apps, so the menu is in \
+                           the title bar of this window. On GNOME, the extension AppIndicator \
+                           and KStatusNotifierItem Support adds a place."
+                        .to_owned(),
+                    buttons: Vec::new(),
+                },
+            )
+            .words(&["tray", "status", "panel", "gnome"]),
+        );
+    } else if is_built("tray.icon-style", platform) {
         let label = match platform {
             Platform::Macos => "Icon in the menu bar",
             Platform::Windows => "Icon in the notification area",
@@ -906,7 +914,9 @@ fn general(
             .words(&["tray", "status", "menu bar"]),
         );
     }
-    rows.extend(toggles(GENERAL, settings, platform));
+    if has_tray {
+        rows.extend(toggles(GENERAL, settings, platform));
+    }
     vec![
         Section::new(registration::rows(seen, attempt, platform)),
         Section::new(rows),
@@ -935,7 +945,7 @@ pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
 fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
     let sizes = [IconSize::Small, IconSize::Medium, IconSize::Large];
     let mut rows = Vec::new();
-    if is_possible("picker.appearance", platform) {
+    if is_built("picker.appearance", platform) {
         rows.push(Row::new(
             ICON_SIZE,
             "Icon size",
@@ -1083,7 +1093,7 @@ fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {
 fn toggles(page: &str, settings: &Settings, platform: Platform) -> Vec<Row> {
     TOGGLES
         .iter()
-        .filter(|toggle| toggle.page == page && is_possible(toggle.feature, platform))
+        .filter(|toggle| toggle.page == page && is_built(toggle.feature, platform))
         .map(|toggle| {
             let row = Row::new(
                 toggle.key,
@@ -1321,8 +1331,6 @@ mod tests {
                 "{feature}"
             );
         }
-        assert!(!is_possible("rules.airdrop", Platform::Linux));
-        assert!(is_possible("rules.airdrop", Platform::Macos));
     }
 
     /// The names of all settings, with the objects opened up.
@@ -1397,7 +1405,8 @@ mod tests {
             let held = [HeldKey::Control, HeldKey::Alt].into_iter().collect();
             Some(Shortcut::new(held, Place::find(place)?))
         };
-        for platform in Platform::ALL {
+        let has_window = |platform: &Platform| is_built("settings.window", *platform);
+        for platform in Platform::ALL.into_iter().filter(has_window) {
             let settings = Settings {
                 primary: Some(Target::browser("firefox")),
                 alternative_key: Some(HeldKey::Shift),
@@ -1428,6 +1437,7 @@ mod tests {
                 &Attempt::None,
                 &Shortcuts::default(),
                 platform,
+                true,
             ) else {
                 panic!("the settings are a form");
             };
@@ -1484,7 +1494,21 @@ mod tests {
                 }
             }
             missing.sort_unstable();
-            let mut expected = NOT_IN_THE_WINDOW.map(|(name, _)| name);
+            // What is not built on the platform has no row either.
+            let mut expected = NOT_IN_THE_WINDOW.map(|(name, _)| name).to_vec();
+            for toggle in TOGGLES {
+                if !is_built(toggle.feature, platform) {
+                    let mut changed = settings.clone();
+                    (toggle.set)(&mut changed, !(toggle.get)(&settings));
+                    let after = all_settings(&changed);
+                    let pairs = before.iter().zip(&after);
+                    expected.extend(pairs.filter(|(a, b)| a != b).map(|(old, _)| &*old.0));
+                }
+            }
+            if !is_built("settings.shortcuts", platform) {
+                let names = before.iter().map(|(name, _)| name.as_str());
+                expected.extend(names.filter(|name| name.starts_with("shortcuts.")));
+            }
             expected.sort_unstable();
             assert_eq!(missing, expected, "{}", platform.name());
         }
