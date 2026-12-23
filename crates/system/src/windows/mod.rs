@@ -24,6 +24,7 @@ use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
 use crate::found;
 use crate::profiles::DataFolder;
 use crate::registered::{self, Registered, Tree};
+use crate::web_app::Shortcut;
 
 /// How long a program that fails at once is waited for. A browser that starts
 /// or hands the link to a running one is not held up by this.
@@ -190,12 +191,25 @@ fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), P
     Ok(())
 }
 
+/// An app that a browser made from a page. It registers for no links, and only
+/// the start menu knows it.
+fn web_app(id: &AppId) -> Option<(App, PathBuf, Shortcut)> {
+    let item = ffi::installed_app(id.as_str())?;
+    let app = App {
+        id: id.clone(),
+        name: item.name,
+        // The program would lead to the picture of the browser.
+        path: format!(r"shell:AppsFolder\{id}").into(),
+        is_web_app: true,
+    };
+    Some((app, item.program?, Shortcut::read(&item.arguments)?))
+}
+
 fn as_app(app: Registered) -> App {
     App {
         id: app.found.id,
         name: app.found.name,
         path: app.found.path,
-        // The apps that a browser makes from pages register for no links.
         is_web_app: false,
     }
 }
@@ -220,15 +234,30 @@ impl Catalog for System {
     fn app(&self, id: &AppId) -> Option<App> {
         match scheme_of(id) {
             Some(scheme) => app_of(scheme),
-            None => self.find(id).map(as_app),
+            None => self.find(id).map(as_app).or_else(|| Some(web_app(id)?.0)),
         }
     }
 
     fn app_at(&self, path: &Path) -> Option<App> {
-        self.registered()
-            .into_iter()
-            .find(|app| app.found.path == path)
-            .map(as_app)
+        let item = ffi::app_item(path);
+        let id = item
+            .as_ref()
+            .and_then(|item| item.id.as_deref())
+            .map(AppId::new);
+        let program = item
+            .as_ref()
+            .and_then(|item| item.program.as_deref())
+            .unwrap_or(path);
+        // Only the arguments tell an app from a page and its browser apart.
+        id.as_ref().and_then(|id| Some(web_app(id)?.0)).or_else(|| {
+            self.registered()
+                .into_iter()
+                .find(|app| {
+                    app.found.path.as_os_str().eq_ignore_ascii_case(program)
+                        || Some(&app.found.id) == id.as_ref()
+                })
+                .map(as_app)
+        })
     }
 
     fn apps_for(&self, scheme: &str) -> Vec<App> {
@@ -265,9 +294,11 @@ impl Launcher for System {
         if let Some(scheme) = scheme_of(place.app_id()) {
             return open_with_scheme(scheme, &place.name(), links);
         }
-        let app = self
-            .find(place.app_id())
-            .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
+        let Some(app) = self.find(place.app_id()) else {
+            let (_, program, app) = web_app(place.app_id())
+                .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
+            return open_web_app(&program, &app, links, options.background);
+        };
         let program = app.found.path.as_path();
         let family = match place {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
@@ -293,6 +324,24 @@ impl Launcher for System {
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
         ffi::open(link.as_str()).map_err(PortError::new)
     }
+}
+
+/// Opens each link in a window of the app.
+fn open_web_app(
+    program: &Path,
+    app: &Shortcut,
+    links: &[Link],
+    background: bool,
+) -> Result<(), NotOpened> {
+    if links.is_empty() {
+        return Ok(start(program, &app.start(), background)?);
+    }
+    for (opened, link) in links.iter().enumerate() {
+        app.open(link)
+            .and_then(|arguments| start(program, &arguments, background))
+            .map_err(|error| NotOpened { opened, error })?;
+    }
+    Ok(())
 }
 
 /// Opens links in the app that has registered this scheme. Windows starts it,
