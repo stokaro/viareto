@@ -14,9 +14,11 @@ use crate::Result;
 const FOLDER: &str = "extensions/browser";
 const MANIFEST: &str = "manifest.json";
 
-/// The fields of the manifest that the other family does not know, as JSON
-/// pointers to the parent and the name in it.
-const FAMILIES: [(&str, &[(&str, &str)]); 2] = [
+/// The fields of the manifest that a family does not know, as JSON pointers to
+/// the parent and the name in it.
+type Foreign = &'static [(&'static str, &'static str)];
+
+const FAMILIES: [(&str, Foreign); 2] = [
     (
         "chromium",
         &[
@@ -28,9 +30,17 @@ const FAMILIES: [(&str, &[(&str, &str)]); 2] = [
         "firefox",
         &[
             ("", "minimum_chrome_version"),
+            ("/browser_specific_settings", "safari"),
             ("/background", "service_worker"),
         ],
     ),
+];
+
+/// Safari takes the extension from the application, not from an archive.
+const SAFARI: Foreign = &[
+    ("", "minimum_chrome_version"),
+    ("/browser_specific_settings", "gecko"),
+    ("/background", "scripts"),
 ];
 
 /// A name in the package, with the content.
@@ -48,12 +58,22 @@ pub fn extension(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Puts the files of the extension for Safari into `folder`.
+pub fn safari(root: &Path, folder: &Path) -> Result<()> {
+    for (name, content) in files(root, SAFARI, version(env!("CARGO_PKG_VERSION")))? {
+        let file = folder.join(name);
+        fs::create_dir_all(file.parent().unwrap_or(folder))?;
+        fs::write(file, content)?;
+    }
+    Ok(())
+}
+
 /// The stores take numbers only.
 fn version(version: &str) -> &str {
     version.split(['-', '+']).next().unwrap_or(version)
 }
 
-fn files(root: &Path, foreign: &[(&str, &str)], version: &str) -> Result<Vec<File>> {
+fn files(root: &Path, foreign: Foreign, version: &str) -> Result<Vec<File>> {
     let folder = root.join(FOLDER);
     let mut manifest: Value = serde_json::from_slice(&fs::read(folder.join(MANIFEST))?)?;
     for (parent, name) in foreign {
@@ -149,7 +169,8 @@ mod tests {
 
     fn package(family: &str) -> (Value, Vec<String>) {
         let root = crate::workspace_root().unwrap();
-        let (_, foreign) = FAMILIES.iter().find(|(name, _)| *name == family).unwrap();
+        let known = FAMILIES.iter().find(|(name, _)| *name == family);
+        let foreign = known.map_or(SAFARI, |(_, foreign)| *foreign);
         let files = files(&root, foreign, "1.2.3").unwrap();
         let manifest = serde_json::from_slice(&files[0].1).unwrap();
         (manifest, files.into_iter().map(|(name, _)| name).collect())
@@ -166,7 +187,11 @@ mod tests {
         assert!(firefox["background"]["scripts"].is_array());
         assert!(firefox["background"]["service_worker"].is_null());
         assert!(firefox["browser_specific_settings"]["gecko"]["id"].is_string());
-        for manifest in [chromium, firefox] {
+        assert!(firefox["browser_specific_settings"]["safari"].is_null());
+        let (safari, _) = package("safari");
+        assert!(safari["background"]["service_worker"].is_string());
+        assert!(safari["browser_specific_settings"]["gecko"].is_null());
+        for manifest in [chromium, firefox, safari] {
             // The click brings the address of the page, and nothing reads it.
             assert_eq!(
                 manifest["permissions"],
