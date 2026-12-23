@@ -634,11 +634,25 @@ mod windows {
         // The Escape key is the way out.
         probe::keys(&[ESCAPE]);
         assert_eq!(bench.changes(), [pressed("cancel")]);
+        // Many of them come before the window has shown any.
+        for title in ["Three?", "Four?", "Five?"] {
+            let question = Some(question(title));
+            if let Some(frame) = bench
+                .screen()
+                .update(Content::Form(content.clone()), question)
+            {
+                WindowsShell.show(&frame.clone());
+            }
+        }
+        bench.probe.wait(Duration::from_millis(1500));
+        let lines = bench.lines();
+        let questions = lines.iter().filter(|line| line.ends_with('?'));
+        assert_eq!(questions.collect::<Vec<_>>(), ["Five?"]);
         // The application takes a dialog away without an answer.
         bench.update(content, None);
         bench.probe.wait(Duration::from_millis(500));
         assert_eq!(bench.events(), []);
-        assert!(!bench.says("Two?"));
+        assert!(!bench.says("Five?"));
         for (surface, dialog) in samples::dialogs() {
             if !FORMS.contains(&surface) || matches!(dialog, Dialog::File(_)) {
                 continue;
@@ -1030,7 +1044,7 @@ mod windows {
             }
             _ => {}
         }
-        let (mut failed, mut left_out) = (0, 0);
+        let mut failed = 0;
         for (name, uses, case) in CASES {
             if !arguments.iter().all(|part| name.contains(part)) {
                 continue;
@@ -1038,8 +1052,8 @@ mod windows {
             if uses == Uses::Hands {
                 bench.open(SETTINGS, Content::Form(form(vec![text("one", "")])));
                 if let Some(other) = probe::stranger() {
-                    println!("NOT RUN: {name}: \"{other}\" has the keyboard");
-                    left_out += 1;
+                    println!("FAILED: {name}: \"{other}\" has the keyboard");
+                    failed += 1;
                     continue;
                 }
             }
@@ -1063,11 +1077,6 @@ mod windows {
                 }
             };
             println!("{result}: {name} ({:.1?})", start.elapsed());
-        }
-        if left_out > 0 {
-            // A new machine of GitHub can still show its setup. A line of this
-            // form is a warning on the page of the run.
-            println!("::warning::{left_out} cases of the Windows shell did not run");
         }
         failed
     }

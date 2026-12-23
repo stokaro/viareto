@@ -49,6 +49,15 @@ pub struct Panel {
     keeps: Option<(Instant, u8)>,
 }
 
+/// Whether the window stays above the others.
+fn set_above(window: &Window, is_above: bool) -> Result<()> {
+    let presenter: OverlappedPresenter = window.AppWindow()?.Presenter()?.cast()?;
+    if presenter.IsAlwaysOnTop()? != is_above {
+        presenter.SetIsAlwaysOnTop(is_above)?;
+    }
+    Ok(())
+}
+
 fn handle(window: &Window) -> Result<u64> {
     Ok(window.AppWindow()?.Id()?.Value)
 }
@@ -92,6 +101,10 @@ impl Panel {
                     come_back();
                     Ok(())
                 } else {
+                    let window = with(|state| Some(state.picker.as_ref()?.window.clone()));
+                    if let Some(window) = window {
+                        set_above(&window, true)?;
+                    }
                     show_held(&keys::held_now())
                 }
             },
@@ -442,10 +455,18 @@ fn action(description: &PickerAction) -> Result<ButtonBase> {
 
 /// Opens the dialog of Windows to share something, over the picker.
 fn share_links(title: &str, links: &[String]) -> Result<()> {
-    match with(|state| Some(state.picker.as_ref()?.window.clone())) {
-        Some(window) => share::ask(handle(&window)?, title, links),
-        None => Ok(()),
-    }
+    let window = with(|state| {
+        let panel = state.picker.as_mut()?;
+        // The keyboard belongs to that dialog now.
+        panel.keeps = None;
+        Some(panel.window.clone())
+    });
+    let Some(window) = window else {
+        return Ok(());
+    };
+    // The dialog would be behind a window that stays above the others.
+    set_above(&window, false)?;
+    share::ask(handle(&window)?, title, links)
 }
 
 /// Says what the held keys do, and shows the buttons that belong to them.
