@@ -10,6 +10,7 @@ function Shoot($name) {
 $theme = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 (New-Object -ComObject Shell.Application).MinimizeAll()
 $env:VIARETO_TEST_PICTURES = "$PWD\pics"
+if ($env:ONLY) { cargo test -p viareto-platform-windows --all-features --test shell -- $env:ONLY 2>&1 | ForEach-Object { "$_" }; exit 0 }
 cargo test -p viareto-platform-windows --all-features --no-fail-fast 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 Shoot "end"

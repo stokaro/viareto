@@ -223,16 +223,16 @@ fn order(list: &ListView) -> Result<Vec<Key>> {
     Ok(keys)
 }
 
+/// The keys of the selected lines, from the top.
 fn selected(list: &ListView) -> Result<Vec<Key>> {
-    let items = list.Items()?;
+    let chosen = list.SelectedItems()?;
     let mut keys = Vec::new();
-    for at in 0..items.Size()? {
-        let item: ListViewItem = items.GetAt(at)?.cast()?;
-        if item.IsSelected()? {
-            keys.extend(key_of(&item));
-        }
+    for at in 0..chosen.Size()? {
+        keys.extend(key_of(&chosen.GetAt(at)?));
     }
-    Ok(keys)
+    let mut order = order(list)?;
+    order.retain(|key| keys.contains(key));
+    Ok(order)
 }
 
 impl List {
@@ -304,6 +304,7 @@ impl List {
                 };
                 let item = key_of(&event.Items()?.GetAt(0)?);
                 let after = order(&list.cast()?)?;
+                eprintln!("dragged {item:?}: {before:?} -> {after:?}");
                 if let Some(moved) = item.and_then(|item| moved(&before, &after, &item)) {
                     change(surface, &key, moved);
                 }
@@ -547,10 +548,13 @@ impl List {
             self.lines.push(line);
         }
         self.arrange()?;
-        for line in &self.lines {
-            let is_chosen = items.selected.contains(&line.item.key);
-            if line.root.IsSelected()? != is_chosen {
-                line.root.SetIsSelected(is_chosen)?;
+        if selected(&self.list)? != items.selected {
+            let chosen = self.list.SelectedItems()?;
+            chosen.Clear()?;
+            for line in &self.lines {
+                if items.selected.contains(&line.item.key) {
+                    chosen.Append(&line.root)?;
+                }
             }
         }
         self.list.SetCanReorderItems(able.order.is_some())?;

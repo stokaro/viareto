@@ -299,7 +299,8 @@ impl Window {
                     if is_done.replace(true) {
                         return Ok(());
                     }
-                    let rows = scroll.ExtentHeight()?;
+                    let rows: UIElement = scroll.Content()?.cast()?;
+                    let rows = f64::from(rows.DesiredSize()?.Height);
                     let height = rows + bar.ActualHeight()? + end.ActualHeight()? + 2.0;
                     place(&frame, area, (width, height.max(LEAST_HEIGHT)))
                 })),

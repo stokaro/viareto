@@ -93,7 +93,8 @@ impl Buttons {
 /// A push button that reports its press.
 pub fn button(surface: Surface, description: &Description) -> Result<ButtonBase> {
     let button: ButtonBase = match description.look {
-        ButtonLook::Link => HyperlinkButton::new()?.cast()?,
+        // The text of a link begins where the other texts do.
+        ButtonLook::Link => xaml("<HyperlinkButton Padding='0,5,0,6'/>")?,
         _ => Button::new()?.cast()?,
     };
     mark(&button, &description.key)?;

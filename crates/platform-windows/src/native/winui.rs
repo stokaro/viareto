@@ -732,6 +732,17 @@ impl AutoSuggestBox {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -1360,6 +1371,17 @@ impl Border {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -1925,6 +1947,17 @@ impl Button {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -2454,6 +2487,17 @@ impl ButtonBase {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -3136,6 +3180,17 @@ impl ComboBox {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -3662,25 +3717,15 @@ impl ComboBoxItem {
             ))
         }
     }
-    pub fn IsSelected(&self) -> windows_core::Result<bool> {
-        let this = &windows_core::Interface::cast::<ISelectorItem>(self)?;
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
             let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).IsSelected)(
+            (windows_core::Interface::vtable(this).DesiredSize)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
             .map(|| result__)
-        }
-    }
-    pub fn SetIsSelected(&self, value: bool) -> windows_core::Result<()> {
-        let this = &windows_core::Interface::cast::<ISelectorItem>(self)?;
-        unsafe {
-            (windows_core::Interface::vtable(this).SetIsSelected)(
-                windows_core::Interface::as_raw(this),
-                value,
-            )
-            .ok()
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -4494,6 +4539,17 @@ impl ContentDialog {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -5103,6 +5159,17 @@ impl Control {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -6388,6 +6455,17 @@ impl FontIcon {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -6794,6 +6872,17 @@ impl FrameworkElement {
                 token__,
                 windows_core::Interface::vtable(self).RemoveLoaded,
             ))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -7276,6 +7365,17 @@ impl Grid {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -7864,35 +7964,16 @@ impl HyperlinkButton {
             ))
         }
     }
-    pub fn new() -> windows_core::Result<Self> {
-        Self::IHyperlinkButtonFactory(|this| unsafe {
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
             let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).CreateInstance)(
+            (windows_core::Interface::vtable(this).DesiredSize)(
                 windows_core::Interface::as_raw(this),
-                core::ptr::null_mut(),
-                &mut None::<windows_core::IInspectable> as *mut _ as _,
                 &mut result__,
             )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        })
-    }
-    pub fn compose<T>(compose: T) -> windows_core::Result<Self>
-    where
-        T: windows_core::Compose,
-    {
-        Self::IHyperlinkButtonFactory(|this| unsafe {
-            let (derived__, base__) = windows_core::Compose::compose(compose);
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).CreateInstance)(
-                windows_core::Interface::as_raw(this),
-                core::mem::transmute_copy(&derived__),
-                base__ as *mut _ as _,
-                &mut result__,
-            )
-            .ok()?;
-            let _ = &derived__;
-            windows_core::imp::from_abi(result__)
-        })
+            .map(|| result__)
+        }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
@@ -8129,16 +8210,6 @@ impl HyperlinkButton {
             )
             .map(|| result__)
         }
-    }
-    fn IHyperlinkButtonFactory<
-        R,
-        F: FnOnce(&IHyperlinkButtonFactory) -> windows_core::Result<R>,
-    >(
-        callback: F,
-    ) -> windows_core::Result<R> {
-        static SHARED: windows_core::imp::FactoryCache<HyperlinkButton, IHyperlinkButtonFactory> =
-            windows_core::imp::FactoryCache::new();
-        SHARED.call(callback)
     }
 }
 impl windows_core::RuntimeType for HyperlinkButton {
@@ -9539,22 +9610,6 @@ pub struct IHyperlinkButton_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
-    IHyperlinkButtonFactory,
-    IHyperlinkButtonFactory_Vtbl,
-    0x01f775ea_c5ed_514a_a23d_89c494a8f09d,
-    b"Microsoft.UI.Xaml.Controls.IHyperlinkButtonFactory"
-);
-#[repr(C)]
-pub struct IHyperlinkButtonFactory_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-    pub CreateInstance: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-}
-windows_core::imp::define_winrt_interface!(
     IIconElement,
     IIconElement_Vtbl,
     0x18f69350_279e_50ea_8d23_138e717ed939,
@@ -9793,7 +9848,10 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IListViewBase_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    SelectedItems: usize,
+    pub SelectedItems: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     SelectionMode: usize,
     SetSelectionMode: usize,
     IsSwipeEnabled: usize,
@@ -10247,20 +10305,6 @@ pub struct INavigationViewItemBase_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
-    INavigationViewItemBase2,
-    INavigationViewItemBase2_Vtbl,
-    0xd94ee683_d437_5523_9c5c_11d4804e471e,
-    b"Microsoft.UI.Xaml.Controls.INavigationViewItemBase2"
-);
-#[repr(C)]
-pub struct INavigationViewItemBase2_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-    pub IsSelected:
-        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
-    pub SetIsSelected:
-        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
-}
-windows_core::imp::define_winrt_interface!(
     INavigationViewItemFactory,
     INavigationViewItemFactory_Vtbl,
     0xde60a001_9385_5535_80e1_2b68f4bfde26,
@@ -10503,8 +10547,7 @@ pub struct IScrollViewer_Vtbl {
     ViewportHeight: usize,
     ScrollableHeight: usize,
     ComputedVerticalScrollBarVisibility: usize,
-    pub ExtentHeight:
-        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    ExtentHeight: usize,
     MinZoomFactor: usize,
     SetMinZoomFactor: usize,
     MaxZoomFactor: usize,
@@ -10602,10 +10645,6 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ISelectorItem_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    pub IsSelected:
-        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
-    pub SetIsSelected:
-        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IStackPanel,
@@ -11095,7 +11134,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IUIElement_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    DesiredSize: usize,
+    pub DesiredSize:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut Size) -> windows_core::HRESULT,
     AllowDrop: usize,
     pub SetAllowDrop:
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
@@ -12285,6 +12325,17 @@ impl IconElement {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -12718,6 +12769,17 @@ impl Image {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -13181,6 +13243,17 @@ impl ImageIcon {
             let _ = &derived__;
             windows_core::imp::from_abi(result__)
         })
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
@@ -13861,6 +13934,17 @@ impl InfoBar {
             let _ = &derived__;
             windows_core::imp::from_abi(result__)
         })
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
@@ -14749,6 +14833,19 @@ impl ListView {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SelectedItems(
+        &self,
+    ) -> windows_core::Result<windows_collections::IVector<windows_core::IInspectable>> {
+        let this = &windows_core::Interface::cast::<IListViewBase>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).SelectedItems)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetCanDragItems(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IListViewBase>(self)?;
         unsafe {
@@ -14875,6 +14972,17 @@ impl ListView {
                 token__,
                 windows_core::Interface::vtable(this).RemoveSelectionChanged,
             ))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -15353,6 +15461,18 @@ impl ListViewBase {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SelectedItems(
+        &self,
+    ) -> windows_core::Result<windows_collections::IVector<windows_core::IInspectable>> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectedItems)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetCanDragItems(&self, value: bool) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetCanDragItems)(
@@ -15475,6 +15595,17 @@ impl ListViewBase {
                 token__,
                 windows_core::Interface::vtable(this).RemoveSelectionChanged,
             ))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -15966,25 +16097,15 @@ impl ListViewItem {
             ))
         }
     }
-    pub fn IsSelected(&self) -> windows_core::Result<bool> {
-        let this = &windows_core::Interface::cast::<ISelectorItem>(self)?;
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
             let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).IsSelected)(
+            (windows_core::Interface::vtable(this).DesiredSize)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
             .map(|| result__)
-        }
-    }
-    pub fn SetIsSelected(&self, value: bool) -> windows_core::Result<()> {
-        let this = &windows_core::Interface::cast::<ISelectorItem>(self)?;
-        unsafe {
-            (windows_core::Interface::vtable(this).SetIsSelected)(
-                windows_core::Interface::as_raw(this),
-                value,
-            )
-            .ok()
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -16790,6 +16911,17 @@ impl MenuFlyoutItem {
             windows_core::imp::from_abi(result__)
         })
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -17258,6 +17390,17 @@ impl MenuFlyoutItemBase {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -17753,6 +17896,17 @@ impl MenuFlyoutSeparator {
             let _ = &derived__;
             windows_core::imp::from_abi(result__)
         })
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
@@ -18284,6 +18438,17 @@ impl MenuFlyoutSubItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -19077,6 +19242,17 @@ impl NavigationView {
             windows_core::imp::from_abi(result__)
         })
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -19674,27 +19850,6 @@ impl NavigationViewItem {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
-    pub fn IsSelected(&self) -> windows_core::Result<bool> {
-        let this = &windows_core::Interface::cast::<INavigationViewItemBase2>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).IsSelected)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .map(|| result__)
-        }
-    }
-    pub fn SetIsSelected(&self, value: bool) -> windows_core::Result<()> {
-        let this = &windows_core::Interface::cast::<INavigationViewItemBase2>(self)?;
-        unsafe {
-            (windows_core::Interface::vtable(this).SetIsSelected)(
-                windows_core::Interface::as_raw(this),
-                value,
-            )
-            .ok()
-        }
-    }
     pub fn new() -> windows_core::Result<Self> {
         Self::INavigationViewItemFactory(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -19724,6 +19879,17 @@ impl NavigationViewItem {
             let _ = &derived__;
             windows_core::imp::from_abi(result__)
         })
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
@@ -20342,6 +20508,17 @@ impl Panel {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -21164,16 +21341,6 @@ impl ScrollViewer {
             ))
         }
     }
-    pub fn ExtentHeight(&self) -> windows_core::Result<f64> {
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(self).ExtentHeight)(
-                windows_core::Interface::as_raw(self),
-                &mut result__,
-            )
-            .map(|| result__)
-        }
-    }
     pub fn ChangeViewWithOptionalAnimation(
         &self,
         horizontaloffset: Option<f64>,
@@ -21194,6 +21361,17 @@ impl ScrollViewer {
                 windows_core::Param::param(verticaloffset__.as_ref()).abi(),
                 windows_core::Param::param(zoomfactor__.as_ref()).abi(),
                 disableanimation,
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
                 &mut result__,
             )
             .map(|| result__)
@@ -21926,6 +22104,17 @@ impl StackPanel {
             windows_core::imp::from_abi(result__)
         })
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -22570,6 +22759,17 @@ impl TextBlock {
                 end.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
@@ -23252,6 +23452,17 @@ impl TextBox {
             let _ = &derived__;
             windows_core::imp::from_abi(result__)
         })
+    }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
@@ -24019,6 +24230,17 @@ impl TitleBar {
             windows_core::imp::from_abi(result__)
         })
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -24615,6 +24837,17 @@ impl ToggleMenuFlyoutItem {
             windows_core::imp::from_abi(result__)
         })
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -25135,6 +25368,17 @@ impl ToggleSwitch {
             ))
         }
     }
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DesiredSize)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -25611,6 +25855,16 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(UIElement, DependencyObject);
 impl UIElement {
+    pub fn DesiredSize(&self) -> windows_core::Result<Size> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).DesiredSize)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetAllowDrop(&self, value: bool) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetAllowDrop)(

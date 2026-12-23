@@ -440,6 +440,9 @@ mod windows {
         bench.settle();
         probe::release();
         bench.probe.wait(Duration::from_millis(600));
+        eprintln!("{:?}", bench.lines());
+        bench.probe.wait(Duration::from_millis(3000));
+        eprintln!("{:?}", bench.lines());
         let changes = bench.changes();
         let moves = changes
             .iter()
