@@ -160,7 +160,6 @@ mod windows {
     const LETTER_L: u16 = 0x4C;
     const PAD_2: u16 = 0x62;
     const F4: u16 = 0x73;
-    const F4: u16 = 0x73;
     const F10: u16 = 0x79;
 
     /// The shell, with a screen that stands in for the application.
