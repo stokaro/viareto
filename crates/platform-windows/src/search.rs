@@ -96,7 +96,6 @@ impl Finder {
                     return Ok(());
                 }
                 let typed = field.Text()?.to_string_lossy();
-                eprintln!("DIAG changed: '{typed}'");
                 let known = read(surface, |form| {
                     let empty = form.search.as_ref().map(|search| search.empty.clone());
                     Some((hits(form, &typed), empty.unwrap_or_default()))
@@ -121,12 +120,7 @@ impl Finder {
         keep(field.QuerySubmitted(handler(
             move |field: &AutoSuggestBox, event: &AutoSuggestBoxQuerySubmittedEventArgs| {
                 let chosen = event.ChosenSuggestion().ok();
-                eprintln!(
-                    "DIAG submitted: chosen {}, control {:?}, inner {:?}",
-                    chosen.is_some(),
-                    field.Text()?,
-                    inner(&field.cast()?).map(|inner| inner.Text().map(|t| t.to_string_lossy()))
-                );
+                let inner = inner(&field.cast()?);
                 let hit = match &chosen {
                     Some(line) => {
                         let key = key_of(line);
@@ -134,14 +128,20 @@ impl Finder {
                         found.iter().find(|hit| Some(hit.key()) == key).cloned()
                     }
                     None => {
-                        let inner = inner(&field.cast()?).map(|inner| inner.Text());
-                        let typed = inner.unwrap_or_else(|| field.Text())?;
+                        let typed = match &inner {
+                            Some(inner) => inner.Text(),
+                            None => field.Text(),
+                        }?;
                         let typed = typed.to_string_lossy();
                         read(surface, |form| hits(form, &typed).into_iter().next())
                     }
                 };
                 let Some(hit) = hit else { return Ok(()) };
                 field.SetText(&text(""))?;
+                // It would give the control its text back.
+                if let Some(inner) = &inner {
+                    inner.SetText(&text(""))?;
+                }
                 fill(field, Vec::new())?;
                 found.borrow_mut().clear();
                 // The field takes the keyboard back at the end of this event.

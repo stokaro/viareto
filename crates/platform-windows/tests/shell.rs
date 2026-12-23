@@ -490,6 +490,8 @@ mod windows {
         probe::keys(&[RETURN]);
         bench.wait_for_focus("unwrap");
         bench.quiet();
+        let is_left = |line: &String| line.ends_with(" = redirect");
+        assert!(!bench.lines().iter().any(is_left), "{:?}", bench.lines());
 
         search(bench, "xyz");
         assert!(bench.probe.has_text("No setting has these words"));
