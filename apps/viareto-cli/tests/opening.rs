@@ -94,7 +94,7 @@ struct Desk {
 
 impl Desk {
     fn new(settings: &Value) -> Desk {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = platform::folder().unwrap();
         let mut settings = settings.clone();
         settings["schema_version"] = json!(1);
         settings["primary"] = json!({ "type": "browser", "browser": ID });
@@ -106,15 +106,25 @@ impl Desk {
         Desk { folder, fake }
     }
 
+    /// A link that goes to another browser by mistake can wait forever for
+    /// somebody who allows that browser to start.
     fn run(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
+        let child = Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
             .args(arguments)
             .env("VIARETO_DATA_DIR", self.folder.path())
             .env("XDG_DATA_DIRS", self.folder.path().join("share"))
             .env("XDG_DATA_HOME", self.folder.path().join("home"))
             .stdin(Stdio::null())
-            .output()
-            .expect("the program starts")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the program starts");
+        let (done, output) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait_with_output()));
+        output
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("{arguments:?} does not end"))
+            .expect("the program ends")
     }
 
     /// Runs a command that succeeds and returns its document.
@@ -174,6 +184,7 @@ impl Drop for Desk {
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
+    pub use tempfile::tempdir as folder;
 
     pub fn install(folder: &Path) -> PathBuf {
         let fake = folder.join(FAKE);
@@ -209,6 +220,11 @@ mod platform {
         );
     }
 
+    /// macOS starts an app from a temporary folder but does not list it.
+    pub fn folder() -> std::io::Result<tempfile::TempDir> {
+        tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+    }
+
     pub fn install(folder: &Path) -> PathBuf {
         let bundle = folder.join("Fake.app");
         let contents = bundle.join("Contents");
@@ -225,6 +241,12 @@ mod platform {
                  <key>CFBundleURLName</key><string>Web page</string>\
                  <key>CFBundleURLSchemes</key><array>\
                  <string>http</string><string>https</string></array></dict></array>\
+                 <key>CFBundleDocumentTypes</key><array><dict>\
+                 <key>CFBundleTypeRole</key><string>Viewer</string>\
+                 <key>LSItemContentTypes</key><array><string>public.html</string></array>\
+                 </dict></array>\
+                 <key>NSUserActivityTypes</key><array>\
+                 <string>NSUserActivityTypeBrowsingWeb</string></array>\
                  <key>LSUIElement</key><true/></dict></plist>"
             ),
         )
@@ -243,6 +265,7 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::*;
+    pub use tempfile::tempdir as folder;
     use windows_registry::CURRENT_USER;
 
     fn key() -> String {
