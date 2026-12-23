@@ -255,26 +255,37 @@ fn key(code: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
+fn stroke(code: u16, up: bool) -> INPUT {
+    // SAFETY: the function takes any number.
+    let scan = unsafe { MapVirtualKeyW(u32::from(code), MAPVK_VK_TO_VSC) };
+    // The arrows and the keys around them, the Windows keys.
+    let is_extended = matches!(code, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C);
+    let mut flags = KEYBD_EVENT_FLAGS::default();
+    if is_extended {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    key(VIRTUAL_KEY(code), scan as u16, flags)
+}
+
 /// Presses keys by their virtual codes, one while the ones before it are
 /// down.
 pub fn keys(codes: &[u16]) {
-    let input = |code: u16, up: bool| {
-        // SAFETY: the function takes any number.
-        let scan = unsafe { MapVirtualKeyW(u32::from(code), MAPVK_VK_TO_VSC) };
-        // The arrows and the keys around them, the Windows keys.
-        let is_extended = matches!(code, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C);
-        let mut flags = KEYBD_EVENT_FLAGS::default();
-        if is_extended {
-            flags |= KEYEVENTF_EXTENDEDKEY;
-        }
-        if up {
-            flags |= KEYEVENTF_KEYUP;
-        }
-        key(VIRTUAL_KEY(code), scan as u16, flags)
-    };
-    let mut inputs: Vec<INPUT> = codes.iter().map(|code| input(*code, false)).collect();
-    inputs.extend(codes.iter().rev().map(|code| input(*code, true)));
+    let mut inputs: Vec<INPUT> = codes.iter().map(|code| stroke(*code, false)).collect();
+    inputs.extend(codes.iter().rev().map(|code| stroke(*code, true)));
     send(&inputs);
+}
+
+/// Presses a key that stays down. Another call is what the keyboard sends
+/// while the user holds it.
+pub fn hold(code: u16) {
+    send(&[stroke(code, false)]);
+}
+
+pub fn let_go(code: u16) {
+    send(&[stroke(code, true)]);
 }
 
 /// Types a text, whatever the keyboard has.

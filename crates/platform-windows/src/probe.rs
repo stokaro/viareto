@@ -17,7 +17,9 @@ use crate::native::hand::{self, Reader, Seen, Way};
 use crate::native::win32;
 use crate::shell::{self, on_main};
 
-pub use crate::native::hand::{keys, point, press as press_pointer, release, stranger, write};
+pub use crate::native::hand::{
+    hold, keys, let_go, point, press as press_pointer, release, stranger, write,
+};
 
 pub struct Probe {
     reader: Reader,
@@ -52,6 +54,11 @@ impl Probe {
     fn handle(&self, surface: Surface) -> Option<u64> {
         ask(move || {
             let window = shell::with(|state| {
+                if let Some(panel) = &state.picker
+                    && surface == Surface::Picker
+                {
+                    return panel.frame.as_ref().map(|_| panel.window.clone());
+                }
                 let mut windows = state.windows.iter();
                 let window = windows.find(|window| window.frame.surface == surface)?;
                 Some(window.window.clone())
@@ -228,6 +235,12 @@ impl Probe {
 
     pub fn frame(&self, surface: Surface) -> Option<[i32; 4]> {
         hand::frame(self.handle(surface)?).ok()
+    }
+
+    /// The part of the screen for windows, where the pointer is.
+    pub fn area(&self) -> (i32, i32, i32, i32, f64) {
+        let area = win32::area_at(win32::pointer());
+        (area.left, area.top, area.right, area.bottom, area.scale)
     }
 
     /// Gives the window a size, in points of the usual scale.

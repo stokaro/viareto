@@ -29,8 +29,9 @@ mod windows {
     use viareto_platform_windows::{WindowsShell, run};
     use viareto_ui_model::{
         self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
-        Dialog, Entry, Event, Form, Item, Items, Key, Page, Recorder, Reorder, Row, Screen,
-        Section, Shell as _, Shortcut, Signal, Size, Surface, TextField, TextKind, Tone, samples,
+        Dialog, Entry, Event, Form, Item, Items, Key, KeyName, Modifier, Page, Picker, PickerEntry,
+        Recorder, Reorder, Row, Screen, Section, Shell as _, Shortcut, Signal, Size, Surface,
+        TextField, TextKind, Tone, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -43,7 +44,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 13] = [
+    const CASES: [(&str, Uses, Case); 20] = [
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         (
@@ -81,10 +82,42 @@ mod windows {
             Uses::Reader,
             every_page_fits_a_narrow_window,
         ),
+        ("the picker is drawn", Uses::Reader, the_picker_is_drawn),
+        (
+            "the picker takes the keys",
+            Uses::Hands,
+            the_picker_takes_the_keys,
+        ),
+        (
+            "every question starts at its own entry",
+            Uses::Hands,
+            every_question_starts_at_its_own_entry,
+        ),
+        (
+            "a key that stays down chooses once",
+            Uses::Hands,
+            a_key_that_stays_down_chooses_once,
+        ),
+        (
+            "the next question keeps the keyboard",
+            Uses::Hands,
+            the_next_question_keeps_the_keyboard,
+        ),
+        (
+            "the picker is at the pointer",
+            Uses::Hands,
+            the_picker_is_at_the_pointer,
+        ),
+        (
+            "the held keys are explained",
+            Uses::Hands,
+            the_held_keys_are_explained,
+        ),
     ];
 
     const SETTINGS: Surface = Surface::Settings;
     const EDITOR: Surface = Surface::RuleEditor;
+    const PICKER: Surface = Surface::Picker;
     const FORMS: [Surface; 4] = [
         Surface::Settings,
         Surface::RuleEditor,
@@ -104,8 +137,14 @@ mod windows {
     const UP: u16 = 0x26;
     const DOWN: u16 = 0x28;
     const DELETE: u16 = 0x2E;
-    const F4: u16 = 0x73;
+    const RIGHT: u16 = 0x27;
+    const DIGIT_1: u16 = 0x31;
+    const LETTER_C: u16 = 0x43;
+    const LETTER_F: u16 = 0x46;
     const LETTER_L: u16 = 0x4C;
+    const PAD_2: u16 = 0x62;
+    const F4: u16 = 0x73;
+    const F10: u16 = 0x79;
 
     /// The shell, with a screen that stands in for the application.
     struct Bench {
@@ -116,7 +155,7 @@ mod windows {
 
     impl Bench {
         fn open(&mut self, surface: Surface, content: Content) {
-            for surface in FORMS {
+            for surface in FORMS.into_iter().chain([PICKER]) {
                 WindowsShell.hide(surface);
             }
             self.settle();
@@ -124,6 +163,10 @@ mod windows {
             WindowsShell.show(screen.frame());
             self.screen = Some(screen);
             self.probe.wait(Duration::from_millis(400));
+            if surface == PICKER {
+                self.signals();
+                return;
+            }
             // Windows gives the keyboard to the window that the user clicks.
             let [left, top, _, _] = self.probe.frame(surface).expect("a window");
             probe::point((left + 200, top + 16));
@@ -662,6 +705,246 @@ mod windows {
         }
     }
 
+    /// The sample, with the shortcut that the application gives it on
+    /// Windows.
+    fn sample_picker() -> Picker {
+        let Content::Picker(mut picker) = samples::content(PICKER) else {
+            unreachable!("the sample of the picker");
+        };
+        let copy = Shortcut::new(&[Modifier::Control], KeyName::Character('c'));
+        picker.actions[0].button.shortcut = Some(copy);
+        picker
+    }
+
+    /// Asks again, as the application does for the next link.
+    fn ask(bench: &mut Bench, picker: Picker) {
+        bench.open(PICKER, Content::Picker(picker));
+    }
+
+    fn the_picker_is_drawn(bench: &mut Bench) {
+        let mut picker = sample_picker();
+        ask(bench, picker.clone());
+        let (title, lines) = bench.probe.read(PICKER);
+        assert_eq!(title, picker.label);
+        for entry in &picker.entries {
+            assert!(bench.probe.has(PICKER, entry.key.as_str()));
+            assert!(lines.contains(&format!("<{}>", entry.label)), "{lines:?}");
+        }
+        assert!(lines.contains(&picker.link.clone().expect("a link")));
+        // The number of links, once.
+        let note = &picker.note.clone().expect("a note").1;
+        let notes = lines.iter().filter(|line| *line == note);
+        assert_eq!(notes.count(), 1, "{lines:?}");
+        assert!(bench.probe.press(PICKER, "firefox"));
+        assert_eq!(bench.changes(), [pressed("firefox")]);
+        // Many entries take several rows, and all of them are on the screen.
+        let entry = picker.entries[0].clone();
+        picker.entries = (0..40)
+            .map(|at| PickerEntry {
+                key: Key::new(format!("entry/{at}")),
+                ..entry.clone()
+            })
+            .collect();
+        ask(bench, picker);
+        let (left, top, right, bottom, _) = bench.probe.area();
+        for at in 0..40 {
+            let bounds = bench.probe.bounds(PICKER, &format!("entry/{at}"));
+            let [from, above, to, below] = bounds.expect("an entry");
+            assert!(from >= left && to <= right && above >= top && below <= bottom);
+        }
+    }
+
+    fn the_picker_takes_the_keys(bench: &mut Bench) {
+        let picker = sample_picker();
+        let key = |at: usize| picker.entries[at].key.to_string();
+        let focus = picker.focus.clone().expect("an entry with the focus");
+        ask(bench, picker.clone());
+        assert_eq!(bench.probe.focused().as_deref(), Some(focus.as_str()));
+        probe::keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(focus.as_str())]);
+        probe::keys(&[DIGIT_1]);
+        assert_eq!(bench.changes(), [pressed(&key(0))]);
+        probe::keys(&[PAD_2]);
+        assert_eq!(bench.changes(), [pressed(&key(1))]);
+        probe::keys(&[LETTER_F]);
+        assert_eq!(bench.changes(), [pressed(&key(0))]);
+        probe::keys(&[CONTROL, DIGIT_1 + 1]);
+        let control = Change::Pressed(vec![Modifier::Control]);
+        assert_eq!(bench.changes(), [(key(1), control.clone())]);
+        probe::keys(&[ALT, DIGIT_1]);
+        let alt = Change::Pressed(vec![Modifier::Alt]);
+        assert_eq!(bench.changes(), [(key(0), alt)]);
+        probe::keys(&[CONTROL, LETTER_C]);
+        assert_eq!(bench.changes(), [("copy".to_owned(), control)]);
+        // Alt alone opens the menu of a window elsewhere.
+        probe::keys(&[ALT]);
+        probe::keys(&[DIGIT_1]);
+        assert_eq!(bench.changes(), [pressed(&key(0))]);
+        // The focus goes around at the ends.
+        let at = picker.entries.iter().position(|entry| entry.key == focus);
+        let at = at.expect("the entry with the focus");
+        let count = picker.entries.len();
+        for (codes, step) in [
+            (&[RIGHT][..], 1),
+            (&[TAB], 2),
+            (&[CONTROL, TAB], 3),
+            (&[SHIFT, TAB], 2),
+        ] {
+            probe::keys(codes);
+            bench.settle();
+            let focused = bench.probe.focused();
+            assert_eq!(focused, Some(key((at + step) % count)), "{codes:?}");
+        }
+        probe::keys(&[SPACE]);
+        assert_eq!(bench.changes(), [pressed(&key((at + 2) % count))]);
+        for codes in [&[ESCAPE][..], &[ALT, F4]] {
+            probe::keys(codes);
+            let actions = bench.events().into_iter().map(|event| event.action);
+            assert_eq!(actions.collect::<Vec<_>>(), [Action::Dismissed]);
+        }
+        // An update of the question leaves the focus where the user put it.
+        probe::keys(&[RIGHT]);
+        bench.settle();
+        let before = bench.probe.focused();
+        let mut more = picker.clone();
+        more.note = Some((Tone::Plain, "3 links".into()));
+        if let Some(frame) = bench.screen().update(Content::Picker(more), None) {
+            WindowsShell.show(&frame.clone());
+        }
+        bench.settle();
+        assert!(bench.says("3 links"), "{:?}", bench.lines());
+        assert_eq!(bench.probe.focused(), before);
+    }
+
+    /// Return must choose the same entry for every link.
+    fn every_question_starts_at_its_own_entry(bench: &mut Bench) {
+        let picker = sample_picker();
+        for _ in 0..3 {
+            for entry in &picker.entries {
+                let mut picker = picker.clone();
+                picker.focus = Some(entry.key.clone());
+                ask(bench, picker);
+                probe::keys(&[RETURN]);
+                assert_eq!(bench.changes(), [pressed(entry.key.as_str())]);
+            }
+        }
+    }
+
+    fn a_key_that_stays_down_chooses_once(bench: &mut Bench) {
+        ask(bench, sample_picker());
+        for _ in 0..5 {
+            probe::hold(DIGIT_1);
+        }
+        assert_eq!(bench.changes().len(), 1);
+        // The next question comes while the key is still down.
+        ask(bench, sample_picker());
+        for _ in 0..5 {
+            probe::hold(DIGIT_1);
+        }
+        assert_eq!(bench.changes(), []);
+        probe::let_go(DIGIT_1);
+        probe::keys(&[DIGIT_1]);
+        assert_eq!(bench.changes().len(), 1);
+    }
+
+    /// The browser of the first link comes to the front while the next link
+    /// waits for its answer.
+    fn the_next_question_keeps_the_keyboard(bench: &mut Bench) {
+        let other = Screen::new(EDITOR, samples::content(EDITOR)).expect("the content fits");
+        // Another window comes to the front. Does the picker get the key?
+        let chooses = |bench: &mut Bench| {
+            WindowsShell.hide(EDITOR);
+            bench.settle();
+            WindowsShell.show(other.frame());
+            bench.probe.wait(Duration::from_millis(500));
+            bench.signals();
+            probe::keys(&[DIGIT_1]);
+            bench.settle();
+            let is_choice =
+                |signal: &Signal| matches!(signal, Signal::Used(event) if event.surface == PICKER);
+            bench.signals().iter().any(is_choice)
+        };
+        ask(bench, sample_picker());
+        // The first question does not fight for the keyboard.
+        WindowsShell.hide(PICKER);
+        bench.probe.wait(Duration::from_millis(1200));
+        ask(bench, sample_picker());
+        assert!(!chooses(bench), "the first question");
+        // The next one does, but not forever: the user may want to go away.
+        ask(bench, sample_picker());
+        for at in 1..=3 {
+            assert!(chooses(bench), "window {at}");
+        }
+        assert!(!chooses(bench), "after three windows");
+        // The application can bring it back.
+        let frame = bench.screen().frame().clone();
+        WindowsShell.show(&frame);
+        bench.probe.wait(Duration::from_millis(400));
+        bench.signals();
+        probe::keys(&[DIGIT_1]);
+        assert_eq!(bench.changes().len(), 1, "after the application showed it");
+        WindowsShell.hide(EDITOR);
+    }
+
+    fn the_picker_is_at_the_pointer(bench: &mut Bench) {
+        let (left, top, right, bottom, scale) = bench.probe.area();
+        let middle = (left + (right - left) / 2, top + (bottom - top) / 3);
+        let gap = (12.0 * scale) as i32;
+        for point in [middle, (left + 5, middle.1), (right - 5, bottom - 10)] {
+            probe::point(point);
+            let start = Instant::now();
+            ask(bench, sample_picker());
+            println!("asked in {:.1?}", start.elapsed());
+            let [from, above, to, below] = bench.probe.frame(PICKER).expect("the picker");
+            assert!(from >= left && to <= right, "{from} to {to}");
+            assert!(above >= top && below <= bottom, "{above} to {below}");
+            let (x, y) = point;
+            assert!((from..=to).contains(&x), "{from} to {to} at {x}");
+            let distance = (above - y).max(y - below);
+            // The shadow of the window takes a few points of its size.
+            let about = gap..=gap + (8.0 * scale) as i32;
+            assert!(about.contains(&distance), "{above} to {below} at {y}");
+        }
+        probe::point(middle);
+    }
+
+    fn the_held_keys_are_explained(bench: &mut Bench) {
+        let mut picker = sample_picker();
+        // The Windows key opens the start menu of the machine.
+        picker.held[0].modifier = Modifier::Control;
+        ask(bench, picker.clone());
+        for held in &picker.held {
+            let code = match held.modifier {
+                Modifier::Control => CONTROL,
+                Modifier::Shift => SHIFT,
+                _ => ALT,
+            };
+            assert!(!bench.says(&held.label), "{}", held.label);
+            probe::hold(code);
+            bench.settle();
+            assert!(bench.says(&held.label), "{}", held.label);
+            if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
+                let name = format!("held-{:?}.png", held.modifier);
+                bench.probe.picture(PICKER, &Path::new(&folder).join(name));
+            }
+            probe::let_go(code);
+            bench.settle();
+        }
+        assert_eq!(bench.changes(), []);
+        // Each entry has the menu of the description.
+        probe::keys(&[SHIFT, F10]);
+        bench.probe.wait(Duration::from_millis(400));
+        let labels = [
+            "Open in New Window",
+            "Open in Private Window",
+            "Always Open links.example Here",
+        ];
+        assert_eq!(bench.probe.menu(), labels);
+        assert!(bench.probe.choose(labels[1]));
+        bench.settle();
+        assert_eq!(bench.changes(), [pressed("firefox/private")]);
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
         std::fs::create_dir_all(folder).expect("a folder for the pictures");
         for surface in FORMS {
@@ -676,6 +959,15 @@ mod windows {
                 bench.probe.picture(surface, &file);
                 println!("{}", file.display());
             }
+        }
+        let (left, top, right, bottom, _) = bench.probe.area();
+        for size in [Size::Small, Size::Medium, Size::Large] {
+            probe::point(((left + right) / 2, (top + bottom) / 3));
+            let mut picker = sample_picker();
+            picker.icon_size = size;
+            ask(bench, picker);
+            let file = folder.join(format!("picker-{size:?}-{look}.png").to_lowercase());
+            bench.probe.picture(PICKER, &file);
         }
         for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
             if !FORMS.contains(&surface) {
