@@ -262,6 +262,85 @@ mod on {
         );
     }
 
+    fn powershell(script: &str) -> String {
+        let output = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .output()
+            .expect("PowerShell runs");
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    /// The shortcut in the start menu says how a browser starts an app that it
+    /// made from a page. Only the user of the test sees it, for a moment.
+    fn a_page_opens_in_a_web_app(system: &System, program: &Path, folder: &Path) {
+        struct Shortcut(PathBuf);
+        impl Drop for Shortcut {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+
+        let folder = folder.join("web app");
+        fs::create_dir(&folder).unwrap();
+        let fake = folder.join(format!("{FAKE}.exe"));
+        fs::copy(program, &fake).unwrap();
+        let log = folder.join("log");
+        let name = format!("Viareto Test {}", std::process::id());
+        let menu = PathBuf::from(std::env::var_os("APPDATA").expect("a user"))
+            .join(r"Microsoft\Windows\Start Menu\Programs");
+        let shortcut = Shortcut(menu.join(format!("{name}.lnk")));
+        powershell(&format!(
+            "$l = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); \
+             $l.TargetPath = '{}'; \
+             $l.Arguments = ' --profile-directory=\"Profile 2\" --app-id=abc \
+             --app-url=https://chat.example/app/ --app-launch-source=4'; $l.Save()",
+            shortcut.0.display(),
+            fake.display()
+        ));
+        assert!(shortcut.0.is_file());
+        // The shell needs a moment to see it.
+        let id = powershell(&format!(
+            "foreach ($n in 1..60) {{ \
+             $all = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items(); \
+             $app = $all | Where-Object Name -eq '{name}'; if ($app) {{ $app.Path; break }}; \
+             Start-Sleep -Milliseconds 500 }}"
+        ));
+        assert!(!id.is_empty(), "the start menu does not show {name}");
+
+        let app = system
+            .app_at(&Path::new("shell:AppsFolder").join(&id))
+            .expect("the app is installed");
+        assert_eq!((app.id.as_str(), &app.name), (id.as_str(), &name));
+        assert!(app.is_web_app);
+        assert_eq!(system.app(&app.id).as_ref(), Some(&app));
+
+        let place = Place::App { app };
+        let link = |text: &str| Link::parse(text).expect("a link");
+        let open = |links: &[Link], count| {
+            let _ = fs::remove_file(&log);
+            system
+                .open(&place, links, OpenOptions::default())
+                .map(|()| lines(&log, count))
+        };
+        let start = ["--profile-directory=Profile 2", "--app-id=abc"];
+        assert_eq!(open(&[], 2).unwrap(), start);
+        let pages = [
+            "https://chat.example/a?q=\"a b\"&x=\\",
+            "https://chat.example/b",
+        ];
+        let expected: Vec<String> = pages
+            .iter()
+            .flat_map(|page| {
+                let page = format!("--app-launch-url-for-shortcuts-menu-item={page}");
+                [start[0].to_owned(), start[1].to_owned(), page]
+            })
+            .collect();
+        assert_eq!(open(&pages.map(link), 6).unwrap(), expected);
+        let error = open(&[link(pages[1]), link("https://b.example/")], 0).unwrap_err();
+        assert_eq!(error.opened, 1);
+        assert_eq!(error.error.0, "it opens only pages of https://chat.example");
+    }
+
     pub fn main() -> ExitCode {
         let program = std::env::current_exe().expect("this program has a path");
         if program.file_stem().is_some_and(|name| name == FAKE) {
@@ -367,6 +446,7 @@ mod on {
         an_app_opens_links_of_its_own(&system, &reader, &copy.join("log"));
         a_browser_does_not_hold_the_output(&root, &program, folder.path());
         a_packaged_browser_has_its_profiles(&root, &program, folder.path());
+        a_page_opens_in_a_web_app(&system, &program, folder.path());
         println!("the fake browser got every link unchanged");
         ExitCode::SUCCESS
     }

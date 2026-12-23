@@ -417,7 +417,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .ports
                 .catalog
                 .app_at(&path)
-                .ok_or_else(|| format!("{} is no app that takes links.", path.display())),
+                .ok_or_else(|| "The chosen app takes no links.".to_owned()),
             by,
         },
         Job::TryScript {
