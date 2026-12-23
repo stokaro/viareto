@@ -117,7 +117,8 @@ Three options on the page Links change what the user copies: they remove trackin
 
 - Only a text that is one link and nothing else changes.
 - The other formats on the clipboard stay, in their order. A web address, HTML, RTF and the lists of links that browsers write get the new link in place of the old one.
-- What a password manager marks as secret or as there for a moment is left alone, and so is what arrives from the user's other devices.
+- What a password manager marks as secret or as there for a moment is left alone, and so is what arrives from the user's other devices. Windows does not say where a content came from, so there the last part does not hold.
+- On Windows a content with a picture that only the system can draw, such as the one that Word adds, stays as it is, because that picture would be lost.
 - What was on the clipboard before the option was on stays as it is.
 
 The music services are Spotify, Apple Music, Tidal, Deezer and, for songs only, YouTube Music. The link for all of them is one to song.link or album.link, a site of another company. Viareto makes it from the link and asks nobody. The site learns about it when somebody opens the link.
