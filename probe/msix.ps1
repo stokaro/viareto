@@ -56,25 +56,25 @@ function Site { New-Item site\app -ItemType Directory -Force | Out-Null
   foreach ($n in 192, 512) { $b = New-Object Drawing.Bitmap $n, $n; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Teal); $b.Save("$PWD\site\app\$n.png", [Drawing.Imaging.ImageFormat]::Png) } }
 Site
 $server = Start-Process python -ArgumentList "-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "site" -PassThru -WindowStyle Hidden -RedirectStandardError site.log -RedirectStandardOutput site.out
-function Windows($name) { Get-Process $name -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "  $($_.Id) '$($_.MainWindowTitle)' $($_.Path)" } }
+function Shown($name) { Get-Process $name -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "  $($_.Id) '$($_.MainWindowTitle)' $($_.Path)" } }
 function Lines($name) { Get-CimInstance Win32_Process -Filter "name='$name.exe'" | Where-Object { $_.CommandLine -notmatch "contentproc|--type=" } | ForEach-Object { "  $($_.ProcessId) $($_.CommandLine)" } }
-function Data { foreach ($p in "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)", "$env:APPDATA\Mozilla") { Get-ChildItem $p -Recurse -Filter profiles.ini -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)"; (Get-Content $_.FullName | Select-String "^Path|^\[Install").Line | ForEach-Object { "    $_" } } } }
+function Stored { foreach ($p in "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)", "$env:APPDATA\Mozilla") { Get-ChildItem $p -Recurse -Filter profiles.ini -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)"; (Get-Content $_.FullName | Select-String "^Path|^\[Install").Line | ForEach-Object { "    $_" } } } }
 function Seen { Start-Sleep 1; "  asked: $((Get-Content site.log | Select-String 'GET (\S+html\S*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) -join ' ')" }
-"== before"; Data
+"== before"; Stored
 "== the program itself, closed: $program $(Test-Path $program)"
 try { $p = Start-Process $program -ArgumentList "http://localhost:8080/one.html" -PassThru -ErrorAction Stop; Start-Sleep 15; "  exited $($p.HasExited) $($p.ExitCode)" } catch { "  $_" }
-Windows firefox; Lines firefox; Data; Seen
+Shown firefox; Lines firefox; Stored; Seen
 "== the program itself, it runs"
 try { $p = Start-Process $program -ArgumentList "-new-window", "http://localhost:8080/two.html" -PassThru -ErrorAction Stop; Start-Sleep 5; "  exited $($p.HasExited) $($p.ExitCode)" } catch { "  $_" }
-Windows firefox; Lines firefox; Seen
+Shown firefox; Lines firefox; Seen
 "== activation while the program itself runs"
-"  " + [Shell]::Activate($user, '"http://localhost:8080/three.html?a=%20b&c=d"'); Start-Sleep 5; Windows firefox; Lines firefox; Seen
+"  " + [Shell]::Activate($user, '"http://localhost:8080/three.html?a=%20b&c=d"'); Start-Sleep 5; Shown firefox; Lines firefox; Seen
 $mine = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program }; $mine | Stop-Process -Force; Start-Sleep 3
 "== activation, closed"
-"  " + [Shell]::Activate($user, "http://localhost:8080/four.html"); Start-Sleep 12; Windows firefox; Lines firefox; Data; Seen
+"  " + [Shell]::Activate($user, "http://localhost:8080/four.html"); Start-Sleep 12; Shown firefox; Lines firefox; Stored; Seen
 "== the program itself while the activated one runs"
 try { $p = Start-Process $program -ArgumentList "http://localhost:8080/five.html" -PassThru -ErrorAction Stop; Start-Sleep 5; "  exited $($p.HasExited) $($p.ExitCode)" } catch { "  $_" }
-Windows firefox; Lines firefox; Seen
+Shown firefox; Lines firefox; Seen
 $mine = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program }; $mine | Stop-Process -Force; Start-Sleep 3
 
 "== web apps"
@@ -94,7 +94,7 @@ foreach ($file in $new) { $link = $shell.CreateShortcut($file.FullName); "  $($f
 "  handlers of https"; [Shell]::Handlers("https") | ForEach-Object { "    $_" }
 Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { "  uninstall $($_.PSChildName)"; $k = $_; $k.GetValueNames() | ForEach-Object { "    $_ = $($k.GetValue($_))" } }
 foreach ($file in $new | Where-Object { $_.Name -match "Chat" }) { $link = $shell.CreateShortcut($file.FullName)
-  "== $($link.TargetPath) the link after the arguments"; Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) http://localhost:8080/app/room7.html?last"; Start-Sleep 5; Windows chrome; Windows msedge; Seen
-  "== $($link.TargetPath) the link in the switch"; Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) --app-launch-url-for-shortcuts-menu-item=http://localhost:8080/app/room7.html?switch"; Start-Sleep 5; Windows chrome; Windows msedge; Seen }
+  "== $($link.TargetPath) the link after the arguments"; Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) http://localhost:8080/app/room7.html?last"; Start-Sleep 5; Shown chrome; Shown msedge; Seen
+  "== $($link.TargetPath) the link in the switch"; Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) --app-launch-url-for-shortcuts-menu-item=http://localhost:8080/app/room7.html?switch"; Start-Sleep 5; Shown chrome; Shown msedge; Seen }
 Stop-Process -Id $server.Id
 exit 0
