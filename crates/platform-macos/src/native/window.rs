@@ -704,6 +704,11 @@ struct Focus {
     typed: Option<(String, NSRange)>,
 }
 
+/// The key of the control with the focus.
+pub fn focused(window: &NSWindow) -> Option<String> {
+    Focus::of(window).key
+}
+
 impl Focus {
     fn of(window: &NSWindow) -> Focus {
         let first = window.firstResponder();

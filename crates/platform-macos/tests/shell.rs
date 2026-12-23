@@ -397,6 +397,15 @@ mod mac {
         assert!(bench.lines().is_empty());
     }
 
+    fn tab_goes_into_another_page(bench: &mut Bench) {
+        bench.settings("general", |_| {});
+        for page in ["browsers", "links", "rules", "general"] {
+            eprintln!("{page}: before {:?}", bench.probe.tab(SETTINGS));
+            bench.update(|form| form.page = page.into(), None);
+            for _ in 0..3 { eprintln!("   tab {:?}", bench.probe.tab(SETTINGS)); }
+        }
+    }
+
     fn an_update_puts_the_controls_back(bench: &mut Bench) {
         bench.settings("links", |_| {});
         assert!(bench.probe.press(SETTINGS, "clean"));
@@ -1186,6 +1195,7 @@ mod mac {
                 "real_keys_open_and_close_the_menu",
                 real_keys_open_and_close_the_menu as fn(&mut Bench),
             ),
+            ("tab_goes_into_another_page", tab_goes_into_another_page),
             ("real_keys_are_recorded", real_keys_are_recorded),
         ] {
             test(&mut bench);
