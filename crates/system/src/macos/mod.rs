@@ -243,9 +243,85 @@ fn open_arguments(
             open.push("--args".to_owned());
             open.extend(arguments);
         }
-        None => open.extend(links.iter().map(Link::to_string)),
+        None => open.extend(links.iter().map(escaped)),
     }
     open
+}
+
+/// The link in the form that `open` passes on as it is.
+///
+/// `open` escapes what an address may not contain. On macOS 15 it then escapes
+/// the percent signs too, so `%20` beside a `|` arrives as `%2520`, which is
+/// another address. macOS 27 leaves the escapes alone. This does what macOS 27
+/// does, and there is nothing left for `open` to change.
+fn escaped(link: &Link) -> String {
+    let text = link.as_str();
+    let colon = text.find(':').map_or(0, |at| at + 1);
+    let start = if text[colon..].starts_with("//") {
+        colon + 2
+    } else {
+        colon
+    };
+    let end = if start == colon {
+        colon
+    } else {
+        let end = text[start..].find(['/', '\\', '?', '#']);
+        end.map_or(text.len(), |end| start + end)
+    };
+    let mut out = text[..start].to_owned();
+    let (user, host) = match text[start..end].rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, &text[start..end]),
+    };
+    if let Some(user) = user {
+        escape(user, &mut out);
+        out.push('@');
+    }
+    match link.host() {
+        Some(ascii) if !host.is_ascii() => {
+            out.push_str(ascii);
+            let port = host.rsplit_once(':').map(|(_, port)| port);
+            if let Some(port) = port.filter(|port| port.bytes().all(|b| b.is_ascii_digit())) {
+                out.push(':');
+                out.push_str(port);
+            }
+        }
+        _ => out.push_str(host),
+    }
+    let mut rest = &text[end..];
+    // A browser reads it as a slash there.
+    if let Some(path) = rest.strip_prefix('\\') {
+        out.push('/');
+        rest = path;
+    }
+    match rest.split_once('#') {
+        Some((before, fragment)) => {
+            escape(before, &mut out);
+            out.push('#');
+            escape(&fragment.replace('#', "%23"), &mut out);
+        }
+        None => escape(rest, &mut out),
+    }
+    out
+}
+
+/// Escapes the characters that no part of an address may contain, and a
+/// percent sign that starts no escape.
+fn escape(text: &str, out: &mut String) {
+    let bytes = text.as_bytes();
+    let is_digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_hexdigit);
+    for (at, &byte) in bytes.iter().enumerate() {
+        let is_free = match byte {
+            b'%' => is_digit(at + 1) && is_digit(at + 2),
+            b'"' | b'<' | b'>' | b'[' | b']' | b'\\' | b'^' | b'`' | b'{' | b'|' | b'}' => false,
+            _ => byte.is_ascii_graphic(),
+        };
+        if is_free {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
 }
 
 fn run_open(arguments: &[String]) -> Result<(), PortError> {
@@ -524,7 +600,11 @@ mod tests {
         };
         assert_eq!(
             open(&place(None), &links, plain),
-            ["-a", "/Applications/C D.app", link.as_str()]
+            [
+                "-a",
+                "/Applications/C D.app",
+                "https://a.example/?q=%22x%20y%22&z='$(id)'"
+            ]
         );
         assert_eq!(
             open(&place(None), &[], behind),
@@ -542,6 +622,46 @@ mod tests {
                 link.as_str()
             ]
         );
+    }
+
+    /// The right side is what `open` of macOS 27.3 makes of the left one.
+    #[test]
+    fn a_link_for_open_has_only_what_an_address_may_have() {
+        for (link, wanted) in [
+            ("https://a.example/one%20two?x=%2F", None),
+            ("https://a.example/one%20two?q='a'(b)*!$,;:@&=+~#a%23", None),
+            ("https://[::1]:8080/one%20two?a=1", None),
+            ("https://me:x@a.example:81/", None),
+            ("tool:do/this?a=1#b", None),
+            (
+                "https://a.example/one%20two|3^`",
+                Some("https://a.example/one%20two%7C3%5E%60"),
+            ),
+            (
+                r#"https://a.example/?q="a b"{<c>}\d"#,
+                Some("https://a.example/?q=%22a%20b%22%7B%3Cc%3E%7D%5Cd"),
+            ),
+            (
+                "https://a.example/[a]?b[]=1",
+                Some("https://a.example/%5Ba%5D?b%5B%5D=1"),
+            ),
+            (
+                "https://a.example/#a#b|",
+                Some("https://a.example/#a%23b%7C"),
+            ),
+            (
+                "https://a.example/ü?q=100%&u=%u0041",
+                Some("https://a.example/%C3%BC?q=100%25&u=%25u0041"),
+            ),
+            (
+                "https://me@ü.example:81/one%20two",
+                Some("https://me@xn--tda.example:81/one%20two"),
+            ),
+            (r"https://a.example\b", Some("https://a.example/b")),
+        ] {
+            let link = Link::parse(link).unwrap();
+            assert_eq!(escaped(&link), wanted.unwrap_or(link.as_str()));
+        }
     }
 
     #[test]

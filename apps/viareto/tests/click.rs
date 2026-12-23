@@ -181,6 +181,49 @@ mod with_a_fake_browser {
     }
 
     #[test]
+    fn the_history_is_written_only_when_it_is_on() {
+        for (keep, is_there) in [(true, true), (false, false)] {
+            let desk = Desk::new(&SETTINGS.replace(
+                "\"rules\"",
+                &format!("\"history\": {{ \"keep\": {keep} }}, \"rules\""),
+            ));
+            let output = desk
+                .command(&["--open-link", "https://a.example/"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(desk.at("history.json").exists(), is_there);
+        }
+    }
+
+    /// The file manager passes the path of a page.
+    #[test]
+    fn a_local_page_opens_by_the_rules() {
+        let desk = Desk::new(&SETTINGS.replace(
+            r#""values": ["secret.example"]"#,
+            r#""values": ["secret.example"] },
+               { "type": "prefix", "values": ["file:///srv/private/"]"#,
+        ));
+        for (path, expected) in [
+            (
+                "/tmp/m\u{e1}j #1.html?a=1",
+                vec!["file:///tmp/m%C3%A1j%20%231.html%3Fa=1"],
+            ),
+            (
+                "/srv/private/a.html",
+                vec!["--private-window", "file:///srv/private/a.html"],
+            ),
+        ] {
+            let _ = fs::remove_file(desk.at("log"));
+            let output = desk.command(&["--open-link", path]).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let mut got = desk.wait_for(expected.len() + 1);
+            got.retain(|line| line != "token=");
+            assert_eq!(got, expected);
+        }
+    }
+
+    #[test]
     fn the_running_program_opens_every_click_once() {
         let desk = Desk::new(SETTINGS);
         let resident = stay(&desk);

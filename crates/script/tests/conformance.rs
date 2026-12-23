@@ -45,6 +45,21 @@ fn every_script_does_what_it_should() {
     }
 }
 
+/// The cases with endless memory end in one way or another. This one ends by
+/// the limit, long before the deadline.
+#[test]
+fn a_script_gets_so_much_memory_and_no_more() {
+    let take = |megabytes: usize| {
+        let script = format!("$.url.hash = new Uint8Array({megabytes} * 1024 * 1024).length");
+        run(&script, PAGE, None).link
+    };
+    assert!(take(32).unwrap().ends_with("#33554432"));
+    let Err(ScriptError::Threw(why)) = take(64) else {
+        panic!("64 megabytes are too much");
+    };
+    assert!(why.contains("memory"), "{why}");
+}
+
 #[test]
 fn the_examples_in_the_documentation_work() {
     let page = include_str!("../../../docs/scripts.md").replace("\r\n", "\n");
