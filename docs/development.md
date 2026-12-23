@@ -71,6 +71,10 @@ VIARETO_TEST_SCREEN=1 xvfb-run -a cargo test -p viareto-platform-linux --all-fea
 
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 
+### Trying the clipboard
+
+The tests of the clipboard that everybody uses overwrite what you copied, so they run only with `VIARETO_TEST_CLIPBOARD` set, as in CI. On Linux they need `xclip` under X11 and `wl-clipboard` under Wayland.
+
 ## Command-line contract
 
 - Every command has `--json`. The document is one JSON object with `schema_version`. Adding a field keeps the version; removing a field or changing its meaning raises it. The exports are JSON files with a version of their own.

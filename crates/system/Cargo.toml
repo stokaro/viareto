@@ -33,6 +33,7 @@ ureq = { workspace = true, features = ["native-tls-no-default"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustls.workspace = true
 ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
+wl-clipboard-rs.workspace = true
 x11rb.workspace = true
 
 [target.'cfg(windows)'.dependencies]
