@@ -7,17 +7,16 @@ function Shoot($name) {
   $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
   $bitmap.Save("$PWD\pics\$name.png")
 }
-$theme = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 (New-Object -ComObject Shell.Application).MinimizeAll()
-$env:VIARETO_TEST_PICTURES = "$PWD\pics"
-if ($env:ONLY) { cargo test -p viareto-platform-windows --all-features --test shell -- $env:ONLY 2>&1 | ForEach-Object { "$_" }; exit 0 }
-cargo test -p viareto-platform-windows --all-features --no-fail-fast 2>&1 | ForEach-Object { "$_" }
+cargo test -p viareto --all-features --no-fail-fast 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 Shoot "end"
-foreach ($look in "light", "dark") {
-  $light = [int]($look -eq "light")
-  Set-ItemProperty $theme AppsUseLightTheme $light
-  Set-ItemProperty $theme SystemUsesLightTheme $light
-  cargo test -q -p viareto-platform-windows --all-features --test shell -- pictures "$PWD\pics" $look 2>&1 | ForEach-Object { "$_" }
+$test = "crates/platform-windows/tests/shell.rs"
+foreach ($round in "waits", "hurries") {
+  if ($round -eq "hurries") { & "C:\Program Files\Git\usr\bin\sed.exe" -i '/CommandButton_100/d' $test }
+  for ($at = 1; $at -le 20; $at++) {
+    $said = cargo test -q -p viareto-platform-windows --all-features --test shell -- "a message is read" 2>&1 | ForEach-Object { "$_" }
+    "$round ${at}: " + (($said | Select-String 'ok: |FAILED|left:|error\[|panicked') -join ' | ')
+  }
 }
 exit $code

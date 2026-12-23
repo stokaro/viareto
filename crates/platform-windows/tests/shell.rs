@@ -1472,6 +1472,8 @@ mod windows {
         tell(bench, Some(alert("The second reason.")));
         assert!(bench.probe.has_text("The second reason."));
         bench.quiet();
+        // A press that comes before the message is ready gets lost.
+        bench.wait_for_focus("CommandButton_100");
         assert!(bench.probe.press_named("Go On"));
         assert_eq!(bench.changes(), [pressed("close")]);
         tell(bench, None);

@@ -12,6 +12,8 @@
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
 mod files;
+#[cfg(any(test, windows))]
+mod forms;
 mod found;
 pub mod handover;
 #[cfg(target_os = "linux")]
@@ -29,7 +31,7 @@ pub mod store;
 mod windows;
 
 use viareto_core::feature::Platform;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use viareto_core::ports::{Copies, PortError};
 
 #[cfg(target_os = "linux")]
@@ -37,7 +39,7 @@ pub use linux::{LoginItem, Registrar, System, activation_token};
 #[cfg(target_os = "macos")]
 pub use macos::{LoginItem, Registrar, System, copies};
 #[cfg(windows)]
-pub use windows::{LoginItem, Registrar, System};
+pub use windows::{LoginItem, Registrar, System, copies};
 
 pub use files::Disk;
 pub use network::Web;
@@ -50,7 +52,7 @@ pub fn activation_token() -> Option<String> {
 }
 
 /// Looks at what the user copies from now on.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub fn copies() -> Result<Box<dyn Copies>, PortError> {
     Err(PortError::new(
         "Viareto does not see yet what is copied on this system",

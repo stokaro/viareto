@@ -15,6 +15,8 @@ use crate::report;
 use viareto_platform_linux::{self as shell, LinuxShell as DesktopShell};
 #[cfg(target_os = "macos")]
 use viareto_platform_macos::{self as shell, MacShell as DesktopShell};
+#[cfg(windows)]
+use viareto_platform_windows::{self as shell, WindowsShell as DesktopShell};
 
 fn failed(error: &dyn Display) -> ExitCode {
     report(&[error.to_string()]);
@@ -95,11 +97,12 @@ fn beside() -> ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub use linux::{by_user, for_click, has_display, with_session};
+#[cfg(not(target_os = "macos"))]
+pub use each::{by_user, for_click, has_display, with_session};
 
-#[cfg(target_os = "linux")]
-mod linux {
+/// Windows and the Linux desktops start a program for each link.
+#[cfg(not(target_os = "macos"))]
+mod each {
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -128,7 +131,8 @@ mod linux {
     }
 
     /// Starts the application, or shows the settings of the one that runs. A
-    /// desktop may have no tray, so nothing would show that it started.
+    /// desktop may have no tray, and Windows puts a new icon among the hidden
+    /// ones, so nothing would show that it started.
     pub fn by_user() -> ExitCode {
         let start = Click::from_start(viareto_system::activation_token());
         let answered = |sent| match sent {
