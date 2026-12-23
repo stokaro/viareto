@@ -85,7 +85,7 @@ pub fn describe(
         let key = Key::from(PRIMARY).part(&place::key(&choice.place));
         let mut entry = Command::new(key, &choice.name)
             .icon(place::icon(&choice.place))
-            .badge(place::badge(&choice.place))
+            .badge(place::chosen_badge(&choice.place, settings))
             .checked(checked)
             .alternate(Modifier::Alt, format!("Start {}", choice.name));
         entry.shortcut = digit.map(shortcut);

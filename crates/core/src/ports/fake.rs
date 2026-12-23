@@ -80,6 +80,8 @@ pub struct FakeSystem {
     pub launched: RefCell<Vec<Launched>>,
     pub handed_over: RefCell<Vec<String>>,
     pub automations: RefCell<Vec<String>>,
+    /// How often the permissions were opened in the system's settings.
+    pub permissions: Cell<usize>,
     pub locked: RefCell<Availability<bool>>,
     pub running: RefCell<Availability<Vec<AppId>>>,
     pub keys: RefCell<Availability<Keys>>,
@@ -115,6 +117,7 @@ impl Default for FakeSystem {
             launched: RefCell::default(),
             handed_over: RefCell::default(),
             automations: RefCell::default(),
+            permissions: Cell::default(),
             locked: RefCell::new(Availability::Available(false)),
             running: RefCell::new(Availability::Available(Vec::new())),
             keys: RefCell::new(Availability::Available(Keys::NONE)),
@@ -201,6 +204,11 @@ impl Catalog for FakeSystem {
         let schemes = self.schemes.borrow();
         let taking = schemes.iter().filter(|(taken, _)| taken == scheme);
         taking.filter_map(|(_, id)| self.app(id)).collect()
+    }
+
+    fn open_permissions(&self) -> Result<(), PortError> {
+        self.permissions.set(self.permissions.get() + 1);
+        Ok(())
     }
 }
 

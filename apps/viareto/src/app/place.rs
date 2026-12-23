@@ -82,6 +82,19 @@ pub fn badge(place: &Place) -> Option<Badge> {
     }
 }
 
+/// The badge for the picker and the menu, where the user can leave out those
+/// of the profiles.
+pub fn chosen_badge(place: &Place, settings: &Settings) -> Option<Badge> {
+    let is_profile = matches!(
+        place,
+        Place::Browser {
+            profile: Some(_),
+            ..
+        }
+    );
+    badge(place).filter(|_| settings.picker.badges || !is_profile)
+}
+
 /// The place that links without a rule go to. Before the user chose one, or
 /// when the chosen one is gone, it is the first in the list, as the router
 /// does it. A primary browser that is hidden from the list is still the

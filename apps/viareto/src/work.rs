@@ -207,6 +207,9 @@ pub enum Job {
     /// Starts a browser without a link.
     Start(Place),
     Copy(String),
+    /// Opens the system's settings where the user lets Viareto read the data
+    /// of the browsers.
+    OpenPermissions,
     /// Asks the system to make Viareto the default browser.
     Register,
     /// Asks the system to start Viareto at login, or not to.
@@ -392,6 +395,12 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             desk.clipboard
                 .set_text(&text)
                 .map_err(|error| format!("The link was not copied: {error}")),
+        ),
+        Job::OpenPermissions => Outcome::Done(
+            desk.ports
+                .catalog
+                .open_permissions()
+                .map_err(|error| format!("System Settings did not open: {error}")),
         ),
         Job::Register => Outcome::Registered(
             desk.registration

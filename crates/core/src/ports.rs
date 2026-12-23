@@ -87,6 +87,13 @@ pub trait Catalog {
     /// app's own and not http or https. The one that the system starts comes
     /// first. [`Catalog::app`] finds each by its identity too.
     fn apps_for(&self, scheme: &str) -> Vec<App>;
+
+    /// Opens the page of the system's settings where the user lets Viareto
+    /// read the data of the browsers. See
+    /// [`ProfilesUnknown::NotPermitted`](crate::target::ProfilesUnknown).
+    fn open_permissions(&self) -> Result<(), PortError> {
+        Err(PortError::new("this system has no settings for that"))
+    }
 }
 
 /// A destination that was found on this machine.

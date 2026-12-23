@@ -62,14 +62,7 @@ fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settin
         Place::Private { browser } => browser.name.clone(),
         Place::Browser { .. } | Place::App { .. } => choice.name.clone(),
     };
-    let is_profile = matches!(
-        &choice.place,
-        Place::Browser {
-            profile: Some(_),
-            ..
-        }
-    );
-    let badge = place::badge(&choice.place).filter(|_| settings.picker.badges || !is_profile);
+    let badge = place::chosen_badge(&choice.place, settings);
     let mut menu: Vec<Entry> = Vec::new();
     if let Place::Browser { browser, .. } = &choice.place {
         if browser.capabilities.new_window {
