@@ -664,7 +664,10 @@ impl Router<'_> {
         trail: Trail<'_>,
     ) -> Choosing {
         let error = match self.resolve(target, browsers) {
-            Ok(resolved) if returns(&resolved.destination, &request.source) => {
+            Ok(resolved)
+                if returns(&resolved.destination, &request.source)
+                    && !is_requested_browser(&reason, &resolved.destination) =>
+            {
                 let name = resolved.destination.name();
                 let error = format!("the link came from {name}");
                 trail.report(|| EventKind::TargetFailed {
@@ -823,6 +826,26 @@ impl Router<'_> {
         };
         check(&mut options.background, takes.background, "background");
         check(&mut options.new_window, takes.new_window, "new window");
+    }
+
+    /// Starts the primary browser without a link. While that is the picker or
+    /// is gone, the first shown browser stands in for it.
+    pub fn start(&self) -> Result<Place, String> {
+        let browsers = self.ports.catalog.browsers();
+        let browsers =
+            browsers.map_err(|error| format!("The browsers cannot be listed: {error}"))?;
+        let unknown = Source::Unknown("nobody sent a link".to_owned());
+        let place = self
+            .fallback(&browsers, &unknown, None)
+            .ok_or("No browser is installed.")?;
+        match self
+            .ports
+            .launcher
+            .open(&place, &[], OpenOptions::default())
+        {
+            Ok(()) => Ok(place),
+            Err(failure) => Err(format!("{} did not start: {}", place.name(), failure.error)),
+        }
     }
 
     /// Opens decided links. Links for the same place open in one launch.
@@ -1146,6 +1169,18 @@ fn matched_value(rule: &Rule, hit: &Hit) -> Option<String> {
 /// Whether the link would go back to the app it came from.
 fn returns(destination: &Destination, source: &Source) -> bool {
     matches!(destination, Destination::Place { place } if is_source(place, source))
+}
+
+/// A sender can name itself on purpose, for example another profile of its
+/// own. Nothing loops, because a browser opens such a link.
+fn is_requested_browser(reason: &Reason, destination: &Destination) -> bool {
+    *reason == Reason::Requested
+        && matches!(
+            destination,
+            Destination::Place {
+                place: Place::Browser { .. } | Place::Private { .. }
+            }
+        )
 }
 
 /// A browser counts only when the system named it for certain. A wrong guess

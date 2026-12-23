@@ -6,7 +6,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 4 | 67 | 0 |
+| macOS | 5 | 66 | 0 |
 | Windows | 1 | 65 | 5 |
 | Linux | 2 | 64 | 5 |
 
@@ -118,7 +118,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Send a link from another app's share menu<br>`integration.share` | A share extension sends links from any app's share menu to the router. | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share extension | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share target, which needs a packaged app identity | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): A share plugin on KDE Plasma; other desktops have no share menu |
 | Open the links in selected text<br>`integration.services` | Two system services open the links in selected text: directly, and with the prompt. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Services menu entries | Not available: Windows has no system menu that hands selected text to another app | Not available: No desktop has a system menu that hands selected text to another app |
 | Send a page or link from inside a browser<br>`integration.browser-extension` | A toolbar button and context menu items in a browser extension send the current page or a link to the router. An option forces the prompt for them. | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Safari and for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers |
-| Take commands through a URL scheme<br>`integration.url-scheme` | A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser. | Planned ([#32](https://github.com/stokaro/viareto/issues/32)): Scheme in the application's property list | Planned ([#32](https://github.com/stokaro/viareto/issues/32)): Protocol registration | Planned ([#32](https://github.com/stokaro/viareto/issues/32)): Scheme handler in the desktop entry |
+| Take commands through a URL scheme<br>`integration.url-scheme` | A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser. | Built: Scheme in the application's property list | Planned ([#32](https://github.com/stokaro/viareto/issues/32)): Protocol registration | Planned ([#32](https://github.com/stokaro/viareto/issues/32)): Scheme handler in the desktop entry |
 | Change the primary browser with a focus mode<br>`integration.focus-filter` | A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards. | Planned ([#36](https://github.com/stokaro/viareto/issues/36)): Focus filter | Not available: Windows Focus has no interface for an app to change its settings with it | Not available: No desktop has a focus mode that apps can join |
 
 ## Automation

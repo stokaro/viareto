@@ -100,6 +100,14 @@ mod tests {
                 "{value}"
             );
         }
+        // The name of the program is the same word as the scheme.
+        let schemes = info.split("<key>CFBundleURLSchemes</key>").skip(1);
+        let lists = schemes.filter_map(|rest| rest.split("</array>").next());
+        assert!(
+            lists
+                .into_iter()
+                .any(|list| list.contains("<string>viareto</string>"))
+        );
     }
 
     #[test]

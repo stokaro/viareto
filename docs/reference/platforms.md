@@ -12,6 +12,8 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - The event that launched the application can arrive before its setup has run; buffer links until startup completes. <https://bugzilla.mozilla.org/show_bug.cgi?id=2036237>
 - The `GetURL` event names the sending app when another app opened the link through `NSWorkspace`. A link from the command `open` has no app as its sender. Observed on macOS 27.3 on 22 December 2026.
 - Launch Services did not find an app by its identifier while the bundle was in `/private/tmp`, although `open -a` started it from there. Observed on macOS 27.3 on 22 December 2026.
+- Safari asks whether a page may open an app before it follows a link with that app's scheme. The user can allow it for good. Observed on macOS 15.8.3 and 26.7.3 on 23 December 2026.
+- When an app that was downloaded starts for the first time, `/usr/bin/open` waits until the user has answered the question of the system. It fails when the user refuses. Observed on macOS 15.8.3 on 23 December 2026.
 - A sandboxed application cannot pass launch arguments through `NSWorkspace`, so a Mac App Store edition needs another way to pass a profile to a browser. <https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/arguments>
 
 ### Windows

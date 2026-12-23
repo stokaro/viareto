@@ -32,6 +32,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
 | A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
+| A command of the `viareto:` scheme | [docs/url-scheme.md](docs/url-scheme.md) |
 | What a script gets, and its limits | [docs/scripts.md](docs/scripts.md) and the cases in `crates/script/tests` |
 | The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |
 | The CLI's commands or JSON | The contract in [docs/development.md](docs/development.md#command-line-contract) and `schema_version` |

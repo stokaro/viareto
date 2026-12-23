@@ -21,6 +21,24 @@ fn nothing_after_the_switch_is_an_option() {
     }
 }
 
+#[test]
+fn a_refused_command_is_a_failure_with_a_reason() {
+    let folder = tempfile::tempdir().unwrap();
+    for (text, why) in [
+        ("viareto:erase", "no command \"erase\""),
+        (
+            "viareto:open?url=https://a.example/&app=/bin/sh",
+            "\"/bin/sh\"",
+        ),
+        ("viareto:open?url=viareto:start", "inside"),
+    ] {
+        let output = start(folder.path(), &["--open-link", text]);
+        assert_eq!(output.status.code(), Some(1), "{text}: {output:?}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(said.contains(why), "{text}: {said}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod with_a_fake_browser {
     use super::*;
@@ -224,6 +242,16 @@ mod with_a_fake_browser {
         assert_eq!(said, "");
         let (got, _) = open(SETTINGS, &["https://secret.example/"]);
         assert_eq!(got, ["--private-window", "https://secret.example/"]);
+    }
+
+    #[test]
+    fn a_command_takes_the_whole_way() {
+        let (got, said) = open(
+            SETTINGS,
+            &["viareto:open?url=https%3A%2F%2Fa.example%2F%3Fb%3D1&app=firefox&private"],
+        );
+        assert_eq!(got, ["--private-window", "https://a.example/?b=1"]);
+        assert_eq!(said, "");
     }
 
     #[test]

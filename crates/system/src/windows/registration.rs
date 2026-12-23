@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use viareto_core::browsers;
+use viareto_core::link::OWN_SCHEME;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
 };
@@ -23,6 +24,13 @@ const APPS: &str = r"Software\RegisteredApplications";
 /// The classes for links and for files.
 const LINK: &str = "ViaretoURL";
 const FILE: &str = "ViaretoHTML";
+/// Every class. Windows finds the program for `viareto:` by the class with the
+/// name of the scheme, without a choice by the user.
+const CLASSES: &[(&str, &str)] = &[
+    (LINK, "Viareto Link"),
+    (FILE, "Viareto HTML Document"),
+    (OWN_SCHEME, "URL:Viareto Command"),
+];
 const FILES: &[&str] = &[".htm", ".html", ".shtml", ".xht", ".xhtml"];
 
 const SETTINGS: &str = "ms-settings:defaultapps?registeredAppUser=Viareto";
@@ -68,10 +76,10 @@ impl Registrar {
         let program = self.program.display().to_string();
         let icon = format!("{program},0");
         let open = format!(r#""{program}" {OPEN_SWITCH} "%1""#);
-        for (class, label) in [(LINK, "Viareto Link"), (FILE, "Viareto HTML Document")] {
+        for &(class, label) in CLASSES {
             let key = format!(r"Software\Classes\{class}");
             self.set(&key, "", label)?;
-            if class == LINK {
+            if class != FILE {
                 self.set(&key, "URL Protocol", "")?;
             }
             self.set(&format!(r"{key}\DefaultIcon"), "", &icon)?;
@@ -121,11 +129,9 @@ impl Registrar {
         {
             apps.remove_value(NAME).map_err(failed)?;
         }
-        for path in [
-            CLIENT.to_owned(),
-            format!(r"Software\Classes\{LINK}"),
-            format!(r"Software\Classes\{FILE}"),
-        ] {
+        let classes = CLASSES.iter();
+        let classes = classes.map(|(class, _)| format!(r"Software\Classes\{class}"));
+        for path in classes.chain([CLIENT.to_owned()]) {
             let path = format!("{}{path}", self.root);
             if CURRENT_USER.open(&path).is_ok() {
                 CURRENT_USER.remove_tree(&path).map_err(failed)?;
@@ -218,6 +224,12 @@ mod tests {
             registered::arguments(&app.command, "https://a.example/ --x \"y\""),
             [OPEN_SWITCH, "https://a.example/ --x \"y\""]
         );
+        // The class for the scheme starts the program the same way.
+        let class = format!(r"{root}\Software\Classes\viareto");
+        let own = CURRENT_USER.open(&class).unwrap();
+        assert_eq!(own.get_string("URL Protocol").unwrap(), "");
+        let open = CURRENT_USER.open(format!(r"{class}\shell\open\command"));
+        assert_eq!(open.unwrap().get_string("").unwrap(), app.command);
         // Viareto never offers itself.
         assert!(system.browsers().unwrap().is_empty());
 
@@ -228,6 +240,7 @@ mod tests {
             CLIENT,
             r"Software\Classes\ViaretoURL",
             r"Software\Classes\ViaretoHTML",
+            r"Software\Classes\viareto",
         ] {
             assert!(
                 CURRENT_USER.open(format!(r"{root}\{path}")).is_err(),

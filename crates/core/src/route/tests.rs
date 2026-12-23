@@ -903,3 +903,45 @@ fn the_browser_gets_the_web_link_when_the_app_does_not_start() {
     assert_eq!(bench.system.opened(), [opened("Firefox", &[MEETING])]);
     assert!(report.notices[0].contains("Zoom cannot be used: it does not start"));
 }
+
+#[test]
+fn a_browser_can_name_itself_on_purpose() {
+    let bench = Bench::new();
+    let mut request = from(
+        click(&["https://example.com/"]),
+        "chrome",
+        Confidence::Certain,
+    );
+    request.force.target = Some(Target::profile("chrome", "Profile 1"));
+    bench.route(&request);
+    assert_eq!(bench.system.opened()[0].0, "Chrome (Work)");
+}
+
+#[test]
+fn the_browser_starts_without_a_link() {
+    let mut bench = Bench::new();
+    let start = |bench: &Bench| {
+        let rules = Rules::compile(&bench.settings.rules);
+        let router = Router {
+            settings: &bench.settings,
+            rules: &rules,
+            ports: bench.system.ports(),
+            platform: Platform::Macos,
+            listener: None,
+        };
+        router.start().map(|place| place.name())
+    };
+    bench.settings.primary = Some(Target::profile("chrome", "Profile 1"));
+    assert_eq!(start(&bench).unwrap(), "Chrome (Work)");
+    assert_eq!(
+        bench.system.opened(),
+        [("Chrome (Work)".to_owned(), Vec::new())]
+    );
+    // The picker is nothing to start.
+    bench.settings.primary = Some(Target::Prompt);
+    assert_eq!(start(&bench).unwrap(), "Firefox");
+    bench.system.broken.borrow_mut().push("firefox".into());
+    assert!(start(&bench).unwrap_err().contains("Firefox did not start"));
+    bench.system.browsers.borrow_mut().clear();
+    assert!(start(&bench).is_err());
+}
