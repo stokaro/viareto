@@ -1,0 +1,134 @@
+//! The keyboard, the screens and the place of a window.
+
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow,
+};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetForegroundWindow};
+use windows_core::BOOL;
+
+/// The points of a screen that has the usual size of a text.
+const USUAL: f64 = 96.0;
+
+/// The part of a screen that windows can use, in its own points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    /// How much larger the user wants everything there.
+    pub scale: f64,
+}
+
+fn scale_of(monitor: HMONITOR) -> f64 {
+    let (mut across, mut down) = (0, 0);
+    // SAFETY: both numbers are ours and live until the call returns.
+    let result =
+        unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut across, &raw mut down) };
+    match result {
+        Ok(()) if across > 0 => f64::from(across) / USUAL,
+        _ => 1.0,
+    }
+}
+
+fn area(monitor: HMONITOR) -> Area {
+    let mut about = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the structure is ours and says its size.
+    let _ = unsafe { GetMonitorInfoW(monitor, &raw mut about) };
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = about.rcWork;
+    Area {
+        left,
+        top,
+        right,
+        bottom,
+        scale: scale_of(monitor),
+    }
+}
+
+pub fn pointer() -> (i32, i32) {
+    let mut point = POINT::default();
+    // SAFETY: the point is ours.
+    let _ = unsafe { GetCursorPos(&raw mut point) };
+    (point.x, point.y)
+}
+
+/// The screen at this point, or the next one.
+pub fn area_at((x, y): (i32, i32)) -> Area {
+    // SAFETY: the function takes any point.
+    area(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
+}
+
+/// The screen that a window is on.
+pub fn area_of(window: u64) -> Area {
+    // SAFETY: the function takes any handle.
+    area(unsafe { MonitorFromWindow(handle(window), MONITOR_DEFAULTTONEAREST) })
+}
+
+unsafe extern "system" fn note_scale(
+    monitor: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    largest: LPARAM,
+) -> BOOL {
+    // SAFETY: `scale` passes a pointer to its own number, which lives until
+    // the enumeration ends.
+    let largest = unsafe { &mut *(largest.0 as *mut f64) };
+    *largest = largest.max(scale_of(monitor));
+    true.into()
+}
+
+/// The largest scale of all screens, so that a picture is sharp on each one.
+pub fn scale() -> f64 {
+    let mut largest = 1.0_f64;
+    let to = LPARAM(&raw mut largest as isize);
+    // SAFETY: see `note_scale`.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(note_scale), to) };
+    largest
+}
+
+fn handle(window: u64) -> HWND {
+    HWND(window as usize as *mut _)
+}
+
+/// Brings a window to the front and gives it the keyboard. The system permits
+/// it to a program that the user has just used.
+pub fn to_front(window: u64) {
+    // SAFETY: the function takes any handle.
+    let _ = unsafe { SetForegroundWindow(handle(window)) };
+}
+
+/// Whether a key was down when the user did what the window handles now. `key`
+/// is a virtual key code.
+pub fn is_down(key: u16) -> bool {
+    // SAFETY: the function takes any code and touches no memory of ours.
+    let state = unsafe { GetKeyState(i32::from(key)) };
+    // The highest bit is the state; the lowest one is a past press.
+    state < 0
+}
+
+/// What the key at a place types without another one, in the layout that the
+/// user has now. `code` is the number that the keyboard sends.
+pub fn typed(code: u16) -> Option<char> {
+    // SAFETY: the functions take any number.
+    let sign = unsafe {
+        let layout = GetKeyboardLayout(0);
+        let key = MapVirtualKeyExW(u32::from(code), MAPVK_VSC_TO_VK_EX, Some(layout));
+        MapVirtualKeyExW(key, MAPVK_VK_TO_CHAR, Some(layout))
+    };
+    // The highest bit marks a key that waits for a letter, such as an accent.
+    char::from_u32(sign & 0x7FFF_FFFF).filter(|sign| !sign.is_control())
+}

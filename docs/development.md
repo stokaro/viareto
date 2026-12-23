@@ -82,7 +82,16 @@ The test starts itself again under `dbus-run-session`, so that the tray of your 
 
 ### Trying the Windows windows
 
-`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there.
+`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there. The test reads the windows as a screen reader does, through UI Automation, and types and clicks with the keyboard and the pointer of the system. When a window of another program has the keyboard, such as the setup of a new machine, the cases that type do not run, and the test says which ones.
+
+```powershell
+$env:VIARETO_TEST_SCREEN = "1"
+cargo test -p viareto-platform-windows --all-features --test shell
+cargo test -p viareto-platform-windows --all-features --test shell -- try settings browsers
+cargo test -p viareto-platform-windows --all-features --test shell -- pictures C:\pictures light
+```
+
+The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows.
 
 `cargo clippy -p viareto-platform-windows --target aarch64-pc-windows-msvc` checks the shell on any system that has the Rust target.
 

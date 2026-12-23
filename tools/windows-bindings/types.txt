@@ -10,13 +10,14 @@ Microsoft.UI.Xaml.Controls.{
     AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs, AutoSuggestionBoxTextChangeReason, Border,
     Button, ColumnDefinition, ColumnDefinitionCollection, ComboBox, ComboBoxItem, ContentControl,
     ContentDialog, ContentDialogButton, ContentDialogButtonClickEventArgs,
-    ContentDialogClosingEventArgs, ContentDialogResult, Control, DragItemsCompletedEventArgs,
+    ContentDialogClosedEventArgs, ContentDialogClosingEventArgs, ContentDialogResult, Control, DragItemsCompletedEventArgs,
     DragItemsStartingEventArgs, FontIcon, FontIconSource, Grid, HyperlinkButton, IconElement,
     IconSource, Image, ImageIcon, InfoBadge, InfoBar, InfoBarSeverity, ItemCollection,
     ItemsControl, ItemsStackPanel, ListView, ListViewBase, ListViewHeaderItem, ListViewItem,
     ListViewSelectionMode, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, MenuFlyoutPresenter,
     MenuFlyoutSeparator, MenuFlyoutSubItem, NavigationView, NavigationViewBackButtonVisible,
-    NavigationViewItem, NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,
+    NavigationViewDisplayMode, NavigationViewDisplayModeChangedEventArgs, NavigationViewItem,
+    NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,
     Orientation, Panel, RadioMenuFlyoutItem, RowDefinition, RowDefinitionCollection,
     ScrollBarVisibility, ScrollMode, ScrollViewer, ScrollViewerViewChangedEventArgs,
     SelectionChangedEventArgs, SelectionMode, StackPanel, SymbolIcon, TextBlock, TextBox,
@@ -41,7 +42,7 @@ Microsoft.UI.Xaml.Media.{
 Microsoft.UI.Xaml.Media.Imaging.{BitmapImage, BitmapSource, RenderTargetBitmap, WriteableBitmap}
 Microsoft.UI.Xaml.Automation.{AutomationProperties}
 Microsoft.UI.Xaml.Automation.Peers.{
-    AutomationHeadingLevel, AutomationNotificationKind, AutomationNotificationProcessing,
+    AccessibilityView, AutomationHeadingLevel, AutomationNotificationKind, AutomationNotificationProcessing,
     AutomationPeer, FrameworkElementAutomationPeer
 }
 Microsoft.UI.Xaml.Markup.{IXamlMetadataProvider, IXamlType, XamlReader, XmlnsDefinition}
@@ -63,3 +64,4 @@ Windows.Foundation.{Point, PropertyValue, Rect, Size}
 Windows.System.{VirtualKey, VirtualKeyModifiers}
 Windows.UI.Text.{FontStyle, FontWeight}
 Windows.Storage.Streams.{IBuffer}
+Windows.UI.ViewManagement.{UIColorType, UISettings}
