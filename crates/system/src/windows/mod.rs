@@ -256,6 +256,10 @@ impl Launcher for System {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
             Place::App { .. } => Family::Other,
         };
+        // A browser that runs would open another window.
+        if links.is_empty() && place.is_any_window() && ffi::bring_forward(program) {
+            return Ok(());
+        }
         if family != Family::Other || links.is_empty() {
             let arguments = browsers::arguments(place, links, options, Platform::Windows);
             return Ok(start(program, &arguments, options.background)?);
@@ -375,6 +379,7 @@ mod tests {
         let _ = system.is_locked();
         assert_eq!(system.running(&[]), Availability::Available(Vec::new()));
         assert!(!ffi::running_programs().is_empty());
+        assert!(!ffi::bring_forward(Path::new("C:\\no\\such.exe")));
         assert_eq!(ffi::resource_text("@C:\\no\\such.dll,-1"), None);
     }
 }
