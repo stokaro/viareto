@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 use objc2_core_graphics::CGEventFlags;
 use plist::{Dictionary, Value};
-use viareto_core::browsers::{self, Known};
+use viareto_core::browsers::{self, Known, WEB_APP, WEB_APP_PAGE};
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
@@ -20,7 +20,7 @@ use viareto_core::ports::{
     Place, PortError, Registration, Session,
 };
 use viareto_core::request::{Key, Keys};
-use viareto_core::target::{AppId, Browser, OpenOptions};
+use viareto_core::target::{AppId, Browser, OpenOptions, ProfileId};
 
 use crate::found::{self, Found};
 
@@ -75,13 +75,80 @@ fn is_web_app(info: &Dictionary, id: &AppId) -> bool {
     info.contains_key("CrAppModeShortcutURL") || id.as_str().starts_with("com.apple.Safari.WebApp.")
 }
 
+fn text<'a>(info: &'a Dictionary, key: &str) -> Option<&'a str> {
+    let text = info.get(key).and_then(Value::as_string)?.trim();
+    (!text.is_empty()).then_some(text)
+}
+
+/// An app that a relative of Chromium made from a page. It starts its browser
+/// and tells it to show the first page, whatever link it got. The browser
+/// itself takes the link.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct WebApp {
+    /// What the browser calls the app.
+    id: String,
+    browser: String,
+    /// The folder with the profiles of the browser.
+    data: PathBuf,
+    /// The first page of the app.
+    page: Link,
+}
+
+impl WebApp {
+    fn at(bundle: &Path) -> Option<WebApp> {
+        let info = Value::from_file(bundle.join("Contents/Info.plist")).ok()?;
+        let info = info.as_dictionary()?;
+        // It ends with the profile, "Web Applications" and the app.
+        let folder = Path::new(text(info, "CrAppModeUserDataDir")?);
+        Some(WebApp {
+            id: text(info, "CrAppModeShortcutID")?.to_owned(),
+            browser: text(info, "CrBundleIdentifier")?.to_owned(),
+            data: folder.ancestors().nth(3)?.to_owned(),
+            page: Link::parse(text(info, "CrAppModeShortcutURL")?).ok()?,
+        })
+    }
+
+    /// In a profile without the app the browser would open nothing.
+    fn profile(&self) -> Result<ProfileId, PortError> {
+        let file = self.data.join("Local State");
+        let state = std::fs::read(&file)
+            .map_err(|error| PortError::new(format!("{}: {error}", file.display())))?;
+        browsers::profile_of_web_app(&state, &self.id)
+            .ok_or_else(|| PortError::new("no profile of its browser has the app"))
+    }
+
+    /// For a link of another site the browser would show the first page.
+    fn arguments(&self, profile: &ProfileId, link: &Link) -> Result<Vec<String>, PortError> {
+        let site = self.page.url().origin();
+        if link.url().origin() != site {
+            return Err(PortError::new(format!(
+                "it opens only pages of {}",
+                site.unicode_serialization()
+            )));
+        }
+        Ok(vec![
+            format!("--profile-directory={profile}"),
+            format!("{WEB_APP}{}", self.id),
+            format!("{WEB_APP_PAGE}{link}"),
+        ])
+    }
+
+    fn open(&self, links: &[Link], background: bool) -> Result<(), NotOpened> {
+        let browser = ffi::apps_with_id(&self.browser).into_iter().next();
+        let browser =
+            browser.ok_or_else(|| PortError::new("the browser of the app is not installed"))?;
+        let profile = self.profile()?;
+        for (opened, link) in links.iter().enumerate() {
+            self.arguments(&profile, link)
+                .and_then(|arguments| start(&browser, &[], Some(arguments), background))
+                .map_err(|error| NotOpened { opened, error })?;
+        }
+        Ok(())
+    }
+}
+
 fn from_info(info: &Dictionary, bundle: &Path) -> Option<Found> {
-    let text = |key: &str| {
-        info.get(key)
-            .and_then(Value::as_string)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-    };
+    let text = |key: &str| text(info, key);
     let name = text("CFBundleDisplayName")
         .or_else(|| text("CFBundleName"))
         .map(str::to_owned)
@@ -367,29 +434,45 @@ impl Launcher for System {
         if !bundle.exists() {
             return Err(PortError::new(format!("{} does not exist", bundle.display())).into());
         }
-        let arguments = program_arguments(place, links, options);
-        // When an app starts for the first time, the system may ask the user.
-        // It asks once, and a second start that waits for the same answer
-        // never ends after a refusal. So each app starts once at a time.
-        let starts = starts_of(&bundle);
-        let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
-        // The arguments of a program that runs already are lost. A second one
-        // hands them to the first and ends. After `open -n` the Dock keeps an
-        // icon for each of them. The other way hides a refusal of the user to
-        // open an app for the first time, so it is only for one that runs.
-        if let Some(arguments) = &arguments
-            && processes().is_some_and(|list| is_running(&bundle, &list))
+        if let Place::App { .. } = place
+            && !links.is_empty()
+            && links.iter().all(Link::is_web)
+            && let Some(app) = WebApp::at(&bundle)
         {
-            let started = ffi::launch::another_instance(&bundle, arguments, options.background);
-            return Ok(started.map_err(PortError::new)?);
+            return app.open(links, options.background);
         }
-        let open = open_arguments(&bundle, links, arguments, options.background);
-        Ok(run_open(&open)?)
+        let arguments = program_arguments(place, links, options);
+        Ok(start(&bundle, links, arguments, options.background)?)
     }
 
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
         run_open(&[link.to_string()])
     }
+}
+
+/// Starts an app with links or with arguments.
+fn start(
+    bundle: &Path,
+    links: &[Link],
+    arguments: Option<Vec<String>>,
+    background: bool,
+) -> Result<(), PortError> {
+    // When an app starts for the first time, the system may ask the user.
+    // It asks once, and a second start that waits for the same answer
+    // never ends after a refusal. So each app starts once at a time.
+    let starts = starts_of(bundle);
+    let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
+    // The arguments of a program that runs already are lost. A second one
+    // hands them to the first and ends. After `open -n` the Dock keeps an
+    // icon for each of them. The other way hides a refusal of the user to
+    // open an app for the first time, so it is only for one that runs.
+    if let Some(arguments) = &arguments
+        && processes().is_some_and(|list| is_running(bundle, &list))
+    {
+        return ffi::launch::another_instance(bundle, arguments, background)
+            .map_err(PortError::new);
+    }
+    run_open(&open_arguments(bundle, links, arguments, background))
 }
 
 /// The registration on macOS. Only the application itself can ask for it,
@@ -564,6 +647,47 @@ mod tests {
             assert_eq!(app.path, bundle);
         }
         assert_eq!(System::default().app_at(Path::new("/etc/hosts")), None);
+    }
+
+    #[test]
+    fn a_web_app_of_chromium_names_its_browser_and_the_data() {
+        let folder = tempfile::tempdir().unwrap();
+        let bundle = folder.path().join("Page.app");
+        std::fs::create_dir_all(bundle.join("Contents")).unwrap();
+        let read = |body: &str| {
+            let content = format!("<plist version=\"1.0\"><dict>{ID}{body}</dict></plist>");
+            std::fs::write(bundle.join("Contents/Info.plist"), content).unwrap();
+            WebApp::at(&bundle)
+        };
+        let of = "<key>CrBundleIdentifier</key><string>com.google.Chrome</string>";
+        let name = "<key>CrAppModeShortcutID</key><string>abc</string>";
+        let data = "<key>CrAppModeUserDataDir</key>\
+            <string>/data/Google/Chrome/-/Web Applications/_crx_abc</string>";
+        let page = "<key>CrAppModeShortcutURL</key><string>https://chat.example/app/</string>";
+        let app = read(&format!("{of}{name}{data}{page}")).unwrap();
+        let expected = WebApp {
+            id: "abc".to_owned(),
+            browser: "com.google.Chrome".to_owned(),
+            data: "/data/Google/Chrome".into(),
+            page: Link::parse("https://chat.example/app/").unwrap(),
+        };
+        assert_eq!(app, expected);
+        let arguments = |link: &str| {
+            let link = Link::parse(link).unwrap();
+            app.arguments(&ProfileId::new("Default"), &link)
+        };
+        let outside = arguments("https://chat.example/other?a=b").unwrap();
+        assert_eq!(
+            outside[2],
+            "--app-launch-url-for-shortcuts-menu-item=https://chat.example/other?a=b"
+        );
+        for elsewhere in ["http://chat.example/app/", "https://www.chat.example/app/"] {
+            let error = arguments(elsewhere).unwrap_err();
+            assert_eq!(error.0, "it opens only pages of https://chat.example");
+        }
+        // One of Safari takes its links itself.
+        assert_eq!(read(&format!("{of}{name}{page}")), None);
+        assert_eq!(read(""), None);
     }
 
     #[test]

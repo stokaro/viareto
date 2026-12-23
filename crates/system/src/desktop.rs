@@ -6,13 +6,7 @@
 
 use std::collections::HashMap;
 
-/// Chromium starts a page as an app with this switch.
-const WEB_APP: &str = "--app-id=";
-
-/// The page a web app of Chromium begins with. It opens the first page of the
-/// app instead of a link that is an argument of its own. The switch takes one
-/// link. <https://chromium.googlesource.com/chromium/src/+/main/chrome/common/chrome_switches.cc>
-const WEB_APP_PAGE: &str = "--app-launch-url-for-shortcuts-menu-item=";
+use viareto_core::browsers::{WEB_APP, WEB_APP_PAGE};
 
 /// What Viareto needs from one entry.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
