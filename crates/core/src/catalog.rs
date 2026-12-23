@@ -453,7 +453,7 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Tray,
         title: "Open the menu with a shortcut",
         reference: "A global shortcut opens the menu.",
-        platforms: shared(30),
+        platforms: [built("System hot keys"), planned("", 30), planned("", 30)],
     },
     Feature {
         key: "history.recent",
@@ -596,12 +596,14 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Settings,
         title: "Record global shortcuts",
         reference: "Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason.",
-        platforms: each(
-            30,
-            "System hot keys with a native recorder",
-            "System hot keys with a native recorder",
-            "Key grabs on X11; the GlobalShortcuts portal on Wayland",
-        ),
+        platforms: [
+            built("System hot keys with a native recorder"),
+            planned("System hot keys with a native recorder", 30),
+            planned(
+                "Key grabs on X11; the GlobalShortcuts portal on Wayland",
+                30,
+            ),
+        ],
     },
     Feature {
         key: "settings.first-run",
@@ -663,7 +665,15 @@ mod tests {
     fn nothing_is_claimed_as_built_before_it_is() {
         // Add a feature here together with the evidence in the pull request.
         let expected: &[(Platform, &[&str])] = &[
-            (Platform::Macos, &["browsers.discover", "settings.store"]),
+            (
+                Platform::Macos,
+                &[
+                    "browsers.discover",
+                    "tray.menu-shortcut",
+                    "settings.store",
+                    "settings.shortcuts",
+                ],
+            ),
             (Platform::Windows, &["settings.store"]),
             (Platform::Linux, &["browsers.discover", "settings.store"]),
         ];

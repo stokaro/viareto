@@ -38,9 +38,12 @@ mod mac {
     use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, Use, write};
     use viareto_core::target::{AutomationTarget, ProfilesUnknown, Target};
-    use viareto_platform_macos::{MacShell, probe::Probe};
+    use viareto_platform_macos::MacShell;
+    use viareto_platform_macos::probe::{Probe, press_for_real};
     use viareto_script::Scripts;
-    use viareto_ui_model::{Arrived, Modifier, Sender, Shell as _, Signal, Surface};
+    use viareto_ui_model::{
+        Arrived, KeyName, Modifier, Sender, Shell as _, Shortcut, Signal, Surface, Taken,
+    };
 
     use crate::app::{App, Effect, Message};
     use crate::work::{Desk, run};
@@ -55,7 +58,15 @@ mod mac {
     const RETURN: u16 = 36;
     const BACKSPACE: u16 = 51;
     const DAY: Duration = Duration::from_secs(86_400);
-    const PAGES: [&str; 6] = ["general", "browsers", "picker", "links", "apps", "advanced"];
+    const PAGES: [&str; 7] = [
+        "general",
+        "browsers",
+        "picker",
+        "links",
+        "apps",
+        "shortcuts",
+        "advanced",
+    ];
 
     struct Bench {
         probe: Probe,
@@ -133,6 +144,8 @@ mod mac {
                     Effect::Claim => self.claims += 1,
                     // Nothing changes behind the back of these tests.
                     Effect::Wake | Effect::Tidy(_) => {}
+                    Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
+                    Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),
                     Effect::Quit => {}
                 }
@@ -576,6 +589,54 @@ mod mac {
         has(bench, "Google Meet = Chrome (Work)");
     }
 
+    /// Presses Control, Option and the key with this number.
+    fn record(bench: &mut Bench, key: &str, code: u16) {
+        bench.press(key);
+        for is_down in [true, false] {
+            let held = [Modifier::Control, Modifier::Alt];
+            bench
+                .probe
+                .key_in_app(SETTINGS, code, &held, is_down, false);
+        }
+        bench.go();
+    }
+
+    fn a_shortcut_is_recorded_and_removed(bench: &mut Bench) {
+        const M: u16 = 46;
+        const O: u16 = 31;
+        let keys = Shortcut::new(&[Modifier::Control, Modifier::Alt], KeyName::Place("KeyM"));
+        bench.restart(|_| {});
+        bench.open();
+        bench.page("shortcuts");
+        assert!(bench.has("(Open the menu: Record Shortcut)"));
+        record(bench, "key-menu", M);
+        assert!(bench.has("(Open the menu: ⌃⌥M)"), "{:#?}", bench.lines());
+        let stored = &bench.app.settings().shortcuts;
+        assert_eq!(stored.menu.map(|keys| keys.place.name()), Some("KeyM"));
+        assert!(bench.probe.press_hot_key(&keys));
+
+        // The refused keys are there with the reason, and the old ones work.
+        let other = Shortcut::new(&keys.modifiers, KeyName::Place("KeyO"));
+        let taken = vec![(other, Taken::BySystem)];
+        bench.probe.pretend_hot_keys(Some(taken));
+        record(bench, "key-menu", O);
+        assert!(bench.has("(Open the menu: ⌃⌥O)"));
+        let lines = bench.lines();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("macOS has a command")),
+            "{lines:#?}"
+        );
+        assert!(bench.probe.press_hot_key(&keys));
+        bench.probe.pretend_hot_keys(Some(Vec::new()));
+
+        bench.press("remove:key-menu");
+        assert!(bench.has("(Open the menu: Record Shortcut)"));
+        assert!(!bench.probe.press_hot_key(&keys));
+        assert!(bench.app.settings().shortcuts.menu.is_none());
+    }
+
     fn a_script_is_typed_and_tried(bench: &mut Bench) {
         bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
         bench.open();
@@ -835,6 +896,11 @@ mod mac {
         bench.go();
         for page in PAGES {
             bench.page(page);
+            if page == "shortcuts" {
+                record(bench, "key-menu", 46);
+                record(bench, "key-open-copied", 31);
+                record(bench, "key-open-copied-alternative", 31);
+            }
             shoot(bench, SETTINGS, &folder.join("settings"), page);
             if page == "links" {
                 bench.probe.scroll(SETTINGS, 10_000.0);
@@ -908,6 +974,36 @@ mod mac {
         assert!(bench.probe.pick(SETTINGS, Some(file)));
         bench.go();
         shoot(bench, SETTINGS, &folder, "import");
+    }
+
+    /// Photographs the menu, which only the screen shows. It opens in front of
+    /// everything and takes the keyboard, so this is for a computer that nobody
+    /// uses.
+    fn photograph_the_menu(bench: &mut Bench, file: &Path) {
+        const ESCAPE: u16 = 53;
+        bench.probe.appear();
+        bench.restart(|settings| {
+            settings.primary = Some(Target::browser("safari"));
+            settings.history.keep = true;
+        });
+        bench.probe.work(Duration::from_secs(2));
+        let file = file.to_owned();
+        let user = std::thread::spawn(move || {
+            MacShell.open_menu();
+            // The first menu of a new machine can take longer than a second.
+            std::thread::sleep(Duration::from_secs(4));
+            let taken = std::process::Command::new("/usr/sbin/screencapture")
+                .args(["-x", "-R", "624,0,400,450"])
+                .arg(file)
+                .status();
+            press_for_real(ESCAPE, &[], 0);
+            taken
+        });
+        while !user.is_finished() {
+            bench.probe.work(Duration::from_millis(50));
+        }
+        let taken = user.join().expect("the menu was open");
+        assert!(taken.expect("the program is there").success());
     }
 
     fn shoot(bench: &Bench, surface: Surface, folder: &Path, name: &str) {
@@ -1034,6 +1130,10 @@ mod mac {
         if arguments.first().is_some_and(|word| word == "pictures") {
             return pictures(&mut bench, Path::new(arguments.get(1).expect("a folder")));
         }
+        if arguments.first().is_some_and(|word| word == "menu") {
+            let file = arguments.get(1).expect("a file");
+            return photograph_the_menu(&mut bench, Path::new(file));
+        }
         for (name, test) in [
             (
                 "a_click_in_the_window_changes_the_settings",
@@ -1055,6 +1155,10 @@ mod mac {
             (
                 "a_service_opens_where_the_user_wants",
                 a_service_opens_where_the_user_wants,
+            ),
+            (
+                "a_shortcut_is_recorded_and_removed",
+                a_shortcut_is_recorded_and_removed,
             ),
             ("a_script_is_typed_and_tried", a_script_is_typed_and_tried),
             (

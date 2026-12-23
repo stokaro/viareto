@@ -27,6 +27,7 @@ pub mod rules;
 pub mod script;
 pub mod services;
 pub mod settings;
+pub mod shortcuts;
 pub mod target;
 
 /// The name users see.

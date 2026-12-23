@@ -20,6 +20,7 @@ mod registration;
 mod rules;
 mod script;
 mod services;
+mod shortcuts;
 #[cfg(test)]
 mod tests;
 mod welcome;
@@ -37,10 +38,11 @@ use viareto_core::route::{Opened, Question};
 use viareto_core::rules::file::{EXTENSION, Import};
 use viareto_core::rules::{HostRule, Rule, add_for_host, put};
 use viareto_core::settings::{self, Settings, SettingsFile};
+use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
-    Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Frame, Key, Modifier,
-    Screen, Signal, Surface, Tone,
+    Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Frame, Key, Listened,
+    Modifier, Screen, Shortcut, Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
@@ -52,6 +54,7 @@ use options::Window;
 use picker::Wish;
 use registration::Attempt;
 use script::{Owner, ScriptEditor};
+use shortcuts::Shortcuts;
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
@@ -92,6 +95,9 @@ pub enum Effect {
     Wake,
     /// From now on this happens to a link when the user copies it.
     Tidy(settings::Clipboard),
+    /// From now on these keys work in every app.
+    Listen(Vec<(Key, Shortcut)>),
+    OpenMenu,
     /// For the log. The user sees it in the menu as well.
     Tell(String),
     Quit,
@@ -131,6 +137,7 @@ pub struct App<S> {
     memory: Memory,
     /// What [`Effect::Tidy`] said last.
     tidy: settings::Clipboard,
+    shortcuts: Shortcuts,
     /// Questions that came while another one was open.
     waiting: VecDeque<Question>,
     messages: Vec<String>,
@@ -168,6 +175,7 @@ impl<S: Store> App<S> {
             will_wake: false,
             memory,
             tidy: settings::Clipboard::default(),
+            shortcuts: Shortcuts::default(),
             waiting: VecDeque::new(),
             messages: Vec::new(),
             has_problem: false,
@@ -206,6 +214,9 @@ impl<S: Store> App<S> {
         if self.settings().clipboard != self.tidy {
             self.tidy = self.settings().clipboard.clone();
             self.effects.push(Effect::Tidy(self.tidy.clone()));
+        }
+        if let Some(wanted) = self.shortcuts.tell(&self.file.settings().shortcuts) {
+            self.effects.push(Effect::Listen(wanted));
         }
         if self.leaving && self.jobs == 0 {
             self.effects.push(Effect::Quit);
@@ -268,6 +279,8 @@ impl<S: Store> App<S> {
                 self.start(Job::LookAtDefault);
             }
             Signal::Claimed(Err(problem)) => self.not_claimed(problem),
+            Signal::Shortcut { key, closed_menu } => self.shortcut_pressed(&key, closed_menu),
+            Signal::Listening(listened) => self.listening(&listened),
             Signal::Failed(problem) => self.tell(problem),
         }
     }
@@ -562,6 +575,47 @@ impl<S: Store> App<S> {
         }
     }
 
+    fn open_copied(&mut self, keys: Availability<Keys>) {
+        self.refresh();
+        let settings = Box::new(self.settings().clone());
+        let logged = self.log.is_some();
+        self.start(Job::OpenCopied {
+            settings,
+            keys,
+            logged,
+        });
+    }
+
+    fn shortcut_pressed(&mut self, key: &Key, closed_menu: bool) {
+        // The keys of the shortcut itself are held now, and they say nothing
+        // about the link.
+        match shortcuts::command(key) {
+            // The same keys close the menu.
+            Some(Command::OpenMenu) if closed_menu => {}
+            Some(Command::OpenMenu) => self.effects.push(Effect::OpenMenu),
+            Some(Command::OpenCopied) => self.open_copied(Availability::Available(Keys::NONE)),
+            Some(Command::OpenCopiedAlternative) => {
+                let key = self.settings().alternative_key;
+                let key = key.unwrap_or(settings::default_alternative_key(self.platform));
+                self.open_copied(Availability::Available(Keys::NONE.with(key)));
+            }
+            None => {}
+        }
+    }
+
+    /// The system says which shortcuts work.
+    fn listening(&mut self, listened: &[Listened]) {
+        let heard = self.shortcuts.heard(listened, self.platform);
+        for problem in heard.problems {
+            self.tell(problem);
+        }
+        if let Some((command, shortcut)) = heard.accepted {
+            self.change(|settings| settings.shortcuts.set(command, Some(shortcut)));
+        } else {
+            self.draw_options();
+        }
+    }
+
     fn close_messages(&mut self) {
         if self.shows_messages {
             self.shows_messages = false;
@@ -580,16 +634,7 @@ impl<S: Store> App<S> {
             }
             // The only button of the messages.
             "close" => self.close_messages(),
-            menu::OPEN_COPIED => {
-                self.refresh();
-                let settings = Box::new(self.settings().clone());
-                let logged = self.log.is_some();
-                self.start(Job::OpenCopied {
-                    settings,
-                    keys,
-                    logged,
-                });
-            }
+            menu::OPEN_COPIED => self.open_copied(keys),
             menu::HISTORY => self.open_history(),
             menu::LOG => self.open_log(),
             menu::SETTINGS => self.open_options(),
@@ -630,6 +675,7 @@ impl<S: Store> App<S> {
                 self.file.settings(),
                 &self.seen,
                 &self.attempt,
+                &self.shortcuts,
                 self.platform,
             );
             self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
@@ -650,6 +696,7 @@ impl<S: Store> App<S> {
             self.file.settings(),
             &self.seen,
             &self.attempt,
+            &self.shortcuts,
             self.platform,
         );
         match screen.update(content, dialog) {
@@ -676,6 +723,7 @@ impl<S: Store> App<S> {
             self.draw_options();
         } else {
             self.options = None;
+            self.shortcuts.forget();
             self.effects.push(Effect::Hide(Surface::Settings));
         }
     }
@@ -684,8 +732,17 @@ impl<S: Store> App<S> {
         let Some((window, _)) = &mut self.options else {
             return;
         };
+        if let Some(command) = shortcuts::command(key) {
+            self.shortcuts.touched(command);
+        }
         match window.used(key, change, self.file.settings(), &self.seen) {
             options::Wish::Nothing => {}
+            options::Wish::Record(command, keys) => self.shortcuts.try_out(
+                command,
+                keys,
+                &self.file.settings().shortcuts,
+                self.platform,
+            ),
             options::Wish::Change(edit) => {
                 if let Err(error) = self.file.update(edit) {
                     window.fail(error.to_string());
@@ -1525,6 +1582,10 @@ fn without_changes(settings: &Settings) -> Settings {
 const fn changes_itself(change: &Change) -> bool {
     matches!(
         change,
-        Change::Switched(_) | Change::Chosen(_) | Change::Moved { .. } | Change::Removed(_)
+        Change::Switched(_)
+            | Change::Chosen(_)
+            | Change::Moved { .. }
+            | Change::Removed(_)
+            | Change::Recorded(_)
     )
 }

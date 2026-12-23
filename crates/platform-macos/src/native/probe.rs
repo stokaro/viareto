@@ -16,13 +16,14 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
+    CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGImage, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
 };
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange, NSRect, NSRunLoop,
     NSSize,
 };
-use viareto_ui_model::{Dialog, Icon, Key, Modifier, Signal, Surface};
+use viareto_ui_model::{Dialog, Icon, Key, Modifier, Shortcut, Signal, Surface, Taken};
 
 use super::{controls, flags, images, list, menu, table, text, with};
 
@@ -36,7 +37,10 @@ impl Probe {
     /// `None` away from the main thread, or without a window session.
     pub fn start(report: impl Fn(Signal) + 'static) -> Option<Probe> {
         let mtm = MainThreadMarker::new()?;
-        with(|state| state.hidden = true);
+        with(|state| {
+            state.hidden = true;
+            state.hot_keys.pretends = Some(Vec::new());
+        });
         super::start(report, mtm);
         NSScreen::mainScreen(mtm)?;
         Some(Probe { mtm })
@@ -604,6 +608,97 @@ impl Probe {
         }
     }
 
+    /// Puts the shell on the screen from now on, and gives it the keyboard.
+    /// This is for a computer that nobody uses.
+    pub fn appear(&self) {
+        with(|state| {
+            state.hidden = false;
+            state.hot_keys.pretends = None;
+        });
+    }
+
+    /// Works like the program itself for a while.
+    pub fn work(&self, duration: Duration) {
+        let app = NSApplication::sharedApplication(self.mtm);
+        let end = Instant::now() + duration;
+        while Instant::now() < end {
+            let left = end.saturating_duration_since(Instant::now());
+            let until = NSDate::dateWithTimeIntervalSinceNow(left.as_secs_f64());
+            // SAFETY: the mode is a constant of the system.
+            let mode = unsafe { NSDefaultRunLoopMode };
+            let event = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                objc2_app_kit::NSEventMask::Any,
+                Some(&until),
+                mode,
+                true,
+            );
+            if let Some(event) = event {
+                app.sendEvent(&event);
+            }
+        }
+    }
+
+    /// Presses or releases a key anywhere in this application.
+    pub fn key_in_app(
+        &self,
+        surface: Surface,
+        code: u16,
+        held: &[Modifier],
+        is_down: bool,
+        repeats: bool,
+    ) {
+        let kind = if is_down {
+            NSEventType::KeyDown
+        } else {
+            NSEventType::KeyUp
+        };
+        self.send_to_app(surface, kind, code, held, repeats);
+    }
+
+    /// Presses or releases modifier keys anywhere in this application.
+    pub fn hold_in_app(&self, surface: Surface, held: &[Modifier]) {
+        self.send_to_app(surface, NSEventType::FlagsChanged, 0, held, false);
+    }
+
+    fn send_to_app(
+        &self,
+        surface: Surface,
+        kind: NSEventType,
+        code: u16,
+        held: &[Modifier],
+        repeats: bool,
+    ) {
+        let window = self.window(surface);
+        let nothing = text("");
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            kind,
+            NSPoint::new(0.0, 0.0),
+            flags(held),
+            0.0,
+            window.map_or(0, |window| window.windowNumber()),
+            None,
+            &nothing,
+            &nothing,
+            repeats,
+            code,
+        );
+        if let Some(event) = event {
+            NSApplication::sharedApplication(self.mtm).sendEvent(&event);
+        }
+    }
+
+    /// Shortcuts for all apps leave the keyboard of the user alone, unless a
+    /// test asks for it with this. `taken` are the ones that do not work.
+    pub fn pretend_hot_keys(&self, taken: Option<Vec<(Shortcut, Taken)>>) {
+        with(|state| state.hot_keys.pretends = taken);
+    }
+
+    /// Brings the event of the system for a shortcut. `false` when nobody
+    /// listens for it.
+    pub fn press_hot_key(&self, shortcut: &Shortcut) -> bool {
+        super::hot_keys::pretend_press(shortcut, self.mtm)
+    }
+
     /// The shortcuts that work while a window is in front.
     pub fn shortcuts(&self) -> Vec<(String, String)> {
         super::commands::shortcuts(self.mtm)
@@ -844,4 +939,64 @@ fn choose(menu: &NSMenu, title: &str) -> bool {
         }
         None => false,
     }
+}
+
+/// Whether this program may press keys for the user.
+pub fn may_press() -> bool {
+    objc2_core_graphics::CGPreflightPostEventAccess()
+}
+
+/// Presses a key of the real keyboard while others are held, keeps it down while
+/// the keyboard repeats it this many times, and releases everything. Any thread
+/// can do this.
+pub fn press_for_real(code: u16, held: &[Modifier], repeats: usize) {
+    let post = |code: u16, held: CGEventFlags, is_down: bool, is_repeat: bool| {
+        // Another source would add what the keys before have left.
+        let source = CGEventSource::new(CGEventSourceStateID::Private);
+        let event = CGEvent::new_keyboard_event(source.as_deref(), code, is_down);
+        // Some keys have flags of their own, and the system knows which.
+        let own = CGEvent::flags(event.as_deref());
+        CGEvent::set_flags(event.as_deref(), own | held);
+        CGEvent::set_integer_value_field(
+            event.as_deref(),
+            CGEventField::KeyboardEventAutorepeat,
+            is_repeat.into(),
+        );
+        CGEvent::post(CGEventTapLocation::HIDEventTap, event.as_deref());
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    // The keys that are held go down and come up like any other. The system
+    // would take them for held until somebody presses them otherwise.
+    let mut flags = CGEventFlags(0);
+    let mut down = Vec::new();
+    for modifier in held {
+        let (code, flag) = match modifier {
+            Modifier::Control => (59, CGEventFlags::MaskControl),
+            Modifier::Alt => (58, CGEventFlags::MaskAlternate),
+            Modifier::Shift => (56, CGEventFlags::MaskShift),
+            Modifier::Command => (55, CGEventFlags::MaskCommand),
+            Modifier::Fn => (63, CGEventFlags::MaskSecondaryFn),
+        };
+        down.push((code, flags));
+        flags |= flag;
+        post(code, flags, true, false);
+    }
+    post(code, flags, true, false);
+    for _ in 0..repeats {
+        post(code, flags, true, true);
+    }
+    post(code, flags, false, false);
+    for (code, before) in down.into_iter().rev() {
+        post(code, before, false, false);
+    }
+}
+
+/// Whether the system takes one of the modifier keys for held.
+pub fn holds_modifiers() -> bool {
+    let all = CGEventFlags::MaskControl
+        | CGEventFlags::MaskAlternate
+        | CGEventFlags::MaskShift
+        | CGEventFlags::MaskCommand;
+    let state = CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState);
+    state.intersects(all)
 }

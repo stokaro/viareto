@@ -1,21 +1,25 @@
 //! The item in the menu bar, its menu, the context menus of the picker, and
 //! the alert in front of the menu.
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags,
-    NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSStatusBar,
-    NSStatusItem, NSUserInterfaceItemIdentification as _, NSVariableStatusItemLength,
+    NSAlert, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+    NSEventModifierFlags, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSMenu,
+    NSMenuItem, NSStatusBar, NSStatusItem, NSUserInterfaceItemIdentification as _,
+    NSVariableStatusItemLength,
 };
+use objc2_core_foundation::{CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
 use viareto_ui_model::{
-    Alert, Command, Content, Dialog, Entry, Frame, KeyName, Modifier, Surface, Tone,
+    Alert, Command, Content, Dialog, Entry, Frame, KeyName, Modifier, Signal, Surface, Tone,
 };
 
 use super::events::Delegate;
 use super::{
-    alert, commands, flags, held, images, is_hidden, modifiers, on_main, press, text, with,
+    alert, commands, flags, held, hot_keys, images, is_hidden, modifiers, on_main, press, report,
+    text, with,
 };
 
 pub struct Tray {
@@ -108,6 +112,71 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     if let Some(wanted) = opens.filter(|_| !is_hidden()) {
         // The alert runs its own loop, so it starts after this frame.
         on_main(move |mtm| run_alert(&wanted, mtm));
+    }
+}
+
+/// Opens the menu as a click on its icon does, or at the pointer when the user
+/// hides the icon.
+pub fn open(mtm: MainThreadMarker) {
+    if is_hidden() {
+        return;
+    }
+    let tray = with(|state| {
+        let tray = state.tray.as_ref()?;
+        Some((tray.item.clone(), tray.menu.clone()))
+    });
+    let Some((item, menu)) = tray else { return };
+    match item.and_then(|item| item.button(mtm)) {
+        // SAFETY: no sender is passed.
+        Some(button) => unsafe { button.performClick(None) },
+        None => {
+            menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
+        }
+    }
+}
+
+/// How often an open menu looks for a shortcut.
+const LOOK: f64 = 0.05;
+
+/// The menu is about to open. Until it closes, macOS keeps the shortcuts that
+/// are pressed, so they are taken from there.
+pub fn opened(mtm: MainThreadMarker) {
+    let look = RcBlock::new(move |_: *mut CFRunLoopTimer| take_shortcuts(mtm));
+    // SAFETY: the block takes what the timer passes and does not use it. The
+    // timer belongs to this thread, and so does the block.
+    let timer = unsafe { CFRunLoopTimer::with_handler(None, 0.0, LOOK, 0, 0, Some(&look)) };
+    if let (Some(main), Some(timer)) = (CFRunLoop::main(), &timer) {
+        // SAFETY: a constant of the system.
+        main.add_timer(Some(timer), unsafe { kCFRunLoopCommonModes });
+    }
+    let old = with(|state| std::mem::replace(&mut state.menu_looks, timer));
+    if let Some(old) = old {
+        old.invalidate();
+    }
+}
+
+pub fn closed(mtm: MainThreadMarker) {
+    // One that was pressed a moment ago must not open the menu again.
+    take_shortcuts(mtm);
+    if let Some(timer) = with(|state| state.menu_looks.take()) {
+        timer.invalidate();
+    }
+}
+
+fn take_shortcuts(mtm: MainThreadMarker) {
+    let keys = hot_keys::waiting(mtm);
+    if keys.is_empty() {
+        return;
+    }
+    let menu = with(|state| state.tray.as_ref().map(|tray| tray.menu.clone()));
+    if let Some(menu) = menu {
+        menu.cancelTracking();
+    }
+    for key in keys {
+        report(Signal::Shortcut {
+            key,
+            closed_menu: true,
+        });
     }
 }
 
@@ -261,7 +330,7 @@ pub fn equivalent(key: KeyName) -> Option<Retained<NSString>> {
         KeyName::PageDown => '\u{f72d}',
         // The function keys follow each other from F1.
         KeyName::Function(number @ 1..=35) => char::from_u32(0xf703 + u32::from(number))?,
-        KeyName::Function(_) | KeyName::Insert => return None,
+        KeyName::Function(_) | KeyName::Insert | KeyName::Place(_) => return None,
     };
     Some(text(&character.to_string()))
 }

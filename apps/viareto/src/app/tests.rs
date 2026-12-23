@@ -7,7 +7,7 @@ use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
 use viareto_ui_model::{
-    Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Table, Tray, audit,
+    Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Table, Taken, Tray, audit,
 };
 
 use crate::work::{self, Desk};
@@ -18,6 +18,7 @@ mod log;
 mod rules;
 mod script;
 mod services;
+mod shortcuts;
 
 fn form(frame: &Frame) -> &Form {
     match &frame.content {
@@ -63,6 +64,11 @@ struct Bench {
     told: Vec<String>,
     /// What the application wants done with copied links.
     tidy: settings::Clipboard,
+    /// The shortcuts that the system listens for.
+    listens: Vec<(Key, Shortcut)>,
+    /// Keys that are not free.
+    taken: Vec<(Shortcut, Taken)>,
+    menus: usize,
     claims: usize,
     quits: usize,
     /// Keeps jobs instead of doing them.
@@ -120,6 +126,9 @@ impl Bench {
             drawn: 0,
             told: Vec::new(),
             tidy: settings::Clipboard::default(),
+            listens: Vec::new(),
+            taken: Vec::new(),
+            menus: 0,
             claims: 0,
             quits: 0,
             hold: false,
@@ -141,6 +150,7 @@ impl Bench {
         let effects = self.app.handle(message);
         // A job answers after everything else of the message has happened.
         let mut jobs = Vec::new();
+        let mut listened = None;
         for effect in effects {
             match effect {
                 Effect::Show(frame) => {
@@ -173,12 +183,17 @@ impl Bench {
                 Effect::Claim => self.claims += 1,
                 Effect::Wake => self.wakes += 1,
                 Effect::Tidy(options) => self.tidy = options,
+                Effect::Listen(shortcuts) => listened = Some(shortcuts),
+                Effect::OpenMenu => self.menus += 1,
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
             }
         }
         for job in jobs {
             self.run(job);
+        }
+        if let Some(shortcuts) = listened {
+            self.listen(shortcuts);
         }
     }
 

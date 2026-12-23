@@ -128,6 +128,10 @@ pub enum Modifier {
 pub enum KeyName {
     /// In lower case. A shell writes it the way its platform does.
     Character(char),
+    /// The key at a place of the keyboard, whatever it types. The names are
+    /// those of the W3C, such as `KeyQ` for the key right of Tab. A shell
+    /// writes what the key types in the user's layout.
+    Place(&'static str),
     Function(u8),
     Return,
     Space,

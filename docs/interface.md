@@ -38,7 +38,7 @@ A field that has the focus keeps what the user typed. When its text differs from
 
 ## Shell and application
 
-A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the user answered the question about the default browser, the system wants it to end. No call in either direction waits for an answer.
+A shell implements the trait `Shell`: show a frame, hide a surface, ask the system for the default browser where only the application can, listen for shortcuts, open the menu, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, the user answered the question about the default browser, a shortcut was pressed or could not be taken, the system wants it to end. No call in either direction waits for an answer.
 
 When the system asks the application to end, the shell reports it and keeps running until the application calls `quit`, so that links on their way still open.
 
@@ -66,7 +66,7 @@ The user can hide the icon in the menu bar or the tray. Starting Viareto again t
 
 ## The settings window
 
-The window has the pages General, Browsers, Picker, Links, Apps, Rules and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
+The window has the pages General, Browsers, Picker, Links, Apps, Rules, Shortcuts and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the shell the place of the window. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
 
 A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back.
 
@@ -77,6 +77,27 @@ The order of a list changes by drag, with Option and an arrow key, and from the 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
 A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top.
+
+## The shortcuts
+
+Three commands can have a shortcut that works in every app: open the menu, open the copied link, and open it in the alternative browser. None has one until the user records it. The keys of the shortcut itself do not count as held keys when the link opens.
+
+A field takes the next keys after a click. Escape gives the old shortcut back, and Backspace removes it. While a field waits, no shortcut of Viareto works, so that its keys can be recorded again. The keys count when they are released, because the keyboard repeats keys that stay down, and the system would take that for a press.
+
+A shortcut names its key by the place on the keyboard. It stays under the same fingers when the layout changes, and the field shows what the key types. On macOS that is what it types in the user's Latin layout, as in the menus of the system.
+
+Keys are refused with the reason in the field, and the old shortcut keeps working:
+
+- No other key is held, or only one that types something else, such as Shift, or Option on macOS.
+- Apps have their own commands there: Command and one key on macOS, Ctrl or Alt and one key elsewhere.
+- Another shortcut of Viareto has the keys.
+- The system or another app has them. macOS does not say which command or app that is.
+
+While the menu is open, its shortcut closes it, and another shortcut closes the menu and runs its command. The signal of a press says whether it has closed the menu.
+
+The settings get a new shortcut only after the system has taken it. A shortcut that stops working later, because another program was faster, shows that in its field and once in the menu.
+
+- **macOS.** AppKit has no control for this. The field is a push button with the keys as its title, and a small button beside it removes them. A combination that the system or another app has never reaches the window: its own command runs instead, and the recording ends when the window loses the keyboard.
 
 ## The clipboard
 

@@ -15,6 +15,7 @@ use crate::feature::Platform;
 use crate::ports::{PortError, Record, Stamp, Store};
 use crate::request::Key;
 use crate::rules::{Rule, RuleProblem, fresh_id};
+use crate::shortcuts::{Command, Shortcut};
 use crate::target::{Extra, Target};
 
 /// The version of the file this program writes. Raise it when a field changes
@@ -181,6 +182,41 @@ impl Clipboard {
     }
 }
 
+/// The keys that work in every app. None is set until the user chooses it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Shortcuts {
+    pub menu: Option<Shortcut>,
+    pub open_copied: Option<Shortcut>,
+    pub open_copied_alternative: Option<Shortcut>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Shortcuts {
+    pub const fn get(&self, command: Command) -> Option<Shortcut> {
+        match command {
+            Command::OpenMenu => self.menu,
+            Command::OpenCopied => self.open_copied,
+            Command::OpenCopiedAlternative => self.open_copied_alternative,
+        }
+    }
+
+    pub const fn set(&mut self, command: Command, shortcut: Option<Shortcut>) {
+        match command {
+            Command::OpenMenu => self.menu = shortcut,
+            Command::OpenCopied => self.open_copied = shortcut,
+            Command::OpenCopiedAlternative => self.open_copied_alternative = shortcut,
+        }
+    }
+
+    /// The command that has these keys.
+    pub fn command_of(&self, shortcut: Shortcut) -> Option<Command> {
+        let mut commands = Command::ALL.into_iter();
+        commands.find(|command| self.get(*command) == Some(shortcut))
+    }
+}
+
 /// What happens to the links of a service that has a desktop app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Use {
@@ -240,6 +276,7 @@ pub struct Settings {
     pub tray: Tray,
     pub links: Links,
     pub clipboard: Clipboard,
+    pub shortcuts: Shortcuts,
     pub history: History,
     pub rules: Vec<Rule>,
     /// What happens to the links of a service, by its key in
@@ -263,6 +300,7 @@ impl Default for Settings {
             tray: Tray::default(),
             links: Links::default(),
             clipboard: Clipboard::default(),
+            shortcuts: Shortcuts::default(),
             history: History::default(),
             rules: Vec::new(),
             apps: BTreeMap::new(),
@@ -404,6 +442,9 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(clipboard) = section(&mut fields, "clipboard", &mut problems) {
         settings.clipboard = clipboard;
+    }
+    if let Some(shortcuts) = section(&mut fields, "shortcuts", &mut problems) {
+        settings.shortcuts = shortcuts;
     }
     if let Some(history) = section(&mut fields, "history", &mut problems) {
         settings.history = history;
@@ -777,6 +818,7 @@ mod tests {
             "picker": { "names": false, "shape": "round" },
             "links": { "strip_color": true },
             "clipboard": { "mail": true, "sound": "ping" },
+            "shortcuts": { "menu": { "modifiers": ["control", "alt"], "key": "KeyM" }, "quit": 1 },
             "history": { "keep": true, "days": 7 },
             "browsers": [{ "target": { "type": "prompt", "x": 1 }, "pinned": true }],
             "rules": [{
@@ -795,6 +837,8 @@ mod tests {
         assert_eq!(written["links"]["strip_color"], true);
         assert!(loaded.settings.clipboard.mail && !loaded.settings.clipboard.clean);
         assert_eq!(written["clipboard"]["sound"], "ping");
+        assert_eq!(written["shortcuts"]["menu"]["key"], "KeyM");
+        assert_eq!(written["shortcuts"]["quit"], 1);
         assert!(loaded.settings.history.keep);
         assert_eq!(written["history"]["days"], 7);
         assert_eq!(written["browsers"][0]["pinned"], true);

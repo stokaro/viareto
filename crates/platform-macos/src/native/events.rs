@@ -106,7 +106,13 @@ define_class!(
     unsafe impl NSMenuDelegate for Delegate {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _: &NSMenu) {
+            menu::opened(self.mtm());
             report(Signal::Opening(Surface::TrayMenu));
+        }
+
+        #[unsafe(method(menuDidClose:))]
+        fn menu_did_close(&self, _: &NSMenu) {
+            menu::closed(self.mtm());
         }
     }
 
