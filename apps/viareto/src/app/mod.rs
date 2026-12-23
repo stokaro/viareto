@@ -840,6 +840,7 @@ impl<S: Store> App<S> {
             options::Wish::BecomeDefault => self.claim(),
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
+            options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
             options::Wish::EditScript => self.open_script(Owner::EveryLink),

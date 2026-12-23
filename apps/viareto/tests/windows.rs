@@ -911,9 +911,12 @@ mod mac {
                 record(bench, "key-open-copied-alternative", 31);
             }
             shoot(bench, SETTINGS, &folder.join("settings"), page);
-            if page == "links" {
-                bench.probe.scroll(SETTINGS, 10_000.0);
-                shoot(bench, SETTINGS, &folder.join("settings"), "clipboard");
+            // The end of a page that is longer than the window.
+            for (long, name) in [("browsers", "browsers-end"), ("links", "clipboard")] {
+                if page == long {
+                    bench.probe.scroll(SETTINGS, 10_000.0);
+                    shoot(bench, SETTINGS, &folder.join("settings"), name);
+                }
             }
         }
 

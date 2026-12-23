@@ -17,7 +17,7 @@ use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
 use viareto_core::settings::{IconSize, Settings, TrayIcon, Use, default_alternative_key};
 use viareto_core::shortcuts::{Command, Shortcut};
-use viareto_core::target::{AppId, Target};
+use viareto_core::target::{AppId, Browser, ProfilesUnknown, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
     Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
@@ -51,6 +51,7 @@ const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
 const FOR_EXTENSION: &str = "for-extension";
 const FORGET_MISSING: &str = "forget-missing";
+const OPEN_PERMISSIONS: &str = "open-permissions";
 const ADD_HOST: &str = "add-host";
 const RUN_SCRIPT: &str = "run-script";
 const EDIT_SCRIPT: &str = "edit-script";
@@ -275,6 +276,9 @@ pub enum Wish {
     DeleteAll,
     ClearHistory,
     Feedback,
+    /// Opens the system's settings where the user lets Viareto read the data
+    /// of the browsers.
+    OpenPermissions,
     /// Shows the window of the first start.
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
@@ -529,18 +533,7 @@ impl Window {
         if !seen.browsers.is_empty() {
             notes.extend(missing(settings, seen));
         }
-        for browser in &seen.browsers {
-            if browser.profiles_unknown.is_some()
-                && let Some(why) = choice::why_no_profiles(browser)
-            {
-                notes.push(note(
-                    &format!("profiles-unknown/{}", browser.id.as_str()),
-                    &format!("The profiles of {} are not listed", browser.name),
-                    Tone::Info,
-                    why,
-                ));
-            }
-        }
+        notes.extend(without_profiles(seen, platform));
         if !notes.is_empty() {
             sections.push(Section::new(notes));
         }
@@ -790,6 +783,7 @@ impl Window {
         match key {
             BECOME_DEFAULT => return Wish::BecomeDefault,
             FEEDBACK => return Wish::Feedback,
+            OPEN_PERMISSIONS => return Wish::OpenPermissions,
             WELCOME => return Wish::Welcome,
             DELETE_DATA => self.open = Some(Open::DeleteAll),
             ADD_HOST => {
@@ -1130,6 +1124,58 @@ fn missing(settings: &Settings, seen: &Seen) -> Option<Row> {
         buttons: vec![Button::new(FORGET_MISSING, "Remove from the List")],
     };
     Some(Row::new("missing", "Not on this computer", control))
+}
+
+/// Says which browsers are without their profiles in the list, and why.
+fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
+    let is_refused =
+        |browser: &Browser| browser.profiles_unknown == Some(ProfilesUnknown::NotPermitted);
+    // An app that only takes links has no profiles that anybody would miss.
+    let (refused, others): (Vec<&Browser>, Vec<&Browser>) = seen
+        .browsers
+        .iter()
+        .filter(|browser| browser.is_browser)
+        .partition(|browser| is_refused(browser));
+    let mut rows = Vec::new();
+    let why = |browsers: &[&Browser]| {
+        let reasons: Vec<String> = browsers
+            .iter()
+            .filter_map(|browser| choice::why_no_profiles(browser))
+            .collect();
+        reasons.join(" ")
+    };
+    if !refused.is_empty() {
+        let mut text = why(&refused);
+        let mut buttons = Vec::new();
+        if platform == Platform::Macos {
+            text.push_str(
+                " To see the profiles, allow it in System Settings, under Privacy & Security and \
+                 Full Disk Access, and start Viareto again. Viareto reads only the list of the \
+                 profiles and their pictures.",
+            );
+            buttons.push(Button::new(OPEN_PERMISSIONS, "Open System Settings"));
+        }
+        let control = Control::Note {
+            tone: Tone::Warning,
+            text,
+            buttons,
+        };
+        rows.push(Row::new(
+            "profiles-refused",
+            "Profiles that Viareto may not read",
+            control,
+        ));
+    }
+    let text = why(&others);
+    if !text.is_empty() {
+        rows.push(note(
+            "no-profiles",
+            "Browsers without profiles in the list",
+            Tone::Plain,
+            &text,
+        ));
+    }
+    rows
 }
 
 fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {

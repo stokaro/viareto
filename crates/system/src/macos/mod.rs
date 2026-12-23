@@ -30,6 +30,11 @@ pub use pasteboard::copies;
 /// Any https link: Launch Services only looks at the scheme.
 const WEB_LINK: &str = "https://example.com/";
 
+/// Full Disk Access in the settings of the system. macOS 27.3 stops at the
+/// page above it, Privacy & Security.
+const PERMISSIONS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+
 /// The services of this Mac.
 #[derive(Clone, Debug)]
 pub struct System {
@@ -159,6 +164,10 @@ impl Catalog for System {
 
     fn app_at(&self, path: &Path) -> Option<App> {
         app_from(path)
+    }
+
+    fn open_permissions(&self) -> Result<(), PortError> {
+        run_open(&[PERMISSIONS.to_owned()])
     }
 
     fn apps_for(&self, scheme: &str) -> Vec<App> {
