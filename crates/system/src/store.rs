@@ -31,8 +31,8 @@ pub struct FileStore {
     settings: PathBuf,
     /// Data that is not a setting. The same folder on macOS and Windows.
     state: PathBuf,
-    /// Where a running application listens.
-    run: PathBuf,
+    /// Where a running application listens, if there is a place for it.
+    run: Option<PathBuf>,
     /// Whether the preferences that macOS keeps for the application belong to
     /// these files.
     has_preferences: bool,
@@ -49,7 +49,7 @@ impl FileStore {
         let folder = folder.into();
         FileStore {
             settings: folder.clone(),
-            run: folder.join("run"),
+            run: Some(folder.join("run")),
             state: folder,
             has_preferences: false,
         }
@@ -59,7 +59,7 @@ impl FileStore {
         if let Some(folder) = variable(FOLDER_VARIABLE) {
             return Ok(FileStore::in_folder(folder));
         }
-        let run = handover::folder_from(variable)?;
+        let run = handover::folder_from(variable).ok();
         let missing =
             |name: &str| PortError::new(format!("the environment variable {name} is not set"));
         if cfg!(windows) {
@@ -239,7 +239,10 @@ impl Store for FileStore {
     }
 
     fn remove_all(&self) -> Result<Vec<String>, PortError> {
-        let mut removed = handover::remove(&self.run)?;
+        let mut removed = match &self.run {
+            Some(run) => handover::remove(run)?,
+            None => Vec::new(),
+        };
         if self.has_preferences && remove_preferences(OWN_IDS[0]) {
             removed.push(format!("the preferences {}", OWN_IDS[0]));
         }
@@ -334,6 +337,17 @@ mod tests {
                 Path::new("/home/me/.local/state/viareto/history.json")
             );
         }
+        // Without a place for the application to listen there are settings
+        // all the same.
+        let run = (!cfg!(windows)).then(|| {
+            let folder = if cfg!(target_os = "macos") {
+                "/home/me/Library/Application Support/Viareto/run"
+            } else {
+                "/home/me/.local/state/viareto/run"
+            };
+            PathBuf::from(folder)
+        });
+        assert_eq!(store.run, run);
     }
 
     #[test]
