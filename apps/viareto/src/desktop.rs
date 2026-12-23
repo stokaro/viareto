@@ -193,6 +193,7 @@ fn serve<S: Shell>(
                     shell.show(&frame);
                 }
                 Effect::Hide(surface) => shell.hide(surface),
+                Effect::Prepare(picker) => shell.prepare(&picker),
                 Effect::Do(job) => start_job(job, token.take(), platform, sender.clone()),
                 Effect::Claim => {
                     if !shell.claim_links() {

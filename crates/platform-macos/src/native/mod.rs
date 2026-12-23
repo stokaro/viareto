@@ -48,7 +48,7 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSEve
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::NSString;
 use viareto_ui_model::{
-    Action, Change, Content, Event, Frame, Key, Modifier, Serial, Shortcut, Signal, Surface,
+    Action, Change, Content, Event, Frame, Key, Modifier, Picker, Serial, Shortcut, Signal, Surface,
 };
 
 use events::Delegate;
@@ -203,6 +203,10 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         Content::Picker(_) => picker::show(frame, mtm),
         Content::Form(_) | Content::Table(_) => window::show(frame, mtm),
     }
+}
+
+pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
+    picker::prepare(picker, mtm);
 }
 
 pub fn hide(surface: Surface, mtm: MainThreadMarker) {

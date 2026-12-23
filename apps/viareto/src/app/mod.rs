@@ -28,6 +28,7 @@ mod welcome;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use viareto_core::choice;
 use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
 use viareto_core::history as kept;
@@ -42,7 +43,7 @@ use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
-    Listened, Modifier, Screen, Shortcut, Signal, Surface, Tone,
+    Listened, Modifier, Picker, Screen, Shortcut, Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
@@ -91,6 +92,8 @@ pub enum Message {
 pub enum Effect {
     Show(Box<Frame>),
     Hide(Surface),
+    /// Gets the picker ready for the first question. Nothing is shown.
+    Prepare(Box<Picker>),
     Do(Job),
     /// The token for the next effect, which can bring a window to the front.
     Pass(String),
@@ -125,6 +128,8 @@ pub struct App<S> {
     seen: Seen,
     tray: Option<Screen>,
     asked: Option<Asked>,
+    /// The shell has seen a picker, or got one with [`Effect::Prepare`].
+    has_prepared: bool,
     /// The settings window, while it is open.
     options: Option<(Window, Screen)>,
     /// The window with one rule, while it is open.
@@ -179,6 +184,7 @@ impl<S: Store> App<S> {
             seen: Seen::default(),
             tray: None,
             asked: None,
+            has_prepared: false,
             options: None,
             editor: None,
             script: None,
@@ -330,6 +336,7 @@ impl<S: Store> App<S> {
                 if std::mem::take(&mut self.is_first_start) {
                     self.welcome();
                 }
+                self.prepare_picker();
             }
             Outcome::Default(standing) => self.stands(standing),
             Outcome::Registered(result) => self.registered(result),
@@ -556,10 +563,25 @@ impl<S: Store> App<S> {
             Some(screen) => {
                 self.effects
                     .push(Effect::Show(Box::new(screen.frame().clone())));
+                self.has_prepared = true;
                 self.asked = Some(Asked { question, screen });
             }
             None => self.answer(question, None),
         }
+    }
+
+    /// The first picker of a program takes the longest. Once the browsers are
+    /// known the shell can do that work before there is a link.
+    fn prepare_picker(&mut self) {
+        if std::mem::replace(&mut self.has_prepared, true) {
+            return;
+        }
+        let question = Question {
+            decisions: Vec::new(),
+            choices: choice::shown(self.file.settings(), &self.seen.browsers),
+        };
+        let picker = picker::describe(&question, 0, self.file.settings(), self.platform);
+        self.effects.push(Effect::Prepare(Box::new(picker)));
     }
 
     fn draw_picker(&mut self) {

@@ -131,6 +131,7 @@ mod mac {
                     // macOS lets the application come forward by itself.
                     Effect::Pass(_) => {}
                     Effect::Hide(surface) => MacShell.hide(surface),
+                    Effect::Prepare(picker) => MacShell.prepare(&picker),
                     Effect::Do(job) => {
                         let desk = Desk {
                             ports: self.system.ports(),

@@ -193,6 +193,27 @@ mod mac {
         assert_eq!(bench.probe.labels().1.as_deref(), Some("Firefox"));
     }
 
+    fn a_picker_gets_ready_out_of_sight(bench: &mut Bench) {
+        let Content::Picker(mut other) = samples::content(Surface::Picker) else {
+            unreachable!("the sample of the picker is a picker");
+        };
+        other.entries.truncate(1);
+        MacShell.hide(Surface::Picker);
+        MacShell.prepare(&other);
+        bench.wait();
+        assert!(!bench.probe.is_open());
+        assert_eq!(bench.key(RETURN, "\r", &[]), []);
+
+        bench.picker(|_| {});
+        let labels = bench.probe.labels();
+        assert!(labels.0.len() > 1, "{labels:?}");
+        // A question of the user is never replaced.
+        MacShell.prepare(&other);
+        bench.wait();
+        assert_eq!(bench.probe.labels(), labels);
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+    }
+
     fn the_menu_is_the_one_of_the_system(bench: &mut Bench) {
         bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
         let menu = bench.probe.menu();
@@ -1027,6 +1048,12 @@ mod mac {
     }
 
     fn time(bench: &mut Bench) {
+        if let Content::Picker(picker) = samples::content(Surface::Picker) {
+            let start = Instant::now();
+            MacShell.prepare(&picker);
+            bench.wait();
+            println!("got ready in: {:?}", start.elapsed());
+        }
         let mut times: Vec<Duration> = (0..30)
             .map(|_| {
                 let Content::Picker(mut picker) = samples::content(Surface::Picker) else {
@@ -1094,6 +1121,10 @@ mod mac {
             (
                 "the_picker_closes_and_an_update_keeps_the_focus",
                 the_picker_closes_and_an_update_keeps_the_focus,
+            ),
+            (
+                "a_picker_gets_ready_out_of_sight",
+                a_picker_gets_ready_out_of_sight,
             ),
             (
                 "the_menu_is_the_one_of_the_system",
