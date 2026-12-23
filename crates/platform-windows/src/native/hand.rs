@@ -21,9 +21,10 @@ use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+    MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
+    MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 use windows_core::{BSTR, HSTRING, Interface, Result};
 
 /// The tree that the system gives to a screen reader. It must not be used on
@@ -283,11 +284,13 @@ pub fn write(text: &str) {
     }
 }
 
-fn button(flags: MOUSE_EVENT_FLAGS) {
+fn mouse(flags: MOUSE_EVENT_FLAGS, (across, down): (i32, i32)) {
     send(&[INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
             mi: MOUSEINPUT {
+                dx: across,
+                dy: down,
                 dwFlags: flags,
                 ..Default::default()
             },
@@ -295,17 +298,23 @@ fn button(flags: MOUSE_EVENT_FLAGS) {
     }]);
 }
 
+/// Moves the pointer to a place on the first screen.
 pub fn point((x, y): (i32, i32)) {
-    // SAFETY: the function takes any place.
-    unsafe { SetCursorPos(x, y) }.expect("the pointer moves");
+    // SAFETY: the function takes any number.
+    let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    // The screen has this many steps in both directions. The middle of a
+    // pixel is what the user points at.
+    let steps = |at: i32, size: i32| ((2 * at + 1) * 32768) / size;
+    let flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    mouse(flags, (steps(x, width), steps(y, height)));
 }
 
 pub fn press() {
-    button(MOUSEEVENTF_LEFTDOWN);
+    mouse(MOUSEEVENTF_LEFTDOWN, (0, 0));
 }
 
 pub fn release() {
-    button(MOUSEEVENTF_LEFTUP);
+    mouse(MOUSEEVENTF_LEFTUP, (0, 0));
 }
 
 /// The part of the screen that a window takes, without its shadow.

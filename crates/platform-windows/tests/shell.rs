@@ -432,6 +432,10 @@ mod windows {
             probe::point((from.0, from.1 + (to.1 + 14 - from.1) * step / 20));
             std::thread::sleep(Duration::from_millis(30));
         }
+        if let Some(folder) = std::env::var_os("VIARETO_TEST_PICTURES") {
+            let file = Path::new(&folder).join("drag.png");
+            bench.probe.picture(SETTINGS, &file);
+        }
         bench.settle();
         bench.settle();
         probe::release();

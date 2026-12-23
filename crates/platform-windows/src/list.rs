@@ -19,6 +19,8 @@ use crate::ui::{
 };
 use crate::{images, keys};
 
+const CHOICE: f64 = 168.0;
+
 /// A control in a line. The label of its row is for the screen reader only,
 /// because the line has the name of the item.
 pub enum Small {
@@ -79,7 +81,12 @@ impl Small {
         let key = &row.key;
         Ok(match &row.control {
             Kinds::Switch(_) => Small::Switch(Switch::new(surface, key)?),
-            Kinds::Choice { .. } => Small::Choice(Options::new(surface, key)?),
+            Kinds::Choice { .. } => {
+                let options = Options::new(surface, key)?;
+                // The ones of all lines are below each other.
+                options.list.SetMinWidth(CHOICE)?;
+                Small::Choice(options)
+            }
             Kinds::Text(field) if field.kind == TextKind::Search => {
                 Small::Search(Search::new(surface, key)?)
             }
@@ -252,6 +259,12 @@ impl List {
         let buttons = Buttons::new(surface)?;
         let root = StackPanel::new()?;
         root.SetSpacing(8.0)?;
+        root.SetMargin(Thickness {
+            Left: 0.0,
+            Top: 0.0,
+            Right: 0.0,
+            Bottom: 8.0,
+        })?;
         root.Children()?.Append(&card)?;
         root.Children()?.Append(&buttons.holder)?;
         let this = List {

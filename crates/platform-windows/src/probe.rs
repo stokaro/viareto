@@ -188,6 +188,10 @@ impl Probe {
                 names.push(seen.name);
                 continue;
             }
+            // It has the menu of the window.
+            if seen.kind == UIA_TitleBarControlTypeId {
+                continue;
+            }
             let mut children = self.reader.children(&seen);
             children.reverse();
             waiting.extend(children);
