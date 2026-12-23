@@ -19,7 +19,7 @@ use viareto_core::ports::{Calendar, HeldKeys as _, NoAutomations, PortError, Por
 use viareto_core::request::Source;
 use viareto_core::settings;
 use viareto_script::Scripts;
-use viareto_system::handover::{self, About, Click, Resident};
+use viareto_system::handover::{About, Click, Door, Resident};
 use viareto_system::store::FileStore;
 use viareto_system::{Disk, LoginItem, Registrar, System, Web};
 use viareto_ui_model::{Shell, Signal};
@@ -34,6 +34,9 @@ const WAKE: Duration = Duration::from_secs(2);
 /// How often Viareto looks whether the user copied something, while an option
 /// needs it. Copying and pasting by hand takes longer than this.
 const LOOK: Duration = Duration::from_millis(400);
+
+/// How long a click that was on its way may take when the application ends.
+const LAST: Duration = Duration::from_millis(100);
 
 /// The way into the application's thread.
 #[derive(Clone)]
@@ -54,7 +57,7 @@ impl Inbox {
     }
 
     /// Takes over the clicks of programs that the system starts.
-    pub fn listen(&self, resident: Resident) {
+    fn listen(&self, resident: Resident) {
         let inbox = self.0.clone();
         thread::spawn(move || {
             let why = resident.run(move |click| {
@@ -92,15 +95,22 @@ fn arrival(click: &Click) -> Arrival {
 }
 
 /// Starts the application's thread. It ends the program through the shell.
-pub fn start<S: Shell + Clone + Send + 'static>(store: FileStore, shell: S) -> Inbox {
+pub fn start<S: Shell + Clone + Send + 'static>(
+    store: FileStore,
+    shell: S,
+    resident: Resident,
+) -> Inbox {
     let platform = viareto_system::host().expect("a shell is for one of the platforms");
     let (sender, receiver) = channel();
     let inbox = Inbox(sender.clone());
+    let door = resident.door();
+    inbox.listen(resident);
     thread::spawn(move || {
         serve(
             App::new(store, Box::new(calendar()), platform),
             platform,
             &shell,
+            &door,
             &sender,
             &receiver,
         )
@@ -139,13 +149,24 @@ fn serve<S: Shell>(
     mut app: App<FileStore>,
     platform: Platform,
     shell: &S,
+    door: &Door,
     sender: &Sender<Message>,
     receiver: &Receiver<Message>,
 ) {
     let mut next = None;
     let mut tidier = Tidier::default();
     let mut token = None;
-    while let Some(message) = next.take().or_else(|| receiver.recv().ok()) {
+    let mut is_over = false;
+    let mut is_closed = false;
+    loop {
+        let message = match next.take() {
+            Some(message) => Some(message),
+            None if is_over => receiver.recv_timeout(LAST).ok(),
+            None => receiver.recv().ok(),
+        };
+        let Some(message) = message else { break };
+        // The application says it again when it still has to end after this.
+        is_over = false;
         let message = match message {
             // A script can write many lines at once. The log is drawn once
             // for all of them, so that nothing else waits.
@@ -191,14 +212,19 @@ fn serve<S: Shell>(
                 Effect::Size(sizes) => shell.size(&sizes),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
-                    // From now on a click starts a program of its own.
-                    handover::leave();
-                    shell.quit();
-                    return;
+                    is_over = true;
+                    // From now on a click starts a program of its own. One
+                    // that is on its way still opens here.
+                    if !is_closed {
+                        is_closed = true;
+                        door.close();
+                        shell.close();
+                    }
                 }
             }
         }
     }
+    shell.quit();
 }
 
 /// The thread that changes what the user copies. It is there while one of the

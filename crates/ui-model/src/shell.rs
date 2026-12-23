@@ -125,6 +125,10 @@ pub trait Shell {
     /// Opens the menu of the tray, wherever the user is.
     fn open_menu(&self) {}
 
+    /// Takes no more links from the system, because the program ends soon.
+    /// Those that have come already are reported.
+    fn close(&self) {}
+
     /// Ends the program.
     fn quit(&self);
 }

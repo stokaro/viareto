@@ -19,6 +19,7 @@ use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::net::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -43,6 +44,8 @@ const READY: &str = "ready ";
 const YOURS: &str = "yours";
 /// The answer to what needs a window from a resident that has none.
 const NO_WINDOWS: &str = "no windows";
+/// The answer of a resident that ends.
+const CLOSED: &str = "closed";
 
 /// How long the sender waits for the resident. The user waits as well.
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -172,6 +175,7 @@ pub fn send(folder: &Path, click: &Click) -> Sent {
     };
     match offer(&stream, click) {
         Ok(()) => Sent::Taken,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Sent::NoResident,
         Err(error) => Sent::Refused(error.to_string()),
     }
 }
@@ -185,6 +189,9 @@ fn offer(stream: &UnixStream, click: &Click) -> io::Result<()> {
     let answer = line(stream, 64)?;
     if answer == NO_WINDOWS {
         return Err(io::Error::other("it runs without windows"));
+    }
+    if answer == CLOSED {
+        return Err(io::ErrorKind::NotFound.into());
     }
     let process: u32 = answer
         .strip_prefix(READY)
@@ -228,6 +235,7 @@ fn line(stream: &UnixStream, limit: u64) -> io::Result<String> {
 pub struct Resident {
     listener: UnixListener,
     has_windows: bool,
+    door: Door,
     /// Held as long as the application runs. The system lets go of it even
     /// after a crash, which a socket file does not show.
     _lock: File,
@@ -262,6 +270,10 @@ impl Resident {
         Ok(Some(Resident {
             listener,
             has_windows: true,
+            door: Door {
+                folder: folder.to_owned(),
+                is_closed: Arc::default(),
+            },
             _lock: lock,
         }))
     }
@@ -275,6 +287,10 @@ impl Resident {
         }
     }
 
+    pub fn door(&self) -> Door {
+        self.door.clone()
+    }
+
     /// Takes clicks until the program ends. Each one has a thread of its own,
     /// so a slow link does not hold up the next.
     pub fn run(self, take: impl Fn(Click) + Send + Sync + 'static) -> PortError {
@@ -284,9 +300,10 @@ impl Resident {
                 Ok((stream, _)) => {
                     let take = Arc::clone(&take);
                     let has_windows = self.has_windows;
+                    let is_closed = Arc::clone(&self.door.is_closed);
                     thread::spawn(move || {
                         // A sender that went away has kept its click.
-                        if let Ok(click) = accept(&stream, has_windows) {
+                        if let Ok(click) = accept(&stream, has_windows, &is_closed) {
                             take(click);
                         }
                     });
@@ -316,11 +333,20 @@ pub(crate) fn remove(folder: &Path) -> Result<Vec<String>, PortError> {
     }
 }
 
-/// Removes the files of this program, which was the resident and ends now.
-pub fn leave() {
-    if let Ok(folder) = folder() {
+/// Where the clicks come in.
+#[derive(Clone, Debug)]
+pub struct Door {
+    folder: PathBuf,
+    is_closed: Arc<AtomicBool>,
+}
+
+impl Door {
+    /// From now on every sender keeps its click, and the files of the resident
+    /// are gone. A click that it has said yes to still comes, within a moment.
+    pub fn close(&self) {
+        self.is_closed.store(true, Ordering::SeqCst);
         // The next resident takes files that are still there.
-        let _ = clear(&folder);
+        let _ = clear(&self.folder);
     }
 }
 
@@ -349,7 +375,7 @@ fn clear(folder: &Path) -> Result<Vec<String>, PortError> {
 }
 
 /// The resident's side of the three steps.
-fn accept(stream: &UnixStream, has_windows: bool) -> io::Result<Click> {
+fn accept(stream: &UnixStream, has_windows: bool, is_closed: &AtomicBool) -> io::Result<Click> {
     stream.set_read_timeout(Some(RESIDENT_PATIENCE))?;
     stream.set_write_timeout(Some(RESIDENT_PATIENCE))?;
     let click: Click = serde_json::from_str(&line(stream, LIMIT)?)?;
@@ -359,6 +385,10 @@ fn accept(stream: &UnixStream, has_windows: bool) -> io::Result<Click> {
     if click.needs_window() && !has_windows {
         write(stream, &format!("{NO_WINDOWS}\n"))?;
         return Err(io::Error::other("a click for a window"));
+    }
+    if is_closed.load(Ordering::SeqCst) {
+        write(stream, &format!("{CLOSED}\n"))?;
+        return Err(io::Error::other("a click for the next one"));
     }
     write(stream, &format!("{READY}{}\n", std::process::id()))?;
     if line(stream, 64)? == YOURS {
@@ -492,6 +522,22 @@ mod tests {
         assert_eq!(remove(&folder), Ok(Vec::new()));
     }
 
+    /// A sender that has just connected when the resident ends.
+    #[test]
+    fn a_closed_door_leaves_the_click_with_the_sender() {
+        let folder = tempfile::tempdir().unwrap();
+        let resident = Resident::start(folder.path()).unwrap().unwrap();
+        let door = resident.door();
+        let (sender, clicks) = mpsc::channel();
+        let stream = UnixStream::connect(folder.path().join(SOCKET)).unwrap();
+        door.close();
+        assert!(!folder.path().join(SOCKET).exists());
+        thread::spawn(move || resident.run(move |click| sender.send(click).unwrap()));
+        let error = offer(&stream, &click("https://a.example/")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(clicks.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
     #[test]
     fn a_change_of_the_settings_is_a_message_without_links() {
         let folder = tempfile::tempdir().unwrap();
@@ -590,7 +636,7 @@ mod tests {
         let sent = send(folder.path(), &click("https://a.example/"));
         assert!(matches!(sent, Sent::Refused(_)), "{sent:?}");
         let (stream, _) = listener.accept().unwrap();
-        assert!(accept(&stream, true).is_err());
+        assert!(accept(&stream, true, &AtomicBool::new(false)).is_err());
     }
 
     #[test]

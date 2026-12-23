@@ -8,7 +8,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | ---: | ---: | ---: |
 | macOS | 56 | 15 | 0 |
 | Windows | 55 | 11 | 5 |
-| Linux | 50 | 16 | 5 |
+| Linux | 51 | 15 | 5 |
 
 ## Routing links
 
@@ -38,14 +38,14 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Find installed browsers<br>`browsers.discover` | Finds installed browsers without a manual list and identifies each by its application identifier, release channels included. | Built: Launch Services: apps that handle https | Built: Browsers registered with Windows | Built: Desktop entries that handle https, with Flatpak and Snap exports |
+| Find installed browsers<br>`browsers.discover` | Finds installed browsers without a manual list and identifies each by its application identifier, release channels included. | Built: Launch Services: apps that handle https | Built: Browsers registered with Windows, those from packages included | Built: Desktop entries that handle https, with Flatpak and Snap exports |
 | Choose and order the browsers on offer<br>`browsers.shown-list` | The user chooses which browsers, profiles and private targets appear in the prompt and the menu, orders them and can give each a letter. | Built | Built | Built |
 | Use a browser profile as a destination<br>`browsers.profiles` | Profiles of Chromium-family browsers and new-style profiles of Firefox-family browsers appear as browsers of their own, with their pictures. A missing profile falls back to the browser without one. | Built: Profile data in Application Support; a sandboxed build needs the user's grant for the folder | Built: Profile data under the user's local application data | Built: Profile data under the configuration folder, with Flatpak and Snap locations |
 | Use a private window as a destination<br>`browsers.private` | A private window of a Chromium- or Firefox-family browser is a destination of its own. It takes no profile and no new-window option. | Built | Built | Built |
 | Force a new window<br>`browsers.new-window` | A rule or the prompt can make Chromium- and Firefox-family browsers open the link in a new window instead of a tab. | Built | Built | Built |
 | Open a link without bringing the browser forward<br>`browsers.background` | A rule, the prompt and the automation actions can open a link in the background. Chromium-family browsers ignore it. | Built: Launch without activation | Built: Best effort: Windows lets a started program take the foreground | Built: Best effort: the compositor decides which window gets focus |
 | Start a browser or profile without a link<br>`browsers.launch-only` | The menu, the automation actions and the URL scheme can bring a browser forward or start it without a new tab, or open an empty private window. | Built | Built | Built |
-| Use an installed web app as a destination<br>`browsers.web-apps` | Installed web apps of Chromium browsers and Dock web apps can be rule targets, with a warning that they only take links of their own site. | Planned ([#12](https://github.com/stokaro/viareto/issues/12)): The web app's application bundle | Planned ([#12](https://github.com/stokaro/viareto/issues/12)): The browser's app-id launch for the installed web app | Planned ([#12](https://github.com/stokaro/viareto/issues/12)): The desktop entry of the installed web app |
+| Use an installed web app as a destination<br>`browsers.web-apps` | Installed web apps of Chromium browsers and Dock web apps can be rule targets, with a warning that they only take links of their own site. | Planned ([#12](https://github.com/stokaro/viareto/issues/12)): The web app's application bundle | Planned ([#12](https://github.com/stokaro/viareto/issues/12)): The browser's app-id launch for the installed web app | Built: The desktop entry of the installed web app |
 
 ## Rules
 

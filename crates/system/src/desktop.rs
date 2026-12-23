@@ -6,6 +6,8 @@
 
 use std::collections::HashMap;
 
+use viareto_core::browsers::{WEB_APP, WEB_APP_PAGE};
+
 /// What Viareto needs from one entry.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Entry {
@@ -90,10 +92,27 @@ impl Entry {
             .any(|listed| listed.eq_ignore_ascii_case(mime_type))
     }
 
+    /// A browser made the app from a web page.
+    pub fn is_web_app(&self) -> bool {
+        self.exec.iter().any(|word| word.starts_with(WEB_APP))
+    }
+
     /// The commands that open these arguments. A known browser takes all of
     /// them at once, with its switches. Another app gets what its field code
-    /// says: `%U` is a list, `%u` a single link and so a start for each.
+    /// says: `%U` is a list, `%u` a single link and so a start for each. A web
+    /// app takes one link at a time.
     pub fn commands(&self, arguments: &[String], takes_all: bool) -> Vec<Vec<String>> {
+        if self.is_web_app() && !arguments.is_empty() {
+            let page = |argument: &String| {
+                // A scheme that the app has registered needs no switch.
+                let is_page = ["https:", "http:"]
+                    .iter()
+                    .any(|scheme| argument.starts_with(scheme));
+                let switch = if is_page { WEB_APP_PAGE } else { "" };
+                self.command(&[format!("{switch}{argument}")])
+            };
+            return arguments.iter().map(page).collect();
+        }
         let list = self
             .exec
             .iter()
@@ -354,6 +373,28 @@ mod tests {
         );
         assert_eq!(single.commands(&links, true), [strings(&["browser", a, b])]);
         assert_eq!(single.commands(&[], false), [strings(&["browser"])]);
+    }
+
+    #[test]
+    fn a_web_app_gets_each_page_in_a_switch() {
+        let links = strings(&["https://a.example/?x=1", "web+chat:room"]);
+        let start = ["chromium", "--profile-directory=Default", "--app-id=abc"];
+        let page = "--app-launch-url-for-shortcuts-menu-item=https://a.example/?x=1";
+        let with = |argument: &str| {
+            let mut command = strings(&start);
+            command.push(argument.to_owned());
+            command
+        };
+        for code in ["", " %U"] {
+            let app = entry(&format!("Exec={}{code}", start.join(" ")));
+            assert!(app.is_web_app());
+            assert_eq!(
+                app.commands(&links, false),
+                [with(page), with("web+chat:room")]
+            );
+            assert_eq!(app.commands(&[], false), [strings(&start)]);
+        }
+        assert!(!entry("Exec=chromium --app=https://a.example/ %U").is_web_app());
     }
 
     #[test]

@@ -16,7 +16,7 @@ mkdir -p "$HOME/Library/Application Support/Microsoft Edge"; touch "$HOME/Librar
 for app in "Google Chrome" "Microsoft Edge" Firefox; do sudo xattr -dr com.apple.quarantine "/Applications/$app.app"; done
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 titles() { for p in "$@"; do pgrep -xq "$p" || continue; limit 20 osascript -e "tell application \"System Events\" to get name of every window of (first process whose name is \"$p\")" 2>&1 | sed "s/^/    $p: /"; done; }
-asked() { echo "    asked: $(grep -a -o 'GET [^ ]*html[^ ]*' site.log | cut -c5- | tr '\n' ' ')"; }
+BEFORE=; asked() { local all; all=$(grep -a -o 'GET [^ ]*html[^ ]*' site.log | cut -c5- | tr '\n' ' '); echo "    asked: ${all#"$BEFORE"}"; BEFORE=$all; }
 front() { limit 20 osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' 2>&1 | sed 's/^/    in front: /'; }
 A=http://localhost:8000
 echo "== web apps"
@@ -40,10 +40,13 @@ while read -r app; do
   $CLI route "$A/app/room7.html"
   for state in "running" "closed"; do
     [ $state = closed ] && { pkill -x "$browser"; pkill -f app_mode_loader; sleep 4; }
-    echo "  $state: a page of the app"; limit 60 $CLI open "$A/app/room7.html?$state"; sleep 10; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked; front
-    echo "  $state: outside of the app"; limit 60 $CLI open "$A/other.html?$state"; sleep 5; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked
-    echo "  $state: another site"; limit 60 $CLI open "http://127.0.0.1:8000/other.html?site-$state"; sleep 5; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked
-    echo "  $state: start"; limit 60 $CLI start --app "$id"; sleep 5; titles "$browser" app_mode_loader; ps -axo comm | grep -i "chat" | sed "s/^/    runs: /"; asked
+    echo "  $state: a page of the app"; limit 60 $CLI open "$A/app/room7.html?$state"; sleep 10; titles "$browser" app_mode_loader; asked; front
+    echo "  $state: behind another window"; open -a TextEdit; sleep 3; limit 60 $CLI open --background "$A/app/room7.html?behind-$state"; sleep 6; asked; front
+    [ $state = closed ] && { pkill -x "$browser"; pkill -f app_mode_loader; sleep 4; }
+    echo "  $state: two at once"; limit 60 $CLI open "$A/app/room7.html?two-$state" "$A/app/room7.html?three-$state"; sleep 10; titles "$browser" app_mode_loader; asked
+    echo "  $state: outside of the app"; limit 60 $CLI open "$A/other.html?$state"; sleep 5; titles "$browser" app_mode_loader; asked
+    echo "  $state: another site"; limit 60 $CLI open "http://127.0.0.1:8000/other.html?site-$state"; sleep 5; titles "$browser" app_mode_loader; asked
+    echo "  $state: start"; limit 60 $CLI start --app "$id"; sleep 5; titles "$browser" app_mode_loader; asked
   done
   screencapture -x "pics/$browser-app.png"
 done < apps.txt

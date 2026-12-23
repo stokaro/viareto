@@ -37,8 +37,7 @@ fn run(resident: Resident, pass: impl Fn(&Inbox, Signal) + 'static) -> ExitCode 
         Ok(store) => store,
         Err(error) => return failed(&error),
     };
-    let inbox = desktop::start(store, DesktopShell);
-    inbox.listen(resident);
+    let inbox = desktop::start(store, DesktopShell, resident);
     match shell::run(move |signal| pass(&inbox, signal)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => failed(&error),
@@ -94,6 +93,8 @@ fn beside() -> ExitCode {
 
 #[cfg(not(target_os = "macos"))]
 pub use each::{by_user, for_click, has_display, with_session};
+#[cfg(target_os = "linux")]
+pub use service::by_bus;
 
 /// Windows and the Linux desktops start a program for each link.
 #[cfg(not(target_os = "macos"))]
@@ -116,7 +117,7 @@ mod each {
     }
 
     /// Offers a click to an application that is there, or is starting.
-    fn hand_over_soon(click: &Click) -> Sent {
+    pub fn hand_over_soon(click: &Click) -> Sent {
         let start = Instant::now();
         loop {
             let sent = click::hand_over(click);
@@ -195,6 +196,77 @@ mod each {
                 report(&[error.to_string()]);
                 finish(&click::settle(click, Sent::NoResident))
             }
+        }
+    }
+}
+
+/// The start by the session bus, when a desktop calls Viareto and it does not
+/// run. The bus keeps the calls until a program takes the name.
+#[cfg(target_os = "linux")]
+mod service {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::thread::{self, JoinHandle};
+
+    use viareto_core::ports::HeldKeys as _;
+    use viareto_system::System;
+    use viareto_system::handover::{About, Click, Sent};
+
+    use super::each::hand_over_soon;
+    use super::*;
+    use crate::click;
+
+    /// Becomes the application, which takes the calls itself. Where it cannot,
+    /// this program takes them, so that no link gets lost.
+    pub fn by_bus() -> ExitCode {
+        let is_running = match resident() {
+            Ok(Some(resident)) if has_display() => {
+                let code = run(resident, Inbox::signal);
+                if code == ExitCode::SUCCESS {
+                    return code;
+                }
+                false
+            }
+            Ok(resident) => resident.is_none(),
+            Err(_) => false,
+        };
+        let calls: Rc<RefCell<Vec<JoinHandle<()>>>> = Rc::default();
+        let result = shell::stand_in({
+            let calls = Rc::clone(&calls);
+            move |signal| {
+                let call = thread::spawn(move || answer(signal, is_running));
+                calls.borrow_mut().push(call);
+            }
+        });
+        for call in calls.take() {
+            let _ = call.join();
+        }
+        match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => failed(&error),
+        }
+    }
+
+    /// Does what a start of the program with the same link would do.
+    fn answer(signal: Signal, is_running: bool) {
+        let (token, signal) = match signal {
+            Signal::WithToken(token, signal) => (Some(token), *signal),
+            signal => (None, signal),
+        };
+        let click = match signal {
+            Signal::Arrived(arrived) => Click::new(arrived.links, &System::default().held(), token),
+            Signal::Reopened => Click::from_start(token),
+            _ => return,
+        };
+        let sent = if is_running {
+            hand_over_soon(&click)
+        } else {
+            click::hand_over(&click)
+        };
+        if click.about == About::Links {
+            report(&click::settle(&click, sent).messages);
+        } else if sent != Sent::Taken {
+            report(&["Viareto can show no window here".to_owned()]);
         }
     }
 }
