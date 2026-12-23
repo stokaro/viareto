@@ -108,7 +108,7 @@ The settings get a new shortcut only after the system has taken it. A shortcut t
 
 - **macOS.** AppKit has no control for this. The field is a push button with the keys as its title, and a small button beside it removes them. A combination that the system or another app has never reaches the window: its own command runs instead, and the recording ends when the window loses the keyboard.
 - **Linux.** libadwaita can show a shortcut and not record one, so the field is a push button there too. It shows the keys in the way of GTK, such as "Ctrl+Alt+O".
-- **Windows.** WinUI has no control for this either, and the field is a push button as well. The Windows key comes first in the text: "Win+Ctrl+O".
+- **Windows.** WinUI has no control for this either, and the field is a push button as well. The Windows key comes first in the text: "Win+Ctrl+O". Windows knows the keys of a shortcut by what they are in a layout, so the shell asks for the key that is at the place in the user's layout at that moment. With another layout that has this key elsewhere, the shortcut moves there until Viareto starts again. Windows does not say whether an app or Windows itself has the keys that it refuses.
 
 ## The clipboard
 

@@ -30,9 +30,9 @@ mod windows {
     use viareto_platform_windows::{WindowsShell, run};
     use viareto_ui_model::{
         self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
-        Dialog, Entry, Event, Form, Group, Icon, Item, Items, Key, KeyName, Modifier, Page, Picker,
-        PickerEntry, Record, Recorder, Reorder, Row, Screen, Section, Shell as _, Shortcut, Signal,
-        Size, Surface, Table, TextField, TextKind, Tone, Tray, samples,
+        Dialog, Entry, Event, Form, Group, Icon, Item, Items, Key, KeyName, Listened, Modifier,
+        Page, Picker, PickerEntry, Record, Recorder, Reorder, Row, Screen, Section, Shell as _,
+        Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -45,7 +45,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 28] = [
+    const CASES: [(&str, Uses, Case); 29] = [
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         (
@@ -138,6 +138,11 @@ mod windows {
             the_icon_comes_and_goes,
         ),
         ("a message is read", Uses::Hands, a_message_is_read),
+        (
+            "a shortcut works everywhere",
+            Uses::Hands,
+            a_shortcut_works_everywhere,
+        ),
     ];
 
     const SETTINGS: Surface = Surface::Settings;
@@ -291,7 +296,7 @@ mod windows {
                         assert_eq!(result, Ok(()), "{event:?}");
                         events.push(event);
                     }
-                    Signal::Opening(_) => {}
+                    Signal::Opening(_) | Signal::Listening(_) => {}
                     signal => panic!("{signal:?}"),
                 }
             }
@@ -1488,6 +1493,84 @@ mod windows {
         bench.probe.wait(Duration::from_millis(800));
         assert!(!bench.probe.has_button("Go On"));
         bench.quiet();
+    }
+
+    fn a_shortcut_works_everywhere(bench: &mut Bench) {
+        let held = [Modifier::Control, Modifier::Alt, Modifier::Shift];
+        let shortcut = Shortcut::new(&held, KeyName::Place("KeyL"));
+        let keys = [CONTROL, ALT, SHIFT, LETTER_L];
+        let pressed = |closed_menu| Signal::Shortcut {
+            key: "first".into(),
+            closed_menu,
+        };
+        let listen = |wanted: &[&str]| {
+            let wanted = wanted.iter();
+            let wanted: Vec<_> = wanted
+                .map(|key| (Key::from(*key), shortcut.clone()))
+                .collect();
+            WindowsShell.listen(&wanted);
+        };
+        let listened = |result: &[(&str, Result<(), Taken>)]| {
+            let result = result.iter().map(|(key, result)| Listened {
+                key: (*key).into(),
+                shortcut: shortcut.clone(),
+                result: result.clone(),
+            });
+            Signal::Listening(result.collect())
+        };
+        // Two commands cannot have the same keys.
+        listen(&["first", "second"]);
+        bench.probe.wait(Duration::from_millis(300));
+        let answer = listened(&[("first", Ok(())), ("second", Err(Taken::ByApp))]);
+        assert_eq!(bench.signals(), [answer]);
+        listen(&["first"]);
+        bench.probe.wait(Duration::from_millis(300));
+        let works = listened(&[("first", Ok(()))]);
+        assert_eq!(bench.signals(), std::slice::from_ref(&works));
+        // Viareto has no window in front.
+        WindowsShell.hide(SETTINGS);
+        bench.probe.wait(Duration::from_millis(300));
+        probe::keys(&keys);
+        bench.probe.wait(Duration::from_millis(500));
+        assert_eq!(bench.signals(), [pressed(false)]);
+        // It closes the menu.
+        bench.open(TRAY, sample_tray(|_| {}));
+        open_tray(bench);
+        probe::keys(&keys);
+        bench.probe.wait(Duration::from_millis(800));
+        assert!(!bench.probe.has_menu());
+        assert_eq!(bench.signals(), [pressed(true)]);
+        // A field gets the keys while it waits for some.
+        let recorder = Recorder {
+            shortcut: None,
+            empty: "None".into(),
+            waiting: "Press the keys".into(),
+            clear: "Clear".into(),
+        };
+        let row = Row::new("keys", "Keys", Control::Shortcut(recorder));
+        bench.open(SETTINGS, Content::Form(form(vec![row])));
+        assert!(bench.probe.focus(SETTINGS, "keys"));
+        probe::keys(&[SPACE]);
+        bench.settle();
+        probe::keys(&keys);
+        bench.probe.wait(Duration::from_millis(500));
+        let signals = bench.signals();
+        let [Signal::Used(event), again] = &signals[..] else {
+            panic!("{signals:?}");
+        };
+        let recorded = Change::Recorded(Some(shortcut.clone()));
+        assert_eq!(event.action, Action::Used("keys".into(), recorded));
+        assert_eq!(*again, works);
+        // And after that they work again, until nobody wants them.
+        probe::keys(&keys);
+        bench.probe.wait(Duration::from_millis(500));
+        assert_eq!(bench.signals(), [pressed(false)]);
+        listen(&[]);
+        bench.probe.wait(Duration::from_millis(300));
+        assert_eq!(bench.signals(), [Signal::Listening(Vec::new())]);
+        probe::keys(&keys);
+        bench.probe.wait(Duration::from_millis(500));
+        assert_eq!(bench.signals(), []);
     }
 
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {

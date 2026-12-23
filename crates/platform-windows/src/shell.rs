@@ -12,6 +12,7 @@ use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Signal, Surfa
 use crate::NoWindows;
 use crate::native::application;
 use crate::picker::{self, Panel};
+use crate::shortcuts::{self, Shortcuts};
 use crate::table::Width;
 use crate::tray::{self, Host, Item};
 use crate::window::{self, Window};
@@ -29,6 +30,8 @@ pub struct State {
     pub tray: Option<Item>,
     /// The window behind the menu of the icon.
     pub host: Option<Host>,
+    /// The keys that work in every app.
+    pub shortcuts: Shortcuts,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, (f64, f64))>,
     /// The widths of the columns in a window that was open before.
@@ -98,12 +101,17 @@ pub fn hide(surface: Surface) {
     match surface {
         Surface::Picker => picker::hide(),
         Surface::TrayMenu => tray::hide(),
-        _ => window::hide(surface),
+        _ => {
+            window::hide(surface);
+            // A field for keys may have gone with it.
+            shortcuts::resume();
+        }
     }
 }
 
 pub fn quit() {
     tray::hide();
+    shortcuts::pause();
     // The windows go while WinUI is still there.
     for window in with(|state| std::mem::take(&mut state.windows)) {
         ui::failed(window.close());

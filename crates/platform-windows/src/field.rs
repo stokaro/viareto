@@ -19,7 +19,7 @@ use crate::ui::{
     CODE_FONTS, Look, boxed, handler, has_focus, keep, label, mark, name, resource, set_look,
     set_visible_text, show, text, tooltip, xaml,
 };
-use crate::{images, keys};
+use crate::{images, keys, shortcuts};
 
 /// Texts that the user has typed since the application described the window.
 pub type Late = Vec<(Key, String)>;
@@ -436,13 +436,18 @@ impl Recorder {
         keep(self.button.Click(handler(
             move |button: &IInspectable, _: &RoutedEventArgs| {
                 waits.set(true);
+                // The keys have to reach this field, also those of Viareto.
+                shortcuts::pause();
                 write(&button.cast()?, &now.borrow(), true)
             },
         )))?;
         let (now, waits) = (self.now.clone(), self.waits.clone());
         keep(self.button.LostFocus(handler(
             move |button: &IInspectable, _: &RoutedEventArgs| match waits.replace(false) {
-                true => write(&button.cast()?, &now.borrow(), false),
+                true => {
+                    shortcuts::resume();
+                    write(&button.cast()?, &now.borrow(), false)
+                }
                 false => Ok(()),
             },
         )))?;
@@ -459,6 +464,7 @@ impl Recorder {
                 match event.Key()? {
                     VirtualKey::Escape if held.is_empty() => {
                         waits.set(false);
+                        shortcuts::resume();
                         write(&button.cast()?, &now.borrow(), false)?;
                     }
                     VirtualKey::Back if held.is_empty() => {
@@ -484,6 +490,7 @@ impl Recorder {
                 write(&button.cast()?, &now.borrow(), false)?;
                 event.SetHandled(true)?;
                 change(surface, &key, Change::Recorded(shortcut));
+                shortcuts::resume();
                 Ok(())
             },
         )))

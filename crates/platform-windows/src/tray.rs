@@ -92,6 +92,16 @@ fn close() -> Result<()> {
     }
 }
 
+/// Whether there was a menu to close.
+pub fn close_menu() -> bool {
+    let is_open = with(|state| {
+        let item = state.tray.as_ref();
+        item.is_some_and(|item| item.menu.is_some())
+    });
+    failed(close());
+    is_open
+}
+
 fn listen() -> Option<u64> {
     let heard = bar::listen(|notice| match notice {
         Notice::Used(place) => on_main(move || used(place)),
