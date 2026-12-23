@@ -1400,6 +1400,9 @@ mod windows {
         assert!(bench.probe.icon().is_some());
         open_tray(bench);
         assert_eq!(bench.probe.menu(), wanted);
+        // A screen reader says the title of the window behind the menu.
+        let titles = bench.probe.titles();
+        assert!(titles.iter().any(|title| title == "Viareto"), "{titles:?}");
         // The menu has the keyboard, and Escape closes it.
         probe::keys(&[ESCAPE]);
         bench.probe.wait(Duration::from_millis(600));
