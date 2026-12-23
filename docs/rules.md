@@ -42,7 +42,7 @@ The system names the app a click came from with certainty, as a guess, or not at
 
 ## Destinations
 
-A browser, a browser profile, a private window, any app, the picker, or an automation. A rule can ask for a new window and for opening in the background. An option the destination does not have is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
+A browser, a browser profile, a private window, any app, the picker, or an automation. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
 Opening in the background is a request, and the browser has the last word. On macOS a browser of the Chromium family can come to the front anyway, and Firefox does when it gets the link as an argument, as for a private window. On Windows and Linux the browser and the window manager decide.
 

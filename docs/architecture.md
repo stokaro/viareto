@@ -85,7 +85,7 @@ How a link arrives differs by system, and the design follows it.
 
 - **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. Handoff, the Services menu and the extensions arrive in the same process.
 - **Windows.** Windows starts the registered program with the link on its command line for every click.
-- **Linux.** The desktop entry starts Viareto with the link. The list of apps starts the same entry without a link, which counts as a start by the user.
+- **Linux.** GNOME calls Viareto over the session bus, and the bus starts it when it does not run. Everything else starts the command of the desktop entry with the link. The list of apps starts the same entry without a link, which counts as a start by the user.
 
 On Windows and Linux the started program forwards the link to the application that runs already, and exits. Without one it becomes the application itself and stays, because a rule may want to ask, and that takes a window. Where it can show no window, it does the work and exits: on Linux without a display, on Windows without a desktop that somebody sees or without the files of WinUI beside the program. It looks for them before it takes the link.
 
@@ -108,6 +108,25 @@ A program that gets no answer within half a second opens the links itself and sa
 The channel is a Unix domain socket on every platform. Windows has had them since Windows 10 version 1803, and a socket in a folder of the user needs no check of who made it, while any user can create a named pipe with a name that is known. The folder is `XDG_RUNTIME_DIR/viareto` on Linux, `%LOCALAPPDATA%\Viareto\run` on Windows and `run` below the settings on macOS.
 
 The application with the menu is the resident one. The entry for the start at login has `viareto --resident`, which opens no window. Where no window can be shown, this command stays without an interface: a link for the picker opens in the primary browser, with a message on standard error.
+
+### The session bus on Linux
+
+The running application has the name `com.stokaro.viareto` on the session bus and offers `org.freedesktop.Application`. A call has the link and the activation token, so no program starts for a click. An action is refused, because the desktop entry has none.
+
+```mermaid
+flowchart LR
+    D[desktop] -->|call| B{does somebody<br/>have the name?}
+    B -->|yes| A[application]
+    B -->|no, the bus starts<br/>viareto --dbus-service| C{is there a display and<br/>no other application?}
+    C -->|yes| A
+    C -->|no| S[stands in]
+    S -->|hand-over| A
+    S -->|nobody takes it| O[opens the link itself]
+```
+
+A desktop does not use the command of an entry with `DBusActivatable=true`, not even when the call fails. So the entry says it only when the bus has confirmed that it knows the service, and only on GNOME and KDE Plasma, which tell the bus where the display is. A program that the bus started always takes the name: where it cannot become the application, it stands in for it, passes the links on like a program that was started with a link, and ends after ten seconds without a call.
+
+The application has a connection of its own for this. The application object of GTK offers an interface with the same name on the shared connection, and would refuse every link.
 
 ### The right to come to the front
 
