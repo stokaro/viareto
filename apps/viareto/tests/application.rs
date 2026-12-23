@@ -277,10 +277,14 @@ mod on {
         is_fine(&resident.end());
         assert_eq!(desk.got().len(), 9);
 
-        // The next click finds nothing in its way.
+        // The next click finds nothing in its way. It can be a command too.
+        let command = |link| format!("viareto:open?url={link}&app=Waterfox");
         let late = "https://a.example/late";
-        let resident = Resident::start(&desk, &["--open-link", late]);
+        let resident = Resident::start(&desk, &["--open-link", &command(late)]);
         assert_eq!(desk.wait_for(10)[9], late);
+        let later = "https://ask.example/later";
+        is_fine(&desk.run(&["--open-link", &command(later)]));
+        assert_eq!(desk.wait_for(11)[10], later);
         is_fine(&resident.end());
     }
 

@@ -1395,6 +1395,15 @@ mod windows {
         assert_eq!(bench.changes(), [pressed(quit.as_str())]);
         bench.probe.wait(Duration::from_millis(600));
         assert!(!bench.probe.has_menu());
+        // With the key for the other meaning of the entry.
+        open_tray(bench);
+        probe::keys(&[CONTROL, ALT, DIGIT_1 + 1]);
+        let wanted = Change::Pressed(vec![Modifier::Alt]);
+        assert_eq!(
+            bench.changes(),
+            [("primary/chrome:work".to_owned(), wanted)]
+        );
+        bench.probe.wait(Duration::from_millis(600));
         // An entry says what it does while a key is held.
         let two = commands
             .iter()
