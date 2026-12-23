@@ -275,12 +275,59 @@ fn browsers_have_an_identity_a_family_and_a_path() {
         }
         assert!(browser["capabilities"]["profiles"].is_boolean());
     }
-    if cfg!(target_os = "macos") {
-        assert!(
-            browsers
-                .iter()
-                .any(|browser| browser["id"] == "com.apple.Safari")
-        );
+}
+
+/// The machines that build Viareto have some of these browsers. A browser that
+/// is not there is not missed.
+#[test]
+fn a_browser_in_its_usual_place_is_listed() {
+    let usual: &[(&str, &str)] = if cfg!(target_os = "macos") {
+        &[
+            ("/Applications/Safari.app", "com.apple.Safari"),
+            ("/Applications/Google Chrome.app", "com.google.Chrome"),
+            ("/Applications/Microsoft Edge.app", "com.microsoft.edgemac"),
+            ("/Applications/Firefox.app", "org.mozilla.firefox"),
+        ]
+    } else if cfg!(windows) {
+        &[
+            (
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                "Google Chrome",
+            ),
+            (
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                "Microsoft Edge",
+            ),
+            (r"C:\Program Files\Mozilla Firefox\firefox.exe", "Firefox-"),
+        ]
+    } else {
+        &[
+            (
+                "/usr/share/applications/google-chrome.desktop",
+                "google-chrome",
+            ),
+            (
+                "/usr/share/applications/microsoft-edge.desktop",
+                "microsoft-edge",
+            ),
+            ("/usr/share/applications/firefox.desktop", "firefox"),
+            ("/usr/share/applications/firefox-esr.desktop", "firefox-esr"),
+            ("/usr/share/applications/chromium.desktop", "chromium"),
+        ]
+    };
+    let output = run(&["browsers", "--json"]);
+    let document: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let browsers = document["browsers"].as_array().unwrap();
+    for (_, id) in usual
+        .iter()
+        .filter(|(path, _)| std::path::Path::new(path).exists())
+    {
+        println!("{id} is installed");
+        let listed = browsers
+            .iter()
+            .find(|browser| browser["id"].as_str().unwrap().starts_with(id))
+            .unwrap_or_else(|| panic!("{id} is not in {browsers:#?}"));
+        assert_ne!(listed["family"], "other", "{listed}");
     }
 }
 
