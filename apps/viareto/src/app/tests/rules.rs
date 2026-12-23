@@ -427,17 +427,20 @@ fn the_options_follow_the_destination() {
     stored.new_window = true;
     let mut bench = Bench::rules(vec![stored]);
     bench.set(LIST, Change::Opened("rule:a".into()));
-    let state = |bench: &Bench| {
-        let row = bench.field("new-window");
-        (row.control == Control::Switch(true), row.enabled)
+    let is_on = |bench: &Bench| {
+        let form = form(bench.editor.as_ref().unwrap());
+        find_row(form, "new-window").map(|row| row.control == Control::Switch(true))
     };
-    assert_eq!(state(&bench), (true, true));
-    // Safari has no switch for a new window. The user's choice comes back
-    // with a browser that has one.
-    bench.edit("target", chosen("browser:safari"));
-    assert_eq!(state(&bench), (false, false));
-    bench.edit("target", chosen("browser:chrome"));
-    assert_eq!(state(&bench), (true, true));
+    assert_eq!(is_on(&bench), Some(true));
+    // Safari cannot be asked for a new window, and a private window is one.
+    // The user's choice comes back with a browser that has the option.
+    for place in ["browser:safari", "private:firefox"] {
+        bench.edit("target", chosen(place));
+        assert_eq!(is_on(&bench), None, "{place}");
+        assert!(bench.field("background").enabled);
+        bench.edit("target", chosen("browser:chrome"));
+        assert_eq!(is_on(&bench), Some(true));
+    }
     bench.edit("target", chosen("browser:safari"));
     bench.edit("save", pressed());
     assert!(!bench.stored()[0].new_window);
