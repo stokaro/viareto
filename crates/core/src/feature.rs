@@ -107,6 +107,12 @@ pub const fn each(
     ]
 }
 
+/// The same support, with the work done on macOS.
+#[must_use]
+pub const fn on_macos([macos, windows, linux]: [Support; 3]) -> [Support; 3] {
+    [built(macos.note()), windows, linux]
+}
+
 impl Support {
     /// The state in machine-readable output.
     pub const fn key(self) -> &'static str {
