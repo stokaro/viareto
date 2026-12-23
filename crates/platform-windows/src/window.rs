@@ -11,7 +11,7 @@ use viareto_ui_model::{
 use windows_core::{IInspectable, Interface, Result};
 
 use crate::dialog::{Front, Opens, Stage};
-use crate::field::{Buttons, IN_BAR, Late};
+use crate::field::{Buttons, Late};
 use crate::form::Body;
 use crate::images;
 use crate::native::win32;
@@ -20,7 +20,6 @@ use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
 use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, xaml};
 
-const PROGRAM: &str = "Viareto";
 /// The width below which the navigation opens over the page.
 const NARROW: f64 = 760.0;
 /// The sizes of a window without and with a navigation: the least one, and
@@ -205,8 +204,7 @@ impl Window {
              BorderBrush='{ThemeResource CardStrokeColorDefaultBrush}' BorderThickness='0,1,0,0' \
              Padding='24,16'/>",
         )?;
-        let mut buttons = Buttons::new(surface)?;
-        buttons.room = IN_BAR;
+        let buttons = Buttons::new(surface)?;
         buttons
             .holder
             .SetHorizontalAlignment(HorizontalAlignment::Right)?;
@@ -337,35 +335,24 @@ impl Window {
         )
     }
 
-    /// The task bar has a window called "Settings" already, so the name of
-    /// the program follows there.
-    fn set_title(&self, title: &str) -> Result<()> {
-        self.bar.SetTitle(&text(title))?;
-        match title.contains(PROGRAM) {
-            true => self.window.SetTitle(&text(title)),
-            false => self.window.SetTitle(&text(&format!("{title} - {PROGRAM}"))),
-        }
-    }
-
     fn draw(&mut self, frame: Frame, late: &mut Late) -> Result<()> {
         let surface = frame.surface;
-        match &frame.content {
-            Content::Form(form) => self.set_title(&form.title)?,
-            Content::Table(table) => self.set_title(&table.title)?,
-            // A surface has one kind of content.
-            _ => return Ok(()),
-        }
         let form = match (&frame.content, &mut self.view) {
             (Content::Form(form), _) => form,
             (Content::Table(table), Some(view)) => {
+                self.window.SetTitle(&text(&table.title))?;
+                self.bar.SetTitle(&text(&table.title))?;
                 view.set(table, late)?;
                 self.buttons.set(&table.buttons)?;
                 show_part(&self.end, !table.buttons.is_empty())?;
                 self.frame = frame;
                 return Ok(());
             }
+            // A surface has one kind of content.
             _ => return Ok(()),
         };
+        self.window.SetTitle(&text(&form.title))?;
+        self.bar.SetTitle(&text(&form.title))?;
         if let Some(navigation) = &mut self.navigation {
             navigation.set(form)?;
         }

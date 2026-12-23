@@ -1,9 +1,10 @@
 New-Item -ItemType Directory -Force pics | Out-Null
-powershell -NoProfile -ExecutionPolicy Bypass -File probe/default.ps1 2>&1 | ForEach-Object { "$_" }
-$code = 0
-cargo test -p viareto --all-features --test application 2>&1 | ForEach-Object { "$_" }
-if ($LASTEXITCODE) { $code = $LASTEXITCODE }
-$env:VIARETO_TEST_PICTURES = "$PWD\pics"
-cargo test -p viareto-platform-windows --all-features --no-fail-fast 2>&1 | ForEach-Object { "$_" }
-if ($LASTEXITCODE) { $code = $LASTEXITCODE }
+"with the change"
+cargo test -p viareto-system --all-features --test launch_windows 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+"without the change"
+$file = "crates\system\src\windows\mod.rs"
+(Get-Content $file -Raw).Replace("    ffi::keep_streams();`n", "") | Set-Content -NoNewline $file
+cargo test -p viareto-system --all-features --test launch_windows 2>&1 | ForEach-Object { "$_" }
+"without it the test ends with $LASTEXITCODE"
 exit $code

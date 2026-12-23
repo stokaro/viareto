@@ -4,12 +4,11 @@
 use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
 
-use windows::Win32::Foundation::{ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION, REGDB_E_CLASSNOTREG};
+use windows::Win32::Foundation::REGDB_E_CLASSNOTREG;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_core::{Array, Error, HSTRING, Ref, Result, implement_decl};
 
 use super::local::Local;
-use super::win32;
 use super::winui::*;
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -142,23 +141,6 @@ pub fn run(launch: impl FnOnce() -> Result<()> + 'static) -> Result<()> {
     }));
     *WAY.lock().unwrap_or_else(|error| error.into_inner()) = Way::Closed;
     result
-}
-
-/// Looks whether WinUI can start on this thread.
-pub fn look() -> Result<()> {
-    if !win32::has_desktop() {
-        return Err(Error::from_hresult(
-            ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION.to_hresult(),
-        ));
-    }
-    // SAFETY: as in `run`.
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
-    // There is no queue yet, which is no error. Without its files, WinUI
-    // cannot even look for one.
-    match DispatcherQueue::GetForCurrentThread() {
-        Err(error) if error.code().is_err() => Err(error),
-        _ => Ok(()),
-    }
 }
 
 /// What went wrong, for the user.

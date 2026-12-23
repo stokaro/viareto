@@ -125,10 +125,6 @@ pub fn quit() {
     application::exit();
 }
 
-pub fn look_for_display() -> Result<(), NoWindows> {
-    application::look().map_err(|error| NoWindows(application::explain(&error)))
-}
-
 pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoWindows> {
     with(|state| state.report = Some(Rc::new(signals)));
     application::run(|| {

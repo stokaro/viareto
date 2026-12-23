@@ -210,7 +210,7 @@ impl Shortcuts {
     }
 
     /// The rows of the page.
-    pub fn describe(&self, settings: &settings::Shortcuts, platform: Platform) -> Vec<Section> {
+    pub fn describe(&self, settings: &settings::Shortcuts) -> Vec<Section> {
         let rows = Command::ALL.into_iter().map(|command| {
             let refused = self.refused.as_ref().filter(|(of, ..)| *of == command);
             let trial = self.trial.filter(|(of, _)| *of == command);
@@ -242,15 +242,8 @@ impl Shortcuts {
                 None => row,
             }
         });
-        // Windows knows the keys by what they are in a layout.
-        let note = match platform {
-            Platform::Windows => {
-                "These keys work in every app. A shortcut goes with its letter when you change the keyboard layout."
-            }
-            Platform::Macos | Platform::Linux => {
-                "These keys work in every app. A shortcut stays on the same keys of the keyboard when you change the layout."
-            }
-        };
-        vec![Section::new(rows.collect()).note(note)]
+        vec![Section::new(rows.collect()).note(
+            "These keys work in every app. A shortcut stays on the same keys of the keyboard when you change the layout.",
+        )]
     }
 }

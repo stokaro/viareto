@@ -1,6 +1,6 @@
 # Contributing
 
-The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines Viareto's planned behavior. The repository currently has the link pipeline, the rules, the settings, the search for browsers and their start, the CLI, the boundary checks and CI. The desktop program is an application that receives links and has the menu bar item or the tray icon, the picker, the settings, the history, the log and the welcome window on every platform. The [feature ledger](docs/parity.md) has what is still missing.
+The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines Viareto's planned behavior. The repository currently has the link pipeline, the rules, the settings, the search for browsers and their start, the CLI, the boundary checks and CI. On Linux and Windows the desktop program opens the links it is started with. On macOS it is an application that receives links and has the menu bar item, the picker, the settings and the welcome window. The other surfaces and the other shells are not built yet.
 
 ## Start here
 

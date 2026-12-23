@@ -2,23 +2,8 @@
 
 use std::process::{Command, Output, Stdio};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_viareto");
-
-/// The program where it can show no windows. On Windows it is a copy without
-/// the files of WinUI beside it.
-fn without_windows(folder: &std::path::Path) -> std::path::PathBuf {
-    if !cfg!(windows) {
-        return PROGRAM.into();
-    }
-    let copy = folder.join("viareto.exe");
-    if !copy.exists() {
-        std::fs::copy(PROGRAM, &copy).unwrap();
-    }
-    copy
-}
-
 fn start(folder: &std::path::Path, arguments: &[&str]) -> Output {
-    Command::new(without_windows(folder))
+    Command::new(env!("CARGO_BIN_EXE_viareto"))
         .args(arguments)
         .env("VIARETO_DATA_DIR", folder)
         .env_remove("DISPLAY")
@@ -129,7 +114,7 @@ mod with_a_fake_browser {
         }
 
         fn command_on_screen(&self, arguments: &[&str]) -> Command {
-            let mut command = Command::new(PROGRAM);
+            let mut command = Command::new(env!("CARGO_BIN_EXE_viareto"));
             command
                 .args(arguments)
                 .env("VIARETO_DATA_DIR", self.folder.path())

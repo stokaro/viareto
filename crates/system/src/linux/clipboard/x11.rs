@@ -38,23 +38,22 @@ struct Seat {
     names: Names,
 }
 
+/// How often the owner of the clipboard may change while it is read.
+const TRIES: usize = 5;
+
 pub fn text() -> Result<Option<String>> {
-    let seat = Seat::new()?;
-    // Not every program knows the older name. Some hand out a picture for any
-    // name, so the list of what there is comes first.
-    let targets = seat.fetch(seat.names.TARGETS)?.map(|list| {
-        let (atoms, _) = list.as_chunks();
-        atoms.iter().copied().map(Atom::from_ne_bytes).collect()
-    });
-    let is_there = |target: &Atom| {
-        let targets: Option<&Vec<Atom>> = targets.as_ref();
-        targets.is_none_or(|targets| targets.contains(target))
-    };
-    let mut texts = [seat.names.UTF8_STRING, seat.names.PLAIN].into_iter();
-    let Some(target) = texts.find(is_there) else {
-        return Ok(None);
-    };
-    Ok(seat.fetch(target)?.and_then(as_text))
+    for _ in 0..TRIES {
+        // Late answers to the last try go to its window.
+        let seat = Seat::new()?;
+        let owner = seat.owner()?;
+        let result = seat.text();
+        // Another program can copy something between the two questions. What
+        // it answers to the second one does not go with the first.
+        if seat.owner()? == owner {
+            return result;
+        }
+    }
+    Err("other programs change it all the time".into())
 }
 
 pub fn set_text(text: &str) -> Result<()> {
@@ -68,8 +67,7 @@ pub fn set_text(text: &str) -> Result<()> {
     seat.connection
         .set_selection_owner(seat.window, clipboard, since)?
         .check()?;
-    let owner = seat.connection.get_selection_owner(clipboard)?.reply()?;
-    if owner.owner != seat.window {
+    if seat.owner()? != seat.window {
         return Err("another program was faster".into());
     }
     let text = text.as_bytes().to_vec();
@@ -107,6 +105,31 @@ impl Seat {
             window,
             names,
         })
+    }
+
+    /// The window of the program that has the content.
+    fn owner(&self) -> Result<Window> {
+        let clipboard = self.names.CLIPBOARD;
+        let owner = self.connection.get_selection_owner(clipboard)?.reply()?;
+        Ok(owner.owner)
+    }
+
+    fn text(&self) -> Result<Option<String>> {
+        // Not every program knows the older name. Some hand out a picture for
+        // any name, so the list of what there is comes first.
+        let targets = self.fetch(self.names.TARGETS)?.map(|list| {
+            let (atoms, _) = list.as_chunks();
+            atoms.iter().copied().map(Atom::from_ne_bytes).collect()
+        });
+        let is_there = |target: &Atom| {
+            let targets: Option<&Vec<Atom>> = targets.as_ref();
+            targets.is_none_or(|targets| targets.contains(target))
+        };
+        let mut texts = [self.names.UTF8_STRING, self.names.PLAIN].into_iter();
+        let Some(target) = texts.find(is_there) else {
+            return Ok(None);
+        };
+        Ok(self.fetch(target)?.and_then(as_text))
     }
 
     /// The next event that fits, as long as the other program may take.
@@ -243,5 +266,73 @@ impl Seat {
             .send_event(false, request.requestor, EventMask::NO_EVENT, answer)?
             .check()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{has_x11, is_wayland, tests::alone};
+    use super::*;
+
+    impl Seat {
+        fn copies(&self) {
+            let since = self.now().unwrap();
+            self.connection
+                .set_selection_owner(self.window, self.names.CLIPBOARD, since)
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+
+        fn request(event: &Event) -> Option<SelectionRequestEvent> {
+            match event {
+                Event::SelectionRequest(request) => Some(*request),
+                _ => None,
+            }
+        }
+
+        /// Has a picture, and hands it out for every name, as xclip does.
+        fn gives_a_picture(&self, request: &SelectionRequestEvent) {
+            let (mode, window) = (PropMode::REPLACE, request.requestor);
+            let place = request.property;
+            let written = if request.target == self.names.TARGETS {
+                let targets = [self.names.TARGETS];
+                self.connection
+                    .change_property32(mode, window, place, AtomEnum::ATOM, &targets)
+            } else {
+                self.connection
+                    .change_property8(mode, window, place, request.target, b"\x89PNG")
+            };
+            written.unwrap().check().unwrap();
+            self.tell(request, place).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_picture_copied_in_between_is_no_text() {
+        let Some(_alone) = alone() else { return };
+        if is_wayland() || !has_x11() {
+            return;
+        }
+        let (with_text, with_picture) = (Seat::new().unwrap(), Seat::new().unwrap());
+        with_text.copies();
+        let reader = thread::spawn(|| text().map_err(|error| error.to_string()));
+        // The first program says that it has a text. Before it is asked for
+        // the text, the other one takes its place.
+        let question = with_text.wait(Seat::request).unwrap();
+        assert_eq!(question.target, with_text.names.TARGETS);
+        with_picture.copies();
+        with_text.answer(&question, b"a text", 0).unwrap();
+        while !reader.is_finished() {
+            match with_picture.connection.poll_for_event().unwrap() {
+                Some(event) => {
+                    if let Some(question) = Seat::request(&event) {
+                        with_picture.gives_a_picture(&question);
+                    }
+                }
+                None => thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        assert_eq!(reader.join().unwrap(), Ok(None));
     }
 }

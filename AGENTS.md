@@ -2,7 +2,7 @@
 
 Viareto is a link router for the desktop. It registers as the system default browser, receives every clicked link, and opens it in the browser, browser profile or desktop app that the user's rules choose, or asks with a picker. It runs on macOS, Windows and Linux. The functional target is the macOS application Velja; the [reference inventory](docs/reference/velja.md) records what it does, the [feature ledger](docs/parity.md) says what Viareto has on each platform, and the [implementation epic](https://github.com/stokaro/viareto/issues/1) plans the work.
 
-The repository currently has the link pipeline, the rules, the settings, the system ports for browsers, launching and storage, the CLI, the boundary checks and CI. The desktop program is an application that receives links and has the menu bar item or the tray icon, the picker, the settings with the editors for rules and scripts, the history, the log and the welcome window.
+The repository currently has the link pipeline, the rules, the settings, the system ports for browsers, launching and storage, the CLI, the boundary checks and CI. On macOS and Linux the desktop program is an application that receives links and has the menu bar item or the tray icon, the picker, the settings with the editors for rules and scripts, the history, the log and the welcome window. On Windows it registers as a browser and opens the links it is started with; the shell is not built yet.
 
 ## Boundaries
 

@@ -48,7 +48,7 @@ impl Inbox {
     }
 
     /// Takes the click that started this program.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     pub fn take(&self, click: &Click) {
         let _ = self.0.send(message(click));
     }
@@ -108,7 +108,7 @@ pub fn start<S: Shell + Clone + Send + 'static>(store: FileStore, shell: S) -> I
     inbox
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn calendar() -> impl Calendar {
     System::default()
 }

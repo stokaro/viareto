@@ -88,12 +88,6 @@ impl fmt::Display for NoWindows {
 
 impl std::error::Error for NoWindows {}
 
-/// Whether this process can show windows. It needs a desktop that somebody
-/// can see, and the files of WinUI beside the program.
-pub fn look_for_display() -> Result<(), NoWindows> {
-    shell::look_for_display()
-}
-
 /// Runs the shell until the program ends. `report` gets the signals on the
 /// thread that called this, so it must not wait for anything. A process can
 /// do this once.

@@ -1084,22 +1084,6 @@ mod windows {
             for key in keys.chain(records.map(|record| &record.key)) {
                 assert!(bench.probe.has(surface, key.as_str()), "{key}");
             }
-            // The buttons are in one line, whatever the width of the window.
-            for width in [2000.0, 100.0] {
-                bench.probe.resize(surface, width, 480.0);
-                let [left, _, right, _] = bench.probe.frame(surface).expect("a window");
-                let buttons = table.buttons.iter();
-                let places = buttons.map(|button| bench.probe.bounds(surface, button.key.as_str()));
-                let places: Vec<_> = places.map(|place| place.expect("a button")).collect();
-                assert!(places.iter().all(|place| place[1] == places[0][1]));
-                assert!(
-                    places
-                        .iter()
-                        .all(|place| place[0] >= left && place[2] <= right)
-                );
-            }
-            // The next window of this kind opens as large as this one was.
-            bench.probe.resize(surface, 860.0, 480.0);
             bench.quiet();
         }
     }
@@ -1417,21 +1401,6 @@ mod windows {
         probe::let_go(ALT);
         assert_eq!(changes, [wanted]);
         bench.probe.wait(Duration::from_millis(600));
-        // The key was part of the shortcut that opened the menu. It goes up
-        // before the menu is there, while it opens, or later.
-        for held in [0, 20, 50, 100, 200, 400, 800] {
-            probe::hold(ALT);
-            WindowsShell.open_menu();
-            std::thread::sleep(Duration::from_millis(held));
-            probe::let_go(ALT);
-            bench.probe.wait(Duration::from_millis(600));
-            let names = bench.probe.menu();
-            assert!(names.contains(&command.label), "{held} ms: {names:?}");
-            assert!(!names.contains(&other.label), "{held} ms: {names:?}");
-            probe::keys(&[ESCAPE]);
-            bench.probe.wait(Duration::from_millis(600));
-        }
-        bench.quiet();
     }
 
     fn the_icon_comes_and_goes(bench: &mut Bench) {

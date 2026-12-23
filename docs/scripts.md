@@ -5,7 +5,7 @@ A script changes a link before it opens. There are two places for one:
 - `links.script` runs for every link when `links.run_script` is on. It runs after the cleanup and before the rules, so the rules match the link it leaves.
 - `script` of a rule runs after that rule matched. What it leaves is what opens.
 
-[settings.md](settings.md) has the fields. The page Links of the settings and the rule editor open the editor for scripts.
+[settings.md](settings.md) has the fields. On macOS and Linux the page Links of the settings and the rule editor open the editor for scripts. Its window for Windows is part of [#27](https://github.com/stokaro/viareto/issues/27).
 
 A script is JavaScript. It changes `$.url` or puts another link there:
 
