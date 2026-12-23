@@ -27,6 +27,8 @@ mod profiles;
 #[cfg(any(test, windows))]
 mod registered;
 pub mod store;
+#[cfg(any(test, windows, target_os = "macos"))]
+mod web_app;
 #[cfg(windows)]
 mod windows;
 
