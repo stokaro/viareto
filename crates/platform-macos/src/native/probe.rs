@@ -369,6 +369,12 @@ impl Probe {
         self.focused(surface)
     }
 
+    /// What a screen reader says about the control after its state.
+    pub fn help(&self, surface: Surface, key: &str) -> Option<String> {
+        let help = self.view(surface, key)?.accessibilityHelp()?;
+        Some(help.to_string())
+    }
+
     /// The key of the control that has the focus.
     pub fn focused(&self, surface: Surface) -> Option<String> {
         super::window::focused(&*self.front(surface)?)

@@ -529,6 +529,8 @@ mod windows {
         bench.open(SETTINGS, Content::Form(form(vec![switch])));
         assert!(bench.says("[x] Switch"), "{:?}", bench.lines());
         assert!(bench.says("What it does"));
+        let described = |bench: &Bench| bench.probe.description(SETTINGS, "switch");
+        assert_eq!(described(bench).as_deref(), Some("What it does"));
         assert!(bench.probe.press(SETTINGS, "switch"));
         let switched = ("switch".to_owned(), Change::Switched(false));
         assert_eq!(bench.changes(), [switched]);
@@ -538,6 +540,16 @@ mod windows {
         WindowsShell.show(&frame);
         bench.quiet();
         assert!(bench.says("[x] Switch"));
+
+        // A problem takes the place of the help for a screen reader too.
+        let button = Button::new("press", "Press");
+        let mut row = Row::new("buttons", "Buttons", Control::Buttons(vec![button])).help("More");
+        bench.update(form(vec![row.clone()]), None);
+        let described = |bench: &Bench| bench.probe.description(SETTINGS, "press");
+        assert_eq!(described(bench).as_deref(), Some("More"));
+        row.problem = Some("It is wrong".into());
+        bench.update(form(vec![row]), None);
+        assert_eq!(described(bench).as_deref(), Some("It is wrong"));
     }
 
     fn a_field_keeps_what_the_user_types(bench: &mut Bench) {

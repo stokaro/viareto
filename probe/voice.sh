@@ -12,5 +12,5 @@ key 'key code 9' 3; shot after-v
 /usr/bin/open -g -a "$PWD/target/bundle/Viareto.app" "https://news.example/today"; sleep 3; shot picker
 key 'key code 124'; shot picker-right; key 'key code 124'; shot picker-right; key 'key code 53'; shot picker-escape
 /usr/bin/open -a "$PWD/target/bundle/Viareto.app"; sleep 3; shot settings
-for i in 1 2 3 4 5 6; do key 'key code 48'; shot settings-tab; done
+for i in 1 2 3; do key "key code 48" 9; shot settings-tab; done
 cat speed/err.txt; exit 0

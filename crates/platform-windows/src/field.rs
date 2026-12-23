@@ -16,8 +16,8 @@ use windows_core::{IInspectable, Interface, Result};
 use crate::native::winui::*;
 use crate::shell::{change, press};
 use crate::ui::{
-    CODE_FONTS, Look, boxed, handler, has_focus, keep, label, mark, name, resource, set_look,
-    set_visible_text, show, text, tooltip, xaml,
+    CODE_FONTS, Look, boxed, describe, handler, has_focus, keep, label, mark, name, resource,
+    set_look, set_visible_text, show, text, tooltip, xaml,
 };
 use crate::{images, keys, shortcuts};
 
@@ -602,8 +602,7 @@ impl Card {
 
     fn set(&self, row: &Row) -> Result<()> {
         self.title.SetText(&text(&row.label))?;
-        let foot = row.problem.as_deref().or(row.help.as_deref());
-        set_visible_text(&self.foot, foot)?;
+        set_visible_text(&self.foot, foot(row))?;
         let tone = match row.problem {
             Some(_) => Tone::Error,
             None => Tone::Secondary,
@@ -612,6 +611,11 @@ impl Card {
         // The colors of a text have no state for this.
         self.title.SetOpacity(if row.enabled { 1.0 } else { 0.4 })
     }
+}
+
+/// The text below the label.
+fn foot(row: &Row) -> Option<&str> {
+    row.problem.as_deref().or(row.help.as_deref())
 }
 
 /// The control of a row.
@@ -702,18 +706,21 @@ impl Field {
                 card.set(row)?;
                 switch.set(*on)?;
                 name(&switch.switch, &row.label)?;
+                describe(&switch.switch, foot(row).unwrap_or_default())?;
                 switch.switch.SetIsEnabled(row.enabled)
             }
             (Input::Choice(card, now), Kinds::Choice { options, chosen }) => {
                 card.set(row)?;
                 now.set(options, chosen.as_ref())?;
                 name(&now.list, &row.label)?;
+                describe(&now.list, foot(row).unwrap_or_default())?;
                 now.list.SetIsEnabled(row.enabled)
             }
             (Input::Entry(card, entry), Kinds::Text(field)) => {
                 card.set(row)?;
                 entry.set(field, late)?;
                 name(&entry.field, &row.label)?;
+                describe(&entry.field, foot(row).unwrap_or_default())?;
                 entry.field.SetIsEnabled(row.enabled)
             }
             (
@@ -731,11 +738,17 @@ impl Field {
             }
             (Input::Buttons(card, now), Kinds::Buttons(buttons)) => {
                 card.set(row)?;
-                now.set(&with_state(buttons, row.enabled))
+                now.set(&with_state(buttons, row.enabled))?;
+                // Once for the row.
+                match now.list.first() {
+                    Some((_, first)) => describe(first, foot(row).unwrap_or_default()),
+                    None => Ok(()),
+                }
             }
             (Input::Shortcut(card, recorder), Kinds::Shortcut(description)) => {
                 card.set(row)?;
                 recorder.set(row, description)?;
+                describe(&recorder.button, foot(row).unwrap_or_default())?;
                 recorder.clear.SetIsEnabled(row.enabled)?;
                 recorder.button.SetIsEnabled(row.enabled)
             }

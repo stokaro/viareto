@@ -98,6 +98,11 @@ impl Probe {
         self.find(surface, key).is_some()
     }
 
+    /// What a screen reader says about the control after its state.
+    pub fn description(&self, surface: Surface, key: &str) -> Option<String> {
+        self.reader.description(&self.find(surface, key)?)
+    }
+
     /// The title of the window, and a line for each text and control.
     pub fn read(&self, surface: Surface) -> (String, Vec<String>) {
         let mut lines = Vec::new();

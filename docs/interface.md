@@ -188,18 +188,4 @@ Every description gets a serial number that no other description of the running 
 
 To try a shell without the application behind it, enable the crate's feature `samples`.
 
-### With a screen reader
-
-The tests read the names and the roles that a shell gives its controls. What a screen reader makes of them was heard in the real application on 23 December 2026, in trials that are not part of CI: VoiceOver on macOS 15.8.3 and 26.7.3, NVDA 2026.3 on Windows Server 2025 and Windows 11 ARM, and Orca on Debian 13 with GNOME under Wayland.
-
-| | VoiceOver | NVDA | Orca |
-| --- | --- | --- | --- |
-| Picker | The question with the site, the link, each browser on the arrow keys | The question with the site, each browser on the arrow keys | The question with the site, each browser on the arrow keys |
-| Settings | The page, its buttons, check boxes and lists with their state | The same, and the warning about the default browser | The same, and the help below an option |
-| Rules | Not heard | A rule as one sentence with its place in the list, its switch and its buttons | Not heard |
-| Menu | Not heard | The first entry with its place | Every entry with its state |
-| History and log | Not heard | A line as one sentence | A line as one sentence |
-| Welcome window | Not heard | The controls, but not the texts | The texts and the controls |
-| Editors for rules and scripts | Not heard | Not heard | Not heard |
-
-The picker says the site in the title of its window, because NVDA and Orca do not read the link above the entries. The title has no site when the user hides the link. The rest of the table is the work of [#44](https://github.com/stokaro/viareto/issues/44).
+The tests read the names, the roles and the help that a shell gives its controls. What a screen reader makes of them is in [accessibility.md](accessibility.md).

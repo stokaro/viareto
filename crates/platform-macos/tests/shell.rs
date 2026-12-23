@@ -417,6 +417,8 @@ mod mac {
 
     fn an_update_puts_the_controls_back(bench: &mut Bench) {
         bench.settings("links", |_| {});
+        let help = |bench: &Bench| bench.probe.help(SETTINGS, "https");
+        let first = help(bench).expect("the option has a help");
         assert!(bench.probe.press(SETTINGS, "clean"));
         assert!(
             bench
@@ -441,6 +443,9 @@ mod mac {
             },
             None,
         );
+        // A problem takes the place of the help for a screen reader too.
+        assert_ne!(first, "Not now.");
+        assert_eq!(help(bench).as_deref(), Some("Not now."));
         let lines = bench.lines();
         for line in [
             "[ ] Take links out of redirect pages",
