@@ -2,6 +2,7 @@
 //! them.
 
 mod clipboard;
+mod front;
 mod login;
 mod registration;
 
@@ -79,6 +80,8 @@ pub struct System {
     config: Option<PathBuf>,
     /// The lists of default apps, the most important one first.
     lists: Vec<PathBuf>,
+    /// The programs that the session bus starts find the display.
+    has_bus: bool,
     /// The right to come to the front that came with the click.
     activation_token: Option<String>,
 }
@@ -132,6 +135,11 @@ impl System {
             .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
             .collect();
         names.push("mimeapps.list".to_owned());
+        // These two tell the bus where the display is when they start.
+        let has_bus = desktops
+            .to_string_lossy()
+            .split(':')
+            .any(|name| ["GNOME", "KDE"].contains(&name));
         let lists = config
             .iter()
             .cloned()
@@ -153,6 +161,7 @@ impl System {
             locales: desktop::locales(&locale.to_string_lossy()),
             config,
             home,
+            has_bus,
             activation_token: activation_token(),
         }
     }
@@ -465,6 +474,14 @@ impl Launcher for System {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
             Place::App { .. } => Family::Other,
         };
+        // A browser that runs would open another window.
+        if links.is_empty()
+            && place.is_any_window()
+            && std::env::var_os("WAYLAND_DISPLAY").is_none()
+            && front::bring_forward(&window_classes(place.app_id(), &entry))
+        {
+            return Ok(());
+        }
         let arguments = browsers::arguments(place, links, options, Platform::Linux);
         let commands = entry.commands(&arguments, family != Family::Other);
         for (opened, command) in commands.iter().enumerate() {
@@ -476,6 +493,20 @@ impl Launcher for System {
 
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
         self.start(&["xdg-open".to_owned(), link.to_string()], false)
+    }
+}
+
+/// The classes that windows of an app can have. An entry that names none
+/// leaves the names that toolkits take on their own.
+fn window_classes(id: &AppId, entry: &Entry) -> Vec<String> {
+    match &entry.window_class {
+        Some(class) => vec![class.clone()],
+        None => {
+            let program = entry.exec.first().map(Path::new);
+            let program = program.and_then(|program| program.file_name());
+            let program = program.map(|name| name.to_string_lossy().into_owned());
+            program.into_iter().chain([id.to_string()]).collect()
+        }
     }
 }
 

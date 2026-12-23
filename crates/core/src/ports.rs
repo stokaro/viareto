@@ -150,6 +150,17 @@ impl Place {
         }
     }
 
+    /// Whether a window that is open can stand for the place when it starts
+    /// without a link. A private window is always a new one, and no window
+    /// says which profile it belongs to.
+    pub fn is_any_window(&self) -> bool {
+        match self {
+            Place::Browser { profile, .. } => profile.is_none(),
+            Place::Private { .. } => false,
+            Place::App { .. } => true,
+        }
+    }
+
     pub fn target(&self) -> Target {
         match self {
             Place::Browser {
@@ -241,6 +252,10 @@ pub const OPEN_SWITCH: &str = "--open-link";
 /// Starts the desktop program without a window: it stays, and opens the links
 /// that later starts hand to it.
 pub const STAY_SWITCH: &str = "--resident";
+
+/// Starts the desktop program for the session bus of a Linux desktop, which
+/// then passes it the links and the starts that wait there.
+pub const BUS_SWITCH: &str = "--dbus-service";
 
 /// Registration as the default browser.
 pub trait Registration {

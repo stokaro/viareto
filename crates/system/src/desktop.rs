@@ -20,6 +20,8 @@ pub struct Entry {
     pub no_display: bool,
     pub mime_types: Vec<String>,
     pub categories: Vec<String>,
+    /// The class of the app's windows under X11.
+    pub window_class: Option<String>,
 }
 
 impl Entry {
@@ -78,6 +80,7 @@ impl Entry {
             no_display: is_set("NoDisplay"),
             mime_types: list("MimeType"),
             categories: list("Categories"),
+            window_class: text("StartupWMClass"),
         })
     }
 
