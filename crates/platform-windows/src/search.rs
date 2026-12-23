@@ -67,6 +67,15 @@ fn fill(field: &AutoSuggestBox, lines: Vec<ListViewItem>) -> Result<()> {
     field.SetItemsSource(&IVector::<IInspectable>::from_marshaled(lines)?)
 }
 
+/// The field that the control has inside.
+fn inner(part: &DependencyObject) -> Option<TextBox> {
+    if let Ok(field) = part.cast() {
+        return Some(field);
+    }
+    let count = VisualTreeHelper::GetChildrenCount(part).ok()?;
+    (0..count).find_map(|at| inner(&VisualTreeHelper::GetChild(part, at).ok()?))
+}
+
 pub struct Finder {
     pub field: AutoSuggestBox,
 }
@@ -87,6 +96,7 @@ impl Finder {
                     return Ok(());
                 }
                 let typed = field.Text()?.to_string_lossy();
+                eprintln!("DIAG changed: '{typed}'");
                 let known = read(surface, |form| {
                     let empty = form.search.as_ref().map(|search| search.empty.clone());
                     Some((hits(form, &typed), empty.unwrap_or_default()))
@@ -105,12 +115,18 @@ impl Finder {
                 fill(field, lines)
             },
         )))?;
-        // Return without a choice takes the first row. The field tells about a
-        // new text only after a moment, so the list can still be the one of the
-        // text before.
+        // Return without a choice takes the first row. The list and the text of
+        // the control can still be those of a moment before, so the field inside
+        // it is read.
         keep(field.QuerySubmitted(handler(
             move |field: &AutoSuggestBox, event: &AutoSuggestBoxQuerySubmittedEventArgs| {
                 let chosen = event.ChosenSuggestion().ok();
+                eprintln!(
+                    "DIAG submitted: chosen {}, control {:?}, inner {:?}",
+                    chosen.is_some(),
+                    field.Text()?,
+                    inner(&field.cast()?).map(|inner| inner.Text().map(|t| t.to_string_lossy()))
+                );
                 let hit = match &chosen {
                     Some(line) => {
                         let key = key_of(line);
@@ -118,7 +134,9 @@ impl Finder {
                         found.iter().find(|hit| Some(hit.key()) == key).cloned()
                     }
                     None => {
-                        let typed = field.Text()?.to_string_lossy();
+                        let inner = inner(&field.cast()?).map(|inner| inner.Text());
+                        let typed = inner.unwrap_or_else(|| field.Text())?;
+                        let typed = typed.to_string_lossy();
                         read(surface, |form| hits(form, &typed).into_iter().next())
                     }
                 };

@@ -13,11 +13,11 @@
 pub mod clipboard;
 
 use std::os::windows::io::AsRawHandle as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SYSTEMTIME,
+    CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, LPARAM, SYSTEMTIME,
     SetHandleInformation,
 };
 use windows::Win32::Globalization::{
@@ -44,8 +44,12 @@ use windows::Win32::UI::Shell::{
     AssocQueryStringW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHLoadIndirectString,
     ShellExecuteW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
-use windows::core::{HSTRING, PCWSTR, PWSTR, w};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL,
+    SetForegroundWindow, ShowWindowAsync,
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
 
 struct Handle(HANDLE);
 
@@ -108,6 +112,47 @@ pub fn keep_streams() {
 pub fn give_foreground(process: u32) {
     // SAFETY: the function takes any process number.
     let _ = unsafe { AllowSetForegroundWindow(process) };
+}
+
+/// Brings the window of a program to the front that was there last. `false`
+/// when the program has none, or when the system does not allow it.
+pub fn bring_forward(program: &Path) -> bool {
+    let mut windows: Vec<HWND> = Vec::new();
+    // SAFETY: the vector is ours, and the function keeps no pointer to it. An
+    // error leaves the windows that are there already.
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
+    // They come from the front to the back.
+    let window = windows.into_iter().find(|window| {
+        let mut process = 0;
+        // SAFETY: the calls take any handle, also one of a window that is gone.
+        unsafe {
+            GetWindowThreadProcessId(*window, Some(&raw mut process));
+            // A browser has windows for its own use. They are hidden, or have
+            // no title, or belong to another window.
+            IsWindowVisible(*window).as_bool()
+                && GetWindowTextLengthW(*window) > 0
+                && GetWindow(*window, GW_OWNER).is_err()
+                && self::program(process)
+                    .is_some_and(|path| path.as_os_str().eq_ignore_ascii_case(program.as_os_str()))
+        }
+    });
+    let Some(window) = window else { return false };
+    // SAFETY: as above. The window belongs to another thread, so the request
+    // to restore it does not wait for an answer.
+    unsafe {
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindowAsync(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window).as_bool()
+    }
+}
+
+/// Adds a window to the vector that `to` points at.
+extern "system" fn collect(window: HWND, to: LPARAM) -> BOOL {
+    // SAFETY: `bring_forward` passes its vector and waits for the last call.
+    let windows = unsafe { &mut *(to.0 as *mut Vec<HWND>) };
+    windows.push(window);
+    BOOL(1)
 }
 
 /// Opens a link in the app that is registered for its scheme.

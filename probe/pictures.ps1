@@ -219,7 +219,7 @@ foreach ($look in "light", "dark") {
 }
 
 # A file with rules, opened the way of the Explorer.
-if (Select-String -Quiet 'ViaretoRules' crates\system\src\windows\registration.rs) {
+if ($env:VIARETO_TRY_ALL -and (Select-String -Quiet 'ViaretoRules' crates\system\src\windows\registration.rs)) {
   $env:VIARETO_DATA_DIR = "$PWD\rulesdemo"
   New-Item -ItemType Directory -Force $env:VIARETO_DATA_DIR | Out-Null
   [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\memory.json", '{"welcomed":true}', $utf8)
@@ -252,7 +252,7 @@ if (Select-String -Quiet 'ViaretoRules' crates\system\src\windows\registration.r
 }
 
 # Private and new windows of the real browsers.
-if (Select-String -Quiet 'if takes.new_window' apps\viareto\src\app\editor.rs) {
+if ($env:VIARETO_TRY_ALL -and (Select-String -Quiet 'if takes.new_window' apps\viareto\src\app\editor.rs)) {
   $env:VIARETO_DATA_DIR = "$PWD\privdemo"
   New-Item -ItemType Directory -Force $env:VIARETO_DATA_DIR, "$PWD\www" | Out-Null
   [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\memory.json", '{"welcomed":true}', $utf8)
@@ -285,5 +285,47 @@ if (Select-String -Quiet 'if takes.new_window' apps\viareto\src\app\editor.rs) {
     Start-Sleep -Seconds 1
   }
   Stop-Process -Id $server.Id -Force
+}
+
+# A browser that runs is brought to the front.
+if (Select-String -Quiet 'fn bring_forward' crates\system\src\windows\ffi.rs) {
+  Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class Front {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
+  public static string Title() { var text = new StringBuilder(300); GetWindowText(GetForegroundWindow(), text, 300); return text.ToString(); }
+}
+"@
+  $env:VIARETO_DATA_DIR = "$PWD\frontdemo"
+  New-Item -ItemType Directory -Force $env:VIARETO_DATA_DIR | Out-Null
+  [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\memory.json", '{"welcomed":true}', $utf8)
+  New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Edge | Out-Null
+  Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge HideFirstRunExperience 1 -Type DWord
+  function Count-Windows($match) { @($A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $match }) }
+  foreach ($row in @("msedge", $edge, "Edge"), @("chrome", $chrome, "Chrome"), @("firefox", $firefox, "Firefox")) {
+    $name, $id, $match = $row
+    "=== $name to the front"
+    Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force
+    [IO.File]::WriteAllText("$env:VIARETO_DATA_DIR\settings.json", (@{ schema_version = 1; primary = @{ type = "browser"; browser = $id } } | ConvertTo-Json -Depth 9), $utf8)
+    $app = Start-Process $program -ArgumentList "--resident" -PassThru
+    Start-Sleep -Seconds 3
+    Start-Process $program -ArgumentList "--open-link", "viareto:start"
+    Start-Sleep -Seconds 12
+    $first = Count-Windows $match
+    "  windows: $($first.Count), in front '$([Front]::Title())'"
+    foreach ($window in $first) { [void][Front]::ShowWindow([IntPtr]$window.Current.NativeWindowHandle, 6) }
+    Start-Sleep -Seconds 1
+    "  minimized, in front '$([Front]::Title())'"
+    Start-Process $program -ArgumentList "--open-link", "viareto:start"
+    Start-Sleep -Seconds 4
+    "  again: $((Count-Windows $match).Count), in front '$([Front]::Title())'"
+    [void][Win]::SendMessage([Win]::FindWindow("ViaretoTray", [IntPtr]::Zero), 0x16, [IntPtr]1, [IntPtr]::Zero)
+    Start-Sleep -Seconds 1
+    Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force
+  }
 }
 exit 0
