@@ -282,6 +282,10 @@ mod on {
         expected.sort();
         assert_eq!(arrived, expected);
         assert!(!app_log.exists(), "the app itself was started");
+        // The second link is of another site and goes elsewhere.
+        let mixed = links(&[AWKWARD[0], "https://b.example/"]);
+        let error = System::default().open(&place, &mixed, BEHIND).unwrap_err();
+        assert_eq!(error.opened, 1);
         // Without a link the app starts as usual.
         System::default().open(&place, &[], BEHIND).unwrap();
         for _ in 0..100 {

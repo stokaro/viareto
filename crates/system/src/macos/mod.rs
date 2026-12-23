@@ -85,6 +85,8 @@ struct WebApp {
     browser: String,
     /// The folder with the profiles of the browser.
     data: PathBuf,
+    /// The first page of the app.
+    page: Link,
 }
 
 impl WebApp {
@@ -97,6 +99,7 @@ impl WebApp {
             id: text(info, "CrAppModeShortcutID")?.to_owned(),
             browser: text(info, "CrBundleIdentifier")?.to_owned(),
             data: folder.ancestors().nth(3)?.to_owned(),
+            page: Link::parse(text(info, "CrAppModeShortcutURL")?).ok()?,
         })
     }
 
@@ -109,22 +112,33 @@ impl WebApp {
             .ok_or_else(|| PortError::new("no profile of its browser has the app"))
     }
 
-    fn arguments(&self, profile: &ProfileId, link: &Link) -> Vec<String> {
-        vec![
+    /// For a link of another site the browser would show the first page.
+    fn arguments(&self, profile: &ProfileId, link: &Link) -> Result<Vec<String>, PortError> {
+        let site = self.page.url().origin();
+        if link.url().origin() != site {
+            return Err(PortError::new(format!(
+                "it opens only pages of {}",
+                site.unicode_serialization()
+            )));
+        }
+        Ok(vec![
             format!("--profile-directory={profile}"),
             format!("{WEB_APP}{}", self.id),
             format!("{WEB_APP_PAGE}{link}"),
-        ]
+        ])
     }
 
-    /// The browser and its arguments for each link.
-    fn starts(&self, links: &[Link]) -> Result<(PathBuf, Vec<Vec<String>>), PortError> {
+    fn open(&self, links: &[Link], background: bool) -> Result<(), NotOpened> {
         let browser = ffi::apps_with_id(&self.browser).into_iter().next();
         let browser =
             browser.ok_or_else(|| PortError::new("the browser of the app is not installed"))?;
         let profile = self.profile()?;
-        let starts = links.iter().map(|link| self.arguments(&profile, link));
-        Ok((browser, starts.collect()))
+        for (opened, link) in links.iter().enumerate() {
+            self.arguments(&profile, link)
+                .and_then(|arguments| start(&browser, &[], Some(arguments), background))
+                .map_err(|error| NotOpened { opened, error })?;
+        }
+        Ok(())
     }
 }
 
@@ -416,12 +430,7 @@ impl Launcher for System {
             && links.iter().all(Link::is_web)
             && let Some(app) = WebApp::at(&bundle)
         {
-            let (browser, starts) = app.starts(links)?;
-            for (opened, arguments) in starts.into_iter().enumerate() {
-                start(&browser, &[], Some(arguments), options.background)
-                    .map_err(|error| NotOpened { opened, error })?;
-            }
-            return Ok(());
+            return app.open(links, options.background);
         }
         let arguments = program_arguments(place, links, options);
         Ok(start(&bundle, links, arguments, options.background)?)
@@ -645,15 +654,30 @@ mod tests {
         let name = "<key>CrAppModeShortcutID</key><string>abc</string>";
         let data = "<key>CrAppModeUserDataDir</key>\
             <string>/data/Google/Chrome/-/Web Applications/_crx_abc</string>";
-        let app = read(&format!("{of}{name}{data}")).unwrap();
+        let page = "<key>CrAppModeShortcutURL</key><string>https://chat.example/app/</string>";
+        let app = read(&format!("{of}{name}{data}{page}")).unwrap();
         let expected = WebApp {
             id: "abc".to_owned(),
             browser: "com.google.Chrome".to_owned(),
             data: "/data/Google/Chrome".into(),
+            page: Link::parse("https://chat.example/app/").unwrap(),
         };
         assert_eq!(app, expected);
+        let arguments = |link: &str| {
+            let link = Link::parse(link).unwrap();
+            app.arguments(&ProfileId::new("Default"), &link)
+        };
+        let outside = arguments("https://chat.example/other?a=b").unwrap();
+        assert_eq!(
+            outside[2],
+            "--app-launch-url-for-shortcuts-menu-item=https://chat.example/other?a=b"
+        );
+        for elsewhere in ["http://chat.example/app/", "https://www.chat.example/app/"] {
+            let error = arguments(elsewhere).unwrap_err();
+            assert_eq!(error.0, "it opens only pages of https://chat.example");
+        }
         // One of Safari takes its links itself.
-        assert_eq!(read(&format!("{of}{name}")), None);
+        assert_eq!(read(&format!("{of}{name}{page}")), None);
         assert_eq!(read(""), None);
     }
 
