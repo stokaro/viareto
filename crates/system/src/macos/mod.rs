@@ -4,8 +4,10 @@ mod ffi;
 mod login;
 mod pasteboard;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use objc2_core_graphics::CGEventFlags;
@@ -195,6 +197,13 @@ fn running_programs(list: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The lock that the starts of one app take.
+fn starts_of(bundle: &Path) -> Arc<Mutex<()>> {
+    static STARTS: Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let mut starts = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(starts.entry(bundle.to_owned()).or_default())
+}
+
 fn is_running(bundle: &Path, processes: &[PathBuf]) -> bool {
     let programs = bundle.join("Contents/MacOS");
     processes
@@ -274,6 +283,11 @@ impl Launcher for System {
             return Err(PortError::new(format!("{} does not exist", bundle.display())).into());
         }
         let arguments = program_arguments(place, links, options);
+        // When an app starts for the first time, the system may ask the user.
+        // It asks once, and a second start that waits for the same answer
+        // never ends after a refusal. So each app starts once at a time.
+        let starts = starts_of(&bundle);
+        let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
         // The arguments of a program that runs already are lost. A second one
         // hands them to the first and ends. After `open -n` the Dock keeps an
         // icon for each of them. The other way hides a refusal of the user to
@@ -543,6 +557,16 @@ mod tests {
         assert!(!runs("S    /Applications/C D.app/Contents/Frameworks/H"));
         assert!(!runs("S    /Applications/C D.app 2/Contents/MacOS/C D"));
         assert!(!runs(""));
+    }
+
+    #[test]
+    fn only_starts_of_the_same_app_wait_for_each_other() {
+        let first = starts_of(Path::new("/Applications/First.app"));
+        let _turn = first.lock().unwrap();
+        let same = starts_of(Path::new("/Applications/First.app"));
+        assert!(same.try_lock().is_err());
+        let other = starts_of(Path::new("/Applications/Second.app"));
+        assert!(other.try_lock().is_ok());
     }
 
     #[test]
