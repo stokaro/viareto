@@ -220,12 +220,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Browsers,
         title: "Use an installed web app as a destination",
         reference: "Installed web apps of Chromium browsers and Dock web apps can be rule targets, with a warning that they only take links of their own site.",
-        platforms: each(
-            12,
-            "The web app's application bundle",
-            "The browser's app-id launch for the installed web app",
-            "The desktop entry of the installed web app",
-        ),
+        platforms: [
+            planned("The web app's application bundle", 12),
+            planned("The browser's app-id launch for the installed web app", 12),
+            built("The desktop entry of the installed web app"),
+        ],
     },
     Feature {
         key: "rules.match-domain",
@@ -841,6 +840,7 @@ mod tests {
                     "browsers.new-window",
                     "browsers.background",
                     "browsers.launch-only",
+                    "browsers.web-apps",
                     "rules.match-domain",
                     "rules.match-hostname",
                     "rules.match-prefix",

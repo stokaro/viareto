@@ -297,10 +297,12 @@ mod on {
         entry("firefox", &format!("{quoted} %u"));
         entry("single", &format!("{quoted} %u"));
         entry("list", &format!("{quoted} %U"));
+        let web_app = "--profile-directory=Default --app-id=abc";
+        entry("page", &format!("{quoted} {web_app}"));
         entry("fails", "/bin/false %u");
         entry("gone", "/no/such/program %u");
         let system = System::in_folders(vec![entries]);
-        assert_eq!(system.browsers().unwrap().len(), 5);
+        assert_eq!(system.browsers().unwrap().len(), 6);
 
         let place = |id: &str, family, private| super::place(PathBuf::new(), id, family, private);
         let open = |id: &str, family, private, links: &[Link]| -> Result<Vec<String>, NotOpened> {
@@ -327,6 +329,13 @@ mod on {
             open("firefox", Family::Firefox, true, &all[..1]).unwrap(),
             ["--private-window", AWKWARD[0]]
         );
+        // The page of a web app is in a switch, and still one argument.
+        let _ = fs::remove_file(&log);
+        let app = place("page", Family::Other, false);
+        system.open(&app, &all[..1], BEHIND).unwrap();
+        let switch = format!("--app-launch-url-for-shortcuts-menu-item={}", AWKWARD[0]);
+        let expected: Vec<&str> = web_app.split(' ').chain([switch.as_str()]).collect();
+        assert_eq!(lines(&log, 3), expected);
         assert_eq!(
             open("list", Family::Other, false, &[]).unwrap(),
             ["no arguments"]
