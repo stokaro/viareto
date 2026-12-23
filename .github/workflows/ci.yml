@@ -86,7 +86,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme xvfb xauth
+          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme dbus-daemon xvfb xauth
       - name: Format, layers, parity, Clippy, tests and build
         run: |
           screen=()

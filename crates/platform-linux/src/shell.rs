@@ -13,6 +13,7 @@ use viareto_ui_model::{Action, Change, Content, Event, Frame, Key, Modifier, Sig
 
 use crate::NoDisplay;
 use crate::picker::{self, Panel};
+use crate::tray;
 use crate::window::{self, Window};
 use crate::x11::Server;
 
@@ -30,6 +31,9 @@ pub struct State {
     hold: Option<gio::ApplicationHoldGuard>,
     pub windows: Vec<Window>,
     pub picker: Option<Panel>,
+    pub tray: Option<tray::Item>,
+    /// Lets the next window come to the front on Wayland.
+    pub token: Option<String>,
     /// The X server, where there is one.
     server: Option<Rc<Server>>,
     /// The size of the windows that were open before.
@@ -75,8 +79,9 @@ pub fn report(signal: Signal) {
 pub fn act(surface: Surface, action: Action) {
     let serial = with(|state| {
         let picker = state.picker.as_ref().and_then(|panel| panel.frame.as_ref());
-        let mut frames = state.windows.iter().map(|window| &window.frame);
-        let mut frames = frames.by_ref().chain(picker);
+        let tray = state.tray.as_ref().map(|item| &item.frame);
+        let windows = state.windows.iter().map(|window| &window.frame);
+        let mut frames = windows.chain(picker).chain(tray);
         let frame = frames.find(|frame| frame.surface == surface)?;
         Some(frame.serial)
     });
@@ -105,14 +110,14 @@ pub fn show(frame: Frame) {
     match &frame.content {
         Content::Form(_) | Content::Table(_) => window::show(frame),
         Content::Picker(_) => picker::show(frame),
-        // It is not built yet, and `surfaces` says so.
-        Content::Tray(_) => {}
+        Content::Tray(_) => tray::show(frame),
     }
 }
 
 pub fn hide(surface: Surface) {
     match surface {
         Surface::Picker => picker::hide(),
+        Surface::TrayMenu => tray::hide(),
         _ => window::hide(surface),
     }
 }
@@ -122,6 +127,7 @@ pub fn quit() {
         state.hold = None;
         state.app.clone()
     });
+    tray::hide();
     if let Some(app) = app {
         app.quit();
     }

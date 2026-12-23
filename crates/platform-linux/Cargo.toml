@@ -18,10 +18,12 @@ gdk4-x11.workspace = true
 gio-unix.workspace = true
 glib-unix.workspace = true
 gtk.workspace = true
+ksni.workspace = true
 viareto-ui-model.workspace = true
 x11rb.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+gtk.workspace = true
 viareto-ui-model = { workspace = true, features = ["samples"] }
 x11rb = { workspace = true, features = ["xtest"] }
 

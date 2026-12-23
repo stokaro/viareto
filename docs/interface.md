@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws all surfaces. The one for Linux draws everything except the menu of the tray icon, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws all surfaces. So does the one for Linux, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -60,6 +60,8 @@ It opens on the first start, once the system has been looked at, and later from 
 ## The menu
 
 The menu has the icon of a place next to its name, and the icon of a profile has the picture or the initials of that profile, the same as in the picker. Several profiles of one browser would look the same otherwise. On macOS these icons are 24 points wide instead of the usual 16, because a badge on a smaller one cannot be read. The switch that turns the badges off is about the picker only.
+
+- **Linux.** The panel of the desktop draws the icon and the menu, over the D-Bus interfaces `StatusNotifierItem` and `com.canonical.dbusmenu`. The shell sends names from the icon theme, and a picture only where a profile needs a badge. The sign of Viareto is a symbolic icon, so the panel gives it its color. The protocol has no title for a part of a menu, so a title is an entry that cannot be chosen, and none for an entry with a second meaning while a key is held. GNOME has no tray without an extension. The settings have the same menu there, behind the usual button in the title bar, and also while the user hides the icon.
 
 ## The hidden icon
 

@@ -1,9 +1,9 @@
 //! Pictures: app icons, symbols of the icon theme and the badge of a profile.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use adw::prelude::*;
-use gtk::{Align, gdk};
+use gtk::{Align, gdk, gio, glib, pango};
 use viareto_ui_model::{Badge, Icon, Symbol, Tone};
 
 /// The size of a picture in a line of a list.
@@ -30,6 +30,32 @@ row.viareto-before { box-shadow: inset 0 2px @accent_color; }
 row.viareto-after { box-shadow: inset 0 -2px @accent_color; }
 ";
 
+/// The signs of Viareto for the panel, by their names.
+const SIGNS: [(&str, &str); 2] = [
+    (
+        "com.stokaro.viareto-outline-symbolic",
+        include_str!("../icons/com.stokaro.viareto-outline-symbolic.svg"),
+    ),
+    (
+        "com.stokaro.viareto-filled-symbolic",
+        include_str!("../icons/com.stokaro.viareto-filled-symbolic.svg"),
+    ),
+];
+
+/// Where the panel, which is another program, finds the signs.
+pub fn folder() -> PathBuf {
+    glib::user_runtime_dir().join("viareto-icons")
+}
+
+fn write_signs() -> std::io::Result<()> {
+    let folder = folder();
+    std::fs::create_dir_all(&folder)?;
+    for (name, drawing) in SIGNS {
+        std::fs::write(folder.join(format!("{name}.svg")), drawing)?;
+    }
+    Ok(())
+}
+
 /// Adds the few styles that libadwaita has no class for.
 pub fn prepare() {
     let Some(display) = gdk::Display::default() else {
@@ -42,6 +68,10 @@ pub fn prepare() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+    if let Err(error) = write_signs() {
+        eprintln!("viareto: the icon for the tray was not written: {error}");
+    }
+    gtk::IconTheme::for_display(&display).add_search_path(folder());
 }
 
 /// The name of the symbol in the icon theme. GTK and libadwaita bring most of
@@ -102,6 +132,133 @@ fn of_entry(path: &Path) -> Option<gtk::Image> {
     Some(gtk::Image::from_gicon(&entry.icon()?))
 }
 
+/// The sign of Viareto that a name stands for.
+fn sign(name: &str) -> &'static str {
+    let [(outline, _), (filled, _)] = SIGNS;
+    if name.ends_with("filled") {
+        filled
+    } else {
+        outline
+    }
+}
+
+/// A picture for a panel or a menu that another program draws: the name of an
+/// icon, or a file in the format PNG.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sent {
+    pub name: String,
+    pub data: Vec<u8>,
+}
+
+/// The side of a picture that is sent. The panel makes it smaller.
+const SENT: i32 = 32;
+
+pub fn sent(icon: Option<&Icon>, badge: Option<&Badge>) -> Sent {
+    let Some(icon) = icon else {
+        return Sent::default();
+    };
+    // The desktop draws an icon of its theme best.
+    let name = match icon {
+        Icon::App { path, .. } => of_theme(path).unwrap_or_default(),
+        Icon::File(_) => String::new(),
+        Icon::Symbol(meaning) => symbol(*meaning).to_owned(),
+        Icon::Viareto(name) => sign(name).to_owned(),
+    };
+    if badge.is_none() && !name.is_empty() {
+        return Sent {
+            name,
+            data: Vec::new(),
+        };
+    }
+    match draw(icon, badge) {
+        Some(data) => Sent {
+            name: String::new(),
+            data,
+        },
+        None => Sent {
+            name: symbol(Symbol::App).to_owned(),
+            data: Vec::new(),
+        },
+    }
+}
+
+/// The name of an app's icon, if the theme has it.
+fn of_theme(entry: &Path) -> Option<String> {
+    let icon = gio_unix::DesktopAppInfo::from_filename(entry)?.icon()?;
+    let theme = gtk::IconTheme::for_display(&gdk::Display::default()?);
+    let names = icon.downcast_ref::<gio::ThemedIcon>()?.names();
+    let mut names = names.iter();
+    names
+        .find(|name| theme.has_icon(name))
+        .map(ToString::to_string)
+}
+
+fn paintable(icon: &Icon) -> Option<gdk::Paintable> {
+    let theme = gtk::IconTheme::for_display(&gdk::Display::default()?);
+    let named = |name: &str| {
+        let direction = gtk::TextDirection::None;
+        let flags = gtk::IconLookupFlags::empty();
+        theme.lookup_icon(name, &[], SENT, 1, direction, flags)
+    };
+    let found = match icon {
+        Icon::App { path, .. } => {
+            let icon = gio_unix::DesktopAppInfo::from_filename(path)?.icon()?;
+            let direction = gtk::TextDirection::None;
+            let flags = gtk::IconLookupFlags::empty();
+            theme.lookup_by_gicon(&icon, SENT, 1, direction, flags)
+        }
+        Icon::File(file) => return Some(gdk::Texture::from_filename(file).ok()?.upcast()),
+        Icon::Symbol(meaning) => named(symbol(*meaning)),
+        Icon::Viareto(name) => named(sign(name)),
+    };
+    Some(found.upcast())
+}
+
+/// Draws an icon with the sign of a profile, without a window.
+fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
+    use gtk::graphene::{Point, Rect};
+    use gtk::gsk;
+
+    let side = SENT as f32;
+    let snapshot = gtk::Snapshot::new();
+    paintable(icon)?.snapshot(&snapshot, f64::from(side), f64::from(side));
+    if let Some(badge) = badge {
+        let small = (side * 0.5).round();
+        let corner = Rect::new(side - small, side - small, small, small);
+        snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(corner, small / 2.0));
+        match badge {
+            Badge::Picture(face) => {
+                snapshot.translate(&Point::new(side - small, side - small));
+                if let Some(face) = paintable(face) {
+                    face.snapshot(&snapshot, f64::from(small), f64::from(small));
+                }
+            }
+            Badge::Initials(letters) => {
+                // The blue of libadwaita. The menu is not a window, so there
+                // is no style to ask.
+                snapshot.append_color(&gdk::RGBA::new(0.21, 0.52, 0.89, 1.0), &corner);
+                let text = gtk::Label::new(None).create_pango_layout(Some(letters));
+                let mut font = pango::FontDescription::new();
+                font.set_family("sans");
+                font.set_weight(pango::Weight::Bold);
+                font.set_absolute_size(f64::from(small) * 0.5 * f64::from(pango::SCALE));
+                text.set_font_description(Some(&font));
+                let (width, height) = text.pixel_size();
+                let middle = |size: i32| side - small + (small - size as f32) / 2.0;
+                snapshot.translate(&Point::new(middle(width), middle(height)));
+                snapshot.append_layout(&text, &gdk::RGBA::WHITE);
+            }
+        }
+        snapshot.pop();
+    }
+    let node = snapshot.to_node()?;
+    let renderer = gsk::CairoRenderer::new();
+    renderer.realize(None::<&gdk::Surface>).ok()?;
+    let texture = renderer.render_texture(node, Some(&Rect::new(0.0, 0.0, side, side)));
+    renderer.unrealize();
+    Some(texture.save_to_png_bytes().to_vec())
+}
+
 /// A picture of this size, or one that says what it stands for.
 pub fn image(icon: &Icon, size: i32) -> gtk::Image {
     let image = match icon {
@@ -118,7 +275,7 @@ pub fn image(icon: &Icon, size: i32) -> gtk::Image {
             image.set_size_request(size, size);
             return image;
         }
-        Icon::Viareto(_) => gtk::Image::from_icon_name("com.stokaro.viareto"),
+        Icon::Viareto(name) => gtk::Image::from_icon_name(sign(name)),
     };
     image.set_pixel_size(size);
     image

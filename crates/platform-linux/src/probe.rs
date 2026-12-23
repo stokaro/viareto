@@ -278,6 +278,41 @@ impl Probe {
         }
     }
 
+    pub fn is_visible(&self, surface: Surface, key: &str) -> bool {
+        let widget = self.window(surface).and_then(|root| form::find(&root, key));
+        widget.is_some_and(|widget| widget.is_visible())
+    }
+
+    /// The entries in the menu of a button.
+    pub fn menu_of(&self, surface: Surface, button: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        let button = self
+            .window(surface)
+            .and_then(|root| form::find(&root, button));
+        let button = button.and_downcast::<gtk::MenuButton>();
+        if let Some(model) = button.and_then(|button| button.menu_model()) {
+            read_menu(&model, &mut lines);
+        }
+        lines
+    }
+
+    /// Chooses an entry in the menu of a button.
+    pub fn choose_in(&self, surface: Surface, button: &str, label: &str) -> bool {
+        let button = self
+            .window(surface)
+            .and_then(|root| form::find(&root, button));
+        let button = button.and_downcast::<gtk::MenuButton>();
+        let Some(button) = button else { return false };
+        let action = button
+            .menu_model()
+            .and_then(|model| action_of(&model, label));
+        action.is_some_and(|action| {
+            button
+                .activate_action(&action, None::<&glib::Variant>)
+                .is_ok()
+        })
+    }
+
     fn menu_model(&self, surface: Surface, key: &str) -> Option<gio::MenuModel> {
         let button = form::find(&self.front(surface)?, &format!("{key}/menu"))?;
         button.downcast_ref::<gtk::MenuButton>()?.menu_model()

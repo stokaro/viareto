@@ -4,15 +4,17 @@
 use adw::prelude::*;
 use gtk::{Align, glib};
 use viareto_ui_model::{
-    Action, Button, ButtonRole, Change, Content, Form, Frame, Key, Page, Signal, Surface,
+    Action, Button, ButtonRole, Change, Content, Entry, Form, Frame, Key, Page, Signal, Surface,
 };
 
 use crate::dialog::Front;
 use crate::field::{self, Late};
 use crate::form::{self, Body, Focus};
 use crate::images;
+use crate::menu::Menu;
 use crate::shell::{act, on_main, press, report, with};
 use crate::table;
+use crate::tray;
 
 /// The width below which the sidebar and the page are one after the other.
 const NARROW: f64 = 560.0;
@@ -43,10 +45,24 @@ struct Layout {
     /// Has the rows as its content.
     view: adw::ToolbarView,
     header: adw::HeaderBar,
+    /// The menu of an application in GNOME, only in the settings.
+    main_menu: Option<gtk::MenuButton>,
     bottom: gtk::Box,
     sidebar: Option<Sidebar>,
     /// The buttons as they were when they were made.
     buttons: Vec<(Button, gtk::Button)>,
+}
+
+/// Gives the settings a button with the menu of the tray while no panel shows
+/// the icon, and takes it away again.
+pub fn draw_main_menu() {
+    let Some(this) = take(Surface::Settings) else {
+        return;
+    };
+    if let Inside::Form(rows) = &this.inside {
+        rows.layout.set_main_menu();
+    }
+    put(this);
 }
 
 struct Sidebar {
@@ -113,6 +129,9 @@ pub fn show(frame: Frame) {
     let opens = this.wants_front(&mut late);
     put(this);
     if comes_forward {
+        if let Some(token) = with(|state| state.token.take()) {
+            window.set_startup_id(&token);
+        }
         window.present();
     }
     if let Some(opens) = opens {
@@ -277,6 +296,7 @@ impl Rows {
         late: &mut Late,
     ) {
         self.layout.set_pages(surface, form);
+        self.layout.set_main_menu();
         self.layout.set_buttons(surface, window, form);
         if let Some(page) = page(form) {
             let was = match &before.content {
@@ -344,6 +364,16 @@ impl Layout {
             .margin_bottom(18)
             .visible(false)
             .build();
+        let main_menu = (surface == Surface::Settings).then(|| {
+            let button = gtk::MenuButton::builder()
+                .icon_name("open-menu-symbolic")
+                .primary(true)
+                .visible(false)
+                .build();
+            form::mark(&button, "main-menu");
+            header.pack_end(&button);
+            button
+        });
         let view = adw::ToolbarView::new();
         view.add_top_bar(&header);
         view.add_bottom_bar(&bottom);
@@ -371,10 +401,31 @@ impl Layout {
         Layout {
             view,
             header,
+            main_menu,
             bottom,
             sidebar,
             buttons: Vec::new(),
         }
+    }
+
+    fn set_main_menu(&self) {
+        let Some(button) = &self.main_menu else {
+            return;
+        };
+        let tray = tray::missing();
+        button.set_visible(tray.is_some());
+        let Some(mut tray) = tray else { return };
+        // The keys work in the menu of a panel only.
+        for entry in &mut tray.entries {
+            if let Entry::Command(command) = entry {
+                command.shortcut = None;
+            }
+        }
+        let menu = Menu::new(Surface::TrayMenu, &tray.entries, Vec::new());
+        menu.attach(button);
+        button.set_menu_model(Some(&menu.model));
+        button.set_tooltip_text(Some(&tray.label));
+        field::label(button, &tray.label);
     }
 
     fn set_pages(&mut self, surface: Surface, form: &Form) {

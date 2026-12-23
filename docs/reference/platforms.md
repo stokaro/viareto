@@ -160,6 +160,12 @@ Mastodon has a server for every community, and a server can have any name. NodeI
 
 Viareto ships its own list under MIT, built from public documentation of each parameter. The `url` crate (MIT or Apache-2.0) parses links by the same standard that browsers use.
 
+## The tray on Linux
+
+`StatusNotifierItem` puts an icon into the panel, and `com.canonical.dbusmenu` describes its menu. The panel draws both. Plasma has it built in; GNOME needs an extension, which Ubuntu brings. A panel can start later than the program or start again, so the program watches the bus name `org.kde.StatusNotifierWatcher`. <https://specifications.freedesktop.org/status-notifier-item-spec/latest/>, <https://github.com/ubuntu/gnome-shell-extension-appindicator>
+
+An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. There is no title for a group, no word about the held keys, and no way for the program to open the menu. The panel can pass an activation token before it reports a click, with the method `ProvideXdgActivationToken`.
+
 ## Picker placement under X11
 
 Any client can read the pointer's position and ask for a place of its window. The window manager puts a new window where it wants, so the request has to come after the window is on the screen. `_NET_WM_STATE_ABOVE` keeps the window above the others. GTK 4 has no functions for this: `gtk_window_move()` and `gtk_window_set_keep_above()` are gone. <https://docs.gtk.org/gtk4/migrating-3to4.html>, <https://specifications.freedesktop.org/wm-spec/latest/>
