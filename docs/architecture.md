@@ -136,7 +136,7 @@ flowchart LR
 
 `apps/viareto/src/app` holds the state: the settings, the open surfaces and the questions that wait for the user. It takes one message after the other and returns what has to happen. It never waits. Routing a link, starting a browser and listing the browsers are jobs with a thread of their own, so a slow short link holds up neither the menu nor the next link. The tests run the same code with a system in memory and without threads.
 
-What the user copies has a thread as well, while an [option](interface.md#the-clipboard) needs it. macOS sends no message about a change of the clipboard, so the thread asks for one every 0.4 seconds. The question does not read the content.
+What the user copies has a thread as well, while an [option](interface.md#the-clipboard) needs it. macOS sends no message about a change of the clipboard, so the thread asks for one every 0.4 seconds, on Windows as well. The question does not read the content.
 
 The application counts the jobs, and it ends only when each has answered. When the user quits, the picker that is open closes like with Escape. Links that still wait behind it open in the primary browser.
 

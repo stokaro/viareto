@@ -117,7 +117,7 @@ Set `VIARETO_DATA_DIR`, or use a home folder made for the trial.
 
 ### Trying the clipboard
 
-The tests of the clipboard that everybody uses overwrite what you copied, so they run only with `VIARETO_TEST_CLIPBOARD` set, as in CI. On Linux they need `xclip` under X11 and `wl-clipboard` under Wayland.
+The tests of the clipboard that everybody uses overwrite what you copied, so they run only with `VIARETO_TEST_CLIPBOARD` set, as in CI. On Windows they use PowerShell as the other program. On Linux they need `xclip` under X11 and `wl-clipboard` under Wayland.
 
 ## Command-line contract
 

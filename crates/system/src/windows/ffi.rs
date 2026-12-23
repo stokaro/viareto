@@ -10,9 +10,15 @@
 //! - A structure with a size field gets its own size before the call.
 #![allow(unsafe_code)]
 
-use std::path::PathBuf;
+pub mod clipboard;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, SYSTEMTIME};
+use windows::Win32::Globalization::{
+    DATE_LONGDATE, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
+};
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
@@ -25,6 +31,9 @@ use windows::Win32::System::RemoteDesktop::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows::Win32::System::Time::{
+    FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Shell::{
     ASSOCF_IS_PROTOCOL, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_PROGID,
@@ -32,7 +41,7 @@ use windows::Win32::UI::Shell::{
     ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
-use windows::core::{HSTRING, PWSTR, w};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 struct Handle(HANDLE);
 
@@ -129,6 +138,82 @@ fn about_scheme(scheme: &str, what: ASSOCSTR) -> Option<String> {
     .ok()?;
     let end = buffer.iter().position(|&unit| unit == 0)?;
     Some(String::from_utf16_lossy(&buffer[..end])).filter(|class| !class.is_empty())
+}
+
+/// A moment as the clock on the wall shows it.
+pub type Local = SYSTEMTIME;
+
+/// Windows counts in tenths of a microsecond from the year 1601.
+const TICKS: u64 = 10_000_000;
+const UNIX_IN_TICKS: u64 = 11_644_473_600 * TICKS;
+
+fn moment(ticks: u64) -> Option<Local> {
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let mut moment = SYSTEMTIME::default();
+    // SAFETY: both structures are ours and live until the call returns.
+    unsafe { FileTimeToSystemTime(&raw const file, &raw mut moment) }.ok()?;
+    Some(moment)
+}
+
+/// The moment in the time zone of the user, by the rules of that year.
+pub fn local_time(at: SystemTime) -> Option<Local> {
+    let since = at.duration_since(UNIX_EPOCH).ok()?;
+    let ticks = u64::try_from(since.as_nanos() / 100).ok()?;
+    let universal = moment(ticks.checked_add(UNIX_IN_TICKS)?)?;
+    let mut local = SYSTEMTIME::default();
+    // SAFETY: as above. Without a zone it is the one of the user.
+    unsafe { SystemTimeToTzSpecificLocalTimeEx(None, &raw const universal, &raw mut local) }
+        .ok()?;
+    Some(local)
+}
+
+/// The day before, by the calendar and not by the clock: a day can have 23 or
+/// 25 hours.
+pub fn day_before(day: &Local) -> Option<Local> {
+    let noon = SYSTEMTIME { wHour: 12, ..*day };
+    let mut file = FILETIME::default();
+    // SAFETY: as above.
+    unsafe { SystemTimeToFileTime(&raw const noon, &raw mut file) }.ok()?;
+    let ticks = u64::from(file.dwHighDateTime) << 32 | u64::from(file.dwLowDateTime);
+    moment(ticks.checked_sub(24 * 60 * 60 * TICKS)?)
+}
+
+/// The date in words, in the user's own format.
+pub fn written_day(day: &Local) -> Option<String> {
+    let mut buffer = [0_u16; 128];
+    let user = PCWSTR::null();
+    // SAFETY: the structure and the buffer are ours, and the binding passes
+    // the length of the buffer. No name of a region means the user's own.
+    let length = unsafe {
+        let day = Some(std::ptr::from_ref(day));
+        GetDateFormatEx(user, DATE_LONGDATE, day, None, Some(&mut buffer), None)
+    };
+    text(&buffer, length)
+}
+
+/// The time of day in the user's own format.
+pub fn written_time(at: &Local, with_seconds: bool) -> Option<String> {
+    let mut buffer = [0_u16; 64];
+    let how = if with_seconds {
+        TIME_FORMAT_FLAGS(0)
+    } else {
+        TIME_NOSECONDS
+    };
+    // SAFETY: as above.
+    let length = unsafe {
+        let at = Some(std::ptr::from_ref(at));
+        GetTimeFormatEx(PCWSTR::null(), how, at, None, Some(&mut buffer))
+    };
+    text(&buffer, length)
+}
+
+/// A text with its null in the first part of a buffer.
+fn text(buffer: &[u16], length: i32) -> Option<String> {
+    let end = usize::try_from(length).ok()?.checked_sub(1)?;
+    Some(String::from_utf16_lossy(buffer.get(..end)?))
 }
 
 /// Tells the system that apps have registered or gone.

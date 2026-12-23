@@ -1,6 +1,8 @@
 //! Windows: the registry for the list of apps, their programs for starting
 //! them.
 
+mod calendar;
+mod clipboard;
 mod ffi;
 mod login;
 mod registration;
@@ -27,6 +29,7 @@ use crate::registered::{self, Registered, Tree};
 /// or hands the link to a running one is not held up by this.
 const EARLY_FAILURE: Duration = Duration::from_millis(500);
 
+pub use clipboard::copies;
 pub(crate) use ffi::give_foreground;
 pub use login::LoginItem;
 pub use registration::Registrar;
