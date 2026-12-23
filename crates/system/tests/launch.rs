@@ -24,6 +24,7 @@ const AWKWARD: &[&str] = &[
     "https://a.example/#--new-window",
     "https://a.example/one%20two|three?next=https%3A%2F%2Fb.example%2F%3Fx%3D1",
     "https://a.example/?w=%PATH%^&!x!",
+    "https://ü.example/ü%20[1]?a[]=1#b#c",
 ];
 
 fn links(texts: &[&str]) -> Vec<Link> {
@@ -178,30 +179,19 @@ mod on {
             .unwrap();
         let mut arrived = lines(&log, AWKWARD.len());
         arrived.sort();
-        let mut sent: Vec<String> = AWKWARD.iter().map(|link| (*link).to_owned()).collect();
-        sent.sort();
-        // `open` escapes characters that a link may not contain, and a percent
-        // sign that starts no escape. The escapes of the link itself stay.
-        let same = |links: Vec<String>| -> Vec<String> {
-            links
-                .iter()
-                .map(|link| {
-                    [
-                        ("%60", "`"),
-                        ("%7C", "|"),
-                        ("%5E", "^"),
-                        ("%22", "\""),
-                        ("%20", " "),
-                        ("%25", "%"),
-                    ]
-                    .iter()
-                    .fold(link.clone(), |link, (escape, plain)| {
-                        link.replace(escape, plain)
-                    })
-                })
-                .collect()
-        };
-        assert_eq!(same(arrived), same(sent));
+        // Characters that a link may not contain are escaped, and so is a
+        // percent sign that starts no escape. Everything else stays.
+        let mut wanted = [
+            "https://a.example/a%20b?q=%22c%20d%22",
+            "https://a.example/?q=$(id)&r=%60id%60;id%7Cid&s='x'",
+            "https://a.example/--flag%20with%20space/%22quoted%22?%25u=%25U",
+            "https://a.example/#--new-window",
+            "https://a.example/one%20two%7Cthree?next=https%3A%2F%2Fb.example%2F%3Fx%3D1",
+            "https://a.example/?w=%25PATH%25%5E&!x!",
+            "https://xn--tda.example/%C3%BC%20%5B1%5D?a%5B%5D=1#b%23c",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(arrived, wanted);
     }
 
     /// The program that plays a browser that runs: this one, with this test
