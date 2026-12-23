@@ -82,7 +82,7 @@ The test starts itself again under `dbus-run-session`, so that the tray of your 
 
 ### Trying the Windows windows
 
-`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there. The test reads the windows as a screen reader does, through UI Automation, and types and clicks with the keyboard and the pointer of the system. When a window of another program has the keyboard, such as the setup of a new machine, the cases that type do not run, and the test says which ones.
+`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there. The test reads the windows as a screen reader does, through UI Automation, and types and clicks with the keyboard and the pointer of the system. A window of another program that keeps the keyboard fails the cases that type. CI closes the first setup of Windows for that reason, which a new machine of GitHub can still show.
 
 ```powershell
 $env:VIARETO_TEST_SCREEN = "1"

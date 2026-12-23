@@ -164,7 +164,8 @@ mod windows {
             }
         }
 
-        fn events(&mut self) -> Vec<Event> {
+        /// What has arrived since the last call.
+        fn arrived(&mut self) -> Vec<Event> {
             self.settle();
             let mut events = Vec::new();
             for signal in self.signals() {
@@ -179,6 +180,26 @@ mod windows {
                 }
             }
             events
+        }
+
+        /// The same for something that has to come. A busy machine needs its
+        /// time.
+        fn events(&mut self) -> Vec<Event> {
+            let mut events = self.arrived();
+            let start = Instant::now();
+            while events.is_empty() && start.elapsed() < Duration::from_secs(5) {
+                events = self.arrived();
+                if !events.is_empty() {
+                    events.extend(self.arrived());
+                }
+            }
+            events
+        }
+
+        /// Nothing has happened.
+        #[track_caller]
+        fn quiet(&mut self) {
+            assert_eq!(self.arrived(), []);
         }
 
         /// What the user did since the last call. Each event passes the check
@@ -299,7 +320,7 @@ mod windows {
                     assert!(is_there || in_menu, "{} of {}", part.key, surface.name());
                 }
             }
-            assert_eq!(bench.changes(), [], "drawing is not using");
+            bench.quiet();
         }
     }
 
@@ -321,7 +342,7 @@ mod windows {
         // The application did not take it and shows the frame again.
         let frame = bench.screen().frame().clone();
         WindowsShell.show(&frame);
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
         assert!(bench.says("[x] Switch"));
     }
 
@@ -357,7 +378,7 @@ mod windows {
         assert!(bench.probe.focus(EDITOR, "two"));
         bench.update(form(rows("new", "y")), None);
         assert_eq!(bench.probe.written(EDITOR, "one").as_deref(), Some("new"));
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
     }
 
     fn code_is_typed_as_it_is(bench: &mut Bench) {
@@ -411,8 +432,10 @@ mod windows {
             assert_eq!(bench.probe.menu(), labels);
             assert!(bench.probe.choose(label), "{label}");
             bench.settle();
-            let seen: Vec<_> = change.into_iter().flat_map(used).collect();
-            assert_eq!(bench.changes(), seen, "{label} of {line}");
+            match change {
+                Some(change) => assert_eq!(bench.changes(), used(change), "{label} of {line}"),
+                None => bench.quiet(),
+            }
         }
         assert!(bench.probe.open_menu(SETTINGS, "a"));
         assert!(bench.probe.choose("Duplicate"));
@@ -423,7 +446,7 @@ mod windows {
         assert_eq!(bench.changes(), [switched]);
         // Lines move, come and go, and the others stay as they are.
         assert!(bench.probe.focus(SETTINGS, "b"));
-        bench.changes();
+        bench.arrived();
         bench.update(form(vec![list(&["b", "d", "a"], &["d"])]), None);
         let lines = bench.lines();
         let lines: Vec<&str> = lines
@@ -440,14 +463,14 @@ mod windows {
         assert_eq!(bench.changes(), used(moved("a", Some("d"))));
         bench.update(form(vec![list(&[], &[])]), None);
         assert!(bench.says("Nothing here"));
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
     }
 
     fn a_list_takes_the_keys(bench: &mut Bench) {
         let content = form(vec![list(&["a", "b", "c"], &[])]);
         bench.open(SETTINGS, Content::Form(content));
         assert!(bench.probe.focus(SETTINGS, "b"));
-        bench.changes();
+        bench.arrived();
         for (keys, wanted) in [
             (&[ALT, UP][..], used(moved("b", Some("a")))),
             (&[ALT, DOWN], used(moved("b", None))),
@@ -518,7 +541,7 @@ mod windows {
         options.insert(0, Choice::new("zero", "New"));
         bench.update(form(vec![choice(&options, "one")]), None);
         assert!(bench.says("Choice = First"), "{:?}", bench.lines());
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
     }
 
     fn a_combination_is_recorded(bench: &mut Bench) {
@@ -549,7 +572,7 @@ mod windows {
         // Escape ends it, and Backspace takes the combination away.
         probe::keys(&[SPACE]);
         probe::keys(&[ESCAPE]);
-        assert_eq!(bench.changes(), []);
+        bench.quiet();
         probe::keys(&[SPACE]);
         probe::keys(&[BACKSPACE]);
         let nothing = ("keys".to_owned(), Change::Recorded(None));
@@ -591,11 +614,25 @@ mod windows {
         // The Escape key is the way out.
         probe::keys(&[ESCAPE]);
         assert_eq!(bench.changes(), [pressed("cancel")]);
+        // Many of them come before the window has shown any.
+        for title in ["Three?", "Four?", "Five?"] {
+            let question = Some(question(title));
+            if let Some(frame) = bench
+                .screen()
+                .update(Content::Form(content.clone()), question)
+            {
+                WindowsShell.show(&frame.clone());
+            }
+        }
+        bench.probe.wait(Duration::from_millis(1500));
+        let lines = bench.lines();
+        let questions = lines.iter().filter(|line| line.ends_with('?'));
+        assert_eq!(questions.collect::<Vec<_>>(), ["Five?"]);
         // The application takes a dialog away without an answer.
         bench.update(content, None);
         bench.probe.wait(Duration::from_millis(500));
-        assert_eq!(bench.events(), []);
-        assert!(!bench.says("Two?"));
+        bench.quiet();
+        assert!(!bench.says("Five?"));
         for (surface, dialog) in samples::dialogs() {
             if !FORMS.contains(&surface) || matches!(dialog, Dialog::File(_)) {
                 continue;
@@ -617,7 +654,7 @@ mod windows {
                 );
             }
             bench.update(form, None);
-            assert_eq!(bench.events(), []);
+            bench.quiet();
         }
     }
 
@@ -731,7 +768,7 @@ mod windows {
             }
             _ => {}
         }
-        let (mut failed, mut left_out) = (0, 0);
+        let mut failed = 0;
         for (name, uses, case) in CASES {
             if !arguments.iter().all(|part| name.contains(part)) {
                 continue;
@@ -739,8 +776,8 @@ mod windows {
             if uses == Uses::Hands {
                 bench.open(SETTINGS, Content::Form(form(vec![text("one", "")])));
                 if let Some(other) = probe::stranger() {
-                    println!("NOT RUN: {name}: \"{other}\" has the keyboard");
-                    left_out += 1;
+                    println!("FAILED: {name}: \"{other}\" has the keyboard");
+                    failed += 1;
                     continue;
                 }
             }
@@ -764,11 +801,6 @@ mod windows {
                 }
             };
             println!("{result}: {name} ({:.1?})", start.elapsed());
-        }
-        if left_out > 0 {
-            // A new machine of GitHub can still show its setup. A line of this
-            // form is a warning on the page of the run.
-            println!("::warning::{left_out} cases of the Windows shell did not run");
         }
         failed
     }
