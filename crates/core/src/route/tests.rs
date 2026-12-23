@@ -357,6 +357,41 @@ fn the_held_key_chooses_the_alternative_over_every_rule() {
 }
 
 #[test]
+fn the_held_key_means_the_opposite_for_the_extension() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    bench.settings.alternative = Target::browser("safari");
+    let held = Availability::Available(Keys::NONE.with(Key::Fn));
+    let free = Availability::Available(Keys::NONE);
+    let unknown = Availability::unavailable("the compositor does not tell");
+    for (always, keys, asks) in [
+        (false, &free, false),
+        (false, &held, true),
+        (false, &unknown, false),
+        (true, &free, true),
+        (true, &held, false),
+        (true, &unknown, true),
+    ] {
+        bench.settings.picker.for_extension = always;
+        let mut request = click(&["https://example.com/"]);
+        request.channel = Channel::Extension;
+        request.keys = keys.clone();
+        let decision = bench.with(|router| router.decide(&request).remove(0));
+        let context = format!("{always} {keys:?}");
+        if asks {
+            assert_eq!(decision.destination, Destination::Prompt, "{context}");
+            assert_eq!(decision.reason, Reason::Extension, "{context}");
+        } else {
+            assert_eq!(decision.destination.name(), "Chrome", "{context}");
+        }
+        // Another link is not concerned.
+        request.channel = Channel::Click;
+        let decision = bench.with(|router| router.decide(&request).remove(0));
+        assert_ne!(decision.destination, Destination::Prompt, "{context}");
+    }
+}
+
+#[test]
 fn a_system_that_cannot_read_keys_says_so() {
     let bench = Bench::new();
     let mut request = click(&["https://example.com/"]);

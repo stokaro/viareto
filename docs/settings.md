@@ -67,6 +67,8 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 | `prompt` | none |
 | `automation` | `run`, `arguments`, `confirmed` |
 
+`picker.for_extension` shows the picker for every link of the [browser extension](browser-extension.md#asking-for-every-link-of-the-extension). It is off by default.
+
 `tray.icon` is `outline`, `filled` or `primary-browser`. With `tray.hidden` there is no icon.
 
 `apps` says where the links of a [service](rules.md#desktop-apps) open, by the service's `key` in `crates/core/src/services/table.rs`: `"app"` for its desktop app, `"off"` for no special treatment, or a destination. A service that is not listed opens in its app when that is installed.

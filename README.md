@@ -43,6 +43,7 @@ cargo xtask check
 | `crates/platform-linux` | The GTK and libadwaita shell |
 | `apps/viareto` | The desktop program |
 | `apps/viareto-cli` | The command-line program, without a display server |
+| `extensions/browser` | The [extension](docs/browser-extension.md) that sends a page or a link from a browser |
 | `xtask` | Checks, builds and tests |
 
 The core and the CLI cannot depend on a toolkit, and a shell cannot depend on the core. `cargo xtask layers` checks the resolved dependency graph. See [architecture.md](docs/architecture.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

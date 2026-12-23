@@ -69,6 +69,8 @@ pub struct Picker {
     pub running_only: bool,
     /// Open the link without asking while the screen is locked.
     pub skip_when_locked: bool,
+    /// Ask for every link that the browser extension sends.
+    pub for_extension: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -82,6 +84,7 @@ impl Default for Picker {
             badges: true,
             running_only: false,
             skip_when_locked: true,
+            for_extension: false,
             extra: Extra::new(),
         }
     }

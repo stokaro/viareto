@@ -125,7 +125,7 @@ pub fn route(
         let done = match Command::read(command) {
             Ok(Command::Open(opening)) => opening
                 .force(settings, ports.catalog, platform)
-                .map(|force| send(Channel::UrlScheme, opening.links, force))
+                .map(|force| send(opening.channel(), opening.links, force))
                 .map_err(refused),
             Ok(Command::Start) => router.start().map(drop),
             Err(refusal) => Err(refused(refusal)),

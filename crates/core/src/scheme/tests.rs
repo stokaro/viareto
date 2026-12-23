@@ -98,6 +98,30 @@ fn a_switch_is_on_or_off() {
 }
 
 #[test]
+fn the_extension_says_who_it_is() {
+    let by = |text: &str| opening(text).channel();
+    assert_eq!(by(&format!("viareto:open?url={PAGE}")), Channel::UrlScheme);
+    let from = |name: &str| format!("viareto:open?url={PAGE}&from={name}");
+    assert_eq!(by(&from("extension")), Channel::Extension);
+    for name in ["", "1", "click", "Extension"] {
+        assert_eq!(
+            read(&from(name)),
+            Err(Refusal::UnknownSender(name.to_owned())),
+        );
+    }
+    // The text that extensions/browser/tests/address.test.js expects.
+    let sent = opening(
+        "viareto:open?url=https%3A%2F%2Fexample.com%2Fa%2520b%3Fx%3D1%26y%3D%C3%BC%23part&from=extension",
+    );
+    assert_eq!(
+        sent.links[0],
+        Link::parse("https://example.com/a%20b?x=1&y=ü#part").unwrap()
+    );
+    let twice = from("extension") + "&from=extension";
+    assert_eq!(read(&twice), Err(Refusal::Twice("from")));
+}
+
+#[test]
 fn a_command_that_is_not_clear_is_refused() {
     let page = |rest: &str| format!("viareto:open?url={PAGE}{rest}");
     for (text, expected) in [

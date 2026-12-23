@@ -70,6 +70,9 @@ pub enum Reason {
     Primary,
     /// The key for the alternative browser was held.
     Alternative { key: Key },
+    /// The browser extension sent the link, and the settings or the key say
+    /// that such a link asks.
+    Extension,
     /// A rule of the user matched.
     Rule { id: String, name: String },
     /// The link belongs to a service of the page Apps.
@@ -90,6 +93,7 @@ impl fmt::Display for Reason {
                 formatter.write_str("no rule matches and this is the primary browser")
             }
             Reason::Alternative { key } => write!(formatter, "{} is held", key.key()),
+            Reason::Extension => formatter.write_str("the browser extension sent it"),
             Reason::Rule { name, .. } => write!(formatter, "the rule \"{name}\" matches"),
             Reason::Service { name, .. } => write!(formatter, "it is a link of {name}"),
             Reason::Requested => formatter.write_str("the sender asked for it"),

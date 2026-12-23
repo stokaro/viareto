@@ -7,7 +7,7 @@ Status: proposed with the repository, 17 December 2026. It applies the owner's [
 | Component | License |
 | --- | --- |
 | `crates/platform-macos`, `crates/platform-windows` | [PolyForm Strict 1.0.0](../../licenses/PolyForm-Strict-1.0.0.txt) |
-| Everything else: `crates/core`, `crates/system`, `crates/ui-model`, `crates/platform-linux`, `apps/viareto`, `apps/viareto-cli`, `xtask` and the scripts | [MIT](../../LICENSE) |
+| Everything else: `crates/core`, `crates/system`, `crates/ui-model`, `crates/platform-linux`, `apps/viareto`, `apps/viareto-cli`, `extensions/browser`, `xtask` and the scripts | [MIT](../../LICENSE) |
 
 The core, the command-line program and the Linux application are open source without limits. The native shells of the Windows and macOS applications can be read, built and used for noncommercial purposes. Others may not change, share or sell them.
 

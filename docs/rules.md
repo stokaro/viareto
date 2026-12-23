@@ -5,7 +5,7 @@ How Viareto decides where a link goes. `viareto-cli route LINK` shows the decisi
 ## The order of a decision
 
 1. A request that names its destination or asks for the picker gets it. Rules are not consulted.
-2. While the key for the alternative browser is held, the link goes to the alternative browser. This wins over every rule.
+2. While the key for the alternative browser is held, the link goes to the alternative browser. This wins over every rule. For a link from the browser extension the key means [something else](browser-extension.md#asking-for-every-link-of-the-extension).
 3. Rules apply from the top. The first one that matches decides. A rule comes before the desktop apps of the services, unless its `position` is `after-apps`.
 4. A link of a known service, such as a meeting or a channel, opens in the service's desktop app or where the user sends that service. See [Desktop apps](#desktop-apps). The rules with the position `after-apps` come next.
 5. Every other link opens in the primary browser. Until one is chosen, that is the first browser in the list.

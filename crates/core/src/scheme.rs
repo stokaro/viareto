@@ -15,7 +15,7 @@ use crate::feature::Platform;
 use crate::link::{Link, LinkError, OWN_SCHEME};
 use crate::named::{Named, NotFound, shown};
 use crate::ports::{Catalog, Place};
-use crate::request::Force;
+use crate::request::{Channel, Force};
 use crate::settings::Settings;
 use crate::target::Target;
 
@@ -38,6 +38,9 @@ pub enum Command {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Opening {
     pub links: Vec<Link>,
+    /// The browser extension sent it. Any other sender can say so too, and
+    /// gets no more than the extension does.
+    pub by_extension: bool,
     pub prompt: bool,
     pub app: Option<String>,
     pub profile: Option<String>,
@@ -56,6 +59,7 @@ pub enum Refusal {
         name: &'static str,
         value: String,
     },
+    UnknownSender(String),
     /// Something after `#`, which belongs to a link inside that is not
     /// encoded.
     Fragment,
@@ -103,6 +107,11 @@ impl fmt::Display for Refusal {
             Refusal::NotYesOrNo { name, value } => {
                 write!(formatter, "\"{name}\" is 1 or 0, not \"{}\"", shown(value))
             }
+            Refusal::UnknownSender(name) => write!(
+                formatter,
+                "\"from\" is \"extension\" or not there, not \"{}\"",
+                shown(name)
+            ),
             Refusal::Fragment => formatter.write_str(
                 "there is a \"#\" in it. A link inside a command has to be percent-encoded",
             ),
@@ -188,6 +197,7 @@ impl Opening {
         let mut links = Vec::new();
         let (mut app, mut profile) = (None, None);
         let (mut prompt, mut private, mut background) = (None, None, None);
+        let mut by_extension = None;
         for (name, value) in url.query_pairs() {
             match &*name {
                 "url" if links.len() == MOST_LINKS => return Err(Refusal::TooManyLinks),
@@ -203,11 +213,16 @@ impl Opening {
                         yes_or_no("background", &value)?,
                     )?;
                 }
+                "from" if value == Channel::Extension.key() => {
+                    once(&mut by_extension, "from", true)?;
+                }
+                "from" => return Err(Refusal::UnknownSender(value.into_owned())),
                 _ => return Err(Refusal::UnknownParameter(name.into_owned())),
             }
         }
         let opening = Opening {
             links,
+            by_extension: by_extension.unwrap_or_default(),
             prompt: prompt.unwrap_or_default(),
             app,
             profile,
@@ -232,6 +247,14 @@ impl Opening {
             }
         }
         Ok(opening)
+    }
+
+    pub const fn channel(&self) -> Channel {
+        if self.by_extension {
+            Channel::Extension
+        } else {
+            Channel::UrlScheme
+        }
     }
 
     /// Finds what the sender named among the places that links can go to.
