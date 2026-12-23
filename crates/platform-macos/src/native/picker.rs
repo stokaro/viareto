@@ -194,6 +194,19 @@ impl Panel {
     }
 }
 
+/// Fills the panel while nobody sees it. AppKit loads its fonts, symbols and
+/// the icons of the apps for this, and has them for the first link.
+pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
+    let free = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.frame.is_none().then(|| panel.window.clone())
+    });
+    if let Some(window) = free {
+        fill(&window, picker, 1280.0, mtm);
+        window.displayIfNeeded();
+    }
+}
+
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Content::Picker(picker) = &frame.content else {
         return;

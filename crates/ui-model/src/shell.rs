@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Event, Frame, Key, Shortcut, Surface};
+use crate::{Event, Frame, Key, Picker, Shortcut, Surface};
 
 /// What a shell tells the application.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -101,6 +101,10 @@ pub trait Shell {
     fn show(&self, frame: &Frame);
 
     fn hide(&self, surface: Surface);
+
+    /// Gets a picker ready and shows nothing. The first one of a program takes
+    /// some systems much longer than the next ones, and a user would wait.
+    fn prepare(&self, _picker: &Picker) {}
 
     /// The sizes that the windows had last, from [`Signal::Sized`]. They take
     /// the place of all that the shell knows.
