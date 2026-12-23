@@ -175,31 +175,67 @@ impl Catalog for System {
     }
 }
 
-/// The arguments of `open` for a place. A link starts with its scheme, so
-/// `open` cannot take it for an option.
+/// The programs that run, by their paths.
+fn processes() -> Option<Vec<PathBuf>> {
+    let result = Command::new("/bin/ps")
+        .args(["-axo", "stat=,comm="])
+        .output();
+    let list = result.ok()?.stdout;
+    Some(running_programs(&String::from_utf8_lossy(&list)))
+}
+
+/// Reads the list of `ps`. An app that the user opens for the first time is
+/// stopped until they have answered the question of the system. It does not
+/// run yet, and maybe never will.
+fn running_programs(list: &str) -> Vec<PathBuf> {
+    list.lines()
+        .filter_map(|line| line.trim_start().split_once(' '))
+        .filter(|(state, _)| !state.starts_with('T'))
+        .map(|(_, program)| PathBuf::from(program.trim_start()))
+        .collect()
+}
+
+fn is_running(bundle: &Path, processes: &[PathBuf]) -> bool {
+    let programs = bundle.join("Contents/MacOS");
+    processes
+        .iter()
+        .any(|program| program.starts_with(&programs))
+}
+
+/// What the browser has to get as its arguments. `None` when it needs only the
+/// links, which the system hands over as events.
+fn program_arguments(place: &Place, links: &[Link], options: OpenOptions) -> Option<Vec<String>> {
+    let arguments = browsers::arguments(place, links, options, Platform::Macos);
+    let only_links = arguments.iter().eq(links.iter().map(Link::as_str));
+    (!only_links).then_some(arguments)
+}
+
+/// The arguments of `open`. A link starts with its scheme, so `open` cannot
+/// take it for an option.
 fn open_arguments(
     bundle: &Path,
-    place: &Place,
     links: &[Link],
-    options: OpenOptions,
+    arguments: Option<Vec<String>>,
+    background: bool,
 ) -> Vec<String> {
-    let arguments = browsers::arguments(place, links, options, Platform::Macos);
-    let as_events = arguments.iter().eq(links.iter().map(Link::as_str));
     let mut open = Vec::new();
-    if options.background {
+    if background {
         open.push("-g".to_owned());
     }
-    if !as_events {
-        // The arguments of a program that runs already are lost. A second
-        // one hands them to the first and ends.
+    if arguments.is_some() {
+        // The app may have started since anybody looked, and then its
+        // arguments would be lost.
         open.push("-n".to_owned());
     }
     open.push("-a".to_owned());
     open.push(bundle.display().to_string());
-    if !as_events {
-        open.push("--args".to_owned());
+    match arguments {
+        Some(arguments) => {
+            open.push("--args".to_owned());
+            open.extend(arguments);
+        }
+        None => open.extend(links.iter().map(Link::to_string)),
     }
-    open.extend(arguments);
     open
 }
 
@@ -237,7 +273,19 @@ impl Launcher for System {
         if !bundle.exists() {
             return Err(PortError::new(format!("{} does not exist", bundle.display())).into());
         }
-        Ok(run_open(&open_arguments(&bundle, place, links, options))?)
+        let arguments = program_arguments(place, links, options);
+        // The arguments of a program that runs already are lost. A second one
+        // hands them to the first and ends. After `open -n` the Dock keeps an
+        // icon for each of them. The other way hides a refusal of the user to
+        // open an app for the first time, so it is only for one that runs.
+        if let Some(arguments) = &arguments
+            && processes().is_some_and(|list| is_running(&bundle, &list))
+        {
+            let started = ffi::launch::another_instance(&bundle, arguments, options.background);
+            return Ok(started.map_err(PortError::new)?);
+        }
+        let open = open_arguments(&bundle, links, arguments, options.background);
+        Ok(run_open(&open)?)
     }
 
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
@@ -336,17 +384,12 @@ impl Session for System {
     }
 
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
-        let Ok(result) = Command::new("/bin/ps").args(["-axo", "comm="]).output() else {
+        let Some(processes) = processes() else {
             return Availability::unavailable("the list of processes cannot be read");
         };
-        let processes = String::from_utf8_lossy(&result.stdout);
         let runs = |id: &AppId| {
-            ffi::apps_with_id(id.as_str()).iter().any(|bundle| {
-                let programs = bundle.join("Contents/MacOS");
-                processes
-                    .lines()
-                    .any(|program| Path::new(program).starts_with(&programs))
-            })
+            let bundles = ffi::apps_with_id(id.as_str());
+            bundles.iter().any(|bundle| is_running(bundle, &processes))
         };
         Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
     }
@@ -461,16 +504,20 @@ mod tests {
             background: true,
             new_window: false,
         };
+        let open = |place: &Place, links: &[Link], options: OpenOptions| {
+            let arguments = program_arguments(place, links, options);
+            open_arguments(bundle, links, arguments, options.background)
+        };
         assert_eq!(
-            open_arguments(bundle, &place(None), &links, plain),
+            open(&place(None), &links, plain),
             ["-a", "/Applications/C D.app", link.as_str()]
         );
         assert_eq!(
-            open_arguments(bundle, &place(None), &[], behind),
+            open(&place(None), &[], behind),
             ["-g", "-a", "/Applications/C D.app"]
         );
         assert_eq!(
-            open_arguments(bundle, &place(Some("Profile 1")), &links, behind),
+            open(&place(Some("Profile 1")), &links, behind),
             [
                 "-g",
                 "-n",
@@ -481,6 +528,21 @@ mod tests {
                 link.as_str()
             ]
         );
+    }
+
+    #[test]
+    fn a_browser_runs_when_its_own_program_does() {
+        let bundle = Path::new("/Applications/C D.app");
+        let runs = |list: &str| is_running(bundle, &running_programs(list));
+        assert!(runs(
+            "Ss   /sbin/launchd\nS    /Applications/C D.app/Contents/MacOS/C D\n"
+        ));
+        assert!(runs("R+   /Applications/C D.app/Contents/MacOS/C D"));
+        // The system asks whether the user wants to open it.
+        assert!(!runs("T    /Applications/C D.app/Contents/MacOS/C D"));
+        assert!(!runs("S    /Applications/C D.app/Contents/Frameworks/H"));
+        assert!(!runs("S    /Applications/C D.app 2/Contents/MacOS/C D"));
+        assert!(!runs(""));
     }
 
     #[test]

@@ -21,6 +21,7 @@
 #![allow(unsafe_code)]
 #![expect(deprecated, reason = "the replacements are in AppKit")]
 
+pub mod launch;
 pub mod pasteboard;
 
 use std::path::PathBuf;
