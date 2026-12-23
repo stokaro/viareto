@@ -404,41 +404,70 @@ fn to(place: &str, links: &[&str]) -> (String, Vec<String>) {
 }
 
 #[test]
-fn the_menu_tells_the_profiles_of_a_browser_apart() {
+fn the_menu_marks_the_profiles_unless_the_user_turns_it_off() {
     let mut bench = Bench::asking();
-    // The switch is about the picker, where the name of the profile stands
-    // under its icon.
-    let mut settings = bench.app.settings().clone();
-    settings.picker.badges = false;
-    bench.app.file.store().files.borrow_mut().insert(
-        viareto_core::ports::Record::Settings.file_name().to_owned(),
-        write(&settings),
-    );
-    bench.click(&["https://a.example/"]);
-    let badges: Vec<_> = bench
-        .tray()
-        .entries
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::Command(command) if command.checked.is_some() => {
-                assert!(command.icon.is_some(), "{command:?}");
-                Some((command.key.as_str(), command.badge.clone()))
-            }
-            _ => None,
-        })
-        .collect();
+    let badges = |bench: &Bench| -> Vec<_> {
+        let entries = bench.tray().entries.iter();
+        entries
+            .filter_map(|entry| match entry {
+                Entry::Command(command) if command.checked.is_some() => {
+                    assert!(command.icon.is_some(), "{command:?}");
+                    Some((command.key.as_str().to_owned(), command.badge.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
     let initials = |letters: &str| Some(viareto_ui_model::Badge::Initials(letters.into()));
-    assert_eq!(
-        badges,
-        [
-            ("primary/browser:firefox", None),
-            ("primary/browser:chrome", None),
-            ("primary/profile:chrome:Default", initials("H")),
-            ("primary/profile:chrome:Profile 1", initials("W")),
-            ("primary/browser:safari", None),
-            ("primary/prompt", None),
-        ]
-    );
+    let mut expected = [
+        ("primary/browser:firefox", None),
+        ("primary/browser:chrome", None),
+        ("primary/profile:chrome:Default", initials("H")),
+        ("primary/profile:chrome:Profile 1", initials("W")),
+        ("primary/browser:safari", None),
+        ("primary/prompt", None),
+    ]
+    .map(|(key, badge)| (key.to_owned(), badge));
+    assert_eq!(badges(&bench), expected);
+
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("badges", Change::Switched(false));
+    expected.iter_mut().for_each(|(_, badge)| *badge = None);
+    assert_eq!(badges(&bench), expected);
+}
+
+#[test]
+fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
+    use viareto_core::target::ProfilesUnknown;
+
+    for platform in [Platform::Macos, Platform::Linux] {
+        let prepare = |system: &FakeSystem| {
+            let mut browsers = system.browsers.borrow_mut();
+            let firefox = browsers
+                .iter_mut()
+                .find(|browser| browser.name == "Firefox");
+            firefox.unwrap().profiles_unknown = Some(ProfilesUnknown::NotPermitted);
+        };
+        let mut bench = Bench::started(platform, true, prepare, |_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        let note = |bench: &Bench, key: &str| match &bench.row(key).control {
+            Control::Note { text, buttons, .. } => (text.clone(), buttons.len()),
+            other => panic!("{other:?}"),
+        };
+        let safari = "Safari has no way to open a link in a chosen profile.";
+        assert_eq!(note(&bench, "no-profiles"), (safari.to_owned(), 0));
+        let (text, buttons) = note(&bench, "profiles-refused");
+        assert!(
+            text.starts_with("The system does not let Viareto read the data of Firefox."),
+            "{text}"
+        );
+        // Only macOS has a page for this.
+        assert_eq!(buttons, usize::from(platform == Platform::Macos));
+        if buttons == 1 {
+            bench.press(Surface::Settings, "open-permissions", &[]);
+            assert_eq!(bench.system.permissions.get(), 1);
+        }
+    }
 }
 
 #[test]

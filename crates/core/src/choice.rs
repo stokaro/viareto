@@ -133,23 +133,23 @@ pub fn initials(profile: &Profile) -> String {
 }
 
 /// Why a browser offers no profiles, for the settings.
-pub fn why_no_profiles(browser: &Browser) -> Option<&'static str> {
-    match browser.profiles_unknown {
+pub fn why_no_profiles(browser: &Browser) -> Option<String> {
+    let name = &browser.name;
+    Some(match browser.profiles_unknown {
         Some(ProfilesUnknown::NotPermitted) => {
-            return Some("The system does not let Viareto read this browser's data.");
+            format!("The system does not let Viareto read the data of {name}.")
         }
         Some(ProfilesUnknown::Unreadable) => {
-            return Some("This browser's list of profiles cannot be read.");
+            format!("The list of profiles of {name} cannot be read.")
         }
         None if browser.capabilities.profiles => return None,
-        None => {}
-    }
-    Some(match browser.family {
-        Family::Safari => "Safari has no way to open a link in a chosen profile.",
-        Family::Chromium | Family::Firefox => {
-            "Viareto has not been verified with this browser's profiles."
-        }
-        Family::Other => "Viareto does not know how this browser keeps its profiles.",
+        None => match browser.family {
+            Family::Safari => format!("{name} has no way to open a link in a chosen profile."),
+            Family::Chromium | Family::Firefox => {
+                format!("Viareto was not tried with the profiles of {name}.")
+            }
+            Family::Other => format!("Viareto does not know how {name} keeps its profiles."),
+        },
     })
 }
 
