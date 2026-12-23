@@ -28,43 +28,44 @@ impl Stage {
     /// Opens the dialog now, or when the one before it is gone. `root` is the
     /// content of the window.
     fn open(&self, dialog: &ContentDialog, root: &FrameworkElement) -> Result<()> {
-        if !root.IsLoaded()? {
-            // The window has just been made and has no place for it yet.
-            let (this, dialog) = (self.clone(), RefCell::new(Some(dialog.clone())));
-            return keep(root.Loaded(handler(
-                move |root: &windows_core::IInspectable, _: &RoutedEventArgs| match dialog.take() {
-                    Some(dialog) => this.open(&dialog, &root.cast()?),
-                    None => Ok(()),
-                },
-            )));
-        }
-        dialog.SetXamlRoot(&root.XamlRoot()?)?;
+        self.next.replace(Some(dialog.clone()));
         if self.is_taken.replace(true) {
-            self.next.replace(Some(dialog.clone()));
             return Ok(());
         }
-        let this = self.clone();
-        keep(dialog.Closed(handler(
-            move |_: &ContentDialog, _: &ContentDialogClosedEventArgs| {
-                this.is_taken.set(false);
-                match this.next.take() {
-                    Some(next) => {
-                        this.is_taken.set(true);
-                        this.show(&next)
-                    }
-                    None => Ok(()),
+        if root.IsLoaded()? {
+            return self.go_on(root);
+        }
+        // The window has just been made and has no place for a dialog yet.
+        let (this, is_done) = (self.clone(), Cell::new(false));
+        keep(root.Loaded(handler(
+            move |root: &windows_core::IInspectable, _: &RoutedEventArgs| {
+                match is_done.replace(true) {
+                    false => this.go_on(&root.cast()?),
+                    true => Ok(()),
                 }
             },
-        )))?;
-        self.show(dialog)
+        )))
     }
 
-    fn show(&self, dialog: &ContentDialog) -> Result<()> {
-        let result = dialog.ShowAsync();
+    /// Shows the dialog that waits, if there is one.
+    fn go_on(&self, root: &FrameworkElement) -> Result<()> {
+        let Some(dialog) = self.next.take() else {
+            self.is_taken.set(false);
+            return Ok(());
+        };
+        let show = || -> Result<()> {
+            dialog.SetXamlRoot(&root.XamlRoot()?)?;
+            let (this, root) = (self.clone(), root.clone());
+            keep(dialog.Closed(handler(
+                move |_: &ContentDialog, _: &ContentDialogClosedEventArgs| this.go_on(&root),
+            )))?;
+            dialog.ShowAsync().map(drop)
+        };
+        let result = show();
         if result.is_err() {
             self.is_taken.set(false);
         }
-        result.map(drop)
+        result
     }
 
     /// Takes the dialog away, also when it has not come yet.

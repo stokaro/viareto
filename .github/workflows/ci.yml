@@ -87,6 +87,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme dbus-daemon xclip xvfb xauth
+      # It covers the screen and keeps the keyboard, so no test could type.
+      - name: Close the first setup of Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE"
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy DisablePrivacyExperience 1 -Type DWord
+          Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Bring the files of WinUI
         if: runner.os == 'Windows'
         run: cargo xtask windows-runtime --target "$TARGET"
