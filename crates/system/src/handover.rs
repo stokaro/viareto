@@ -298,6 +298,56 @@ impl Resident {
     }
 }
 
+/// Removes the files of a resident that has ended and returns what they were.
+/// Those of one that still runs stay, because clicks go through them.
+pub(crate) fn remove(folder: &Path) -> Result<Vec<String>, PortError> {
+    let path = folder.join(LOCK);
+    let lock = match File::options().write(true).open(&path) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(PortError::new(format!("{}: {error}", path.display()))),
+    };
+    match lock.try_lock() {
+        Ok(()) => clear(folder),
+        Err(TryLockError::WouldBlock) => Ok(Vec::new()),
+        Err(TryLockError::Error(error)) => {
+            Err(PortError::new(format!("{}: {error}", path.display())))
+        }
+    }
+}
+
+/// Removes the files of this program, which was the resident and ends now.
+pub fn leave() {
+    if let Ok(folder) = folder() {
+        // The next resident takes files that are still there.
+        let _ = clear(&folder);
+    }
+}
+
+fn clear(folder: &Path) -> Result<Vec<String>, PortError> {
+    let mut removed = Vec::new();
+    // The lock goes last: until then no other program becomes the resident.
+    for path in [folder.join(SOCKET), folder.join(LOCK)] {
+        match fs::remove_file(&path) {
+            Ok(()) => removed.push(path.display().to_string()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(PortError::new(format!("{}: {error}", path.display()))),
+        }
+    }
+    let above = folder.parent();
+    let above = above.filter(|above| {
+        let name = above.file_name().and_then(|name| name.to_str());
+        name.is_some_and(|name| name.eq_ignore_ascii_case("viareto"))
+    });
+    // Only an empty folder goes.
+    for folder in [Some(folder), above].into_iter().flatten() {
+        if fs::remove_dir(folder).is_ok() {
+            removed.push(folder.display().to_string());
+        }
+    }
+    Ok(removed)
+}
+
 /// The resident's side of the three steps.
 fn accept(stream: &UnixStream, has_windows: bool) -> io::Result<Click> {
     stream.set_read_timeout(Some(RESIDENT_PATIENCE))?;
@@ -324,7 +374,7 @@ pub fn folder() -> Result<PathBuf, PortError> {
     folder_from(&|name| std::env::var_os(name).filter(|value| !value.is_empty()))
 }
 
-fn folder_from(
+pub(crate) fn folder_from(
     variable: &dyn Fn(&str) -> Option<std::ffi::OsString>,
 ) -> Result<PathBuf, PortError> {
     if let Some(folder) = variable(crate::store::FOLDER_VARIABLE) {
@@ -419,6 +469,27 @@ mod tests {
         assert_eq!(got, plain);
         assert_eq!(got.channel, Channel::CommandLine);
         assert!(clicks.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_resident_that_ends_leaves_nothing() {
+        let above = tempfile::tempdir().unwrap();
+        let folder = above.path().join("Viareto/run");
+        let first = Resident::start(&folder).unwrap().unwrap();
+        assert_eq!(remove(&folder), Ok(Vec::new()));
+        assert!(folder.join(SOCKET).exists());
+        // It still runs while it does this.
+        assert_eq!(clear(&folder).unwrap().len(), 4);
+        assert!(!above.path().join("Viareto").exists());
+        assert_eq!(
+            send(&folder, &click("https://a.example/")),
+            Sent::NoResident
+        );
+        let second = Resident::start(&folder).unwrap();
+        assert!(second.is_some());
+        drop((first, second));
+        assert_eq!(remove(&folder).unwrap().len(), 4);
+        assert_eq!(remove(&folder), Ok(Vec::new()));
     }
 
     #[test]

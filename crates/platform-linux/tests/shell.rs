@@ -29,9 +29,9 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
-        Dialog, Entry, Event, Form, Group, Icon, Item, Items, Key, Modifier, Page, Picker, Record,
-        Reorder, Row, Screen, Section, Shell as _, Signal, Surface, Table, TextField, TextKind,
-        Tone, Tray, samples,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, Modifier, Page, Picker,
+        Record, Reorder, Row, Screen, Section, Shell as _, Signal, Surface, Table, TextField,
+        TextKind, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -47,7 +47,7 @@ mod linux {
     type Test = fn(&mut Bench);
 
     const SETTINGS: Surface = Surface::Settings;
-    /// What the frame of a window takes on both sides together.
+    /// What the frame of a window takes on two sides together.
     const FRAME: i32 = 10;
     const EDITOR: Surface = Surface::RuleEditor;
     const TRAY: Surface = Surface::TrayMenu;
@@ -186,6 +186,7 @@ mod linux {
             title: "Test".into(),
             pages: vec![Page::new("only", "Only", vec![Section::new(rows)])],
             page: "only".into(),
+            search: None,
             buttons: Vec::new(),
         }
     }
@@ -275,6 +276,80 @@ mod linux {
         bench.open(SETTINGS, samples::content(SETTINGS));
         assert!(bench.probe.press(SETTINGS, "links"));
         assert_eq!(bench.changes(), [pressed("links")]);
+    }
+
+    fn a_setting_is_found(bench: &mut Bench) {
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        assert!(bench.probe.press(SETTINGS, "search"));
+        assert!(bench.probe.focus(SETTINGS, "search-text"));
+        bench.probe.write(SETTINGS, "tracking remove");
+        bench.until("a row is found", || {
+            bench.probe.is_visible(SETTINGS, "found/clean")
+        });
+        // Nothing but the text of the search has changed.
+        assert_eq!(bench.changes(), []);
+        assert!(bench.probe.press(SETTINGS, "found/clean-copied"));
+        assert_eq!(bench.changes(), [pressed("links")]);
+        let mut form = bench.form();
+        form.page = "links".into();
+        bench.update(form, None);
+        let focus = |bench: &Bench| bench.probe.focused(SETTINGS).map(|(key, _)| key);
+        bench.until("the row has the keyboard", || {
+            focus(bench).as_deref() == Some("clean-copied")
+        });
+        assert!(!bench.probe.is_visible(SETTINGS, "found/clean-copied"));
+
+        // A row of the page that is there already needs no answer.
+        assert!(bench.probe.press(SETTINGS, "search"));
+        assert!(bench.probe.focus(SETTINGS, "search-text"));
+        bench.probe.write(SETTINGS, "redirect");
+        bench.until("the other row is found", || {
+            bench.probe.is_visible(SETTINGS, "found/unwrap")
+        });
+        assert!(bench.probe.press(SETTINGS, "found/unwrap"));
+        bench.until("the other row has the keyboard", || {
+            focus(bench).as_deref() == Some("unwrap")
+        });
+        assert_eq!(bench.changes(), []);
+
+        assert!(bench.probe.press(SETTINGS, "search"));
+        assert!(bench.probe.focus(SETTINGS, "search-text"));
+        bench.probe.write(SETTINGS, "xyz");
+        let empty = "No setting has these words";
+        bench.until("nothing is found", || {
+            let lines = bench.probe.read(SETTINGS).1;
+            lines.iter().any(|line| line.contains(empty))
+        });
+    }
+
+    fn a_window_keeps_its_size(bench: &mut Bench) {
+        let extent = |width, height| Extent { width, height };
+        let sizes = |bench: &Bench| -> Vec<(Surface, Extent)> {
+            let signals = bench.signals.borrow();
+            let sizes = signals.iter().filter_map(|signal| match signal {
+                Signal::Sized(surface, extent) => Some((*surface, *extent)),
+                _ => None,
+            });
+            sizes.collect()
+        };
+        // The window of the test before tells its own size.
+        LinuxShell.hide(SETTINGS);
+        LinuxShell.size(&[(SETTINGS, extent(700, 500))]);
+        bench.open(SETTINGS, samples::content(SETTINGS));
+        let is = |bench: &Bench, width: i32, height: i32| {
+            let area = bench.probe.area(SETTINGS);
+            area.is_some_and(|[_, _, w, h]| (w, h) == (width - FRAME, height - FRAME))
+        };
+        bench.until("the window has the size from before", || {
+            is(bench, 700, 500)
+        });
+        bench.probe.resize(SETTINGS, 900, 600);
+        bench.until("the window has another size", || is(bench, 900, 600));
+        bench.signals.borrow_mut().clear();
+        LinuxShell.hide(SETTINGS);
+        bench.settle();
+        assert_eq!(sizes(bench), [(SETTINGS, extent(900, 600))]);
+        LinuxShell.size(&[]);
     }
 
     fn a_switch_goes_back_when_nothing_changed(bench: &mut Bench) {
@@ -1281,9 +1356,11 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 22] = [
+        let tests: [(&str, Test); 24] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
+            ("a_setting_is_found", a_setting_is_found),
+            ("a_window_keeps_its_size", a_window_keeps_its_size),
             (
                 "a_switch_goes_back_when_nothing_changed",
                 a_switch_goes_back_when_nothing_changed,

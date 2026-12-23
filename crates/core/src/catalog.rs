@@ -50,7 +50,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "An alternative browser receives the link while a modifier key is held during the click. The key is Fn by default and can be changed. The alternative is the prompt by default.",
         platforms: everywhere(each(
             18,
-            "Modifier flags of the click; Fn by default",
+            "Key state of the session when the link arrives, because the event of a link carries no keys; Fn by default",
             "Key state when the link arrives; Windows reports no Fn key, so another key is the default",
             "Key state from X11. Wayland does not tell a program without a window, so the link takes the usual way there",
         )),

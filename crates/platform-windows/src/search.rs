@@ -1,0 +1,138 @@
+//! The search of the settings, above the names of the pages, as the settings of
+//! Windows have it. The rows that it finds are in a list below the field.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use viareto_ui_model::{Form, Key, Surface, Tone};
+use windows_core::Result;
+
+use crate::list::glass;
+use crate::native::winui::*;
+use crate::shell::on_main;
+use crate::ui::{Look, handler, keep, key_of, label, mark, name, show, text};
+use crate::window::{go_to, read};
+
+/// A row that was found, and the page that has it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Hit {
+    page: (Key, String),
+    row: (Key, String),
+}
+
+impl Hit {
+    /// The name of its line in the list.
+    fn key(&self) -> Key {
+        Key::new(format!("found/{}", self.row.0))
+    }
+
+    fn draw(&self) -> Result<ListViewItem> {
+        let texts = StackPanel::new()?;
+        texts.SetPadding(Thickness {
+            Left: 0.0,
+            Top: 8.0,
+            Right: 0.0,
+            Bottom: 8.0,
+        })?;
+        texts
+            .Children()?
+            .Append(&label(&self.row.1, Look::Body, Tone::Plain)?)?;
+        texts
+            .Children()?
+            .Append(&label(&self.page.1, Look::Caption, Tone::Secondary)?)?;
+        let line = ListViewItem::new()?;
+        line.SetContent(&texts)?;
+        mark(&line, &self.key())?;
+        name(&line, &format!("{}, {}", self.row.1, self.page.1))?;
+        Ok(line)
+    }
+}
+
+fn hits(form: &Form, text: &str) -> Vec<Hit> {
+    let found = form.find(text).into_iter();
+    found
+        .map(|found| Hit {
+            page: (found.page.key.clone(), found.page.label.clone()),
+            row: (found.row.key.clone(), found.row.label.clone()),
+        })
+        .collect()
+}
+
+pub struct Finder {
+    pub field: AutoSuggestBox,
+}
+
+impl Finder {
+    pub fn new(surface: Surface) -> Result<Finder> {
+        let field = AutoSuggestBox::new()?;
+        field.SetQueryIcon(&glass()?)?;
+        // The field keeps what the user typed while the arrow keys go through
+        // the list.
+        field.SetUpdateTextOnSelect(false)?;
+        mark(&field, &Key::new("search"))?;
+        let found: Rc<RefCell<Vec<Hit>>> = Rc::default();
+        let there = found.clone();
+        keep(field.TextChanged(handler(
+            move |field: &AutoSuggestBox, event: &AutoSuggestBoxTextChangedEventArgs| {
+                if event.Reason()? != AutoSuggestionBoxTextChangeReason::UserInput {
+                    return Ok(());
+                }
+                let typed = field.Text()?.to_string_lossy();
+                let known = read(surface, |form| {
+                    let empty = form.search.as_ref().map(|search| search.empty.clone());
+                    Some((hits(form, &typed), empty.unwrap_or_default()))
+                });
+                let Some((now, empty)) = known else {
+                    return Ok(());
+                };
+                let lines = field.Items()?;
+                lines.Clear()?;
+                for hit in &now {
+                    lines.Append(&hit.draw()?)?;
+                }
+                if now.is_empty() && !typed.trim().is_empty() {
+                    let line = ListViewItem::new()?;
+                    line.SetContent(&label(&empty, Look::Body, Tone::Secondary)?)?;
+                    name(&line, &empty)?;
+                    lines.Append(&line)?;
+                }
+                there.replace(now);
+                Ok(())
+            },
+        )))?;
+        // Return without a choice takes the first row.
+        keep(field.QuerySubmitted(handler(
+            move |field: &AutoSuggestBox, event: &AutoSuggestBoxQuerySubmittedEventArgs| {
+                let chosen = event.ChosenSuggestion().ok();
+                let hit = {
+                    let found = found.borrow();
+                    match &chosen {
+                        Some(line) => {
+                            let key = key_of(line);
+                            found.iter().find(|hit| Some(hit.key()) == key).cloned()
+                        }
+                        None => found.first().cloned(),
+                    }
+                };
+                let Some(hit) = hit else { return Ok(()) };
+                field.SetText(&text(""))?;
+                field.Items()?.Clear()?;
+                found.borrow_mut().clear();
+                // The field takes the keyboard back at the end of this event.
+                on_main(move || go_to(surface, hit.page.0, hit.row.0));
+                Ok(())
+            },
+        )))?;
+        Ok(Finder { field })
+    }
+
+    /// Brings the texts to the state of the form.
+    pub fn set(&self, form: &Form) -> Result<()> {
+        show(&self.field, form.search.is_some())?;
+        let Some(search) = &form.search else {
+            return Ok(());
+        };
+        self.field.SetPlaceholderText(&text(&search.label))?;
+        name(&self.field, &search.label)
+    }
+}

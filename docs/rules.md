@@ -12,6 +12,10 @@ How Viareto decides where a link goes. `viareto-cli route LINK` shows the decisi
 
 Before the rules the link is unwrapped, expanded and cleaned, so a rule for `example.com` also matches a link to it inside a "safe link" wrapper. The HTTPS upgrade comes after the rules and only changes links that no rule handled.
 
+- **Unwrapping** needs no network. Mail protection services check a link when their redirect page opens, so Viareto skips that check. With "Use the destination for the rules only" (`links.open_protected`) the browser gets the link as it came.
+- **Expanding** is the only step that uses the network, and only for the shortening services that Viareto knows and those in `links.expand_hosts`. One server gets 2 seconds to answer, and one link causes at most five requests. It ends earlier when a server repeats or when the next address is a sign-in page. After that the link goes on as far as it got.
+- **Cleaning** removes tracking parameters from the query. A fragment, the part after `#`, goes only when it consists of campaign parameters alone, as in `#utm_source=x&utm_medium=y`. Every other fragment stays, also a text highlight (`#:~:text=`), because it names a place in the page.
+
 ## Conditions
 
 A rule has link matchers, source apps, or both. With both, one matcher and one source app have to fit. A rule with only source apps matches every link from those apps. A rule without any condition never matches.
@@ -39,6 +43,8 @@ The system names the app a click came from with certainty, as a guess, or not at
 ## Destinations
 
 A browser, a browser profile, a private window, any app, the picker, or an automation. A rule can ask for a new window and for opening in the background. An option the destination does not have is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
+
+Opening in the background is a request, and the browser has the last word. On macOS a browser of the Chromium family can come to the front anyway, and Firefox does when it gets the link as an argument, as for a private window. On Windows and Linux the browser and the window manager decide.
 
 When a destination cannot be used, because it was removed or does not start, the link opens in the primary browser and a message says why. If the primary browser fails, the first other browser in the list gets the link. There is one such step. After it the message says that the link did not open.
 

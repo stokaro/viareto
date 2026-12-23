@@ -111,6 +111,9 @@ impl Probe {
             let Some(list) = widget.parent().and_downcast::<gtk::ListBox>() else {
                 return false;
             };
+            if list.selection_mode() == gtk::SelectionMode::None {
+                return row.activate();
+            }
             list.unselect_all();
             list.select_row(Some(row));
         } else {

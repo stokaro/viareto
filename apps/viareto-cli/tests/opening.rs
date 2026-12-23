@@ -65,6 +65,15 @@ fn main() {
             "the_two_browsers_can_be_changed",
             the_two_browsers_can_be_changed,
         ),
+        (
+            "nothing_is_written_while_the_history_is_off",
+            nothing_is_written_while_the_history_is_off,
+        ),
+        #[cfg(target_os = "linux")]
+        (
+            "the_default_browser_is_set_and_given_back",
+            the_default_browser_is_set_and_given_back,
+        ),
     ];
     for (name, test) in tests {
         test();
@@ -333,6 +342,68 @@ fn links_open_where_the_rules_say() {
         format!("https://b.example/ opened in {NAME}")
     );
     assert_eq!(desk.history()[0]["link"], "https://b.example/");
+}
+
+fn nothing_is_written_while_the_history_is_off() {
+    let desk = Desk::new(&json!({}));
+    let file = desk.folder.path().join("settings.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    settings["history"] = json!({ "keep": false });
+    fs::write(&file, settings.to_string()).unwrap();
+    let output = desk.run(&["open", "https://a.example/"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(!desk.folder.path().join("history.json").exists());
+}
+
+/// Only on Linux can a test have a default browser of its own.
+#[cfg(target_os = "linux")]
+fn the_default_browser_is_set_and_given_back() {
+    let desk = Desk::new(&json!({}));
+    let at = |path: &str| desk.folder.path().join(path);
+    // Without a primary browser, so that the default one becomes it.
+    fs::write(at("settings.json"), r#"{ "schema_version": 1 }"#).unwrap();
+    fs::create_dir_all(at("config")).unwrap();
+    fs::write(
+        at("config/mimeapps.list"),
+        format!("[Default Applications]\nx-scheme-handler/https={ID}.desktop\n"),
+    )
+    .unwrap();
+    // The desktop program is installed beside this one.
+    fs::create_dir_all(at("bin")).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_viareto-cli"), at("bin/viareto-cli")).unwrap();
+    fs::write(at("bin/viareto"), "").unwrap();
+    let run = |arguments: &[&str]| -> Value {
+        let output = Command::new(at("bin/viareto-cli"))
+            .args(arguments)
+            .arg("--json")
+            .env("VIARETO_DATA_DIR", desk.folder.path())
+            .env("XDG_DATA_DIRS", at("share"))
+            .env("XDG_DATA_HOME", at("home"))
+            .env("XDG_CONFIG_HOME", at("config"))
+            // No tool of the desktop that runs the test.
+            .env("PATH", at("bin"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+        serde_json::from_slice(&output.stdout).expect("valid JSON")
+    };
+
+    let before = run(&["default-browser"]);
+    assert_eq!(before["is_viareto"], false);
+    assert_eq!(before["current"], ID);
+    assert_eq!(before["name"], NAME);
+    assert_eq!(run(&["default-browser", "set"])["next"], "done");
+    let after = run(&["default-browser"]);
+    for field in ["is_viareto", "http", "https"] {
+        assert_eq!(after[field], true, "{field}");
+    }
+    let settings: Value = serde_json::from_slice(&fs::read(at("settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["primary"]["browser"], ID);
+
+    assert_eq!(run(&["default-browser", "remove"])["registered"], false);
+    let end = run(&["default-browser"]);
+    assert_eq!(end["is_viareto"], false);
+    assert_eq!(end["current"], ID);
 }
 
 fn a_named_browser_wins_over_the_rules() {

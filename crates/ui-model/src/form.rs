@@ -11,6 +11,23 @@ pub struct Form {
     pub page: Key,
     /// The buttons at the end of the window, for an editor.
     pub buttons: Vec<Button>,
+    /// The search for a row, where the settings of the platform have one.
+    pub search: Option<Search>,
+}
+
+/// The field that finds a row on any page, see [`Form::find`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Search {
+    pub label: String,
+    /// The text while no row has the words.
+    pub empty: String,
+}
+
+/// A row that the search has found.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Found<'a> {
+    pub page: &'a Page,
+    pub row: &'a Row,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -150,6 +167,50 @@ pub struct Item {
     pub menu: Vec<Entry>,
 }
 
+impl Form {
+    /// The rows that have every word of the text, in any order and also as a
+    /// part of a longer word. Those with all of them in the label come first.
+    /// The other places are the words of the row, the title of its section and
+    /// the name of its page.
+    pub fn find(&self, text: &str) -> Vec<Found<'_>> {
+        let text = text.to_lowercase();
+        let wanted: Vec<&str> = text.split_whitespace().collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let has_all = |text: &str| wanted.iter().all(|word| text.contains(word));
+        let mut found: Vec<(bool, Found<'_>)> = Vec::new();
+        for page in &self.pages {
+            for section in &page.sections {
+                for row in &section.rows {
+                    // It comes and goes, and is no setting.
+                    if matches!(row.control, Control::Note { .. }) {
+                        continue;
+                    }
+                    let mut all = vec![row.label.as_str(), page.label.as_str()];
+                    all.extend(section.title.as_deref());
+                    all.extend(row.words.iter().map(String::as_str));
+                    if has_all(&all.join("\n").to_lowercase()) {
+                        let is_label = has_all(&row.label.to_lowercase());
+                        found.push((!is_label, Found { page, row }));
+                    }
+                }
+            }
+        }
+        found.sort_by_key(|(is_other, _)| *is_other);
+        found.into_iter().map(|(_, found)| found).collect()
+    }
+}
+
+impl Search {
+    pub fn new(label: impl Into<String>, empty: impl Into<String>) -> Search {
+        Search {
+            label: label.into(),
+            empty: empty.into(),
+        }
+    }
+}
+
 impl Page {
     pub fn new(key: impl Into<Key>, label: impl Into<String>, sections: Vec<Section>) -> Page {
         Page {
@@ -260,5 +321,62 @@ impl Item {
             rows: Vec::new(),
             menu: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_is_found_by_its_label_first_and_by_other_words() {
+        let switch = |key: &str, label: &str| Row::new(key, label, Control::Switch(false));
+        let note = Control::Note {
+            tone: Tone::Plain,
+            text: String::new(),
+            buttons: Vec::new(),
+        };
+        let form = Form {
+            title: "Settings".into(),
+            page: "a".into(),
+            pages: vec![
+                Page::new(
+                    "a",
+                    "General",
+                    vec![
+                        Section::new(vec![
+                            Row::new("note", "Show the Icon", note),
+                            switch("icon", "Show the icon").words(&["tray", "Menu bar"]),
+                        ]),
+                        Section::new(vec![switch("on", "Mark it")]).title("Tray"),
+                    ],
+                ),
+                Page::new(
+                    "b",
+                    "Links",
+                    vec![Section::new(vec![
+                        switch("menu", "Icons in the menu bar"),
+                        switch("übung", "Übung"),
+                    ])],
+                ),
+            ],
+            search: Some(Search::new("Find a setting", "Nothing")),
+            buttons: Vec::new(),
+        };
+        let find = |text: &str| -> Vec<(&str, &str)> {
+            let found = form.find(text).into_iter();
+            found
+                .map(|found| (found.page.key.as_str(), found.row.key.as_str()))
+                .collect()
+        };
+        assert_eq!(find("ICON"), [("a", "icon"), ("b", "menu")]);
+        assert_eq!(find("icon show"), [("a", "icon")]);
+        assert_eq!(find("menu bar"), [("b", "menu"), ("a", "icon")]);
+        assert_eq!(find("tray"), [("a", "icon"), ("a", "on")]);
+        assert_eq!(find("tray mark"), [("a", "on")]);
+        assert_eq!(find("general tray icon"), [("a", "icon")]);
+        assert_eq!(find("üBUNG"), [("b", "übung")]);
+        assert_eq!(find("nothing"), []);
+        assert_eq!(find("  "), []);
     }
 }

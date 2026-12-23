@@ -25,6 +25,7 @@ mod menu;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
+mod search;
 mod shell;
 mod table;
 mod tray;
@@ -33,7 +34,7 @@ mod x11;
 
 use std::fmt;
 
-use viareto_ui_model::{Frame, Shell, Signal, Surface};
+use viareto_ui_model::{Extent, Frame, Shell, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "GTK 4 and libadwaita";
@@ -66,6 +67,11 @@ impl Shell for LinuxShell {
 
     fn hide(&self, surface: Surface) {
         shell::on_main(move || shell::hide(surface));
+    }
+
+    fn size(&self, sizes: &[(Surface, Extent)]) {
+        let sizes = sizes.to_vec();
+        shell::on_main(move || shell::with(|state| state.sizes = sizes));
     }
 
     fn pass(&self, token: &str) {

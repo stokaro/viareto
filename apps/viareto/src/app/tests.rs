@@ -200,6 +200,7 @@ impl Bench {
                 Effect::OpenMenu => self.menus += 1,
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
+                Effect::Size(_) => {}
             }
         }
         for job in jobs {
@@ -223,6 +224,7 @@ impl Bench {
             files: &self.system,
             registration: &self.system,
             startup: &self.system,
+            keys: &self.system,
             platform: self.app.platform,
             listener: &events,
         };
@@ -1074,6 +1076,60 @@ fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
 }
 
 #[test]
+fn no_key_is_offered_where_nobody_can_tell_which_one_is_held() {
+    for is_known in [true, false] {
+        let prepare = |system: &FakeSystem| {
+            if !is_known {
+                *system.keys.borrow_mut() = Availability::unavailable("Wayland does not tell");
+            }
+        };
+        let mut bench = Bench::started(Platform::Linux, true, prepare, |_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        let form = form(bench.options.as_ref().unwrap());
+        for key in ["alternative", "alternative-key"] {
+            assert_eq!(find_row(form, key).is_some(), is_known, "{key}");
+        }
+        assert_eq!(
+            find_row(form, "for-extension").unwrap().help.is_some(),
+            is_known
+        );
+        let note = find_row(form, "no-keys").map(|row| format!("{:?}", row.control));
+        assert_eq!(note.is_some(), !is_known);
+        assert!(note.is_none_or(|note| note.contains("because Wayland does not tell.")));
+    }
+}
+
+#[test]
+fn browsers_of_another_computer_are_named_and_can_be_removed() {
+    let gone = [
+        Target::browser("org.example.gone"),
+        Target::profile("chrome", "Profile 9"),
+    ];
+    let mut bench = Bench::new(|settings| {
+        settings.browsers = gone
+            .iter()
+            .map(|target| viareto_core::settings::Shown {
+                target: target.clone(),
+                shown: true,
+                letter: Some('g'),
+                extra: viareto_core::target::Extra::new(),
+            })
+            .collect();
+    });
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let Control::Note { text, .. } = &bench.row("missing").control else {
+        panic!("a note has the names");
+    };
+    println!("{text}");
+    assert!(text.starts_with("org.example.gone, "), "{text}");
+    assert_eq!(bench.app.settings().browsers.len(), 2);
+    bench.press(Surface::Settings, "forget-missing", &[]);
+    assert!(bench.app.settings().browsers.is_empty());
+    let form = bench.options.as_ref().unwrap();
+    assert!(!format!("{form:?}").contains("forget-missing"));
+}
+
+#[test]
 fn a_shortening_service_is_added_and_removed() {
     let mut bench = Bench::new(|settings| settings.links.expand = true);
     bench.press(Surface::TrayMenu, "settings", &[]);
@@ -1111,6 +1167,39 @@ fn everything_is_deleted_after_a_question_only() {
     assert_eq!(bench.app.settings(), &Settings::default());
     assert_eq!(bench.dialog(), None);
     assert!(bench.options.is_some());
+
+    // The open window does not bring a file back.
+    let extent = Extent {
+        width: 900,
+        height: 700,
+    };
+    bench.press(Surface::Settings, "links", &[]);
+    bench.signal(Signal::Sized(Surface::Settings, extent));
+    let read = |record| Store::read(bench.app.file.store(), record).unwrap();
+    assert_eq!(read(viareto_core::ports::Record::Memory), None);
+}
+
+#[test]
+fn a_window_has_its_size_again_after_a_new_start() {
+    let mut bench = Bench::new(|_| {});
+    let extent = Extent {
+        width: 900,
+        height: 700,
+    };
+    bench.signal(Signal::Sized(Surface::RuleEditor, extent));
+    assert_eq!(bench.app.sizes(), [(Surface::RuleEditor, extent)]);
+    let memory = Memory::read(bench.app.file.store());
+    assert_eq!(memory.windows.get("rule editor"), Some(&(900, 700)));
+
+    let started = bench.app.handle(Message::Signal(
+        Signal::Started,
+        Availability::Unavailable("nobody asked".into()),
+    ));
+    let told = started.iter().find_map(|effect| match effect {
+        Effect::Size(sizes) => Some(sizes.clone()),
+        _ => None,
+    });
+    assert_eq!(told, Some(vec![(Surface::RuleEditor, extent)]));
 }
 
 #[test]

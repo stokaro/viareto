@@ -11,8 +11,8 @@ use crate::{
     Alert, Badge, Button, ButtonLook, ButtonRole, Cell, Choice, Column, Command, Content, Control,
     Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items, Key,
     KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder, Room,
-    Row, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField, TextKind,
-    Tone, Tray,
+    Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField,
+    TextKind, Tone, Tray,
 };
 
 /// The sample of a surface.
@@ -336,6 +336,7 @@ fn settings() -> Form {
             shortcuts().icon(symbol(Symbol::Keyboard)),
             advanced().icon(symbol(Symbol::Advanced)),
         ],
+        search: Some(Search::new("Find a setting", "No setting has these words")),
         buttons: Vec::new(),
     }
 }
@@ -862,6 +863,7 @@ fn editor(title: &str, page: Page) -> Form {
         title: title.into(),
         page: page.key.clone(),
         pages: vec![page],
+        search: None,
         buttons: vec![
             Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
             Button::new("save", "Save").role(ButtonRole::Default),
@@ -1135,6 +1137,7 @@ fn welcome() -> Form {
         title: "Welcome to Viareto".into(),
         page: page.key.clone(),
         pages: vec![page],
+        search: None,
         buttons: vec![Button::new("done", "Done").role(ButtonRole::Default)],
     }
 }

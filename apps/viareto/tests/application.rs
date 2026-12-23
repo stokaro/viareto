@@ -276,6 +276,7 @@ mod on {
         assert_eq!(desk.got().len(), 9);
         is_fine(&resident.end());
         assert_eq!(desk.got().len(), 9);
+        assert!(!desk.at("run").exists(), "it leaves files behind");
 
         // The next click finds nothing in its way. It can be a command too.
         let command = |link| format!("viareto:open?url={link}&app=Waterfox");

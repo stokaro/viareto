@@ -20,7 +20,8 @@ use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
-    Item, Items, Key, Page, Reorder, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
+    Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
+    Tone,
 };
 
 use super::place;
@@ -48,6 +49,8 @@ const TRAY_STYLE: &str = "tray-style";
 const ICON_SIZE: &str = "icon-size";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
+const FOR_EXTENSION: &str = "for-extension";
+const FORGET_MISSING: &str = "forget-missing";
 const ADD_HOST: &str = "add-host";
 const RUN_SCRIPT: &str = "run-script";
 const EDIT_SCRIPT: &str = "edit-script";
@@ -144,7 +147,9 @@ const TOGGLES: [Toggle; 16] = [
         feature: "picker.skip-when-locked",
         key: "skip-when-locked",
         label: "Do not ask while the screen is locked",
-        help: Some("The link opens in the first browser of the list."),
+        help: Some(
+            "The link opens in the primary browser. If that is the picker, it opens in the first browser of the list.",
+        ),
         words: &["lock"],
         get: |settings| settings.picker.skip_when_locked,
         set: |settings, on| settings.picker.skip_when_locked = on,
@@ -154,7 +159,7 @@ const TOGGLES: [Toggle; 16] = [
         // The extension sends its links this way, and it works where the
         // record of the extension still has a browser to come.
         feature: "integration.url-scheme",
-        key: "for-extension",
+        key: FOR_EXTENSION,
         label: "Always ask for links from the browser extension",
         help: Some("Hold the key for the alternative browser to do the opposite for one link."),
         words: &["add-on", "toolbar", "page"],
@@ -166,7 +171,9 @@ const TOGGLES: [Toggle; 16] = [
         feature: "links.unwrap",
         key: "unwrap",
         label: "Take links out of redirect pages",
-        help: Some("Opens the destination directly. Nothing is sent for this."),
+        help: Some(
+            "Opens the destination directly, without the check that a mail protection service makes. Nothing is sent for this.",
+        ),
         words: &["redirect", "safe links", "protection"],
         get: |settings| settings.links.unwrap,
         set: |settings, on| settings.links.unwrap = on,
@@ -176,7 +183,7 @@ const TOGGLES: [Toggle; 16] = [
         feature: "links.unwrap",
         key: "open-protected",
         label: "Use the destination for the rules only",
-        help: Some("The link opens the way it came, through the redirect page."),
+        help: Some("The link opens the way it came, so your organization still checks it."),
         words: &["redirect", "safe links", "protection"],
         get: |settings| settings.links.open_protected,
         set: |settings, on| settings.links.open_protected = on,
@@ -423,7 +430,7 @@ impl Window {
                             Symbol::Browser,
                             self.browsers(settings, seen, platform),
                         ),
-                        PICKER => ("Picker", Symbol::Ask, picker(settings, platform)),
+                        PICKER => ("Picker", Symbol::Ask, picker(settings, seen, platform)),
                         LINKS => ("Links", Symbol::Link, self.links(settings, platform)),
                         APPS => (
                             "Apps",
@@ -445,6 +452,9 @@ impl Window {
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
                 })
                 .collect(),
+            // A window with a toolbar of panes has no search on macOS.
+            search: (platform != Platform::Macos)
+                .then(|| Search::new("Find a setting", "No setting has these words")),
             buttons: Vec::new(),
         };
         let dialog = self
@@ -456,19 +466,27 @@ impl Window {
 
     fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let mut sections = vec![Section::new(vec![
-            primary(settings, &list, seen).help("Opens every link that no rule handles."),
-            destination(
-                ALTERNATIVE,
-                "Alternative browser",
-                &list,
-                Some(&settings.alternative),
-                seen,
-            )
-            .help("Opens the link while you hold the key below.")
-            .words(&["second", "modifier"]),
-            alternative_key(settings, platform),
-        ])];
+        let mut rows =
+            vec![primary(settings, &list, seen).help("Opens every link that no rule handles.")];
+        let label = "Alternative browser";
+        rows.extend(match &seen.keys_unknown {
+            None => vec![
+                destination(ALTERNATIVE, label, &list, Some(&settings.alternative), seen)
+                    .help("Opens the link while you hold the key below.")
+                    .words(&["second", "modifier"]),
+                alternative_key(settings, platform),
+            ],
+            Some(why) => vec![note(
+                "no-keys",
+                label,
+                Tone::Plain,
+                &format!(
+                    "Another browser could open a link while you hold a key. That does not work \
+                     here, because {why}."
+                ),
+            )],
+        });
+        let mut sections = vec![Section::new(rows)];
         let reorder = match platform {
             Platform::Macos => {
                 "Drag a browser to change the order, or press Option and an arrow key."
@@ -507,6 +525,9 @@ impl Window {
                 Tone::Error,
                 problem,
             ));
+        }
+        if !seen.browsers.is_empty() {
+            notes.extend(missing(settings, seen));
         }
         for browser in &seen.browsers {
             if browser.profiles_unknown.is_some()
@@ -639,6 +660,10 @@ impl Window {
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
         match change {
+            Change::Pressed(_) if key.as_str() == FORGET_MISSING => {
+                let browsers = seen.browsers.clone();
+                self::change(move |settings| choice::forget_missing(settings, &browsers))
+            }
             Change::Pressed(_) => self.pressed(key.as_str(), settings),
             Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
             Change::Switched(on) if key.as_str() == RUN_SCRIPT => {
@@ -942,7 +967,7 @@ pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
     })
 }
 
-fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
+fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
     let sizes = [IconSize::Small, IconSize::Medium, IconSize::Large];
     let mut rows = Vec::new();
     if is_built("picker.appearance", platform) {
@@ -958,6 +983,13 @@ fn picker(settings: &Settings, platform: Platform) -> Vec<Section> {
         ));
     }
     rows.extend(toggles(PICKER, settings, platform));
+    if seen.keys_unknown.is_some() {
+        for row in &mut rows {
+            if row.key.as_str() == FOR_EXTENSION {
+                row.help = None;
+            }
+        }
+    }
     vec![Section::new(rows)]
 }
 
@@ -1076,6 +1108,28 @@ pub fn failure(title: &str, text: &str) -> Dialog {
         tone: Tone::Error,
         buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
     })
+}
+
+/// The browsers of the list that this computer does not have, such as after
+/// an import from another one.
+fn missing(settings: &Settings, seen: &Seen) -> Option<Row> {
+    let names: Vec<String> = choice::missing(settings, &seen.browsers)
+        .into_iter()
+        .map(|target| place::stored(target, seen).name)
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let text = format!(
+        "{}. Viareto keeps their place, letter and switch for the day they come back.",
+        names.join(", ")
+    );
+    let control = Control::Note {
+        tone: Tone::Plain,
+        text,
+        buttons: vec![Button::new(FORGET_MISSING, "Remove from the List")],
+    };
+    Some(Row::new("missing", "Not on this computer", control))
 }
 
 fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {

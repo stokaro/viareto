@@ -46,13 +46,14 @@ pub use base::{
 };
 pub use dialog::{Alert, Dialog, FileDialog, FileKind, FileUse, Sheet};
 pub use form::{
-    Choice, Control, Form, Item, Items, Page, Recorder, Reorder, Row, Section, TextField, TextKind,
+    Choice, Control, Form, Found, Item, Items, Page, Recorder, Reorder, Row, Search, Section,
+    TextField, TextKind,
 };
 pub use menu::{Alternate, Command, Entry, Submenu, Tray};
 pub use part::{Accepts, Part};
 pub use picker::{Held, Picker, PickerAction, PickerEntry};
 pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};
-pub use shell::{Arrived, Listened, Sender, Shell, Signal, Taken};
+pub use shell::{Arrived, Extent, Listened, Sender, Shell, Signal, Taken};
 pub use table::{Cell, Column, Group, Record, Room, Table};
 
 /// A surface a shell draws.
