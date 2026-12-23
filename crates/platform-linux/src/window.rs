@@ -1,5 +1,5 @@
-//! A window with a form. Several pages have a sidebar, as in the settings of
-//! GNOME, and an editor has its buttons in the header bar.
+//! A window with a form or a list to read. Several pages have a sidebar, as in
+//! the settings of GNOME, and an editor has its buttons in the header bar.
 
 use adw::prelude::*;
 use gtk::{Align, glib};
@@ -12,6 +12,7 @@ use crate::field::{self, Late};
 use crate::form::{self, Body, Focus};
 use crate::images;
 use crate::shell::{act, on_main, press, report, with};
+use crate::table;
 
 /// The width below which the sidebar and the page are one after the other.
 const NARROW: f64 = 560.0;
@@ -21,9 +22,20 @@ const EDITOR: i32 = 480;
 pub struct Window {
     pub frame: Frame,
     pub window: adw::ApplicationWindow,
+    pub inside: Inside,
+    pub front: Option<Front>,
+}
+
+/// What a window has in it, by the kind of its content.
+pub enum Inside {
+    Form(Rows),
+    Table(table::View),
+}
+
+/// The parts of a window with a form.
+pub struct Rows {
     layout: Layout,
     pub body: Option<Body>,
-    pub front: Option<Front>,
 }
 
 /// The parts around the rows.
@@ -117,12 +129,12 @@ fn refit(surface: Surface) {
         return;
     };
     let mut late = Late::new();
-    if let (Some(body), Content::Form(form)) = (&mut this.body, &this.frame.content)
-        && let Some(page) = page(form)
+    if let (Inside::Form(rows), Content::Form(form)) = (&mut this.inside, &this.frame.content)
+        && let (Some(body), Some(page)) = (&mut rows.body, page(form))
     {
         body.set(&page.sections, &mut late);
+        rows.fit(&this.window);
     }
-    this.fit();
     put(this);
     for (key, typed) in late {
         act(surface, Action::Used(key, Change::Typed(typed)));
@@ -136,6 +148,9 @@ pub fn hide(surface: Surface) {
     if let Some(front) = this.front.take() {
         front.end();
     }
+    if let Inside::Table(table) = &this.inside {
+        table.remember();
+    }
     let size = this.window.default_size();
     with(|state| {
         state.sizes.retain(|(of, _, _)| *of != surface);
@@ -147,11 +162,14 @@ pub fn hide(surface: Surface) {
 impl Window {
     fn new(app: &adw::Application, frame: Frame) -> Window {
         let surface = frame.surface;
-        let has_pages = matches!(&frame.content, Content::Form(form) if form.pages.len() > 1);
+        let (has_pages, is_editor) = match &frame.content {
+            Content::Form(form) => (form.pages.len() > 1, form.pages.len() <= 1),
+            _ => (false, false),
+        };
         let window = adw::ApplicationWindow::builder()
             .application(app)
             // The lines of an editor have several controls next to each other.
-            .width_request(if has_pages { 360 } else { EDITOR })
+            .width_request(if is_editor { EDITOR } else { 360 })
             .height_request(294)
             .build();
         let known = with(|state| {
@@ -164,11 +182,22 @@ impl Window {
         let (width, height) = match known {
             Some((_, width, height)) => (width, height),
             None if has_pages => (860, 640),
+            None if !is_editor => table::SIZE,
             // As high as the rows are, up to what the screen has.
             None => (640, -1),
         };
         window.set_default_size(width, height);
-        let layout = Layout::new(surface, &window, has_pages);
+        let inside = match &frame.content {
+            Content::Table(table) => {
+                let view = table::View::new(surface, table);
+                window.set_content(Some(&view.root));
+                Inside::Table(view)
+            }
+            _ => Inside::Form(Rows {
+                layout: Layout::new(surface, &window, has_pages),
+                body: None,
+            }),
+        };
         window.connect_close_request(move |_| {
             // The application closes the window, because something may still
             // have to be asked.
@@ -197,57 +226,25 @@ impl Window {
         Window {
             frame,
             window,
-            layout,
-            body: None,
+            inside,
             front: None,
         }
     }
 
     fn draw(&mut self, frame: Frame, late: &mut Late) {
-        let Content::Form(form) = &frame.content else {
-            return;
-        };
-        self.window.set_title(Some(&form.title));
-        self.layout.set_pages(frame.surface, form);
-        self.layout.set_buttons(frame.surface, &self.window, form);
-        if let Some(page) = page(form) {
-            let was = match &self.frame.content {
-                Content::Form(old) if self.body.is_some() => Some(old.page.clone()),
-                _ => None,
-            };
-            let is_same_page = was.as_ref() == Some(&form.page);
-            let shape = form::shape(&page.sections);
-            if !is_same_page || self.body.as_ref().is_none_or(|body| body.shape != shape) {
-                // The focus and the place stay when only a row came or went.
-                let focus = Focus::of(&self.window).filter(|_| is_same_page);
-                let place = self.body.as_ref().filter(|_| is_same_page);
-                let place = place.map(|body| body.root.vadjustment().value());
-                let mut body = Body::new(frame.surface, &page.sections);
-                body.set(&page.sections, late);
-                self.layout.view.set_content(Some(&body.root));
-                if let Some(focus) = focus {
-                    focus.restore(&self.window);
-                }
-                if let Some(place) = place {
-                    keep_place(&body.root, place);
-                }
-                self.body = Some(body);
-            } else if let Some(body) = &mut self.body {
-                body.set(&page.sections, late);
+        match (&mut self.inside, &frame.content) {
+            (Inside::Form(rows), Content::Form(form)) => {
+                self.window.set_title(Some(&form.title));
+                rows.draw(&self.window, &self.frame, frame.surface, form, late);
             }
+            (Inside::Table(view), Content::Table(table)) => {
+                self.window.set_title(Some(&table.title));
+                view.set(table, late);
+            }
+            // A surface has one kind of content.
+            _ => return,
         }
         self.frame = frame;
-        self.fit();
-    }
-
-    /// Arranges the rows for the width of the window. They come as for a wide
-    /// one.
-    fn fit(&self) {
-        if let Some(body) = &self.body
-            && self.window.current_breakpoint().is_some()
-        {
-            field::stack_buttons(&body.root);
-        }
     }
 
     /// Brings the dialog to the state of the frame. Returns one that has to
@@ -265,6 +262,59 @@ impl Window {
         let (front, opens) = Front::new(self.frame.surface, wanted?, late);
         self.front = Some(front);
         Some(opens)
+    }
+}
+
+impl Rows {
+    /// Brings the rows to the state of the form. `before` is the frame that
+    /// they show.
+    fn draw(
+        &mut self,
+        window: &adw::ApplicationWindow,
+        before: &Frame,
+        surface: Surface,
+        form: &Form,
+        late: &mut Late,
+    ) {
+        self.layout.set_pages(surface, form);
+        self.layout.set_buttons(surface, window, form);
+        if let Some(page) = page(form) {
+            let was = match &before.content {
+                Content::Form(old) if self.body.is_some() => Some(old.page.clone()),
+                _ => None,
+            };
+            let is_same_page = was.as_ref() == Some(&form.page);
+            let shape = form::shape(&page.sections);
+            if !is_same_page || self.body.as_ref().is_none_or(|body| body.shape != shape) {
+                // The focus and the place stay when only a row came or went.
+                let focus = Focus::of(window).filter(|_| is_same_page);
+                let place = self.body.as_ref().filter(|_| is_same_page);
+                let place = place.map(|body| body.root.vadjustment().value());
+                let mut body = Body::new(surface, &page.sections);
+                body.set(&page.sections, late);
+                self.layout.view.set_content(Some(&body.root));
+                if let Some(focus) = focus {
+                    focus.restore(window);
+                }
+                if let Some(place) = place {
+                    keep_place(&body.root, place);
+                }
+                self.body = Some(body);
+            } else if let Some(body) = &mut self.body {
+                body.set(&page.sections, late);
+            }
+        }
+        self.fit(window);
+    }
+
+    /// Arranges the rows for the width of the window. They come as for a wide
+    /// one.
+    fn fit(&self, window: &adw::ApplicationWindow) {
+        if let Some(body) = &self.body
+            && window.current_breakpoint().is_some()
+        {
+            field::stack_buttons(&body.root);
+        }
     }
 }
 

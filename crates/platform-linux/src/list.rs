@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{Align, gdk, glib};
-use viareto_ui_model::{Change, Control, Item, Items, Key, Row, Surface};
+use viareto_ui_model::{Change, Control, Item, Items, Key, Row, Surface, TextKind};
 
 use crate::field::{self, Buttons, Late, Options, has_focus, label, name};
 use crate::menu::{self, Extra, Menu};
@@ -15,17 +15,18 @@ use crate::{images, shell};
 
 /// A control in a line. The label of its row is for the screen reader only,
 /// because the line has the name of the item.
-enum Small {
+pub enum Small {
     Switch(gtk::Switch),
     Choice(gtk::DropDown, Options),
     Entry(gtk::Entry),
+    Search(gtk::SearchEntry),
     Buttons(Buttons),
     /// Everything else is a text.
     Text(gtk::Label),
 }
 
 impl Small {
-    fn new(surface: Surface, row: &Row) -> Small {
+    pub fn new(surface: Surface, row: &Row) -> Small {
         let key = row.key.clone();
         match &row.control {
             Control::Switch(_) => {
@@ -50,23 +51,36 @@ impl Small {
                 });
                 Small::Choice(list, options)
             }
+            Control::Text(text) if text.kind == TextKind::Search => {
+                let search = gtk::SearchEntry::builder()
+                    .placeholder_text(&text.example)
+                    .hexpand(true)
+                    .build();
+                search.connect_changed(move |search| {
+                    change(surface, &key, Change::Typed(search.text().into()));
+                });
+                // Escape empties the field.
+                search.connect_stop_search(|search| search.set_text(""));
+                Small::Search(search)
+            }
             Control::Text(text) => Small::Entry(field::entry(surface, &key, text)),
             Control::Buttons(_) => Small::Buttons(Buttons::new(surface, Align::End)),
             _ => Small::Text(gtk::Label::builder().css_classes(["dim-label"]).build()),
         }
     }
 
-    fn widget(&self) -> &gtk::Widget {
+    pub fn widget(&self) -> &gtk::Widget {
         match self {
             Small::Switch(switch) => switch.upcast_ref(),
             Small::Choice(list, _) => list.upcast_ref(),
             Small::Entry(entry) => entry.upcast_ref(),
+            Small::Search(search) => search.upcast_ref(),
             Small::Buttons(buttons) => buttons.holder.upcast_ref(),
             Small::Text(text) => text.upcast_ref(),
         }
     }
 
-    fn set(&mut self, row: &Row, late: &mut Late) {
+    pub fn set(&mut self, row: &Row, late: &mut Late) {
         name(self.widget(), &row.key);
         label(self.widget(), &row.label);
         self.widget().set_sensitive(row.enabled);
@@ -77,6 +91,9 @@ impl Small {
             }
             (Small::Entry(entry), Control::Text(text)) => {
                 field::set_entry(entry, row, text, late);
+            }
+            (Small::Search(search), Control::Text(text)) => {
+                field::set_text(search, &row.key, &text.text, late);
             }
             (Small::Buttons(now), Control::Buttons(buttons)) => {
                 now.set(buttons);

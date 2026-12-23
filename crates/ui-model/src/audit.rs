@@ -30,6 +30,9 @@ pub enum Problem {
     HintTwice(char),
     /// A line has more or fewer cells than there are columns.
     Cells(Key),
+    /// What is said about a list has something else than a text with at most
+    /// one button.
+    Note(Key),
 }
 
 impl fmt::Display for Problem {
@@ -47,6 +50,7 @@ impl fmt::Display for Problem {
             }
             Problem::HintTwice(hint) => write!(formatter, "{hint:?} chooses two entries"),
             Problem::Cells(key) => write!(formatter, "{key} does not fit the columns"),
+            Problem::Note(key) => write!(formatter, "{key} does not fit above a list"),
         }
     }
 }
@@ -243,6 +247,11 @@ impl Audit {
         self.label(&table.title, "the window");
         self.rows(&table.tools, false);
         self.rows(&table.notes, false);
+        for note in &table.notes {
+            if !matches!(&note.control, Control::Note { buttons, .. } if buttons.len() <= 1) {
+                self.found(Problem::Note(note.key.clone()));
+            }
+        }
         self.roles(&table.buttons);
         for column in &table.columns {
             self.label(&column.label, "a column");

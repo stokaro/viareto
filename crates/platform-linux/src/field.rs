@@ -305,7 +305,7 @@ fn factory(list: Option<gio::ListStore>) -> gtk::SignalListItemFactory {
 }
 
 /// Puts a text into a field, unless the user is typing there.
-fn set_text(field: &impl IsA<gtk::Editable>, key: &Key, text: &str, late: &mut Late) {
+pub fn set_text(field: &impl IsA<gtk::Editable>, key: &Key, text: &str, late: &mut Late) {
     let there = field.as_ref().text();
     if there == text {
         return;

@@ -2,7 +2,7 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-The macOS shell draws all surfaces. The one for Linux draws the picker, the forms and the dialogs, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
+The macOS shell draws all surfaces. The one for Linux draws everything except the menu of the tray icon, and the application does not use it yet. The texts in the samples are drafts; the real ones are in `apps/viareto/src/app`.
 
 ## Surfaces
 
@@ -164,6 +164,7 @@ A `Table` is the content of the history and the log. Its tools are a search and 
 A list that `follows` gets lines while the user works in it. The newest line stays in view while the user is at the end, and otherwise the lines in view stay where they are.
 
 - **macOS.** An `NSTableView` with group rows, in a window that the user can resize. The search is an `NSSearchToolbarItem`, which Command+F reaches, and a filter is a pop-up button beside it. The system keeps the widths of the columns.
+- **Linux.** A `GtkColumnView` with section headers. The tools are in a bar below the title bar, a note is an `AdwBanner`, and the buttons are in a `GtkActionBar`. Control+F goes to the search, and so does a text that is typed in the list. A right click selects the line that its menu is for. The widths of the columns last until Viareto ends. A note has at most one button, because a banner has no room for more.
 
 ## Late events
 

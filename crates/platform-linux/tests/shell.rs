@@ -17,6 +17,7 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::cell::RefCell;
+    use std::ops::Range;
     use std::path::Path;
     use std::rc::Rc;
     use std::time::Duration;
@@ -24,13 +25,16 @@ mod linux {
     use viareto_platform_linux::LinuxShell;
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
-        Accepts, Action, Alert, Button, ButtonRole, Change, Content, Control, Dialog, Event, Form,
-        Item, Items, Key, Modifier, Page, Picker, Reorder, Row, Screen, Section, Shell as _,
-        Signal, Surface, TextField, TextKind, Tone, samples,
+        Accepts, Action, Alert, Button, ButtonRole, Cell, Change, Content, Control, Dialog, Event,
+        Form, Group, Item, Items, Key, Modifier, Page, Picker, Record, Reorder, Row, Screen,
+        Section, Shell as _, Signal, Surface, Table, TextField, TextKind, Tone, samples,
     };
 
     use x11rb::connection::Connection as _;
-    use x11rb::protocol::xproto::{KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
+    use x11rb::protocol::xproto::{
+        BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+        MOTION_NOTIFY_EVENT,
+    };
     use x11rb::protocol::xtest::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
 
@@ -41,6 +45,9 @@ mod linux {
     const FRAME: i32 = 10;
     const EDITOR: Surface = Surface::RuleEditor;
     const PICKER: Surface = Surface::Picker;
+    const HISTORY: Surface = Surface::History;
+    const LOG: Surface = Surface::Log;
+    const OTHERS: [Surface; 3] = [PICKER, HISTORY, LOG];
     const FORMS: [Surface; 4] = [
         Surface::Settings,
         Surface::RuleEditor,
@@ -57,7 +64,7 @@ mod linux {
 
     impl Bench {
         fn open(&mut self, surface: Surface, content: Content) {
-            for surface in FORMS.into_iter().chain([PICKER]) {
+            for surface in FORMS.into_iter().chain(OTHERS) {
                 LinuxShell.hide(surface);
             }
             self.settle();
@@ -89,6 +96,28 @@ mod linux {
                 LinuxShell.show(&frame.clone());
             }
             self.settle();
+        }
+
+        /// Shows other lines or another selection.
+        fn relist(&mut self, change: impl FnOnce(&mut Table)) {
+            let mut content = self.screen().frame().content.clone();
+            if let Content::Table(table) = &mut content {
+                change(table);
+            }
+            if let Some(frame) = self.screen().update(content, None) {
+                LinuxShell.show(&frame.clone());
+            }
+            self.settle();
+        }
+
+        /// The middle of a control on the screen, or a place near the start
+        /// of a wide one.
+        fn middle(&self, surface: Surface, key: &str) -> (i16, i16) {
+            let [left, top, width, height] = self.probe.bounds(surface, key).expect("it is there");
+            let [x, y, _, _] = self.probe.area(surface).expect("the window is open");
+            let place = (x + left + (width / 2).min(60), y + top + height / 2);
+            let small = |number| i16::try_from(number).expect("a place on the screen");
+            (small(place.0), small(place.1))
         }
 
         /// What the user did since the last call. Each event passes the check
@@ -538,6 +567,12 @@ mod linux {
             self.send(MOTION_NOTIFY_EVENT, 0, x, y);
         }
 
+        fn click(&self, (x, y): (i16, i16), button: u32) {
+            self.point(x, y);
+            self.send(BUTTON_PRESS_EVENT, button, 0, 0);
+            self.send(BUTTON_RELEASE_EVENT, button, 0, 0);
+        }
+
         /// Presses keys by the number of the kernel, one while the ones
         /// before it are down.
         fn keys(&self, codes: &[u32]) {
@@ -559,6 +594,10 @@ mod linux {
     const LETTER_C: u32 = 46;
     const SPACE_BAR: u32 = 57;
     const RIGHT: u32 = 106;
+    const DOWN: u32 = 108;
+    const DELETE: u32 = 111;
+    const F10: u32 = 68;
+    const LETTER_W: u32 = 17;
 
     fn code_of(modifier: Modifier) -> u32 {
         match modifier {
@@ -711,6 +750,160 @@ mod linux {
         bench.changes();
     }
 
+    fn the_lists_are_drawn(bench: &mut Bench) {
+        for surface in [HISTORY, LOG] {
+            bench.open(surface, samples::content(surface));
+            let Content::Table(table) = samples::content(surface) else {
+                unreachable!("the sample of a list");
+            };
+            let lines = bench.lines();
+            let records = table.groups.iter().flat_map(|group| &group.records);
+            let cells = records.clone().flat_map(|record| &record.cells);
+            let texts = cells.map(|cell| &cell.text);
+            let titles = table.columns.iter().map(|column| &column.label);
+            let groups = table.groups.iter().filter_map(|group| group.label.as_ref());
+            for text in texts.chain(titles).chain(groups) {
+                assert!(lines.contains(text), "{text} in {lines:?}");
+            }
+            for note in &table.notes {
+                assert!(lines.iter().any(|line| line.contains(&note.label)));
+            }
+            let keys = table.tools.iter().map(|row| &row.key);
+            let keys = keys.chain(table.buttons.iter().map(|button| &button.key));
+            for key in keys.chain(records.map(|record| &record.key)) {
+                assert!(bench.probe.has(surface, key.as_str()), "{key}");
+            }
+            assert_eq!(bench.changes(), [], "drawing is not using");
+        }
+    }
+
+    fn a_list_to_read_is_used(bench: &mut Bench) {
+        let hand = Hand::new();
+        bench.open(HISTORY, samples::content(HISTORY));
+        let one = |change: fn(Vec<Key>) -> Change| {
+            [("opened".to_owned(), change(vec!["opened/1".into()]))]
+        };
+        hand.click(bench.middle(HISTORY, "opened/1"), 1);
+        assert_eq!(bench.changes(), one(Change::Selected));
+        bench.relist(|table| table.selected = vec!["opened/1".into()]);
+        assert_eq!(bench.changes(), []);
+        hand.keys(&[RETURN]);
+        assert_eq!(
+            bench.changes(),
+            [("opened".to_owned(), Change::Opened("opened/1".into()))]
+        );
+        hand.keys(&[CONTROL, LETTER_C]);
+        assert_eq!(bench.changes(), one(Change::Copied));
+        // The menu has "Open In", "Copy Link" and "Remove".
+        hand.keys(&[SHIFT, F10]);
+        bench.probe.wait(Duration::from_millis(200));
+        hand.keys(&[DOWN]);
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed("opened/1/copy")]);
+        bench.probe.wait(Duration::from_millis(200));
+        hand.keys(&[DELETE]);
+        assert_eq!(bench.changes(), one(Change::Removed));
+        // The line goes, and the other one has the keyboard.
+        bench.relist(|table| {
+            table.groups[0].records.pop();
+            table.selected.clear();
+        });
+        assert_eq!(bench.changes(), []);
+        assert_eq!(
+            bench.probe.focused_line(HISTORY).as_deref(),
+            Some("opened/0")
+        );
+        // A right click selects the line that the menu is for.
+        hand.click(bench.middle(HISTORY, "opened/0"), 3);
+        assert_eq!(
+            bench.changes(),
+            [(
+                "opened".to_owned(),
+                Change::Selected(vec!["opened/0".into()])
+            )]
+        );
+        hand.keys(&[ESCAPE]);
+        bench.probe.wait(Duration::from_millis(200));
+        // A letter begins a search.
+        hand.keys(&[LETTER_C]);
+        assert_eq!(
+            bench.changes().last(),
+            Some(&("search".to_owned(), Change::Typed("c".into())))
+        );
+        hand.keys(&[CONTROL, LETTER_W]);
+        bench.settle();
+        let events: Vec<_> = bench
+            .events()
+            .into_iter()
+            .map(|event| event.action)
+            .collect();
+        assert_eq!(events, [Action::Dismissed]);
+    }
+
+    /// The log with as many lines, ten for each link.
+    fn long_log(lines: Range<usize>) -> Vec<Group> {
+        let mut groups: Vec<Group> = Vec::new();
+        for at in lines {
+            let label = Some(format!("Link {}", at / 10));
+            let record = Record {
+                key: Key::new(format!("event/{at}")),
+                label: format!("Line {at}"),
+                cells: ["Opened", "https://a.example/", "Firefox"]
+                    .map(Cell::new)
+                    .to_vec(),
+                menu: Vec::new(),
+            };
+            match groups.last_mut().filter(|group| group.label == label) {
+                Some(group) => group.records.push(record),
+                None => groups.push(Group {
+                    label,
+                    records: vec![record],
+                }),
+            }
+        }
+        groups
+    }
+
+    fn lines_keep_their_place(bench: &mut Bench) {
+        bench.open(LOG, samples::content(LOG));
+        bench.relist(|table| table.groups = long_log(0..200));
+        bench.probe.wait(Duration::from_millis(200));
+        // The end is in view, and stays there.
+        assert!(bench.probe.bounds(LOG, "event/199").is_some());
+        bench.relist(|table| table.groups = long_log(0..203));
+        assert!(bench.probe.bounds(LOG, "event/202").is_some());
+        // In the middle the lines stay, also when the oldest ones go.
+        assert!(bench.probe.go_to_line(LOG, "event/100"));
+        bench.probe.wait(Duration::from_millis(200));
+        let place = bench.probe.bounds(LOG, "event/100");
+        assert!(place.is_some());
+        for lines in [0..230, 25..260] {
+            bench.relist(|table| table.groups = long_log(lines));
+            bench.probe.wait(Duration::from_millis(100));
+            assert_eq!(bench.probe.bounds(LOG, "event/100"), place);
+            assert_eq!(bench.probe.focused_line(LOG).as_deref(), Some("event/100"));
+        }
+        // A line that is drawn again keeps the keyboard.
+        bench.relist(|table| {
+            let mut records = table.groups.iter_mut().flat_map(|group| &mut group.records);
+            let line = records.find(|record| record.key.as_str() == "event/100");
+            line.expect("the line").cells[2].text = "Chrome".into();
+        });
+        bench.probe.wait(Duration::from_millis(100));
+        assert!(bench.lines().contains(&"Chrome".to_owned()));
+        assert_eq!(bench.probe.focused_line(LOG).as_deref(), Some("event/100"));
+        // The history has the newest line at the top.
+        bench.open(HISTORY, samples::content(HISTORY));
+        bench.relist(|table| table.groups = long_log(100..200));
+        bench.probe.wait(Duration::from_millis(100));
+        let first = bench.probe.bounds(HISTORY, "event/100");
+        assert!(first.is_some());
+        bench.relist(|table| table.groups = long_log(98..200));
+        bench.probe.wait(Duration::from_millis(100));
+        assert_eq!(bench.probe.bounds(HISTORY, "event/98"), first);
+        assert_eq!(bench.changes(), []);
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
         for is_dark in [false, true] {
             bench.probe.dark(is_dark);
@@ -728,10 +921,12 @@ mod linux {
                     println!("{}", file.display());
                 }
             }
-            bench.open(PICKER, Content::Picker(sample_picker()));
-            bench.probe.wait(Duration::from_millis(300));
-            let file = folder.join(format!("picker-{look}.png"));
-            bench.probe.photograph(PICKER, &file).expect("a picture");
+            for surface in OTHERS {
+                bench.open(surface, samples::content(surface));
+                bench.probe.wait(Duration::from_millis(300));
+                let file = folder.join(format!("{}-{look}.png", surface.name()));
+                bench.probe.photograph(surface, &file).expect("a picture");
+            }
             for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
                 if !FORMS.contains(&surface) {
                     continue;
@@ -751,7 +946,7 @@ mod linux {
     fn try_window(bench: &mut Bench, name: &str, page: Option<&str>) {
         let surface = FORMS
             .into_iter()
-            .chain([PICKER])
+            .chain(OTHERS)
             .find(|surface| surface.name() == name);
         let surface = surface.expect("the name of a surface, such as \"rule editor\"");
         bench.open(surface, samples::content(surface));
@@ -797,7 +992,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 14] = [
+        let tests: [(&str, Test); 17] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             (
@@ -827,6 +1022,9 @@ mod linux {
             ),
             ("the_picker_is_at_the_pointer", the_picker_is_at_the_pointer),
             ("the_held_keys_are_explained", the_held_keys_are_explained),
+            ("the_lists_are_drawn", the_lists_are_drawn),
+            ("a_list_to_read_is_used", a_list_to_read_is_used),
+            ("lines_keep_their_place", lines_keep_their_place),
         ];
         for (name, test) in tests {
             test(&mut bench);

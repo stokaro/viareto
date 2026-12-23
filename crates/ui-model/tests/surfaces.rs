@@ -315,6 +315,14 @@ fn the_audit_reads_every_kind_of_surface() {
         }
     });
     assert_eq!(table[0], Problem::Cells("opened/0".into()));
+    let log = broken(Surface::Log, &|content| {
+        if let Content::Table(table) = content
+            && let Control::Note { buttons, .. } = &mut table.notes[0].control
+        {
+            buttons.push(Button::new("more", "More"));
+        }
+    });
+    assert_eq!(log, [Problem::Note("log-note".into())]);
     let tray = broken(Surface::TrayMenu, &|content| {
         if let Content::Tray(tray) = content {
             tray.label.clear();

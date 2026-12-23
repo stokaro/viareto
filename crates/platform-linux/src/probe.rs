@@ -9,7 +9,8 @@ use gtk::{gio, glib};
 use viareto_ui_model::{Choice, Signal, Surface};
 
 use crate::picker::Panel;
-use crate::{NoDisplay, field, form, shell};
+use crate::window::Inside;
+use crate::{NoDisplay, field, form, shell, table};
 
 pub struct Probe(());
 
@@ -184,6 +185,13 @@ impl Probe {
 
     /// Opens the line of a list, as a double click does.
     pub fn open_line(&self, surface: Surface, key: &str) -> bool {
+        if let Some((view, rows)) = self.table(surface) {
+            let at = table::find(&rows, key);
+            if let Some(at) = at {
+                view.emit_by_name::<()>("activate", &[&at]);
+            }
+            return at.is_some();
+        }
         let row = self.front(surface).and_then(|root| form::find(&root, key));
         let list = row
             .as_ref()
@@ -194,6 +202,58 @@ impl Probe {
         };
         list.emit_by_name::<()>("row-activated", &[&row]);
         true
+    }
+
+    /// The list of a window with one, and its lines.
+    fn table(&self, surface: Surface) -> Option<(gtk::ColumnView, gtk::MultiSelection)> {
+        shell::with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            match &window.inside {
+                Inside::Table(view) => Some(view.parts()),
+                Inside::Form(_) => None,
+            }
+        })
+    }
+
+    /// Selects these lines of a list to read, and no others.
+    pub fn select_lines(&self, surface: Surface, keys: &[&str]) -> bool {
+        let Some((_, selection)) = self.table(surface) else {
+            return false;
+        };
+        let rows = gtk::Bitset::new_empty();
+        for at in keys.iter().filter_map(|key| table::find(&selection, key)) {
+            rows.add(at);
+        }
+        selection.set_selection(&rows, &gtk::Bitset::new_range(0, selection.n_items()))
+    }
+
+    /// Scrolls to a line of a list to read, and gives it the focus.
+    pub fn go_to_line(&self, surface: Surface, key: &str) -> bool {
+        let found = self.table(surface);
+        let found = found.and_then(|(view, rows)| Some((view, table::find(&rows, key)?)));
+        if let Some((view, at)) = &found {
+            view.scroll_to(*at, None, gtk::ListScrollFlags::FOCUS, None);
+        }
+        found.is_some()
+    }
+
+    /// The key of the line of a list to read that has the focus.
+    pub fn focused_line(&self, surface: Surface) -> Option<String> {
+        let focus = GtkWindowExt::focus(&self.window(surface)?)?;
+        Some(table::key_of(&focus)?.to_string())
+    }
+
+    /// Where a control is in its window: left, top, width and height. `None`
+    /// when it is not there or is scrolled out of view.
+    pub fn bounds(&self, surface: Surface, key: &str) -> Option<[i32; 4]> {
+        let window = self.window(surface)?;
+        let widget = form::find(&self.front(surface)?, key)?;
+        let bounds = widget.compute_bounds(&window)?;
+        let sides = [bounds.x(), bounds.y(), bounds.width(), bounds.height()];
+        widget
+            .is_mapped()
+            .then(|| sides.map(|side| side.round() as i32))
     }
 
     /// The entries in the menu of a line, by section.
@@ -259,7 +319,10 @@ impl Probe {
         shell::with(|state| {
             let mut windows = state.windows.iter();
             let window = windows.find(|window| window.frame.surface == surface)?;
-            let body = window.body.as_ref()?;
+            let Inside::Form(rows) = &window.inside else {
+                return None;
+            };
+            let body = rows.body.as_ref()?;
             Some(body.root.measure(gtk::Orientation::Horizontal, -1).0)
         })
     }
@@ -399,6 +462,17 @@ fn read(widget: &gtk::Widget, lines: &mut Vec<String>) {
     }
     if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
         lines.push(format!("= {:?}{end}", field::content(&view.buffer())));
+        return;
+    }
+    if let Some(banner) = widget.downcast_ref::<adw::Banner>() {
+        if banner.is_revealed() {
+            lines.push(banner.title().into());
+            lines.extend(banner.button_label().map(|label| format!("<{label}>")));
+        }
+        return;
+    }
+    if let Some(search) = widget.downcast_ref::<gtk::SearchEntry>() {
+        lines.push(format!("= {:?}{end}", search.text()));
         return;
     }
     if widget.is::<gtk::MenuButton>() || widget.is::<gtk::WindowControls>() {

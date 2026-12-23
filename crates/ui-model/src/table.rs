@@ -11,7 +11,8 @@ pub struct Table {
     pub label: String,
     /// Search, filters and buttons above the list.
     pub tools: Vec<Row>,
-    /// What there is to say about the whole list.
+    /// What there is to say about the whole list. A note has at most one
+    /// button.
     pub notes: Vec<Row>,
     pub columns: Vec<Column>,
     pub groups: Vec<Group>,
