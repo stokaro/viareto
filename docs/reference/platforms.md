@@ -8,7 +8,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 - `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` (macOS 12 and later) asks the user for consent. The older Launch Services call is deprecated. <https://developer.apple.com/documentation/appkit/nsworkspace/setdefaultapplication(at:toopenurlswithscheme:completion:)>
 - Chromium sets http first and https only after the user agreed, because a declined dialog otherwise appears twice. The dialog can open behind the application's window. On macOS 26.4 and later, claiming the HTML type asks a second time. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/shell_integration_mac.mm>
-- A router declares http and https in `CFBundleURLTypes`, HTML documents in `CFBundleDocumentTypes` and `NSUserActivityTypeBrowsingWeb` for Handoff. Links arrive as a `GetURL` Apple event, which carries the sender's process. <https://raw.githubusercontent.com/johnste/finicky/main/apps/finicky/assets/Info.plist>
+- A router declares http and https in `CFBundleURLTypes`, HTML documents in `CFBundleDocumentTypes` and `NSUserActivityTypeBrowsingWeb` for [Handoff](#handoff-airdrop-and-services-on-macos). Links arrive as a `GetURL` Apple event, which carries the sender's process. <https://raw.githubusercontent.com/johnste/finicky/main/apps/finicky/assets/Info.plist>
 - Consent for http makes the app the default one for https and for HTML pages too. XHTML pages (`public.xhtml`) stay with Safari until the user chooses another app for them in the Finder. A page that the Finder opens arrives as a file, and the event names the Finder as its sender. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
 - The event that launched the application can arrive before its setup has run; buffer links until startup completes. <https://bugzilla.mozilla.org/show_bug.cgi?id=2036237>
 - The `GetURL` event names the sending app when another app opened the link through `NSWorkspace`. A link from the command `open` has no app as its sender. Observed on macOS 27.3 on 22 December 2026.
@@ -52,7 +52,9 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - A type of file comes from an XML file in `mime/packages` of a data folder, and counts after `update-mime-database` has run there. A desktop entry then lists the type in `MimeType` like a scheme. <https://specifications.freedesktop.org/shared-mime-info/latest/>
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
-- `xdg-settings get default-web-browser` does not name an application whose `Exec` has the program in quotes, even when it needs none. Observed with Debian 13 on 22 December 2026.
+- On a desktop that it does not know, `xdg-open` reads the command of the entry itself and takes its first word as the program. It does not remove quotes, so it passes over an entry whose program has a character in its path that needs them, such as a space or `~`, and opens the link in the next browser. `xdg-settings get default-web-browser` does not name such an entry either. GLib reads it correctly. Observed on Debian 13 on 22 December 2026 and on Ubuntu 24.04 on 24 December 2026.
+- The images of Ubuntu for containers leave the documentation of a package out, except its `copyright`. `/etc/dpkg/dpkg.cfg.d/excludes` says so.
+- GTK 4 loads `libGLESv2.so.2` when it draws, and the program ends with signal 6 when the library is missing. Fedora 45 installs GTK without it when weak dependencies are off. Observed on 24 December 2026.
 - An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings 48.4 (Apps, Default Apps) and Plasma System Settings 6.3.4 (Default Applications) list Viareto as a web browser, and show it as the chosen one after `viareto-cli default-browser set`. Observed on 24 December 2026.
 - A Flatpak application can be the default browser and start host browsers only with broad permissions, and it cannot set itself as the default from inside the sandbox. <https://github.com/sonnyp/Junction>
 
@@ -137,9 +139,18 @@ Plasma 6.3 on Wayland was tried in a container without systemd. There Plasma sta
 
 Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>, <https://github.com/mortenn/BrowserPicker>
 
+## Handoff, AirDrop and services on macOS
+
+- A page from another device comes to the default browser as a user activity of the type `NSUserActivityTypeBrowsingWeb`, which the application has to name in `NSUserActivityTypes`. The address is its `webpageURL`. <https://developer.apple.com/documentation/foundation/nsuseractivitytypebrowsingweb>
+- A link from AirDrop opens in the default browser like a clicked one. The event has no mark of its own. Its sender should be `/usr/libexec/sharingd`: this program contains the calls that open a link, and the app for the messages of AirDrop, `AirDropUI.app`, does not. Read in macOS 27.3 on 24 December 2026.
+- Handoff and AirDrop have not been tried with two devices ([#167](https://github.com/stokaro/viareto/issues/167)). A test calls the shell with an activity, and another one checks the recognition of the sender.
+- A service is an entry of `NSServices` in the property list. Without `NSRequiredContext` the system registers it and does not show it. The app has to be in a folder for applications. <https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/properties.html>
+- macOS shows a service when the app offers one of the types in `NSSendTypes`, not all of them. TextEdit and Safari hand over formatted text, so the links behind the words are known. Chrome and Terminal hand over plain text, and only an address that is written out is found. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
+- macOS starts the application for a service when it does not run. The error text that a service can return goes to the console only. The system does not say which app asked.
+
 ## Browsers and profiles
 
-- Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders.
+- Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders. An entry can be for some desktops only (`OnlyShowIn`, `NotShowIn`), and Viareto leaves it out elsewhere. The snap of Chromium has one for `UbuntuFrame` that starts `/usr/bin/false`. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>
 - Chromium family: the `Local State` file in the user data folder maps each profile folder to its name and picture. `--profile-directory=<folder>` selects a profile, `--incognito` a private window, `--new-window` a new window. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_switches.h>, <https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md>
 - Firefox family: classic profiles are in `profiles.ini` and take `-P <name>`; profile groups since Firefox 138 are in a SQLite file per group. `--profile <folder>` selects either kind. `--private-window` and `--new-window` exist. <https://firefox-source-docs.mozilla.org/toolkit/profile/>, <https://source.firefox.dev/docs/browser/CommandLineParameters.html>
 - A profile in `profiles.ini` with a `StoreID` stands for a group. The members are in the table `Profiles` of `Profile Groups/<StoreID>.sqlite`, with paths relative to Firefox's data folder, separated by backslashes on Windows. A picture of the user's is a file in `Profile Groups/avatars`. The database has a write-ahead log, so the newest changes can be in the `-wal` file only. <https://github.com/mozilla-firefox/firefox/tree/main/browser/components/profiles>, <https://github.com/mozilla-firefox/firefox/blob/main/toolkit/profile/ProfilesDatastoreService.sys.mjs>; verified with Firefox ESR 153.
@@ -147,7 +158,22 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 - Firefox, Developer Edition and Nightly share one data folder. `LastPlatformDir` in a profile's `compatibility.ini` names the installation that used it last.
 - On macOS, Firefox Beta is built with the branding of the release, so both have the name Firefox and the identity `org.mozilla.firefox`. macOS and Viareto take two installed copies for one browser, and the one that macOS prefers opens. Developer Edition and Nightly have identities of their own. <https://github.com/mozilla-firefox/firefox/blob/main/browser/config/mozconfigs/macosx64/beta>, <https://github.com/mozilla-firefox/firefox/blob/main/browser/config/mozconfigs/macosx64/devedition>
 - Firefox ESR 153 on Debian 13 keeps its data in `~/.config/mozilla/firefox` when it is new there. `~/.mozilla/firefox` is the older place.
-- Data folders: Chromium's own list has those of Chrome and Chromium. The folders of the other browsers on macOS come from their Homebrew casks. Those on Windows and Linux, and the ones for Flatpak and Snap, were not compared with an installation yet, except Chromium and Firefox from Debian 13 and Firefox 162 on Windows Server 2022. <https://github.com/Homebrew/homebrew-cask>
+- Data folders: Chromium's own list has those of Chrome and Chromium. The folders of the other browsers on macOS come from their Homebrew casks. <https://github.com/Homebrew/homebrew-cask> The table below says which ones were compared with an installation.
+- Two profiles in each browser, and links for both, with the browser closed and running, on GitHub runners on 24 December 2026. The history of each profile had its own links, and none had the link of the private window:
+
+  | Browser | macOS 15.8.3 and 26.7.3 | Windows Server 2025 | Ubuntu 24.04 |
+  | --- | --- | --- | --- |
+  | Chrome 159 | yes | yes | package |
+  | Edge 159 | yes | yes | package |
+  | Brave | yes | yes | Snap |
+  | Vivaldi | yes | yes | Snap |
+  | Chromium 159 | not tried | yes | Snap, Flatpak |
+  | Firefox 162 | yes | yes | package, Snap, Flatpak |
+
+  The beta and nightly channels, and the browsers made from Firefox, were not tried.
+- A new Chrome, Edge or Vivaldi shows its own welcome first, and a link did not open while the welcome was there. Observed on all three systems on 24 December 2026. Nobody tried whether the link opens after it.
+- Vivaldi can change the name of a profile back by itself. The folder stays, so the profile is found under both names.
+- Opera 143 writes profiles into its `Local State` when it starts with `--profile-directory`. Viareto shows none, as the reference does.
 - Both formats are internal to the browsers. Parse them tolerantly, test against real files, and fall back to the browser without a profile.
 - Safari offers no way to open a link in a given profile. <https://support.apple.com/en-au/105100>
 - A browser on macOS declares HTML documents and the Handoff activity `NSUserActivityTypeBrowsingWeb` besides https. Safari, Firefox, Chrome and Opera declare both. iTerm2 declares https and HTML documents, ChatGPT https and Handoff, kitty only https. Observed in the installed applications on macOS 27.3 on 22 December 2026.

@@ -34,6 +34,7 @@ mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
 mod recorder;
+mod selection;
 mod table;
 mod window;
 

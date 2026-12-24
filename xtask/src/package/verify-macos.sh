@@ -1,0 +1,204 @@
+#!/bin/bash
+# Looks into the disk image for macOS. On a machine where nobody works it also
+# installs the application, opens links, upgrades it and removes it.
+#
+# usage: verify-macos.sh IMAGE VERSION OLDEST
+#
+# Each line "ok WHAT" or "FAILED WHAT" is one check. Lines after "FAILED" say why.
+set -u
+image=$1
+version=$2
+oldest=$3
+number=${version%%[-+]*}
+work=$(mktemp -d)
+volume=$work/volume
+app=$volume/Viareto.app
+installed=/Applications/Viareto.app
+log=$work/fake-browser.log
+register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+echo "system macOS $(sw_vers -productVersion) $(uname -m)"
+trap 'hdiutil detach -quiet "$volume" 2>/dev/null; rm -rf "$work"' EXIT
+
+step() {
+    what=$1
+    shift
+    if output=$("$@" 2>&1); then
+        echo "ok $what"
+    else
+        echo "FAILED $what"
+        printf '%s\n' "$output" | tail -n 40 | sed 's/^/    /'
+        return 1
+    fi
+}
+is() { [ "$1" = "$2" ] || { echo "\"$1\" is not \"$2\""; return 1; }; }
+
+open_image() {
+    hdiutil verify -quiet "$image" && mkdir "$volume" &&
+        hdiutil attach -quiet -nobrowse -readonly -mountpoint "$volume" "$image"
+}
+has_only_the_application() {
+    is "$(find "$volume" -mindepth 1 -maxdepth 1 -not -name '.*' -exec basename {} \; | sort | tr '\n' ' ')" \
+        "Applications Viareto.app " && is "$(readlink "$volume/Applications")" /Applications
+}
+programs() { find "$app" -path '*/MacOS/*' -type f; }
+is_for_both() {
+    programs >"$work/programs"
+    is "$(wc -l <"$work/programs" | tr -d ' ')" 3 || return 1
+    while read -r program; do
+        is "$(lipo -archs "$program" | tr ' ' '\n' | sort | tr '\n' ' ')" "arm64 x86_64 " || return 1
+        for minimum in $(xcrun vtool -show-build "$program" | awk '$1 == "minos" || $1 == "version" {print $2}'); do
+            is "$minimum" "$oldest" || { echo "$program"; return 1; }
+        done
+        # Everything else would have to be in the bundle.
+        others=$(otool -L "$program" | grep '^	' | grep -v '^	/usr/lib/\|^	/System/')
+        is "$others" "" || return 1
+    done <"$work/programs"
+}
+value() { plutil -extract "$2" raw -o - "$app/$1/Info.plist"; }
+is_declared() {
+    is "$(value Contents CFBundleIdentifier)" com.stokaro.viareto &&
+        is "$(value Contents CFBundleShortVersionString)" "$number" &&
+        is "$(value Contents LSMinimumSystemVersion)" "$oldest" &&
+        is "$(value Contents LSUIElement)" true &&
+        is "$(value Contents CFBundleURLTypes.0.CFBundleURLSchemes.0)" http &&
+        is "$(value Contents CFBundleURLTypes.0.CFBundleURLSchemes.1)" https &&
+        is "$(value Contents CFBundleURLTypes.1.CFBundleURLSchemes.0)" viareto &&
+        is "$(value Contents CFBundleDocumentTypes.0.LSItemContentTypes.0)" public.html &&
+        is "$(value Contents CFBundleDocumentTypes.1.LSItemContentTypes.0)" com.stokaro.viareto.rules &&
+        is "$(value Contents NSUserActivityTypes.0)" NSUserActivityTypeBrowsingWeb &&
+        is "$(value Contents NSServices.0.NSMessage)" openLinks &&
+        is "$(value Contents NSServices.1.NSMessage)" chooseForLinks &&
+        [ -s "$app/Contents/Resources/$(value Contents CFBundleIconFile).icns" ]
+}
+has_the_extension() {
+    inside=Contents/PlugIns/ViaretoSafari.appex/Contents
+    is "$(value "$inside" CFBundleIdentifier)" com.stokaro.viareto.safari &&
+        is "$(value "$inside" CFBundleShortVersionString)" "$number" &&
+        is "$(plutil -extract version raw -o - "$app/$inside/Resources/manifest.json")" "$number" &&
+        codesign -d --entitlements - --xml "$app/Contents/PlugIns/ViaretoSafari.appex" |
+        grep -q com.apple.security.app-sandbox
+}
+has_notices() {
+    for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses/dependencies.md \
+        licenses/PolyForm-Strict-1.0.0.txt BUILD-INFO.json; do
+        [ -s "$app/Contents/Resources/About/$name" ] || { echo "there is no $name"; return 1; }
+    done
+}
+is_signed() {
+    codesign --verify --deep --strict "$app" || return 1
+    # The limits of a program for users.
+    codesign -d --verbose=2 "$app" 2>&1 | grep 'flags=.*runtime' || { codesign -d --verbose=2 "$app"; return 1; }
+}
+starts() {
+    for architecture in arm64 x86_64; do
+        arch "-$architecture" /usr/bin/true 2>/dev/null || { echo "no $architecture here"; continue; }
+        for program in viareto viareto-cli; do
+            said=$(arch "-$architecture" "$app/Contents/MacOS/$program" --version) || return 1
+            is "${said##* }" "$version" || return 1
+        done
+    done
+}
+is_accepted() { spctl --assess --type execute --verbose=2 "$app" 2>&1 | grep 'source=Notarized Developer ID'; }
+
+step "the image opens" open_image || exit 0
+step "it has the application and the way to install it" has_only_the_application
+step "both architectures and the oldest macOS" is_for_both
+step "macOS learns what it opens" is_declared
+step "the extension for Safari is there" has_the_extension
+step "the notices are there" has_notices
+step "the signature is complete" is_signed
+step "the programs start" starts
+case $image in
+*-unsigned.dmg | *-not-notarized.dmg) ;;
+*)
+    step "Gatekeeper accepts it" is_accepted
+    step "it says so without a network" xcrun stapler validate "$image"
+    ;;
+esac
+
+[ -n "${VIARETO_TEST_SCREEN:-}" ] || exit 0
+[ ! -e "$installed" ] || { echo "FAILED to install, because $installed is there already"; exit 0; }
+
+# A browser that writes down what it gets.
+prepare() {
+    fake="/Applications/Viareto Test Browser.app"
+    cat >"$work/fake.applescript" <<END
+on open location link
+    do shell script "echo " & quoted form of link & " >> '$log'"
+end open location
+END
+    osacompile -s -o "$fake" "$work/fake.applescript" &&
+        plutil -replace CFBundleIdentifier -string com.example.fake "$fake/Contents/Info.plist" &&
+        plutil -replace LSUIElement -bool true "$fake/Contents/Info.plist" &&
+        plutil -replace CFBundleURLTypes -json \
+            '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' "$fake/Contents/Info.plist" &&
+        codesign --force --sign - "$fake" && "$register" -f "$fake"
+}
+browsers() {
+    osascript -l JavaScript -e 'ObjC.import("AppKit");
+        const link = $.NSURL.URLWithString("https://a.example/");
+        ObjC.deepUnwrap($.NSWorkspace.sharedWorkspace.URLsForApplicationsToOpenURL(link).valueForKey("path")).join("\n")'
+}
+cli() { "$installed/Contents/MacOS/viareto-cli" "$@"; }
+# The Finder registers what the user puts there.
+put() { ditto "$1" "$installed" && "$register" -f "$installed"; }
+older() {
+    ditto "$app" "$work/older.app" && chmod -R u+w "$work/older.app" &&
+        plutil -replace CFBundleShortVersionString -string 0.0.1 "$work/older.app/Contents/Info.plist" &&
+        plutil -replace CFBundleVersion -string 0.0.1 "$work/older.app/Contents/Info.plist" &&
+        codesign --force --sign - "$work/older.app" && put "$work/older.app"
+}
+is_listed() { browsers | tee /dev/stderr | grep -xF "$installed"; }
+is_not_listed() { ! browsers | grep Viareto.app; }
+opens() {
+    open -a "$installed" "$1" || return 1
+    for _ in $(seq 150); do
+        grep -qxF "$1" "$log" 2>/dev/null && return 0
+        sleep 0.2
+    done
+    cat "$log"
+    pgrep -fl Viareto
+    return 1
+}
+is_there_once() { is "$(pgrep -x viareto | wc -l | tr -d ' ')" 1 && is "$(sort "$log" | uniq -d)" ""; }
+ends() {
+    osascript -e 'tell application id "com.stokaro.viareto" to quit' || pkill -x viareto
+    for _ in $(seq 50); do
+        pgrep -x viareto >/dev/null || return 0
+        sleep 0.2
+    done
+    return 1
+}
+primary() { cli primary set --app com.example.fake && cli primary; }
+upgrade() {
+    rm -rf "$installed" && put "$app" &&
+        is "$(plutil -extract CFBundleShortVersionString raw -o - "$installed/Contents/Info.plist")" "$number"
+}
+keeps_settings() { is "$(cli primary --json | plutil -extract target.browser raw -o - -)" com.example.fake; }
+left() { find ~/Library -iname '*viareto*' -prune 2>/dev/null | sed "s|^$HOME/||" | sort; }
+leaves_what_the_docs_say() {
+    left >"$work/left"
+    cat "$work/left"
+    # docs/settings.md has this list.
+    ! grep -vxF -e 'Library/Application Support/Viareto' -e 'Library/Preferences/com.stokaro.viareto.plist' \
+        -e 'Library/Caches/com.stokaro.viareto' -e 'Library/HTTPStorages/com.stokaro.viareto' \
+        -e 'Library/Containers/com.stokaro.viareto.safari' "$work/left"
+}
+
+step "a browser for the test" prepare || exit 0
+step "an older build installs" older
+step "macOS lists it as a browser" is_listed
+step "the settings take a browser" primary
+step "a link opens" opens https://a.example/first
+step "the next link opens" opens https://a.example/second
+step "one application, and no link twice" is_there_once
+step "it ends" ends
+step "the new build takes its place" upgrade
+step "the settings are still there" keeps_settings
+step "a link opens after the upgrade" opens https://a.example/third
+step "one application after the upgrade" is_there_once
+step "it ends again" ends
+step "remove" rm -rf "$installed"
+step "macOS does not list it any more" is_not_listed
+step "only the settings are left" leaves_what_the_docs_say
+rm -rf "/Applications/Viareto Test Browser.app"

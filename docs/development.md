@@ -30,6 +30,8 @@ cargo xtask build --release
 cargo xtask test
 cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
+cargo xtask package               # deb, rpm and an archive, on Linux
+cargo xtask verify-package        # install, use and remove them in containers
 cargo xtask extension             # the packages of the browser extension
 cargo xtask windows-runtime       # the files of WinUI, with --target from another system
 ```
@@ -124,6 +126,16 @@ Set `VIARETO_DATA_DIR`, or use a home folder made for the trial.
 ### Trying the clipboard
 
 The tests of the clipboard that everybody uses overwrite what you copied, so they run only with `VIARETO_TEST_CLIPBOARD` set, as in CI. On Windows they use PowerShell as the other program. On Linux they need `xclip` under X11 and `wl-clipboard` under Wayland.
+
+## Packages for Linux
+
+`cargo xtask package` makes the files that [the decision about packages](decisions/linux-packages.md) names, in `target/package/TARGET`, each with its SHA-256 beside it. It needs `dpkg-dev`, `rpm` and `binutils`, and `git` for the commit. The Debian and the RPM package depend on the version of glibc on the machine that makes them, so packages for users come from Ubuntu 24.04.
+
+A version such as `0.1.0-dev` becomes `0.1.0~dev+20261224123518.9a17c04`, with the time and the commit. Package managers put it before `0.1.0` and after an earlier commit. A release has the plain version.
+
+The files that a package brings and those that Viareto writes itself without one are the same, in `crates/system/linux`. The rest is in `release/linux`.
+
+`cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with the hashes and every check. CI runs both commands for each pull request and keeps the files for 14 days.
 
 ## Command-line contract
 

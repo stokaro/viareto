@@ -279,7 +279,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Match links that arrive from a nearby device",
         reference: "A rule can apply only to links received through AirDrop. Link matchers are then optional.",
         platforms: [
-            planned("Links that the system's sharing service delivers", 37),
+            built("Links that the system's sharing service delivers"),
             unavailable(
                 "Windows has no AirDrop, and links from Nearby Sharing carry no mark of their origin",
             ),
@@ -519,7 +519,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Take a page handed over from another device",
         reference: "A page handed over from an iPhone, iPad or another Mac opens through the router.",
         platforms: [
-            planned("Web browsing user activity", 37),
+            built("Web browsing user activity"),
             unavailable("Handoff exists only between Apple devices"),
             unavailable("Handoff exists only between Apple devices"),
         ],
@@ -542,7 +542,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Open the links in selected text",
         reference: "Two system services open the links in selected text: directly, and with the prompt.",
         platforms: [
-            planned("Services menu entries", 37),
+            built("Services menu entries"),
             unavailable("Windows has no system menu that hands selected text to another app"),
             unavailable("No desktop has a system menu that hands selected text to another app"),
         ],
@@ -657,7 +657,7 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             planned("Signed and notarized disk image; the Mac App Store", 40),
             planned("Installer that registers the browser", 41),
-            planned("deb and rpm packages and a portable format", 42),
+            built("deb and rpm packages, and an archive"),
         ],
     },
     Feature {
@@ -726,6 +726,7 @@ mod tests {
                     "rules.match-contains",
                     "rules.match-regex",
                     "rules.source-apps",
+                    "rules.airdrop",
                     "rules.order",
                     "rules.targets",
                     "rules.editor",
@@ -752,6 +753,8 @@ mod tests {
                     "history.recent",
                     "history.log",
                     "integration.launch-at-login",
+                    "integration.handoff",
+                    "integration.services",
                     "integration.url-scheme",
                     "automation.command-line",
                     "settings.window",
@@ -888,6 +891,7 @@ mod tests {
                     "settings.store",
                     "settings.shortcuts",
                     "settings.first-run",
+                    "distribution.packages",
                 ],
             ),
         ];

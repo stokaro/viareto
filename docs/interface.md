@@ -129,6 +129,12 @@ Three options on the page Links change what the user copies: they remove trackin
 
 The music services are Spotify, Apple Music, Tidal, Deezer and, for songs only, YouTube Music. The link for all of them is one to song.link or album.link, a site of another company. Viareto makes it from the link and asks nobody. The site learns about it when somebody opens the link.
 
+## The Services menu on macOS
+
+Two services stand in the Services menu of every app while text or a link is selected: "Open Links with Viareto" and "Open Links with Viareto Picker…". They open every link in the selection, each one once. The first one follows the rules, and the second one shows the picker. An address counts when it is written out with its scheme or `www.`, or when it is behind the words of formatted text. Links that are not for the web, such as `mailto:` and `file:`, are left out. When there is no link, nothing opens and a message says so.
+
+The system draws the menu. The user can switch the services off or give them keys in System Settings, under Keyboard, Keyboard Shortcuts, Services.
+
 ## The desktop apps
 
 The page Apps has a row for every service that has an app on this platform, or that has none anywhere. The services with an installed app come first, then the ones without an app, then the ones whose app is missing. A row chooses the service's app, a browser, a profile, the picker, any other app, or no special treatment. When the app cannot open every link of the service, the row says so. A service whose app exists only on another platform is not on the page.
@@ -141,7 +147,7 @@ The editor works on a copy, and nothing changes before "Save". Closing it with c
 
 An app comes from the system's own panel, as a destination and as the source of a click. The identity of a source app can be typed instead, for an app that is not installed here. A note names every app in the list that Viareto can only guess, such as a terminal in which a command opens a link, while the rule does not accept a guess. On Plasma most apps are a guess, so one note there speaks for all of them. GNOME and other desktops on Wayland do not say which window is in front, so there is no guess and no switch for it.
 
-The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The last choice is a shortcut on macOS and a program elsewhere, with rows of its own: the list of the user's shortcuts, or a field for the program and one for its arguments. For one that came from a file there is a switch that [allows it to run](automation.md#who-may-add-one). The row "Order" decides whether the rule comes before the desktop apps of the services or after them. A script of the rule has [its own window](#the-script-editor). What a rule has and the editor has no row for, such as the way a link has to come, stays as it is, and a note says so.
+The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The last choice is a shortcut on macOS and a program elsewhere, with rows of its own: the list of the user's shortcuts, or a field for the program and one for its arguments. For one that came from a file there is a switch that [allows it to run](automation.md#who-may-add-one). The row "Order" decides whether the rule comes before the desktop apps of the services or after them. A script of the rule has [its own window](#the-script-editor). On macOS a switch limits the rule to links from AirDrop, and the rule needs no other condition then. Such a link comes from no app, so a rule for an app and AirDrop matches nothing, and a note says it. What a rule has and the editor has no row for, such as another way that a link has to come, stays as it is, and a note says so.
 
 - **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
 - **Linux.** The panel for a file is a `GtkFileDialog`, which shows the one of the desktop. There is no panel for an app: GTK 4 only has one that chooses an app for a given file, and it is deprecated. The shell has a dialog with the installed apps in a boxed list and a search above them.

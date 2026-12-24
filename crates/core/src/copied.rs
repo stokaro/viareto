@@ -11,18 +11,41 @@ use crate::settings;
 /// for something else, such as the name of a file.
 pub fn link_in(text: &str) -> Option<Link> {
     let text = text.trim();
+    alone(text).or_else(|| links(text).next())
+}
+
+/// Every link in a selected text, each one once.
+pub fn links_in(text: &str) -> Vec<Link> {
+    let text = text.trim();
+    if let Some(link) = alone(text) {
+        return vec![link];
+    }
+    let mut found = Vec::new();
+    for link in links(text) {
+        if !found.contains(&link) {
+            found.push(link);
+        }
+    }
+    found
+}
+
+/// The link that is the whole text.
+fn alone(text: &str) -> Option<Link> {
     if is_one_word(text) && !text.contains(['<', '>', '"']) {
         if web_start(text) == Some(0) {
             // Copied on its own, so a dot at the end belongs to it.
             return web(text);
         }
-        if let Some(link) = with_other_scheme(text) {
-            return Some(link);
-        }
+        return with_other_scheme(text);
     }
+    None
+}
+
+/// The links between the words of a text.
+fn links(text: &str) -> impl Iterator<Item = Link> {
     let is_alone = is_one_word(text);
     text.split(|letter: char| letter.is_whitespace() || matches!(letter, '<' | '>' | '"'))
-        .find_map(|word| {
+        .filter_map(move |word| {
             if let Some(start) = web_start(word) {
                 return web(without_end(&word[start..]));
             }
@@ -285,6 +308,24 @@ mod tests {
         ] {
             assert_eq!(found(text).as_deref(), Some(expected), "{text}");
         }
+    }
+
+    #[test]
+    fn every_link_of_a_selection_is_found_once() {
+        let found = |text: &str| -> Vec<String> {
+            links_in(text).iter().map(ToString::to_string).collect()
+        };
+        assert_eq!(
+            found(
+                "First https://a.example/b, then www.example.org\nand <https://a.example/b>. \
+                 Not notes.txt or example.com."
+            ),
+            ["https://a.example/b", "https://www.example.org"]
+        );
+        assert_eq!(found(" example.com/page "), ["https://example.com/page"]);
+        assert_eq!(found("https://a.example/b."), ["https://a.example/b."]);
+        assert_eq!(found("a shopping list"), [""; 0]);
+        assert_eq!(found(""), [""; 0]);
     }
 
     #[test]

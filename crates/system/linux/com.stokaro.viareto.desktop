@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Viareto
+GenericName=Web Browser
+Comment=Opens each link in the browser you choose
+Keywords=browser;link;url;router;picker;
+Exec=@PROGRAM@ --open-link %u
+Icon=com.stokaro.viareto
+Terminal=false
+StartupNotify=true
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;x-scheme-handler/viareto;application/x-viareto-rules;
+DBusActivatable=true
