@@ -12,11 +12,20 @@ use viareto_script::Scripts;
 const DEADLINE: Duration = Duration::from_millis(500);
 
 fn run(script: &str, link: &str, app: Option<(&str, &str)>) -> ScriptOutput {
+    run_from(script, link, app, Confidence::Certain)
+}
+
+fn run_from(
+    script: &str,
+    link: &str,
+    app: Option<(&str, &str)>,
+    confidence: Confidence,
+) -> ScriptOutput {
     let link = Url::parse(link).expect("a link");
     let source = app.map(|(id, name)| SourceApp {
         id: AppId::new(id),
         name: name.to_owned(),
-        confidence: Confidence::Certain,
+        confidence,
     });
     Scripts.run(ScriptInput {
         script,
@@ -344,8 +353,8 @@ const CASES: &[Case] = &[
         name: "no source app",
         link: PAGE,
         app: None,
-        script: "console.log($.sourceApp?.id ?? 'unknown')",
-        expected: Console(PAGE, &["unknown"]),
+        script: "console.log($.sourceApp?.id ?? 'unknown', typeof $.sourceApp)",
+        expected: Console(PAGE, &["unknown undefined"]),
     },
     case(
         "modern syntax",
@@ -536,3 +545,13 @@ const CASES: &[Case] = &[
         Link("https://www.example.com/a/b?x=1&utm=2#none"),
     ),
 ];
+
+#[test]
+fn a_script_knows_whether_the_app_is_a_guess() {
+    let script = "console.log($.sourceApp?.isCertain)";
+    let app = Some(("com.example.mail", "Mail"));
+    let printed = |app, confidence| run_from(script, PAGE, app, confidence).console;
+    assert_eq!(printed(app, Confidence::Certain), ["true"]);
+    assert_eq!(printed(app, Confidence::Likely), ["false"]);
+    assert_eq!(printed(None, Confidence::Certain), ["undefined"]);
+}

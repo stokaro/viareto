@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use viareto_core::ports::{Availability, PortError};
-use viareto_core::request::{Channel, Force, Key, Keys};
+use viareto_core::request::{Channel, Force, Key, Keys, Source};
 
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -36,7 +36,7 @@ use crate::store::create_folder;
 
 /// The version of the messages. A resident of another version does not take a
 /// click, and the sender opens it.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const SOCKET: &str = "links.sock";
 const LOCK: &str = "links.lock";
 /// The resident's answer, with its process number behind it.
@@ -74,6 +74,9 @@ pub struct Click {
     /// The arguments, each one a link or the path of a file.
     pub links: Vec<String>,
     pub channel: Channel,
+    /// The app that the user clicked in. It is looked up when the click
+    /// arrives, because the process that says it can end at any time.
+    pub source: Source,
     /// What the sender asks for regardless of the rules.
     pub force: Force,
     /// The keys held when the click arrived, or why they are not known.
@@ -86,6 +89,7 @@ impl Click {
     pub fn new(
         links: Vec<String>,
         keys: &Availability<Keys>,
+        source: Source,
         activation_token: Option<String>,
     ) -> Click {
         Click {
@@ -93,6 +97,7 @@ impl Click {
             about: About::Links,
             links,
             channel: Channel::Click,
+            source,
             force: Force::default(),
             keys: match keys {
                 Availability::Available(keys) => Ok(keys.iter().collect()),
@@ -104,10 +109,11 @@ impl Click {
 
     /// Links that a command brings. Nobody held a key for them.
     pub fn from_command(links: Vec<String>, force: Force) -> Click {
+        let nobody = Source::Unknown("a command sent the link".to_owned());
         Click {
             channel: Channel::CommandLine,
             force,
-            ..Click::new(links, &Availability::Available(Keys::NONE), None)
+            ..Click::new(links, &Availability::Available(Keys::NONE), nobody, None)
         }
     }
 
@@ -434,6 +440,7 @@ mod tests {
         Click::new(
             vec![link.to_owned()],
             &Availability::Available(Keys::NONE.with(Key::Shift)),
+            Source::Unknown("a test".to_owned()),
             Some("token".into()),
         )
     }
@@ -463,7 +470,12 @@ mod tests {
             Availability::Available(Keys::NONE.with(Key::Shift))
         );
 
-        sent = Click::new(Vec::new(), &Availability::unavailable("Wayland"), None);
+        sent = Click::new(
+            Vec::new(),
+            &Availability::unavailable("Wayland"),
+            sent.source.clone(),
+            None,
+        );
         assert_eq!(send(folder.path(), &sent), Sent::Taken);
         let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
         assert_eq!(got.keys(), Availability::unavailable("Wayland"));

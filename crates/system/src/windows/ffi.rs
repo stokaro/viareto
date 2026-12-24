@@ -16,6 +16,7 @@ use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, LPARAM, PROPERTYKEY,
     SYSTEMTIME, SetHandleInformation,
@@ -26,6 +27,10 @@ use windows::Win32::Globalization::{
 use windows::Win32::Storage::EnhancedStorage::{
     PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath,
 };
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
@@ -36,7 +41,8 @@ use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetProcessTimes, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::System::Time::{
     FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx,
@@ -49,11 +55,13 @@ use windows::Win32::UI::Shell::{
     SHLoadIndirectString, SIGDN_NORMALDISPLAY, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL,
-    SetForegroundWindow, ShowWindowAsync,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GW_OWNER, GetClassNameW,
+    GetForegroundWindow, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindowAsync,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
+
+use crate::programs::Program;
 
 struct Handle(HANDLE);
 
@@ -212,19 +220,20 @@ pub fn app_item(path: &Path) -> Option<Item> {
     about(&item)
 }
 
+/// Copies a text and gives it back to the system.
+fn copied(text: windows::core::Result<PWSTR>) -> Option<String> {
+    let text = text.ok()?;
+    // SAFETY: the system allocated the text, which ends with a null, and it
+    // is freed once.
+    let copy = unsafe {
+        let copy = String::from_utf16_lossy(text.as_wide());
+        CoTaskMemFree(Some(text.0.cast()));
+        copy
+    };
+    Some(copy).filter(|copy| !copy.is_empty())
+}
+
 fn about(item: &IShellItem2) -> Option<Item> {
-    /// Copies the text and gives it back to the system.
-    fn copied(text: windows::core::Result<PWSTR>) -> Option<String> {
-        let text = text.ok()?;
-        // SAFETY: the system allocated the text, which ends with a null, and
-        // it is freed once.
-        let copy = unsafe {
-            let copy = String::from_utf16_lossy(text.as_wide());
-            CoTaskMemFree(Some(text.0.cast()));
-            copy
-        };
-        Some(copy).filter(|copy| !copy.is_empty())
-    }
     // SAFETY: the keys are constants.
     let get = |key: &PROPERTYKEY| copied(unsafe { item.GetString(key) });
     Some(Item {
@@ -424,11 +433,153 @@ pub fn running_programs() -> Vec<PathBuf> {
     programs
 }
 
+/// The process that started this program, if it still runs.
+pub fn parent_of_this() -> Option<u32> {
+    parent(&open_process(std::process::id())?)
+}
+
+/// The process that started another one, if it still runs. The snapshot above
+/// has it too, but a snapshot takes some milliseconds, and a link waits.
+fn parent(process: &Handle) -> Option<u32> {
+    let mut about = PROCESS_BASIC_INFORMATION::default();
+    let size = u32::try_from(size_of_val(&about)).expect("a small structure");
+    let mut filled = 0;
+    // SAFETY: the structure is ours and has the size that the call gets.
+    let answer = unsafe {
+        NtQueryInformationProcess(
+            process.0,
+            ProcessBasicInformation,
+            (&raw mut about).cast(),
+            size,
+            &raw mut filled,
+        )
+    };
+    if answer.is_err() || filled != size {
+        return None;
+    }
+    let parent = u32::try_from(about.InheritedFromUniqueProcessId).ok()?;
+    // A parent is older. A younger process only got its number.
+    (started(&open_process(parent)?)? <= started(process)?).then_some(parent)
+}
+
+fn open_process(process: u32) -> Option<Handle> {
+    // SAFETY: the function takes any process number.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
+    opened.ok().map(Handle)
+}
+
+/// When a process started, in units of the system.
+fn started(process: &Handle) -> Option<u64> {
+    let mut times = [FILETIME::default(); 4];
+    let [start, end, kernel, user] = &mut times;
+    // SAFETY: the four structures are ours.
+    unsafe { GetProcessTimes(process.0, start, end, kernel, user) }.ok()?;
+    Some(u64::from(start.dwHighDateTime) << 32 | u64::from(start.dwLowDateTime))
+}
+
+/// The identity of a process that runs from a package.
+fn package(process: &Handle) -> Option<String> {
+    let mut name = [0_u16; 256];
+    let mut length = u32::try_from(name.len()).expect("a small buffer");
+    let to = PWSTR(name.as_mut_ptr());
+    // SAFETY: the buffer is ours and `length` is its length.
+    let answer = unsafe { GetApplicationUserModelId(process.0, &raw mut length, Some(to)) };
+    // The length counts the null at the end.
+    let end = usize::try_from(length).ok()?.checked_sub(1)?;
+    answer.is_ok().then_some(())?;
+    Some(String::from_utf16_lossy(name.get(..end)?))
+}
+
+pub fn process(id: u32) -> Option<Program> {
+    let process = open_process(id)?;
+    Some(Program {
+        path: file_of(&process)?,
+        package: package(&process),
+        parent: parent(&process),
+    })
+}
+
+/// The program whose window the user looks at. `is_desktop` tells the class
+/// of a window that belongs to no app.
+pub fn program_in_front(is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
+    let mut class = [0_u16; 128];
+    // SAFETY: the calls take any handle, also one of a window that is gone,
+    // and the buffer is ours.
+    let (window, length) = unsafe {
+        let window = GetForegroundWindow();
+        (window, GetClassNameW(window, &mut class))
+    };
+    let class = String::from_utf16_lossy(class.get(..usize::try_from(length).ok()?)?);
+    if class.is_empty() || is_desktop(&class) {
+        return None;
+    }
+    // Windows draws the frame of some apps itself and puts their window into
+    // it.
+    // SAFETY: as above. The texts are constants.
+    let inside =
+        unsafe { FindWindowExW(Some(window), None, w!("Windows.UI.Core.CoreWindow"), None) };
+    let window = inside.ok().filter(|_| class == "ApplicationFrameWindow");
+    let mut owner = 0;
+    // SAFETY: as above, and the number is ours.
+    unsafe {
+        let window = window.unwrap_or_else(|| GetForegroundWindow());
+        GetWindowThreadProcessId(window, Some(&raw mut owner));
+    }
+    process(owner)
+}
+
+/// What a program calls itself, in the first language that it has.
+pub fn description(program: &Path) -> Option<String> {
+    let file = HSTRING::from(program);
+    // SAFETY: the file name ends with a null, here and below.
+    let size = unsafe { GetFileVersionInfoSizeW(&file, None) };
+    // Its parts begin at multiples of 32 bits.
+    let mut about = vec![0_u32; usize::try_from(size).ok()?.div_ceil(size_of::<u32>())];
+    // SAFETY: the buffer is ours and has at least the size that the call gets.
+    unsafe { GetFileVersionInfoW(&file, None, size, about.as_mut_ptr().cast()) }.ok()?;
+    let language = version_value(&about, r"\VarFileInfo\Translation")?;
+    let [language, letters, ..] = language else {
+        return None;
+    };
+    let name = format!(r"\StringFileInfo\{language:04x}{letters:04x}\FileDescription");
+    let name = String::from_utf16_lossy(version_value(&about, &name)?);
+    let name = name.trim_end_matches('\0').trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// A value from what a program says about itself. Every value that is read
+/// here consists of words of 16 bits.
+fn version_value<'a>(about: &'a [u32], name: &str) -> Option<&'a [u16]> {
+    let is_text = name.starts_with(r"\StringFileInfo");
+    let mut value = std::ptr::null_mut();
+    let mut length = 0;
+    // SAFETY: the buffer was filled by GetFileVersionInfoW, and the two
+    // results are ours.
+    let found = unsafe {
+        VerQueryValueW(
+            about.as_ptr().cast(),
+            &HSTRING::from(name),
+            &raw mut value,
+            &raw mut length,
+        )
+    };
+    let length = usize::try_from(length).ok()?;
+    // The length of a text is in letters, any other one in bytes.
+    let words = if is_text { length } else { length / 2 };
+    if !found.as_bool() || value.is_null() || words == 0 {
+        return None;
+    }
+    // SAFETY: the value lies in the buffer, which lives as long as the
+    // result, and the system aligns the values to 32 bits.
+    Some(unsafe { std::slice::from_raw_parts(value.cast::<u16>(), words) })
+}
+
 /// The file a process runs.
 fn program(process: u32) -> Option<PathBuf> {
-    // SAFETY: the function takes any process number.
-    let process =
-        Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?);
+    file_of(&open_process(process)?)
+}
+
+fn file_of(process: &Handle) -> Option<PathBuf> {
     let mut buffer = vec![0_u16; 32_768];
     let mut length = u32::try_from(buffer.len()).expect("a small buffer");
     // SAFETY: the buffer is ours and `length` is its length.

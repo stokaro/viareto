@@ -1,7 +1,10 @@
 //! What the system tells the application: links, files, a second start, the
 //! end. And the question for the default browser.
 
+use std::cell::RefCell;
+use std::mem::MaybeUninit;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -9,7 +12,8 @@ use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSRunningApplication, NSWorkspace,
+    NSMenuItem, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+    NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSBundle, NSError, NSNotification,
@@ -28,13 +32,28 @@ const GET_URL: u32 = code(b"GURL");
 const DIRECT_OBJECT: u32 = code(b"----");
 const SENDER_PROCESS: u32 = code(b"spid");
 
+/// More steps than any real way from an app to its helper has.
+const STEPS: usize = 16;
+
+/// A link brings Viareto to the front shortly before it arrives. After a
+/// longer time there, the user is in a window of Viareto.
+const COMING: Duration = Duration::from_secs(2);
+
+/// The app that the user worked in last.
+#[derive(Default)]
+pub struct Front {
+    other: Option<Retained<NSRunningApplication>>,
+    /// Since when Viareto itself is in front.
+    own: Option<Instant>,
+}
+
 define_class!(
     // SAFETY: NSObject has no rules for subclasses, and the class has no
     // `Drop`. The methods have the signatures of their protocols, and the one
     // for Apple events the signature that NSAppleEventManager documents.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = ()]
+    #[ivars = RefCell<Front>]
     pub struct Delegate;
 
     unsafe impl NSObjectProtocol for Delegate {}
@@ -55,6 +74,20 @@ define_class!(
                     GET_URL,
                 );
             }
+            let workspace = NSWorkspace::sharedWorkspace();
+            if let Some(app) = workspace.frontmostApplication() {
+                self.comes_forward(app);
+            }
+            // SAFETY: the delegate lives as long as the program and has the
+            // method. The name is a constant of the system.
+            unsafe {
+                workspace.notificationCenter().addObserver_selector_name_object(
+                    self,
+                    sel!(appActivated:),
+                    Some(NSWorkspaceDidActivateApplicationNotification),
+                    None,
+                );
+            }
         }
 
         #[unsafe(method(applicationDidFinishLaunching:))]
@@ -67,7 +100,9 @@ define_class!(
         fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
             let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent();
             let mut arrived = Arrived {
-                sender: event.as_deref().and_then(sender),
+                sender: event
+                    .map(|event| self.sender(&event))
+                    .unwrap_or_default(),
                 ..Arrived::default()
             };
             for url in urls {
@@ -126,8 +161,20 @@ define_class!(
             report(Signal::Arrived(Arrived {
                 links,
                 files: Vec::new(),
-                sender: sender(event),
+                sender: self.sender(event),
             }));
+        }
+
+        #[unsafe(method(appActivated:))]
+        fn app_activated(&self, notification: &NSNotification) {
+            // SAFETY: the system documents the app as the value for this key.
+            let app = notification
+                .userInfo()
+                .and_then(|info| info.objectForKey(unsafe { NSWorkspaceApplicationKey }))
+                .and_then(|app| app.downcast::<NSRunningApplication>().ok());
+            if let Some(app) = app {
+                self.comes_forward(app);
+            }
         }
 
         #[unsafe(method(chooseEntry:))]
@@ -139,11 +186,48 @@ define_class!(
 
 impl Delegate {
     pub fn new(mtm: MainThreadMarker) -> Retained<Delegate> {
-        let this = Delegate::alloc(mtm).set_ivars(());
+        let this = Delegate::alloc(mtm).set_ivars(RefCell::default());
         // SAFETY: `init` is the designated initializer of NSObject.
         let this: Retained<Delegate> = unsafe { msg_send![super(this), init] };
-        let () = this.ivars();
         this
+    }
+
+    fn comes_forward(&self, app: Retained<NSRunningApplication>) {
+        let mut front = self.ivars().borrow_mut();
+        if app == NSRunningApplication::currentApplication() {
+            front.own.get_or_insert_with(Instant::now);
+        } else {
+            *front = Front {
+                other: Some(app),
+                own: None,
+            };
+        }
+    }
+
+    /// The app that sent an event. Some apps leave it to the command `open`,
+    /// which often has ended when the event comes. Its parent says who it was
+    /// while it is there, and after that the app in front is a guess.
+    fn sender(&self, event: &NSAppleEventDescriptor) -> Sender {
+        let mut process = event
+            .attributeDescriptorForKeyword(SENDER_PROCESS)
+            .map(|process| process.int32Value());
+        for _ in 0..STEPS {
+            // The first process of the system started all others.
+            let Some(id) = process.filter(|id| *id > 1) else {
+                break;
+            };
+            let app = NSRunningApplication::runningApplicationWithProcessIdentifier(id);
+            if let Some(sender) = app.and_then(|app| named(&app, true)) {
+                return sender;
+            }
+            process = parent(id);
+        }
+        let front = self.ivars().borrow();
+        let is_coming = front.own.is_none_or(|since| since.elapsed() < COMING);
+        let other = front.other.as_ref().filter(|_| is_coming);
+        other
+            .and_then(|app| named(app, false))
+            .unwrap_or_else(|| Sender::Unknown("a program that is no app sent the link".to_owned()))
     }
 
     pub fn as_menu_delegate(&self) -> &ProtocolObject<dyn NSMenuDelegate> {
@@ -167,18 +251,28 @@ fn strings(descriptor: &NSAppleEventDescriptor) -> Vec<String> {
         .collect()
 }
 
-/// The app that sent an event. `None` when its process is gone or is no app,
-/// such as a command in a terminal.
-fn sender(event: &NSAppleEventDescriptor) -> Option<Sender> {
-    let process = event
-        .attributeDescriptorForKeyword(SENDER_PROCESS)?
-        .int32Value();
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(process)?;
+/// `None` for a program without a bundle, such as a command in a terminal.
+fn named(app: &NSRunningApplication, is_certain: bool) -> Option<Sender> {
     let id = app.bundleIdentifier()?.to_string();
-    let name = app
-        .localizedName()
-        .map_or_else(|| id.clone(), |name| name.to_string());
-    Some(Sender { id, name })
+    let name = app.localizedName();
+    Some(Sender::App {
+        name: name.map_or_else(|| id.clone(), |name| name.to_string()),
+        id,
+        is_certain,
+    })
+}
+
+/// The process that started this one, as long as this one runs.
+fn parent(process: i32) -> Option<i32> {
+    let mut about = MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    let to = about.as_mut_ptr().cast();
+    // SAFETY: the structure is ours and has the size that the call gets.
+    let filled =
+        unsafe { libc::proc_pidinfo(process, libc::PROC_PIDTBSDINFO, 0, to, size) } == size;
+    // SAFETY: the call says that it filled the whole structure.
+    let about = filled.then(|| unsafe { about.assume_init() })?;
+    i32::try_from(about.pbi_ppid).ok()
 }
 
 /// Asks for http first and for https after the user agreed. A refusal would

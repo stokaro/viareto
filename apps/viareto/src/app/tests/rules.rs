@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use serde_json::json;
-use viareto_core::catalog::is_built;
 use viareto_core::link::Link;
 use viareto_core::ports::fake::app;
 use viareto_core::request::Channel as Way;
@@ -484,33 +483,53 @@ fn apps_are_added_from_the_panel_and_by_identity() {
 }
 
 #[test]
-fn the_editor_says_how_well_the_system_names_the_app() {
-    let mut from_chat = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
-    from_chat.sources = vec![SourceMatch {
-        app: "chat".into(),
-        label: None,
-        extra: Extra::default(),
-    }];
-    for platform in Platform::ALL {
-        let is_built = is_built("rules.source-apps", platform);
-        let rules = vec![from_chat.clone()];
-        let mut bench = Bench::on(platform, |settings| settings.rules = rules);
+fn the_editor_says_which_app_can_only_be_guessed() {
+    let unsure = [
+        (Platform::Macos, "com.apple.Terminal"),
+        (
+            Platform::Windows,
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+        ),
+    ];
+    for (platform, app) in unsure {
+        let mut from_apps = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+        from_apps.sources = ["chat", app]
+            .map(|app| SourceMatch {
+                app: app.into(),
+                label: None,
+                extra: Extra::default(),
+            })
+            .to_vec();
+        let mut bench = Bench::on(platform, |settings| settings.rules = vec![from_apps]);
         bench.press(Surface::TrayMenu, "settings", &[]);
         bench.set("rules", pressed());
         bench.set(LIST, Change::Opened("rule:a".into()));
-        let editor = form(bench.editor.as_ref().unwrap());
-        let note = editor.pages[0].sections[2].note.as_ref().unwrap();
-        assert_eq!(note.contains("does not see"), !is_built, "{note}");
-        // Only a system that guesses has something to accept.
-        let is_offered = find_row(editor, "accept-likely-source").is_some();
-        assert_eq!(is_offered, platform != Platform::Macos);
-        bench.edit("cancel", pressed());
+        let warned = |bench: &Bench, index: usize| {
+            let editor = form(bench.editor.as_ref().unwrap());
+            find_row(editor, &format!("unsure/{index}")).is_some()
+        };
+        assert!(!warned(&bench, 0) && warned(&bench, 1));
 
-        // A new rule has no list that does nothing.
-        bench.set("rule-add", pressed());
-        let editor = form(bench.editor.as_ref().unwrap());
-        assert_eq!(find_row(editor, "sources").is_some(), is_built);
+        // Then a guess is enough, and there is nothing to warn of.
+        bench.edit("accept-likely-source", Change::Switched(true));
+        assert!(!warned(&bench, 1));
+        bench.edit("save", pressed());
+        assert!(bench.stored()[0].accept_likely_source);
     }
+}
+
+#[test]
+fn an_app_that_sends_no_links_is_no_source() {
+    let mut bench = Bench::on(Platform::Windows, |_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set("rule-add", pressed());
+    bench.edit("source-add", pressed());
+    bench.edit("app-file", Change::Files(vec!["/apps/nothing.exe".into()]));
+    let Some(Dialog::Alert(alert)) = bench.question() else {
+        panic!("the user hears why");
+    };
+    assert!(alert.text.contains("Links from it"), "{}", alert.text);
 }
 
 #[test]

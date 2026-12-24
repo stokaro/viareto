@@ -25,6 +25,8 @@ mod mimeapps;
 mod network;
 mod profiles;
 #[cfg(any(test, windows))]
+mod programs;
+#[cfg(any(test, windows))]
 mod registered;
 pub mod store;
 #[cfg(any(test, windows, target_os = "macos"))]

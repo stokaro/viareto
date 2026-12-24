@@ -6,8 +6,8 @@
 //! run `cargo xtask parity-sync`.
 
 use crate::feature::{
-    Area, Feature, Platform, Support, built, each, everywhere, on_macos, on_macos_and_windows,
-    planned, shared, unavailable,
+    Area, Feature, Platform, Support, built, each, everywhere, on_macos_and_windows, planned,
+    shared, unavailable,
 };
 
 /// How each platform notices a change of the clipboard.
@@ -268,11 +268,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Rules,
         title: "Match the app a click came from",
         reference: "A rule can require that the click came from one of several apps. With link matchers in the same rule, both must match. Terminals and a few apps cannot be detected, and the editor says so.",
-        platforms: on_macos(each(
+        platforms: everywhere(each(
             23,
-            "The sender of the link's Apple event",
-            "Foreground and parent process at the click, as far as Windows reveals them",
-            "Active window or portal caller, as far as the desktop reveals them",
+            "The sender of the link's Apple event or the program that started it; the app in front is a guess",
+            "The program that started Viareto for the link; the app in front is a guess",
+            "The caller on the session bus or the program that started Viareto; the active window on X11 and Plasma is a guess",
         )),
     },
     Feature {
@@ -789,6 +789,7 @@ mod tests {
                     "rules.match-prefix",
                     "rules.match-contains",
                     "rules.match-regex",
+                    "rules.source-apps",
                     "rules.order",
                     "rules.targets",
                     "rules.editor",
@@ -851,6 +852,7 @@ mod tests {
                     "rules.match-prefix",
                     "rules.match-contains",
                     "rules.match-regex",
+                    "rules.source-apps",
                     "rules.order",
                     "rules.targets",
                     "rules.editor",

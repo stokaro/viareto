@@ -6,6 +6,7 @@ mod clipboard;
 mod ffi;
 mod login;
 mod registration;
+mod source;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -445,6 +446,15 @@ mod tests {
         let _ = system.is_locked();
         assert_eq!(system.running(&[]), Availability::Available(Vec::new()));
         assert!(!ffi::running_programs().is_empty());
+        let own = ffi::process(std::process::id()).expect("this program runs");
+        assert_eq!(own.path, std::env::current_exe().unwrap());
+        assert_eq!(own.parent, ffi::parent_of_this());
+        assert!(
+            own.parent.is_some(),
+            "the test runner waits for this program"
+        );
+        assert!(ffi::description(Path::new("C:\\Windows\\explorer.exe")).is_some());
+        assert_eq!(ffi::description(Path::new("C:\\no\\such.exe")), None);
         assert!(!ffi::bring_forward(Path::new("C:\\no\\such.exe")));
         assert_eq!(ffi::resource_text("@C:\\no\\such.dll,-1"), None);
     }

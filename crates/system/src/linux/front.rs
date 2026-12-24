@@ -17,6 +17,7 @@ x11rb::atom_manager! {
         _NET_SUPPORTED,
         _NET_CLIENT_LIST_STACKING,
         _NET_ACTIVE_WINDOW,
+        _NET_WM_PID,
     }
 }
 
@@ -32,6 +33,46 @@ const WEB_APP: &[u8] = b"crx_";
 /// in front last. `false` when there is none, or nobody to ask.
 pub fn bring_forward(classes: &[String]) -> bool {
     ask(classes).unwrap_or(false)
+}
+
+/// A window of another program.
+#[derive(Debug, Eq, PartialEq)]
+pub struct Active {
+    instance: Vec<u8>,
+    class: Vec<u8>,
+    /// The number of its process, if the program says it.
+    pub process: Option<u32>,
+}
+
+impl Active {
+    pub fn is_one_of(&self, classes: &[String]) -> bool {
+        is_one_of(&self.instance, &self.class, classes)
+    }
+}
+
+/// The window that has the focus, as the window manager says.
+pub fn active() -> Option<Active> {
+    active_window().ok().flatten()
+}
+
+fn active_window() -> Result<Option<Active>, Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let names = Names::new(&connection)?.reply()?;
+    let what = names._NET_ACTIVE_WINDOW;
+    let window = list(&connection, root, what, AtomEnum::WINDOW)?;
+    let Some(window) = window.first().copied().filter(|window| *window != 0) else {
+        return Ok(None);
+    };
+    let Some(class) = WmClass::get(&connection, window)?.reply_unchecked()? else {
+        return Ok(None);
+    };
+    let process = list(&connection, window, names._NET_WM_PID, AtomEnum::CARDINAL)?;
+    Ok(Some(Active {
+        instance: class.instance().to_owned(),
+        class: class.class().to_owned(),
+        process: process.first().copied(),
+    }))
 }
 
 fn ask(classes: &[String]) -> Result<bool, Box<dyn Error>> {

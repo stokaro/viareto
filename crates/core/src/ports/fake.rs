@@ -278,8 +278,12 @@ impl HeldKeys for FakeSystem {
 }
 
 impl SourceApps for FakeSystem {
-    fn source(&self) -> Source {
+    fn source(&self, _process: Option<u32>) -> Source {
         self.source.borrow().clone()
+    }
+
+    fn source_at(&self, path: &Path) -> Option<App> {
+        self.app_at(path)
     }
 }
 

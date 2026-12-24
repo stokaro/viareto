@@ -25,10 +25,11 @@ fn listed(bench: &Bench) -> Vec<Vec<String>> {
 fn click_from(bench: &mut Bench, link: &str) {
     bench.signal(Signal::Arrived(Arrived {
         links: vec![link.to_owned()],
-        sender: Some(Sender {
+        sender: Sender::App {
             id: "org.example.mail".to_owned(),
             name: "Mail".to_owned(),
-        }),
+            is_certain: true,
+        },
         ..Arrived::default()
     }));
 }

@@ -27,6 +27,7 @@ pub mod route;
 pub mod rules;
 pub mod scheme;
 pub mod script;
+pub mod senders;
 pub mod services;
 pub mod settings;
 pub mod shortcuts;

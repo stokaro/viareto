@@ -1,6 +1,5 @@
 //! The window that writes and tries a script.
 
-use viareto_core::catalog::is_built;
 use viareto_core::ports::{ScriptError, ScriptOutput};
 use viareto_core::rules::SourceMatch;
 use viareto_core::target::Extra;
@@ -391,26 +390,4 @@ fn a_script_that_cannot_be_saved_stays_in_the_window() {
     bench.push("close");
     bench.push("save");
     assert_eq!(bench.links().script, "app");
-}
-
-#[test]
-fn the_text_says_whether_the_app_of_a_link_is_known() {
-    for platform in Platform::ALL {
-        let mut bench = Bench::on(platform, |_| {});
-        bench.press(Surface::TrayMenu, "settings", &[]);
-        bench.set("links", Change::Pressed(Vec::new()));
-        bench.set("edit-script", Change::Pressed(Vec::new()));
-        let text = format!("{:?}", bench.script.as_ref().unwrap().content);
-        let is_known = is_built("rules.source-apps", platform);
-        assert_eq!(
-            text.contains("the name of the app"),
-            is_known,
-            "{platform:?}"
-        );
-        assert_eq!(
-            text.contains("does not know here"),
-            !is_known,
-            "{platform:?}"
-        );
-    }
 }
