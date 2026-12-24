@@ -236,7 +236,11 @@ mod linux {
     /// Every control of the samples that the user sees is there, with the
     /// name of its key.
     fn the_samples_are_drawn(bench: &mut Bench) {
-        assert_eq!(bench.probe.missing_symbols(), [""; 0]);
+        // Many symbols are missing in the themes of other desktops, and GTK
+        // takes the name of one that is not there when it knows none.
+        for theme in ["Adwaita", "not there"] {
+            assert_eq!(bench.probe.missing_symbols(theme), [""; 0], "{theme}");
+        }
         for surface in FORMS {
             bench.open(surface, samples::content(surface));
             for page in bench.form().pages {

@@ -33,7 +33,7 @@ const SYSTEMS: [(&str, &str, &str); 8] = [
     ("opensuse/tumbleweed", ".rpm", "x11"),
     ("ubuntu:24.04", ".tar.gz", "x11"),
     ("fedora:45", ".rpm", "gnome"),
-    ("fedora:45", ".rpm", "plasma"),
+    ("ubuntu:26.04", ".deb", "plasma"),
 ];
 
 /// A rule for a second browser, and one for a browser that is not there.

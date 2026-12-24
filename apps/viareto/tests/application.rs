@@ -68,7 +68,7 @@ mod on {
             eprintln!("skipped: it needs VIARETO_TEST_SCREEN");
             return;
         }
-        let cases: [(&str, fn()); 5] = [
+        let cases: [(&str, fn()); 6] = [
             ("a link opens without windows", a_link_opens_without_windows),
             (
                 "a click starts the application",
@@ -83,6 +83,7 @@ mod on {
                 a_local_page_opens_by_the_rules,
             ),
             ("a copied link gets tidy", a_copied_link_gets_tidy),
+            ("it ends while it starts", it_ends_while_it_starts),
         ];
         for (name, case) in cases {
             case();
@@ -352,6 +353,22 @@ mod on {
             }
         }
         is_fine(&resident.end());
+    }
+
+    /// An installer can come at any moment, also before there is a window that
+    /// could hear it.
+    fn it_ends_while_it_starts() {
+        let desk = Desk::new();
+        for pause in [0, 50, 200, 500, 1000, 3000] {
+            let resident = desk.command(PROGRAM, &["--resident"]).spawn().unwrap();
+            let mut resident = Resident(Some(resident));
+            thread::sleep(Duration::from_millis(pause));
+            is_fine(&desk.run(&["--before-update"]));
+            let mut child = resident.0.take().unwrap();
+            let status = child.try_wait().unwrap();
+            assert!(status.is_some(), "it still runs after {pause} ms");
+            is_fine(&child.wait_with_output().unwrap());
+        }
     }
 
     /// Eight programs at once bring a link each.

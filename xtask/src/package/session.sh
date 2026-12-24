@@ -5,8 +5,8 @@
 # usage: session.sh x11|gnome|plasma COMMAND [ARGUMENT...]
 #        session.sh picture FILE      takes a picture of the session around it
 #
-# What the programs of the session say goes to $KEEP/session.log. The picture is FILE.png, and FILE.xwd under
-# X11, where no other program is needed for it.
+# What the programs of the session say goes to $KEEP/session.log. The picture is
+# FILE.png, and FILE.xwd under X11, where no other program is needed for it.
 set -u
 
 picture() {
@@ -27,6 +27,14 @@ wait_for() {
     echo "FAILED to start the session $SESSION"
     tail -n 40 "$KEEP/session.log" | sed 's/^/    /'
     exit 1
+}
+# What the programs that the bus starts have to know.
+tell_the_bus() { dbus-update-activation-environment --all 2>/dev/null; }
+is_without_overview() {
+    shell="gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method"
+    $shell org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive '<false>' &&
+        sleep 1 &&
+        $shell org.freedesktop.DBus.Properties.Get org.gnome.Shell OverviewActive | grep false
 }
 # These desktops want to know about the login, and a container has none.
 login() {
@@ -74,15 +82,19 @@ gnome)
     export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-9
     login
     gsettings set org.gnome.shell welcome-dialog-last-shown-version 99
+    # It would say that it cannot lock the screen.
+    gsettings set org.gnome.desktop.notifications show-banners false
     gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode --wayland-display "$WAYLAND_DISPLAY" \
         >>"$KEEP/session.log" 2>&1 &
     wait_for gdbus wait --session --timeout 1 org.gnome.Shell.Screenshot
+    # It starts with the overview of all windows.
+    wait_for is_without_overview
     ;;
 plasma)
     export XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_SESSION_TYPE=wayland
     login
-    # KWin 6.8 crashes when it takes a picture without a screen. So it is a
-    # window of Sway, which takes the picture.
+    # KWin gives its pictures to few programs. So it is a window of Sway, which
+    # takes them.
     cat >"$XDG_RUNTIME_DIR/sway.conf" <<END
 output HEADLESS-1 resolution 1400x1000
 default_border none
@@ -91,15 +103,16 @@ END
         sway -c "$XDG_RUNTIME_DIR/sway.conf" >>"$KEEP/session.log" 2>&1 &
     export AROUND=wayland-1
     wait_for test -S "$XDG_RUNTIME_DIR/$AROUND"
-    WAYLAND_DISPLAY=$AROUND KWIN_COMPOSE=Q kwin_wayland --width 1400 --height 1000 --socket wayland-9 \
+    # KWin would start the portals of the desktop before they have a display.
+    WAYLAND_DISPLAY=$AROUND KWIN_COMPOSE=Q QT_NO_XDG_DESKTOP_PORTAL=1 kwin_wayland --width 1400 --height 1000 --socket wayland-9 \
         --no-lockscreen >>"$KEEP/session.log" 2>&1 &
     export WAYLAND_DISPLAY=wayland-9 QT_QPA_PLATFORM=wayland
     wait_for test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+    tell_the_bus
     plasmashell --no-respawn >>"$KEEP/session.log" 2>&1 &
     wait_for gdbus wait --session --timeout 1 org.kde.plasmashell
     ;;
 esac
-# For the programs that the bus starts.
-dbus-update-activation-environment --all 2>/dev/null
+tell_the_bus
 export IN_SESSION=1
 "$@"

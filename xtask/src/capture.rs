@@ -10,9 +10,11 @@ use serde_json::{Value, json};
 use crate::container::{self, Container, has_failed};
 use crate::{Result, cargo_command, git, package, read, target_folder};
 
-/// The desktops for Linux, and the name of each in a picture.
-const DESKTOPS: [(&str, &str); 2] = [("gnome", "linux-gnome"), ("plasma", "linux-kde")];
-const IMAGE: &str = "fedora:45";
+/// The desktops for Linux, the name of each in a picture, and where it runs.
+const DESKTOPS: [(&str, &str, &str); 2] = [
+    ("gnome", "linux-gnome", "fedora:45"),
+    ("plasma", "linux-kde", "ubuntu:26.04"),
+];
 const SCRIPT: (&str, &str) = ("capture.sh", include_str!("package/capture.sh"));
 
 /// The pictures of one system.
@@ -123,9 +125,9 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
     }
     fs::copy(program, checks.join("pictures"))?;
     let mut all = Vec::new();
-    for (desktop, name) in DESKTOPS {
+    for (desktop, name, image) in DESKTOPS {
         let command = ["/checks/capture.sh", desktop, name];
-        let container = Container::new(IMAGE, platform, &command)?;
+        let container = Container::new(image, platform, &command)?;
         container.put(&checks, "/checks")?;
         let said = container.run()?;
         let kept = folder.join(format!("{name}-kept"));

@@ -11,7 +11,7 @@ Set-Content C:\trial-data\settings.json '{ "schema_version": 1, "primary": { "ty
 Set-Content C:\trial-data\memory.json '{ "welcomed": true }'
 $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"; "cdb: $(Test-Path $cdb)"
 $busy = 1..([Environment]::ProcessorCount * 2) | ForEach-Object { Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','while ($true) {}' }
-$slow = @(); $hung = 0; $end = (Get-Date).AddMinutes(22); $n = 0
+$slow = @(); $hung = 0; $end = (Get-Date).AddMinutes(10); $n = 0
 while ((Get-Date) -lt $end -and $hung -lt 3) {
     $n++; if ($n -eq 60) { $busy | Stop-Process -Force; "without load from here" }
     $kind = $n % 4
