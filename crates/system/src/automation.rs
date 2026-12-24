@@ -32,13 +32,31 @@ pub(crate) fn run(
     let path = file
         .to_str()
         .ok_or_else(|| PortError::new(format!("{} is not a readable path", folder.display())))?;
-    let mut command = prepare(path)?;
+    start(prepare(path)?, Stdio::null(), limit)
+}
+
+/// What a program prints, when it ends in time.
+#[cfg(target_os = "macos")]
+pub(crate) fn output(command: Command, limit: Duration) -> Result<Vec<u8>, PortError> {
+    let failed = |error: std::io::Error| PortError::new(error.to_string());
+    let mut output = tempfile::tempfile().map_err(failed)?;
+    start(command, output.try_clone().map_err(failed)?.into(), limit)?;
+    let mut text = Vec::new();
+    output
+        .seek(SeekFrom::Start(0))
+        .and_then(|_| output.read_to_end(&mut text))
+        .map_err(failed)?;
+    Ok(text)
+}
+
+/// Starts a program and waits for its end.
+fn start(mut command: Command, output: Stdio, limit: Duration) -> Result<(), PortError> {
     // A pipe would hold up a program that writes more than fits into it.
     let mut errors = tempfile::tempfile().ok();
     let own = errors.as_ref().and_then(|errors| errors.try_clone().ok());
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(output)
         .stderr(own.map_or_else(Stdio::null, Stdio::from));
     #[cfg(unix)]
     {
@@ -109,7 +127,8 @@ fn said(errors: &mut File) -> Option<String> {
     errors.seek(SeekFrom::Start(0)).ok()?;
     errors.take(MOST_WORDS).read_to_end(&mut text).ok()?;
     let text = String::from_utf8_lossy(&text);
-    let mut lines = text.lines().map(str::trim);
+    // The message goes on after it, with a full stop of its own.
+    let mut lines = text.lines().map(|line| line.trim().trim_end_matches('.'));
     lines.find(|line| !line.is_empty()).map(str::to_owned)
 }
 
@@ -226,7 +245,7 @@ mod tests {
             assert_eq!(error("exit 3"), "it ended with exit code 3");
             assert_eq!(
                 error("echo; echo 'No such list.' >&2; exit 1"),
-                "it ended with exit code 1: No such list."
+                "it ended with exit code 1: No such list"
             );
             // More than fits into a pipe holds nobody up.
             assert_eq!(
@@ -241,6 +260,20 @@ mod tests {
                     .to_string()
                     .contains("/no/such/program")
             );
+        }
+
+        #[test]
+        #[cfg(target_os = "macos")]
+        fn what_a_program_prints_comes_in_time_or_not_at_all() {
+            let print = |text: &str, limit: Duration| {
+                let mut command = Command::new("/bin/sh");
+                command.args(["-c", text]);
+                output(command, limit)
+            };
+            let names = print("printf 'a\\nb\\n'", Duration::from_secs(20)).unwrap();
+            assert_eq!(names, b"a\nb\n");
+            let error = print("echo a; sleep 600", Duration::from_secs(1)).unwrap_err();
+            assert_eq!(error.to_string(), "it did not end within 1 seconds");
         }
 
         #[test]

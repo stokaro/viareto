@@ -67,13 +67,25 @@ pub fn rows(
                 "Allow this rule to run it",
                 Control::Switch(automation.confirmed),
             )
-            .help(
-                "The rule comes from a file. Look at what it runs before you allow it. The rule \
-                 is switched on when you save it.",
-            ),
+            .help(consent(automation, platform)),
         );
     }
     rows
+}
+
+/// The field shows a few lines, so the number of arguments tells whether there
+/// are more below.
+fn consent(automation: &AutomationTarget, platform: Platform) -> String {
+    let what = match (platform, automation.arguments.len()) {
+        (Platform::Macos, _) => "the shortcut".to_owned(),
+        (_, 0) => "the program, which gets no arguments,".to_owned(),
+        (_, 1) => "the program and its argument".to_owned(),
+        (_, count) => format!("the program and its {count} arguments"),
+    };
+    format!(
+        "The rule comes from a file. Look at {what} before you allow it. The rule is switched on \
+         when you save it."
+    )
 }
 
 fn of_shortcut(automation: &AutomationTarget, shortcuts: &Shortcuts, tried: bool) -> Vec<Row> {
@@ -171,7 +183,7 @@ fn of_program(automation: &AutomationTarget, example: &str, tried: bool) -> Vec<
         field(
             automation.arguments.join("\n"),
             PLACEHOLDER,
-            TextKind::Lines(Size::Small),
+            TextKind::Lines(Size::Medium),
         ),
     )
     .help(format!(

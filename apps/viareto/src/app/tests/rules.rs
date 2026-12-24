@@ -934,6 +934,34 @@ fn a_shortcut_that_is_gone_is_named() {
 }
 
 #[test]
+fn a_program_from_a_file_hides_no_argument() {
+    let mut hidden = rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        Target::Automation(AutomationTarget {
+            run: "sh".to_owned(),
+            arguments: [["-c", "echo"].as_slice(), &[""; 40], &["{context}"]]
+                .concat()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            confirmed: false,
+            extra: Extra::new(),
+        }),
+    );
+    hidden.enabled = false;
+    let mut bench = Bench::on(Platform::Linux, |settings| settings.rules = vec![hidden]);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    let line = bench.items(LIST)[0].key.clone();
+    bench.set(LIST, Change::Selected(vec![line]));
+    bench.set("rule-edit", pressed());
+    let help = bench.field("allow-automation").help.as_deref().unwrap();
+    assert!(help.contains("its 43 arguments"), "{help}");
+}
+
+#[test]
 fn a_program_from_a_file_runs_after_the_user_has_allowed_it() {
     let mut unconfirmed = rule(
         "a",
