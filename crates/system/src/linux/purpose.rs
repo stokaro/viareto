@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
+use viareto_core::link::Link;
 use viareto_core::ports::{PortError, STAY_SWITCH};
 
 use super::registration::{NAME, ask_bus};
@@ -73,7 +74,7 @@ impl Shared {
             .map_err(|error| io::Error::other(error.to_string()))?;
         Ok(Shared {
             app,
-            links: data.urls,
+            links: links(data.urls),
         })
     }
 
@@ -86,6 +87,17 @@ impl Shared {
         // An app that has gone needs no answer.
         let _ = writeln!(self.app, "{answer}");
     }
+}
+
+/// KDE's add-on for browsers puts the text that a page shares next to its
+/// link. Without a link the text stays, so that the user learns what is wrong.
+fn links(mut shared: Vec<String>) -> Vec<String> {
+    let is_link =
+        |text: &String| !text.contains(char::is_whitespace) && Link::from_argument(text).is_ok();
+    if shared.iter().any(is_link) {
+        shared.retain(is_link);
+    }
+    shared
 }
 
 /// Starts the application, which goes on when this program and the one that
@@ -162,6 +174,16 @@ mod tests {
         assert_eq!(answer, "{\"output\":{},\"percent\":100}\n");
         let (_, answer) = share(bytes.clone(), bytes.len(), Some("no browser"));
         assert_eq!(answer, "{\"error\":100,\"errorText\":\"no browser\"}\n");
+    }
+
+    #[test]
+    fn the_text_next_to_a_link_is_no_link() {
+        let of = |shared: &[&str]| links(shared.iter().map(|text| (*text).to_owned()).collect());
+        let link = "https://a.example/";
+        assert_eq!(of(&[link, "Read this"]), [link]);
+        assert_eq!(of(&[link, "Note: read this"]), [link]);
+        assert_eq!(of(&["Read this"]), ["Read this"]);
+        assert_eq!(of(&[]), [""; 0]);
     }
 
     #[test]

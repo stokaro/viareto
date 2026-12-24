@@ -1,5 +1,9 @@
 //! The class that macOS makes for each use of the share menu.
 //!
+//! The app that shares gets the view of this class in a sheet, and learns of a
+//! failure when there is none. The view is empty, and the request ends before
+//! the sheet appears.
+//!
 //! # Safety
 //!
 //! - An app hands over its items on threads of its own. What the threads share
@@ -14,8 +18,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{ClassType as _, Message as _, define_class};
-use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+use objc2::{ClassType as _, MainThreadOnly, Message as _, define_class, msg_send};
+use objc2_app_kit::{
+    NSRunningApplication, NSView, NSViewController, NSWorkspace, NSWorkspaceOpenConfiguration,
+};
 use objc2_foundation::{
     NSArray, NSBundle, NSCocoaErrorDomain, NSData, NSError, NSExtensionContext, NSExtensionItem,
     NSExtensionRequestHandling, NSItemProvider, NSSecureCoding, NSString, NSURL,
@@ -29,17 +35,27 @@ unsafe extern "C" {
 }
 
 define_class!(
-    // SAFETY: NSObject has no rules for subclasses, and the class has no
-    // `Drop`. The method has the signature of its protocol.
-    #[unsafe(super(NSObject))]
+    // SAFETY: a subclass may bring its view in `loadView`, and the class has
+    // no `Drop`. The methods have the signatures of the system.
+    #[unsafe(super(NSViewController))]
+    #[thread_kind = MainThreadOnly]
     #[name = "ViaretoShare"]
     struct Share;
+
+    impl Share {
+        #[unsafe(method(loadView))]
+        fn load_view(&self) {
+            self.setView(&NSView::new(self.mtm()));
+        }
+    }
 
     unsafe impl NSObjectProtocol for Share {}
 
     unsafe impl NSExtensionRequestHandling for Share {
         #[unsafe(method(beginRequestWithExtensionContext:))]
         fn begin(&self, context: &NSExtensionContext) {
+            // SAFETY: the method of the superclass has the same signature.
+            unsafe { msg_send![super(self), beginRequestWithExtensionContext: context] }
             gather(context);
         }
     }

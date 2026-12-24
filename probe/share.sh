@@ -3,6 +3,7 @@
 mkdir -p pics; sw_vers -productVersion
 cargo xtask bundle > pics/bundle.log 2>&1 || { tail -30 pics/bundle.log; exit 1; }
 swiftc -o share probe/share.swift 2>&1 | grep error
+mkdir -p Sharer.app/Contents/MacOS; cp share Sharer.app/Contents/MacOS/share; printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>share</string><key>CFBundleIdentifier</key><string>com.example.sharer</string><key>CFBundleName</key><string>Sharer</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > Sharer.app/Contents/Info.plist; codesign --force --sign - Sharer.app; SH=$PWD/Sharer.app/Contents/MacOS/share
 log=$PWD/links.txt; fake="/Applications/Viareto Test Browser.app"; register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 printf 'on open location link\n do shell script "echo " & quoted form of link & " >> %s"\nend open location\n' "'$log'" > fake.applescript
 osacompile -s -o "$fake" fake.applescript; plutil -replace CFBundleIdentifier -string com.example.fake "$fake/Contents/Info.plist"; plutil -replace LSUIElement -bool true "$fake/Contents/Info.plist"; plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' "$fake/Contents/Info.plist"; codesign --force --sign - "$fake"; "$register" -f "$fake"
@@ -12,17 +13,19 @@ ditto target/bundle/Viareto.app /Applications/Viareto.app; "$register" -f /Appli
 /Applications/Viareto.app/Contents/MacOS/viareto-cli primary set --app com.example.fake; /Applications/Viareto.app/Contents/MacOS/viareto-cli primary
 A=/Applications/Viareto.app/Contents/PlugIns/ViaretoShare.appex
 see() { echo "-- $1"; pluginkit -m -v -i com.stokaro.viareto.share; pluginkit -m -v -i com.stokaro.viareto.safari; }
-sleep 5; see "registered"; "$register" -dump | grep -n 'ViaretoShare\|viareto.share\|viareto.safari' | head
-pluginkit -a "$A"; echo "add: $?"; sleep 3; see "added by hand"
-open -g /Applications/Viareto.app; sleep 5; see "started"; pkill -x viareto
-sudo log show --last 6m --info --debug --style compact --predicate 'process == "pkd" OR process == "pluginkit" OR (process == "lsd" AND eventMessage CONTAINS "iareto")' > pics/pkd.log 2>&1; grep -i 'iareto' pics/pkd.log | cut -c1-420 | head -40
-echo "== list"; ./share list https://a.example/ | grep -i viareto; pluginkit -e use -i com.stokaro.viareto.share; sleep 2; echo "== list, turned on"; ./share list https://a.example/ | grep -i viareto
+open -g /Applications/Viareto.app; sleep 5; see "started"; pkill -x viareto; sleep 1
+echo "== list"; $SH list https://a.example/ | grep -i viareto; pluginkit -e use -i com.stokaro.viareto.share; sleep 2; echo "== list, turned on"; $SH list https://a.example/ | grep -i viareto
 sudo log stream --style compact --predicate 'process == "viareto-share" OR (process == "pkd" AND eventMessage CONTAINS "viareto") OR (subsystem == "com.apple.sharing" AND eventMessage CONTAINS[c] "viareto")' > pics/system.log 2>&1 & STREAM=$!
-sleep 2; echo "== share while Viareto does not run"; ./share send 'https://a.example/one?x=1&y=+#part' & P=$!; sleep 5; screencapture -x pics/sending.png; wait $P; sleep 6; cat "$log"; pgrep -fl viareto
-echo "== share two"; ./share send https://a.example/two https://b.example/three; sleep 5; cat "$log"
+sleep 2; echo "== share while Viareto does not run"; $SH send 'https://a.example/one?x=1&y=+#part' & P=$!; for i in $(seq 10 40); do screencapture -x pics/s$i.png; done; wait $P; sleep 6; cat "$log"; pgrep -fl viareto
+echo "== share two"; $SH send https://a.example/two https://b.example/three; sleep 5; cat "$log"
 echo "== history"; cat "$D/history.json" | head -c 1500; echo; /Applications/Viareto.app/Contents/MacOS/viareto-cli history 2>/dev/null | head
-./share menu https://a.example/ & P=$!; sleep 5; screencapture -x pics/menu.png; wait $P
+$SH menu https://a.example/ & P=$!; sleep 5; screencapture -x pics/menu.png; wait $P
 sudo kill $STREAM; grep -v 'share\[.*CoreUI\|AppKit:' pics/system.log | cut -c1-260 | head -60
 ls ~/Library/Logs/DiagnosticReports | head; cp ~/Library/Logs/DiagnosticReports/* pics/ 2>/dev/null
+echo "== Safari"; mkdir -p web; echo '<title>Gold page</title><h1>A page</h1>' > web/gold.html; (cd web && exec python3 -m http.server 8125 >/dev/null 2>&1) & W=$!
+open -a Safari http://localhost:8125/gold.html; sleep 12
+osascript -e 'tell application "System Events" to tell process "Safari"' -e 'set frontmost to true' -e 'click menu item "Share…" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell' & P=$!; sleep 5; screencapture -x pics/safari.png; kill $P 2>/dev/null
+osascript -e 'tell application "System Events" to tell process "Safari" to get name of menu items of menu 1 of menu bar item "File" of menu bar 1'
+kill $W
 find ~/Library -iname '*viareto*' -prune 2>/dev/null
 true
