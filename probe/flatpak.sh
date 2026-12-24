@@ -19,14 +19,14 @@ R
   cargo build -q -p viareto -p viareto-cli && cargo build -q -p viareto-system --example login || exit 1
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   for V in 50 49 48; do flatpak install --user -y --noninteractive flathub org.gnome.Platform//$V > t/runtime.log 2>&1 && break; done; echo "  runtime $V: $(tail -1 t/runtime.log)"
-  A=t/app; mkdir -p $A/files/bin $A/files/share/applications $A/export $A/var/tmp; cp target/debug/viareto target/debug/viareto-cli target/debug/examples/login $A/files/bin/
+  A=t/app; mkdir -p $A/files/bin $A/files/share/applications $A/var/tmp; cp target/debug/viareto target/debug/viareto-cli target/debug/examples/login $A/files/bin/
   printf '[Application]\nname=com.stokaro.viareto\nruntime=org.gnome.Platform/x86_64/%s\nsdk=org.gnome.Sdk/x86_64/%s\ncommand=viareto\n' $V $V > $A/metadata
   printf '[Desktop Entry]\nType=Application\nName=Viareto\nExec=viareto %%u\nCategories=Network;\n' > $A/files/share/applications/com.stokaro.viareto.desktop
   flatpak build-finish $A --command=viareto --share=network --share=ipc --socket=wayland --socket=fallback-x11 2>&1 | tail -2
-  flatpak build-export -q t/repo $A 2>&1 | tail -2; flatpak install --user -y --noninteractive --no-gpg-verify ./t/repo com.stokaro.viareto 2>&1 | tail -2
-  flatpak remote-add --user --no-gpg-verify own t/repo 2>&1; flatpak install --user -y --noninteractive own com.stokaro.viareto 2>&1 | tail -2; flatpak list --user | cut -c1-150
+  flatpak build-export t/repo $A 2>&1 | tail -2; flatpak build-update-repo t/repo 2>&1 | tail -1
+  flatpak remote-add --user --no-gpg-verify own file://$PWD/t/repo 2>&1; flatpak install --user -y --noninteractive own com.stokaro.viareto 2>&1 | tail -2; flatpak list --user | cut -c1-150
   sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
-  export XDG_RUNTIME_DIR=$PWD/t/run; mkdir -p -m 700 $XDG_RUNTIME_DIR; INSIDE=1 exec dbus-run-session -- bash probe/flatpak.sh
+  export XDG_RUNTIME_DIR=$PWD/t/run; mkdir -p -m 700 $XDG_RUNTIME_DIR; INSIDE=1 exec dbus-run-session -- bash probe/flatpak.sh 2> pics/session.log
 fi
 export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 99
