@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 59 | 12 | 0 |
-| Windows | 59 | 7 | 5 |
-| Linux | 54 | 12 | 5 |
+| macOS | 60 | 11 | 0 |
+| Windows | 60 | 6 | 5 |
+| Linux | 55 | 11 | 5 |
 
 ## Routing links
 
@@ -20,7 +20,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Open the link somewhere when its target fails<br>`routing.fallback` | When a profile, an app or a shortcut target cannot be used, the link opens in the default browser and a message says why. | Built | Built | Built |
 | Take several links in one request<br>`routing.several-links` | The services, the share extension, the URL scheme and the automation actions accept several links at once. | Built | Built | Built |
 | Never loop a link<br>`routing.loop-guard` | A link that an app hands over is not sent back to the same app, and the router never opens a link in itself. | Built | Built | Built |
-| Route local web pages like links<br>`routing.web-files` | Registers for HTML and XHTML documents and for file links, and forwards them like web links. | Planned ([#39](https://github.com/stokaro/viareto/issues/39)): Document types for HTML and XHTML and the file scheme | Planned ([#39](https://github.com/stokaro/viareto/issues/39)): File associations for .htm, .html and .xhtml | Planned ([#39](https://github.com/stokaro/viareto/issues/39)): The HTML and XHTML media types in the desktop entry |
+| Route local web pages like links<br>`routing.web-files` | Registers for HTML and XHTML documents and for file links, and forwards them like web links. | Built: Document types for HTML and XHTML | Built: File associations for .htm, .html, .shtml, .xht and .xhtml | Built: The HTML and XHTML media types in the desktop entry |
 
 ## Browser picker
 

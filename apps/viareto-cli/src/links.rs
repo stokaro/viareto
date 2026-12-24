@@ -21,7 +21,7 @@ use crate::opening::platform;
 use crate::{SCHEMA_VERSION, configuration, pretty};
 
 fn link(text: &str) -> Result<Link, Failure> {
-    Link::parse(text).map_err(|error| Failure::Failed(format!("{text}: {error}")))
+    Link::from_argument(text).map_err(|error| Failure::Failed(format!("{text}: {error}")))
 }
 
 fn links(arguments: &Parsed) -> Result<Vec<Link>, Failure> {

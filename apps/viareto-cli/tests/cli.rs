@@ -206,6 +206,34 @@ fn route_prints_the_decision_and_the_events() {
     );
 }
 
+/// The path of a page, as the system writes it, and its link.
+const PAGE: (&str, &str) = if cfg!(windows) {
+    (
+        r"C:\My Pages\a #1.html",
+        "file:///C:/My%20Pages/a%20%231.html",
+    )
+} else {
+    ("/My Pages/a #1.html", "file:///My%20Pages/a%20%231.html")
+};
+
+#[test]
+fn the_path_of_a_local_page_is_its_link() {
+    let (path, link) = PAGE;
+    let folder = path.strip_suffix("a #1.html").unwrap();
+    let settings = serde_json::json!({ "schema_version": 1,
+        "picker": { "skip_when_locked": false }, "rules": [{
+        "id": "p", "name": "Pages", "target": { "type": "prompt" },
+        "matchers": [{ "type": "prefix", "values": [folder] }] }] });
+    let settings = settings.to_string();
+    let decision = &json(&settings, &["route", "--json", path])["decisions"][0];
+    assert_eq!(decision["link"], link);
+    assert_eq!(decision["to"], "prompt");
+    let test = json(&settings, &["rules", "test", "--json", path]);
+    assert_eq!(test["matched"], "p", "{test}");
+    let cleaned = json(&settings, &["clean", "--json", path]);
+    assert_eq!(cleaned["links"][0]["cleaned"], link);
+}
+
 #[test]
 fn route_names_the_source_and_reports_a_destination_that_is_gone() {
     let document = json(

@@ -30,6 +30,14 @@ A rule has link matchers, source apps, or both. With both, one matcher and one s
 
 A matcher can list several values; one of them has to fit. All types compare the link without its scheme, without a user name and password, and without a leading `www.`. `domain`, `hostname`, `prefix` and `contains` ignore case. An internationalized host matches in its readable form and in its `xn--` form. `domain` and `hostname` accept a port, as in `localhost:3000`; without one, every port matches.
 
+### Local web pages
+
+An HTML or XHTML page that is opened in the file manager is a link too, such as `file:///Users/me/Reports/a%20page.html`. Viareto does not unwrap, expand, clean or upgrade it. Rules and scripts see it.
+
+It is compared by its path. The value of `prefix` can be a folder the way the system writes it, for example `/Users/me/Reports/` or `C:\Users\me\Reports\`. `contains` and `regex` see the path with `/` between the folders and `%20` for a space, on Windows with a `/` before the drive: `/C:/Users/me/Reports/a%20page.html`. `domain` and `hostname` match no local page.
+
+An app that is not a browser gets a local page only through a rule. A [`viareto:` command](url-scheme.md) cannot give a file to one.
+
 ### Regular expressions
 
 The engine is Rust's [`regex`](https://docs.rs/regex/latest/regex/#syntax). It takes time in proportion to the length of the link, so no expression can hang a click. In exchange it has no look-around (`(?=…)`, `(?!…)`, `(?<=…)`) and no backreferences (`\1`), which the reference application's engine has. An expression that uses them is reported as an error when the rule is checked and never when a link is clicked.

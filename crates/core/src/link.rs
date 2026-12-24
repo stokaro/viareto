@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use percent_encoding::percent_decode_str;
 use url::{Host, Url};
 
 /// The scheme of Viareto's own commands. A link with it is never routed.
@@ -55,6 +56,10 @@ impl Link {
         if text.is_empty() {
             return Err(LinkError::Empty);
         }
+        // The drive of a path on Windows, and not a scheme.
+        if starts_with_drive(text) {
+            return Err(LinkError::NotALink("it is the path of a file".to_owned()));
+        }
         let url = Url::parse(text).map_err(|error| LinkError::NotALink(error.to_string()))?;
         if REFUSED_SCHEMES.contains(&url.scheme()) {
             return Err(LinkError::RefusedScheme(url.scheme().to_owned()));
@@ -81,7 +86,6 @@ impl Link {
     /// Reads what the system passes to a program that opens links: a link, or
     /// the full path of a file.
     pub fn from_argument(text: &str) -> Result<Link, LinkError> {
-        // `C:\page.html` would be a link with the scheme `c`.
         let path = std::path::Path::new(text);
         if path.is_absolute()
             && let Ok(url) = Url::from_file_path(path)
@@ -171,19 +175,23 @@ impl Comparable {
         let rest = uppercase_escapes(&url[url::Position::BeforePath..]);
         let host = link.host().map(|host| strip_www(host).to_owned());
         let port = url.port();
+        let readable = if link.is_file() {
+            Cow::Owned(decode_path(&rest))
+        } else {
+            decode_readable(&rest)
+        };
         let Some(host) = host else {
-            let unicode = decode_readable(&rest);
             return Comparable {
                 host: None,
                 port: None,
-                unicode: (unicode != rest).then(|| unicode.into_owned()),
+                unicode: (readable != rest).then(|| readable.into_owned()),
                 ascii: rest.into_owned(),
             };
         };
         let suffix = port.map_or_else(String::new, |port| format!(":{port}"));
         let ascii = format!("{host}{suffix}{rest}");
         let (readable_host, _) = idna::domain_to_unicode(&host);
-        let unicode = format!("{readable_host}{suffix}{}", decode_readable(&rest));
+        let unicode = format!("{readable_host}{suffix}{readable}");
         Comparable {
             host: Some(host),
             port,
@@ -292,6 +300,9 @@ impl TextPattern {
     /// are from the link. `None` when nothing is left to compare.
     pub fn prefix(text: &str) -> Option<TextPattern> {
         let text = text.trim();
+        if let Some(path) = windows_path(text) {
+            return TextPattern::any(&path);
+        }
         let text = match text.split_once("://") {
             Some((scheme, rest)) if is_scheme(scheme) => rest,
             _ => text,
@@ -319,6 +330,20 @@ impl TextPattern {
         link.ascii().to_lowercase().contains(&self.ascii)
             || link.unicode().to_lowercase().contains(&self.unicode)
     }
+}
+
+fn starts_with_drive(text: &str) -> bool {
+    matches!(text.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
+}
+
+/// A path as Windows writes it, in the form that a file link has: `/C:/a` for
+/// `C:\a`, and `server/a` for `\\server\a`.
+fn windows_path(text: &str) -> Option<String> {
+    let path = text.replace('\\', "/");
+    if starts_with_drive(text) && path[2..].starts_with('/') {
+        return Some(format!("/{path}"));
+    }
+    text.starts_with(r"\\").then(|| path[2..].to_owned())
 }
 
 /// `lowercase` is already in lowercase.
@@ -409,6 +434,15 @@ fn encode_non_ascii(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// The address of a file with the characters that its path has. Only spaces
+/// stay escaped, as they are in a [`TextPattern`].
+fn decode_path(address: &str) -> String {
+    let end = address.find(['?', '#']).unwrap_or(address.len());
+    let (path, rest) = address.split_at(end);
+    let path = percent_decode_str(path).decode_utf8_lossy();
+    path.replace(' ', "%20") + rest
+}
+
 /// Turns escapes of characters outside ASCII into the characters. Escapes of
 /// ASCII stay, because `%2F` and `/` do not mean the same in a link.
 fn decode_readable(text: &str) -> Cow<'_, str> {
@@ -481,7 +515,16 @@ mod tests {
 
     #[test]
     fn text_that_is_not_a_link_is_refused() {
-        for text in ["--new-window", "-P", "example.com", "a b", "/etc/passwd"] {
+        for text in [
+            "--new-window",
+            "-P",
+            "example.com",
+            "a b",
+            "/etc/passwd",
+            r"C:\page.html",
+            "c:/page.html",
+            "C:page.html",
+        ] {
             assert!(
                 matches!(Link::parse(text), Err(LinkError::NotALink(_))),
                 "{text}"

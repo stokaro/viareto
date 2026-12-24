@@ -288,7 +288,24 @@ fn the_test_names_the_condition_that_matched() {
             "{kind}"
         );
     }
+    // A local page, by its path and by its link.
+    let (folder, page) = if cfg!(windows) {
+        (r"C:\pages\", r"C:\pages\a #1.html")
+    } else {
+        ("/pages/", "/pages/a #1.html")
+    };
+    bench.edit("matcher/0/kind", chosen("prefix"));
+    bench.edit("matcher/0/value", typed(folder));
+    let by_start = format!("The rule matches by the start {folder}.");
+    assert_eq!(result(&mut bench, page), by_start);
+    let link = if cfg!(windows) {
+        "file:///C:/pages/b"
+    } else {
+        "file:///pages/b"
+    };
+    assert_eq!(result(&mut bench, link), by_start);
     // A mistake in one condition does not hide what the other one does.
+    bench.edit("matcher/0/kind", chosen("regex"));
     bench.edit("matcher/0/value", typed("("));
     bench.edit("matcher-add", pressed());
     bench.edit("matcher/1/value", typed("other.example"));
