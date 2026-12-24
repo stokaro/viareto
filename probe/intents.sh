@@ -59,7 +59,16 @@ c.execute("update ZSHORTCUT set ZACTIONCOUNT=? where Z_PK=?", (len(actions), pk)
 c.execute("update ZSHORTCUTACTIONS set ZDATA=? where ZSHORTCUT=?", (plistlib.dumps(actions, fmt=plistlib.FMT_BINARY), pk)); c.commit()
 P
 NAME=$(shortcuts list | head -1)
-go() { python3 fill.py $1; echo "== $1"; rm -f out.txt; lim 40 shortcuts run "$NAME" --output-path out.txt; echo "exit $?"; [ -e out.txt ] && { cat out.txt; echo; }; shot $1; }
+cat > click.swift <<'SW'
+import CoreGraphics
+import Foundation
+let b = CGDisplayBounds(CGMainDisplayID()); let a = CommandLine.arguments.dropFirst().compactMap { Double($0) }
+let at = CGPoint(x: b.width * a[0], y: b.height * a[1]); print("click \(at) of \(b.size)")
+for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(150000) }
+SW
+swiftc -o click click.swift 2>&1 | grep error
+case $(sw_vers -productVersion) in 15*) AT="0.638 0.627";; *) AT="0.597 0.303";; esac
+go() { python3 fill.py $1; echo "== $1"; rm -f out.txt; lim 60 shortcuts run "$NAME" --output-path out.txt & P=$!; for i in 1 2 3 4 5; do sleep 4; kill -0 $P 2>/dev/null || break; shot $1-asks; ./click $AT; done; wait $P; echo "exit $?"; [ -e out.txt ] && { cat out.txt; echo; }; }
 go get; echo "served: $(cat served.txt)"
 kill $V; rm -f "$D/run/try.sock"; pkill -x viareto; sleep 2; go get; sleep 3; pgrep -lx viareto
 go open; go filter; go on; sleep 4; shot on; go off; sleep 4
