@@ -98,12 +98,13 @@ fn a_switch_is_on_or_off() {
 }
 
 #[test]
-fn the_extension_says_who_it_is() {
+fn the_parts_of_viareto_say_who_they_are() {
     let by = |text: &str| opening(text).channel();
     assert_eq!(by(&format!("viareto:open?url={PAGE}")), Channel::UrlScheme);
     let from = |name: &str| format!("viareto:open?url={PAGE}&from={name}");
     assert_eq!(by(&from("extension")), Channel::Extension);
-    for name in ["", "1", "click", "Extension"] {
+    assert_eq!(by(&from("share")), Channel::Share);
+    for name in ["", "1", "click", "services", "Extension"] {
         assert_eq!(
             read(&from(name)),
             Err(Refusal::UnknownSender(name.to_owned())),
@@ -117,7 +118,13 @@ fn the_extension_says_who_it_is() {
         sent.links[0],
         Link::parse("https://example.com/a%20b?x=1&y=ü#part").unwrap()
     );
-    let twice = from("extension") + "&from=extension";
+    // The text that crates/platform-macos/src/share.rs expects.
+    let shared = opening(
+        "viareto:open?url=https%3A%2F%2Fexample.com%2F%3Fa%3D1%26b%3D%2B%23part&url=https%3A%2F%2Fb.example%2F%25C3%25BC&from=share",
+    );
+    let links = ["https://example.com/?a=1&b=+#part", "https://b.example/%C3%BC"];
+    assert_eq!(shared.links, links.map(|link| Link::parse(link).unwrap()));
+    let twice = from("extension") + "&from=share";
     assert_eq!(read(&twice), Err(Refusal::Twice("from")));
 }
 

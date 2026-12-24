@@ -13,9 +13,15 @@ use crate::{Options, Result, cargo, extension, run, target_folder};
 const INFO: &str = "apps/viareto/macos/Info.plist";
 const ICON: &str = "apps/viareto/macos/Viareto.icns";
 const SAFARI_INFO: &str = "apps/viareto/macos/Safari.plist";
-const SAFARI_RIGHTS: &str = "apps/viareto/macos/Safari.entitlements";
+const SHARE_INFO: &str = "apps/viareto/macos/Share.plist";
+/// What the extensions may do.
+const RIGHTS: &str = "apps/viareto/macos/Extension.entitlements";
 const SAFARI_PROGRAM: &str = "viareto-safari";
 const SAFARI: &str = "Contents/PlugIns/ViaretoSafari.appex";
+/// The program of the extension for the share menu, and the crate with it.
+pub const SHARE_PROGRAM: &str = "viareto-share";
+pub const SHARE_CRATE: &str = "viareto-platform-macos";
+const SHARE: &str = "Contents/PlugIns/ViaretoShare.appex";
 /// The desktop program is the one that the bundle starts.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
 /// The oldest macOS for the programs. The property lists say the same.
@@ -28,7 +34,15 @@ pub fn bundle(root: &Path, options: &Options) -> Result<()> {
     cargo(
         root,
         options,
-        &["build", "-p", "viareto", "-p", "viareto-cli"],
+        &[
+            "build",
+            "-p",
+            "viareto",
+            "-p",
+            "viareto-cli",
+            "-p",
+            SHARE_CRATE,
+        ],
     )?;
     let target = target_folder(root);
     let mut built = target.clone();
@@ -51,7 +65,7 @@ pub fn bundle(root: &Path, options: &Options) -> Result<()> {
 }
 
 /// Puts the application together, without a signature. `programs` is the
-/// folder with the two programs.
+/// folder with the two programs and the one of the share menu.
 pub fn assemble(root: &Path, programs: &Path, architectures: &[&str], bundle: &Path) -> Result<()> {
     if bundle.exists() {
         fs::remove_dir_all(bundle)?;
@@ -65,7 +79,23 @@ pub fn assemble(root: &Path, programs: &Path, architectures: &[&str], bundle: &P
     write_info(root, INFO, &contents)?;
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
+    share(root, programs, &bundle.join(SHARE))?;
     safari(root, architectures, &bundle.join(SAFARI))
+}
+
+/// The extension for the share menu.
+fn share(root: &Path, programs: &Path, bundle: &Path) -> Result<()> {
+    let contents = bundle.join("Contents");
+    for folder in ["MacOS", "Resources"] {
+        fs::create_dir_all(contents.join(folder))?;
+    }
+    fs::copy(
+        programs.join(SHARE_PROGRAM),
+        contents.join("MacOS").join(SHARE_PROGRAM),
+    )?;
+    // The menu shows the icon of the extension, not the application's.
+    fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
+    write_info(root, SHARE_INFO, &contents)
 }
 
 /// The extension for Safari, which macOS finds inside the application.
@@ -104,12 +134,13 @@ pub enum Signature {
 
 /// Signs from the inside to the outside.
 pub fn sign(root: &Path, bundle: &Path, signature: &Signature) -> Result<()> {
-    let extension = bundle.join(SAFARI);
-    let rights = root.join(SAFARI_RIGHTS);
+    let [safari, share] = [SAFARI, SHARE].map(|extension| bundle.join(extension));
+    let rights = root.join(RIGHTS);
     let rights = rights.to_str().ok_or("the path is not UTF-8")?;
     let program = bundle.join("Contents/MacOS/viareto-cli");
     for (what, more) in [
-        (extension.as_path(), &["--entitlements", rights][..]),
+        (safari.as_path(), &["--entitlements", rights][..]),
+        (&share, &["--entitlements", rights]),
         (&program, &[]),
         (bundle, &[]),
     ] {
@@ -196,24 +227,47 @@ mod tests {
     }
 
     #[test]
-    fn the_extension_belongs_to_the_application() {
+    fn the_extensions_belong_to_the_application() {
         let root = crate::workspace_root().unwrap();
-        let info = fs::read_to_string(root.join(SAFARI_INFO)).unwrap();
-        let info = filled(&info, "0.1.0-dev").unwrap();
-        assert!(says_oldest(&info));
         // macOS takes only an identifier that begins with the application's.
-        for value in [
-            "0.1.0",
-            "com.stokaro.viareto.safari",
-            "com.apple.Safari.web-extension",
-            SAFARI_PROGRAM,
+        for (info, values) in [
+            (
+                SAFARI_INFO,
+                [
+                    "com.stokaro.viareto.safari",
+                    "com.apple.Safari.web-extension",
+                    SAFARI_PROGRAM,
+                ],
+            ),
+            (
+                SHARE_INFO,
+                [
+                    "com.stokaro.viareto.share",
+                    "com.apple.share-services",
+                    SHARE_PROGRAM,
+                ],
+            ),
         ] {
-            assert!(
-                info.contains(&format!("<string>{value}</string>")),
-                "{value}"
-            );
+            let info = fs::read_to_string(root.join(info)).unwrap();
+            let info = filled(&info, "0.1.0-dev").unwrap();
+            assert!(says_oldest(&info));
+            for value in values.into_iter().chain(["0.1.0"]) {
+                assert!(
+                    info.contains(&format!("<string>{value}</string>")),
+                    "{value}"
+                );
+            }
         }
-        let rights = fs::read_to_string(root.join(SAFARI_RIGHTS)).unwrap();
+        // The shell compares the folder with the one of a sender.
+        let shell = root.join("crates/platform-macos/src");
+        let code = fs::read_to_string(shell.join("share.rs")).unwrap();
+        assert!(code.contains(&format!("\"{SHARE}\"")));
+        // macOS makes an object of the class that the property list names.
+        let class = fs::read_to_string(shell.join("native/share.rs")).unwrap();
+        let info = fs::read_to_string(root.join(SHARE_INFO)).unwrap();
+        assert!(class.contains("#[name = \"ViaretoShare\"]"));
+        assert!(info.contains("<string>ViaretoShare</string>"));
+        let rights = fs::read_to_string(root.join(RIGHTS)).unwrap();
         assert!(rights.contains("com.apple.security.app-sandbox"));
     }
 

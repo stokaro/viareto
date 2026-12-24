@@ -8,11 +8,7 @@
 use std::path::PathBuf;
 
 use viareto_core::browsers;
-use viareto_core::link::OWN_SCHEME;
-use viareto_core::ports::{
-    Availability, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
-};
-use viareto_core::rules::file::EXTENSION;
+use viareto_core::ports::{Availability, DefaultBrowser, NextStep, PortError, Registration};
 use viareto_core::target::AppId;
 use windows_registry::CURRENT_USER;
 
@@ -22,27 +18,35 @@ use super::{System, ffi};
 const NAME: &str = "Viareto";
 const CLIENT: &str = r"Software\Clients\StartMenuInternet\Viareto";
 const APPS: &str = r"Software\RegisteredApplications";
-/// The classes for links and for files.
-const LINK: &str = "ViaretoURL";
-const FILE: &str = "ViaretoHTML";
-/// Every class. Windows finds the program for `viareto:` by the class with the
-/// name of the scheme, without a choice by the user.
-const CLASSES: &[(&str, &str)] = &[
-    (LINK, "Viareto Link"),
-    (FILE, "Viareto HTML Document"),
-    RULES,
-    (OWN_SCHEME, "URL:Viareto Command"),
+/// Every value of the registration: the key, the name and the text. The
+/// installer writes the same ones, so they are in a file. In it `@PROGRAM@` is
+/// the path of the program. The last value makes the registration count.
+///
+/// Windows finds the program for `viareto:` by the class with the name of the
+/// scheme, and the one for a file with rules by its ending. Nothing else opens
+/// these two, so the user has no choice to make.
+const VALUES: &str = include_str!("../../windows/registration.json");
+/// The keys that are Viareto's alone.
+const OWN_KEYS: &[&str] = &[
+    r"Software\Classes\ViaretoURL",
+    r"Software\Classes\ViaretoHTML",
+    r"Software\Classes\ViaretoRules",
+    r"Software\Classes\viareto",
+    r"Software\Classes\.viareto-rules",
+    CLIENT,
 ];
-/// The class for a file with rules. Nothing else opens one, so the ending
-/// names its class itself, and the user has nothing to choose.
-const RULES: (&str, &str) = ("ViaretoRules", "Viareto Rules");
-const FILES: &[&str] = &[".htm", ".html", ".shtml", ".xht", ".xhtml"];
 
 const SETTINGS: &str = "ms-settings:defaultapps?registeredAppUser=Viareto";
 
-/// The key for the ending of a file with rules.
-fn ending() -> String {
-    format!(r"Software\Classes\.{EXTENSION}")
+/// The values for a program at this path.
+fn values(program: &str) -> Vec<(String, String, String)> {
+    let values: Vec<(String, String, String)> =
+        serde_json::from_str(VALUES).expect("the file with the registration is a list");
+    let filled = |text: String| text.replace("@PROGRAM@", program);
+    let values = values.into_iter();
+    values
+        .map(|(key, name, text)| (key, name, filled(text)))
+        .collect()
 }
 
 /// Registers a program as a browser of this user. No administrator is
@@ -83,51 +87,10 @@ impl Registrar {
 
     /// Everything Windows needs to offer Viareto as a browser.
     fn write(&self) -> Result<(), PortError> {
-        let program = self.program.display().to_string();
-        let icon = format!("{program},0");
-        let open = format!(r#""{program}" {OPEN_SWITCH} "%1""#);
-        for &(class, label) in CLASSES {
-            let key = format!(r"Software\Classes\{class}");
-            self.set(&key, "", label)?;
-            if class != FILE && class != RULES.0 {
-                self.set(&key, "URL Protocol", "")?;
-            }
-            self.set(&format!(r"{key}\DefaultIcon"), "", &icon)?;
-            self.set(&format!(r"{key}\shell\open\command"), "", &open)?;
+        for (key, name, text) in values(&self.program.display().to_string()) {
+            self.set(&key, &name, &text)?;
         }
-        self.set(&ending(), "", RULES.0)?;
-        self.set(CLIENT, "", NAME)?;
-        self.set(&format!(r"{CLIENT}\DefaultIcon"), "", &icon)?;
-        self.set(
-            &format!(r"{CLIENT}\shell\open\command"),
-            "",
-            &format!(r#""{program}""#),
-        )?;
-        let capabilities = format!(r"{CLIENT}\Capabilities");
-        self.set(&capabilities, "ApplicationName", NAME)?;
-        self.set(&capabilities, "ApplicationIcon", &icon)?;
-        self.set(
-            &capabilities,
-            "ApplicationDescription",
-            "Opens each link in the browser you choose",
-        )?;
-        self.set(
-            &format!(r"{capabilities}\StartMenu"),
-            "StartMenuInternet",
-            NAME,
-        )?;
-        for scheme in ["http", "https"] {
-            self.set(&format!(r"{capabilities}\URLAssociations"), scheme, LINK)?;
-        }
-        for extension in FILES {
-            self.set(
-                &format!(r"{capabilities}\FileAssociations"),
-                extension,
-                FILE,
-            )?;
-        }
-        // Last, because this makes the registration count.
-        self.set(APPS, NAME, &capabilities)
+        Ok(())
     }
 
     fn delete(&self) -> Result<(), PortError> {
@@ -140,9 +103,7 @@ impl Registrar {
         {
             apps.remove_value(NAME).map_err(failed)?;
         }
-        let classes = CLASSES.iter();
-        let classes = classes.map(|(class, _)| format!(r"Software\Classes\{class}"));
-        for path in classes.chain([ending(), CLIENT.to_owned()]) {
+        for path in OWN_KEYS {
             let path = format!("{}{path}", self.root);
             if CURRENT_USER.open(&path).is_ok() {
                 CURRENT_USER.remove_tree(&path).map_err(failed)?;
@@ -212,7 +173,39 @@ impl Registration for Registrar {
 mod tests {
     use super::*;
     use crate::registered;
-    use viareto_core::ports::Catalog as _;
+    use viareto_core::link::OWN_SCHEME;
+    use viareto_core::ports::{Catalog as _, OPEN_SWITCH};
+    use viareto_core::rules::file::EXTENSION;
+
+    #[test]
+    fn the_file_fits_the_program() {
+        let values = values("PROGRAM");
+        let text = |key: &str, name: &str| {
+            let mut found = values
+                .iter()
+                .filter(|value| value.0 == key && value.1 == name);
+            let value = found.next().map(|value| value.2.as_str());
+            assert!(found.next().is_none(), "{key} {name}");
+            value
+        };
+        let open = format!(r#""PROGRAM" {OPEN_SWITCH} "%1""#);
+        for class in ["ViaretoURL", "ViaretoHTML", "ViaretoRules", OWN_SCHEME] {
+            let command = format!(r"Software\Classes\{class}\shell\open\command");
+            assert_eq!(text(&command, ""), Some(open.as_str()), "{class}");
+        }
+        let ending = format!(r"Software\Classes\.{EXTENSION}");
+        assert_eq!(text(&ending, ""), Some("ViaretoRules"));
+        assert_eq!(
+            text(APPS, NAME),
+            Some(format!(r"{CLIENT}\Capabilities").as_str())
+        );
+        assert_eq!(values.last().unwrap().0, APPS);
+        // Whatever is written goes away again.
+        for (key, ..) in &values[..values.len() - 1] {
+            let is_own = |own: &&str| key == *own || key.starts_with(&format!(r"{own}\"));
+            assert!(OWN_KEYS.iter().any(is_own), "{key}");
+        }
+    }
 
     #[test]
     fn a_registration_is_complete_and_leaves_nothing_behind() {
@@ -227,7 +220,7 @@ mod tests {
         let app = &registered[0];
         assert_eq!(app.found.id, NAME.into());
         assert_eq!(app.found.path, program);
-        assert_eq!(app.class.as_deref(), Some(LINK));
+        assert_eq!(app.class.as_deref(), Some("ViaretoURL"));
         assert_eq!(
             registered::arguments(&app.command, "https://a.example/ --x \"y\""),
             [OPEN_SWITCH, "https://a.example/ --x \"y\""]
@@ -257,14 +250,7 @@ mod tests {
         registrar.write().unwrap();
         registrar.delete().unwrap();
         assert!(system.registered().is_empty());
-        for path in [
-            CLIENT,
-            r"Software\Classes\ViaretoURL",
-            r"Software\Classes\ViaretoHTML",
-            r"Software\Classes\viareto",
-            r"Software\Classes\ViaretoRules",
-            r"Software\Classes\.viareto-rules",
-        ] {
+        for path in OWN_KEYS {
             assert!(
                 CURRENT_USER.open(format!(r"{root}\{path}")).is_err(),
                 "{path}"

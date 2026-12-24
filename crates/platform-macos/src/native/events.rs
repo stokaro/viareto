@@ -272,8 +272,18 @@ impl Delegate {
                 ..Arrived::default()
             };
         }
+        // The extension for the share menu does not learn in which app the
+        // user is.
+        let is_shared = process.and_then(program).is_some_and(|path| {
+            path.ancestors()
+                .any(|folder| folder.ends_with(crate::share::BUNDLE))
+        });
         Arrived {
-            sender: self.sender(process),
+            sender: if is_shared {
+                self.in_front()
+            } else {
+                self.sender(process)
+            },
             ..Arrived::default()
         }
     }

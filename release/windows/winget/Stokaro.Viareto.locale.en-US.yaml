@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: Stokaro.Viareto
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: Stokaro
+PublisherUrl: https://github.com/stokaro
+PublisherSupportUrl: https://github.com/stokaro/viareto/issues
+PackageName: Viareto
+PackageUrl: https://github.com/stokaro/viareto
+License: PolyForm-Strict-1.0.0 and MIT
+LicenseUrl: https://github.com/stokaro/viareto/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Stokaro
+ShortDescription: Opens each link in the browser, browser profile or desktop app that your rules choose
+Description: |-
+  Viareto is a link router. It becomes the default browser, takes every link
+  you click outside a browser, and opens it where it belongs: in a browser, a
+  browser profile, a private window, or the desktop app of the service. Rules
+  decide, or a picker asks.
+Moniker: viareto
+Tags:
+- browser
+- default-browser
+- links
+- url
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

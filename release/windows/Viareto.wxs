@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The installer for Windows. cargo xtask package builds it with WiX 5.0.2.
+  docs/decisions/windows-packages.md has the reasons.
+
+  xtask defines:
+    Payload  the folder with the files to install
+    Version  the version without the part for a build before the release
+    Icon     the icon of the program
+    Older    only for the check of an upgrade: one more file, which has to go
+  and writes Registration.wxs from crates/system/windows/registration.json.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- This scope installs for one user without an administrator, and into the
+       folder that Windows has for such programs. -->
+  <Package Name="Viareto"
+           Manufacturer="Stokaro"
+           Version="$(Version)"
+           UpgradeCode="F33F0321-0ACC-48A3-A43B-D24FAB99BA78"
+           Scope="perUserOrMachine"
+           Language="1033"
+           Compressed="yes">
+    <SummaryInformation Description="Viareto, a link router for the desktop" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- The old version goes first, in the same transaction. A build of the
+         same version takes the place of the one before it. -->
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Viareto is installed. Uninstall it before you install this one." />
+    <!-- Files with an equal version count too, when Windows looks which
+         programs have to end. -->
+    <Property Id="REINSTALLMODE" Value="emus" />
+
+    <!-- The registration as a browser is the user's own, as Viareto itself
+         writes it. -->
+    <Launch Condition="Installed OR NOT ALLUSERS"
+            Message="Viareto installs for the current user only. Run the installer without ALLUSERS and MSIINSTALLPERUSER." />
+    <Property Id="WINDOWSBUILD" Secure="yes">
+      <RegistrySearch Id="WindowsBuild"
+                      Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR WINDOWSBUILD &gt;= 17763"
+            Message="Viareto needs Windows 10 version 1809 or later." />
+
+    <Icon Id="Viareto.ico" SourceFile="$(Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="Viareto.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/stokaro/viareto" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/stokaro/viareto/issues" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Viareto" />
+    </StandardDirectory>
+
+    <Feature Id="Viareto" Title="Viareto" AllowAbsent="no">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentGroupRef Id="StartMenu" />
+      <ComponentGroupRef Id="Registration" />
+    </Feature>
+
+    <!-- Before the files go, Viareto ends the running application and takes
+         its entry for the start at login away. It asks about the settings
+         when the user can answer: Settings starts the uninstallation with
+         little more than a progress bar, which is level 3, and so does
+         /passive, which asks nothing. DELETESETTINGS=1 deletes them without a
+         question, and an uninstallation without windows keeps them. -->
+    <Property Id="DELETESETTINGS" Secure="yes" />
+    <Property Id="LeaveSettings" Value="keep" />
+    <SetProperty Action="AskAboutSettings" Id="LeaveSettings" Value="ask"
+                 After="CostFinalize" Sequence="execute" Condition="UILevel &gt;= 3 AND NOT MsiUIProgressOnly" />
+    <SetProperty Action="DeleteSettings" Id="LeaveSettings" Value="delete"
+                 After="AskAboutSettings" Sequence="execute" Condition="DELETESETTINGS = 1" />
+    <CustomAction Id="Leave" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-removal [LeaveSettings]"
+                  Execute="immediate" Return="ignore" />
+    <!-- An installation with windows ends with Viareto on the screen, and an
+         update with Viareto beside the clock. The old one ends before that,
+         or Windows would ask the user to close it. Without windows, Windows
+         ends the running program and starts it again. All of this is in the
+         sequence that the service runs: from the other one, Windows on ARM64
+         starts no program that it does not wait for (error 1631). -->
+    <CustomAction Id="EndOld" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-update"
+                  Execute="immediate" Return="ignore" />
+    <CustomAction Id="Start" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot;"
+                  Execute="immediate" Return="asyncNoWait" />
+    <CustomAction Id="StartAgain" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --resident"
+                  Execute="immediate" Return="asyncNoWait" />
+
+    <InstallExecuteSequence>
+      <Custom Action="Leave" Before="InstallValidate"
+              Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="EndOld" Before="Leave"
+              Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND UILevel &gt;= 3" />
+      <Custom Action="Start" After="InstallFinalize"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND UILevel &gt;= 5" />
+      <Custom Action="StartAgain" After="Start"
+              Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND UILevel &gt;= 3" />
+    </InstallExecuteSequence>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Component Id="Application">
+        <File Id="ViaretoExe" Source="$(Payload)\viareto.exe" KeyPath="yes" />
+      </Component>
+      <Files Include="$(Payload)\**">
+        <Exclude Files="$(Payload)\viareto.exe" />
+        <!-- It is about the archive. -->
+        <Exclude Files="$(Payload)\README.txt" />
+      </Files>
+<?ifdef Older ?>
+      <Component Id="OlderFile">
+        <File Id="OlderFile" Source="$(Payload)\README.txt" Name="older.txt" KeyPath="yes" />
+      </Component>
+<?endif ?>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="StartMenu" Directory="ProgramMenuFolder">
+      <Component Id="Shortcut" Guid="3729C28F-D372-4A38-96ED-7C620E56FE95">
+        <Shortcut Id="Viareto"
+                  Name="Viareto"
+                  Description="Opens each link in the browser you choose"
+                  Target="[INSTALLFOLDER]viareto.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Stokaro\Viareto" Name="Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
