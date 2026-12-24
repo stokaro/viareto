@@ -62,6 +62,8 @@ actions = {
  "start": lambda: [own("StartPrimaryBrowser")], "start2": lambda: [own("StartAlternativeBrowser")],
  "startthis": lambda: [own("StartBrowser", browser=entity(rest[0]))],
  "clean": lambda: (lambda a: [a, own("OpenLinks", links=[value(one(a, "Links"))], browser=entity("com.example.fake"))])(own("CleanLinks", links=links)),
+ "blank": lambda: [own("OpenLinks", links=[" "], browser="com.example.fake")],
+ "blankclean": lambda: [own("CleanLinks", links=[" "])],
  "clean1": lambda: (lambda a: [a, own("OpenLinks", links=value(one(a, "Links")), browser=entity("com.example.fake"))])(own("CleanLinks", links=links)),
  "contextlink": lambda: (lambda a: [a, own("OpenLinks", links=value(one(a, "Link from a Rule", "link")), browser=entity("com.example.fake"))])(own("ReadContext", file=value({"Type": "ExtensionInput"}))),
  "context": lambda: with_answer(own("ReadContext", file={"Value": {"Type": "ExtensionInput"}, "WFSerializationType": "WFTextTokenAttachment"}), "app", "keys", "rule", "opened", "channel", "background"),
@@ -86,10 +88,10 @@ echo "== learn"; python3 fill.py open com.example.fake; open "shortcuts://open-s
 NAME=$(shortcuts list | head -1)
 go() { [ $1 = as-it-is ] || python3 fill.py "$@"; echo "== $* $(date +%T)"; rm -rf out*; : > "$log"; lim 40 shortcuts run "$NAME" $INPUT --output-path out.txt & P=$!; for i in 1 2 3 4 5; do for s in 1 2 3; do sleep 1; kill -0 $P 2>/dev/null || break 2; done; shot $1-asks; for at in $AT; do ./click ${at%:*} ${at#*:}; done; done; wait $P; echo "exit $?"; for o in out*; do [ -e "$o" ] && { echo "[$o]"; cat "$o"; echo; }; done; rm -rf out*; sleep 2; cat "$log"; }
 primary() { $CLI primary; }
-if [ $1 = short ]; then sudo log config --mode "level:debug" --subsystem com.apple.appintents; sudo log config --mode "level:debug" --subsystem com.apple.shortcuts; go get; log stream --level debug --style compact --predicate 'process IN {"BackgroundShortcutRunner","linkd","viareto-shortcuts"} OR subsystem == "com.stokaro.viareto"' > pics/detail.log 2>&1 & M=$!; sleep 2; go set com.google.Chrome; primary; kill $M; go startthis com.example.fake; go clean; go clean1; go openprimary; INPUT="--input-path context.json"; echo '{"schema_version":1,"opened":1798128282505,"link":"https://a.example/x","arrived":"https://a.example/x?utm_source=1","channel":"click","source":null,"keys":[],"rule":{"id":"a","name":"Read later"},"background":true}' > context.json; go contextlink; kill $L; exit 0; fi
+if [ $1 = short ]; then sudo log config --mode "level:debug" --subsystem com.apple.appintents; sudo log config --mode "level:debug" --subsystem com.apple.shortcuts; go get; log stream --level debug --style compact --predicate 'process IN {"BackgroundShortcutRunner","linkd","viareto-shortcuts"} OR subsystem == "com.stokaro.viareto"' > pics/detail.log 2>&1 & M=$!; sleep 2; go set com.google.Chrome; primary; kill $M; go startthis com.example.fake; go clean1; go blank; go blankclean; go openprimary; INPUT="--input-path context.json"; echo '{"schema_version":1,"opened":1798128282505,"link":"https://a.example/x","arrived":"https://a.example/x?utm_source=1","channel":"click","source":null,"keys":[],"rule":{"id":"a","name":"Read later"},"background":true}' > context.json; go contextlink; kill $L; exit 0; fi
 echo "== as chosen"; : > "$log"; go get; go set com.google.Chrome; primary; go set private:com.google.Chrome; primary; go set picker; primary; go set com.example.fake; primary
 go set2 com.apple.Safari; $CLI alternative; go get2
-go open com.example.fake; go open com.example.fake background; go clean; go clean1; go openprimary; go open "Viareto Test Browser"
+go open com.example.fake; go open com.example.fake background; go clean1; go blank; go blankclean; go openprimary; go open "Viareto Test Browser"
 echo "== nothing runs"; pkill -x viareto; sleep 1; go get; pgrep -lx viareto; shot after-start
 $CLI alternative set --app com.example.fake > /dev/null; pkill -f 'Viareto Test Browser'; go start; pkill -f 'Viareto Test Browser'; go start2; pkill -f 'Viareto Test Browser'; go startthis com.example.fake
 lim 25 true; go open com.example.gone
@@ -102,6 +104,6 @@ go on; sleep 5; primary; pkill -x viareto; sleep 1; go off; sleep 12; primary; p
 python3 fill.py open com.example.fake; open "shortcuts://open-shortcut?name=New%20Shortcut"; sleep 6; front Shortcuts; shot editor; lim 20 osascript -e 'tell application "Shortcuts" to quit'
 open "x-apple.systempreferences:com.apple.Focus-Settings.extension"; sleep 8; front "System Settings"
 lim 40 osascript -e 'tell application "System Events" to tell process "System Settings" to get {role, name, description} of every UI element of entire contents of window 1' 2>&1 | cut -c1-500
-shot settings; ./click 0.60 0.16; sleep 4; shot settings1; ./click 0.60 0.82; sleep 5; shot filter; ./click 0.595 0.38; sleep 3; shot filter-list; for i in 1 2 3 4 5 6 7 8; do lim 5 osascript -e 'tell application "System Events" to key code 121'; done; sleep 1; shot settings2
+shot settings; ./click 0.60 0.16; sleep 4; shot settings1; ./click 0.60 0.82; sleep 5; shot filter; ./click 0.595 0.38; sleep 3; shot filter-list; lim 9 osascript -e 'tell application "System Events" to keystroke "Firefox"'; sleep 1; key 36; sleep 3; shot filter-chosen; key 36; sleep 3; shot settings2; lim 20 osascript -e 'tell application "System Settings" to quit'; sleep 2; echo "== chosen in System Settings"; primary; go on; sleep 5; primary; go off; sleep 5; primary
 kill $L; grep -a 'viareto-shortcuts\[' pics/system.log | grep -i 'fail\|error\|deny' | cut -c1-300 | head
 true
