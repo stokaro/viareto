@@ -422,12 +422,6 @@ fn browsers() -> Page {
                     "fn",
                 )
                 .help("Many apps give Shift and Option a meaning of their own in a click."),
-                switch(
-                    "physical-key",
-                    "Read the key from the keyboard itself",
-                    false,
-                )
-                .help("For keyboards that do not report Fn with a click."),
             ]),
             Section::new(vec![Row::new(
                 "shown",

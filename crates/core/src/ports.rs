@@ -307,6 +307,22 @@ pub trait SourceApps {
     /// The app that the user chose by its file, with the identity that
     /// [`SourceApps::source`] gives it. It does not have to take links.
     fn source_at(&self, path: &Path) -> Option<App>;
+
+    /// How often the answer is a guess here.
+    fn guesses(&self) -> Guesses {
+        Guesses::Sometimes
+    }
+}
+
+/// How often the app of a click is a guess from the window in front.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Guesses {
+    /// Nobody tells which window that is.
+    Never,
+    #[default]
+    Sometimes,
+    /// The desktop hides the sender of most links.
+    Mostly,
 }
 
 /// Reads the modifier keys the user holds now.

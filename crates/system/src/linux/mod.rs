@@ -85,6 +85,7 @@ pub struct System {
     lists: Vec<PathBuf>,
     /// The programs that the session bus starts find the display.
     has_bus: bool,
+    is_plasma: bool,
     /// The right to come to the front that came with the click.
     activation_token: Option<String>,
 }
@@ -138,11 +139,10 @@ impl System {
             .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
             .collect();
         names.push("mimeapps.list".to_owned());
+        let desktops = desktops.to_string_lossy();
+        let is_plasma = desktops.split(':').any(|name| name == "KDE");
         // These two tell the bus where the display is when they start.
-        let has_bus = desktops
-            .to_string_lossy()
-            .split(':')
-            .any(|name| ["GNOME", "KDE"].contains(&name));
+        let has_bus = is_plasma || desktops.split(':').any(|name| name == "GNOME");
         let lists = config
             .iter()
             .cloned()
@@ -165,6 +165,7 @@ impl System {
             config,
             home,
             has_bus,
+            is_plasma,
             activation_token: activation_token(),
         }
     }

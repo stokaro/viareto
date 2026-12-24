@@ -31,10 +31,7 @@ const MAP: &[(&str, Shown)] = &[
     ),
     (
         "routing.alternative-browser",
-        At(&[(
-            Settings,
-            &["alternative", "alternative-key", "physical-key"],
-        )]),
+        At(&[(Settings, &["alternative", "alternative-key"])]),
     ),
     ("routing.fallback", At(&[(Log, &["events"])])),
     (
