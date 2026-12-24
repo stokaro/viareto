@@ -90,6 +90,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # The terminal of the machine would be behind the menu.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           $colors = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
           foreach ($light in 1, 0) {
             Set-ItemProperty $colors AppsUseLightTheme $light -Type DWord

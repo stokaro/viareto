@@ -95,15 +95,15 @@ fn everything() -> Result<Vec<(u32, String)>> {
     Ok(all)
 }
 
-/// The other processes of this session that run from this file.
-fn others(program: &Path) -> Result<Vec<Process>> {
+/// Adds the other processes of this session that run from this file, without
+/// those that are there already.
+fn find_others(program: &Path, others: &mut Vec<Process>) -> Result<()> {
     let this = std::process::id();
     let session_of_this = session(this);
     let file = program.file_name().unwrap_or_default();
-    let mut others = Vec::new();
     for (number, name) in everything()? {
-        if number == this || !file.eq_ignore_ascii_case(&name) || session(number) != session_of_this
-        {
+        let is_known = number == this || others.iter().any(|process| process.number == number);
+        if is_known || !file.eq_ignore_ascii_case(&name) || session(number) != session_of_this {
             continue;
         }
         // One that cannot be opened has ended, or belongs to another user.
@@ -115,7 +115,7 @@ fn others(program: &Path) -> Result<Vec<Process>> {
             others.push(process);
         }
     }
-    Ok(others)
+    Ok(())
 }
 
 /// The window of each application that hears an installer, whatever file it
@@ -140,10 +140,14 @@ fn windows() -> Vec<(u32, HWND)> {
 pub fn end(program: &Path, limit: Duration) -> bool {
     let start = Instant::now();
     let mut asked = Vec::new();
+    // A process on its way out has no path any more, and still holds its
+    // files. So one that was found stays here until it has ended.
+    let mut others = Vec::new();
     loop {
-        let Ok(others) = others(program) else {
+        others.retain(|process: &Process| !process.has_ended(Duration::ZERO));
+        if find_others(program, &mut others).is_err() {
             return false;
-        };
+        }
         let Some(first) = others.first() else {
             return true;
         };
