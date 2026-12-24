@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Keeps a virtual pointer on a compositor of wlroots and obeys lines of a
+FIFO: move X Y | down [CODE] | up [CODE]. The screen has 1400 x 1000."""
+import os, sys, time
+sys.path.insert(0, "/opt/pointer")
+from pywayland.client import Display
+from pywayland.protocol.wayland import WlSeat
+from proto.wlr_virtual_pointer_unstable_v1 import ZwlrVirtualPointerManagerV1
+
+display = Display(); display.connect()
+registry = display.get_registry(); found = {}
+def seen(registry, name, interface, version):
+    for kind in (WlSeat, ZwlrVirtualPointerManagerV1):
+        if kind.name == interface: found[interface] = registry.bind(name, kind, 1)
+registry.dispatcher["global"] = seen
+display.roundtrip()
+pointer = found["zwlr_virtual_pointer_manager_v1"].create_virtual_pointer(found["wl_seat"])
+display.roundtrip()
+path = sys.argv[1]
+if not os.path.exists(path): os.mkfifo(path)
+now = lambda: int(time.monotonic() * 1000) & 0xffffffff
+while True:
+    with open(path) as lines:
+        for line in lines:
+            what, *rest = line.split()
+            if what == "move": pointer.motion_absolute(now(), int(rest[0]), int(rest[1]), 1400, 1000)
+            else: pointer.button(now(), int(rest[0]) if rest else 0x110, 1 if what == "down" else 0)
+            pointer.frame(); display.roundtrip(); time.sleep(0.08)

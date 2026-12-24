@@ -1,6 +1,7 @@
 //! Viareto as the default browser on Linux: a desktop entry and the lists of
 //! default apps.
 
+use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write as _};
@@ -34,6 +35,8 @@ const RULES: &str = "application/x-viareto-rules";
 const TYPES: &str = "com.stokaro.viareto.xml";
 /// What tells the session bus how to start Viareto.
 const SERVICE: &str = "com.stokaro.viareto.service";
+/// A name for the moment in which Viareto looks what the bus knows.
+const CHECK: &str = "com.stokaro.viareto.Check";
 
 /// Registers a program as the browser of this user.
 #[derive(Clone, Debug)]
@@ -70,6 +73,7 @@ impl Registrar {
              Exec={} {OPEN_SWITCH} %u\n\
              Icon=com.stokaro.viareto\n\
              Terminal=false\n\
+             StartupNotify=true\n\
              Categories=Network;WebBrowser;\n\
              MimeType={};{OWN};{RULES};\n\
              {bus}\
@@ -109,8 +113,8 @@ impl Registrar {
         let (Some(file), Some(service)) = (self.service_file(), self.service()) else {
             return false;
         };
-        self.system.has_bus
-            && self.use_tools
+        self.use_tools
+            && (self.system.has_bus || bus_knows_display(&file))
             && replace(&file, &service).is_ok()
             && bus_knows_viareto()
     }
@@ -118,7 +122,7 @@ impl Registrar {
     fn remove_service(&self) {
         let file = self.service_file();
         if file.is_some_and(|file| fs::remove_file(file).is_ok()) && self.use_tools {
-            ask_bus("ReloadConfig");
+            ask_bus("ReloadConfig", &[]);
         }
     }
 
@@ -190,12 +194,13 @@ fn run(tool: &str, arguments: &[impl AsRef<OsStr>]) {
 
 /// Calls the session bus itself. `gdbus` belongs to the library through which
 /// the desktops open links.
-fn ask_bus(method: &str) -> Option<String> {
+fn ask_bus(method: &str, arguments: &[&str]) -> Option<String> {
     let answer = Command::new("gdbus")
         .args(["call", "--session", "--timeout", "3"])
         .args(["--dest", "org.freedesktop.DBus"])
         .args(["--object-path", "/org/freedesktop/DBus"])
         .args(["--method", &format!("org.freedesktop.DBus.{method}")])
+        .args(arguments)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -205,8 +210,59 @@ fn ask_bus(method: &str) -> Option<String> {
 }
 
 fn bus_knows_viareto() -> bool {
-    ask_bus("ReloadConfig").is_some()
-        && ask_bus("ListActivatableNames").is_some_and(|names| names.contains(&format!("'{NAME}'")))
+    ask_bus("ReloadConfig", &[]).is_some()
+        && ask_bus("ListActivatableNames", &[])
+            .is_some_and(|names| names.contains(&format!("'{NAME}'")))
+}
+
+/// Whether a program that the bus starts finds the display of this session.
+/// Nobody can ask the bus for its variables, so it starts a small program that
+/// writes them down. `service` is the file next to which the one for that
+/// program is.
+fn bus_knows_display(service: &Path) -> bool {
+    let own = |name| env::var(name).unwrap_or_default();
+    let Some(folder) = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
+        return false;
+    };
+    let answer = folder.join(format!("viareto-display-{}", std::process::id()));
+    let Some(text) = check(&answer) else {
+        return false;
+    };
+    let file = service.with_file_name(format!("{CHECK}.service"));
+    let is_known = replace(&file, &text).is_ok() && ask_bus("ReloadConfig", &[]).is_some();
+    if is_known {
+        // An error, because the program ends without a name on the bus.
+        ask_bus("StartServiceByName", &[CHECK, "0"]);
+    }
+    let said = fs::read_to_string(&answer).unwrap_or_default();
+    let _ = fs::remove_file(&answer);
+    let _ = fs::remove_file(&file);
+    ask_bus("ReloadConfig", &[]);
+    is_same_display(&said, &own("WAYLAND_DISPLAY"), &own("DISPLAY"))
+}
+
+/// The service that writes the displays that the bus knows to a file. `None`
+/// for a path that needs more than quotes.
+fn check(answer: &Path) -> Option<String> {
+    let answer = answer.to_str()?;
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+    answer.chars().all(is_plain).then(|| {
+        format!(
+            "[D-BUS Service]\nName={CHECK}\nExec=/bin/sh -c \
+             'echo \"$WAYLAND_DISPLAY/$DISPLAY\" > {answer}'\n"
+        )
+    })
+}
+
+/// The bus can still know the display of an earlier session. A program without
+/// a display, as over SSH, can only see that there is one.
+fn is_same_display(said: &str, wayland: &str, x11: &str) -> bool {
+    let (its_wayland, its_x11) = said.trim_end().rsplit_once('/').unwrap_or_default();
+    match (wayland, x11) {
+        ("", "") => !its_wayland.is_empty() || !its_x11.is_empty(),
+        ("", x11) => its_wayland.is_empty() && its_x11 == x11,
+        (wayland, _) => its_wayland == wayland,
+    }
 }
 
 /// <https://specifications.freedesktop.org/shared-mime-info/latest/>
@@ -464,6 +520,55 @@ mod tests {
                 .join(ENTRY)
                 .exists()
         );
+    }
+
+    #[test]
+    fn the_bus_is_used_only_with_the_display_of_this_session() {
+        let service = check(Path::new("/run/user/1000/viareto-display-7")).unwrap();
+        assert_eq!(
+            service,
+            "[D-BUS Service]\nName=com.stokaro.viareto.Check\nExec=/bin/sh -c \
+             'echo \"$WAYLAND_DISPLAY/$DISPLAY\" > /run/user/1000/viareto-display-7'\n"
+        );
+        assert_eq!(check(Path::new("/run/a user/x")), None);
+        assert_eq!(check(Path::new("/run/$HOME/x")), None);
+
+        // What the bus says, and the two displays of the program that asks.
+        for (said, wayland, x11, is_same) in [
+            ("wayland-1/:0\n", "wayland-1", ":0", true),
+            ("wayland-1/\n", "wayland-1", ":0", true),
+            ("/:0\n", "", ":0", true),
+            ("/:0\n", "wayland-1", ":0", false),
+            ("wayland-0/:0\n", "wayland-1", ":0", false),
+            ("wayland-0/:0\n", "", ":0", false),
+            ("/:1\n", "", ":0", false),
+            ("/\n", "wayland-1", "", false),
+            ("", "wayland-1", "", false),
+            // Over SSH.
+            ("/:0\n", "", "", true),
+            ("wayland-1/\n", "", "", true),
+            ("/\n", "", "", false),
+            ("", "", "", false),
+        ] {
+            assert_eq!(
+                is_same_display(said, wayland, x11),
+                is_same,
+                "{said:?} {wayland} {x11}"
+            );
+        }
+    }
+
+    /// GLib gives the token of a click only to an entry with this line.
+    #[test]
+    fn a_click_passes_its_token() {
+        let Desk { registrar, .. } = desk();
+        for has_service in [false, true] {
+            assert!(
+                registrar
+                    .entry(has_service)
+                    .contains("\nStartupNotify=true\n")
+            );
+        }
     }
 
     #[test]
