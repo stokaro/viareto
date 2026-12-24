@@ -71,8 +71,8 @@ const ALL: &[Unsure] = &[
     },
 ];
 
-/// Why most apps can only be guessed where
-/// [`mostly_guesses`](crate::ports::SourceApps::mostly_guesses) says so.
+/// Why most apps can only be guessed on a desktop with
+/// [`Guesses::Mostly`](crate::ports::Guesses::Mostly).
 /// Observed on Ubuntu 24.04 with Plasma 5 and systemd, 24 December 2026:
 /// Thunderbird was certain, and Konsole, Okular, Slack and LibreOffice were
 /// not.

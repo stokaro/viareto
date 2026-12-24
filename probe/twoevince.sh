@@ -29,5 +29,13 @@ one() { local name=$1; shift; echo "  $name: $*"; local before; before=$(wc -l <
   python3 -c 'import json, sys; print("    source:", json.load(open(sys.argv[1]))["links"][0].get("source"))' $W/data/history.json; xdotool windowclose $w; sudo kill $p; sleep 2; }
 systemctl --user --no-pager status app-com.stokaro.viareto@1.service 2>&1 | head -4; grep -c . "$A/com.stokaro.viareto.desktop"; grep DBus "$A/com.stokaro.viareto.desktop"
 echo "  gio open"; gio open https://a.example/gio; sleep 3; cat $W/got.txt; ls $W/data
-one org.gnome.Evince /usr/bin/evince $F/page.pdf; one evince_evince /snap/bin/evince $F/page.pdf; one org.gnome.Evince /usr/bin/evince $F/page.pdf
+echo "== the profile"; grep -n 'x,\|x ->\|include\|dbus' /etc/apparmor.d/usr.bin.evince | cut -c1-140 | head -80; grep -rn 'dbus' /etc/apparmor.d/abstractions/dbus-session /etc/apparmor.d/abstractions/dbus-session-strict | head; ls /etc/apparmor.d/abstractions/ubuntu-browsers.d /etc/apparmor.d/local | head -30; grep -n 'x,\|x ->' /etc/apparmor.d/abstractions/ubuntu-browsers | head -40
+CLI=$PWD/target/debug/viareto-cli
+echo "== a path in the home folder, no bus"; one org.gnome.Evince /usr/bin/evince $F/page.pdf
+again() { $CLI default-browser remove > /dev/null; systemctl --user stop app-com.stokaro.viareto@1.service; $1 default-browser set; grep 'Exec\|DBus' $A/com.stokaro.viareto.desktop; systemd-run --user -q --unit=app-com.stokaro.viareto@$RANDOM.service --setenv=VIARETO_DATA_DIR=$VIARETO_DATA_DIR $2 --resident; sleep 4; }
+sudo cp target/debug/viareto target/debug/viareto-cli /usr/bin/
+echo "== in /usr/bin, no bus"; again /usr/bin/viareto-cli /usr/bin/viareto; one org.gnome.Evince /usr/bin/evince $F/page.pdf; $CLI default-browser remove; pkill -x viareto
+export XDG_CURRENT_DESKTOP=GNOME; systemctl --user import-environment XDG_CURRENT_DESKTOP; dbus-update-activation-environment XDG_CURRENT_DESKTOP; mkdir -p ~/.local/share/dbus-1/services
+echo "== in the home folder, over the bus"; again $CLI $PWD/target/debug/viareto; one org.gnome.Evince /usr/bin/evince $F/page.pdf
+echo "== over the bus, the application does not run"; pkill -x viareto; sleep 2; one org.gnome.Evince /usr/bin/evince $F/page.pdf
 exit 0

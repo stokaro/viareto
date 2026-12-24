@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use viareto_core::browsers;
-use viareto_core::ports::{App, Catalog as _, SourceApps};
+use viareto_core::ports::{App, Catalog as _, Guesses, SourceApps};
 use viareto_core::request::{Confidence, Source, SourceApp};
 use viareto_core::target::AppId;
 
@@ -336,8 +336,14 @@ impl SourceApps for System {
 
     /// With systemd, Plasma starts the browser as a service of its own. Only
     /// the apps that use GLib go over the bus and keep their name.
-    fn mostly_guesses(&self) -> bool {
-        self.is_plasma
+    fn guesses(&self) -> Guesses {
+        if self.is_plasma {
+            Guesses::Mostly
+        } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            Guesses::Never
+        } else {
+            Guesses::Sometimes
+        }
     }
 }
 

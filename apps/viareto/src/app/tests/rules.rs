@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde_json::json;
 use viareto_core::link::Link;
+use viareto_core::ports::Guesses;
 use viareto_core::ports::fake::app;
 use viareto_core::request::Channel as Way;
 use viareto_core::rules::{Position, SourceMatch, file};
@@ -519,24 +520,30 @@ fn the_editor_says_which_app_can_only_be_guessed() {
 }
 
 #[test]
-fn the_editor_says_when_the_desktop_hides_most_apps() {
-    let mut bench = Bench::on(Platform::Linux, |_| {});
-    bench.system.mostly_guesses.set(true);
-    bench.press(Surface::TrayMenu, "settings", &[]);
-    bench.set("rules", pressed());
-    bench.set("rule-add", pressed());
-    let warns = |bench: &Bench| {
-        let editor = form(bench.editor.as_ref().unwrap());
-        find_row(editor, "unsure").is_some()
+fn the_editor_knows_how_often_the_desktop_leaves_a_guess() {
+    let has =
+        |bench: &Bench, row: &str| find_row(form(bench.editor.as_ref().unwrap()), row).is_some();
+    let with_an_app = |guesses| {
+        let mut bench = Bench::on(Platform::Linux, |_| {});
+        bench.system.guesses.set(guesses);
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("rules", pressed());
+        bench.set("rule-add", pressed());
+        // A rule for every app needs no name.
+        assert!(!has(&bench, "unsure"));
+        bench.edit("source-identity", pressed());
+        bench.edit("identity", typed("org.example.Chat"));
+        bench.edit("identity-add", pressed());
+        bench
     };
-    // A rule for every app needs no name.
-    assert!(!warns(&bench));
-    bench.edit("source-identity", pressed());
-    bench.edit("identity", typed("org.example.Chat"));
-    bench.edit("identity-add", pressed());
-    assert!(warns(&bench));
-    bench.edit("accept-likely-source", Change::Switched(true));
-    assert!(!warns(&bench));
+    let mut plasma = with_an_app(Guesses::Mostly);
+    assert!(has(&plasma, "unsure"));
+    plasma.edit("accept-likely-source", Change::Switched(true));
+    assert!(!has(&plasma, "unsure"));
+
+    // Where nobody can guess, there is no choice about it.
+    let gnome = with_an_app(Guesses::Never);
+    assert!(!has(&gnome, "accept-likely-source") && !has(&gnome, "unsure"));
 }
 
 #[test]

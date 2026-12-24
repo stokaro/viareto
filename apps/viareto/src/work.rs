@@ -8,8 +8,8 @@ use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
-    App, AtLogin, Availability, Clipboard, Files, HeldKeys, NextStep, Place, Ports, Registration,
-    SourceApps, Startup,
+    App, AtLogin, Availability, Clipboard, Files, Guesses, HeldKeys, NextStep, Place, Ports,
+    Registration, SourceApps, Startup,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Opened, Question, Report, Router};
@@ -289,8 +289,8 @@ pub struct Seen {
     pub at_login: Option<AtLogin>,
     /// Why nobody can tell which keys the user holds during a click.
     pub keys_unknown: Option<String>,
-    /// The desktop names only a few of the apps that links come from.
-    pub mostly_guesses: bool,
+    /// How often the app of a click is only a guess.
+    pub guesses: Guesses,
     pub problem: Option<String>,
 }
 
@@ -498,7 +498,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             Availability::Available(_) => None,
             Availability::Unavailable(why) => Some(why.to_string()),
         },
-        mostly_guesses: desk.source_apps.mostly_guesses(),
+        guesses: desk.source_apps.guesses(),
         problem,
     }
 }

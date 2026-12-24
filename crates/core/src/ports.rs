@@ -308,11 +308,21 @@ pub trait SourceApps {
     /// [`SourceApps::source`] gives it. It does not have to take links.
     fn source_at(&self, path: &Path) -> Option<App>;
 
-    /// Whether the desktop hides the sender of most links, so that the app is
-    /// a guess more often than not.
-    fn mostly_guesses(&self) -> bool {
-        false
+    /// How often the answer is a guess here.
+    fn guesses(&self) -> Guesses {
+        Guesses::Sometimes
     }
+}
+
+/// How often the app of a click is a guess from the window in front.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Guesses {
+    /// Nobody tells which window that is.
+    Never,
+    #[default]
+    Sometimes,
+    /// The desktop hides the sender of most links.
+    Mostly,
 }
 
 /// Reads the modifier keys the user holds now.

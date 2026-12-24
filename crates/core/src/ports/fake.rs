@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock, Copies,
-    DefaultBrowser, Files, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place,
-    PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
-    Session, SourceApps, Stamp, Startup, Store,
+    DefaultBrowser, Files, Guesses, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened,
+    Place, PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput,
+    ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
 };
 use crate::link::Link;
 use crate::request::{Keys, Source};
@@ -86,7 +86,7 @@ pub struct FakeSystem {
     pub running: RefCell<Availability<Vec<AppId>>>,
     pub keys: RefCell<Availability<Keys>>,
     pub source: RefCell<Source>,
-    pub mostly_guesses: Cell<bool>,
+    pub guesses: Cell<Guesses>,
     /// What the network answers for a link. Every other link fails.
     pub answers: RefCell<BTreeMap<String, Result<Answer, NetworkError>>>,
     pub asked: RefCell<Vec<String>>,
@@ -123,7 +123,7 @@ impl Default for FakeSystem {
             running: RefCell::new(Availability::Available(Vec::new())),
             keys: RefCell::new(Availability::Available(Keys::NONE)),
             source: RefCell::new(Source::Unknown("a fake".to_owned())),
-            mostly_guesses: Cell::new(false),
+            guesses: Cell::default(),
             answers: RefCell::default(),
             asked: RefCell::default(),
             script: RefCell::new(Box::new(|_| ScriptOutput::failed(ScriptError::Unavailable))),
@@ -288,8 +288,8 @@ impl SourceApps for FakeSystem {
         self.app_at(path)
     }
 
-    fn mostly_guesses(&self) -> bool {
-        self.mostly_guesses.get()
+    fn guesses(&self) -> Guesses {
+        self.guesses.get()
     }
 }
 

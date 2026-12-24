@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
-use viareto_core::ports::{App, Place};
+use viareto_core::ports::{App, Guesses, Place};
 use viareto_core::request::{Channel, Confidence, Source, SourceApp};
 use viareto_core::rules::{
     Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
@@ -544,47 +544,52 @@ impl Editor {
                 ..Items::default()
             }),
         )];
-        rows.push(
-            Row::new(
-                LIKELY,
-                "Also when Viareto only guesses the app",
-                Control::Switch(self.draft.accept_likely_source),
-            )
-            .enabled(!self.draft.sources.is_empty()),
-        );
-        let warns = !self.draft.accept_likely_source && !self.draft.sources.is_empty();
-        if warns && seen.mostly_guesses {
-            rows.push(note(
+        let can_guess = seen.guesses != Guesses::Never;
+        if can_guess {
+            rows.push(
+                Row::new(
+                    LIKELY,
+                    "Also when Viareto only guesses the app",
+                    Control::Switch(self.draft.accept_likely_source),
+                )
+                .enabled(!self.draft.sources.is_empty()),
+            );
+        }
+        if !(can_guess && self.draft.accept_likely_source) {
+            rows.extend(self.unsure(seen, platform));
+        }
+        Section::new(rows).title("Clicked In").note(if can_guess {
+            "The rule then applies only to clicks in these apps. When the system does not name \
+             the app, Viareto takes the one in front as a guess."
+        } else {
+            "The rule then applies only to clicks in these apps. When the desktop does not name \
+             the app, the rule does not match."
+        })
+    }
+
+    /// Notes about the apps that the rule can miss.
+    fn unsure(&self, seen: &Seen, platform: Platform) -> Vec<Row> {
+        if seen.guesses == Guesses::Mostly && !self.draft.sources.is_empty() {
+            return vec![note(
                 "unsure",
                 "Links from most apps may not match".to_owned(),
                 Tone::Warning,
                 senders::WHY_MOSTLY,
-            ));
-        } else if warns {
-            let unsure = self.draft.sources.iter().enumerate();
-            rows.extend(unsure.filter_map(|(index, source)| {
-                let file = seen.app(&source.app).map(|app| app.path.as_path());
-                let why = senders::why_unsure(&source.app, file, platform)?;
-                let name = app_name(&source.app, source.label.as_deref(), seen);
-                Some(note(
-                    &format!("unsure/{index}"),
-                    format!("Links from {name} may not match"),
-                    Tone::Warning,
-                    why,
-                ))
-            }));
+            )];
         }
-        Section::new(rows).title("Clicked In").note(match platform {
-            Platform::Macos | Platform::Windows => {
-                "The rule then applies only to clicks in these apps. When the system does not \
-                 name the app, Viareto takes the one in front as a guess."
-            }
-            Platform::Linux => {
-                "The rule then applies only to clicks in these apps. When the system does not \
-                 name the app, Viareto takes the one in front as a guess. Only Plasma and X11 \
-                 tell which one that is."
-            }
-        })
+        let sources = self.draft.sources.iter().enumerate();
+        let notes = sources.filter_map(|(index, source)| {
+            let file = seen.app(&source.app).map(|app| app.path.as_path());
+            let why = senders::why_unsure(&source.app, file, platform)?;
+            let name = app_name(&source.app, source.label.as_deref(), seen);
+            Some(note(
+                &format!("unsure/{index}"),
+                format!("Links from {name} may not match"),
+                Tone::Warning,
+                why,
+            ))
+        });
+        notes.collect()
     }
 
     fn options(&self, seen: &Seen) -> Section {
