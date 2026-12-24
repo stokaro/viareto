@@ -16,7 +16,7 @@ use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
 use viareto_core::ports::{
-    Calendar, HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock, SourceApps as _,
+    Calendar, HeldKeys as _, PortError, Ports, ProcessClock, SourceApps as _,
 };
 use viareto_core::request::{Confidence, Source};
 use viareto_core::settings;
@@ -334,7 +334,7 @@ fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outc
         ports: Ports {
             catalog: system,
             launcher: system,
-            automations: &NoAutomations,
+            automations: system,
             session: system,
             network: &Web::default(),
             scripts: &Scripts,

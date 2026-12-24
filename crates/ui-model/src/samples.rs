@@ -775,6 +775,13 @@ fn rule_editor() -> Form {
                     "Read Later",
                     TextKind::Line,
                 ),
+                text(
+                    "automation-arguments",
+                    "Arguments",
+                    "--quiet\n{context}",
+                    "{context}",
+                    TextKind::Lines(Size::Small),
+                ),
                 switch("allow-automation", "Allow this rule to run it", false),
             ]),
             Section::new(vec![Row::new(

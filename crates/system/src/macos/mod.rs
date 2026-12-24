@@ -8,20 +8,22 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use objc2_core_graphics::CGEventFlags;
 use plist::{Dictionary, Value};
+use viareto_core::automation::{Context, DEADLINE};
 use viareto_core::browsers::{self, Known, WEB_APP, WEB_APP_PAGE};
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
-    App, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher, NextStep, NotOpened,
-    Place, PortError, Registration, Session, SourceApps,
+    App, Automations, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher,
+    NextStep, NotOpened, Place, PortError, Registration, Session, SourceApps,
 };
 use viareto_core::request::{Key, Keys, Source};
-use viareto_core::target::{AppId, Browser, OpenOptions, ProfileId};
+use viareto_core::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId};
 
+use crate::automation;
 use crate::found::{self, Found};
 use crate::web_app;
 
@@ -423,6 +425,51 @@ fn run_open(arguments: &[String]) -> Result<(), PortError> {
         Some(line) => line.trim().to_owned(),
         None => format!("open ended with {}", result.status),
     }))
+}
+
+impl System {
+    fn shortcuts(&self) -> Result<Command, PortError> {
+        if self.sandboxed {
+            return Err(PortError::new(
+                "the App Sandbox keeps Viareto from running shortcuts",
+            ));
+        }
+        let mut command = Command::new("/usr/bin/shortcuts");
+        command.current_dir("/").stdin(Stdio::null());
+        Ok(command)
+    }
+}
+
+/// The first answer of the service behind it takes some seconds.
+const LIST_LIMIT: Duration = Duration::from_secs(20);
+
+impl Automations for System {
+    fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        automation::run(context, DEADLINE, |file| {
+            let mut command = self.shortcuts()?;
+            command.args(["run", "--input-path", file, "--", &automation.run]);
+            Ok(command)
+        })
+    }
+
+    fn list(&self) -> Availability<Vec<String>> {
+        let output = self.shortcuts().and_then(|mut command| {
+            command.arg("list");
+            automation::output(command, LIST_LIMIT)
+        });
+        let output = match output {
+            Ok(output) => output,
+            Err(error) => return Availability::Unavailable(error.to_string().into()),
+        };
+        let mut names: Vec<String> = String::from_utf8_lossy(&output)
+            .lines()
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned)
+            .collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup();
+        Availability::Available(names)
+    }
 }
 
 impl Launcher for System {

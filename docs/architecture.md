@@ -175,7 +175,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | --- | --- |
 | Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background). Any other app by its identity or by the file the user chose, and whether it was made from a web page. The apps that take links with a scheme of their own |
 | Launcher | Start a target with links and options; report a failure and how many links were open before it |
-| Automations | Run a shortcut, a command or a script of the user as a rule's destination |
+| Automations | Run a shortcut or a program of the user as a rule's destination, stop it at its deadline, and list the shortcuts |
 | Default-browser registration | Whether Viareto is the default, how to become it, and the system's own default before Viareto |
 | Login item | Whether the system starts Viareto at login, how to change it, and whether the user switched it off in the system's own list |
 | Source app | The app a link came from, when the system can tell |

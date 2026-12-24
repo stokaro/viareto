@@ -2685,6 +2685,7 @@ dependencies = [
  "objc2-service-management",
  "plist",
  "rusqlite",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

@@ -2,8 +2,8 @@
 
 use viareto_core::feature::Platform;
 use viareto_core::request::Channel;
+use viareto_core::rules::Rule;
 use viareto_core::rules::file::{self, EXTENSION, Import};
-use viareto_core::rules::{Rule, RuleProblem};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
@@ -147,7 +147,7 @@ fn line(rule: &Rule, seen: &Seen) -> Item {
         Control::Switch(rule.enabled),
     );
     // Nobody has allowed it to run something yet.
-    switch.enabled = rule.enabled || !waits_for_consent(rule);
+    switch.enabled = rule.enabled || !rule.waits_for_consent();
     item.rows = vec![switch];
     item.menu = vec![
         Command::new(own.part(EDIT_ONE), "Edit…").into(),
@@ -156,16 +156,12 @@ fn line(rule: &Rule, seen: &Seen) -> Item {
     item
 }
 
-fn waits_for_consent(rule: &Rule) -> bool {
-    matches!(&rule.target, Target::Automation(automation) if !automation.confirmed)
-}
-
 /// Why the rule never matches.
 fn problem(rule: &Rule) -> Option<String> {
     let problems = rule.problems();
     let first = problems
         .iter()
-        .find(|problem| !matches!(problem, RuleProblem::NoName | RuleProblem::UnknownTarget))?;
+        .find(|problem| problem.keeps_from_matching())?;
     Some(format!(
         "No link matches: {}.",
         short(&first.to_string(), 200)
@@ -303,7 +299,7 @@ pub fn preview(
             item.key = Key::from("new").part(&index.to_string());
             item.rows.clear();
             item.menu.clear();
-            if waits_for_consent(rule) {
+            if rule.waits_for_consent() {
                 item.problem = Some(
                     "It runs something on this computer. The rule is added switched off."
                         .to_owned(),
@@ -487,7 +483,7 @@ mod tests {
         rule.enabled = false;
         let item = line(&rule, &seen());
         assert!(!item.rows[0].enabled);
-        assert!(item.problem.unwrap().contains("cannot run automations"));
+        assert!(item.problem.unwrap().contains("until you allow it"));
     }
 
     #[test]
