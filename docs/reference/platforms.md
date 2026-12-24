@@ -85,6 +85,18 @@ No system simply tells a browser which app the user clicked in. What was tried o
 - The window in front was another app in many cases where a program sent a link by itself. It is a guess only.
 - `NtQueryInformationProcess` with `ProcessBasicInformation` has the parent in a few microseconds. Microsoft warns that it can change. <https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntqueryinformationprocess> A snapshot of all processes has it too and took 3 to 6 ms.
 - A package gives its processes an identity, which `GetApplicationUserModelId` returns. The folder of a packaged app has the version in its name, so the path is no identity.
+- What each source said, on both versions of Windows:
+
+  | The link comes from | Parent process | Window in front |
+  | --- | --- | --- |
+  | SumatraPDF, Thunderbird, LibreOffice, Terminal, Slack, Element, Notepad | the app | the app |
+  | Discord, which opened a link by itself | the app | Discord once, the terminal once |
+  | A page in Chrome or Edge | the browser | the browser, or a dialog of Windows |
+  | A file with a link in the file manager | `explorer.exe` | the desktop, or another app |
+  | Settings | `sihost.exe` | the settings |
+  | `Start-Process`, `LaunchUriAsync` from PowerShell | PowerShell | another app |
+  | A scheduled task without a window | the command that it runs | another app |
+
 - Windows 10 was not tried.
 
 ### Linux
@@ -94,6 +106,18 @@ No system simply tells a browser which app the user clicked in. What was tried o
 - GLib without the bus leaves no parent, but the browser is still in the control group of the app: `app-gnome-org.example.App-123.scope`, or the service of the app such as `gnome-terminal-server.service`. A snap has a group of its own as well.
 - Apps in a Flatpak ask the portal, and apps in a snap ask `snap userd`. Both open the link in their own name. The Evince of Ubuntu 24.04 goes through `snap userd` too, although it is no snap.
 - The active window is known on X11 (`_NET_ACTIVE_WINDOW`) and on Plasma. KWin runs a script that a program loads over D-Bus, with nothing installed. It answered in 2 to 6 ms. <https://develop.kde.org/docs/plasma/kwin/> GNOME Shell tells it to extensions only, and other compositors were not tried. The process of a window on X11 has the number that it has in its sandbox.
+- What each source said. An empty cell was not recorded:
+
+  | The link comes from | Caller on the bus or parent | Control group with systemd | Window in front on X11 or Plasma |
+  | --- | --- | --- | --- |
+  | Evince of Debian, Okular, Thunderbird | the app | | the app |
+  | Evince of Ubuntu, Evince as a snap | `snap userd` | `dbus.service` | the app |
+  | Evince as a Flatpak | not the app | not the app | the app |
+  | A click in the terminal of GNOME | the terminal | `gnome-terminal-server.service` | |
+  | `xdg-open` in the terminal of GNOME | the terminal, behind `gio` and `xdg-open` | `vte-spawn-….scope` | |
+  | `xdg-open` in Konsole on Plasma | nobody, `xdg-open` has ended | | the terminal |
+  | LibreOffice on Plasma | nobody, `xdg-open` has ended | | the app |
+  | A service without a window | `systemd` | the service | |
 
 ### What Viareto does with it
 
@@ -154,10 +178,28 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 
 ## Held keys and the locked screen
 
-- macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.
+- macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The event of a link has no keys. A keyboard can report Fn as a key without the flag for it, so Viareto also asks `CGEventSourceKeyState` for the key 0x3F. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.
 - Windows: `GetAsyncKeyState` returns the keys, and `WTSQuerySessionInformation` with `WTSSessionInfoEx` the lock state. The Fn key is handled by the keyboard and never reaches Windows.
 - Linux: an X server returns the modifiers with the pointer's position. Under Wayland an application only sees keys while its own window has the focus. <https://wayland.app/protocols/wayland#wl_keyboard> The login manager knows the lock state as `LockedHint`, if the desktop sets it. <https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html>
-- The key for the alternative browser is Fn on macOS, as in the reference. On Windows and Linux it is Shift, because the other keys are taken. Word and Outlook open a link only with Ctrl held, so with Ctrl every link from there would go to the alternative browser. <https://learn.microsoft.com/en-us/office/vba/api/word.options.ctrlclickhyperlinktoopen> Alt with a click opens the Research pane in Office. <https://learn.microsoft.com/en-us/answers/questions/4897352/changing-research-pane-access> The Windows key opens Start when it goes up, and many Linux desktops do the same with Super. Shift with a click opens a new window in browsers, which Viareto does not see anyway. Nobody has tried Shift in real apps yet; [#18](https://github.com/stokaro/viareto/issues/18) asks for three on each system.
+- The key for the alternative browser is Fn on macOS, as in the reference. On Windows and Linux it is Shift, because the other keys are taken. Word and Outlook open a link only with Ctrl held, so with Ctrl every link from there would go to the alternative browser. <https://learn.microsoft.com/en-us/office/vba/api/word.options.ctrlclickhyperlinktoopen> Alt with a click opens the Research pane in Office. <https://learn.microsoft.com/en-us/answers/questions/4897352/changing-research-pane-access> The Windows key opens Start when it goes up, and many Linux desktops do the same with Super. Shift with a click opens a new window in browsers, which Viareto does not see anyway. In real apps the keys do this, tried on 24 December 2026. "Yes" means that the link opened and that the key was still seen as held. "Nothing" means that the app opened no link.
+
+  | App | Fn | Shift | Control | Alt, Option | Windows key, Super, Command |
+  | --- | --- | --- | --- | --- | --- |
+  | macOS, TextEdit | yes | yes on macOS 26, nothing on 15 | nothing | nothing | nothing |
+  | macOS, Preview | yes | nothing | nothing | nothing | nothing |
+  | macOS, Terminal, with Command | yes | nothing | nothing | yes | yes |
+  | macOS, Thunderbird, Slack | yes | not tried | not tried | not tried | not tried |
+  | macOS, LibreOffice, with Command | yes | nothing | not tried | not tried | not tried |
+  | Windows, SumatraPDF | | yes | yes | yes | yes |
+  | Windows, Thunderbird | | yes | yes | yes | nothing |
+  | Windows, Terminal, with Ctrl | | yes on Server 2025, nothing on 11 | yes | yes | nothing |
+  | Windows, LibreOffice, with Ctrl | | nothing | yes | nothing | nothing |
+  | X11, Okular | | yes | yes | nothing | yes |
+  | X11, Konsole, with Ctrl | | yes | yes | yes | yes |
+  | X11, Evince | | yes | nothing | nothing | yes |
+  | X11, Thunderbird | | yes | yes | nothing | yes |
+
+  The trial on macOS ran on 15.8.3 and 26.7.3, on Windows on 11 24H2 and Server 2025, and on X11 with Openbox on Debian 13. Openbox moves a window with Alt and a click, so no app there got the click. With Plasma 5 on X11, Alt let Evince and Thunderbird open the link, and with Super they opened nothing.
 
 ## Shortcuts for every app
 

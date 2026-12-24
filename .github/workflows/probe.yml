@@ -24,7 +24,7 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: bash probe/realsenders.sh ${{ matrix.half }}
+      - run: bash probe/twoevince.sh ${{ matrix.half }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

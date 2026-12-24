@@ -737,6 +737,7 @@ struct Focus {
 }
 
 /// The key of the control with the focus.
+#[cfg(feature = "probe")]
 pub fn focused(window: &NSWindow) -> Option<String> {
     Focus::of(window).key
 }

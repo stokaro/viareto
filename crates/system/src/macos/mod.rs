@@ -523,7 +523,7 @@ impl System {
     }
 }
 
-fn keys(flags: CGEventFlags) -> Keys {
+fn keys(flags: CGEventFlags, is_fn_down: bool) -> Keys {
     [
         (CGEventFlags::MaskSecondaryFn, Key::Fn),
         (CGEventFlags::MaskShift, Key::Shift),
@@ -534,12 +534,13 @@ fn keys(flags: CGEventFlags) -> Keys {
     .into_iter()
     .filter(|(flag, _)| flags.contains(*flag))
     .map(|(_, key)| key)
+    .chain(is_fn_down.then_some(Key::Fn))
     .collect()
 }
 
 impl HeldKeys for System {
     fn held(&self) -> Availability<Keys> {
-        Availability::Available(keys(ffi::held_flags()))
+        Availability::Available(keys(ffi::held_flags(), ffi::is_fn_down()))
     }
 }
 
@@ -848,12 +849,20 @@ mod tests {
 
     #[test]
     fn modifier_flags_become_keys() {
-        assert_eq!(keys(CGEventFlags::empty()), Keys::NONE);
+        assert_eq!(keys(CGEventFlags::empty(), false), Keys::NONE);
         assert_eq!(
-            keys(CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskCommand),
+            keys(
+                CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskCommand,
+                false
+            ),
             Keys::NONE.with(Key::Fn).with(Key::Meta)
         );
-        assert_eq!(keys(CGEventFlags::MaskAlphaShift), Keys::NONE);
+        assert_eq!(keys(CGEventFlags::MaskAlphaShift, false), Keys::NONE);
+        // A keyboard that reports the key alone.
+        assert_eq!(
+            keys(CGEventFlags::MaskShift, true),
+            [Key::Fn, Key::Shift].into_iter().collect()
+        );
     }
 
     #[test]
