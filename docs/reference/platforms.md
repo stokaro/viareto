@@ -27,6 +27,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - When an app that was downloaded starts for the first time, `/usr/bin/open` waits until the user has answered the question of the system. It fails when the user refuses. Observed on macOS 15.8.3 on 23 December 2026.
 - The system asks this question once for two starts of the same app that wait at the same time. After a refusal the first `open` fails, and the second one waits without a question on the screen. Viareto therefore starts an app again only after the start before it has ended. Observed with Firefox on macOS 15.8.3 and 26.7.3 on 23 December 2026.
 - A sandboxed application cannot pass launch arguments through `NSWorkspace`, so a Mac App Store edition needs another way to pass a profile to a browser. <https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/arguments>
+- An application without the signature of a developer does not open after a download. macOS 15.8.3 shows "“Viareto” Not Opened" for it, with "Done" and "Move to Trash" only. The way around it is **Open Anyway** in System Settings, Privacy & Security. <https://support.apple.com/102445> Seen with an ad-hoc signature and the attribute `com.apple.quarantine`, on a machine of GitHub Actions; **Open Anyway** itself was not tried.
 
 ### Windows
 

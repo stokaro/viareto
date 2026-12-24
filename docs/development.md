@@ -30,8 +30,8 @@ cargo xtask build --release
 cargo xtask test
 cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
-cargo xtask package               # deb, rpm and an archive, on Linux
-cargo xtask verify-package        # install, use and remove them in containers
+cargo xtask package               # deb, rpm and an archive on Linux, a disk image on macOS
+cargo xtask verify-package        # look into them, install, use and remove them
 cargo xtask extension             # the packages of the browser extension
 cargo xtask windows-runtime       # the files of WinUI, with --target from another system
 ```
@@ -136,6 +136,41 @@ A version such as `0.1.0-dev` becomes `0.1.0~dev+20261224123518.9a17c04`, with t
 The files that a package brings and those that Viareto writes itself without one are the same, in `crates/system/linux`. The rest is in `release/linux`.
 
 `cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with the hashes and every check. CI runs both commands for each pull request and keeps the files for 14 days.
+
+## Package for macOS
+
+`cargo xtask package` makes `target/package/universal-apple-darwin/Viareto-VERSION-unsigned.dmg` with its SHA-256. The application in it runs on Apple silicon and Intel from macOS 12 on. It needs both Rust targets:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo xtask package
+cargo xtask verify-package
+```
+
+CI does the same for each pull request and keeps the image for 14 days. No developer signed it, so macOS refuses to open it after a download. To run it all the same, drag it to Applications, open it once, and choose **Open Anyway** in System Settings, Privacy & Security.
+
+`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extension for Safari, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
+
+These variables sign the image. The end of the name says what is missing: `-unsigned`, or `-not-notarized` when only the first one is set.
+
+| Variable | Value |
+| --- | --- |
+| `VIARETO_SIGN_IDENTITY` | The name of a Developer ID Application certificate in the keychain |
+| `VIARETO_NOTARY_KEY` | The file with a key for the App Store Connect API |
+| `VIARETO_NOTARY_KEY_ID`, `VIARETO_NOTARY_ISSUER` | The identity of that key and of its issuer |
+
+The workflow `release.yml` does it for a tag `vVERSION`, and by hand to try the credentials. It takes them from the secrets of the environment `release`: `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`. It publishes nothing. The owner has not stored them yet, so no signed image exists ([#40](https://github.com/stokaro/viareto/issues/40)).
+
+The icon is `apps/viareto/macos/Viareto.svg`. After a change, make `Viareto.icns` again with `rsvg-convert` and `iconutil`:
+
+```sh
+mkdir Viareto.iconset
+for size in 16 32 128 256 512; do
+  rsvg-convert -w $size -h $size apps/viareto/macos/Viareto.svg -o Viareto.iconset/icon_${size}x${size}.png
+  rsvg-convert -w $((size * 2)) -h $((size * 2)) apps/viareto/macos/Viareto.svg -o Viareto.iconset/icon_${size}x${size}@2x.png
+done
+iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
+```
 
 ## Command-line contract
 

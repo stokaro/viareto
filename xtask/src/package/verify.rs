@@ -1,15 +1,20 @@
-//! Installs and removes the packages in new containers of the distributions,
-//! and writes down what happened.
+//! Installs, uses and removes the packages, and writes down what happened: those
+//! for Linux in new containers of the distributions, the one for macOS on this
+//! machine.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::thread;
 
 use serde_json::{Value, json};
 
-use super::{folder, hash, name_of, read, target};
+use super::{folder, hash, macos, name_of, read, target};
+use crate::bundle::OLDEST;
 use crate::{Options, Result};
+
+/// The ends of the names of the packages for Linux.
+const LINUX: [&str; 3] = [".deb", ".rpm", ".tar.gz"];
 
 /// The images, and the end of the name of the package for each.
 const SYSTEMS: [(&str, &str); 6] = [
@@ -26,18 +31,70 @@ const FILES: [(&str, &str); 2] = [
     ("click.sh", include_str!("click.sh")),
 ];
 
-/// What one container said.
+/// What one container, or this machine, said.
 struct Report {
-    image: &'static str,
+    place: &'static str,
     package: String,
     text: String,
 }
 
-/// `docker` follows its own settings, such as `DOCKER_CONTEXT`. The files are
-/// copied, so the containers can be on another machine.
 pub fn verify(root: &Path, options: &Options) -> Result<()> {
     let target = target(options)?;
     let folder = folder(root, &target);
+    let (reports, ends) = if target == macos::TARGET {
+        (vec![on_this_mac(&folder)?], &[".dmg"][..])
+    } else {
+        (in_containers(&folder, &target)?, &LINUX[..])
+    };
+
+    let mut results = Vec::new();
+    let mut failures = 0;
+    for report in &reports {
+        println!("== {} in {}\n{}", report.package, report.place, report.text);
+        let result = result(report);
+        failures += result["failed"].as_array().map_or(0, Vec::len);
+        results.push(result);
+    }
+    let mut files = Vec::new();
+    for end in ends {
+        let package = find(&folder, end)?;
+        files.push(json!({ "name": name_of(&package)?, "sha256": hash(&package)? }));
+    }
+    let evidence = json!({ "target": target, "packages": files, "systems": results });
+    let file = folder.join(format!("viareto-{target}.evidence.json"));
+    fs::write(&file, serde_json::to_string_pretty(&evidence)? + "\n")?;
+    println!("{}", file.display());
+    if failures > 0 {
+        return Err(format!("{failures} checks of the packages failed").into());
+    }
+    Ok(())
+}
+
+/// The checks look into the image. They install it only where
+/// `VIARETO_TEST_SCREEN` says that nobody uses the machine.
+fn on_this_mac(folder: &Path) -> Result<Report> {
+    if !cfg!(target_os = "macos") {
+        return Err("the package for macOS can only be checked on macOS".into());
+    }
+    let package = find(folder, ".dmg")?;
+    let script = folder.join("verify-macos.sh");
+    fs::write(&script, include_str!("verify-macos.sh"))?;
+    let output = Command::new("/bin/bash")
+        .arg(&script)
+        .arg(&package)
+        .args([env!("CARGO_PKG_VERSION"), OLDEST])
+        .output();
+    fs::remove_file(&script)?;
+    Ok(Report {
+        place: "this machine",
+        package: name_of(&package)?,
+        text: said(&output?),
+    })
+}
+
+/// `docker` follows its own settings, such as `DOCKER_CONTEXT`. The files are
+/// copied, so the containers can be on another machine.
+fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
     let platform = match target.split('-').next() {
         Some("x86_64") => "linux/amd64",
         Some("aarch64") => "linux/arm64",
@@ -45,7 +102,7 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     };
     let mut packages = Vec::new();
     for (image, end) in SYSTEMS {
-        packages.push((image, find(&folder, end)?));
+        packages.push((image, find(folder, end)?));
     }
     let checks = folder.join("checks");
     fs::create_dir_all(&checks)?;
@@ -66,28 +123,7 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
         reports.push(run.join().map_err(|_| "a check ended early")??);
     }
     fs::remove_dir_all(&checks)?;
-
-    let mut results = Vec::new();
-    let mut failures = 0;
-    for report in &reports {
-        println!("== {} in {}\n{}", report.package, report.image, report.text);
-        let result = result(report);
-        failures += result["failed"].as_array().map_or(0, Vec::len);
-        results.push(result);
-    }
-    let mut files = Vec::new();
-    for end in [".deb", ".rpm", ".tar.gz"] {
-        let package = find(&folder, end)?;
-        files.push(json!({ "name": name_of(&package)?, "sha256": hash(&package)? }));
-    }
-    let evidence = json!({ "target": target, "packages": files, "systems": results });
-    let file = folder.join(format!("viareto-{target}.evidence.json"));
-    fs::write(&file, serde_json::to_string_pretty(&evidence)? + "\n")?;
-    println!("{}", file.display());
-    if failures > 0 {
-        return Err(format!("{failures} checks of the packages failed").into());
-    }
-    Ok(())
+    Ok(reports)
 }
 
 /// The one package of a kind, with the hash that its file beside it says.
@@ -128,7 +164,7 @@ fn inside(image: &'static str, platform: &str, checks: &Path, package: &Path) ->
         .stdout(Stdio::null())
         .status();
     Ok(Report {
-        image,
+        place: image,
         package: name,
         text: text?,
     })
@@ -146,6 +182,11 @@ fn fill_and_run(container: &str, checks: &Path, package: &Path, name: &str) -> R
     let output = Command::new("docker")
         .args(["start", "--attach", container])
         .output()?;
+    Ok(said(&output))
+}
+
+/// The lines of the checks, and one more when they did not come to the end.
+fn said(output: &Output) -> String {
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
         text.push_str(&format!(
@@ -154,7 +195,7 @@ fn fill_and_run(container: &str, checks: &Path, package: &Path, name: &str) -> R
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    Ok(text)
+    text
 }
 
 fn result(report: &Report) -> Value {
@@ -169,7 +210,7 @@ fn result(report: &Report) -> Value {
         failed.push("the checks said nothing".to_owned());
     }
     json!({
-        "image": report.image,
+        "place": report.place,
         "system": after("system ").pop(),
         "package": report.package,
         "passed": passed,
@@ -183,7 +224,7 @@ mod tests {
 
     fn report(text: &str) -> Value {
         result(&Report {
-            image: "debian:13",
+            place: "debian:13",
             package: "viareto.deb".to_owned(),
             text: text.to_owned(),
         })

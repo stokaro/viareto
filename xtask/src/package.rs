@@ -1,8 +1,8 @@
-//! The packages for users. Linux has three of them. Those for macOS are
-//! <https://github.com/stokaro/viareto/issues/40>, those for Windows
-//! <https://github.com/stokaro/viareto/issues/41>.
+//! The packages for users. Linux has three of them, and macOS has a disk
+//! image. Those for Windows are <https://github.com/stokaro/viareto/issues/41>.
 
 mod linux;
+mod macos;
 mod verify;
 
 use std::fs;
@@ -12,7 +12,7 @@ use std::process::Command;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use crate::{Options, Result, cargo, cargo_command, target_folder};
+use crate::{Options, Result, cargo_command, run, target_folder};
 
 pub use verify::verify;
 
@@ -78,6 +78,12 @@ impl Build {
         format!("{number}~{before}+{time}.{commit}{dirty}")
     }
 
+    /// The same for the name of a file that no package manager reads. "~" is a
+    /// character that some programs do not take in a path.
+    fn file_version(&self) -> String {
+        self.package_version().replace('~', "-")
+    }
+
     fn info(&self) -> Result<String> {
         let info = json!({
             "name": "viareto",
@@ -116,14 +122,21 @@ fn read(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
 }
 
-/// The target of this machine, unless another one was named.
+/// The target of this machine, unless another one was named. The package for
+/// macOS is for both architectures.
 fn target(options: &Options) -> Result<String> {
-    if let Some(target) = &options.target {
-        return Ok(target.clone());
-    }
-    let about = read(Command::new("rustc").arg("-vV"))?;
-    let host = about.lines().find_map(|line| line.strip_prefix("host: "));
-    Ok(host.ok_or("rustc names no host")?.to_owned())
+    let target = if let Some(target) = &options.target {
+        target.clone()
+    } else {
+        let about = read(Command::new("rustc").arg("-vV"))?;
+        let host = about.lines().find_map(|line| line.strip_prefix("host: "));
+        host.ok_or("rustc names no host")?.to_owned()
+    };
+    Ok(if target.ends_with("-apple-darwin") {
+        macos::TARGET.to_owned()
+    } else {
+        target
+    })
 }
 
 /// The packages of one target are in a folder of their own.
@@ -133,32 +146,90 @@ fn folder(root: &Path, target: &str) -> PathBuf {
 
 pub fn package(root: &Path, options: &Options) -> Result<()> {
     let target = target(options)?;
-    if !cfg!(target_os = "linux") || !target.contains("-linux-") {
-        return Err("only the packages for Linux can be made so far, and only on Linux".into());
+    let is_here = (cfg!(target_os = "linux") && target.contains("-linux-"))
+        || (cfg!(target_os = "macos") && target == macos::TARGET);
+    if !is_here {
+        return Err(format!("the packages for {target} cannot be made on this system").into());
     }
     let build = Build::read(root, &target)?;
-    let release = Options {
-        target: Some(target.clone()),
-        release: true,
-    };
-    cargo(
-        root,
-        &release,
-        &["build", "-p", "viareto", "-p", "viareto-cli"],
-    )?;
-    let programs = target_folder(root).join(&target).join("release");
     let folder = folder(root, &target);
     if folder.exists() {
         fs::remove_dir_all(&folder)?;
     }
     fs::create_dir_all(&folder)?;
-    for package in linux::packages(root, &build, &programs, &folder)? {
+    let packages = if target == macos::TARGET {
+        macos::packages(root, &build, &folder)?
+    } else {
+        linux::packages(root, &build, &programs(root, &target, &[])?, &folder)?
+    };
+    for package in packages {
         let name = name_of(&package)?;
         let sum = format!("{}  {name}\n", hash(&package)?);
         fs::write(folder.join(format!("{name}.sha256")), sum)?;
         println!("{}", package.display());
     }
     Ok(())
+}
+
+/// Builds the two programs for a target, and says in which folder they are.
+fn programs(root: &Path, target: &str, variables: &[(&str, &str)]) -> Result<PathBuf> {
+    let mut command = cargo_command();
+    command
+        .args(["build", "--locked", "--release", "--target", target])
+        .args(["-p", "viareto", "-p", "viareto-cli"])
+        .envs(variables.iter().copied());
+    run(root, &mut command)?;
+    Ok(target_folder(root).join(target).join("release"))
+}
+
+/// The licenses of Viareto, and of what a package contains. `belongs` says
+/// which files of `licenses/` are about it.
+fn notices(root: &Path, to: &Path, belongs: fn(&str) -> bool) -> Result<()> {
+    for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
+        put(&to.join(name), &fs::read(root.join(name))?, false)?;
+    }
+    for file in fs::read_dir(root.join("licenses"))? {
+        let file = file?.path();
+        let name = name_of(&file)?;
+        if belongs(&name) {
+            put(&to.join("licenses").join(name), &fs::read(&file)?, false)?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes a file with the rights that a package needs, whatever the user's
+/// own ones are.
+fn put(file: &Path, content: &[u8], is_program: bool) -> Result<()> {
+    let folder = file.parent().ok_or("a file needs a folder")?;
+    fs::create_dir_all(folder)?;
+    fs::write(file, content)?;
+    let mode = if is_program { "755" } else { "644" };
+    let status = Command::new("chmod").arg(mode).arg(file).status()?;
+    if !status.success() {
+        return Err(format!("chmod failed for {}", file.display()).into());
+    }
+    Ok(())
+}
+
+/// The files below a folder, in their order, with paths from there.
+fn files(folder: &Path) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    let mut open = vec![folder.to_owned()];
+    while let Some(next) = open.pop() {
+        for entry in fs::read_dir(&next)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                let path = path.strip_prefix(folder)?;
+                let path = path.to_str().ok_or("a path is not UTF-8")?;
+                found.push(path.to_owned());
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 fn name_of(file: &Path) -> Result<String> {

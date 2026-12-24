@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The sign of the browser extension on the shape and the grid of a macOS
+       icon: 824 points with a margin of 100. docs/development.md says how to
+       make Viareto.icns of it. -->
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a7bec"/>
+      <stop offset="1" stop-color="#1a55c0"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <path id="shape" d="M100 354C100 208 146 100 354 100H670C878 100 924 208 924 354V670C924 816 878 924 670 924H354C146 924 100 816 100 670Z"/>
+  </defs>
+  <use xlink:href="#shape" y="12" fill="#000" fill-opacity=".3" filter="url(#shadow)"/>
+  <use xlink:href="#shape" fill="url(#blue)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="74">
+    <path stroke="#a9c7f8" d="M340 512c122 0 98 172 220 172h172"/>
+    <path stroke="#fff" d="M242 512h98c122 0 98-147 220-147h172"/>
+    <path stroke="#fff" d="M647 255 757 365l-110 110"/>
+  </g>
+</svg>
