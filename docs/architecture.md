@@ -124,7 +124,7 @@ flowchart LR
     S -->|nobody takes it| O[opens the link itself]
 ```
 
-A desktop does not use the command of an entry with `DBusActivatable=true`, not even when the call fails. So the entry says it only when the bus has confirmed that it knows the service, and only on GNOME and KDE Plasma, which tell the bus where the display is. A program that the bus started always takes the name: where it cannot become the application, it stands in for it, passes the links on like a program that was started with a link, and ends after ten seconds without a call.
+A desktop does not use the command of an entry with `DBusActivatable=true`, not even when the call fails. So the entry says it only when the bus has confirmed that it knows the service and the display. GNOME and KDE Plasma always tell the bus where the display is. Elsewhere Viareto lets the bus start a small program that writes down what the bus knows, and compares it with the display of the session. A program that the bus started always takes the name: where it cannot become the application, it stands in for it, passes the links on like a program that was started with a link, and ends after ten seconds without a call.
 
 The application has a connection of its own for this. The application object of GTK offers an interface with the same name on the shared connection, and would refuse every link.
 
@@ -141,7 +141,7 @@ flowchart LR
     W -->|click or key<br/>makes a new one| V
 ```
 
-A signal of the shell can carry a token, and so can a message of a click. The application gives it to the first thing that comes to the front because of that signal: a frame that opens a window, or a job that starts a program. An answer of a job brings the token of its question back. The application does not look into a token. On macOS the system does this by itself, and there are none.
+A signal of the shell can carry a token, and so can a message of a click. The application gives it to the first thing that comes to the front because of that signal: a frame that opens a window, or a job that starts a program. An answer of a job brings the token of its question back. The application does not look into a token. A desktop makes one only for a program whose entry says `StartupNotify=true`. On macOS the system does this by itself, and there are none.
 
 ### The running application
 

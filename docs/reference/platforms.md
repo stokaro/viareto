@@ -42,8 +42,10 @@ What each system offers a link router, and what other routers do. Checked on 17 
 ### Linux
 
 - A desktop entry lists `x-scheme-handler/http` and `x-scheme-handler/https` in `MimeType`. `%u` passes one link, `%U` several. <https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html>
-- With `DBusActivatable=true` the desktop calls `org.freedesktop.Application.Open` on the running application, with an activation token in the platform data. <https://specifications.freedesktop.org/desktop-entry/latest/dbus.html> GLib does not fall back to `Exec` when the call fails. Observed on 23 December 2026 with GLib 2.84 on Debian 13; `kde-open` of KDE 6.3 with Viareto as the browser of `kdeglobals` started the command of the same entry and made no call.
+- With `DBusActivatable=true` the desktop calls `org.freedesktop.Application.Open` on the running application, with [an activation token](#the-token-of-a-click) in the platform data. <https://specifications.freedesktop.org/desktop-entry/latest/dbus.html> GLib does not fall back to `Exec` when the call fails. Observed on 23 December 2026 with GLib 2.84 on Debian 13; `kde-open` of KDE 6.3 with Viareto as the browser of `kdeglobals` started the command of the same entry and made no call.
 - The session bus starts a service with the variables it got at its own start, plus those that a desktop adds with `UpdateActivationEnvironment`. Without them the service finds no display. <https://dbus.freedesktop.org/doc/dbus-specification.html#message-bus-messages>
+- Nobody can ask the bus for these variables. Viareto lets it start a small program that writes them to a file. A program that ends without an error and without a name on the bus counts as one that went to the background: `dbus-daemon` 1.16 waits two minutes for it and starts nothing under that name until then. Observed on 24 December 2026.
+- Ubuntu 24.04 confines Evince with an AppArmor profile that lists the browsers it may start. A browser that is not on the list does not start, and the user sees no error. The profile allows calls over the session bus. Observed with Evince 46.3 on 24 December 2026.
 - A file for a new service counts after `ReloadConfig`, and `ListActivatableNames` then has its name. Observed with `dbus-daemon` 1.16 on 23 December 2026; `dbus-broker` was not tried.
 - A type of file comes from an XML file in `mime/packages` of a data folder, and counts after `update-mime-database` has run there. A desktop entry then lists the type in `MimeType` like a scheme. <https://specifications.freedesktop.org/shared-mime-info/latest/>
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
@@ -308,17 +310,55 @@ The picker of the Linux shell does this over a connection of its own. Under Open
 
 ## Picker placement on Wayland
 
-A Wayland client cannot place a normal window or read the pointer's position. Layer-shell allows an overlay on KWin, Sway, Hyprland, niri and COSMIC; Mutter does not implement it. A client cannot take focus by itself: it needs an activation token, and it passes one on to the browser it starts so that the browser comes forward. Global shortcuts go through a portal. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>, <https://release.gnome.org/48/developers/>
+A Wayland client cannot place a normal window or read the pointer's position. It cannot take the keyboard by itself either: it needs an activation token, and it passes one on to the browser it starts so that the browser comes forward. <https://wayland.app/protocols/xdg-activation-v1> Global shortcuts go through a portal.
 
-Observed on 23 December 2026 with GNOME Shell 48.7, Plasma 6.3.6 and sway 1.10.1, each without a monitor:
+Observed on 23 and 24 December 2026, each compositor without a monitor. A GTK 4 window filled the screen, and a real click in it opened a link in Viareto. Firefox or Chromium ran behind it.
 
+| | GNOME Shell 51.2, 48.7 | KWin 6.8.4, 6.3.6 | Sway 1.12 | niri 26.04 | labwc 0.20.2 | COSMIC 1.12 | X11, Openbox |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Place of a new window | middle | middle | middle | middle | middle | top, middle | at the pointer |
+| Above a fullscreen window, with a token | yes | yes | no | yes | yes | yes | yes |
+| The same without a token | yes | yes | no | no | yes | yes | yes |
+| The keyboard at once | yes | yes | only when it is visible | only when it is visible | yes | yes | yes |
+| A running browser comes forward with a token | yes | yes | see below | yes | yes | yes | yes |
+| The same without a token | no | no | no | no | no | yes | yes |
+| Layer-shell | no | yes | yes | yes | yes | yes | |
+
+HYPRLAND
+
+- With 6.8.4 the order of the windows comes from a script in KWin, because there were no pictures. A click with a token was tried with 6.3.6 only.
+- Sway keeps every new window behind one that fills the screen, whatever token it has. A window that asks for the whole screen itself comes to the front, and the other one is not on the whole screen any more. A running browser gets the keyboard on Sway only with `focus_on_window_activation smart` or `focus`. By default Sway marks it as urgent. Behind a fullscreen window it stays hidden in any case.
+- A layer-shell surface was above the fullscreen window and had the keyboard without a token on KWin, Sway, niri, labwc and COSMIC. A surface that covers the output learns the pointer's position from its first `enter` event, in less than 0.4 seconds, but not on COSMIC, where no event came. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>
+- A window learns the held modifiers when it gets the keyboard, a normal one as well as a layer-shell surface. Before that no compositor tells them.
 - Mutter gives a useful token only to a window that has the keyboard, and takes the token only while that window still has it. A picker that closes at once leaves a running browser behind the other windows with the note that it demands attention. Viareto keeps the window, invisible, until the browser has the keyboard.
-- All three put a window in front when it opens. A window that is open and not active comes to the front with a token, or when the program closes and opens it again.
+- A window that is open and not active comes to the front with a token, or when the program closes and opens it again.
 - GTK 4 shows the mark of the focus only for three seconds after a key, so the picker switches it on again.
+
+### The token of a click
+
+GLib and KIO make a token only for a program whose desktop entry says `StartupNotify=true`, on the command line as well as over the session bus. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html> Observed on 24 December 2026 with Plasma 6.3 and GNOME 48:
+
+| The link comes from | Token |
+| --- | --- |
+| Evince, Thunderbird, a GTK 4 app through the portal | in the platform data of the call over the bus |
+| The same without the bus | `XDG_ACTIVATION_TOKEN` |
+| Okular, Konsole (a click) | `XDG_ACTIVATION_TOKEN`; KIO does not use the bus |
+| LibreOffice, `xdg-open` in a terminal | none |
+
+A program in a Flatpak opens links through the same portal, which passes the token of the app on. <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html> A program in a snap that calls `xdg-open` reaches `snapd`, which starts `xdg-open` outside, so the link has no token. <https://github.com/canonical/snapd/blob/master/usersession/userd/launcher.go> Neither was tried with a real package here.
 
 The token comes in `XDG_ACTIVATION_TOKEN`. A program that is linked with GTK 4 does not find it there: the library takes the variable out of the environment while it loads, before `main`. `/proc/self/environ` still has it. <https://gitlab.gnome.org/GNOME/gtk/-/blob/gtk-4-18/gdk/gdk.c>
 
-[#7](https://github.com/stokaro/viareto/issues/7) establishes what works on each compositor.
+GNOME had no program left that it waited for after the link had opened, so the pointer does not go on showing that something starts.
+
+### What Viareto does
+
+- The picker is a normal window everywhere, and the compositor chooses its place. Its request carries the token of the click.
+- Where the picker has no keyboard after half a second, it asks for the whole screen, with the entries in the middle. That is what Sway needs. It leaves the whole screen before the browser opens.
+- On niri a link without a token, as from a terminal, does not cover a fullscreen window. The picker waits behind it. No way out was found for a normal window.
+- The key for the alternative browser does not exist on Wayland, because no compositor tells the keys in time.
+- No extension for GNOME Shell: the behavior there is good enough without one.
+- [#155](https://github.com/stokaro/viareto/issues/155) plans a layer-shell surface, which would solve the place, the fullscreen window and the held keys on every compositor in the table but Mutter.
 
 ## Other link routers
 
