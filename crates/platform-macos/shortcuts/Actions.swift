@@ -42,9 +42,11 @@ struct OpenLinks: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        let links = lines(links)
+        guard !links.isEmpty else { throw Problem(text: "There is no link to open.") }
         try await Application.run(
             ["open"] + Browser.named(browser).options + (background ? ["--background"] : []),
-            operands: lines(links))
+            operands: links)
         return .result()
     }
 }
@@ -164,8 +166,9 @@ struct CleanLinks: AppIntent {
 
             let links: [Link]
         }
-        let document: Document = try await Application.run(
-            ["clean"], operands: lines(links))
+        let links = lines(links)
+        guard !links.isEmpty else { return .result(value: []) }
+        let document: Document = try await Application.run(["clean"], operands: links)
         return .result(value: document.links.map(\.cleaned))
     }
 }
