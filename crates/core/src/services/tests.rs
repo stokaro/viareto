@@ -392,6 +392,9 @@ fn the_table_is_complete() {
         for shape in service.shapes {
             let is_other = matches!(shape.into, Into::Other);
             assert_eq!(shape.source.is_empty(), is_other, "{}", service.key);
+            // A page that anybody can open, or the day when somebody saw it.
+            let names_it = ["https://", "observed on "].map(|part| shape.source.contains(part));
+            assert!(is_other || names_it.contains(&true), "{}", shape.source);
             assert!(shape.path.starts_with('/'), "{}", shape.path);
             let Into::Link(template) = shape.into else {
                 continue;

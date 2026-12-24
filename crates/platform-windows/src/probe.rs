@@ -21,7 +21,8 @@ use crate::shell::{self, on_main};
 use crate::ui::key_of;
 
 pub use crate::native::hand::{
-    click_right, hold, keys, let_go, point, press as press_pointer, release, stranger, write,
+    click_right, held, hold, keys, let_go, let_go_of_all, point, press as press_pointer, release,
+    stranger, write,
 };
 
 pub struct Probe {
