@@ -4,8 +4,8 @@
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment,
-    NSGridView, NSScreen, NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
+    NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment, NSGridView, NSScreen,
+    NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
     NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange};
@@ -373,19 +373,5 @@ pub fn set(root: &NSView, sections: &[Section], late: &mut Late) {
     for row in sections.iter().flat_map(|section| &section.rows) {
         controls::set(root, &row.key, row.enabled, &row.control, late);
         set_problem(root, &row.key, row.problem.as_deref());
-        describe(root, row);
-    }
-}
-
-/// Gives a screen reader the text below the control. A row of buttons has it
-/// at the first one.
-fn describe(root: &NSView, row: &Row) {
-    let key = match &row.control {
-        Control::Buttons(buttons) => buttons.first().map(|button| &button.key),
-        _ => Some(&row.key),
-    };
-    if let Some(view) = key.and_then(|key| find(root, key.as_str())) {
-        let words = row.problem.as_deref().or(row.help.as_deref());
-        view.setAccessibilityHelp(words.map(text).as_deref());
     }
 }
