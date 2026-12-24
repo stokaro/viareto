@@ -30,7 +30,6 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use viareto_core::choice;
-use viareto_core::copied;
 use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
 use viareto_core::history as kept;
@@ -45,8 +44,7 @@ use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
-    Listened, Modifier, Origin, Picker, Piece, Screen, Selected, Sender, Shortcut, Signal, Surface,
-    Tone,
+    Listened, Modifier, Picker, Screen, Sender, Shortcut, Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
@@ -283,11 +281,6 @@ impl<S: Store> App<S> {
             }
             Signal::Arrived(arrived) => {
                 let source = source(arrived.sender);
-                let channel = match arrived.origin {
-                    Origin::Click => Channel::Click,
-                    Origin::Handoff => Channel::Handoff,
-                    Origin::Airdrop => Channel::Airdrop,
-                };
                 let (rules, files): (Vec<PathBuf>, Vec<PathBuf>) = arrived
                     .files
                     .into_iter()
@@ -298,14 +291,13 @@ impl<S: Store> App<S> {
                 if !texts.is_empty() {
                     self.route(Arrival {
                         texts,
-                        channel,
+                        channel: Channel::Click,
                         keys,
                         source,
                         force: Force::default(),
                     });
                 }
             }
-            Signal::Selected(selected) => self.open_selected(selected, keys),
             Signal::Opening(_) => {
                 self.refresh();
                 self.look();
@@ -695,34 +687,6 @@ impl<S: Store> App<S> {
             settings,
             keys,
             logged,
-        });
-    }
-
-    fn open_selected(&mut self, selected: Selected, keys: Availability<Keys>) {
-        let mut texts: Vec<String> = Vec::new();
-        for piece in &selected.pieces {
-            let links = match piece {
-                Piece::Text(text) => copied::links_in(text),
-                Piece::Link(link) => copied::link_in(link).into_iter().collect(),
-            };
-            for link in links.iter().map(ToString::to_string) {
-                if !texts.contains(&link) {
-                    texts.push(link);
-                }
-            }
-        }
-        if texts.is_empty() {
-            return self.tell("There is no link in the selected text.".to_owned());
-        }
-        self.route(Arrival {
-            texts,
-            channel: Channel::Services,
-            keys,
-            source: source(selected.sender),
-            force: Force {
-                prompt: selected.ask,
-                ..Force::default()
-            },
         });
     }
 

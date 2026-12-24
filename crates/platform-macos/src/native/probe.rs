@@ -3,20 +3,16 @@
 //! every display, and gets real events of AppKit.
 
 use std::path::Path;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
-use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{AnyThread as _, MainThreadMarker, msg_send, sel};
+use objc2::{AnyThread as _, MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _,
-    NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage,
-    NSImageView, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF,
-    NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView,
-    NSTextField, NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBitmapImageFileType,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage, NSImageView, NSMenu,
+    NSMenuItem, NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField,
+    NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
     NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
@@ -25,8 +21,8 @@ use objc2_core_graphics::{
     CGImage, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange,
-    NSRect, NSRunLoop, NSSize, NSString, NSURL, NSUserActivity,
+    NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange, NSRect, NSRunLoop,
+    NSSize,
 };
 use viareto_ui_model::{Dialog, Icon, Key, Modifier, Shortcut, Signal, Surface, Taken};
 
@@ -36,14 +32,6 @@ use super::{controls, flags, images, list, menu, table, text, with};
 #[derive(Debug)]
 pub struct Probe {
     mtm: MainThreadMarker,
-}
-
-/// What an app puts on the pasteboard for a service.
-#[derive(Clone, Copy, Debug)]
-pub enum Handed<'a> {
-    Rtf(&'a str),
-    Text(&'a str),
-    Link(&'a str),
 }
 
 impl Probe {
@@ -67,61 +55,6 @@ impl Probe {
             // SAFETY: the mode is a constant of the system.
             unsafe { NSRunLoop::currentRunLoop().runMode_beforeDate(NSDefaultRunLoopMode, &until) };
         }
-    }
-
-    /// The user has selected this in another app and chooses a service of
-    /// Viareto there: the one that asks, or the other one. The selection is
-    /// on a pasteboard of its own, not on the clipboard.
-    pub fn choose_service(&self, selection: &[Handed<'_>], asks: bool) {
-        // SAFETY: the names are constants of the system.
-        let (rtf, plain, link) = unsafe {
-            (
-                NSPasteboardTypeRTF,
-                NSPasteboardTypeString,
-                NSPasteboardTypeURL,
-            )
-        };
-        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
-        pasteboard.clearContents();
-        let item = NSPasteboardItem::new();
-        for part in selection {
-            match part {
-                Handed::Rtf(source) => {
-                    item.setData_forType(&NSData::with_bytes(source.as_bytes()), rtf)
-                }
-                Handed::Text(words) => item.setString_forType(&text(words), plain),
-                Handed::Link(url) => item.setString_forType(&text(url), link),
-            };
-        }
-        let item = ProtocolObject::from_retained(item);
-        pasteboard.writeObjects(&NSArray::from_retained_slice(&[item]));
-        let delegate = with(|state| state.delegate.clone()).expect("the shell has started");
-        let (data, error) = (None::<&NSString>, null_mut::<*mut NSString>());
-        // SAFETY: the delegate has both methods with this signature.
-        unsafe {
-            if asks {
-                let _: () = msg_send![&*delegate, chooseForLinks: &*pasteboard, userData: data, error: error];
-            } else {
-                let _: () =
-                    msg_send![&*delegate, openLinks: &*pasteboard, userData: data, error: error];
-            }
-        }
-        pasteboard.clearContents();
-    }
-
-    /// The user goes on with something from another device. Returns whether
-    /// the shell takes it.
-    pub fn hand_over(&self, kind: &str, page: Option<&str>) -> bool {
-        let activity = NSUserActivity::initWithActivityType(NSUserActivity::alloc(), &text(kind));
-        let page = page.and_then(|page| NSURL::URLWithString(&text(page)));
-        activity.setWebpageURL(page.as_deref());
-        let delegate = with(|state| state.delegate.clone()).expect("the shell has started");
-        let app = NSApplication::sharedApplication(self.mtm);
-        delegate.application_continueUserActivity_restorationHandler(
-            &app,
-            &activity,
-            &RcBlock::new(|_| {}),
-        )
     }
 
     /// Whether the picker is open.

@@ -66,6 +66,7 @@ for b in browsers():
 which = 0
 for b in browsers():
     if b.get("family") not in ("chromium", "firefox"): continue
+    if OS != "linux" and not any(n in b["name"] for n in ("Google Chrome", "Edge", "Chromium")): continue
     which += 1; tag = f"{which}-" + "".join(c for c in b["name"] if c.isalnum()); print(f"\n=== {b['name']} ({b['id']})")
     try:
         if b["family"] == "chromium":
@@ -75,13 +76,13 @@ for b in browsers():
                 try: d = json.loads(file.read_text(encoding="utf-8")); c = d["profile"]["info_cache"]
                 except Exception: continue
                 if time.time() - file.stat().st_mtime < 90 and "Profile 1" in c:
-                    print("  data:", file.parent, {k: v.get("name") for k, v in c.items()}); c["Profile 1"]["name"] = "Work"; c["Profile 1"]["is_using_default_name"] = False; file.write_text(json.dumps(d), encoding="utf-8")
+                    print("  data:", file.parent, {k: v.get("name") for k, v in c.items()}); c["Profile 1"]["name"] = "Work"; c["Profile 1"]["is_using_default_name"] = False; file.write_text(json.dumps(d), encoding="utf-8"); (file.parent / "First Run").touch()
         else:
             start(b, "about:blank"); time.sleep(16); shot(tag + "-start"); end(b); start(b, "-CreateProfile", "Work"); time.sleep(8)
             for file in walk("profiles.ini"): print("  data:", file.parent)
         now = next(x for x in browsers() if x["id"] == b["id"]); own = names(now); print("  Viareto lists:", own)
         work_id = next((i for i, n in own.items() if n == "Work"), None); first = next((i for i, n in own.items() if n != "Work"), None)
-        again = "Vivaldi" in b["name"]
+        again = True
         for page, words, title in ((f"a{which}", ["--profile", work_id], "closed, Work"), (f"b{which}", ["--profile", first], "running, the first"), (f"c{which}", ["--profile", work_id], "running, Work"), (f"d{which}", ["--private"], "a private window"), (f"e{which}", ["--profile", work_id], "closed again, Work"))[:5 if again else 4]:
             if title.startswith("closed again"): end(b)
             if None in words: print(f"  {title}: no such profile"); continue

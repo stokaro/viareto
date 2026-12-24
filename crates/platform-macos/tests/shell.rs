@@ -20,13 +20,11 @@ mod mac {
     use std::time::{Duration, Instant};
 
     use viareto_platform_macos::MacShell;
-    use viareto_platform_macos::probe::{
-        Handed, Probe, holds_modifiers, may_press, press_for_real,
-    };
+    use viareto_platform_macos::probe::{Probe, holds_modifiers, may_press, press_for_real};
     use viareto_ui_model::{
         Action, Button, ButtonRole, Change, Content, Control, Dialog, Entry, Event, Form, Items,
-        KeyName, Listened, Modifier, Origin, Picker, Piece, Row, Screen, Section, Sender, Sheet,
-        Shell as _, Shortcut, Signal, Surface, Taken, TextField, samples,
+        KeyName, Listened, Modifier, Picker, Row, Screen, Section, Sheet, Shell as _, Shortcut,
+        Signal, Surface, Taken, TextField, samples,
     };
 
     const RETURN: u16 = 36;
@@ -810,72 +808,6 @@ mod mac {
         assert!(!bench.probe.press_hot_key(&menu));
     }
 
-    fn a_service_hands_over_the_links_of_a_selection(bench: &mut Bench) {
-        let chosen = |bench: &Bench, selection: &[Handed<'_>], asks: bool| -> Vec<Piece> {
-            bench.signals.borrow_mut().clear();
-            bench.probe.choose_service(selection, asks);
-            let mut signals = std::mem::take(&mut *bench.signals.borrow_mut());
-            let Some(Signal::Selected(selected)) = signals.pop() else {
-                panic!("the shell tells of the selection: {signals:?}");
-            };
-            assert_eq!(signals, []);
-            assert_eq!(selected.ask, asks);
-            selected.pieces
-        };
-        let words = |text: &str| Piece::Text(text.to_owned());
-        let link = |link: &str| Piece::Link(link.to_owned());
-
-        let plain = "See https://a.example/.";
-        for asks in [false, true] {
-            assert_eq!(chosen(bench, &[Handed::Text(plain)], asks), [words(plain)]);
-        }
-        // The words hide the address, and a part of them is bold.
-        let rtf = r#"{\rtf1\ansi See {\field{\*\fldinst{HYPERLINK "https://b.example/x"}}{\fldrslt the {\b page}}} or https://a.example/.}"#;
-        let formatted = [
-            Handed::Rtf(rtf),
-            Handed::Text("See the page or https://a.example/."),
-        ];
-        assert_eq!(
-            chosen(bench, &formatted, false),
-            [
-                words("See "),
-                link("https://b.example/x"),
-                words(" or https://a.example/.")
-            ]
-        );
-        // A click with the right button on a link in a browser.
-        let alone = [
-            Handed::Link("https://c.example/?a=1"),
-            Handed::Text("the page"),
-        ];
-        assert_eq!(
-            chosen(bench, &alone, false),
-            [link("https://c.example/?a=1"), words("the page")]
-        );
-        assert_eq!(chosen(bench, &[], false), []);
-        // A format that nobody can read leaves the words.
-        let broken = [Handed::Rtf("not RTF"), Handed::Text(plain)];
-        assert_eq!(chosen(bench, &broken, false), [words(plain)]);
-    }
-
-    fn a_page_comes_from_another_device(bench: &mut Bench) {
-        const PAGE: &str = "NSUserActivityTypeBrowsingWeb";
-        bench.signals.borrow_mut().clear();
-        let link = "https://a.example/b?c=1";
-        assert!(bench.probe.hand_over(PAGE, Some(link)));
-        let signals = std::mem::take(&mut *bench.signals.borrow_mut());
-        let [Signal::Arrived(arrived)] = &signals[..] else {
-            panic!("one page arrives: {signals:?}");
-        };
-        assert_eq!(arrived.links, [link]);
-        assert_eq!(arrived.origin, Origin::Handoff);
-        assert!(matches!(arrived.sender, Sender::Unknown(_)));
-
-        assert!(!bench.probe.hand_over(PAGE, None));
-        assert!(!bench.probe.hand_over("com.example.writing", Some(link)));
-        assert_eq!(*bench.signals.borrow(), []);
-    }
-
     /// The only test that takes keys of the real keyboard, for a moment, and
     /// they are ones that nobody uses.
     fn the_system_listens_for_the_keys(bench: &mut Bench) {
@@ -1220,14 +1152,6 @@ mod mac {
             (
                 "the_menu_is_the_one_of_the_system",
                 the_menu_is_the_one_of_the_system,
-            ),
-            (
-                "a_service_hands_over_the_links_of_a_selection",
-                a_service_hands_over_the_links_of_a_selection,
-            ),
-            (
-                "a_page_comes_from_another_device",
-                a_page_comes_from_another_device,
             ),
             ("a_shortcut_is_recorded", a_shortcut_is_recorded),
             (

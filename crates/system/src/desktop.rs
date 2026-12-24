@@ -20,6 +20,9 @@ pub struct Entry {
     pub hidden: bool,
     /// The entry is not for menus.
     pub no_display: bool,
+    /// The only desktops that show the entry, if it names any.
+    pub only_shown_in: Vec<String>,
+    pub not_shown_in: Vec<String>,
     pub mime_types: Vec<String>,
     pub categories: Vec<String>,
     /// The class of the app's windows under X11.
@@ -80,10 +83,27 @@ impl Entry {
             try_exec: text("TryExec"),
             hidden,
             no_display: is_set("NoDisplay"),
+            only_shown_in: list("OnlyShowIn"),
+            not_shown_in: list("NotShowIn"),
             mime_types: list("MimeType"),
             categories: list("Categories"),
             window_class: text("StartupWMClass"),
         })
+    }
+
+    /// Whether the user sees the app on this desktop. A desktop can have
+    /// several names, and the first one that the entry mentions decides.
+    pub fn is_shown(&self, desktops: &[String]) -> bool {
+        let decided = desktops.iter().find_map(|desktop| {
+            if self.only_shown_in.contains(desktop) {
+                Some(true)
+            } else if self.not_shown_in.contains(desktop) {
+                Some(false)
+            } else {
+                None
+            }
+        });
+        !self.no_display && decided.unwrap_or(self.only_shown_in.is_empty())
     }
 
     pub fn opens(&self, mime_type: &str) -> bool {
@@ -325,6 +345,28 @@ mod tests {
         assert_eq!(parse("not an entry"), None);
         // The way a user hides an entry of the system.
         assert!(parse("[Desktop Entry]\nHidden=true\n").unwrap().hidden);
+    }
+
+    #[test]
+    fn an_entry_can_be_for_some_desktops_only() {
+        let is_shown = |more: &str, desktops: &str| {
+            let desktops: Vec<String> = desktops.split_whitespace().map(str::to_owned).collect();
+            entry(&format!("Exec=browser %u\n{more}")).is_shown(&desktops)
+        };
+        assert!(is_shown("", ""));
+        assert!(is_shown("", "GNOME"));
+        assert!(!is_shown("NoDisplay=true\n", "GNOME"));
+        assert!(!is_shown("OnlyShowIn=UbuntuFrame;\n", ""));
+        assert!(!is_shown("OnlyShowIn=UbuntuFrame;\n", "ubuntu GNOME"));
+        assert!(is_shown("OnlyShowIn=KDE;GNOME;\n", "ubuntu GNOME"));
+        assert!(!is_shown("NotShowIn=GNOME;\n", "ubuntu GNOME"));
+        assert!(is_shown("NotShowIn=GNOME;\n", "KDE"));
+        assert!(is_shown("NotShowIn=GNOME;\n", ""));
+        // The name that comes first in the session decides.
+        let both = "OnlyShowIn=ubuntu;\nNotShowIn=GNOME;\n";
+        assert!(is_shown(both, "ubuntu GNOME"));
+        assert!(!is_shown(both, "GNOME ubuntu"));
+        assert!(!is_shown("NoDisplay=true\nOnlyShowIn=GNOME;\n", "GNOME"));
     }
 
     #[test]
