@@ -50,6 +50,7 @@ case "type":
   RunLoop.main.run(until: Date(timeIntervalSinceNow: 40)); print("  no answer")
 case "is": for s in ["http", "https"] { print("  \(s): \(NSWorkspace.shared.urlForApplication(toOpen: URL(string: s + "://a.example")!)?.lastPathComponent ?? "-")") }
 case "files": for (n, t) in [("html", UTType.html), ("xhtml", UTType("public.xhtml")!)] { print("  \(n): \(NSWorkspace.shared.urlForApplication(toOpen: t)?.lastPathComponent ?? "-")") }; for f in words.dropFirst() { print("  \(f): \(NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: f))?.lastPathComponent ?? "-")") }
+case "cmd": let source = CGEventSource(stateID: .hidSystemState); for down in [true, false] { let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(Int(words[1])!), keyDown: down)!; e.flags = .maskCommand; e.post(tap: .cghidEventTap); usleep(80_000) }
 case "key": let source = CGEventSource(stateID: .hidSystemState); for down in [true, false] { CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(Int(words[1])!), keyDown: down)!.post(tap: .cghidEventTap); usleep(60_000) }
 case "windows": for r in windows(words[1]) { print("  \(words[1]) \(r)") }
 case "in":
@@ -97,16 +98,18 @@ mkdir -p t/pages t/private; P="$W/t/pages/zloty 本 #1 100%.html"; X="$W/t/pages
 for f in "$P" "$V" "$U"; do echo '<title>A page</title><p>text' > "$f"; done; echo '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>X</title></head><body/></html>' > "$X"
 xattr "$P" "$V" "$U"; ls -le@ "$V"
 N=10; shot() { N=$((N + 1)); screencapture -x "pics/$N-$1.png"; }
-finder() { (osascript -e "tell application \"Finder\" to open POSIX file \"$1\"" 2>&1 | cut -c1-200) & local o=$!; sleep 5; shot finder; t/hand key 36; sleep 1; wait $o; }
+finder() { /usr/bin/open -R "$1"; sleep 3; osascript -e 'tell application "System Events" to set frontmost of process "Finder" to true' 2>&1 | cut -c1-100; sleep 1; shot selected; t/hand cmd 31; sleep 5; shot opened; }
+titles() { osascript -e 'tell application "System Events" to get name of every window of (every process whose visible is true)' 2>&1 | cut -c1-200; }
 why() { log show --last 12s --style compact --info --predicate '(process == "Finder" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "viareto" OR process == "tccd" OR process == "syspolicyd") AND (eventMessage CONTAINS[c] "html" OR eventMessage CONTAINS "-54" OR eventMessage CONTAINS[c] "denied" OR eventMessage CONTAINS[c] "viareto" OR eventMessage CONTAINS[c] "permission")' 2>/dev/null | cut -c1-330 | tail -${1:-25}; }
 claim() { (t/hand default "$1" &) ; sleep 6; osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-120; sleep 4; t/hand is; t/hand files; }
-echo "== the test browser is the default one"; claim "/Applications/Test one.app"; finder "$V"; new 2; /usr/bin/open "$V"; new 3
+echo "== Safari is the default one"; finder "$V"; titles; osascript -e 'tell application "Safari" to quit' 2>&1 | cut -c1-80; sleep 2
+echo "== the test browser is the default one"; claim "/Applications/Test one.app"; finder "$V"; new 2; titles
 echo "== Viareto"; start; claim /Applications/Viareto.app
 echo "== open"; /usr/bin/open "$V"; echo "  exit $?"; new 4; /usr/bin/open "$P"; echo "  exit $?"; new 4
-echo "== Finder"; finder "$V"; new 3; why 40
+echo "== Finder"; finder "$V"; new 3; why 12; titles
 echo "== Finder, a page in Documents"; finder "$U"; new 3
 echo "== Finder, a name with everything"; finder "$P"; new 3
-echo "== XHTML, open and Finder with Viareto"; /usr/bin/open -a Viareto "$X"; new 4; osascript -e "tell application \"Finder\" to open POSIX file \"$X\" using POSIX file \"/Applications/Viareto.app\"" 2>&1 | cut -c1-200; sleep 3; shot xhtml; t/hand key 36; new 3
+echo "== XHTML, open and Finder with Viareto"; /usr/bin/open -a Viareto "$X"; new 4; 
 quit; echo "== nothing runs"; finder "$U"; new 8
 echo "== a file that is not there"; /usr/bin/open "file://$W/t/pages/gone.html"; echo "  exit $?"; new 4
 exit 0
