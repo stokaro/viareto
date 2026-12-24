@@ -69,6 +69,7 @@ for b in browsers():
     which += 1; tag = f"{which}-" + "".join(c for c in b["name"] if c.isalnum()); print(f"\n=== {b['name']} ({b['id']})")
     try:
         if b["family"] == "chromium":
+            if OS == "linux" and "Google" in b["name"]: start(b, "about:blank"); time.sleep(8); run("xdotool", "key", "Return"); time.sleep(8); end(b)
             start(b, *QUIET, "--profile-directory=Default", "about:blank"); time.sleep(14); start(b, *QUIET, "--profile-directory=Profile 1", "about:blank"); time.sleep(12); shot(tag + "-start"); end(b)
             for file in walk("Local State"):
                 try: d = json.loads(file.read_text(encoding="utf-8")); c = d["profile"]["info_cache"]
@@ -80,7 +81,9 @@ for b in browsers():
             for file in walk("profiles.ini"): print("  data:", file.parent)
         now = next(x for x in browsers() if x["id"] == b["id"]); own = names(now); print("  Viareto lists:", own)
         work_id = next((i for i, n in own.items() if n == "Work"), None); first = next((i for i, n in own.items() if n != "Work"), None)
-        for page, words, title in ((f"a{which}", ["--profile", work_id], "closed, Work"), (f"b{which}", ["--profile", first], "running, the first"), (f"c{which}", ["--profile", work_id], "running, Work"), (f"d{which}", ["--private"], "a private window")):
+        again = "Vivaldi" in b["name"]
+        for page, words, title in ((f"a{which}", ["--profile", work_id], "closed, Work"), (f"b{which}", ["--profile", first], "running, the first"), (f"c{which}", ["--profile", work_id], "running, Work"), (f"d{which}", ["--private"], "a private window"), (f"e{which}", ["--profile", work_id], "closed again, Work"))[:5 if again else 4]:
+            if title.startswith("closed again"): end(b)
             if None in words: print(f"  {title}: no such profile"); continue
             code, said = run(CLI, "open", "--app", b["id"], *words, f"http://localhost:{port}/{page}"); time.sleep(16)
             print(f"  {title} {words[1:]}: exit {code}; {said.splitlines()[:2]}; the page came {hits.count('/' + page)} time(s); history: {[os.path.basename(f) for f in visited(page)]}"); shot(f"{tag}-{page}")
