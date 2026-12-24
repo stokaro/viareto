@@ -61,7 +61,7 @@ windows-reference = "0.101"
 windows-registry = "0.101"
 windows-time = "0.101"
 wl-clipboard-rs = "0.9"
-x11rb = "0.14"
+x11rb = { version = "0.14", features = ["xfixes"] }
 zbus = "5.19"
 
 [workspace.lints.rust]

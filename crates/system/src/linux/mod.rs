@@ -10,6 +10,7 @@ mod portal;
 mod registration;
 mod source;
 
+pub use clipboard::copies;
 pub use display::only_display;
 
 use std::collections::{HashMap, HashSet};

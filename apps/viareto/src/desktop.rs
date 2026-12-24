@@ -6,7 +6,8 @@
 //! that looks at what the user copies, while an option needs it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 #[cfg(target_os = "linux")]
@@ -32,10 +33,6 @@ use crate::work::{self, Arrival, Desk, Job, Outcome};
 
 /// How long a change that the user makes in the system may take to show.
 const WAKE: Duration = Duration::from_secs(2);
-
-/// How often Viareto looks whether the user copied something, while an option
-/// needs it. Copying and pasting by hand takes longer than this.
-const LOOK: Duration = Duration::from_millis(400);
 
 /// How long a click that was on its way may take when the application ends.
 const LAST: Duration = Duration::from_millis(100);
@@ -179,7 +176,7 @@ fn serve<S: Shell>(
     receiver: &Receiver<Message>,
 ) {
     let mut next = None;
-    let mut tidier = Tidier::default();
+    let tidier = Tidier::default();
     let mut token = None;
     let mut is_over = false;
     let mut is_closed = false;
@@ -253,51 +250,63 @@ fn serve<S: Shell>(
     shell.quit();
 }
 
-/// The thread that changes what the user copies. It is there while one of the
-/// options is on.
-#[derive(Default)]
-struct Tidier(Option<Sender<settings::Clipboard>>);
+/// The thread that changes what the user copies. It starts with the first of
+/// the options and ends after the last one is off.
+#[derive(Clone, Default)]
+struct Tidier(Arc<Mutex<Wanted>>);
 
-impl Tidier {
-    fn set(&mut self, options: settings::Clipboard) {
-        // The thread ends when the sender is gone.
-        let running = self.0.take().filter(|_| options.is_used());
-        if !options.is_used() {
-            return;
-        }
-        let sender = running.unwrap_or_else(|| {
-            let (sender, receiver) = channel();
-            thread::spawn(move || {
-                if let Err(why) = tidy(&receiver) {
-                    eprintln!("viareto: copied links stay as they are: {why}");
-                }
-            });
-            sender
-        });
-        // Nobody listens when the clipboard cannot be watched.
-        let _ = sender.send(options);
-        self.0 = Some(sender);
-    }
+#[derive(Default)]
+struct Wanted {
+    options: settings::Clipboard,
+    has_thread: bool,
 }
 
-fn tidy(receiver: &Receiver<settings::Clipboard>) -> Result<(), PortError> {
-    let mut copies = viareto_system::copies()?;
-    let mut options = settings::Clipboard::default();
-    let mut last_problem = None;
-    loop {
-        match receiver.recv_timeout(LOOK) {
-            Ok(new) => options = new,
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+impl Tidier {
+    fn wanted(&self) -> MutexGuard<'_, Wanted> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set(&self, options: settings::Clipboard) {
+        let mut wanted = self.wanted();
+        wanted.options = options;
+        if !wanted.options.is_used() || wanted.has_thread {
+            return;
         }
-        let result = copies.tidy(&|text| copied::tidy(text, &options));
-        let problem = result.err().map(|error| error.to_string());
-        if let Some(problem) = &problem
-            && last_problem.as_ref() != Some(problem)
-        {
-            eprintln!("viareto: the clipboard cannot be used: {problem}");
+        wanted.has_thread = true;
+        let tidier = self.clone();
+        thread::spawn(move || {
+            if let Err(why) = tidier.run() {
+                eprintln!("viareto: copied links stay as they are: {why}");
+                tidier.wanted().has_thread = false;
+            }
+        });
+    }
+
+    /// The options, or `None` when the thread has to end.
+    fn options(&self) -> Option<settings::Clipboard> {
+        let mut wanted = self.wanted();
+        wanted.has_thread = wanted.options.is_used();
+        wanted.has_thread.then(|| wanted.options.clone())
+    }
+
+    fn run(&self) -> Result<(), PortError> {
+        let mut copies = viareto_system::copies()?;
+        let mut last_problem = None;
+        loop {
+            copies.wait()?;
+            // Without an option nobody looks at what was copied.
+            let Some(options) = self.options() else {
+                return Ok(());
+            };
+            let result = copies.tidy(&|text| copied::tidy(text, &options));
+            let problem = result.err().map(|error| error.to_string());
+            if let Some(problem) = &problem
+                && last_problem.as_ref() != Some(problem)
+            {
+                eprintln!("viareto: a copied link stays as it is: {problem}");
+            }
+            last_problem = problem;
         }
-        last_problem = problem;
     }
 }
 

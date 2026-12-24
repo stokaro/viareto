@@ -1,7 +1,8 @@
-//! One link in place of another in the formats of the Windows clipboard.
+//! One link in place of another in the formats of a clipboard.
 //!
-//! The page about them is
+//! Windows has names of its own for them, and a head for HTML:
 //! <https://learn.microsoft.com/en-us/windows/win32/dataxchg/html-clipboard-format>.
+//! Linux uses media types.
 
 /// One link that takes the place of another.
 pub struct Change<'a> {
@@ -10,6 +11,7 @@ pub struct Change<'a> {
 }
 
 /// The places in the text that the head of the HTML names.
+#[cfg(any(test, windows))]
 const PLACES: [&str; 6] = [
     "StartHTML",
     "EndHTML",
@@ -20,21 +22,58 @@ const PLACES: [&str; 6] = [
 ];
 
 impl Change<'_> {
-    /// The new content of the format with this name. `None` when the old one
-    /// stays.
+    /// An address without `mailto:` is no link. Where a link belongs, the old
+    /// one stays.
+    fn has_link(&self) -> bool {
+        self.to.starts_with("https://") || self.to.starts_with("http://")
+    }
+
+    /// The new content of the format with this media type. `None` when the old
+    /// one stays.
+    #[cfg(any(test, target_os = "linux"))]
+    pub fn of_type(&self, format: &str, content: &[u8]) -> Option<Vec<u8>> {
+        if !self.has_link() {
+            return None;
+        }
+        match format {
+            "text/html" | "text/rtf" | "text/richtext" | "application/rtf" => {
+                self.in_marks(content)
+            }
+            // The title of the link is in the second line, if there is one.
+            "text/uri-list" | "_NETSCAPE_URL" => {
+                let text = std::str::from_utf8(content).ok()?;
+                let lines = text.split_inclusive('\n').map(|line| {
+                    let link = line.trim_end_matches(['\r', '\n']);
+                    match link == self.from {
+                        true => format!("{}{}", self.to, &line[link.len()..]),
+                        false => line.to_owned(),
+                    }
+                });
+                let new = lines.collect::<String>();
+                (new != text).then(|| new.into_bytes())
+            }
+            "text/x-moz-url" | "text/x-moz-url-data" => {
+                let mut new = self.in_lines(content)?;
+                if !content.ends_with(&[0, 0]) {
+                    // Only Windows needs a null at the end.
+                    new.truncate(new.len() - 2);
+                }
+                Some(new)
+            }
+            _ => None,
+        }
+    }
+
+    /// The new content of the format with this name on Windows. `None` when
+    /// the old one stays.
+    #[cfg(any(test, windows))]
     pub fn of(&self, format: &str, content: &[u8]) -> Option<Vec<u8>> {
-        // An address without `mailto:` is no link. Where a link belongs, the
-        // old one stays.
-        let is_link = self.to.starts_with("https://") || self.to.starts_with("http://");
-        if !is_link {
+        if !self.has_link() {
             return None;
         }
         match format {
             "HTML Format" => self.in_html(std::str::from_utf8(content).ok()?),
-            "Rich Text Format" => {
-                let (new, moves) = self.in_text(std::str::from_utf8(content).ok()?);
-                (!moves.is_empty()).then(|| new.into_bytes())
-            }
+            "Rich Text Format" => self.in_marks(content),
             "UniformResourceLocator" => {
                 let link = content.split(|byte| *byte == 0).next()?;
                 (link == self.from.as_bytes()).then(|| [self.to.as_bytes(), &[0]].concat())
@@ -44,6 +83,12 @@ impl Change<'_> {
             }
             _ => None,
         }
+    }
+
+    /// In a text with marks, which has the link in more than one place.
+    fn in_marks(&self, content: &[u8]) -> Option<Vec<u8>> {
+        let (new, moves) = self.in_text(std::str::from_utf8(content).ok()?);
+        (!moves.is_empty()).then(|| new.into_bytes())
     }
 
     /// The text with the new link, and where the old one ended with the
@@ -71,6 +116,7 @@ impl Change<'_> {
         (new, moves)
     }
 
+    #[cfg(any(test, windows))]
     fn in_html(&self, text: &str) -> Option<Vec<u8>> {
         let place = |line: &str| {
             let (name, number) = line.split_once(':')?;
@@ -219,6 +265,44 @@ mod tests {
     }
 
     #[test]
+    fn the_media_types_get_the_new_link_too() {
+        let (from, to) = (CHANGE.from, CHANGE.to);
+        let html = |link: &str| format!("<a href=\"{}\">Title</a>", link.replace('&', "&amp;"));
+        let wide = |text: &str| {
+            let units = text.encode_utf16();
+            units.flat_map(u16::to_le_bytes).collect::<Vec<u8>>()
+        };
+        let cases = [
+            ("text/html", html(from).into_bytes(), html(to).into_bytes()),
+            ("text/rtf", from.into(), to.into()),
+            (
+                "text/uri-list",
+                format!("{from}\r\nhttps://b.example/\r\n").into_bytes(),
+                format!("{to}\r\nhttps://b.example/\r\n").into_bytes(),
+            ),
+            (
+                "_NETSCAPE_URL",
+                format!("{from}\nTitle").into_bytes(),
+                format!("{to}\nTitle").into_bytes(),
+            ),
+            (
+                "text/x-moz-url",
+                wide(&format!("{from}\nTitle")),
+                wide(&format!("{to}\nTitle")),
+            ),
+            ("text/x-moz-url-data", as_wide(from), as_wide(to)),
+        ];
+        for (format, old, new) in cases {
+            assert_eq!(CHANGE.of_type(format, &old), Some(new.clone()), "{format}");
+            assert_eq!(CHANGE.of_type(format, &new), None, "{format}");
+        }
+        // The page that the link was copied from is none of ours.
+        for format in ["chromium/x-source-url", "text/x-moz-url-priv"] {
+            assert_eq!(CHANGE.of_type(format, from.as_bytes()), None);
+        }
+    }
+
+    #[test]
     fn an_address_does_not_take_the_place_of_a_link() {
         let mail = Change {
             from: "mailto:a@b.example",
@@ -226,6 +310,7 @@ mod tests {
         };
         let narrow = b"mailto:a@b.example\0";
         assert_eq!(mail.of("UniformResourceLocator", narrow), None);
+        assert_eq!(mail.of_type("text/uri-list", b"mailto:a@b.example"), None);
     }
 
     #[test]

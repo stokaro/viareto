@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use plist::Value;
-use viareto_core::ports::{Clipboard, Copies, PortError};
+use viareto_core::ports::{Availability, Clipboard, Copies, PortError};
 
 use super::System;
 use super::ffi::pasteboard::{Board, Form, Item, Reference};
@@ -52,6 +52,10 @@ impl Clipboard for System {
     fn set_text(&self, text: &str) -> Result<(), PortError> {
         set_text_on(&mut Reference::clipboard().map_err(PortError::new)?, text)
             .map_err(PortError::new)
+    }
+
+    fn shows_copies(&self) -> Availability<()> {
+        Availability::Available(())
     }
 }
 
@@ -108,7 +112,15 @@ impl Watch {
     }
 }
 
+/// The time between two looks. Copying and pasting by hand takes longer.
+const PAUSE: Duration = Duration::from_millis(400);
+
 impl Copies for Watch {
+    fn wait(&mut self) -> Result<(), PortError> {
+        thread::sleep(PAUSE);
+        Ok(())
+    }
+
     fn tidy(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool, PortError> {
         self.has_new |= self.reference.use_it().has_changed();
         if !self.has_new {
