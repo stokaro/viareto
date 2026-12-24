@@ -977,11 +977,11 @@ fn takes(target: &Target, seen: &Seen) -> OpenOptions {
     }
 }
 
-/// People leave out the scheme when they type a link.
+/// People leave out the scheme when they type a link. A local page has a path.
 pub fn read_link(typed: &str) -> Option<Link> {
-    Link::parse(typed)
+    Link::from_argument(typed)
         .ok()
-        .filter(|link| link.host().is_some())
+        .filter(|link| link.host().is_some() || link.is_file())
         .or_else(|| {
             // https://http:// would be a link to a host named http.
             let has_scheme = typed

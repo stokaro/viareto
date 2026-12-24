@@ -152,8 +152,8 @@ The tests of the clipboard that everybody uses overwrite what you copied, so the
 | `browsers` | Name and identity of the installed browsers and their profiles | `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
 | `primary`, `alternative`, and both with `set` | The browser, after the change | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too |
 | `default-browser` | The app that opens web links | `is_viareto`, `http`, `https`, `current` with its identity, and `name`. While it is Viareto, `before` has the identity of the default browser from before |
-| `default-browser set` | What is left to do | `next`: `done`, `consent`, `settings` or `command`, and the `command` |
-| `default-browser remove` | That it was done. On Linux the browser from before is the default one again, or the primary browser when that is gone. On Windows and macOS the system decides | `registered` |
+| `default-browser set` | What is left to do. On macOS it fails, because the system asks only in the name of the application | `next`: `done`, `consent`, `settings` or `command`, and the `command` |
+| `default-browser remove` | That it was done. On Linux the browser from before is the default one again, or the primary browser when that is gone. On Windows the user chooses another one at the next link. On macOS it fails and names the place in System Settings | `registered` |
 | `rules list` | The rules in their order | `rules` as in the settings |
 | `rules test LINK` | The rule that matches, and why each one before it does not | `matched`, `tested`, `rules` |
 | `rules export` | A [rules file](rules.md#rules-in-a-file) | The same. With `--to`, `file` |
@@ -161,6 +161,7 @@ The tests of the clipboard that everybody uses overwrite what you copied, so the
 | `settings export` | A [settings file](settings.md#moving-settings) | The same. With `--to`, `file` |
 | `settings import FILE` | What came with the file | `rules`, `automations_to_confirm`, `platform` |
 | `settings reset` | What was deleted | `deleted` |
+| `context FILE` | What an [automation](automation.md) got to know about a link | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
 | `features`, `doctor` | See below | `features`; the platform and the totals |
 

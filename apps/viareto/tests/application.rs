@@ -68,7 +68,7 @@ mod on {
             eprintln!("skipped: it needs VIARETO_TEST_SCREEN");
             return;
         }
-        let cases: [(&str, fn()); 3] = [
+        let cases: [(&str, fn()); 4] = [
             ("a link opens without windows", a_link_opens_without_windows),
             (
                 "a click starts the application",
@@ -77,6 +77,10 @@ mod on {
             (
                 "it stays from the start of the session",
                 it_stays_from_the_start,
+            ),
+            (
+                "a local page opens by the rules",
+                a_local_page_opens_by_the_rules,
             ),
         ];
         for (name, case) in cases {
@@ -286,6 +290,37 @@ mod on {
         let later = "https://ask.example/later";
         is_fine(&desk.run(&["--open-link", &command(later)]));
         assert_eq!(desk.wait_for(11)[10], later);
+        is_fine(&resident.end());
+    }
+
+    /// The Explorer passes the path of a page.
+    fn a_local_page_opens_by_the_rules() {
+        let desk = Desk::new();
+        let private = SETTINGS.replace(
+            r#""values": ["secret.example"]"#,
+            r#""values": ["secret.example"] },
+               { "type": "prefix", "values": ["file:///C:/private/"]"#,
+        );
+        fs::write(desk.at("settings.json"), private).unwrap();
+        let resident = Resident::start(&desk, &["--resident"]);
+        let mut wanted: Vec<&str> = Vec::new();
+        for (path, page) in [
+            (
+                "C:\\pages\\z\u{142}oty \u{672c} #1 100%.html",
+                "file:///C:/pages/z%C5%82oty%20%E6%9C%AC%20%231%20100%25.html",
+            ),
+            (
+                r"C:\private\a & b.xhtml",
+                "file:///C:/private/a%20&%20b.xhtml",
+            ),
+        ] {
+            is_fine(&desk.run(&["--open-link", path]));
+            if page.contains("private") {
+                wanted.push("--private-window");
+            }
+            wanted.push(page);
+            assert_eq!(desk.wait_for(wanted.len()), wanted);
+        }
         is_fine(&resident.end());
     }
 

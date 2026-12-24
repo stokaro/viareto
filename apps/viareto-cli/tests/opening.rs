@@ -80,6 +80,8 @@ fn main() {
             "the_default_browser_is_set_and_given_back",
             the_default_browser_is_set_and_given_back,
         ),
+        #[cfg(not(target_os = "linux"))]
+        ("the_default_browser_is_named", the_default_browser_is_named),
     ];
     for (name, test) in tests {
         test();
@@ -416,6 +418,41 @@ fn nothing_is_written_while_the_history_is_off() {
     let output = desk.run(&["open", "https://a.example/"]);
     assert!(output.status.success(), "{output:?}");
     assert!(!desk.folder.path().join("history.json").exists());
+}
+
+/// The default browser of a user is not a test's to change. This one only
+/// reads it, and tries the ways that end with a reason.
+#[cfg(not(target_os = "linux"))]
+fn the_default_browser_is_named() {
+    let desk = Desk::new(&json!({}));
+    let status = desk.json(&["default-browser"]);
+    for field in ["is_viareto", "http", "https"] {
+        assert_eq!(status[field], false, "{field}: {status}");
+    }
+    assert!(status["current"].is_string(), "{status}");
+    assert!(status["name"].is_string(), "{status}");
+    assert!(status["before"].is_null(), "{status}");
+
+    if cfg!(target_os = "macos") {
+        let said = desk.fails(1, &["default-browser", "set"]);
+        assert!(said.contains("use its menu"), "{said}");
+        let said = desk.fails(1, &["default-browser", "remove"]);
+        assert!(said.contains("System Settings"), "{said}");
+        return;
+    }
+    // Nothing was registered, and there is no program that could be.
+    let removed = desk.json(&["default-browser", "remove"]);
+    assert_eq!(removed["registered"], false);
+    let alone = desk.folder.path().join("viareto-cli.exe");
+    fs::copy(env!("CARGO_BIN_EXE_viareto-cli"), &alone).unwrap();
+    let output = Command::new(alone)
+        .args(["default-browser", "set"])
+        .env("VIARETO_DATA_DIR", desk.folder.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("viareto.exe does not exist"), "{said}");
 }
 
 /// Only on Linux can a test have a default browser of its own.
