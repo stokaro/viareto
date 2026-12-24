@@ -44,7 +44,14 @@ JSON
 export VIARETO_DATA_DIR="$T"
 echo before | pbcopy
 NAME=$(shortcuts list | head -1); echo "== rule with the shortcut '$NAME'"; settings "$NAME"
-echo "by hand:"; echo '{"link":"https://hand.example/"}' > "$T/hand.json"; shortcuts run "$NAME" --input-path "$T/hand.json"; echo "exit $?, clipboard: $(pbpaste)"
+try() { echo "-- $1"; shift; "$@" > "$T/said.txt" 2>&1 & P=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 1; kill -0 $P 2>/dev/null || break; done; if kill -0 $P 2>/dev/null; then echo "   waits"; shot waits; osascript -e 'tell application "System Events" to get {name, role description, value of every static text} of every window of (every process whose visible is true or background only is true)' 2>&1 | cut -c1-600; kill $P; wait $P 2>/dev/null; else wait $P; echo "   exit $? after about $i s"; fi; echo "   said: $(head -c 400 "$T/said.txt")"; echo "   clipboard: $(pbpaste)"; }
+echo '{"link":"https://hand.example/"}' > "$T/hand.json"
+try "without input" shortcuts run "$NAME"
+try "with a file" shortcuts run "$NAME" --input-path "$T/hand.json"
+try "the order of Viareto" shortcuts run --input-path "$T/hand.json" -- "$NAME"
+try "no such" shortcuts run "No such shortcut"
+ps -axo pid,etime,comm | grep -i 'shortcut\|siri\|workflow' | grep -v grep | head
+log show --last 2m --style compact --predicate 'process == "shortcuts" OR process CONTAINS "ShortcutRunner" OR process == "siriactionsd"' 2>/dev/null | grep -v 'default\|Default' | tail -25 | cut -c1-260
 time "$CLI" open 'https://save.example/$(touch%20x)?a=`id`&b=%22;1' ; echo "exit $?"; echo "clipboard: $(pbpaste)"
 ls -la "${TMPDIR:-/tmp}" | grep viareto- ; shot ran
 echo "== a shortcut that is not there"; settings "No such shortcut"; time "$CLI" open 'https://save.example/two' --json; echo "exit $?"
