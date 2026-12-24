@@ -17,6 +17,7 @@ use viareto_core::ports::{App, Catalog as _, Guesses, SourceApps};
 use viareto_core::request::{Confidence, Source, SourceApp};
 use viareto_core::target::AppId;
 
+use super::registration::HTTPS;
 use super::{System, front, kwin};
 use crate::desktop::Entry;
 
@@ -172,6 +173,10 @@ struct Installed {
 }
 
 impl Installed {
+    fn is_browser(&self) -> bool {
+        self.entry.mime_types.iter().any(|kind| kind == HTTPS)
+    }
+
     fn sender(&self) -> Sender {
         let name = if self.entry.name.is_empty() {
             self.id.clone()
@@ -214,7 +219,15 @@ fn trace(
             return Sender::Hidden("the app runs in a sandbox, and the desktop does not name it");
         }
         if let Some(app) = app_of(&found, apps) {
-            return app.sender();
+            let browser = || {
+                let above = process(found.parent)?;
+                app_of(&above, apps).filter(|app| app.is_browser())
+            };
+            // A browser starts the program of an add-on, which has an entry
+            // for its name only. The user is in the browser.
+            let is_add_on = app.entry.no_display && !app.is_browser();
+            let browser = is_add_on.then(browser).flatten();
+            return browser.unwrap_or(app).sender();
         }
         at = found.parent;
     }
@@ -366,6 +379,13 @@ mod tests {
         }
     }
 
+    /// The entries that have more than a name and a command.
+    fn with(id: &str, exec: &str, change: impl Fn(&mut Entry)) -> Installed {
+        let mut app = app(id, exec);
+        change(&mut app.entry);
+        app
+    }
+
     /// A process: its number, its parent, its file and its arguments.
     fn process(parent: u32, file: &str, arguments: &str) -> Process {
         Process {
@@ -389,6 +409,14 @@ mod tests {
             app("evince_evince", "/snap/bin/evince %U"),
             app("python3.13", "/usr/bin/python3.13"),
             app("terminator", "terminator"),
+            with("chromium", "/usr/bin/chromium %U", |entry| {
+                entry.mime_types.push(HTTPS.to_owned());
+            }),
+            with(
+                "org.kde.plasma.browser_integration.host",
+                "plasma-browser-integration-host",
+                |entry| entry.no_display = true,
+            ),
             app("com.stokaro.viareto", "viareto --open-link %U"),
         ];
         let processes: HashMap<u32, Process> = processes.into_iter().collect();
@@ -447,6 +475,22 @@ mod tests {
             (51, process(1, "/usr/bin/konsole", "konsole")),
         ];
         assert_eq!(sender(52, "", way), is("org.kde.okular"));
+    }
+
+    /// KDE's menu runs in the program of its add-on. Recorded on Debian 13.
+    #[test]
+    fn the_program_of_an_add_on_leads_to_the_browser() {
+        let host = "/usr/bin/plasma-browser-integration-host";
+        let way = |browser: Process| {
+            let arguments = format!("{host} chrome-extension://abc/");
+            vec![(52, process(51, host, &arguments)), (51, browser)]
+        };
+        let file = "/usr/lib/chromium/chromium";
+        let browser = process(1, file, file);
+        assert_eq!(sender(52, "", way(browser)), is("chromium"));
+        let terminal = process(1, "/usr/bin/konsole", "konsole");
+        let own = is("org.kde.plasma.browser_integration.host");
+        assert_eq!(sender(52, "", way(terminal)), own);
     }
 
     #[test]

@@ -1,6 +1,13 @@
 import AppKit
 // share list URL... | share send URL... | share menu URL... (shows the menu for some seconds)
 let mode = CommandLine.arguments[1]
+if mode == "click" {
+    let at = CGPoint(x: Double(CommandLine.arguments[2])!, y: Double(CommandLine.arguments[3])!)
+    for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap); usleep(150000)
+    }
+    exit(0)
+}
 let items = CommandLine.arguments.dropFirst(2).map { URL(string: $0)! as NSURL }
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)

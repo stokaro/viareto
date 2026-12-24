@@ -16,16 +16,22 @@ see() { echo "-- $1"; pluginkit -m -v -i com.stokaro.viareto.share; pluginkit -m
 open -g /Applications/Viareto.app; sleep 5; see "started"; pkill -x viareto; sleep 1
 echo "== list"; $SH list https://a.example/ | grep -i viareto; pluginkit -e use -i com.stokaro.viareto.share; sleep 2; echo "== list, turned on"; $SH list https://a.example/ | grep -i viareto
 sudo log stream --style compact --predicate 'process == "viareto-share" OR (process == "pkd" AND eventMessage CONTAINS "viareto") OR (subsystem == "com.apple.sharing" AND eventMessage CONTAINS[c] "viareto")' > pics/system.log 2>&1 & STREAM=$!
-sleep 2; echo "== share while Viareto does not run"; $SH send 'https://a.example/one?x=1&y=+#part' & P=$!; for i in $(seq 10 40); do screencapture -x pics/s$i.png; done; wait $P; sleep 6; cat "$log"; pgrep -fl viareto
+sleep 2; echo "== share while Viareto does not run"; $SH send 'https://a.example/one?x=1&y=+#part' & P=$!; for i in $(seq 10 16); do screencapture -x pics/s$i.png; done; wait $P; sleep 6; cat "$log"; pgrep -fl viareto
 echo "== share two"; $SH send https://a.example/two https://b.example/three; sleep 5; cat "$log"
 echo "== history"; cat "$D/history.json" | head -c 1500; echo; /Applications/Viareto.app/Contents/MacOS/viareto-cli history 2>/dev/null | head
 $SH menu https://a.example/ & P=$!; sleep 5; screencapture -x pics/menu.png; wait $P
 sudo kill $STREAM; grep -v 'share\[.*CoreUI\|AppKit:' pics/system.log | cut -c1-260 | head -60
 ls ~/Library/Logs/DiagnosticReports | head; cp ~/Library/Logs/DiagnosticReports/* pics/ 2>/dev/null
 echo "== Safari"; mkdir -p web; echo '<title>Gold page</title><h1>A page</h1>' > web/gold.html; (cd web && exec python3 -m http.server 8125 >/dev/null 2>&1) & W=$!
+Y=383; [ "$(sw_vers -productVersion | cut -d. -f1)" = 26 ] && Y=433
+: > "$log"
 open -a Safari http://localhost:8125/gold.html; sleep 12
-osascript -e 'tell application "System Events" to tell process "Safari"' -e 'set frontmost to true' -e 'click menu item "Share…" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell' & P=$!; sleep 5; screencapture -x pics/safari.png; kill $P 2>/dev/null
-osascript -e 'tell application "System Events" to tell process "Safari" to get name of menu items of menu 1 of menu bar item "File" of menu bar 1'
+osascript -e 'tell application "System Events" to tell process "Safari"' -e 'set frontmost to true' -e 'click menu item "Share…" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell' & P=$!; sleep 5; screencapture -x pics/safari.png; $SH click 449 $Y; sleep 0.4; screencapture -x pics/safari1.png; sleep 0.6; screencapture -x pics/safari2.png; sleep 5; screencapture -x pics/safari3.png; kill $P 2>/dev/null; cat "$log"; : > "$log"
+echo "== Chrome"; open -a "Google Chrome" --args --no-first-run --no-default-browser-check http://localhost:8125/gold.html?chrome=1; sleep 12; screencapture -x pics/chrome.png
+osascript -e 'tell application "System Events" to tell process "Google Chrome"' -e 'set frontmost to true' -e 'click menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'delay 2' -e 'get name of menu items of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell'
+screencapture -x pics/chrome1.png
+osascript -e 'tell application "System Events" to tell process "Google Chrome" to click menu item "Viareto" of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1'; sleep 6; screencapture -x pics/chrome2.png; cat "$log"
+plutil -p "$D/history.json" 2>/dev/null | head -5; head -c 1300 "$D/history.json"
 kill $W
 find ~/Library -iname '*viareto*' -prune 2>/dev/null
 true

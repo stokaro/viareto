@@ -24,7 +24,7 @@ pub(super) const NAME: &str = "com.stokaro.viareto";
 pub(super) const MARK: &str = "X-Viareto-Generated=true";
 
 const HTTP: &str = "x-scheme-handler/http";
-const HTTPS: &str = "x-scheme-handler/https";
+pub(super) const HTTPS: &str = "x-scheme-handler/https";
 const KINDS: &[&str] = &[HTTP, HTTPS, "text/html", "application/xhtml+xml"];
 /// The scheme of Viareto's own commands, which no other browser takes.
 const OWN: &str = "x-scheme-handler/viareto";
