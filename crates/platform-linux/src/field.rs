@@ -74,6 +74,8 @@ pub fn stack_buttons(root: &impl IsA<gtk::Widget>) {
 pub struct Buttons {
     surface: Surface,
     pub holder: gtk::Box,
+    /// The names that fit next to each other, in characters.
+    pub room: usize,
     list: Vec<(Button, gtk::Button)>,
 }
 
@@ -88,8 +90,14 @@ impl Buttons {
         Buttons {
             surface,
             holder,
+            room: LONGEST,
             list: Vec::new(),
         }
+    }
+
+    /// The controls, in their order.
+    pub fn all(&self) -> impl Iterator<Item = &gtk::Button> {
+        self.list.iter().map(|(_, button)| button)
     }
 
     pub fn set(&mut self, buttons: &[Button]) {
@@ -121,7 +129,7 @@ impl Buttons {
             .filter(|button| button.look != ButtonLook::Icon)
             .map(|button| button.label.chars().count() + PADDING)
             .sum();
-        stack(&self.holder, length > LONGEST);
+        stack(&self.holder, length > self.room);
         self.holder.set_visible(!buttons.is_empty());
     }
 }

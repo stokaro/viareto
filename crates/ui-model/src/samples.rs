@@ -410,11 +410,12 @@ fn each() -> Form {
             options: options(),
             chosen: Some(chosen.into()),
         };
-        Row::new(key, label, control).help(help)
+        Row::new(key, label, control).verbatim().help(help)
     };
+    let mixed = Choice::new("mixed", "Different Destinations").enabled(false);
     let all = Control::Choice {
-        options: options(),
-        chosen: None,
+        options: std::iter::once(mixed).chain(options()).collect(),
+        chosen: Some("mixed".into()),
     };
     Form {
         title: "Waiting Links".into(),

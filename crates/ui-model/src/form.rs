@@ -65,6 +65,9 @@ pub struct Section {
 pub struct Row {
     pub key: Key,
     pub label: String,
+    /// The label is something of the user, such as a link. A shell adds
+    /// nothing to it, not even the colon that a platform has after a label.
+    pub is_verbatim: bool,
     /// An explanation below the control.
     pub help: Option<String>,
     /// Other words a search finds this row by.
@@ -273,6 +276,7 @@ impl Row {
         Row {
             key: key.into(),
             label: label.into(),
+            is_verbatim: false,
             help: None,
             words: Vec::new(),
             problem: None,
@@ -283,6 +287,11 @@ impl Row {
 
     pub fn help(mut self, help: impl Into<String>) -> Row {
         self.help = Some(help.into());
+        self
+    }
+
+    pub fn verbatim(mut self) -> Row {
+        self.is_verbatim = true;
         self
     }
 
@@ -312,6 +321,11 @@ impl Choice {
             group: None,
             enabled: true,
         }
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Choice {
+        self.enabled = enabled;
+        self
     }
 
     pub fn icon(mut self, icon: Icon) -> Choice {

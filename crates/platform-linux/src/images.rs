@@ -23,7 +23,7 @@ const STYLE: &str = "
 }
 .viareto-badge.viareto-large { font-size: 11px; min-width: 20px; min-height: 20px; }
 .viareto-entry { padding: 8px 4px 4px 4px; font-weight: normal; }
-.viareto-entry:focus { background-color: alpha(currentColor, 0.1); }
+.viareto-entry:focus, .viareto-entry.viareto-home { background-color: alpha(currentColor, 0.1); }
 .viareto-face { border-radius: 99px; }
 row.viareto-problem .subtitle { color: @error_color; }
 row.viareto-before { box-shadow: inset 0 2px @accent_color; }
