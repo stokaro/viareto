@@ -189,7 +189,6 @@ fn tidy_on(board: &Board, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool,
 mod tests {
     use std::process::Command;
     use std::sync::{Mutex, MutexGuard};
-    use std::time::Instant;
 
     use super::*;
 
@@ -281,23 +280,26 @@ mod tests {
     #[test]
     fn windows_tells_about_each_copy() {
         let Some(_alone) = alone() else { return };
+        copy(&[("", &as_wide("nothing yet"))]);
         let mut watch = copies().unwrap();
-        for text in [OLD, "a shopping list"] {
+        for (text, wanted, changes) in [(OLD, NEW, 1), ("a shopping list", "a shopping list", 0)] {
             let user = thread::spawn(move || {
                 thread::sleep(Duration::from_millis(300));
                 copy(&[("", &as_wide(text))]);
             });
-            let start = Instant::now();
-            watch.wait().unwrap();
-            let waited = start.elapsed();
-            assert!(waited >= Duration::from_millis(250), "{waited:?}");
-            user.join().unwrap();
-            assert_eq!(watch.tidy(&tidy), Ok(text == OLD));
-            if text == OLD {
-                // Windows tells about the change by Viareto as well.
+            let (mut told, mut changed) = (0, 0);
+            // Windows also tells about the change by Viareto, and now and then
+            // about one change twice.
+            while System::default().text().unwrap().as_deref() != Some(wanted) {
                 watch.wait().unwrap();
-                assert_eq!(watch.tidy(&tidy), Ok(false));
+                told += 1;
+                changed += usize::from(watch.tidy(&tidy).unwrap());
             }
+            user.join().unwrap();
+            // The text can be there before the look at it.
+            changed += usize::from(watch.tidy(&tidy).unwrap());
+            assert_eq!(changed, changes, "{text}");
+            assert!(told < 10, "it did not wait: {told}");
         }
     }
 
