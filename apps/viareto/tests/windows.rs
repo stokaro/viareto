@@ -1076,11 +1076,16 @@ mod mac {
             ],
             Target::profile("chrome", "Profile 1"),
         );
-        wiki.sources = vec![SourceMatch {
-            app: "com.apple.mail".into(),
-            label: Some("Mail".to_owned()),
+        wiki.sources = [
+            ("com.apple.mail", "Mail"),
+            ("com.apple.Terminal", "Terminal"),
+        ]
+        .map(|(app, name)| SourceMatch {
+            app: app.into(),
+            label: Some(name.to_owned()),
             extra: Default::default(),
-        }];
+        })
+        .to_vec();
         let mut old = rule(
             "Old tickets",
             vec![Matcher::new(MatcherKind::Regex, &[r"tickets\.example/\d+"])],
@@ -1136,6 +1141,9 @@ mod mac {
             app.path = format!("/System/Applications/{name}.app").into();
             system.apps.borrow_mut().push(app);
         }
+        let mut terminal = app("com.apple.Terminal", "Terminal");
+        terminal.path = "/System/Applications/Utilities/Terminal.app".into();
+        system.apps.borrow_mut().push(terminal);
     }
 
     /// Services whose apps every Mac has.

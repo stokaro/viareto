@@ -51,10 +51,23 @@ const ALL: &[Unsure] = &[
     },
     Unsure {
         on: &[Platform::Windows],
-        apps: Apps::Named(&["microsoft.windowsterminal"]),
+        apps: Apps::Named(&["windows.immersivecontrolpanel_"]),
+        why: "Windows opens the links of its settings without naming them.",
+        source: "The parent is sihost.exe. Observed on Windows 11 24H2 and Windows Server 2025, \
+                 24 December 2026",
+    },
+    Unsure {
+        on: &[Platform::Linux],
+        apps: Apps::Named(&["org.kde.konsole"]),
         why: COMMANDS,
-        source: "`start` of cmd has ended when its link arrives. Observed on Windows 11 24H2 and \
-                 Windows Server 2025, 24 December 2026",
+        source: "xdg-open has ended when Plasma starts the browser. Observed with Plasma 6.3 on \
+                 Debian 13, 24 December 2026",
+    },
+    Unsure {
+        on: &[Platform::Linux],
+        apps: Apps::Named(&["libreoffice-"]),
+        why: "It opens links through another program, which often ends before the link arrives.",
+        source: "Observed with LibreOffice and Plasma 6.3 on Debian 13, 24 December 2026",
     },
     Unsure {
         on: &[Platform::Linux],
@@ -117,7 +130,7 @@ mod tests {
         assert!(!unsure("com.apple.Terminal", None, Platform::Linux));
         assert!(!unsure("com.tinyspeck.slackmacgap", None, Platform::Macos));
         assert!(unsure(
-            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
             None,
             Platform::Windows
         ));

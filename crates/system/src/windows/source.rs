@@ -53,9 +53,8 @@ fn is_this(program: &Program) -> bool {
 
 impl SourceApps for System {
     fn source(&self, process: Option<u32>) -> Source {
-        let processes = ffi::Processes::now();
-        let start = process.or_else(|| processes.parent(std::process::id()));
-        if let Some(program) = programs::sender(start, &|id| processes.program(id))
+        let start = process.or_else(ffi::parent_of_this);
+        if let Some(program) = programs::sender(start, &ffi::process)
             && let Some(app) = self.named(&program, Confidence::Certain)
         {
             return Source::Known(app);

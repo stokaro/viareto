@@ -12,11 +12,11 @@
 
 pub mod clipboard;
 
-use std::collections::HashMap;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, LPARAM, PROPERTYKEY,
     SYSTEMTIME, SetHandleInformation,
@@ -25,7 +25,10 @@ use windows::Win32::Globalization::{
     DATE_LONGDATE, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
 use windows::Win32::Storage::EnhancedStorage::{
-    PKEY_AppUserModel_ID, PKEY_FileDescription, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath,
+    PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath,
+};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{
@@ -38,8 +41,8 @@ use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    GetProcessTimes, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::System::Time::{
     FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx,
@@ -410,52 +413,53 @@ pub fn is_session_locked() -> Option<bool> {
 
 /// The programs of every process this user may look at.
 pub fn running_programs() -> Vec<PathBuf> {
-    let Processes(processes) = Processes::now();
-    processes.into_keys().filter_map(program).collect()
+    // SAFETY: the snapshot takes no pointers.
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return Vec::new();
+    };
+    let snapshot = Handle(snapshot);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a small structure"),
+        ..Default::default()
+    };
+    let mut programs = Vec::new();
+    // SAFETY: the entry is ours and has its size, here and below.
+    let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
+    while more {
+        programs.extend(program(entry.th32ProcessID));
+        // SAFETY: see above.
+        more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
+    }
+    programs
 }
 
-/// Every process with the one that started it. That one can be gone, and its
-/// number can belong to another process by now.
-pub struct Processes(HashMap<u32, u32>);
+/// The process that started this program, if it still runs.
+pub fn parent_of_this() -> Option<u32> {
+    parent(&open_process(std::process::id())?)
+}
 
-impl Processes {
-    /// The list takes Windows some milliseconds.
-    pub fn now() -> Processes {
-        let mut processes = HashMap::new();
-        // SAFETY: the snapshot takes no pointers.
-        let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-            return Processes(processes);
-        };
-        let snapshot = Handle(snapshot);
-        let mut entry = PROCESSENTRY32W {
-            dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a small structure"),
-            ..Default::default()
-        };
-        // SAFETY: the entry is ours and has its size, here and below.
-        let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
-        while more {
-            processes.insert(entry.th32ProcessID, entry.th32ParentProcessID);
-            // SAFETY: see above.
-            more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
-        }
-        Processes(processes)
+/// The process that started another one, if it still runs. The snapshot above
+/// has it too, but a snapshot takes some milliseconds, and a link waits.
+fn parent(process: &Handle) -> Option<u32> {
+    let mut about = PROCESS_BASIC_INFORMATION::default();
+    let size = u32::try_from(size_of_val(&about)).expect("a small structure");
+    let mut filled = 0;
+    // SAFETY: the structure is ours and has the size that the call gets.
+    let answer = unsafe {
+        NtQueryInformationProcess(
+            process.0,
+            ProcessBasicInformation,
+            (&raw mut about).cast(),
+            size,
+            &raw mut filled,
+        )
+    };
+    if answer.is_err() || filled != size {
+        return None;
     }
-
-    /// The process that started another one, if it still runs.
-    pub fn parent(&self, process: u32) -> Option<u32> {
-        let parent = *self.0.get(&process)?;
-        // A parent is older. A younger process only got its number.
-        let is_older = started(&open_process(parent)?)? <= started(&open_process(process)?)?;
-        is_older.then_some(parent)
-    }
-
-    /// What there is to know about a process that runs.
-    pub fn program(&self, id: u32) -> Option<Program> {
-        Some(Program {
-            parent: self.parent(id),
-            ..process(id)?
-        })
-    }
+    let parent = u32::try_from(about.InheritedFromUniqueProcessId).ok()?;
+    // A parent is older. A younger process only got its number.
+    (started(&open_process(parent)?)? <= started(process)?).then_some(parent)
 }
 
 fn open_process(process: u32) -> Option<Handle> {
@@ -486,11 +490,12 @@ fn package(process: &Handle) -> Option<String> {
     Some(String::from_utf16_lossy(name.get(..end)?))
 }
 
-fn process(id: u32) -> Option<Program> {
+pub fn process(id: u32) -> Option<Program> {
+    let process = open_process(id)?;
     Some(Program {
-        path: program(id)?,
-        package: package(&open_process(id)?),
-        parent: None,
+        path: file_of(&process)?,
+        package: package(&process),
+        parent: parent(&process),
     })
 }
 
@@ -523,18 +528,58 @@ pub fn program_in_front(is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
     process(owner)
 }
 
-/// What a program calls itself.
+/// What a program calls itself, in the first language that it has.
 pub fn description(program: &Path) -> Option<String> {
-    let _com = Com::start();
-    // SAFETY: as in `installed_app`.
-    let item: IShellItem2 =
-        unsafe { SHCreateItemFromParsingName(&HSTRING::from(program), None) }.ok()?;
-    copied(unsafe { item.GetString(&PKEY_FileDescription) })
+    let file = HSTRING::from(program);
+    // SAFETY: the file name ends with a null, here and below.
+    let size = unsafe { GetFileVersionInfoSizeW(&file, None) };
+    // Its parts begin at multiples of 32 bits.
+    let mut about = vec![0_u32; usize::try_from(size).ok()?.div_ceil(size_of::<u32>())];
+    // SAFETY: the buffer is ours and has at least the size that the call gets.
+    unsafe { GetFileVersionInfoW(&file, None, size, about.as_mut_ptr().cast()) }.ok()?;
+    let language = version_value(&about, r"\VarFileInfo\Translation")?;
+    let [language, letters, ..] = language else {
+        return None;
+    };
+    let name = format!(r"\StringFileInfo\{language:04x}{letters:04x}\FileDescription");
+    let name = String::from_utf16_lossy(version_value(&about, &name)?);
+    let name = name.trim_end_matches('\0').trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// A value from what a program says about itself. Every value that is read
+/// here consists of words of 16 bits.
+fn version_value<'a>(about: &'a [u32], name: &str) -> Option<&'a [u16]> {
+    let is_text = name.starts_with(r"\StringFileInfo");
+    let mut value = std::ptr::null_mut();
+    let mut length = 0;
+    // SAFETY: the buffer was filled by GetFileVersionInfoW, and the two
+    // results are ours.
+    let found = unsafe {
+        VerQueryValueW(
+            about.as_ptr().cast(),
+            &HSTRING::from(name),
+            &raw mut value,
+            &raw mut length,
+        )
+    };
+    let length = usize::try_from(length).ok()?;
+    // The length of a text is in letters, any other one in bytes.
+    let words = if is_text { length } else { length / 2 };
+    if !found.as_bool() || value.is_null() || words == 0 {
+        return None;
+    }
+    // SAFETY: the value lies in the buffer, which lives as long as the
+    // result, and the system aligns the values to 32 bits.
+    Some(unsafe { std::slice::from_raw_parts(value.cast::<u16>(), words) })
 }
 
 /// The file a process runs.
 fn program(process: u32) -> Option<PathBuf> {
-    let process = open_process(process)?;
+    file_of(&open_process(process)?)
+}
+
+fn file_of(process: &Handle) -> Option<PathBuf> {
     let mut buffer = vec![0_u16; 32_768];
     let mut length = u32::try_from(buffer.len()).expect("a small buffer");
     // SAFETY: the buffer is ours and `length` is its length.

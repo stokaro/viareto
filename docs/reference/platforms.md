@@ -54,11 +54,55 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 ## The app a click came from
 
-- macOS: the Apple event's sender, which can be missing. Terminals start a short-lived process that is gone before it can be read.
-- Windows: "No caller identity is available" for a link activation. Other routers take the foreground window and its process at the moment the link arrives, which is wrong when focus moved or the sender has no window. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/handle-uri-activation>, <https://github.com/mortenn/BrowserPicker>
-- Linux: Wayland shows a client no other window. Routers combine the D-Bus caller's process and its parents, the systemd scope of the caller, and on KDE and GNOME a script or extension in the compositor. Links sent through the OpenURI portal hide the caller. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>
+No system simply tells a browser which app the user clicked in. What was tried on 24 December 2026 is below, with real apps and Viareto as the default browser. "Certain" means that the system named the program that sent the link or started the browser. "Guess" means that only the window in front was known.
 
-[#6](https://github.com/stokaro/viareto/issues/6) turns this into a tested matrix.
+| The link comes from | macOS 15.8 and 26.7 | Windows 11 24H2 and Server 2025 | GNOME 48, Wayland | Plasma 6.3, Wayland |
+| --- | --- | --- | --- | --- |
+| Mail client: Thunderbird | certain | certain | certain | certain |
+| Chat: Slack | certain | certain, also from a package | not tried | not tried |
+| Chat: Element, Discord | not tried | certain | not tried | not tried |
+| Office: LibreOffice | guess, at times certain | certain | not tried | guess |
+| PDF viewer | certain (Preview) | certain (SumatraPDF) | certain (Evince, Okular) | certain (Evince, Okular) |
+| Text editor | certain (TextEdit) | certain (Notepad) | not tried | not tried |
+| File manager, a file with a link | certain | certain | not tried | not tried |
+| Terminal, a click | certain (Terminal, iTerm2) | certain | certain (Konsole) | certain (Konsole) |
+| Terminal, a command that opens a link | guess | certain | certain | guess |
+| Settings of Windows | | guess | | |
+| Browser, a page that opens `viareto:` | not tried | certain (Chrome, Edge) | not tried | not tried |
+| A program without a window | unknown or a wrong guess | the program itself or the one that started it | unknown | unknown |
+
+### macOS
+
+- The Apple event with the link has the process that sent it. Most apps send it themselves. LibreOffice, scripts and people in a terminal use the command `open`, which has often ended when the event arrives. While it runs, its parents lead to the app.
+- `open` brings the default browser to the front before the event arrives, so `frontmostApplication` is Viareto itself then. The app in front before that comes from `NSWorkspaceDidActivateApplicationNotification`.
+- The app Mail was not tried, because it opens no message without an account.
+
+### Windows
+
+- A link activation carries no sender. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/handle-uri-activation> But `ShellExecute` starts the browser as a child of the calling program, so the parent process is the sender. That was right for every app above but the settings.
+- `LaunchUriAsync` from an app in a container goes through `sihost.exe`, as the settings of Windows do. The desktop starts what `explorer.exe LINK` and a file with a link ask for, so the sender is the file manager then.
+- A short command such as `cmd /c start LINK` or `rundll32 url.dll,FileProtocolHandler LINK` still runs when Viareto asks at its own start, and its parents lead to the app. A program that asked half a second later found no parent. The number of a process that has ended can belong to another one, so a parent that is younger than its child is not the parent.
+- The window in front was another app in many cases where a program sent a link by itself. It is a guess only.
+- `NtQueryInformationProcess` with `ProcessBasicInformation` has the parent in a few microseconds. Microsoft warns that it can change. <https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntqueryinformationprocess> A snapshot of all processes has it too and took 3 to 6 ms.
+- A package gives its processes an identity, which `GetApplicationUserModelId` returns. The folder of a packaged app has the version in its name, so the path is no identity.
+- Windows 10 was not tried.
+
+### Linux
+
+- With `DBusActivatable` the caller on the session bus is known. For apps that use GLib it is the app itself, and for `xdg-open` it is `gio`, whose parents lead to the app or to the terminal.
+- Plasma starts the command of the desktop entry in both cases. The parent is the app then, or `kde-open`, whose parent `xdg-open` has often ended. With systemd it starts the command as a service of the user, so the parent is `systemd`, and the control group of the browser has the browser's own name.
+- GLib without the bus leaves no parent, but the browser is still in the control group of the app: `app-gnome-org.example.App-123.scope`, or the service of the app such as `gnome-terminal-server.service`. A snap has a group of its own as well.
+- Apps in a Flatpak ask the portal, and apps in a snap ask `snap userd`. Both open the link in their own name. The Evince of Ubuntu 24.04 goes through `snap userd` too, although it is no snap.
+- The active window is known on X11 (`_NET_ACTIVE_WINDOW`) and on Plasma. KWin runs a script that a program loads over D-Bus, with nothing installed. It answered in 2 to 6 ms. <https://develop.kde.org/docs/plasma/kwin/> GNOME Shell tells it to extensions only, and other compositors were not tried. The process of a window on X11 has the number that it has in its sandbox.
+
+### What Viareto does with it
+
+- The sender, one of its parents or its control group make the app certain. The window in front makes it a guess. Without either the app is unknown, and the log says why.
+- A rule accepts a guess only when the user has allowed that in the rule. A wrong app would send a link to the wrong browser.
+- The KWin script ships as a part of the program and stays loaded only for the question. Viareto has no extension for GNOME Shell: it would have to be installed, reviewed and kept up with every version of GNOME, and the apps that use GLib are certain without it. It would add a guess for apps in a sandbox.
+- The look for the app takes less than 5 ms on every system: about 0.1 ms on macOS, 1 to 2 ms on Windows and 2 to 4 ms on Linux with 80 to 140 installed apps, measured with `cargo test --release -p viareto-system --test source -- --nocapture`. A question to KWin comes on top of that when the app is hidden.
+
+Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>, <https://github.com/mortenn/BrowserPicker>
 
 ## Browsers and profiles
 

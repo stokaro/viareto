@@ -1,15 +1,15 @@
 #!/bin/bash
 # The app that the real Viareto names for links from real apps, on GNOME (Wayland) or Plasma (X11), both with systemd.
 . /etc/os-release; HALF=$1; echo "== $PRETTY_NAME, $HALF"; mkdir -p pics t/files; W=$PWD/t; F=$W/files; P=$PWD/pics; export DEBIAN_FRONTEND=noninteractive
-sudo apt-get update -qq; COMMON="libgtk-4-dev libadwaita-1-dev adwaita-icon-theme desktop-file-utils evince libreoffice-writer xdotool x11-utils imagemagick python3-gi wget dbus-user-session flatpak xdg-desktop-portal"
+echo 'Acquire::http::Timeout "20"; Acquire::https::Timeout "20"; Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99slow >/dev/null; timeout 300 sudo apt-get update -qq; COMMON="libgtk-4-dev libadwaita-1-dev adwaita-icon-theme desktop-file-utils evince libreoffice-writer xdotool x11-utils imagemagick python3-gi wget dbus-user-session flatpak xdg-desktop-portal"
 if [ $HALF = gnome ]; then sudo apt-get install -y -qq $COMMON gnome-shell gnome-terminal nautilus libreoffice-gtk3 xdg-desktop-portal-gnome xdg-desktop-portal-gtk gnome-session-bin > t/apt.log 2>&1
-else sudo apt-get install -y -qq --no-install-recommends $COMMON kwin-x11 plasma-workspace kde-cli-tools konsole okular dolphin libreoffice-kf5 xdg-desktop-portal-kde xvfb > t/apt.log 2>&1; fi; tail -1 t/apt.log
+else timeout 900 sudo apt-get install -y -qq --no-install-recommends $COMMON kwin-x11 plasma-workspace kde-cli-tools konsole okular dolphin libreoffice-kf5 xdg-desktop-portal-kde xvfb > t/apt.log 2>&1; fi; tail -1 t/apt.log
 (cargo build -q -p viareto -p viareto-cli > t/build.log 2>&1; echo "built $?" >> t/build.log) & 
 sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
 wget -q -O t/tb.tar.xz 'https://download.mozilla.org/?product=thunderbird-esr-latest-ssl&os=linux64&lang=en-US' && sudo tar -xf t/tb.tar.xz -C /opt && ls /opt/thunderbird/thunderbird
 wget -q -O t/slack.deb https://downloads.slack-edge.com/desktop-releases/linux/x64/4.53.304/slack-desktop-4.53.304-amd64.deb && sudo apt-get install -y -qq ./t/slack.deb > t/slack.log 2>&1; ls /usr/share/applications/slack.desktop
-sudo snap install evince 2>&1 | tail -1; sudo snap install telegram-desktop 2>&1 | tail -1
-sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; sudo flatpak install -y --noninteractive flathub org.gnome.Evince > t/flatpak.log 2>&1; tail -1 t/flatpak.log
+timeout 200 sudo snap install evince 2>&1 | tail -1; timeout 200 sudo snap install telegram-desktop 2>&1 | tail -1
+sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; timeout 300 sudo flatpak install -y --noninteractive flathub org.gnome.Evince > t/flatpak.log 2>&1; tail -1 t/flatpak.log
 wait; tail -3 t/build.log
 sudo loginctl enable-linger "$USER"; sleep 3; export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
 sudo rm -rf /run/user/$(id -u)/dconf
