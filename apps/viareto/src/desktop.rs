@@ -117,6 +117,7 @@ fn arrival(click: &Click) -> Arrival {
         keys: click.keys(),
         source: click.source.clone(),
         force: click.force.clone(),
+        clicked: true,
     }
 }
 

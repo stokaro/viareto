@@ -33,6 +33,7 @@ pub mod services;
 pub mod settings;
 pub mod shortcuts;
 pub mod target;
+pub mod waiting;
 
 /// The name users see.
 pub const PRODUCT_NAME: &str = "Viareto";

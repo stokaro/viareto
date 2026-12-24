@@ -149,8 +149,13 @@ impl Screen {
             return Err(Refused::OtherSurface);
         }
         // The keys of such a list never get another meaning, so an event for
-        // an earlier frame of this window is as good as one for the last.
-        let is_live = matches!(&self.frame.content, Content::Table(table) if table.follows);
+        // an earlier frame of this window is as good as one for the last. In
+        // the picker and among the waiting links another link can come at the
+        // moment of the answer.
+        let is_live = match &self.frame.content {
+            Content::Table(table) => table.follows,
+            _ => matches!(self.frame.surface, Surface::Picker | Surface::Waiting),
+        };
         let is_ours = is_live && (self.opened..=self.frame.serial).contains(&event.serial);
         if event.serial != self.frame.serial && !is_ours {
             return Err(Refused::Late);

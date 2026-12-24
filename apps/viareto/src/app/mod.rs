@@ -6,10 +6,13 @@
 //! else does, so the whole behavior can be tested without a window, a browser
 //! or a thread.
 //!
-//! No link is lost on the way: every question ends in an answer, in the
-//! user's Escape, or, when the program ends, in the default browser.
+//! No link is lost on the way: every question ends in an answer or because
+//! the user gives its link up. What still waits when the program ends is asked
+//! about at the next start.
 
+mod asking;
 mod automation;
+mod each;
 mod editor;
 mod history;
 mod log;
@@ -26,10 +29,9 @@ mod shortcuts;
 mod tests;
 mod welcome;
 
-use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use viareto_core::choice;
+use asking::Asked;
 use viareto_core::copied;
 use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
@@ -39,23 +41,24 @@ use viareto_core::ports::{AtLogin, Availability, Calendar, NextStep, PortError, 
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::route::{Opened, Question};
 use viareto_core::rules::file::{self, Import};
-use viareto_core::rules::{HostRule, Rule, add_for_host, put};
+use viareto_core::rules::{Rule, put};
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
-use viareto_core::target::{AppId, OpenOptions, Target};
+use viareto_core::target::{AppId, Target};
+use viareto_core::waiting::List;
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
-    Listened, Modifier, Origin, Picker, Piece, Screen, Selected, Sender, Shortcut, Signal, Surface,
-    Tone,
+    Listened, Modifier, Origin, Picker, Piece, Screen, Selected, Sender, Serial, Shortcut, Signal,
+    Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
+use each::Each;
 use editor::Editor;
 use history::History;
 use log::Log;
 use menu::Entered;
 use options::Window;
-use picker::Wish;
 use registration::Attempt;
 use script::{Owner, ScriptEditor};
 use shortcuts::Shortcuts;
@@ -123,11 +126,6 @@ pub enum Effect {
     Quit,
 }
 
-struct Asked {
-    question: Question,
-    screen: Screen,
-}
-
 pub struct App<S> {
     file: SettingsFile<S>,
     calendar: Box<dyn Calendar>,
@@ -137,6 +135,18 @@ pub struct App<S> {
     seen: Seen,
     tray: Option<Screen>,
     asked: Option<Asked>,
+    /// Every link that waits for an answer. The picker shows them all, unless
+    /// the user has put it away.
+    waiting: List,
+    /// The window that gives each link a destination of its own. While it is
+    /// open there is no picker.
+    each: Option<(Each, Screen)>,
+    /// What the file with those links has.
+    written: asking::Written,
+    /// What it should have, after a problem.
+    not_written: Option<asking::Written>,
+    /// The links from the last time have been asked about.
+    has_asked_again: bool,
     /// The shell has seen a picker, or got one with [`Effect::Prepare`].
     has_prepared: bool,
     /// The settings window, while it is open.
@@ -168,8 +178,6 @@ pub struct App<S> {
     /// What [`Effect::Tidy`] said last.
     tidy: settings::Clipboard,
     shortcuts: Shortcuts,
-    /// Questions that came while another one was open.
-    waiting: VecDeque<Question>,
     messages: Vec<String>,
     /// One of the messages is a problem, so the icon shows even when the
     /// user has hidden it.
@@ -186,6 +194,7 @@ impl<S: Store> App<S> {
     pub fn new(store: S, calendar: Box<dyn Calendar>, platform: Platform) -> App<S> {
         let (file, problem) = SettingsFile::open(store);
         let memory = Memory::read(file.store());
+        let waiting = List::read(file.store());
         let mut app = App {
             file,
             calendar,
@@ -193,6 +202,11 @@ impl<S: Store> App<S> {
             seen: Seen::default(),
             tray: None,
             asked: None,
+            written: asking::Written::of(&waiting),
+            not_written: None,
+            waiting,
+            has_asked_again: false,
+            each: None,
             has_prepared: false,
             options: None,
             editor: None,
@@ -210,7 +224,6 @@ impl<S: Store> App<S> {
             forgets: false,
             tidy: settings::Clipboard::default(),
             shortcuts: Shortcuts::default(),
-            waiting: VecDeque::new(),
             messages: Vec::new(),
             has_problem: false,
             shows_messages: false,
@@ -266,6 +279,7 @@ impl<S: Store> App<S> {
         if let Some(wanted) = self.shortcuts.tell(&self.file.settings().shortcuts) {
             self.effects.push(Effect::Listen(wanted));
         }
+        self.keep_waiting();
         if self.leaving && self.jobs == 0 {
             self.effects.push(Effect::Quit);
         }
@@ -302,6 +316,7 @@ impl<S: Store> App<S> {
                         keys,
                         source,
                         force: Force::default(),
+                        clicked: arrived.clicked,
                     });
                 }
             }
@@ -316,6 +331,10 @@ impl<S: Store> App<S> {
             // one. At the first start it comes by itself.
             Signal::Reopened if self.is_first_start => {}
             Signal::Reopened if self.welcome.is_some() => self.open_welcome(),
+            // There is no menu that could bring them back.
+            Signal::Reopened if !self.has_tray && self.waiting.put_away() > 0 => {
+                self.show_waiting();
+            }
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
             Signal::Ending => self.leave(),
@@ -353,6 +372,7 @@ impl<S: Store> App<S> {
                     self.welcome();
                 }
                 self.prepare_picker();
+                self.ask_again();
             }
             Outcome::Default(standing) => self.stands(standing),
             Outcome::Registered(result) => self.registered(result),
@@ -488,6 +508,7 @@ impl<S: Store> App<S> {
             &self.seen,
             self.messages.len(),
             self.has_problem,
+            &self.waiting,
             self.platform,
         ));
         let dialog = self.shows_messages.then(|| {
@@ -553,94 +574,8 @@ impl<S: Store> App<S> {
             self.tell(message);
         }
         if let Some(question) = routed.question {
-            self.ask(question);
+            self.ask(question, routed.clicked);
         }
-    }
-
-    fn ask(&mut self, question: Question) {
-        // Without a choice there is nothing to ask, and a program that ends
-        // cannot wait for an answer.
-        if self.leaving || question.choices.is_empty() {
-            self.answer(question, None);
-            return;
-        }
-        if self.asked.is_some() {
-            self.waiting.push_back(question);
-            self.draw_picker();
-            // The user has clicked a link and looks for the picker, which can
-            // be behind another window. The same frame again brings it back.
-            if let Some(asked) = &self.asked {
-                let frame = Box::new(asked.screen.frame().clone());
-                self.effects.push(Effect::Show(frame));
-            }
-            return;
-        }
-        let content = Content::Picker(picker::describe(
-            &question,
-            self.waiting.len(),
-            self.file.settings(),
-            self.platform,
-        ));
-        match Screen::new(Surface::Picker, content) {
-            Some(screen) => {
-                self.effects
-                    .push(Effect::Show(Box::new(screen.frame().clone())));
-                self.has_prepared = true;
-                self.asked = Some(Asked { question, screen });
-            }
-            None => self.answer(question, None),
-        }
-    }
-
-    /// The first picker of a program takes the longest. Once the browsers are
-    /// known the shell can do that work before there is a link.
-    fn prepare_picker(&mut self) {
-        if std::mem::replace(&mut self.has_prepared, true) {
-            return;
-        }
-        let question = Question {
-            decisions: Vec::new(),
-            choices: choice::shown(self.file.settings(), &self.seen.browsers),
-        };
-        let picker = picker::describe(&question, 0, self.file.settings(), self.platform);
-        self.effects.push(Effect::Prepare(Box::new(picker)));
-    }
-
-    fn draw_picker(&mut self) {
-        let Some(asked) = &mut self.asked else {
-            return;
-        };
-        let content = Content::Picker(picker::describe(
-            &asked.question,
-            self.waiting.len(),
-            self.file.settings(),
-            self.platform,
-        ));
-        if let Some(frame) = asked.screen.update(content, None) {
-            self.effects.push(Effect::Show(Box::new(frame.clone())));
-        }
-    }
-
-    fn answer(&mut self, question: Question, chosen: Option<(Target, OpenOptions)>) {
-        let settings = Box::new(self.settings().clone());
-        self.start(Job::Answer {
-            question,
-            chosen,
-            settings,
-            logged: self.log.is_some(),
-        });
-    }
-
-    /// Takes the question off the screen and brings the next one.
-    fn close_picker(&mut self) -> Option<Question> {
-        let asked = self.asked.take()?;
-        // The next question is a new window for the user: it appears at the
-        // pointer and starts with its own focus.
-        self.effects.push(Effect::Hide(Surface::Picker));
-        if let Some(next) = self.waiting.pop_front() {
-            self.ask(next);
-        }
-        Some(asked.question)
     }
 
     // What the user does.
@@ -649,6 +584,7 @@ impl<S: Store> App<S> {
         let screen = match event.surface {
             Surface::TrayMenu => self.tray.as_ref(),
             Surface::Picker => self.asked.as_ref().map(|asked| &asked.screen),
+            Surface::Waiting => self.each.as_ref().map(|(_, screen)| screen),
             Surface::Settings => self.options.as_ref().map(|(_, screen)| screen),
             Surface::Welcome => self.welcome.as_ref(),
             Surface::RuleEditor => self.editor.as_ref().map(|(_, screen)| screen),
@@ -665,12 +601,15 @@ impl<S: Store> App<S> {
             (Surface::TrayMenu, Action::Used(key, Change::Pressed(held))) => {
                 self.menu_used(key, held, keys);
             }
-            (Surface::Picker, Action::Dismissed) => {
-                self.close_picker();
-            }
+            (Surface::Picker, Action::Dismissed) => self.put_picker_away(),
             (Surface::Picker, Action::Used(key, Change::Pressed(held))) => {
-                self.picker_used(key, held);
+                self.picker_used(key, held, event.serial);
             }
+            (Surface::Picker, Action::Used(key, Change::Switched(on))) => {
+                self.check_waiting(key, *on);
+            }
+            (Surface::Waiting, Action::Dismissed) => self.close_each(),
+            (Surface::Waiting, Action::Used(key, change)) => self.each_used(key, change),
             (Surface::Settings, Action::Dismissed) => self.close_options(),
             (Surface::Settings, Action::Used(key, change)) => self.options_used(key, change),
             (Surface::Welcome, Action::Dismissed) => self.close_welcome(),
@@ -723,6 +662,7 @@ impl<S: Store> App<S> {
                 prompt: selected.ask,
                 ..Force::default()
             },
+            clicked: true,
         });
     }
 
@@ -797,6 +737,7 @@ impl<S: Store> App<S> {
             }
             // The only button of the messages.
             "close" => self.close_messages(),
+            menu::WAITING => self.show_waiting(),
             menu::OPEN_COPIED => self.open_copied(keys),
             menu::HISTORY => self.open_history(),
             menu::LOG => self.open_log(),
@@ -1690,63 +1631,15 @@ impl<S: Store> App<S> {
         Surface::ALL.into_iter().filter_map(known).collect()
     }
 
-    fn picker_used(&mut self, key: &Key, held: &[Modifier]) {
-        let Some(asked) = &self.asked else { return };
-        match picker::wish(&asked.question, key, held, self.platform) {
-            Some(Wish::Open {
-                target,
-                options,
-                always,
-            }) => {
-                if always {
-                    self.make_rule(&target);
-                }
-                if let Some(question) = self.close_picker() {
-                    self.answer(question, Some((target, options)));
-                }
-            }
-            Some(Wish::Copy(text)) => {
-                self.start(Job::Copy(text));
-                self.close_picker();
-            }
-            Some(Wish::Nothing) | None => {}
-        }
-    }
-
-    fn make_rule(&mut self, target: &Target) {
-        let Some(asked) = &self.asked else { return };
-        let Some(host) = picker::host(&asked.question).map(str::to_owned) else {
-            return;
-        };
-        let matched = picker::asking_rule(&asked.question).map(str::to_owned);
-        let place = picker::name_of(&asked.question, target);
-        let mut result = HostRule::Exists;
-        let saved = self.file.update(|settings| {
-            result = add_for_host(
-                &mut settings.rules,
-                &host,
-                target.clone(),
-                matched.as_deref(),
-            );
-        });
-        match (saved, result) {
-            (Err(error), _) => self.tell(format!("The rule for {host} was not saved: {error}")),
-            (Ok(()), HostRule::Added) => {
-                self.inform(format!("A new rule opens links to {host} in {place}."));
-            }
-            (Ok(()), HostRule::Exists) => {
-                self.inform(format!("A rule opens links to {host} in {place} already."));
-            }
-        }
-    }
-
     /// Ends the program once every job is done. Links that still wait for a
-    /// choice open without one, except the one the user looks at: that is
-    /// closed like with Escape.
+    /// choice are asked about at the next start.
     fn leave(&mut self) {
         self.leaving = true;
         if self.asked.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Picker));
+        }
+        if self.each.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Waiting));
         }
         if self.options.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Settings));
@@ -1759,9 +1652,6 @@ impl<S: Store> App<S> {
         self.close_log();
         if self.welcome.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Welcome));
-        }
-        for question in std::mem::take(&mut self.waiting) {
-            self.answer(question, None);
         }
     }
 }
@@ -1814,6 +1704,7 @@ fn own_arrival(link: &str) -> Arrival {
         keys: Availability::Available(Keys::NONE),
         source: Source::Unknown("Viareto itself".to_owned()),
         force: Force::default(),
+        clicked: true,
     }
 }
 
