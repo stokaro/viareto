@@ -51,11 +51,14 @@ has_only_the_application() {
 programs() { find "$app" -path '*/MacOS/*' -type f; }
 is_for_both() {
     programs >"$work/programs"
-    is "$(wc -l <"$work/programs" | tr -d ' ')" 4 || return 1
+    is "$(wc -l <"$work/programs" | tr -d ' ')" 5 || return 1
     while read -r program; do
         is "$(lipo -archs "$program" | tr ' ' '\n' | sort | tr '\n' ' ')" "arm64 x86_64 " || return 1
         minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}' | tr '\n' ' ')
-        is "$minimum" "$oldest $oldest " || { echo "$program"; return 1; }
+        wanted=$oldest
+        # App Intents are newer than the oldest macOS for Viareto.
+        case $program in *ViaretoShortcuts.appex*) wanted=13.0 ;; esac
+        is "$minimum" "$wanted $wanted " || { echo "$program"; return 1; }
         # Everything else would have to be in the bundle.
         others=$(otool -L "$program" | grep '^	' | grep -v '^	/usr/lib/\|^	/System/')
         is "$others" "" || return 1
@@ -77,17 +80,23 @@ is_declared() {
         is "$(value Contents NSServices.1.NSMessage)" chooseForLinks &&
         [ -s "$app/Contents/Resources/$(value Contents CFBundleIconFile).icns" ]
 }
-# has_extension NAME IDENTIFIER
+# has_extension PLACE IDENTIFIER
 has_extension() {
-    inside=Contents/PlugIns/$1.appex/Contents
+    inside=Contents/$1.appex/Contents
     is "$(value "$inside" CFBundleIdentifier)" "com.stokaro.viareto.$2" &&
         is "$(value "$inside" CFBundleShortVersionString)" "$number" &&
-        codesign -d --entitlements - --xml "$app/Contents/PlugIns/$1.appex" |
+        codesign -d --entitlements - --xml "$app/Contents/$1.appex" |
         grep -q com.apple.security.app-sandbox
 }
 has_the_one_for_safari() {
-    has_extension ViaretoSafari safari &&
+    has_extension PlugIns/ViaretoSafari safari &&
         is "$(plutil -extract version raw -o - "$app/$inside/Resources/manifest.json")" "$number"
+}
+has_the_one_for_shortcuts() {
+    has_extension Extensions/ViaretoShortcuts shortcuts || return 1
+    # Without this description macOS knows of no action.
+    described=$app/$inside/Resources/Metadata.appintents/extract.actionsdata
+    is "$(plutil -extract actions raw -o - "$described" | wc -l | tr -d ' ')" 11
 }
 has_notices() {
     for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses/dependencies.md \
@@ -116,7 +125,8 @@ step "it has the application and the way to install it" has_only_the_application
 step "both architectures and the oldest macOS" is_for_both
 step "macOS learns what it opens" is_declared
 step "the extension for Safari is there" has_the_one_for_safari
-step "the extension for the share menu is there" has_extension ViaretoShare share
+step "the extension for the share menu is there" has_extension PlugIns/ViaretoShare share
+step "the extension for Shortcuts is there" has_the_one_for_shortcuts
 step "the notices are there" has_notices
 step "the signature is complete" is_signed
 step "the programs start" starts
@@ -210,8 +220,10 @@ leaves_what_the_docs_say() {
     ! grep -vxF -e 'Library/Application Support/Viareto' -e 'Library/Preferences/com.stokaro.viareto.plist' \
         -e 'Library/Caches/com.stokaro.viareto' -e 'Library/HTTPStorages/com.stokaro.viareto' \
         -e 'Library/Containers/com.stokaro.viareto.safari' -e 'Library/Containers/com.stokaro.viareto.share' \
+        -e 'Library/Containers/com.stokaro.viareto.shortcuts' \
         -e 'Library/Application Scripts/com.stokaro.viareto.safari' \
-        -e 'Library/Application Scripts/com.stokaro.viareto.share' "$work/left"
+        -e 'Library/Application Scripts/com.stokaro.viareto.share' \
+        -e 'Library/Application Scripts/com.stokaro.viareto.shortcuts' "$work/left"
 }
 
 step "a browser for the test" prepare || exit 0

@@ -473,8 +473,21 @@ impl Window {
 
     fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let mut rows =
-            vec![primary(settings, &list, seen).help("Opens every link that no rule handles.")];
+        let help = match settings.focus() {
+            Some(focus) => {
+                let before = focus.before.as_ref();
+                let before = before.map_or_else(
+                    || "the first browser of the list".to_owned(),
+                    |target| place::stored(target, seen).name,
+                );
+                format!(
+                    "Opens every link that no rule handles. A Focus has chosen it. When the \
+                     Focus ends, it is {before} again."
+                )
+            }
+            None => "Opens every link that no rule handles.".to_owned(),
+        };
+        let mut rows = vec![primary(settings, &list, seen).help(&help)];
         let label = "Alternative browser";
         rows.extend(match &seen.keys_unknown {
             None => vec![
