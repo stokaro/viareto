@@ -4,6 +4,7 @@ mod bundle;
 mod extension;
 mod layers;
 mod notices;
+mod package;
 mod runtime;
 
 use std::ffi::OsString;
@@ -30,13 +31,16 @@ Usage: cargo xtask <command> [options]
   build        Build the workspace with the committed dependency lockfile
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
+  package      Make the packages for users in target/package (Linux so far)
+  verify-package
+               Install, use and remove these packages in containers (needs docker)
   extension    Make the store packages of the browser extension in target/extension
   windows-runtime
                Bring the WinUI files for the Windows shell to target/windows-runtime
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
 check/build/test/bundle: [--target TARGET] [--release]
-windows-runtime: [--target TARGET]
+package/verify-package/windows-runtime: [--target TARGET]
 Other commands take no options.
 
 Cross-compilation requires an installed target and its toolchain; test requires
@@ -71,7 +75,11 @@ fn execute() -> Result<()> {
     }
     let options = parse_options(args)?;
     let takes_profile = matches!(command.as_str(), "check" | "build" | "test" | "bundle");
-    let takes_target = takes_profile || command == "windows-runtime";
+    let takes_target = takes_profile
+        || matches!(
+            command.as_str(),
+            "package" | "verify-package" | "windows-runtime"
+        );
     if (options.release && !takes_profile) || (options.target.is_some() && !takes_target) {
         return Err(format!("{command} does not take these options").into());
     }
@@ -86,6 +94,8 @@ fn execute() -> Result<()> {
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
         "test" => cargo(&root, &options, TESTS),
         "bundle" => bundle::bundle(&root, &options),
+        "package" => package::package(&root, &options),
+        "verify-package" => package::verify(&root, &options),
         "extension" => extension::extension(&root),
         "windows-runtime" => runtime::runtime(&root, &options),
         "ci-matrix" => ci_matrix(&root),
@@ -116,6 +126,12 @@ fn workspace_root() -> Result<PathBuf> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.parent().ok_or("xtask has no parent folder")?;
     Ok(root.to_path_buf())
+}
+
+/// Where Cargo puts what it builds.
+fn target_folder(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), |folder| root.join(folder))
 }
 
 fn check(root: &Path, options: &Options) -> Result<()> {

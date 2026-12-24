@@ -1,0 +1,34 @@
+.TH VIARETO-CLI 1 "@DATE@" "Viareto @VERSION@" "User Commands"
+.SH NAME
+viareto-cli \- the rules and settings of Viareto on the command line
+.SH SYNOPSIS
+.B viareto-cli
+.I COMMAND
+.RI [ OPTION .\|.\|.]
+.SH DESCRIPTION
+The program shows where a link would go, opens links, lists the browsers and their profiles, and changes the settings and rules of
+.BR viareto (1).
+It needs no display.
+.PP
+.B viareto-cli \-\-help
+lists the commands, and
+.B viareto-cli
+.I COMMAND
+.B \-\-help
+explains one of them.
+.SH EXAMPLES
+.TP
+.B viareto-cli route https://example.com/
+Show where this link goes, without opening it.
+.TP
+.B viareto-cli default-browser set
+Ask the system to make Viareto the default browser.
+.TP
+.B viareto-cli rules export \-\-help
+Explain how to write the rules to a file.
+.SH EXIT STATUS
+0 when everything was done, and another number after an error or for a wrong command.
+.SH SEE ALSO
+.BR viareto (1)
+.PP
+https://github.com/stokaro/viareto

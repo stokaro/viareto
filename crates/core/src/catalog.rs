@@ -657,7 +657,7 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             planned("Signed and notarized disk image; the Mac App Store", 40),
             planned("Installer that registers the browser", 41),
-            planned("deb and rpm packages and a portable format", 42),
+            built("deb and rpm packages, and an archive"),
         ],
     },
     Feature {
@@ -891,6 +891,7 @@ mod tests {
                     "settings.store",
                     "settings.shortcuts",
                     "settings.first-run",
+                    "distribution.packages",
                 ],
             ),
         ];
