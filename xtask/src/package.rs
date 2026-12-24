@@ -13,7 +13,7 @@ use std::process::Command;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use crate::{Options, Result, cargo_command, run, target_folder};
+use crate::{Options, Result, cargo_command, git, read, run, target_folder};
 
 pub use verify::verify;
 pub use windows::winget;
@@ -96,32 +96,6 @@ impl Build {
         });
         Ok(serde_json::to_string_pretty(&info)? + "\n")
     }
-}
-
-fn git(root: &Path, arguments: &[&str]) -> Result<String> {
-    read(
-        Command::new("git")
-            .current_dir(root)
-            .env("TZ", "UTC")
-            .args(arguments),
-    )
-}
-
-/// What a program prints, without the last end of a line.
-fn read(command: &mut Command) -> Result<String> {
-    let output = command
-        .output()
-        .map_err(|error| format!("{:?}: {error}", command.get_program()))?;
-    if !output.status.success() {
-        return Err(format!(
-            "{:?} failed with {}: {}",
-            command.get_program(),
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
-    }
-    Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
 }
 
 /// The target of this machine, unless another one was named. The package for
@@ -268,7 +242,7 @@ fn name_of(file: &Path) -> Result<String> {
     Ok(name.ok_or("a file has no name")?.to_owned())
 }
 
-fn hash(file: &Path) -> Result<String> {
+pub fn hash(file: &Path) -> Result<String> {
     let hash = Sha256::digest(fs::read(file)?);
     Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
 }

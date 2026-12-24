@@ -32,6 +32,7 @@ cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
 cargo xtask package               # the packages for users of this system
 cargo xtask verify-package        # look into them, install, use and remove them
+cargo xtask gui-capture           # pictures of every window, see screenshots/README.md
 cargo xtask winget                # the files for winget, from both installers
 cargo xtask extension             # the packages of the browser extension
 cargo xtask windows-runtime       # the files of WinUI, with --target from another system
@@ -67,7 +68,7 @@ open -a target/bundle/Viareto.app --env VIARETO_DATA_DIR=/tmp/viareto-trial http
 
 The first command signs the bundle for this machine only. The second one starts it with settings of its own and sends it a link, without a change of the default browser. Without `--env` it uses your real settings. A bundle that ran is known to the system and appears among the browsers in System Settings; `lsregister -u` with its path takes it out.
 
-`cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker, `--test shell -- time` measures it.
+`cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker and of the icons in the menu, `--test shell -- time` measures the picker.
 
 `cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing.
 
@@ -85,7 +86,7 @@ VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" cargo tes
 
 The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes.
 
-The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER` writes a picture of every page and dialog, and `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
+The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER linux-gnome` writes a picture of every page and dialog; the last word only goes into the names. With `VIARETO_TEST_CAMERA` a program of yours takes the pictures: it gets the name of the file and has to photograph the screen. `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 
 ### Trying the Windows windows
 
@@ -119,8 +120,10 @@ A class that `types.txt` does not have is not found by the compiler. Add it ther
 The rules about focus, tokens and the tray belong to the desktop, and a virtual X screen has none of them. These desktops run in a container without a graphics card, each with a D-Bus session of its own:
 
 - **GNOME.** `gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode` with `LIBGL_ALWAYS_SOFTWARE=1`. It wants a login service on the system bus; `python3 -m dbusmock --system --template logind` on a private bus is enough. With `--unsafe-mode` the method `org.gnome.Shell.Eval` runs JavaScript in the shell, which can press keys and click through a virtual device, and `org.gnome.Shell.Screenshot` takes pictures. Leave XWayland on: the clipboard needs it there.
-- **Plasma.** `kwin_wayland` and `plasmashell` in a window of a Sway that runs with `WLR_BACKENDS=headless`. `grim` takes pictures of Sway.
+- **Plasma.** `kwin_wayland` and `plasmashell` in a window of a Sway that runs with `WLR_BACKENDS=headless`. `grim` takes pictures of Sway. KWin needs `KWIN_COMPOSE=Q`, and version 6.8 can no longer draw this way: its window never appears, although links open. Ubuntu 26.04 has 6.6. GTK programs get the icons and the fonts of KDE only with `kde-config-gtk-style` and `xdg-desktop-portal-gtk`.
 - **X11.** `openbox` and `xfce4-panel` in Xvfb, with `xdotool` for the keys and the pointer.
+
+`xtask/src/package/session.sh` starts the first two, or Xvfb, runs a command in them and takes pictures. `desktop.sh` beside it installs what they need in a container. `verify-package` and `gui-capture` use both.
 
 Set `VIARETO_DATA_DIR`, or use a home folder made for the trial.
 
@@ -136,7 +139,7 @@ A version such as `0.1.0-dev` becomes `0.1.0~dev+20261224123518.9a17c04`, with t
 
 The files that a package brings and those that Viareto writes itself without one are the same, in `crates/system/linux`. The rest is in `release/linux`.
 
-`cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with the hashes and every check. CI runs both commands for each pull request and keeps the files for 14 days.
+`cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with the hashes and every check. When a check fails, `kept` beside the packages has a picture of the desktop at that moment, what Viareto and the desktop said, and the links that arrived. CI keeps that folder as an artifact, on every system. CI runs both commands for each pull request and keeps the files for 14 days.
 
 ## Package for macOS
 
@@ -150,7 +153,7 @@ cargo xtask verify-package
 
 CI does the same for each pull request and keeps the image for 14 days. No developer signed it, so macOS refuses to open it after a download. To run it all the same, drag it to Applications, open it once, and choose **Open Anyway** in System Settings, Privacy & Security.
 
-`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extensions for Safari, the share menu and Shortcuts, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
+`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extensions for Safari, the share menu and Shortcuts, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it in two browsers made for the check, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
 
 These variables sign the image. The end of the name says what is missing: `-unsigned`, or `-not-notarized` when only the first one is set.
 
@@ -189,7 +192,7 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 An MSI has no place for `-dev`, so every build before the release has the version `0.1.0` there, and a later one replaces the earlier one. The commit is in `About\BUILD-INFO.json`.
 
-`cargo xtask verify-package` installs an older build, opens links through Viareto with a browser made for the check, puts the new build over the running application, and removes it, once with the settings and once without them. It changes your account and ends your Viareto, so it runs only with `VIARETO_TEST_SCREEN` set, on a machine that nobody uses. CI does both for each pull request, on x64 and ARM64.
+`cargo xtask verify-package` installs an older build, opens links through Viareto in two browsers made for the check, puts the new build over the running application, and removes it, once with the settings and once without them. It changes your account and ends your Viareto, so it runs only with `VIARETO_TEST_SCREEN` set, on a machine that nobody uses. CI does both for each pull request, on x64 and ARM64.
 
 Useful properties of the installer:
 

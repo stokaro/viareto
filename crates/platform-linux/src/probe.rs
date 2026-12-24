@@ -47,6 +47,14 @@ impl Probe {
         });
     }
 
+    /// How many pixels a point of the screen has.
+    pub fn scale(&self) -> i32 {
+        let monitors = gtk::gdk::Display::default().map(|display| display.monitors());
+        let first =
+            monitors.and_then(|monitors| monitors.item(0)?.downcast::<gtk::gdk::Monitor>().ok());
+        first.map_or(1, |monitor| monitor.scale_factor())
+    }
+
     fn window(&self, surface: Surface) -> Option<gtk::Window> {
         shell::with(|state| {
             if surface == Surface::Picker {
@@ -355,9 +363,17 @@ impl Probe {
         }
     }
 
+    /// Gives the window a size, and waits until the desktop has done it.
     pub fn resize(&self, surface: Surface, width: i32, height: i32) {
-        if let Some(window) = self.window(surface) {
-            window.set_default_size(width, height);
+        let Some(window) = self.window(surface) else {
+            return;
+        };
+        window.set_default_size(width, height);
+        let start = Instant::now();
+        while (window.width(), window.height()) != (width, height)
+            && start.elapsed() < Duration::from_secs(5)
+        {
+            self.wait(Duration::from_millis(20));
         }
     }
 
@@ -393,14 +409,18 @@ impl Probe {
         })
     }
 
-    /// The names of the symbols that no theme and no library has.
-    pub fn missing_symbols(&self) -> Vec<&'static str> {
+    /// The names of the symbols that the program would have to do without in
+    /// this icon theme.
+    pub fn missing_symbols(&self, theme: &str) -> Vec<&'static str> {
         use viareto_ui_model::Symbol::*;
         let Some(display) = gtk::gdk::Display::default() else {
             return Vec::new();
         };
+        let settings = gtk::Settings::for_display(&display);
+        let before = settings.gtk_icon_theme_name();
+        settings.set_gtk_icon_theme_name(Some(theme));
         let theme = gtk::IconTheme::for_display(&display);
-        [
+        let names = [
             Add,
             Remove,
             Edit,
@@ -428,8 +448,10 @@ impl Probe {
         ]
         .into_iter()
         .map(crate::images::symbol)
-        .filter(|name| !theme.has_icon(name))
-        .collect()
+        .chain([crate::images::HANDLE]);
+        let missing = names.filter(|name| !theme.has_icon(name)).collect();
+        settings.set_gtk_icon_theme_name(before.as_deref());
+        missing
     }
 
     /// Writes a picture of the window as it is drawn on the screen.

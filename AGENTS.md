@@ -46,6 +46,6 @@ Use targeted tests during iteration. Add regression tests for changed routing be
 
 Record the verified snapshot, the exact commands, the results and the platform. Report failed and skipped gates honestly. Compilation does not prove native desktop behavior: default-browser registration, the picker, the tray and source-app detection need a run on the real system, and the PR says on which.
 
-For visible interface changes, commit real application screenshots under `screenshots/<topic>/` for macOS, Windows and Linux (GNOME and KDE Plasma). Record a blocked capture as unverified, not as a pass.
+For visible interface changes, commit real application screenshots under `screenshots/<topic>/` for macOS, Windows and Linux (GNOME and KDE Plasma). [Their page](screenshots/README.md) has the names and the command that takes them. Record a blocked capture as unverified, not as a pass.
 
 PRs explain the problem, the resulting behavior, the verification and the limits. Include a small Mermaid diagram when a flow changes. Update epic checkboxes only for completed work.

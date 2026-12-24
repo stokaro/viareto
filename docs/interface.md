@@ -29,7 +29,7 @@ Every text is in the user's language and ready to show, including texts that a c
 - It keeps the controls whose keys stay the same, so that the focus, the scroll position and the cursor survive an update.
 - It reports each action with the key of the control and the serial number of the frame the user saw.
 - It uses the label of a control for the screen reader, also where the label is not visible.
-- It resolves an `Icon`, a `Size`, a `Tone` and a `ButtonRole` the way the platform does. The model has no pixels and no colors.
+- It resolves an `Icon`, a `Size`, a `Tone` and a `ButtonRole` the way the platform does. The model has no pixels and no colors. On Linux a symbol comes from the icon theme of the desktop, and from Adwaita when that theme does not have it.
 - It owns what the platform owns: the focus, the size and position of a window, the order of the buttons in an alert, the way a shortcut is written.
 
 The application can show the frame again that the shell has already. The shell then puts every control back to what the frame says, because the application did not take a change, and brings the window to the front.

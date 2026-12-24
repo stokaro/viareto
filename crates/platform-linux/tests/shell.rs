@@ -2,7 +2,9 @@
 //! meanwhile, so the test runs only where nobody works: set
 //! `VIARETO_TEST_SCREEN`, and give it a display such as Xvfb.
 //!
-//! `shell -- pictures FOLDER` writes a picture of every page and window.
+//! `shell -- pictures FOLDER SYSTEM` writes a picture of every page and window.
+//! SYSTEM goes into the names. With `VIARETO_TEST_CAMERA`, a program that takes
+//! a picture of the whole desktop into a file, the desktop is on them too.
 //! `shell -- try SURFACE [PAGE]` shows a window until it is closed and prints
 //! what the user does.
 
@@ -234,7 +236,11 @@ mod linux {
     /// Every control of the samples that the user sees is there, with the
     /// name of its key.
     fn the_samples_are_drawn(bench: &mut Bench) {
-        assert_eq!(bench.probe.missing_symbols(), [""; 0]);
+        // Many symbols are missing in the themes of other desktops, and GTK
+        // takes the name of one that is not there when it knows none.
+        for theme in ["Adwaita", "not there"] {
+            assert_eq!(bench.probe.missing_symbols(theme), [""; 0], "{theme}");
+        }
         for surface in FORMS {
             bench.open(surface, samples::content(surface));
             for page in bench.form().pages {
@@ -1580,28 +1586,48 @@ mod linux {
         bench.settle();
     }
 
-    fn pictures(bench: &mut Bench, folder: &Path) {
+    /// Takes a picture of the window, or of the whole desktop where a program
+    /// for that is known.
+    fn shoot(bench: &Bench, surface: Surface, file: &Path) {
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder is there");
+        if let Some(camera) = std::env::var_os("VIARETO_TEST_CAMERA") {
+            // The desktop may still move the window into its place.
+            bench.probe.wait(Duration::from_millis(700));
+            let mut camera = std::process::Command::new(camera);
+            let taken = camera.arg(file).status();
+            assert!(taken.is_ok_and(|status| status.success()), "no picture");
+        } else {
+            bench.probe.photograph(surface, file).expect("a picture");
+        }
+        println!("{}", file.display());
+    }
+
+    fn pictures(bench: &mut Bench, folder: &Path, system: &str) {
         for is_dark in [false, true] {
             bench.probe.dark(is_dark);
             let look = if is_dark { "dark" } else { "light" };
+            let place =
+                |surface, part: &str| folder.join(samples::picture(surface, system, part, look));
             for surface in FORMS {
                 bench.open(surface, samples::content(surface));
-                for page in bench.form().pages {
+                let pages = bench.form().pages;
+                for page in &pages {
                     let mut form = bench.form();
                     form.page = page.key.clone();
                     bench.update(form, None);
                     bench.probe.wait(Duration::from_millis(300));
-                    let name = format!("{}-{}-{look}.png", surface.name(), page.key);
-                    let file = folder.join(name.replace(' ', "-"));
-                    bench.probe.photograph(surface, &file).expect("a picture");
-                    println!("{}", file.display());
+                    let part = if pages.len() > 1 {
+                        page.key.as_str()
+                    } else {
+                        ""
+                    };
+                    shoot(bench, surface, &place(surface, part));
                 }
             }
             for surface in OTHERS {
                 bench.open(surface, samples::content(surface));
                 bench.probe.wait(Duration::from_millis(300));
-                let file = folder.join(format!("{}-{look}.png", surface.name()));
-                bench.probe.photograph(surface, &file).expect("a picture");
+                shoot(bench, surface, &place(surface, ""));
             }
             for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
                 if !FORMS.contains(&surface) {
@@ -1611,10 +1637,11 @@ mod linux {
                 let form = bench.form();
                 bench.update(form, Some(dialog));
                 bench.probe.wait(Duration::from_millis(500));
-                let file = folder.join(format!("dialog-{at}-{look}.png"));
-                bench.probe.photograph(surface, &file).expect("a picture");
+                let name = format!("dialogs/{system}-{at}-{look}.png");
+                shoot(bench, surface, &folder.join(name));
             }
         }
+        println!("scale {}", bench.probe.scale());
     }
 
     /// Shows a sample to a person. Nothing answers, so a switch stays as the
@@ -1685,7 +1712,9 @@ mod linux {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         match arguments[..] {
-            ["pictures", folder] => return pictures(&mut bench, Path::new(folder)),
+            ["pictures", folder, system] => {
+                return pictures(&mut bench, Path::new(folder), system);
+            }
             ["try", surface] => return try_window(&mut bench, surface, None),
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}

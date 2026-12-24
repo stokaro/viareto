@@ -1,7 +1,7 @@
 //! Draws the samples with AppKit and uses them, without a window on the
 //! screen. Run it with `--all-features`.
 //!
-//! `shell -- pictures FOLDER` writes pictures of the picker, and
+//! `shell -- pictures FOLDER` writes pictures of the picker and the menu, and
 //! `shell -- time` measures how long the picker takes.
 
 #[cfg(not(target_os = "macos"))]
@@ -1089,9 +1089,12 @@ mod mac {
     }
 
     fn pictures(bench: &mut Bench, folder: &Path) {
+        for topic in ["menu", "picker"] {
+            std::fs::create_dir_all(folder.join(topic)).expect("the folder is there");
+        }
         for name in ["tray-outline", "tray-filled"] {
             let icon = viareto_ui_model::Icon::Viareto(name.into());
-            let file = folder.join(format!("macos-{name}.png"));
+            let file = folder.join(format!("menu/macos-{name}.png"));
             bench
                 .probe
                 .icon(&icon, 96.0, &file)
@@ -1119,7 +1122,7 @@ mod mac {
             ("Ask Every Time", "ask"),
         ] {
             for (look, dark) in [("light", false), ("dark", true)] {
-                let file = folder.join(format!("macos-menu-{name}-{look}.png"));
+                let file = folder.join(format!("menu/macos-{name}-{look}.png"));
                 bench
                     .probe
                     .draw_menu_icon(title, &file, dark)
@@ -1129,7 +1132,7 @@ mod mac {
         }
         bench.picker(six);
         for (name, dark) in [("light", false), ("dark", true)] {
-            let file = folder.join(format!("macos-{name}.png"));
+            let file = folder.join(format!("picker/macos-{name}.png"));
             bench
                 .probe
                 .picture(&file, dark)

@@ -1,0 +1,48 @@
+# Pictures of Viareto
+
+Every picture here shows the real program on a real system. Pull requests and the documentation use them, and a reviewer compares them with the ones from before.
+
+## Take them
+
+```sh
+cargo xtask gui-capture
+```
+
+The command writes to `target/gui-capture`, with the folders and names of this one:
+
+- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
+- **Windows.** The windows are on the screen and take the keyboard, so it needs `VIARETO_TEST_SCREEN`, on a machine that nobody uses. They have the colors that the user chose for apps. Run it once with the light and once with the dark ones.
+- **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop.
+
+In a pull request, the label `ci-screenshots` takes the pictures on every system. They are the artifacts `pictures-macOS`, `pictures-Windows` and `pictures-Linux` of the workflow Captures. Without the label a notice says when the interface has changed.
+
+Beside the pictures is a list for each system, such as `linux-kde.json`: the version of the system and of the desktop, the scale, the commit, whether the tree had other changes, and the size and SHA-256 of each file. It is not committed. Copy what matters from it into the pull request.
+
+The windows show the samples from `crates/ui-model/src/samples.rs`. The names in them are made up. Never commit a picture with somebody's links, rules or profiles.
+
+## Names
+
+`TOPIC/SYSTEM[-PART][-LOOK].png`
+
+| Part | Values |
+| --- | --- |
+| `TOPIC` | The surface: `settings`, `rules`, `script-editor`, `history`, `log`, `welcome`, `picker`, `menu`. The messages over other windows are in `dialogs`. A topic can also be a feature, such as `packages`. |
+| `SYSTEM` | `macos`, `windows`, `linux-gnome` or `linux-kde`. A version follows where it matters, such as `macos-15`. |
+| `PART` | The page or the state, such as `browsers` or `editor`. |
+| `LOOK` | `light` or `dark` |
+
+A new picture replaces the one with the same name. `prototype` has the drawings from before the program and does not change.
+
+## Commit and review
+
+Commit the pictures that a change makes different, and no others: the clock of a desktop is in every new one. In the description of a pull request, link to them with the hash of the commit, because a branch goes away.
+
+The reviewer looks at each system for itself:
+
+- The controls, the font and the distances are those of the system, in light and in dark.
+- No text is cut, and nothing lies over something else.
+- The same page has the same content on each system, unless the ledger says that a feature is missing there.
+
+## What is missing
+
+The command takes no pictures of the menu that the panel of a Linux desktop opens, of the questions that a system asks, and of windows on a second screen or with another scale. Such a picture is taken by hand, and the pull request says how. What nobody could photograph is unverified, and the pull request says that too.
