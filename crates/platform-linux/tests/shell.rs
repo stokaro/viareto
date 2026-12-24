@@ -408,6 +408,36 @@ mod linux {
         assert!(sees(bench, "field-2") && !sees(bench, "field-29"));
     }
 
+    fn a_window_is_as_high_as_its_rows(bench: &mut Bench) {
+        let welcome = Surface::Welcome;
+        let hidden = |bench: &Bench| bench.probe.hidden_height(welcome).expect("a page");
+        let sizes = |bench: &Bench| {
+            let signals = bench.signals.borrow();
+            let sizes = signals.iter().filter_map(|signal| match signal {
+                Signal::Sized(surface, extent) => Some((*surface, *extent)),
+                _ => None,
+            });
+            sizes.collect::<Vec<_>>()
+        };
+        LinuxShell.hide(welcome);
+        LinuxShell.size(&[]);
+        bench.open(welcome, samples::content(welcome));
+        assert!(hidden(bench) < 1.0, "{} are hidden", hidden(bench));
+        // It is no size of the user, who has not touched the window.
+        LinuxShell.hide(welcome);
+        bench.settle();
+        assert_eq!(sizes(bench), []);
+
+        bench.open(welcome, samples::content(welcome));
+        bench.probe.resize(welcome, 700, 400);
+        bench.settle();
+        LinuxShell.hide(welcome);
+        bench.settle();
+        let (width, height) = (700, 400);
+        assert_eq!(sizes(bench), [(welcome, Extent { width, height })]);
+        LinuxShell.size(&[]);
+    }
+
     fn a_window_keeps_its_size(bench: &mut Bench) {
         let extent = |width, height| Extent { width, height };
         let sizes = |bench: &Bench| -> Vec<(Surface, Extent)> {
@@ -604,6 +634,41 @@ mod linux {
         assert_eq!(bench.changes(), []);
     }
 
+    fn a_line_is_dragged(bench: &mut Bench) {
+        let hand = Hand::new();
+        let moved = |item: &str, before: Option<&str>| {
+            let change = Change::Moved {
+                item: item.into(),
+                before: before.map(Key::new),
+            };
+            vec![("list".to_owned(), change)]
+        };
+        let lines = form(vec![list(&["a", "b", "c"], &[])]);
+        bench.open(SETTINGS, Content::Form(lines));
+        // The first line has the keyboard, and GTK selects it with that.
+        bench.changes();
+        // The upper half of a line means the place before it, and the lower
+        // half the one after it.
+        let near = |bench: &Bench, line: &str, down: i16| {
+            let (x, y) = bench.middle(SETTINGS, line);
+            (x, y + down)
+        };
+        for (from, to, down, expected) in [
+            ("c", "a", -12, moved("c", Some("a"))),
+            ("a", "b", 12, moved("a", Some("c"))),
+            ("a", "c", 12, moved("a", None)),
+            // It is there already.
+            ("a", "b", -12, Vec::new()),
+        ] {
+            hand.drag(bench, near(bench, from, 0), near(bench, to, down));
+            assert_eq!(bench.changes(), expected, "{from} to {to}");
+        }
+        // Let go beside the list, it stays where it was.
+        let (x, y) = near(bench, "c", 0);
+        hand.drag(bench, (x, y), (x, y + 200));
+        assert_eq!(bench.changes(), []);
+    }
+
     fn a_choice_is_made(bench: &mut Bench) {
         let mut options = vec![
             viareto_ui_model::Choice::new("one", "First").group("Group"),
@@ -757,6 +822,24 @@ mod linux {
             self.point(x, y);
             self.send(BUTTON_PRESS_EVENT, button, 0, 0);
             self.send(BUTTON_RELEASE_EVENT, button, 0, 0);
+        }
+
+        /// Drags from one place to another, in steps like a real hand.
+        fn drag(&self, bench: &Bench, from: (i16, i16), to: (i16, i16)) {
+            self.point(from.0, from.1);
+            bench.settle();
+            self.send(BUTTON_PRESS_EVENT, 1, 0, 0);
+            for step in 1..=8 {
+                let way = |from: i16, to: i16| from + (to - from) / 8 * step;
+                self.point(way(from.0, to.0), way(from.1, to.1));
+                bench.settle();
+            }
+            self.point(to.0, to.1);
+            bench.settle();
+            self.send(BUTTON_RELEASE_EVENT, 1, 0, 0);
+            // The program that is left and the one that is reached are the
+            // same, and they still talk through the X server.
+            bench.probe.wait(Duration::from_millis(400));
         }
 
         /// Presses keys by the number of the kernel, one while the ones
@@ -1442,12 +1525,16 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 26] = [
+        let tests: [(&str, Test); 28] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
             ("a_setting_is_found", a_setting_is_found),
             ("an_answer_comes_into_view", an_answer_comes_into_view),
+            (
+                "a_window_is_as_high_as_its_rows",
+                a_window_is_as_high_as_its_rows,
+            ),
             ("a_window_keeps_its_size", a_window_keeps_its_size),
             (
                 "a_switch_goes_back_when_nothing_changed",
@@ -1459,6 +1546,7 @@ mod linux {
             ),
             ("code_is_typed_as_it_is", code_is_typed_as_it_is),
             ("a_list_is_used", a_list_is_used),
+            ("a_line_is_dragged", a_line_is_dragged),
             ("a_choice_is_made", a_choice_is_made),
             ("dialogs_are_answered", dialogs_are_answered),
             (

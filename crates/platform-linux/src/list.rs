@@ -555,7 +555,10 @@ impl List {
             };
             let at = keys.iter().position(|key| *key == own);
             let before = at.and_then(|at| keys.get(at + usize::from(is_below(&row, y))).cloned());
-            if before.as_ref() == Some(&item) || own == item {
+            // It would come back to its own place.
+            let now = keys.iter().position(|key| *key == item);
+            let stays = now.is_some_and(|now| keys.get(now + 1) == before.as_ref());
+            if before.as_ref() == Some(&item) || own == item || stays {
                 return false;
             }
             shell::change(surface, &list, Change::Moved { item, before });
