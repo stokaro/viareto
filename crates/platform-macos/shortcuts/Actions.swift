@@ -8,6 +8,15 @@ import Foundation
 @main
 struct Extension: AppIntentsExtension {}
 
+/// Shortcuts hands a list from another action over as one text with a link on
+/// each line. In a field for links it would make a single link of the list, with
+/// `%0A` in the middle, and a real link can have that too.
+func lines(_ texts: [String]) -> [String] {
+    texts.flatMap { $0.components(separatedBy: .newlines) }
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+}
+
 struct OpenLinks: AppIntent {
     static let title: LocalizedStringResource = "Open Links in a Browser"
     static let description = IntentDescription(
@@ -15,7 +24,7 @@ struct OpenLinks: AppIntent {
     )
 
     @Parameter(title: "Links", inputConnectionBehavior: .connectToPreviousIntentResult)
-    var links: [URL]
+    var links: [String]
 
     @Parameter(title: "Browser", optionsProvider: Places())
     var browser: String
@@ -35,7 +44,7 @@ struct OpenLinks: AppIntent {
     func perform() async throws -> some IntentResult {
         try await Application.run(
             ["open"] + Browser.named(browser).options + (background ? ["--background"] : []),
-            operands: links.map(\.absoluteString))
+            operands: lines(links))
         return .result()
     }
 }
@@ -141,7 +150,7 @@ struct CleanLinks: AppIntent {
     )
 
     @Parameter(title: "Links", inputConnectionBehavior: .connectToPreviousIntentResult)
-    var links: [URL]
+    var links: [String]
 
     static var parameterSummary: some ParameterSummary {
         Summary("Remove tracking from \(\.$links)")
@@ -156,7 +165,7 @@ struct CleanLinks: AppIntent {
             let links: [Link]
         }
         let document: Document = try await Application.run(
-            ["clean"], operands: links.map(\.absoluteString))
+            ["clean"], operands: lines(links))
         return .result(value: document.links.map(\.cleaned))
     }
 }

@@ -70,13 +70,17 @@ actions = {
  "clean": lambda: (lambda a: [a, own("OpenLinks", links=[value(one(a, "Links"))], browser=entity("com.example.fake"))])(own("CleanLinks", links=links)),
  "clean1": lambda: (lambda a: [a, own("OpenLinks", links=value(one(a, "Links")), browser=entity("com.example.fake"))])(own("CleanLinks", links=links)),
  "cleanonly": lambda: [own("CleanLinks", links=links)],
+ "url": lambda: (lambda u: [u, own("OpenLinks", links=value(one(u, "URL")), browser="com.example.fake")])({"WFWorkflowActionIdentifier": "is.workflow.actions.url", "WFWorkflowActionParameters": {"UUID": new(), "WFURLActionURL": links}}),
+ "text": lambda: (lambda u: [u, own("OpenLinks", links=value(one(u, "Text")), browser="com.example.fake")])({"WFWorkflowActionIdentifier": "is.workflow.actions.gettext", "WFWorkflowActionParameters": {"UUID": new(), "WFTextActionText": " https://a.example/x \n\nhttps://a.example/y"}}),
+ "wa": lambda: [own("OpenLinks", links=["https://b.example/?text=Hi%0Ahttps://a.example/z"], browser="com.example.fake")],
+ "input": lambda: [own("OpenLinks", links=value({"Type": "ExtensionInput"}), browser="com.example.fake")],
  "contextlink": lambda: (lambda a: [a, own("OpenLinks", links=value(one(a, "Link from a Rule", "link")), browser=entity("com.example.fake"))])(own("ReadContext", file=value({"Type": "ExtensionInput"}))),
  "context": lambda: with_answer(own("ReadContext", file={"Value": {"Type": "ExtensionInput"}, "WFSerializationType": "WFTextTokenAttachment"}), "app", "keys", "rule", "opened", "channel", "background"),
  "filter": lambda: [own("PrimaryBrowserInFocus", browser=entity(rest[0]))],
  "on": lambda: [dnd(True)], "off": lambda: [dnd(False)],
 }[what]()
 pk, = c.execute("select max(Z_PK) from ZSHORTCUT where ZNAME is not null").fetchone()
-c.execute("update ZSHORTCUT set ZACTIONCOUNT=?, ZHASSHORTCUTINPUTVARIABLES=? where Z_PK=?", (len(actions), int(what.startswith("context")), pk))
+c.execute("update ZSHORTCUT set ZACTIONCOUNT=?, ZHASSHORTCUTINPUTVARIABLES=? where Z_PK=?", (len(actions), int(what.startswith("context") or what == "input"), pk))
 c.execute("update ZSHORTCUTACTIONS set ZDATA=? where ZSHORTCUT=?", (plistlib.dumps(actions, fmt=plistlib.FMT_BINARY), pk)); c.commit()
 P
 cat > click.swift <<'SW'
@@ -95,7 +99,9 @@ go() { [ $1 = as-it-is ] || python3 fill.py "$@"; echo "== $* $(date +%T)"; rm -
 primary() { $CLI primary; }
 if [ $1 = short ]; then sudo log config --mode "level:debug" --subsystem com.apple.appintents; sudo log config --mode "level:debug" --subsystem com.apple.shortcuts; go get; log stream --level debug --style compact --predicate 'process IN {"BackgroundShortcutRunner","linkd","viareto-shortcuts"} OR subsystem == "com.stokaro.viareto"' > pics/detail.log 2>&1 & M=$!; sleep 2; go set com.google.Chrome; primary; kill $M; go startthis com.example.fake; go clean; go clean1; go openprimary; INPUT="--input-path context.json"; echo '{"schema_version":1,"opened":1798128282505,"link":"https://a.example/x","arrived":"https://a.example/x?utm_source=1","channel":"click","source":null,"keys":[],"rule":{"id":"a","name":"Read later"},"background":true}' > context.json; go contextlink; kill $L; exit 0; fi
 chain() { python3 fill.py $1; open "shortcuts://open-shortcut?name=New%20Shortcut"; sleep 8; front Shortcuts; lim 20 osascript -e 'tell application "System Events" to keystroke "f" using {command down}'; sleep 1; lim 20 osascript -e 'tell application "System Events" to keystroke "Open Links in a Browser"'; sleep 5; shot chain; key 36; sleep 3; shot chain; lim 20 osascript -e 'tell application "Shortcuts" to quit'; sleep 5; python3 fill.py browser; go as-it-is; }
-echo "== chain"; chain cleanonly; go clean1; exit 0
+echo "== chain"; chain cleanonly; go clean1; go url; go text; go wa
+/usr/libexec/PlistBuddy -c 'Add :URL string https://a.example/from-file' page.webloc; INPUT="--input-path page.webloc"; go input; INPUT=
+printf 'https://a.example/t1\nhttps://a.example/t2\n' > two.txt; INPUT="--input-path two.txt"; go input; INPUT=; exit 0
 go get; go set com.google.Chrome; primary; go set private:com.google.Chrome; primary; go set picker; primary; go set com.example.fake; primary
 go set2 com.apple.Safari; $CLI alternative; go get2
 go open com.example.fake; go open com.example.fake background; go clean; go clean1; go openprimary; go open "Viareto Test Browser"
