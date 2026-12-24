@@ -83,7 +83,7 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 
 `history.keep` turns the [history](#the-history) on. It is off by default.
 
-The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time.
+The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time. A sandbox on Linux hides that list, so there Viareto keeps the last answer of the desktop, as an entry in the `autostart` folder of its own configuration.
 
 `label` can keep the name the user saw, for the message when the destination is gone.
 

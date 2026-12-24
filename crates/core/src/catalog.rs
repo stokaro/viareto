@@ -509,7 +509,7 @@ pub const FEATURES: &[Feature] = &[
             31,
             "Login item service",
             "Startup entry of the user",
-            "XDG autostart entry",
+            "XDG autostart entry, which the desktop's portal writes for a sandbox",
         )),
     },
     Feature {

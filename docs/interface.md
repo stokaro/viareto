@@ -67,7 +67,7 @@ The menu has the icon of a place next to its name, and the icon of a profile has
 
 ## The hidden icon
 
-The user can hide the icon in the menu bar or the tray. Starting Viareto again then opens the settings, on every platform, and does not show the icon for a few seconds as the reference does: a window is easier to notice than an icon that goes away, and it has the switch that brings the icon back. When something goes wrong, the icon shows until the user has read the message.
+The user can hide the icon in the menu bar or the tray. Starting Viareto again then opens the settings, on every platform, and does not show the icon for a few seconds as the reference does: a window is easier to notice than an icon that goes away, and it has the switch that brings the icon back. A second copy of Viareto in another folder does the same: the settings of the copy that runs open, and the second one ends. When something goes wrong, the icon shows until the user has read the message.
 
 ## The settings window
 
