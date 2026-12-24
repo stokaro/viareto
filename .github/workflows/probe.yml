@@ -23,7 +23,7 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: bash probe/profiles.sh
+      - run: bash probe/daemon.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
