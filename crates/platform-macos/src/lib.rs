@@ -17,6 +17,7 @@
 #![cfg(target_os = "macos")]
 
 mod native;
+pub mod share;
 
 use std::fmt;
 

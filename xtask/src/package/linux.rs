@@ -13,6 +13,8 @@ use crate::{Result, run};
 const ID: &str = "com.stokaro.viareto";
 /// The files that Viareto writes itself when no package did.
 const SHARED: &str = "crates/system/linux";
+/// Where KDE looks for the programs of its share menu.
+const SHARE_MENU: &str = "usr/share/kpackage/Purpose";
 const OWN: &str = "release/linux";
 const SYMBOL: &str = "crates/platform-linux/icons/com.stokaro.viareto-outline-symbolic.svg";
 /// No mail arrives there. The packages name the page for problems.
@@ -111,6 +113,15 @@ impl Maker<'_> {
             let text = fs::read_to_string(self.root.join(SHARED).join(&name))?;
             let text = text.replace("@PROGRAM@", "/usr/bin/viareto");
             put(&folder.join(&name), text.as_bytes(), false)?;
+        }
+        let menu = stage.join(SHARE_MENU).join(ID);
+        for (name, to) in [
+            ("metadata.json", "metadata.json"),
+            ("main.sh", "contents/code/main.sh"),
+        ] {
+            let text = fs::read_to_string(self.root.join(SHARED).join("share").join(name))?;
+            let text = text.replace("@PROGRAM@", "/usr/bin/viareto");
+            put(&menu.join(to), text.as_bytes(), name == "main.sh")?;
         }
         put(
             &icons.join(format!("symbolic/apps/{ID}-symbolic.svg")),
@@ -260,8 +271,19 @@ impl Maker<'_> {
                 format!("{kind}/{file}\n")
             })
             .collect();
-        let folders = [FEDORA.notices, "usr/share/doc/viareto"];
-        let folders: String = folders.map(|folder| format!("%dir /{folder}\n")).concat();
+        // rpm leaves a folder that no package has. Those for the share menu
+        // come with KDE, and it may not be there.
+        let menu = Path::new(SHARE_MENU).join(ID).join("contents/code");
+        let menu = menu
+            .ancestors()
+            .take_while(|folder| *folder != Path::new("usr/share"))
+            .map(|folder| folder.to_string_lossy());
+        let folders: String = [FEDORA.notices, "usr/share/doc/viareto"]
+            .map(Into::into)
+            .into_iter()
+            .chain(menu)
+            .map(|folder| format!("%dir /{folder}\n"))
+            .collect();
         let spec = format!(
             "Name: viareto\nVersion: {version}\nRelease: 1\nSummary: {SUMMARY}\n\
              License: {}\nURL: {HOME}\nBugURL: {HOME}/issues\nVendor: Stokaro\n\

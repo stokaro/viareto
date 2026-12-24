@@ -8,7 +8,7 @@ Choose "A Shortcut" or "A Program" under "Open in" in the editor of a rule. [set
 
 Viareto writes a JSON file and passes its path:
 
-- **macOS.** The file is the input of the shortcut, as if the user had run `shortcuts run "Read Later" --input-path FILE`. In the shortcut, "Get Dictionary from Input" reads it, and "Get Dictionary Value" with the key `link` has the link.
+- **macOS.** The file is the input of the shortcut, as if the user had run `shortcuts run "Read Later" --input-path FILE`. In the shortcut, the action ["Read the File from a Rule"](shortcuts.md) gives you the link and the rest. On macOS 12, "Get Dictionary from Input" reads the file, and "Get Dictionary Value" with the key `link` has the link.
 - **Windows and Linux.** `{context}` in an argument stands for the path of the file. A new rule has it as its only argument. Each line of the field "Arguments" is one argument, so spaces need no quotes.
 
 ```json

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- macOS loads an extension only in the sandbox. This one needs nothing outside of it. -->
+<!-- macOS loads an extension only in the sandbox. These need nothing outside of it. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.app-sandbox</key>

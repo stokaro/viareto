@@ -529,12 +529,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Integration,
         title: "Send a link from another app's share menu",
         reference: "A share extension sends links from any app's share menu to the router.",
-        platforms: each(
-            38,
-            "Share extension",
-            "Share target, which needs a packaged app identity",
-            "A share plugin on KDE Plasma; other desktops have no share menu",
-        ),
+        platforms: [
+            built("Share extension, which the user turns on in System Settings"),
+            planned("Share target, which needs a packaged app identity", 179),
+            built("A share plugin on KDE Plasma; other desktops have no share menu"),
+        ],
     },
     Feature {
         key: "integration.services",
@@ -576,7 +575,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Change the primary browser with a focus mode",
         reference: "A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards.",
         platforms: [
-            planned("Focus filter", 36),
+            built("Focus filter, from macOS 13 on"),
             unavailable("Windows Focus has no interface for an app to change its settings with it"),
             unavailable("No desktop has a focus mode that apps can join"),
         ],
@@ -587,7 +586,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Offer actions to the system's automation app",
         reference: "Shortcuts actions open links in a chosen browser, get and set the primary and the alternative browser, start a browser or a profile, remove tracking parameters and read a rule's context file.",
         platforms: [
-            planned("Shortcuts actions through App Intents", 36),
+            built("Shortcuts actions through App Intents, from macOS 13 on"),
             unavailable(
                 "Windows has no automation app that takes actions from other apps; the command-line program has the same operations",
             ),
@@ -754,8 +753,11 @@ mod tests {
                     "history.log",
                     "integration.launch-at-login",
                     "integration.handoff",
+                    "integration.share",
                     "integration.services",
                     "integration.url-scheme",
+                    "integration.focus-filter",
+                    "automation.shortcuts",
                     "automation.command-line",
                     "settings.window",
                     "settings.store",
@@ -886,6 +888,7 @@ mod tests {
                     "history.recent",
                     "history.log",
                     "integration.launch-at-login",
+                    "integration.share",
                     "integration.url-scheme",
                     "automation.command-line",
                     "settings.window",

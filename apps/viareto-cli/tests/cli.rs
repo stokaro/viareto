@@ -95,6 +95,8 @@ fn the_context_of_an_automation_can_be_read_in_a_script() {
     );
     std::fs::write(path, "{}").unwrap();
     assert_eq!(run(&["context", path]).status.code(), Some(1));
+    // Nothing comes in here.
+    assert_eq!(run(&["context", "-"]).status.code(), Some(1));
 }
 
 #[test]

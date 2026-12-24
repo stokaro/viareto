@@ -318,9 +318,22 @@ pub fn browsers(arguments: &Parsed) -> Outcome {
         .browsers()
         .map_err(|error| Failure::Failed(error.to_string()))?;
     if arguments.has("--json") {
+        let settings = configuration::read()?;
+        let shown = choice::shown(&settings, &browsers);
+        let choices = choice::all(&settings, &browsers).into_iter();
+        let choices: Vec<Value> = choices
+            .map(|choice| {
+                json!({
+                    "name": choice.name,
+                    "target": choice.place.target(),
+                    "shown": shown.iter().any(|shown| shown.place == choice.place),
+                })
+            })
+            .collect();
         return Ok(pretty(&json!({
             "schema_version": SCHEMA_VERSION,
             "browsers": browsers,
+            "choices": choices,
         })));
     }
     if browsers.is_empty() {

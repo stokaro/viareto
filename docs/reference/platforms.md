@@ -149,6 +149,30 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 - macOS shows a service when the app offers one of the types in `NSSendTypes`, not all of them. TextEdit and Safari hand over formatted text, so the links behind the words are known. Chrome and Terminal hand over plain text, and only an address that is written out is found. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
 - macOS starts the application for a service when it does not run. The error text that a service can return goes to the console only. The system does not say which app asked.
 
+## Share menus
+
+- macOS shows an app in the share menu for its extension of the type `com.apple.share-services` in `Contents/PlugIns`. The extension must have the sandbox entitlement. <https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html>
+- The principal class has to be a view controller. With a plain object the links arrive, and the app that shares reports "Couldn't communicate with a helper application". With an empty view, and a request that ends at once, no window appears and the app reports success. Its window takes the keyboard again at that moment, also from a panel that has just opened. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
+- macOS finds the extension after the first start of the application, not when Launch Services learns of it. It stays off until the user turns it on. Observed on the same systems.
+- The extension is not told which app shares. A sandboxed extension can open a link with a given application. The event for that names the extension as its sender. Observed on the same systems.
+- KDE Plasma has the library Purpose. A plugin can be a script: `kpackage/Purpose/<id>` in a data folder, with `metadata.json` and `contents/code/main.*`. The app that shares starts the script with `--server`, and the name of a local socket behind it. The socket gives the length of the data on a line, then the data as CBOR, and takes lines of JSON. <https://invent.kde.org/frameworks/purpose>
+- KDE's apps ask for plugins of the type `ShareUrl` to share a link, and of the type `Export` to share a file. The menu of Dolphin has those for files. Seen in Purpose 6.13 with Dolphin 25.04, Angelfish 25.04 and Plasma Browser Integration 6.3 on Debian 13 on 24 December 2026.
+- Plasma Browser Integration passes the text of `navigator.share` as one more link. <https://invent.kde.org/plasma/plasma-browser-integration/-/blob/master/host/purposeplugin.cpp>
+- The app ends the script together with itself: the script is its child. A program that has to stay needs another parent or a group of its own.
+- Windows shows an app in the share dialog when a package declares it as a share target. An app with an installer of its own can add a package that has only the identity, and Windows installs that one only with a signature it trusts. <https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/integrate-sharesheet-receive>
+- GNOME, Xfce, Cinnamon and the desktops of wlroots have no share menu for apps.
+
+## Shortcuts and Focus on macOS
+
+- Actions for the Shortcuts app and filters for a Focus need the framework App Intents, which has an interface for Swift only, from macOS 13 on. <https://developer.apple.com/documentation/appintents>
+- An extension with them has the type `com.apple.appintents-extension` and is in `Contents/Extensions` of the application. Its program starts in `_NSExtensionMain`. With the entry point that the compiler makes, it ends at once. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
+- macOS reads the actions from `Metadata.appintents` in the extension and not from the program. `appintentsmetadataprocessor` of Xcode makes it from the constants that the Swift compiler writes with `-emit-const-values-path`. It needs no project of Xcode, but whole paths for the source files. Observed with Xcode 16.4, 26.6 and 27.2.
+- macOS does not start such an extension without the sandbox. The sandbox refuses a connection to a socket, also when an exception gives access to its folder, and also with the right to use the network. `com.apple.security.temporary-exception.sbpl` with a rule for this socket allows it. The rule is in `/System/Library/Sandbox/Profiles/application.sb`; Apple does not document it, and the App Store does not take such an exception. Observed on the same systems.
+- macOS 26 does not give an extension the description of its own entities when its signature names no team. The log of `linkd` says "Unable to get teamId" and "requiresValidatedBundle", the extension says that the type "is not a registered AppEntity identifier", the parameter is empty, and Shortcuts asks for it at every run. A parameter with text and a list of options does not need the description, and neither does an entity as a result. macOS 15 does not ask for the team. Observed on macOS 26.7.3 and 15.8.3 on 24 December 2026 with builds that no developer signed. Nobody has tried a signed one yet.
+- Shortcuts hands a list of links over to a parameter of the type `[URL]` as a single link, with the links joined by `%0A`. A parameter of the type `[String]` gets them on lines of one text. Observed on the same systems.
+- macOS asks at the first run of a shortcut whether it may run actions from the application, and in the same way before a shortcut changes a Focus filter. Observed on the same systems.
+- macOS runs the filter with its values when the Focus begins, and with empty ones when it ends. <https://developer.apple.com/documentation/appintents/setfocusfilterintent>
+
 ## Browsers and profiles
 
 - Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders. An entry can be for some desktops only (`OnlyShowIn`, `NotShowIn`), and Viareto leaves it out elsewhere. The snap of Chromium has one for `UbuntuFrame` that starts `/usr/bin/false`. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>
@@ -336,6 +360,19 @@ An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. 
 The color of the task bar is a choice of its own, apart from the one for apps. There is no documented function for it. Programs read `SystemUsesLightTheme` below `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`.
 
 When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSESSION`. The program can be stopped as soon as it has answered the second one, and it has five seconds for that. <https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession>
+
+## Installing on Windows
+
+Observed on 24 December 2026 on Windows Server 2025 (x64) and Windows 11 (arm64, build 26200), with an MSI for the current user. What has a link comes from there.
+
+- On Windows 11 a user without the rights of an administrator can install such an MSI. On Windows Server the same user gets the error 1625: the log says that the policy `DisableMsi` is 1 there.
+- Windows lists the MSI of one user under `HKEY_LOCAL_MACHINE`, not under the user's own key. Its icon is in `%APPDATA%\Microsoft\Installer`.
+- "Uninstall" runs `msiexec /X{code}`. Windows Installer then asks once and shows a progress bar (`UILevel` 3), and a program that it starts can show a window. The progress bar is above that window, unless the window is a topmost one.
+- With windows, Windows Installer asks the user to close a program whose files it replaces. Without them it ends the program through the Restart Manager and starts it again, if the program called `RegisterApplicationRestart`. Windows does that only for a program that ran for a minute. <https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-registerapplicationrestart>
+- On arm64 a custom action of the sequence with windows cannot start a program without waiting for it (error 1631). The sequence of the service can.
+- An update keeps the user's choice of the default browser, because the names of the classes stay the same.
+- When the default browser is removed, the choice still names it. The next link opens the question which browser to use, with the ones that are left. No link is lost.
+- The files of WinUI from the Windows App SDK 2.7.2 import only the C runtime that is part of Windows 10 (`ucrtbase` and `api-ms-win-crt-*`), none of the Visual C++ libraries.
 
 ## Picker placement under X11
 

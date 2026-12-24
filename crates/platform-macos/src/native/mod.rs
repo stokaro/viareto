@@ -14,6 +14,8 @@
 //!   a control does not keep it alive.
 //! - [`STATE`] is never borrowed while AppKit runs a menu, an alert or an
 //!   event handler of ours, because each of them can call back.
+//! - The extension for the share menu is a program of its own without the
+//!   rules above. [`share`] has its own.
 //! - The functions of HIToolbox that AppKit has no words for are declared in
 //!   [`hot_keys`] and [`keyboard`], as the headers have them. They run on the
 //!   main thread only.
@@ -35,6 +37,7 @@ mod picker;
 pub mod probe;
 mod recorder;
 mod selection;
+pub mod share;
 mod table;
 mod window;
 

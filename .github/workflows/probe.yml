@@ -1,33 +1,47 @@
 name: Probe
+
 on:
   push:
     branches: [probe/windows]
+
 permissions:
   contents: read
+
 jobs:
   desktop:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         runner: [windows-2025, windows-11-arm]
+    defaults:
+      run:
+        shell: bash
+    env:
+      VIARETO_TEST_SCREEN: "1"
+      VIARETO_TEST_CLIPBOARD: "1"
+      RUST_BACKTRACE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - shell: pwsh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: probe
+          cache-on-failure: true
+      - run: cargo xtask package
+      - name: verify
         run: |
-          foreach ($t in "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc") {
-            $d = "target/package/$t"; New-Item $d -ItemType Directory -Force | Out-Null
-            $n = "viareto-0.1.0-dev+20261224000000.abc1234-$t-unsigned.msi"
-            [IO.File]::WriteAllText("$PWD/$d/$n", "not an installer $t")
-            $h = (Get-FileHash "$d/$n").Hash.ToLower()
-            [IO.File]::WriteAllText("$PWD/$d/$n.sha256", "$h  $n`n")
-          }
-          cargo xtask winget
-          Get-Content target/package/winget/*installer.yaml
-          winget --version
-          winget validate --manifest target/package/winget --disable-interactivity
-          "exit $LASTEXITCODE"
-          exit 0
+          mkdir -p pics
+          for run in 1 2 3; do
+            echo "######## run $run"
+            cargo xtask verify-package || true
+            for kept in target/package/*/kept; do [ -d "$kept" ] && cp -R "$kept" "pics/kept-$run"; done
+          done
+          ls -R pics | head -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-${{ matrix.runner }}
+          path: pics

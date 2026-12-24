@@ -261,6 +261,18 @@ impl<'de> Deserialize<'de> for Use {
     }
 }
 
+/// The primary browser of a focus mode of the system, until it ends.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Focus {
+    /// What the focus made the primary browser.
+    pub primary: Target,
+    /// What it was before, and is again afterwards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Target>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// Everything the user can set.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
@@ -268,6 +280,9 @@ pub struct Settings {
     /// first run chose one; the first shown browser stands in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary: Option<Target>,
+    /// There while a focus has changed the primary browser.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
     /// Where links go while the key is held.
     pub alternative: Target,
     /// The key for the alternative browser. Not set until the user chose one;
@@ -296,6 +311,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             primary: None,
+            focus: None,
             alternative: Target::Prompt,
             alternative_key: None,
             browsers: Vec::new(),
@@ -322,14 +338,47 @@ pub const fn default_alternative_key(platform: Platform) -> Key {
 }
 
 impl Settings {
+    /// Makes this the primary browser until [`Settings::end_focus`]. From one
+    /// focus to the next, the browser from before the first one stays known.
+    pub fn begin_focus(&mut self, primary: Target) {
+        let before = match self.focus.take() {
+            Some(focus) if self.primary.as_ref() == Some(&focus.primary) => focus.before,
+            _ => self.primary.take(),
+        };
+        self.primary = Some(primary.clone());
+        self.focus = Some(Focus {
+            primary,
+            before,
+            extra: Extra::new(),
+        });
+    }
+
+    /// Gives the primary browser from before the focus back. One that the
+    /// user has chosen since then stays.
+    pub fn end_focus(&mut self) {
+        if let Some(focus) = self.focus.take()
+            && self.primary.as_ref() == Some(&focus.primary)
+        {
+            self.primary = focus.before;
+        }
+    }
+
+    /// The focus that has chosen the primary browser of now.
+    pub fn focus(&self) -> Option<&Focus> {
+        let focus = self.focus.as_ref();
+        focus.filter(|focus| self.primary.as_ref() == Some(&focus.primary))
+    }
+
     /// Every destination that the user has chosen somewhere.
     pub fn destinations(&self) -> impl Iterator<Item = &Target> {
         let of_services = self.apps.values().filter_map(|chosen| match chosen {
             Use::Target(target) => Some(target),
             Use::App | Use::Off => None,
         });
+        let before = self.focus().and_then(|focus| focus.before.as_ref());
         self.primary
             .iter()
+            .chain(before)
             .chain([&self.alternative])
             .chain(self.browsers.iter().map(|shown| &shown.target))
             .chain(self.rules.iter().map(|rule| &rule.target))
@@ -442,6 +491,7 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     if let Some(primary) = section(&mut fields, "primary", &mut problems) {
         settings.primary = Some(primary);
     }
+    settings.focus = section(&mut fields, "focus", &mut problems);
     if let Some(alternative) = section(&mut fields, "alternative", &mut problems) {
         settings.alternative = alternative;
     }
@@ -530,9 +580,13 @@ pub fn write(settings: &Settings) -> Vec<u8> {
 }
 
 /// The content of an exported file. It names the platform it comes from,
-/// because the identities of browsers and apps differ between platforms.
+/// because the identities of browsers and apps differ between platforms. A
+/// focus belongs to this moment, so the file has the primary browser from
+/// before it.
 pub fn export(settings: &Settings, platform: Option<Platform>) -> Vec<u8> {
-    write_for(settings, platform)
+    let mut settings = settings.clone();
+    settings.end_focus();
+    write_for(&settings, platform)
 }
 
 fn write_for(settings: &Settings, platform: Option<Platform>) -> Vec<u8> {
@@ -1003,6 +1057,51 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("the disk is full"));
         assert!(!file.settings().links.https);
+    }
+
+    #[test]
+    fn a_focus_lends_the_primary_browser() {
+        let [firefox, work, home] = ["firefox", "work", "home"].map(Target::browser);
+        let mut settings = Settings {
+            primary: Some(firefox.clone()),
+            ..Settings::default()
+        };
+        settings.end_focus();
+        assert_eq!(settings.primary, Some(firefox.clone()));
+        // From one focus to the next, without an end between them.
+        settings.begin_focus(work.clone());
+        settings.begin_focus(home.clone());
+        assert_eq!(settings.primary, Some(home));
+        // It is in the file, so a restart changes nothing.
+        settings = read(&write(&settings)).settings;
+        let before = settings.focus().and_then(|focus| focus.before.clone());
+        assert_eq!(before, Some(firefox.clone()));
+        let exported = read(&export(&settings, None)).settings;
+        assert_eq!(
+            (exported.primary, exported.focus),
+            (Some(firefox.clone()), None)
+        );
+        settings.end_focus();
+        assert_eq!((settings.primary, settings.focus), (Some(firefox), None));
+    }
+
+    #[test]
+    fn a_choice_during_a_focus_stays() {
+        let [work, chosen, later] = ["work", "chosen", "later"].map(Target::browser);
+        let mut settings = Settings::default();
+        settings.begin_focus(work.clone());
+        settings.end_focus();
+        assert_eq!(settings.primary, None);
+        settings.begin_focus(work);
+        settings.primary = Some(chosen.clone());
+        assert_eq!(settings.focus(), None);
+        settings.begin_focus(later);
+        settings.end_focus();
+        assert_eq!(settings.primary, Some(chosen.clone()));
+        settings.begin_focus(Target::Prompt);
+        settings.primary = Some(chosen.clone());
+        settings.end_focus();
+        assert_eq!((settings.primary, settings.focus), (Some(chosen), None));
     }
 
     #[test]

@@ -27,7 +27,7 @@ Start-Process 'viareto:open?url=https%3A%2F%2Fexample.com%2F'             # Powe
 | `private` | A private window of that browser. It has no profile |
 | `prompt` | The picker asks. It cannot stand beside `app` |
 | `background` | The browser stays behind, where it can |
-| `from` | `extension`: the [browser extension](browser-extension.md) sent it. No other value is allowed |
+| `from` | `extension`: the [browser extension](browser-extension.md) sent it. `share`: it came from the [share menu](share-menu.md) of macOS. No other value is allowed |
 
 `private`, `prompt` and `background` are on when they are there. `=1` and `=true` mean the same, `=0` and `=false` turn them off. `viareto-cli browsers` prints the names and the identities of the browsers and their profiles. A name counts without regard to upper and lower case, and only when one browser or profile has it.
 
@@ -39,7 +39,7 @@ viareto:open?url=https%3A%2F%2Fa.example%2F&url=https%3A%2F%2Fb.example%2F&promp
 
 The link inside has to be percent-encoded, as `encodeURIComponent` does it in JavaScript. Otherwise a `&` or a `#` in it ends the parameter. Viareto refuses such a command instead of opening half a link.
 
-Without `app` and `prompt` a link takes [the usual way](rules.md#the-order-of-a-decision), with the rules and the key for the alternative browser. The channel of the request is `url-scheme`, or `extension` with `from=extension`. Any sender can write that. It only makes the [option for the extension](browser-extension.md#asking-for-every-link-of-the-extension) count. The links are unwrapped, expanded and cleaned in every case.
+Without `app` and `prompt` a link takes [the usual way](rules.md#the-order-of-a-decision), with the rules and the key for the alternative browser. The channel of the request is `url-scheme`, or the value of `from`. Any sender can write that. It only makes the [option for the extension](browser-extension.md#asking-for-every-link-of-the-extension) and the rules for the channel `share` count. The links are unwrapped, expanded and cleaned in every case.
 
 ## What a command cannot do
 

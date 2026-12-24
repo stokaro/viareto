@@ -1,39 +1,43 @@
 #!/bin/sh
 # Becomes the default browser as a user, and opens links the way a desktop does.
 #
-# usage: click.sh package
-#        click.sh archive FOLDER
+# usage: click.sh SESSION package
+#        click.sh SESSION archive FOLDER
+#
+# SESSION is x11, gnome or plasma. session.sh starts it.
 set -u
-log=/tmp/fake-browser.log
+here=$(dirname "$0")
+if [ "${IN_SESSION:-}" = "" ]; then
+    exec sh "$here/session.sh" "$1" sh "$0" "$@"
+fi
+log=/tmp/links.log
 id=com.stokaro.viareto
 data=$HOME/.local/share
-
-if [ "${IN_SESSION:-}" = "" ]; then
-    # A desktop tells the bus where the display is, so the bus is inside.
-    XDG_RUNTIME_DIR=$HOME/run
-    mkdir -m 700 "$XDG_RUNTIME_DIR"
-    export XDG_RUNTIME_DIR
-    exec env IN_SESSION=1 xvfb-run -a dbus-run-session -- sh "$0" "$@"
-fi
-kind=$1
+kind=$2
 cli=viareto-cli
-[ "$kind" = package ] || cli=$2/viareto-cli
+[ "$kind" = package ] || cli=$3/viareto-cli
 
 say() {
     if [ "$1" = 0 ]; then echo "ok $2"; else
         echo "FAILED $2"
         printf '%s\n' "$3" | tail -n 40 | sed 's/^/    /'
+        # The first failure is the one to look at.
+        [ -e "$KEEP/screen.png" ] || [ -e "$KEEP/screen.xwd" ] || sh "$here/session.sh" picture "$KEEP/screen"
     fi
 }
+# arrived BROWSER LINK
 arrived() {
     for _ in $(seq 100); do
-        grep -qxF "$1" "$log" 2>/dev/null && return 0
+        grep -qxF "$1 $2" "$log" 2>/dev/null && return 0
         sleep 0.2
     done
     return 1
 }
+about() { echo "$(cat /tmp/said) $(cat "$log" 2>&1) $(pgrep -a viareto)"; }
 
-output=$("$cli" primary set --app fake-browser 2>&1 && "$cli" default-browser set 2>&1)
+mkdir -p "$HOME/.config/viareto" "$KEEP"
+sed 's/@SECOND@/second-browser/; s/@GONE@/gone-browser/' "$here/settings.json" >"$HOME/.config/viareto/settings.json"
+output=$("$cli" primary set --app first-browser 2>&1 && "$cli" default-browser set 2>&1)
 say $? "it becomes the default browser" "$output"
 default=$(xdg-settings get default-web-browser 2>&1)
 [ "$default" = "$id.desktop" ]
@@ -43,25 +47,36 @@ if [ "$kind" = package ]; then
     [ -z "$own" ]
     say $? "the files of the package are enough" "$own"
 else
-    [ "$(printf '%s\n' "$own" | wc -l)" = 4 ]
+    [ "$(printf '%s\n' "$own" | wc -l)" = 5 ]
     say $? "it writes the files for the desktop" "$own"
 fi
 
 # Without a pipe, because a program that is started would keep it open.
 gio open https://a.example/first >/tmp/said 2>&1
-arrived https://a.example/first
-say $? "a link opens" "$(cat /tmp/said) $(cat "$log" 2>&1) $(pgrep -a viareto)"
+arrived first https://a.example/first
+say $? "a link opens in the primary browser" "$(about)"
 output=$(pgrep -a viareto)
 [ "$(printf '%s\n' "$output" | grep -c -- --dbus-service)" = 1 ]
 say $? "the bus has started it" "$output"
 gio open https://a.example/second >/tmp/said 2>&1
-arrived https://a.example/second
-say $? "the next link goes to the same program" "$(cat /tmp/said) $(cat "$log")"
+arrived first https://a.example/second
+say $? "the next link goes to the same program" "$(about)"
 xdg-open https://a.example/third >/tmp/said 2>&1
-arrived https://a.example/third
-say $? "a link of xdg-open opens" "$(cat /tmp/said) $(cat "$log")"
-[ "$(sort "$log" | uniq -d | wc -l)" = 0 ] && [ "$(pgrep -c viareto)" = 1 ]
-say $? "no link opens twice" "$(cat "$log") $(pgrep -a viareto)"
+arrived first https://a.example/third
+say $? "a link of xdg-open opens" "$(about)"
+xdg-open https://wiki.second.example/ >/tmp/said 2>&1
+arrived second https://wiki.second.example/
+say $? "a rule opens a link in the second browser" "$(about)"
+xdg-open https://a.example/one >/tmp/said 2>&1 &
+xdg-open https://second.example/two >>/tmp/said 2>&1 &
+arrived first https://a.example/one && arrived second https://second.example/two
+say $? "two links at once open" "$(about)"
+xdg-open https://gone.example/ >/tmp/said 2>&1
+arrived first https://gone.example/
+say $? "without its browser, a link opens in the primary one" "$(about)"
+sleep 1
+[ "$(wc -l <"$log")" = 7 ] && [ "$(pgrep -c viareto)" = 1 ]
+say $? "one application, and no link twice" "$(about)"
 pkill -x viareto
 sleep 1
 
@@ -70,3 +85,5 @@ if [ "$kind" = archive ]; then
     [ -z "$own" ]
     say $? "it takes its files away" "$output $own"
 fi
+cp -R "$log" "$HOME/.local/state/viareto" "$HOME/.config/viareto" "$KEEP" 2>/dev/null
+exit 0

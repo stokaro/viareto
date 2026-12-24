@@ -72,6 +72,14 @@ fn main() {
             the_two_browsers_can_be_changed,
         ),
         (
+            "a_focus_changes_the_primary_browser_for_a_while",
+            a_focus_changes_the_primary_browser_for_a_while,
+        ),
+        (
+            "the_list_has_the_places_to_choose",
+            the_list_has_the_places_to_choose,
+        ),
+        (
             "nothing_is_written_while_the_history_is_off",
             nothing_is_written_while_the_history_is_off,
         ),
@@ -678,4 +686,33 @@ fn the_two_browsers_can_be_changed() {
     assert_eq!(settings["primary"]["type"], "prompt");
     assert_eq!(settings["alternative"]["app"], ID);
     assert_eq!(settings["from_the_future"], 1);
+}
+
+fn a_focus_changes_the_primary_browser_for_a_while() {
+    let desk = Desk::new(&json!({}));
+    let document = desk.json(&["focus", "begin", "--app", ID, "--private"]);
+    assert_eq!(document["target"]["type"], "private");
+    assert_eq!(document["focus"]["before"]["browser"], ID);
+    assert_eq!(desk.json(&["primary"]), document);
+    let document = desk.json(&["focus", "end"]);
+    assert_eq!(document["target"]["type"], "browser");
+    assert!(document.get("focus").is_none());
+    desk.fails(64, &["focus", "begin"]);
+}
+
+fn the_list_has_the_places_to_choose() {
+    let desk = Desk::new(&json!({}));
+    let document = desk.json(&["browsers"]);
+    let choices = document["choices"].as_array().unwrap();
+    let find = |kind: &str| {
+        let mut choices = choices.iter();
+        let is_it = |choice: &&Value| {
+            let target = &choice["target"];
+            target["type"] == kind && (target["browser"] == ID || target["app"] == ID)
+        };
+        choices.find(is_it).unwrap()
+    };
+    assert_eq!(find("browser")["name"], NAME);
+    assert_eq!(find("browser")["shown"], true);
+    assert_eq!(find("private")["shown"], false);
 }
