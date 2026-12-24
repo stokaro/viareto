@@ -235,23 +235,25 @@ mod on {
         let desk = Desk::new();
         let alone = desk.at("viareto.exe");
         fs::copy(PROGRAM, &alone).unwrap();
-        let links = [
-            "https://a.example/?utm_source=x&b=1",
-            "https://secret.example/",
-        ];
-        for link in links {
+        // The program does not wait for the browser, so the second link waits
+        // until the first one has arrived.
+        for (link, lines) in [
+            ("https://a.example/?utm_source=x&b=1", 1),
+            ("https://secret.example/", 3),
+        ] {
             let child = desk
                 .command(&alone, &["--open-link", link])
                 .spawn()
                 .unwrap();
             is_fine(&finished(child, &[link]));
+            desk.wait_for(lines);
         }
         let wanted = [
             "https://a.example/?b=1",
             "--private-window",
             "https://secret.example/",
         ];
-        assert_eq!(desk.wait_for(3), wanted);
+        assert_eq!(desk.got(), wanted);
         // Nobody can be asked, and the link opens all the same.
         let link = "https://ask.example/";
         let child = desk

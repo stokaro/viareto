@@ -19,7 +19,7 @@ C
 /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout $T/k.pem -out $T/c.pem -config $T/c.cnf 2>/dev/null
 /usr/bin/openssl pkcs12 -export -inkey $T/k.pem -in $T/c.pem -out $T/c.p12 -passout pass:trial
 CERTIFICATE=$(base64 -i $T/c.p12) CERTIFICATE_PASSWORD=trial KEY=none bash release/macos/credentials.sh "$RUNNER_TEMP"; echo "credentials: $?"
-sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain $T/c.pem; security find-identity -v -p codesigning
+[ "$(sw_vers -productVersion | cut -d. -f1)" = 15 ] && sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain $T/c.pem; security find-identity -v -p codesigning
 VIARETO_SIGN_IDENTITY="Viareto Trial" cargo xtask package > pics/package.log 2>&1 || { tail -20 pics/package.log; }
 ls target/package/universal-apple-darwin; cargo xtask verify-package 2>/dev/null
 security delete-keychain "$RUNNER_TEMP/release.keychain-db"

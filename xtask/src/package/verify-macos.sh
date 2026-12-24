@@ -17,7 +17,15 @@ installed=/Applications/Viareto.app
 log=$work/fake-browser.log
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 echo "system macOS $(sw_vers -productVersion) $(uname -m)"
-trap 'hdiutil detach -quiet "$volume" 2>/dev/null; rm -rf "$work"' EXIT
+fake="/Applications/Viareto Test Browser.app"
+clean() {
+    # It still has the path of this log.
+    pkill -f "^$fake/"
+    rm -rf "$fake"
+    hdiutil detach -quiet "$volume" 2>/dev/null
+    rm -rf "$work"
+}
+trap clean EXIT
 
 step() {
     what=$1
@@ -120,7 +128,6 @@ esac
 
 # A browser that writes down what it gets.
 prepare() {
-    fake="/Applications/Viareto Test Browser.app"
     cat >"$work/fake.applescript" <<END
 on open location link
     do shell script "echo " & quoted form of link & " >> '$log'"
@@ -200,4 +207,3 @@ step "it ends again" ends
 step "remove" rm -rf "$installed"
 step "macOS does not list it any more" is_not_listed
 step "only the settings are left" leaves_what_the_docs_say
-rm -rf "/Applications/Viareto Test Browser.app"
