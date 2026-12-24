@@ -33,6 +33,7 @@ mod shortcuts;
 mod table;
 mod tray;
 mod ui;
+mod waiting;
 mod window;
 
 use std::fmt;

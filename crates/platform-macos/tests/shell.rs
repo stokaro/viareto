@@ -1270,15 +1270,6 @@ mod mac {
                 .expect("the picture is written");
             println!("{}", file.display());
         }
-        bench.waiting(six);
-        for (name, dark) in [("light", false), ("dark", true)] {
-            let file = folder.join(format!("picker/macos-waiting-{name}.png"));
-            bench
-                .probe
-                .picture(&file, dark)
-                .expect("the picture is written");
-            println!("{}", file.display());
-        }
     }
 
     fn time(bench: &mut Bench) {

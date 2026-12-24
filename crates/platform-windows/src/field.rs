@@ -58,6 +58,11 @@ impl Buttons {
         })
     }
 
+    /// The controls, in their order.
+    pub fn all(&self) -> impl Iterator<Item = &ButtonBase> {
+        self.list.iter().map(|(_, button)| button)
+    }
+
     pub fn set(&mut self, buttons: &[Description]) -> Result<()> {
         let looks = |button: &Description| (button.key.clone(), button.look, button.role);
         let is_same = self.list.len() == buttons.len()
