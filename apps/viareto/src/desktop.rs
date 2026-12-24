@@ -422,7 +422,7 @@ fn start_job(job: Job, token: Option<String>, platform: Platform, sender: Sender
 }
 
 fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outcome {
-    let program = std::env::current_exe().unwrap_or_default();
+    let program = crate::program().to_owned();
     let login_item = LoginItem::new(program.clone());
     let desk = Desk {
         ports: Ports {

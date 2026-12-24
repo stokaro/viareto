@@ -1,0 +1,18 @@
+Viareto for Linux, without a package
+====================================
+
+The two programs need glibc 2.39, GTK 4.12 and libadwaita 1.5 or newer from
+your distribution: Ubuntu 24.04, Debian 13, Fedora 40 or anything later.
+
+1. Put the folder where it can stay, such as ~/.local/opt/viareto. The desktop
+   gets the path of the program. Use a path without spaces, because xdg-open
+   does not find a program in another one.
+2. Start "viareto". It asks whether it may become the default browser. Without
+   a window: ./viareto-cli default-browser set
+
+To remove it, quit Viareto, run ./viareto-cli default-browser remove, and
+delete the folder. The settings are in ~/.config/viareto and the history is
+in ~/.local/state/viareto.
+
+There are also packages for Debian, Ubuntu and Fedora. They bring the entry
+for the desktop, the icon and the manual pages, and need no such steps.

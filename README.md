@@ -4,7 +4,7 @@ A link router for the desktop, written in Rust. Viareto registers as the system 
 
 It runs on macOS, Windows and Linux, and on each of them it uses the system's own controls. The functional target is [Velja](https://sindresorhus.com/velja) for macOS: everything Velja does, on every platform that can do it.
 
-**Status: early development.** Viareto can be the default browser and sends each link where the rules say. It runs as an application with a menu in the menu bar, the notification area or the tray, the picker, and windows for the settings, the rules and the history. There is no package to install yet, so it has to be built from the source. The [implementation epic](https://github.com/stokaro/viareto/issues/1) has the plan.
+**Status: early development.** Viareto can be the default browser and sends each link where the rules say. It runs as an application with a menu in the menu bar, the notification area or the tray, the picker, and windows for the settings, the rules and the history. There is no release yet. [Packages for Linux](docs/development.md#packages-for-linux) come with each run of CI; on macOS and Windows it has to be built from the source. The [implementation epic](https://github.com/stokaro/viareto/issues/1) has the plan.
 
 ## What it will do
 
@@ -56,7 +56,7 @@ The core and the CLI cannot depend on a toolkit, and a shell cannot depend on th
 | Windows 10 and 11 | x86_64 and ARM64 | WinUI 3 |
 | Linux | x86_64 and ARM64 | GTK 4 and libadwaita; a Qt shell for KDE Plasma is planned |
 
-CI builds and tests each of the six targets on a native runner. Packages, installers and signed releases are planned work.
+CI builds and tests each of the six targets on a native runner. It also makes the deb, the rpm and the archive for Linux. Installers for the other systems and signed releases are planned work.
 
 ## License
 

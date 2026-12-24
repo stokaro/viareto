@@ -8,7 +8,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | ---: | ---: | ---: |
 | macOS | 63 | 8 | 0 |
 | Windows | 60 | 6 | 5 |
-| Linux | 60 | 6 | 5 |
+| Linux | 61 | 5 | 5 |
 
 ## Routing links
 
@@ -142,6 +142,6 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Signed and notarized disk image; the Mac App Store | Planned ([#41](https://github.com/stokaro/viareto/issues/41)): Installer that registers the browser | Planned ([#42](https://github.com/stokaro/viareto/issues/42)): deb and rpm packages and a portable format |
+| Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Signed and notarized disk image; the Mac App Store | Planned ([#41](https://github.com/stokaro/viareto/issues/41)): Installer that registers the browser | Built: deb and rpm packages, and an archive |
 | Try before buying<br>`distribution.trial` | The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version. | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) |
 | Stay up to date<br>`distribution.updates` | The store version updates through the store. The trial does not update itself. | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Store updates, and an updater for the direct download | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): An updater for the installer | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Package repositories, and the portable format's own update |

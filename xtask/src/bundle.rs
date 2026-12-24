@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Options, Result, cargo, extension, run};
+use crate::{Options, Result, cargo, extension, run, target_folder};
 
 const INFO: &str = "apps/viareto/macos/Info.plist";
 const SAFARI_INFO: &str = "apps/viareto/macos/Safari.plist";
@@ -26,8 +26,7 @@ pub fn bundle(root: &Path, options: &Options) -> Result<()> {
         options,
         &["build", "-p", "viareto", "-p", "viareto-cli"],
     )?;
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), |folder| root.join(folder));
+    let target = target_folder(root);
     let mut built = target.clone();
     if let Some(triple) = &options.target {
         built.push(triple);

@@ -222,3 +222,4 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Licenses by component | [decisions/licensing.md](decisions/licensing.md) |
 | Native UI per platform | [decisions/ui-toolkit.md](decisions/ui-toolkit.md) |
 | Engine for the users' scripts | [decisions/script-engine.md](decisions/script-engine.md) |
+| Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
