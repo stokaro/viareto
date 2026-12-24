@@ -77,13 +77,17 @@ is_declared() {
         is "$(value Contents NSServices.1.NSMessage)" chooseForLinks &&
         [ -s "$app/Contents/Resources/$(value Contents CFBundleIconFile).icns" ]
 }
-has_the_extension() {
-    inside=Contents/PlugIns/ViaretoSafari.appex/Contents
-    is "$(value "$inside" CFBundleIdentifier)" com.stokaro.viareto.safari &&
+# has_extension NAME IDENTIFIER
+has_extension() {
+    inside=Contents/PlugIns/$1.appex/Contents
+    is "$(value "$inside" CFBundleIdentifier)" "com.stokaro.viareto.$2" &&
         is "$(value "$inside" CFBundleShortVersionString)" "$number" &&
-        is "$(plutil -extract version raw -o - "$app/$inside/Resources/manifest.json")" "$number" &&
-        codesign -d --entitlements - --xml "$app/Contents/PlugIns/ViaretoSafari.appex" |
+        codesign -d --entitlements - --xml "$app/Contents/PlugIns/$1.appex" |
         grep -q com.apple.security.app-sandbox
+}
+has_the_one_for_safari() {
+    has_extension ViaretoSafari safari &&
+        is "$(plutil -extract version raw -o - "$app/$inside/Resources/manifest.json")" "$number"
 }
 has_notices() {
     for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses/dependencies.md \
@@ -111,7 +115,8 @@ step "the image opens" open_image || exit 0
 step "it has the application and the way to install it" has_only_the_application
 step "both architectures and the oldest macOS" is_for_both
 step "macOS learns what it opens" is_declared
-step "the extension for Safari is there" has_the_extension
+step "the extension for Safari is there" has_the_one_for_safari
+step "the extension for the share menu is there" has_extension ViaretoShare share
 step "the notices are there" has_notices
 step "the signature is complete" is_signed
 step "the programs start" starts
@@ -156,8 +161,8 @@ older() {
 }
 is_listed() { browsers | tee /dev/stderr | grep -xF "$installed"; }
 is_not_listed() { ! browsers | grep Viareto.app; }
-opens() {
-    open -a "$installed" "$1" || return 1
+opens() { open -a "$installed" "$1" && arrives "$1"; }
+arrives() {
     for _ in $(seq 150); do
         grep -qxF "$1" "$log" 2>/dev/null && return 0
         sleep 0.2
@@ -165,6 +170,21 @@ opens() {
     cat "$log"
     pgrep -fl Viareto
     return 1
+}
+# Shares a link as an app does it. macOS leaves a new extension off.
+shares() {
+    pluginkit -e use -i com.stokaro.viareto.share || return 1
+    osascript -l JavaScript - "$1" <<'END' || return 1
+function run([link]) {
+    ObjC.import("AppKit");
+    $.NSApplication.sharedApplication;
+    const service = $.NSSharingService.sharingServiceNamed("com.stokaro.viareto.share");
+    if (service.isNil()) throw new Error("the share menu does not have it");
+    service.performWithItems($([$.NSURL.URLWithString(link)]));
+    delay(5);
+}
+END
+    arrives "$1"
 }
 is_there_once() { is "$(pgrep -x viareto | wc -l | tr -d ' ')" 1 && is "$(sort "$log" | uniq -d)" ""; }
 ends() {
@@ -188,7 +208,9 @@ leaves_what_the_docs_say() {
     # docs/settings.md has this list.
     ! grep -vxF -e 'Library/Application Support/Viareto' -e 'Library/Preferences/com.stokaro.viareto.plist' \
         -e 'Library/Caches/com.stokaro.viareto' -e 'Library/HTTPStorages/com.stokaro.viareto' \
-        -e 'Library/Containers/com.stokaro.viareto.safari' "$work/left"
+        -e 'Library/Containers/com.stokaro.viareto.safari' -e 'Library/Containers/com.stokaro.viareto.share' \
+        -e 'Library/Application Scripts/com.stokaro.viareto.safari' \
+        -e 'Library/Application Scripts/com.stokaro.viareto.share' "$work/left"
 }
 
 step "a browser for the test" prepare || exit 0
@@ -197,6 +219,7 @@ step "macOS lists it as a browser" is_listed
 step "the settings take a browser" primary
 step "a link opens" opens https://a.example/first
 step "the next link opens" opens https://a.example/second
+step "a link opens from the share menu" shares https://a.example/shared
 step "one application, and no link twice" is_there_once
 step "it ends" ends
 step "the new build takes its place" upgrade

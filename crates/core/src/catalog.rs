@@ -529,12 +529,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Integration,
         title: "Send a link from another app's share menu",
         reference: "A share extension sends links from any app's share menu to the router.",
-        platforms: each(
-            38,
-            "Share extension",
-            "Share target, which needs a packaged app identity",
-            "A share plugin on KDE Plasma; other desktops have no share menu",
-        ),
+        platforms: [
+            built("Share extension, which the user turns on in System Settings"),
+            planned("Share target, which needs a packaged app identity", 179),
+            built("A share plugin on KDE Plasma; other desktops have no share menu"),
+        ],
     },
     Feature {
         key: "integration.services",
@@ -754,6 +753,7 @@ mod tests {
                     "history.log",
                     "integration.launch-at-login",
                     "integration.handoff",
+                    "integration.share",
                     "integration.services",
                     "integration.url-scheme",
                     "automation.command-line",
@@ -886,6 +886,7 @@ mod tests {
                     "history.recent",
                     "history.log",
                     "integration.launch-at-login",
+                    "integration.share",
                     "integration.url-scheme",
                     "automation.command-line",
                     "settings.window",

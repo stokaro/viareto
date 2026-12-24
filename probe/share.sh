@@ -1,6 +1,6 @@
 #!/bin/bash
 [ -n "$GITHUB_ACTIONS" ] || exit 1
-mkdir -p pics; sw_vers -productVersion
+mkdir -p pics; lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }; sw_vers -productVersion
 cargo xtask bundle > pics/bundle.log 2>&1 || { tail -30 pics/bundle.log; exit 1; }
 swiftc -o share probe/share.swift 2>&1 | grep error
 mkdir -p Sharer.app/Contents/MacOS; cp share Sharer.app/Contents/MacOS/share; printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>share</string><key>CFBundleIdentifier</key><string>com.example.sharer</string><key>CFBundleName</key><string>Sharer</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > Sharer.app/Contents/Info.plist; codesign --force --sign - Sharer.app; SH=$PWD/Sharer.app/Contents/MacOS/share
@@ -26,11 +26,11 @@ echo "== Safari"; mkdir -p web; echo '<title>Gold page</title><h1>A page</h1>' >
 Y=383; [ "$(sw_vers -productVersion | cut -d. -f1)" = 26 ] && Y=433
 : > "$log"
 open -a Safari http://localhost:8125/gold.html; sleep 12
-osascript -e 'tell application "System Events" to tell process "Safari"' -e 'set frontmost to true' -e 'click menu item "Share…" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell' & P=$!; sleep 5; screencapture -x pics/safari.png; $SH click 449 $Y; sleep 0.4; screencapture -x pics/safari1.png; sleep 0.6; screencapture -x pics/safari2.png; sleep 5; screencapture -x pics/safari3.png; kill $P 2>/dev/null; cat "$log"; : > "$log"
-echo "== Chrome"; open -a "Google Chrome" --args --no-first-run --no-default-browser-check http://localhost:8125/gold.html?chrome=1; sleep 12; screencapture -x pics/chrome.png
-osascript -e 'tell application "System Events" to tell process "Google Chrome"' -e 'set frontmost to true' -e 'click menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'delay 2' -e 'get name of menu items of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell'
+lim 40 osascript -e 'tell application "System Events" to tell process "Safari"' -e 'set frontmost to true' -e 'click menu item "Share…" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell' & P=$!; sleep 5; lim 20 screencapture -x pics/safari.png; $SH click 449 $Y; sleep 0.4; screencapture -x pics/safari1.png; sleep 0.6; screencapture -x pics/safari2.png; sleep 5; screencapture -x pics/safari3.png; kill $P 2>/dev/null; cat "$log"; : > "$log"
+echo "== Chrome"; open -a "Google Chrome" --args --use-mock-keychain --password-store=basic --no-first-run --no-default-browser-check http://localhost:8125/gold.html?chrome=1; sleep 12; screencapture -x pics/chrome.png
+lim 40 osascript -e 'tell application "System Events" to tell process "Google Chrome"' -e 'set frontmost to true' -e 'click menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'delay 2' -e 'get name of menu items of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell'
 screencapture -x pics/chrome1.png
-osascript -e 'tell application "System Events" to tell process "Google Chrome" to click menu item "Viareto" of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1'; sleep 6; screencapture -x pics/chrome2.png; cat "$log"
+lim 40 osascript -e 'tell application "System Events" to tell process "Google Chrome" to click menu item "Viareto" of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1'; sleep 6; screencapture -x pics/chrome2.png; cat "$log"
 plutil -p "$D/history.json" 2>/dev/null | head -5; head -c 1300 "$D/history.json"
 kill $W
 find ~/Library -iname '*viareto*' -prune 2>/dev/null
