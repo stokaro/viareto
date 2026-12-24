@@ -382,6 +382,7 @@ impl Editor {
                 Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
                 Button::new(SAVE, "Save").role(ButtonRole::Default),
             ],
+            reveal: None,
         };
         let dialog = self
             .open

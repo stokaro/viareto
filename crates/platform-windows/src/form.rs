@@ -82,6 +82,16 @@ impl Placed {
     }
 }
 
+/// What stays free above and below the rows of [`Body::show`].
+const AROUND: f64 = 8.0;
+
+/// How far a page moves up to have the part from `top` to `bottom` in view. The
+/// top counts when there is no room for all of it.
+fn way_to(top: f64, bottom: f64, room: f64) -> f64 {
+    let down = (bottom - room).max(0.0);
+    if top < down { top } else { down }
+}
+
 fn reveal(row: &FrameworkElement) -> Result<()> {
     row.StartBringIntoView()?;
     // A row can have nothing for the keyboard, such as a text to read.
@@ -152,6 +162,33 @@ impl Body {
         )
     }
 
+    /// Scrolls as little as it takes to have the rows in view.
+    pub fn show(&self, rows: &[Key], scroll: &ScrollViewer) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        // The rows have new texts.
+        scroll.UpdateLayout()?;
+        let mut edges: Option<(f64, f64)> = None;
+        for placed in self.rows.iter().filter(|placed| rows.contains(&placed.key)) {
+            let row: FrameworkElement = placed.element()?.cast()?;
+            let start = row.TransformToVisual(scroll)?;
+            let top = f64::from(start.TransformPoint(Point { X: 0.0, Y: 0.0 })?.Y);
+            let bottom = top + row.ActualHeight()?;
+            let (first, last) = edges.unwrap_or((top, bottom));
+            edges = Some((first.min(top), last.max(bottom)));
+        }
+        let Some((top, bottom)) = edges else {
+            return Ok(());
+        };
+        let way = way_to(top - AROUND, bottom + AROUND, scroll.ActualHeight()?);
+        if way != 0.0 {
+            let place = scroll.VerticalOffset()? + way;
+            scroll.ChangeViewWithOptionalAnimation(None, Some(place.max(0.0)), None, true)?;
+        }
+        Ok(())
+    }
+
     /// Brings the page to the state of the description.
     pub fn set(&mut self, sections: &[Section], late: &mut Late) -> Result<()> {
         let mut old = std::mem::take(&mut self.rows);
@@ -180,5 +217,26 @@ impl Body {
             }
         }
         arrange(&self.panel.Children()?, &wanted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::way_to;
+
+    #[test]
+    fn a_page_moves_only_as_far_as_it_has_to() {
+        for (top, bottom, expected) in [
+            // It is in view.
+            (0.0, 100.0, 0.0),
+            (20.0, 60.0, 0.0),
+            // Below, above, and higher than the window.
+            (90.0, 130.0, 30.0),
+            (-40.0, -10.0, -40.0),
+            (50.0, 300.0, 50.0),
+            (-20.0, 300.0, -20.0),
+        ] {
+            assert_eq!(way_to(top, bottom, 100.0).to_bits(), f64::to_bits(expected));
+        }
     }
 }

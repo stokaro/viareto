@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use adw::prelude::*;
-use gtk::{Align, glib};
+use gtk::{Align, gdk, glib};
 use viareto_ui_model::{
     Action, Button, ButtonRole, Change, Content, Entry, Extent, Form, Frame, Key, Page, Signal,
     Surface,
@@ -24,6 +24,8 @@ use crate::tray;
 const NARROW: f64 = 560.0;
 /// The least width of a window with one page.
 const EDITOR: i32 = 480;
+/// What stays free above and below the rows of an answer.
+const AROUND: f64 = 12.0;
 
 pub struct Window {
     pub frame: Frame,
@@ -270,7 +272,7 @@ impl Window {
         // had its turn.
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, typed, _, _| {
-            match cancel(surface).filter(|_| typed == gtk::gdk::Key::Escape) {
+            match cancel(surface).filter(|_| typed == gdk::Key::Escape) {
                 Some(key) => {
                     press(surface, &key);
                     glib::Propagation::Stop
@@ -361,6 +363,9 @@ impl Rows {
         }
         self.fit(window);
         self.reveal(window, &form.page);
+        if let (Content::Form(old), Some(body)) = (&before.content, &self.body) {
+            show_rows(&body.root, form.reveals(old));
+        }
     }
 
     /// Scrolls to the row that the user chose in the search and gives it the
@@ -399,6 +404,33 @@ impl Rows {
             field::stack_buttons(&body.root);
         }
     }
+}
+
+/// Scrolls as little as it takes to have the rows in view, once they have
+/// their size.
+fn show_rows(root: &gtk::ScrolledWindow, rows: &[Key]) {
+    if rows.is_empty() {
+        return;
+    }
+    let rows = rows.to_vec();
+    let is_drawn = Cell::new(false);
+    root.add_tick_callback(move |root, _| {
+        if !is_drawn.replace(true) {
+            return glib::ControlFlow::Continue;
+        }
+        let place = root.vadjustment();
+        let areas = rows
+            .iter()
+            .filter_map(|row| form::find(root, row.as_str())?.compute_bounds(root));
+        let edges = areas.map(|area| {
+            let top = place.value() + f64::from(area.y());
+            (top, top + f64::from(area.height()))
+        });
+        if let Some((top, bottom)) = edges.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
+            place.clamp_page(top - AROUND, bottom + AROUND);
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 /// Scrolls to where the page was, once the new rows have their size.
@@ -588,6 +620,29 @@ impl Sidebar {
                 press(surface, &chosen);
             }
         });
+        // By itself the list gives Tab to the next page, and so opens it.
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed({
+            let (split, page) = (split.clone(), page.clone());
+            let search = finder.button.clone();
+            move |_, typed, _, held| {
+                let back = held.contains(gdk::ModifierType::SHIFT_MASK);
+                let has_moved = match typed {
+                    gdk::Key::Tab | gdk::Key::KP_Tab if !back && !split.is_collapsed() => {
+                        page.child_focus(gtk::DirectionType::TabForward)
+                    }
+                    gdk::Key::Tab | gdk::Key::KP_Tab | gdk::Key::ISO_Left_Tab => {
+                        search.grab_focus()
+                    }
+                    _ => false,
+                };
+                match has_moved {
+                    true => glib::Propagation::Stop,
+                    false => glib::Propagation::Proceed,
+                }
+            }
+        });
+        list.add_controller(keys);
         // In a narrow window the page takes the place of the list.
         list.connect_row_activated({
             let split = split.clone();

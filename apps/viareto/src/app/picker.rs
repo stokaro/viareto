@@ -106,6 +106,17 @@ fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settin
     }
 }
 
+/// The question in words. A screen reader says it when the picker opens, and
+/// not the text above the entries, so the site has to be in it. It is also the
+/// title of the window, so the site is not in it when the user hides the link.
+fn question_for(host: Option<&str>, count: usize) -> String {
+    match (host, count) {
+        (Some(host), _) => format!("Choose a browser for {host}"),
+        (None, 0 | 1) => "Choose a browser for the link".into(),
+        (None, _) => format!("Choose a browser for {count} links"),
+    }
+}
+
 /// Describes the picker. `waiting` is how many other questions come after
 /// this one.
 pub fn describe(
@@ -177,7 +188,7 @@ pub fn describe(
         });
     }
     Picker {
-        label: "Choose a browser for the link".into(),
+        label: question_for(host.filter(|_| settings.picker.link), count),
         link: settings
             .picker
             .link

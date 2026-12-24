@@ -31,9 +31,9 @@ mod windows {
     use viareto_ui_model::{
         self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
         Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Listened,
-        Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Row, Screen, Section,
-        Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind, Tone, Tray,
-        samples,
+        Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Reveal, Row, Screen,
+        Section, Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind,
+        Tone, Tray, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -46,10 +46,15 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 31] = [
+    const CASES: [(&str, Uses, Case); 32] = [
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         ("a setting is found", Uses::Hands, a_setting_is_found),
+        (
+            "an answer comes into view",
+            Uses::Hands,
+            an_answer_comes_into_view,
+        ),
         (
             "a window keeps its size",
             Uses::Reader,
@@ -363,6 +368,7 @@ mod windows {
             page: "only".into(),
             search: None,
             buttons: Vec::new(),
+            reveal: None,
         }
     }
 
@@ -499,6 +505,48 @@ mod windows {
         bench.quiet();
     }
 
+    /// Many rows, and the answer to what the user did in some of them.
+    fn answered(turn: usize, rows: &[&str]) -> Form {
+        let fields = (0..30).map(|at| text(&format!("field-{at}"), "text"));
+        let mut form = form(fields.collect());
+        form.reveal = (turn > 0).then(|| Reveal {
+            rows: rows.iter().map(|row| Key::new(*row)).collect(),
+            turn,
+        });
+        form
+    }
+
+    fn an_answer_comes_into_view(bench: &mut Bench) {
+        let sees = |bench: &Bench, key: &str| {
+            let [_, top, _, bottom] = bench.probe.bounds(SETTINGS, key).expect("a row");
+            let [_, start, _, end] = bench.probe.frame(SETTINGS).expect("a window");
+            top >= start && bottom <= end && top < bottom
+        };
+        bench.open(SETTINGS, Content::Form(answered(0, &[])));
+        bench.probe.resize(SETTINGS, 700.0, 500.0);
+        bench.settle();
+        assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
+        assert!(bench.probe.focus(SETTINGS, "field-1"));
+
+        bench.update(answered(1, &["field-27", "field-28"]), None);
+        assert!(sees(bench, "field-27") && sees(bench, "field-28"));
+        assert!(!sees(bench, "field-1"));
+        assert_eq!(bench.probe.focused().as_deref(), Some("field-1"));
+
+        // The page moves for a new answer only, and not when it is in view.
+        let place = bench.probe.bounds(SETTINGS, "field-28");
+        let mut other = answered(1, &["field-27", "field-28"]);
+        other.pages[0].sections[0].rows[3] = text("field-3", "another text");
+        bench.update(other, None);
+        assert_eq!(bench.probe.bounds(SETTINGS, "field-28"), place);
+        bench.update(answered(2, &["field-28"]), None);
+        assert_eq!(bench.probe.bounds(SETTINGS, "field-28"), place);
+
+        // The first rows count when there is no room for all.
+        bench.update(answered(3, &["field-2", "field-29"]), None);
+        assert!(sees(bench, "field-2") && !sees(bench, "field-29"));
+    }
+
     fn a_window_keeps_its_size(bench: &mut Bench) {
         let extent = |width, height| Extent { width, height };
         let sizes = |bench: &Bench| {
@@ -529,6 +577,8 @@ mod windows {
         bench.open(SETTINGS, Content::Form(form(vec![switch])));
         assert!(bench.says("[x] Switch"), "{:?}", bench.lines());
         assert!(bench.says("What it does"));
+        let described = |bench: &Bench| bench.probe.description(SETTINGS, "switch");
+        assert_eq!(described(bench).as_deref(), Some("What it does"));
         assert!(bench.probe.press(SETTINGS, "switch"));
         let switched = ("switch".to_owned(), Change::Switched(false));
         assert_eq!(bench.changes(), [switched]);
@@ -538,6 +588,16 @@ mod windows {
         WindowsShell.show(&frame);
         bench.quiet();
         assert!(bench.says("[x] Switch"));
+
+        // A problem takes the place of the help for a screen reader too.
+        let button = Button::new("press", "Press");
+        let mut row = Row::new("buttons", "Buttons", Control::Buttons(vec![button])).help("More");
+        bench.update(form(vec![row.clone()]), None);
+        let described = |bench: &Bench| bench.probe.description(SETTINGS, "press");
+        assert_eq!(described(bench).as_deref(), Some("More"));
+        row.problem = Some("It is wrong".into());
+        bench.update(form(vec![row]), None);
+        assert_eq!(described(bench).as_deref(), Some("It is wrong"));
     }
 
     fn a_field_keeps_what_the_user_types(bench: &mut Bench) {
@@ -1400,6 +1460,9 @@ mod windows {
         assert!(bench.probe.icon().is_some());
         open_tray(bench);
         assert_eq!(bench.probe.menu(), wanted);
+        // A screen reader says the title of the window behind the menu.
+        let titles = bench.probe.titles();
+        assert!(titles.iter().any(|title| title == "Viareto"), "{titles:?}");
         // The menu has the keyboard, and Escape closes it.
         probe::keys(&[ESCAPE]);
         bench.probe.wait(Duration::from_millis(600));

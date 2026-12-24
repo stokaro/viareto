@@ -338,6 +338,7 @@ fn settings() -> Form {
         ],
         search: Some(Search::new("Find a setting", "No setting has these words")),
         buttons: Vec::new(),
+        reveal: None,
     }
 }
 
@@ -868,6 +869,7 @@ fn editor(title: &str, page: Page) -> Form {
             Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
             Button::new("save", "Save").role(ButtonRole::Default),
         ],
+        reveal: None,
     }
 }
 
@@ -1139,5 +1141,6 @@ fn welcome() -> Form {
         pages: vec![page],
         search: None,
         buttons: vec![Button::new("done", "Done").role(ButtonRole::Default)],
+        reveal: None,
     }
 }

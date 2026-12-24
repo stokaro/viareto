@@ -46,8 +46,8 @@ pub use base::{
 };
 pub use dialog::{Alert, Dialog, FileDialog, FileKind, FileUse, Sheet};
 pub use form::{
-    Choice, Control, Form, Found, Item, Items, Page, Recorder, Reorder, Row, Search, Section,
-    TextField, TextKind,
+    Choice, Control, Form, Found, Item, Items, Page, Recorder, Reorder, Reveal, Row, Search,
+    Section, TextField, TextKind,
 };
 pub use menu::{Alternate, Command, Entry, Submenu, Tray};
 pub use part::{Accepts, Part};
