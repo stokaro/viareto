@@ -30,8 +30,9 @@ cargo xtask build --release
 cargo xtask test
 cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
-cargo xtask package               # deb, rpm and an archive on Linux, a disk image on macOS
+cargo xtask package               # the packages for users of this system
 cargo xtask verify-package        # look into them, install, use and remove them
+cargo xtask winget                # the files for winget, from both installers
 cargo xtask extension             # the packages of the browser extension
 cargo xtask windows-runtime       # the files of WinUI, with --target from another system
 ```
@@ -159,7 +160,17 @@ These variables sign the image. The end of the name says what is missing: `-unsi
 | `VIARETO_NOTARY_KEY` | The file with a key for the App Store Connect API |
 | `VIARETO_NOTARY_KEY_ID`, `VIARETO_NOTARY_ISSUER` | The identity of that key and of its issuer |
 
-The workflow `release.yml` does it for a tag `vVERSION`, and by hand to try the credentials. It takes them from the secrets of the environment `release`: `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`. It publishes nothing. The owner has not stored them yet, so no signed image exists ([#40](https://github.com/stokaro/viareto/issues/40)).
+The workflow `release.yml` does it for a tag `vVERSION`, and by hand to try the credentials. It publishes nothing. It takes these secrets from the environment `release`:
+
+| Secret | Value |
+| --- | --- |
+| `APPLE_CERTIFICATE_BASE64` | The Developer ID Application certificate with its private key, a `.p12` file in Base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | The password of that file |
+| `APPLE_SIGNING_IDENTITY` | The name of the certificate |
+| `APPLE_API_KEY` | The text of the `.p8` file with the key |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | The identity of the key and of its issuer |
+
+The owner has not stored them yet, so no signed image exists ([#40](https://github.com/stokaro/viareto/issues/40)).
 
 The icon is `apps/viareto/macos/Viareto.svg`. After a change, make `Viareto.icns` again with `rsvg-convert` and `iconutil`:
 
@@ -171,6 +182,27 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 ```
+
+## Packages for Windows
+
+`cargo xtask package` makes the installer and the archive that [the decision about packages](decisions/windows-packages.md) names, in `target/package/TARGET`, each with its SHA-256 beside it. It needs a .NET runtime for WiX, version 6 or later, and brings WiX and the files of WinUI itself.
+
+An MSI has no place for `-dev`, so every build before the release has the version `0.1.0` there, and a later one replaces the earlier one. The commit is in `About\BUILD-INFO.json`.
+
+`cargo xtask verify-package` installs an older build, opens links through Viareto with a browser made for the check, puts the new build over the running application, and removes it, once with the settings and once without them. It changes your account and ends your Viareto, so it runs only with `VIARETO_TEST_SCREEN` set, on a machine that nobody uses. CI does both for each pull request, on x64 and ARM64.
+
+Useful properties of the installer:
+
+```powershell
+msiexec /i viareto.msi /qn                      # without windows
+msiexec /x viareto.msi /qn                      # remove Viareto, keep the settings
+msiexec /x viareto.msi /qn DELETESETTINGS=1     # remove both
+msiexec /i viareto.msi /l*v install.txt         # with a log
+```
+
+`cargo xtask winget` fills the description in `release/windows/winget` with the version and the hashes of both installers. Put the packages of the other architecture from CI into their folder first. The links in it work once a release has these files. Nothing was sent to winget yet.
+
+The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.stokaro.viareto.svg`, in the sizes 16, 20, 24, 32, 40, 48, 64 and 256.
 
 ## Command-line contract
 

@@ -199,10 +199,13 @@ fn wix(root: &Path) -> Result<PathBuf> {
     if program.is_file() {
         return Ok(program);
     }
-    // The name appears only when everything is there.
+    // The name appears only when everything is there. A cache of CI can bring
+    // the folder back without the program.
     let work = folder.with_extension("new");
-    if work.exists() {
-        fs::remove_dir_all(&work)?;
+    for old in [&work, &folder] {
+        if old.exists() {
+            fs::remove_dir_all(old)?;
+        }
     }
     fs::create_dir_all(&work)?;
     let package = work.join("wix.zip");

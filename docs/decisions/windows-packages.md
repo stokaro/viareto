@@ -1,0 +1,40 @@
+# Decision: an MSI for one user and an archive for Windows
+
+Status: decided on 24 December 2026 for [#41](https://github.com/stokaro/viareto/issues/41). The technology is the one that the owner chose for ArcForge on 9 December 2026. A signature and an edition for the Microsoft Store wait for [#3](https://github.com/stokaro/viareto/issues/3).
+
+## Decision
+
+`cargo xtask package` makes two files for x64 and for ARM64:
+
+| File | For |
+| --- | --- |
+| `viareto-VERSION-TARGET-unsigned.msi` | The installer |
+| `viareto-VERSION-TARGET-unsigned.zip` | The same files, to use without an installation |
+
+Both have the two programs, the files of WinUI, the licenses and the build information. Nothing else has to be on the computer.
+
+## The installer
+
+- **WiX 5.0.2 makes the MSI.** From version 6 on, WiX asks for a fee from those who sell a program. `xtask` downloads the package, compares its checksum and runs it from there. Nothing of WiX is in the MSI: no dialogs and no library for its actions.
+- **For one user, without an administrator.** The files go to `%LOCALAPPDATA%\Programs\Viareto`. An installation for all users is refused. The registration as a browser belongs to the user, and Viareto writes it there itself, so a second one for the computer would put Viareto into the list twice. [#56](https://github.com/stokaro/viareto/issues/56) can change that.
+- **The registration is the program's own.** The program and the installer read the same list, `crates/system/windows/registration.json`. Viareto is in Default apps before its first start.
+- **An update replaces everything in one transaction.** The old version goes first, and comes back if something fails. A build of the same version replaces the one before it; a lower version is refused.
+- **A running Viareto ends and comes back.** Without windows, Windows Installer does that through the Restart Manager. With windows it would ask the user to close Viareto, so the installer ends it before that and starts it again afterward.
+- **Before a removal Viareto cleans up after itself.** The installer starts `viareto.exe --before-removal`. It ends the running application, takes its entry for the start at login away, and asks whether the settings may go. Without windows they stay, unless `DELETESETTINGS=1` is on the command line.
+
+The installer does not put `viareto-cli` on the `PATH`.
+
+## The programs
+
+- They link the C runtime. The files of WinUI use only the part of it that belongs to Windows 10. `package` reads the imports of every file and fails when one of them needs a library of Visual C++.
+- `viareto.exe` is a program without a console. A click starts it, and no window of its own appears.
+- Both have a version resource, and the application an icon. The build scripts write the resource file themselves (`release/windows/resource.rs`), so the code for Windows can be checked on another system.
+
+## Other ways
+
+| Way | Why not |
+| --- | --- |
+| Inno Setup, NSIS | Outside of Windows Installer: no transaction, and administrators cannot distribute it the way they do with an MSI |
+| MSIX | Needs a trusted signature. Its registry and folders are not those that other programs see, so browsers would be started from a sandbox. The share target of [#38](https://github.com/stokaro/viareto/issues/38) needs such a package, so it can come as one more edition |
+| The dialogs of WiX | Old, blurred on a screen with a high density, and they need a library in the MSI |
+| The WinUI runtime from Microsoft's installer | One more installation, with rights of an administrator on some computers. See [the toolkit](ui-toolkit.md#winui-3-from-rust) |
