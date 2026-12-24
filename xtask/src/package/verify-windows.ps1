@@ -88,7 +88,10 @@ function Is-Installed([string]$version) {
     Is $listed.Count 1 "the number of entries"
     Is $listed[0].DisplayVersion $version "the version"
     Is $listed[0].Publisher "Stokaro" "the publisher"
-    if (-not (Test-Path $listed[0].DisplayIcon)) { throw "it has no icon" }
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $icon = $installer.GetType().InvokeMember("ProductInfo", "GetProperty", $null, $installer,
+        @($listed[0].PSChildName, "ProductIcon"))
+    if (-not (Test-Path $icon)) { throw "it has no icon" }
     foreach ($file in $program, "$folder\viareto-cli.exe", "$folder\Microsoft.UI.Xaml.Controls.dll",
         "$folder\windows-app-sdk-license.txt", "$folder\About\LICENSE", "$folder\About\NOTICE",
         "$folder\About\licenses\PolyForm-Strict-1.0.0.txt", "$folder\About\licenses\dependencies.md",
@@ -155,7 +158,7 @@ Step "a browser for the check" {
     Set-Content "$settings\memory.json" '{ "welcomed": true }'
 }
 
-Step "an older build installs without an administrator" { Msi "/i" $Older }
+Step "an older build installs" { Msi "/i" $Older }
 Step "it is among the installed apps" {
     Is-Installed "0.0.1"
     if (-not (Test-Path "$folder\older.txt")) { throw "older.txt is missing" }

@@ -16,6 +16,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{Options, Result, cargo_command, run, target_folder};
 
 pub use verify::verify;
+pub use windows::winget;
 
 /// The programs in every package.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
@@ -238,6 +239,28 @@ fn files(folder: &Path) -> Result<Vec<String>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// The one package of a kind, with the hash that its file beside it says.
+fn find(folder: &Path, end: &str) -> Result<PathBuf> {
+    let mut found = Vec::new();
+    let entries = fs::read_dir(folder)
+        .map_err(|error| format!("{}: {error}; run cargo xtask package", folder.display()))?;
+    for entry in entries {
+        let path = entry?.path();
+        if name_of(&path)?.ends_with(end) {
+            found.push(path);
+        }
+    }
+    let [package] = found.as_slice() else {
+        return Err(format!("{} has {} packages *{end}", folder.display(), found.len()).into());
+    };
+    let name = name_of(package)?;
+    let said = fs::read_to_string(folder.join(format!("{name}.sha256")))?;
+    if said != format!("{}  {name}\n", hash(package)?) {
+        return Err(format!("{name} is not the file that its hash was made of").into());
+    }
+    Ok(package.clone())
 }
 
 fn name_of(file: &Path) -> Result<String> {

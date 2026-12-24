@@ -81,11 +81,22 @@
               Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
-    <!-- The first installation with windows ends with Viareto on the screen. -->
+    <!-- An installation with windows ends with Viareto on the screen, and an
+         update with Viareto beside the clock. The old one ends before that,
+         or Windows would ask the user to close it. Without windows, Windows
+         ends the running program and starts it again. -->
+    <CustomAction Id="EndOld" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-update"
+                  Execute="immediate" Return="ignore" />
     <CustomAction Id="Start" FileRef="ViaretoExe" ExeCommand="" Return="asyncNoWait" />
+    <CustomAction Id="StartAgain" FileRef="ViaretoExe" ExeCommand="--resident" Return="asyncNoWait" />
     <InstallUISequence>
+      <Custom Action="EndOld" Before="ExecuteAction"
+              Condition="WIX_UPGRADE_DETECTED AND NOT Installed" />
       <Custom Action="Start" After="ExecuteAction"
-              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE" />
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="StartAgain" After="Start"
+              Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
     </InstallUISequence>
   </Package>
 

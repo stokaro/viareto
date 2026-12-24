@@ -16,6 +16,7 @@ use crate::{program, report};
 
 /// How long the running application may take to end.
 const LIMIT: Duration = Duration::from_secs(10);
+const STAYS: &str = "the running Viareto does not end";
 const DELETE: &str = "delete";
 const KEEP: &str = "keep";
 
@@ -42,12 +43,21 @@ fn not_at_login() -> Result<(), PortError> {
     Ok(())
 }
 
+/// Ends the running application for a new version.
+pub fn make_room() -> ExitCode {
+    if shell::end_running(program(), LIMIT) {
+        return ExitCode::SUCCESS;
+    }
+    report(&[STAYS.to_owned()]);
+    ExitCode::FAILURE
+}
+
 /// `settings` is what happens with them: `keep`, `delete` or `ask`.
 pub fn leave(settings: &str) -> ExitCode {
     let mut problems = Vec::new();
     // It would write its files once more while it ends.
     if !shell::end_running(program(), LIMIT) {
-        problems.push("the running Viareto does not end".to_owned());
+        problems.push(STAYS.to_owned());
     }
     if let Err(error) = not_at_login() {
         problems.push(error.to_string());

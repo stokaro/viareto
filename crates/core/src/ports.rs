@@ -275,6 +275,10 @@ pub const STAY_SWITCH: &str = "--resident";
 /// or `ask`.
 pub const LEAVE_SWITCH: &str = "--before-removal";
 
+/// The installer for Windows starts the old desktop program with this before
+/// an update with windows. It ends the one that runs.
+pub const UPDATE_SWITCH: &str = "--before-update";
+
 /// Starts the desktop program for the session bus of a Linux desktop, which
 /// then passes it the links and the starts that wait there.
 pub const BUS_SWITCH: &str = "--dbus-service";

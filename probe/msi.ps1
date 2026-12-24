@@ -6,26 +6,35 @@ Invoke-Expression $all.Substring(0, $all.IndexOf("cargo build -q"))
 $msi = (Get-ChildItem target\package\*\*.msi).FullName; $folder = "$env:LOCALAPPDATA\Programs\Viareto"
 function Screen($name) { Shoot $name 0 0 $screen.Width $screen.Height }
 function Tops { Get-Process | Where-Object MainWindowTitle | ForEach-Object { "    $($_.ProcessName) $($_.Id) '$($_.MainWindowTitle)'" } }
+
+Add-Type -Namespace Trial -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);'
+function Click-On($name) { $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, $name; foreach ($w in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { $b = $w.FindFirst($Scope::Descendants, $is); if ($b) { $r = $b.Current.BoundingRectangle; "  clicking $name in '$($w.Current.Name)' of $((Get-Process -Id $w.Current.ProcessId).ProcessName) at $r"; [void][Trial.Mouse]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 300; [Trial.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Trial.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); return } }; "  no $name" }
+function Wait-End($p, $what) { if (-not $p.WaitForExit(60000)) { Screen "$what-stuck"; "  stuck"; Tops; Stop-Process $p -Force }; "  ended $($p.ExitCode)" }
+"== a user without rights"
+Copy-Item $msi C:\Users\Public\v.msi; $secret = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid()) -AsPlainText -Force
+New-LocalUser trial -Password $secret | Out-Null; Add-LocalGroupMember Users trial -ErrorAction SilentlyContinue
+$p = Start-Process msiexec -Credential (New-Object PSCredential "trial", $secret) -LoadUserProfile -WorkingDirectory C:\Users\Public -ArgumentList "/i C:\Users\Public\v.msi /qn /l*v C:\Users\Public\std.txt" -PassThru; $p.WaitForExit(120000) | Out-Null; "  ended $($p.ExitCode)"
+Get-ChildItem C:\Users\trial\AppData\Local\Programs\Viareto -Name | Select-Object -First 5; Copy-Item C:\Users\Public\std.txt pics\; Get-LocalGroupMember Administrators | ForEach-Object { "  administrator $($_.Name)" }
 "== install with windows"
 $at = Get-Date; $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /l*v `"$PWD\pics\install.txt`"" -PassThru
-Start-Sleep 2; Screen "a1-progress"; Start-Sleep 3; Screen "a2-progress"; $p.WaitForExit(120000) | Out-Null; "  ended $($p.ExitCode) after $(((Get-Date) - $at).TotalSeconds)"
+Start-Sleep 2; Screen "a1-progress"; Start-Sleep 3; Screen "a2-progress"; Wait-End $p a
 Start-Sleep 8; Screen "a3-started"; Tops; Get-Process viareto | ForEach-Object { "  $($_.Path)" }
 "== Start menu entry and installed apps"
 Start-Process "ms-settings:appsfeatures"; Start-Sleep 8; Screen "b1-installed-apps"
 Start-Process "ms-settings:defaultapps?registeredAppUser=Viareto"; Start-Sleep 6; Screen "b2-default-apps"
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
-"== upgrade with windows while it runs"
-$ids = (Get-Process viareto).Id; Start-Sleep 50
-$p = Start-Process msiexec -ArgumentList "/i `"$msi`" REINSTALL=ALL REINSTALLMODE=vomus /l*v `"$PWD\pics\again.txt`"" -PassThru
-Start-Sleep 5; Screen "c1-again"; Tops; if (-not $p.WaitForExit(30000)) { Screen "c2-again"; "  still there"; Stop-Process $p -Force }; "  ended $($p.ExitCode)"; Start-Sleep 5; "  before $ids, now $((Get-Process viareto -ErrorAction SilentlyContinue).Id)"
+"== an update with windows while it runs"
+cargo xtask package *> pics\package.txt; $msi = (Get-ChildItem target\package\*\*.msi).FullName; $ids = (Get-Process viareto).Id
+$p = Start-Process msiexec -ArgumentList "/i `"$msi`" /l*v `"$PWD\pics\again.txt`"" -PassThru
+Start-Sleep 3; Screen "c1-again"; Tops; Wait-End $p c; Start-Sleep 6; Screen "c3-after"; "  before $ids, now $((Get-Process viareto -ErrorAction SilentlyContinue).Id) $((Get-CimInstance Win32_Process -Filter "Name='viareto.exe'").CommandLine)"
 "== remove as Settings does"
 Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" Viareto "`"$folder\viareto.exe`" --resident"
 $entry = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -eq Viareto
 $entry | Format-List DisplayName, DisplayVersion, Publisher, DisplayIcon, UninstallString, InstallLocation, EstimatedSize, WindowsInstaller, PSPath | Out-String
 $p = Start-Process msiexec -ArgumentList "/X$($entry.PSChildName) /l*v `"$PWD\pics\remove.txt`"" -PassThru; Start-Sleep 6; Screen "d1-sure"; Tops
 function Press($name) { $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, $name; foreach ($w in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { $b = $w.FindFirst($Scope::Descendants, $is); if ($b) { "  pressing $name in '$($w.Current.Name)' of $((Get-Process -Id $w.Current.ProcessId).ProcessName)"; Use $b; return } }; "  no button $name" }
-Press "Yes"; Start-Sleep 7; Screen "d2-question"; Tops
-Press "Delete Everything"; if (-not $p.WaitForExit(60000)) { Screen "d3-stuck"; "  stuck"; Tops }; "  ended $($p.ExitCode)"; Screen "d4-after"
+Click-On "Yes"; Start-Sleep 7; Screen "d2-question"; Tops
+Click-On "Delete Everything"; Wait-End $p d; Screen "d4-after"
 "  left: $(Test-Path $folder) $(Test-Path $env:APPDATA\Viareto) $(Test-Path $env:LOCALAPPDATA\Viareto) run '$((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Viareto)'"
 Start-Process "ms-settings:defaultapps?registeredAppUser=Viareto"; Start-Sleep 5; Screen "e1-default-apps-after"
 Copy-Item target\package\*\* pics\ -Include *.json, *.sha256

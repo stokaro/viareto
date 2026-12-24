@@ -24,7 +24,7 @@ use viareto_core::link::Link;
 #[cfg(target_os = "linux")]
 use viareto_core::ports::BUS_SWITCH;
 #[cfg(windows)]
-use viareto_core::ports::LEAVE_SWITCH;
+use viareto_core::ports::{LEAVE_SWITCH, UPDATE_SWITCH};
 use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
 use viareto_core::{PRODUCT_NAME, VERSION};
 
@@ -93,6 +93,8 @@ fn main() -> ExitCode {
         Some((first, [])) if first == BUS_SWITCH => start::by_bus(),
         #[cfg(windows)]
         Some((first, [settings])) if first == LEAVE_SWITCH => leave::leave(settings),
+        #[cfg(windows)]
+        Some((first, [])) if first == UPDATE_SWITCH => leave::make_room(),
         Some((first, _)) if first == "--version" || first == "-V" => {
             println!("{PRODUCT_NAME} {VERSION}");
             ExitCode::SUCCESS

@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Build, PROGRAMS, files, notices, programs, put};
+use super::{Build, PROGRAMS, files, find, folder, hash, name_of, notices, programs, put};
 use crate::runtime::{self, MARKER, architecture, download, system_program, unpack};
 use crate::{Options, Result, run, target_folder};
 
@@ -18,6 +18,10 @@ const INSTALLER: &str = "release/windows/Viareto.wxs";
 const ICON: &str = "apps/viareto/windows/Viareto.ico";
 /// What the program writes when it registers itself.
 pub const REGISTRATION: &str = "crates/system/windows/registration.json";
+/// The description of the package for winget.
+const WINGET: &str = "release/windows/winget";
+/// In the order that the description has.
+const TARGETS: [&str; 2] = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"];
 /// The component with the registration keeps this identity in all versions.
 const COMPONENT: &str = "B1DC6F9C-D251-4385-B47E-6CCA90F610E8";
 /// The libraries of Visual C++ that a new Windows does not have.
@@ -96,6 +100,39 @@ pub fn older(root: &Path, target: &str, archive: &Path, work: &Path) -> Result<P
     Ok(installer)
 }
 
+/// Writes the files for winget, from the installers for both architectures in
+/// the folders where `package` puts them.
+pub fn winget(root: &Path) -> Result<()> {
+    let mut installers = Vec::new();
+    for target in TARGETS {
+        let installer = find(&folder(root, target), ".msi")?;
+        installers.push((name_of(&installer)?, hash(&installer)?));
+    }
+    let to = target_folder(root).join("package/winget");
+    if to.exists() {
+        fs::remove_dir_all(&to)?;
+    }
+    let from = root.join(WINGET);
+    for name in files(&from)? {
+        let text = fs::read_to_string(from.join(&name))?;
+        let text = manifest(&text, env!("CARGO_PKG_VERSION"), &installers);
+        put(&to.join(&name), text.as_bytes(), false)?;
+    }
+    println!("{}", to.display());
+    Ok(())
+}
+
+fn manifest(text: &str, version: &str, installers: &[(String, String)]) -> String {
+    let mut text = text.replace("@VERSION@", version);
+    for (place, (name, sum)) in ["X64", "ARM64"].iter().zip(installers) {
+        // A link has no plus sign that means itself.
+        text = text
+            .replace(&format!("@{place}@"), &name.replace('+', "%2B"))
+            .replace(&format!("@{place}_SHA256@"), &sum.to_uppercase());
+    }
+    text
+}
+
 /// The part of a version that an MSI can have. The builds before a release
 /// take the place of each other, because the installer allows it.
 fn number(version: &str) -> &str {
@@ -138,15 +175,15 @@ fn make(
             .arg("-o")
             .arg(to),
     )?;
-    // The rules of Windows Installer, without two that do not fit. ICE57
-    // takes the entry in the Start menu for one of all users, and ICE61 does
-    // not want a version to replace itself.
+    // The rules of Windows Installer, without three that do not fit. ICE40
+    // warns of any REINSTALLMODE, ICE57 takes the entry in the Start menu for
+    // one of all users, and ICE61 does not want a version to replace itself.
     run(
         root,
         Command::new("dotnet")
             .arg(&wix)
             .args(["msi", "validate", "-nologo"])
-            .args(["-sice", "ICE57", "-sice", "ICE61"])
+            .args(["-sice", "ICE40", "-sice", "ICE57", "-sice", "ICE61"])
             .arg("-intermediateFolder")
             .arg(work.join("validate"))
             .arg(to),
@@ -324,6 +361,30 @@ mod tests {
         assert!(!source.contains("@PROGRAM@"));
         let shared = r#"<RegistryKey Root="HKCU" Key="Software\RegisteredApplications""#;
         assert!(!source.contains(shared));
+    }
+
+    #[test]
+    fn the_files_for_winget_are_filled() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let installers = [("a+b.msi", "0a"), ("c.msi", "1f")]
+            .map(|(name, sum)| (name.to_owned(), sum.to_owned()));
+        let names = files(&root.join(WINGET)).unwrap();
+        assert_eq!(names.len(), 3);
+        let mut all = String::new();
+        for name in names {
+            let text = fs::read_to_string(root.join(WINGET).join(name)).unwrap();
+            all.push_str(&manifest(&text, "1.2.3", &installers));
+        }
+        assert!(!all.contains('@'), "{all}");
+        assert_eq!(all.matches("PackageVersion: 1.2.3\n").count(), 3);
+        assert!(all.contains("/v1.2.3/a%2Bb.msi\n  InstallerSha256: 0A\n"));
+        assert!(all.contains("/v1.2.3/c.msi\n  InstallerSha256: 1F\n"));
+        // Windows learns the same types from the registration.
+        let values = include_str!("../../../crates/system/windows/registration.json");
+        for ending in ["htm", "html", "shtml", "viareto-rules", "xht", "xhtml"] {
+            assert!(all.contains(&format!("\n- {ending}\n")), "{ending}");
+            assert!(values.contains(&format!(".{ending}\"")), "{ending}");
+        }
     }
 
     #[test]

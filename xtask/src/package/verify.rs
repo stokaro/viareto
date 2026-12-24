@@ -3,13 +3,13 @@
 //! machine.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 
 use serde_json::{Value, json};
 
-use super::{folder, hash, macos, name_of, read, target, windows};
+use super::{find, folder, hash, macos, name_of, read, target, windows};
 use crate::bundle::OLDEST;
 use crate::{Options, Result};
 
@@ -103,6 +103,8 @@ fn on_this_pc(root: &Path, folder: &Path, target: &str) -> Result<Report> {
         .arg("-Registration")
         .arg(root.join(windows::REGISTRATION))
         .args(["-Version", env!("CARGO_PKG_VERSION")])
+        // PowerShell 7 puts its own modules here, which this one cannot load.
+        .env_remove("PSModulePath")
         .output()?;
     fs::remove_dir_all(&work)?;
     Ok(Report {
@@ -166,28 +168,6 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
     }
     fs::remove_dir_all(&checks)?;
     Ok(reports)
-}
-
-/// The one package of a kind, with the hash that its file beside it says.
-fn find(folder: &Path, end: &str) -> Result<PathBuf> {
-    let mut found = Vec::new();
-    let entries = fs::read_dir(folder)
-        .map_err(|error| format!("{}: {error}; run cargo xtask package", folder.display()))?;
-    for entry in entries {
-        let path = entry?.path();
-        if name_of(&path)?.ends_with(end) {
-            found.push(path);
-        }
-    }
-    let [package] = found.as_slice() else {
-        return Err(format!("{} has {} packages *{end}", folder.display(), found.len()).into());
-    };
-    let name = name_of(package)?;
-    let said = fs::read_to_string(folder.join(format!("{name}.sha256")))?;
-    if said != format!("{}  {name}\n", hash(package)?) {
-        return Err(format!("{name} is not the file that its hash was made of").into());
-    }
-    Ok(package.clone())
 }
 
 /// Runs the checks in a container of their own, which goes away afterward.
