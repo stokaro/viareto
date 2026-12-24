@@ -9,7 +9,7 @@ use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, Files, HeldKeys, NextStep, Place, Ports, Registration,
-    Startup,
+    SourceApps, Startup,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Opened, Question, Report, Router};
@@ -173,6 +173,8 @@ pub fn answer(
 pub enum Asker {
     Settings,
     Editor,
+    /// The editor, for an app that links come from. It takes any app.
+    Sources,
 }
 
 /// Something the application wants done beside its own thread.
@@ -315,6 +317,7 @@ pub struct Desk<'a> {
     pub registration: &'a dyn Registration,
     pub startup: &'a dyn Startup,
     pub keys: &'a dyn HeldKeys,
+    pub source_apps: &'a dyn SourceApps,
     pub platform: Platform,
     /// Gets what happens to the links of a job that is logged.
     pub listener: &'a dyn Listener,
@@ -413,11 +416,17 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .map_err(|error| error.to_string()),
         ),
         Job::NameApp { path, by } => Outcome::Named {
-            result: desk
-                .ports
-                .catalog
-                .app_at(&path)
-                .ok_or_else(|| "The chosen app takes no links.".to_owned()),
+            result: match by {
+                Asker::Sources => desk
+                    .source_apps
+                    .source_at(&path)
+                    .ok_or("Links from it would carry the name of another app, or of none."),
+                Asker::Settings | Asker::Editor => {
+                    let app = desk.ports.catalog.app_at(&path);
+                    app.ok_or("The chosen app takes no links.")
+                }
+            }
+            .map_err(str::to_owned),
             by,
         },
         Job::TryScript {

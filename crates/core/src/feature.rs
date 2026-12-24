@@ -107,12 +107,6 @@ pub const fn each(
     ]
 }
 
-/// The same support, with the work done on macOS.
-#[must_use]
-pub const fn on_macos([macos, windows, linux]: [Support; 3]) -> [Support; 3] {
-    [built(macos.note()), windows, linux]
-}
-
 /// The same support, with the work done on macOS and Windows.
 #[must_use]
 pub const fn on_macos_and_windows([macos, windows, linux]: [Support; 3]) -> [Support; 3] {

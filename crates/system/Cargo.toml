@@ -35,6 +35,7 @@ rustls.workspace = true
 ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
 wl-clipboard-rs.workspace = true
 x11rb.workspace = true
+zbus.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 uds_windows.workspace = true

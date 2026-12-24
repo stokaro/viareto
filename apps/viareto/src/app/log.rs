@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use viareto_core::event::{Event, EventKind, Stage};
 use viareto_core::ports::Calendar;
-use viareto_core::request::{Channel, RequestId, Source};
+use viareto_core::request::{Channel, Confidence, RequestId, Source};
 use viareto_ui_model::{
     Button, Cell, Change, Choice, Column, Content, Control, Group, Key, Record, Room, Row, Table,
     Tone,
@@ -436,6 +436,9 @@ fn origin(channel: Channel, source: &Source) -> String {
         Channel::CommandLine => "Sent from the command line",
     };
     match source {
+        Source::Known(app) if app.confidence == Confidence::Likely => {
+            format!("{way}, probably in {}", app.name)
+        }
         Source::Known(app) => format!("{way} in {}", app.name),
         // The clipboard has no sender.
         Source::Unknown(_) if channel == Channel::Clipboard => way.to_owned(),

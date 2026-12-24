@@ -17,9 +17,9 @@ use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
     App, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher, NextStep, NotOpened,
-    Place, PortError, Registration, Session,
+    Place, PortError, Registration, Session, SourceApps,
 };
-use viareto_core::request::{Key, Keys};
+use viareto_core::request::{Key, Keys, Source};
 use viareto_core::target::{AppId, Browser, OpenOptions, ProfileId};
 
 use crate::found::{self, Found};
@@ -244,6 +244,17 @@ impl Catalog for System {
             }
         }
         apps
+    }
+}
+
+/// A link brings its sender with it here, and the shell reads it.
+impl SourceApps for System {
+    fn source(&self, _process: Option<u32>) -> Source {
+        Source::Unknown("the link did not come from the system".to_owned())
+    }
+
+    fn source_at(&self, path: &Path) -> Option<App> {
+        self.app_at(path)
     }
 }
 

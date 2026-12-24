@@ -61,6 +61,7 @@ fn beside() -> ExitCode {
     use std::time::Duration;
     use viareto_ui_model::Shell as _;
 
+    use crate::app::source;
     use crate::click;
 
     report(&["another Viareto is running, so this one ends".to_owned()]);
@@ -78,7 +79,8 @@ fn beside() -> ExitCode {
                 .iter()
                 .map(|file| file.to_string_lossy().into_owned());
             let links: Vec<String> = arrived.links.iter().cloned().chain(files).collect();
-            let click = click::seen(&links);
+            let mut click = click::seen(&links);
+            click.source = source(arrived.sender);
             let sent = click::hand_over(&click);
             report(&click::settle(&click, sent).messages);
         }
@@ -214,7 +216,9 @@ mod service {
 
     use super::each::hand_over_soon;
     use super::*;
+    use crate::app::source;
     use crate::click;
+    use crate::desktop::with_sender;
 
     /// Becomes the application, which takes the calls itself. Where it cannot,
     /// this program takes them, so that no link gets lost.
@@ -234,6 +238,7 @@ mod service {
         let result = shell::stand_in({
             let calls = Rc::clone(&calls);
             move |signal| {
+                let signal = with_sender(signal);
                 let call = thread::spawn(move || answer(signal, is_running));
                 calls.borrow_mut().push(call);
             }
@@ -254,7 +259,10 @@ mod service {
             signal => (None, signal),
         };
         let click = match signal {
-            Signal::Arrived(arrived) => Click::new(arrived.links, &System::default().held(), token),
+            Signal::Arrived(arrived) => {
+                let keys = System::default().held();
+                Click::new(arrived.links, &keys, source(arrived.sender), token)
+            }
             Signal::Reopened => Click::from_start(token),
             _ => return,
         };

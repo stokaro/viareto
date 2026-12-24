@@ -229,6 +229,7 @@ impl Bench {
             registration: &self.system,
             startup: &self.system,
             keys: &self.system,
+            source_apps: &self.system,
             platform: self.app.platform,
             listener: &events,
         };
@@ -966,13 +967,19 @@ fn the_sender_of_a_link_reaches_the_rules() {
         ..Arrived::default()
     };
     bench.signal(Signal::Arrived(arrived.clone()));
-    arrived.sender = Some(Sender {
-        id: "com.example.mail".to_owned(),
-        name: "Mail".to_owned(),
-    });
-    bench.signal(Signal::Arrived(arrived));
+    let mut sent_by = |is_certain| {
+        arrived.sender = Sender::App {
+            id: "com.example.mail".to_owned(),
+            name: "Mail".to_owned(),
+            is_certain,
+        };
+        bench.signal(Signal::Arrived(arrived.clone()));
+    };
+    // The rule does not say that a guess is enough.
+    sent_by(false);
+    sent_by(true);
     let places: Vec<String> = bench.opened().into_iter().map(|(place, _)| place).collect();
-    assert_eq!(places, ["Firefox", "Safari"]);
+    assert_eq!(places, ["Firefox", "Firefox", "Safari"]);
 }
 
 #[test]

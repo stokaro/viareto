@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use viareto_ui_model::{Arrived, Signal};
+use viareto_ui_model::{Arrived, Sender, Signal};
 
 use crate::shell::{ID, report};
 
@@ -110,11 +110,16 @@ fn own(only_now: bool) -> Result<Option<Name>, glib::Error> {
     let interface = node.lookup_interface("org.freedesktop.Application");
     let interface = interface.expect("the text above has it");
     let object = bus.register_object(PATH, &interface).method_call(
-        |_, _, _, _, method, arguments, invocation| match read(method, &arguments) {
-            Some(signal) => {
+        |bus, sender, _, _, method, arguments, invocation| match read(method, &arguments) {
+            Some(mut signal) => {
                 LAST.set(Some(Instant::now()));
-                invocation.return_value(None);
+                if let Some(process) = sender.and_then(|name| process_of(&bus, name)) {
+                    came_from(&mut signal, process);
+                }
+                // The caller may end after the answer, and its process says
+                // which app it is.
                 report(signal);
+                invocation.return_value(None);
             }
             None => invocation.return_dbus_error(
                 "org.freedesktop.DBus.Error.InvalidArgs",
@@ -150,6 +155,21 @@ fn ask(
         3000,
         gio::Cancellable::NONE,
     )
+}
+
+/// The process behind a name on the bus.
+fn process_of(bus: &gio::DBusConnection, name: &str) -> Option<u32> {
+    let answer = ask(bus, "GetConnectionUnixProcessID", (name,).to_variant()).ok()?;
+    let (process,): (u32,) = answer.get()?;
+    Some(process)
+}
+
+fn came_from(signal: &mut Signal, process: u32) {
+    match signal {
+        Signal::Arrived(arrived) => arrived.sender = Sender::Process(process),
+        Signal::WithToken(_, signal) => came_from(signal, process),
+        _ => {}
+    }
 }
 
 /// What a call says. `None` for an action, because the desktop entry has none.
