@@ -229,6 +229,7 @@ impl Bench {
             registration: &self.system,
             startup: &self.system,
             keys: &self.system,
+            source_apps: &self.system,
             platform: self.app.platform,
             listener: &events,
         };

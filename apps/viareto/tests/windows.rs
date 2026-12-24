@@ -140,6 +140,7 @@ mod mac {
                             registration: &self.system,
                             startup: &self.system,
                             keys: &self.system,
+                            source_apps: &self.system,
                             platform: Platform::Macos,
                             listener: &events,
                         };

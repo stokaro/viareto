@@ -337,7 +337,7 @@ impl<S: Store> App<S> {
             Outcome::AtLogin(result) => self.login_changed(result),
             Outcome::Named { result, by } => {
                 match by {
-                    Asker::Editor => {
+                    Asker::Editor | Asker::Sources => {
                         if let Some((editor, _)) = &mut self.editor {
                             editor.named(result, &self.seen);
                         }
@@ -986,10 +986,7 @@ impl<S: Store> App<S> {
             editor::Wish::Nothing => {}
             editor::Wish::Close => return self.close_editor(),
             editor::Wish::Save(rule) => return self.save_rule(*rule),
-            editor::Wish::NameApp(path) => self.start(Job::NameApp {
-                path,
-                by: Asker::Editor,
-            }),
+            editor::Wish::NameApp(path, by) => self.start(Job::NameApp { path, by }),
             editor::Wish::EditScript => self.open_script(Owner::Rule),
         }
         self.look_for_apps();

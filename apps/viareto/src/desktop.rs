@@ -345,6 +345,7 @@ fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outc
         registration: &Registrar::new(program),
         startup: &login_item,
         keys: system,
+        source_apps: system,
         platform,
         listener: reports,
     };
