@@ -337,6 +337,19 @@ The color of the task bar is a choice of its own, apart from the one for apps. T
 
 When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSESSION`. The program can be stopped as soon as it has answered the second one, and it has five seconds for that. <https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession>
 
+## Installing on Windows
+
+Observed on 24 December 2026 on Windows Server 2025 (x64) and Windows 11 (arm64, build 26200), with an MSI for the current user. What has a link comes from there.
+
+- On Windows 11 a user without the rights of an administrator can install such an MSI. On Windows Server the same user gets the error 1625: the log says that the policy `DisableMsi` is 1 there.
+- Windows lists the MSI of one user under `HKEY_LOCAL_MACHINE`, not under the user's own key. Its icon is in `%APPDATA%\Microsoft\Installer`.
+- "Uninstall" runs `msiexec /X{code}`. Windows Installer then asks once and shows a progress bar (`UILevel` 3), and a program that it starts can show a window. The progress bar is above that window, unless the window is a topmost one.
+- With windows, Windows Installer asks the user to close a program whose files it replaces. Without them it ends the program through the Restart Manager and starts it again, if the program called `RegisterApplicationRestart`. Windows does that only for a program that ran for a minute. <https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-registerapplicationrestart>
+- On arm64 a custom action of the sequence with windows cannot start a program without waiting for it (error 1631). The sequence of the service can.
+- An update keeps the user's choice of the default browser, because the names of the classes stay the same.
+- When the default browser is removed, the choice still names it. The next link opens the question which browser to use, with the ones that are left. No link is lost.
+- The files of WinUI from the Windows App SDK 2.7.2 import only the C runtime that is part of Windows 10 (`ucrtbase` and `api-ms-win-crt-*`), none of the Visual C++ libraries.
+
 ## Picker placement under X11
 
 Any client can read the pointer's position and ask for a place of its window. The window manager puts a new window where it wants, so the request has to come after the window is on the screen. `_NET_WM_STATE_ABOVE` keeps the window above the others. GTK 4 has no functions for this: `gtk_window_move()` and `gtk_window_set_keep_above()` are gone. <https://docs.gtk.org/gtk4/migrating-3to4.html>, <https://specifications.freedesktop.org/wm-spec/latest/>

@@ -1,9 +1,10 @@
-//! The packages for users. Linux has three of them, and macOS has a disk
-//! image. Those for Windows are <https://github.com/stokaro/viareto/issues/41>.
+//! The packages for users. Linux has three of them, macOS a disk image, and
+//! Windows an installer and an archive.
 
 mod linux;
 mod macos;
 mod verify;
+mod windows;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{Options, Result, cargo_command, run, target_folder};
 
 pub use verify::verify;
+pub use windows::winget;
 
 /// The programs in every package.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
@@ -146,8 +148,10 @@ fn folder(root: &Path, target: &str) -> PathBuf {
 
 pub fn package(root: &Path, options: &Options) -> Result<()> {
     let target = target(options)?;
+    let is_windows = target.ends_with("-pc-windows-msvc");
     let is_here = (cfg!(target_os = "linux") && target.contains("-linux-"))
-        || (cfg!(target_os = "macos") && target == macos::TARGET);
+        || (cfg!(target_os = "macos") && target == macos::TARGET)
+        || (cfg!(windows) && is_windows);
     if !is_here {
         return Err(format!("the packages for {target} cannot be made on this system").into());
     }
@@ -159,6 +163,8 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
     fs::create_dir_all(&folder)?;
     let packages = if target == macos::TARGET {
         macos::packages(root, &build, &folder)?
+    } else if is_windows {
+        windows::packages(root, &build, &folder)?
     } else {
         linux::packages(root, &build, &programs(root, &target, &[])?, &folder)?
     };
@@ -204,6 +210,9 @@ fn put(file: &Path, content: &[u8], is_program: bool) -> Result<()> {
     let folder = file.parent().ok_or("a file needs a folder")?;
     fs::create_dir_all(folder)?;
     fs::write(file, content)?;
+    if cfg!(windows) {
+        return Ok(());
+    }
     let mode = if is_program { "755" } else { "644" };
     let status = Command::new("chmod").arg(mode).arg(file).status()?;
     if !status.success() {
@@ -230,6 +239,28 @@ fn files(folder: &Path) -> Result<Vec<String>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// The one package of a kind, with the hash that its file beside it says.
+fn find(folder: &Path, end: &str) -> Result<PathBuf> {
+    let mut found = Vec::new();
+    let entries = fs::read_dir(folder)
+        .map_err(|error| format!("{}: {error}; run cargo xtask package", folder.display()))?;
+    for entry in entries {
+        let path = entry?.path();
+        if name_of(&path)?.ends_with(end) {
+            found.push(path);
+        }
+    }
+    let [package] = found.as_slice() else {
+        return Err(format!("{} has {} packages *{end}", folder.display(), found.len()).into());
+    };
+    let name = name_of(package)?;
+    let said = fs::read_to_string(folder.join(format!("{name}.sha256")))?;
+    if said != format!("{}  {name}\n", hash(package)?) {
+        return Err(format!("{name} is not the file that its hash was made of").into());
+    }
+    Ok(package.clone())
 }
 
 fn name_of(file: &Path) -> Result<String> {

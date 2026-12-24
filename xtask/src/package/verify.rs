@@ -3,18 +3,20 @@
 //! machine.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 
 use serde_json::{Value, json};
 
-use super::{folder, hash, macos, name_of, read, target};
+use super::{find, folder, hash, macos, name_of, read, target, windows};
 use crate::bundle::OLDEST;
 use crate::{Options, Result};
 
 /// The ends of the names of the packages for Linux.
 const LINUX: [&str; 3] = [".deb", ".rpm", ".tar.gz"];
+/// The same for Windows.
+const WINDOWS: [&str; 2] = [".msi", ".zip"];
 
 /// The images, and the end of the name of the package for each.
 const SYSTEMS: [(&str, &str); 6] = [
@@ -43,6 +45,8 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     let folder = folder(root, &target);
     let (reports, ends) = if target == macos::TARGET {
         (vec![on_this_mac(&folder)?], &[".dmg"][..])
+    } else if target.contains("-windows-") {
+        (vec![on_this_pc(root, &folder, &target)?], &WINDOWS[..])
     } else {
         (in_containers(&folder, &target)?, &LINUX[..])
     };
@@ -68,6 +72,46 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
         return Err(format!("{failures} checks of the packages failed").into());
     }
     Ok(())
+}
+
+/// Windows has one list of installed programs for a user, and the check starts
+/// the application, so nobody may work on the machine.
+fn on_this_pc(root: &Path, folder: &Path, target: &str) -> Result<Report> {
+    if !cfg!(windows) {
+        return Err("the packages for Windows can only be checked on Windows".into());
+    }
+    if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+        return Err("the check installs and removes Viareto, and needs VIARETO_TEST_SCREEN".into());
+    }
+    let package = find(folder, ".msi")?;
+    let archive = find(folder, ".zip")?;
+    let work = folder.join("checks");
+    let older = windows::older(root, target, &archive, &work)?;
+    let script = work.join("verify-windows.ps1");
+    // Windows PowerShell takes a file without this mark for the old code page.
+    let text = format!("\u{feff}{}", include_str!("verify-windows.ps1"));
+    fs::write(&script, text)?;
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-Package")
+        .arg(&package)
+        .arg("-Older")
+        .arg(&older)
+        .arg("-Archive")
+        .arg(&archive)
+        .arg("-Registration")
+        .arg(root.join(windows::REGISTRATION))
+        .args(["-Version", env!("CARGO_PKG_VERSION")])
+        // PowerShell 7 puts its own modules here, which this one cannot load.
+        .env_remove("PSModulePath")
+        .output()?;
+    fs::remove_dir_all(&work)?;
+    Ok(Report {
+        place: "this machine",
+        package: name_of(&package)?,
+        text: said(&output).replace("\r\n", "\n"),
+    })
 }
 
 /// The checks look into the image. They install it only where
@@ -124,28 +168,6 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
     }
     fs::remove_dir_all(&checks)?;
     Ok(reports)
-}
-
-/// The one package of a kind, with the hash that its file beside it says.
-fn find(folder: &Path, end: &str) -> Result<PathBuf> {
-    let mut found = Vec::new();
-    let entries = fs::read_dir(folder)
-        .map_err(|error| format!("{}: {error}; run cargo xtask package", folder.display()))?;
-    for entry in entries {
-        let path = entry?.path();
-        if name_of(&path)?.ends_with(end) {
-            found.push(path);
-        }
-    }
-    let [package] = found.as_slice() else {
-        return Err(format!("{} has {} packages *{end}", folder.display(), found.len()).into());
-    };
-    let name = name_of(package)?;
-    let said = fs::read_to_string(folder.join(format!("{name}.sha256")))?;
-    if said != format!("{}  {name}\n", hash(package)?) {
-        return Err(format!("{name} is not the file that its hash was made of").into());
-    }
-    Ok(package.clone())
 }
 
 /// Runs the checks in a container of their own, which goes away afterward.

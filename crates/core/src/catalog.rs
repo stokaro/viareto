@@ -656,7 +656,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "Sold in the Mac App Store, with a trial as a direct download.",
         platforms: [
             planned("Signed and notarized disk image; the Mac App Store", 40),
-            planned("Installer that registers the browser", 41),
+            built("Installer for one user, and an archive"),
             built("deb and rpm packages, and an archive"),
         ],
     },
@@ -826,6 +826,7 @@ mod tests {
                     "settings.store",
                     "settings.shortcuts",
                     "settings.first-run",
+                    "distribution.packages",
                 ],
             ),
             (

@@ -36,8 +36,10 @@ mod ui;
 mod window;
 
 use std::fmt;
+use std::path::Path;
+use std::time::Duration;
 
-use viareto_ui_model::{Extent, Frame, Key, Shell, Shortcut, Signal, Surface};
+use viareto_ui_model::{Alert, Extent, Frame, Key, Shell, Shortcut, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "WinUI 3";
@@ -105,6 +107,27 @@ pub fn look_for_display() -> Result<(), NoWindows> {
 /// do this once.
 pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), NoWindows> {
     shell::run(report)
+}
+
+/// Asks a question without any other window, and waits for the answer. Returns
+/// the key of the button, or nothing when the user closed the question or it
+/// could not be shown.
+pub fn ask(alert: &Alert) -> Option<Key> {
+    let message = tray::message(window::PROGRAM, alert);
+    let at = native::message::ask_here(&message).ok()??;
+    alert.buttons.get(at).map(|button| button.key.clone())
+}
+
+/// Ends the application that runs from this file, and waits for that. Returns
+/// whether none runs any more.
+pub fn end_running(program: &Path, limit: Duration) -> bool {
+    native::tray::end_running(program, limit)
+}
+
+/// Lets an installer that has to end the application start it again, with
+/// these arguments.
+pub fn come_back_after_update(arguments: &str) {
+    native::tray::come_back_after_update(arguments);
 }
 
 #[cfg(test)]
