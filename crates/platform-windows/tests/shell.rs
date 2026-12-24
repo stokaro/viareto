@@ -46,7 +46,8 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 31] = [
+    const CASES: [(&str, Uses, Case); 32] = [
+        ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         ("a setting is found", Uses::Hands, a_setting_is_found),
@@ -426,6 +427,18 @@ mod windows {
 
     /// Every control of the samples that the user sees is there, with the
     /// name of its key.
+    /// Another program can take the keyboard in the middle of a case. The next
+    /// one must not start with its keys.
+    fn no_key_stays_down(bench: &mut Bench) {
+        probe::hold(CONTROL);
+        probe::hold(SHIFT);
+        bench.settle();
+        assert!(probe::held().contains(&CONTROL) && probe::held().contains(&SHIFT));
+        probe::let_go_of_all();
+        bench.settle();
+        assert_eq!(probe::held(), []);
+    }
+
     fn the_samples_are_drawn(bench: &mut Bench) {
         for surface in FORMS {
             bench.open(surface, samples::content(surface));
@@ -1832,7 +1845,10 @@ mod windows {
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.
-            let mut run = || catch_unwind(AssertUnwindSafe(|| case(&mut bench)));
+            let mut run = || {
+                probe::let_go_of_all();
+                catch_unwind(AssertUnwindSafe(|| case(&mut bench)))
+            };
             let mut result = run();
             if uses == Uses::Hands
                 && result.is_err()
