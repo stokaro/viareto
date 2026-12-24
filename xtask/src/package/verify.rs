@@ -18,17 +18,29 @@ const LINUX: [&str; 3] = [".deb", ".rpm", ".tar.gz"];
 /// The same for Windows.
 const WINDOWS: [&str; 2] = [".msi", ".zip"];
 
-/// The images, and the end of the name of the package for each.
-const SYSTEMS: [(&str, &str); 6] = [
-    ("debian:13", ".deb"),
-    ("ubuntu:24.04", ".deb"),
-    ("ubuntu:26.04", ".deb"),
-    ("fedora:45", ".rpm"),
-    ("opensuse/tumbleweed", ".rpm"),
-    ("ubuntu:24.04", ".tar.gz"),
+/// The folder for what explains a failure: a picture of the screen, what the
+/// browsers got, and the settings, the history and the messages of Viareto.
+const KEPT: &str = "kept";
+
+/// The images, the end of the name of the package for each, and the session
+/// that links are opened in.
+const SYSTEMS: [(&str, &str, &str); 8] = [
+    ("debian:13", ".deb", "x11"),
+    ("ubuntu:24.04", ".deb", "x11"),
+    ("ubuntu:26.04", ".deb", "x11"),
+    ("fedora:45", ".rpm", "x11"),
+    ("opensuse/tumbleweed", ".rpm", "x11"),
+    ("ubuntu:24.04", ".tar.gz", "x11"),
+    ("fedora:45", ".rpm", "gnome"),
+    ("fedora:45", ".rpm", "plasma"),
 ];
 
-const FILES: [(&str, &str); 2] = [
+/// A rule for a second browser, and one for a browser that is not there.
+const SETTINGS: &str = include_str!("settings.json");
+
+const FILES: [(&str, &str); 4] = [
+    ("settings.json", SETTINGS),
+    ("session.sh", include_str!("session.sh")),
     ("verify.sh", include_str!("verify.sh")),
     ("click.sh", include_str!("click.sh")),
 ];
@@ -43,6 +55,10 @@ struct Report {
 pub fn verify(root: &Path, options: &Options) -> Result<()> {
     let target = target(options)?;
     let folder = folder(root, &target);
+    let kept = folder.join(KEPT);
+    if kept.exists() {
+        fs::remove_dir_all(&kept)?;
+    }
     let (reports, ends) = if target == macos::TARGET {
         (vec![on_this_mac(&folder)?], &[".dmg"][..])
     } else if target.contains("-windows-") {
@@ -69,7 +85,8 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     fs::write(&file, serde_json::to_string_pretty(&evidence)? + "\n")?;
     println!("{}", file.display());
     if failures > 0 {
-        return Err(format!("{failures} checks of the packages failed").into());
+        let kept = kept.display();
+        return Err(format!("{failures} checks of the packages failed, see {kept}").into());
     }
     Ok(())
 }
@@ -91,6 +108,10 @@ fn on_this_pc(root: &Path, folder: &Path, target: &str) -> Result<Report> {
     // Windows PowerShell takes a file without this mark for the old code page.
     let text = format!("\u{feff}{}", include_str!("verify-windows.ps1"));
     fs::write(&script, text)?;
+    let settings = work.join("settings.json");
+    fs::write(&settings, SETTINGS)?;
+    let kept = folder.join(KEPT);
+    fs::create_dir_all(&kept)?;
     let output = Command::new("powershell")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(&script)
@@ -103,14 +124,25 @@ fn on_this_pc(root: &Path, folder: &Path, target: &str) -> Result<Report> {
         .arg("-Registration")
         .arg(root.join(windows::REGISTRATION))
         .args(["-Version", env!("CARGO_PKG_VERSION")])
+        .arg("-Settings")
+        .arg(&settings)
+        .arg("-Kept")
+        .arg(&kept)
         // PowerShell 7 puts its own modules here, which this one cannot load.
         .env_remove("PSModulePath")
         .output()?;
     fs::remove_dir_all(&work)?;
+    this_machine(&package, said(&output).replace("\r\n", "\n"), &kept)
+}
+
+fn this_machine(package: &Path, text: String, kept: &Path) -> Result<Report> {
+    if !has_failed(&text) {
+        fs::remove_dir_all(kept)?;
+    }
     Ok(Report {
         place: "this machine",
-        package: name_of(&package)?,
-        text: said(&output).replace("\r\n", "\n"),
+        package: name_of(package)?,
+        text,
     })
 }
 
@@ -123,17 +155,20 @@ fn on_this_mac(folder: &Path) -> Result<Report> {
     let package = find(folder, ".dmg")?;
     let script = folder.join("verify-macos.sh");
     fs::write(&script, include_str!("verify-macos.sh"))?;
+    let settings = folder.join("verify-settings.json");
+    fs::write(&settings, SETTINGS)?;
+    let kept = folder.join(KEPT);
+    fs::create_dir_all(&kept)?;
     let output = Command::new("/bin/bash")
         .arg(&script)
         .arg(&package)
         .args([env!("CARGO_PKG_VERSION"), OLDEST])
+        .arg(&settings)
+        .arg(&kept)
         .output();
     fs::remove_file(&script)?;
-    Ok(Report {
-        place: "this machine",
-        package: name_of(&package)?,
-        text: said(&output?),
-    })
+    fs::remove_file(&settings)?;
+    this_machine(&package, said(&output?), &kept)
 }
 
 /// `docker` follows its own settings, such as `DOCKER_CONTEXT`. The files are
@@ -145,8 +180,8 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
         _ => return Err(format!("{target} has no containers").into()),
     };
     let mut packages = Vec::new();
-    for (image, end) in SYSTEMS {
-        packages.push((image, find(folder, end)?));
+    for (image, end, session) in SYSTEMS {
+        packages.push((image, session, find(folder, end)?));
     }
     let checks = folder.join("checks");
     fs::create_dir_all(&checks)?;
@@ -155,10 +190,12 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
     }
     let runs: Vec<_> = packages
         .into_iter()
-        .map(|(image, package)| {
+        .map(|(image, session, package)| {
             let checks = checks.clone();
+            let kept = folder.join(KEPT);
             thread::spawn(move || {
-                inside(image, platform, &checks, &package).map_err(|error| error.to_string())
+                let report = inside(image, session, platform, &checks, &package, &kept);
+                report.map_err(|error| error.to_string())
             })
         })
         .collect();
@@ -171,16 +208,32 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
 }
 
 /// Runs the checks in a container of their own, which goes away afterward.
-fn inside(image: &'static str, platform: &str, checks: &Path, package: &Path) -> Result<Report> {
+fn inside(
+    image: &'static str,
+    session: &str,
+    platform: &str,
+    checks: &Path,
+    package: &Path,
+    kept: &Path,
+) -> Result<Report> {
     let name = name_of(package)?;
     let container = read(
         Command::new("docker")
             .args(["create", "--quiet", "--platform", platform, image])
             .args(["sh", "/checks/verify.sh"])
             .arg(format!("/checks/{name}"))
-            .arg(env!("CARGO_PKG_VERSION")),
+            .args([env!("CARGO_PKG_VERSION"), session]),
     )?;
     let text = fill_and_run(&container, checks, package, &name);
+    if text.as_ref().is_ok_and(|text| has_failed(text)) {
+        let end = package.extension().unwrap_or_default().display();
+        let name = format!("{}-{session}-{end}", image.replace(['/', ':'], "-"));
+        fs::create_dir_all(kept)?;
+        let _ = Command::new("docker")
+            .args(["cp", "--quiet", &format!("{container}:/kept")])
+            .arg(kept.join(name))
+            .status();
+    }
     let _ = Command::new("docker")
         .args(["rm", "--force", "--volumes", &container])
         .stdout(Stdio::null())
@@ -218,6 +271,10 @@ fn said(output: &Output) -> String {
         ));
     }
     text
+}
+
+fn has_failed(text: &str) -> bool {
+    text.lines().any(|line| line.starts_with("FAILED "))
 }
 
 fn result(report: &Report) -> Value {

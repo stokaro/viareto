@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "primary": { "type": "browser", "browser": "@SECOND@" },
+  "links": { "expand": false },
+  "history": { "keep": true },
+  "rules": [
+    {
+      "id": "second",
+      "name": "The second browser",
+      "matchers": [{ "type": "domain", "values": ["second.example"] }],
+      "target": { "type": "browser", "browser": "@SECOND@" }
+    },
+    {
+      "id": "gone",
+      "name": "A browser that is not there",
+      "matchers": [{ "type": "domain", "values": ["gone.example"] }],
+      "target": { "type": "browser", "browser": "@GONE@" }
+    }
+  ]
+}
