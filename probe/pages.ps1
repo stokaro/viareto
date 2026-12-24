@@ -4,7 +4,6 @@ $all = Get-Content probe\pictures.ps1 -Raw
 Invoke-Expression $all.Substring(0, $all.IndexOf("cargo build -q"))
 "== rights"
 $utf8 = New-Object System.Text.UTF8Encoding $false
-[IO.File]::WriteAllText("$PWD\t\recorder.cs", $source, $utf8)
 (New-Object -ComObject Shell.Application).MinimizeAll()
 cargo build -q -p viareto -p viareto-cli 2>&1 | ForEach-Object { "$_" }
 $program = (Resolve-Path target\debug\viareto.exe).Path; $cli = (Resolve-Path target\debug\viareto-cli.exe).Path
@@ -26,15 +25,19 @@ $P = "$PWD\pages\z$([char]0x142)oty $([char]0x672c) #1 100%.html"; $X = "$PWD\pa
 [IO.File]::WriteAllText($X, '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Second page</title></head><body/></html>', $utf8)
 $json = @{ schema_version = 1; links = @{ expand = $false }; history = @{ keep = $true }; primary = @{ type = "browser"; browser = "Google Chrome" }; rules = @(@{ id = "a"; name = "Private"; matchers = @(@{ type = "prefix"; values = @("$PWD\private\") }); target = @{ type = "browser"; browser = "Microsoft Edge" } }) } | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText("$PWD\demo\settings.json", $json, $utf8); & $cli browsers
-function Titles { Start-Sleep 7; Get-Process chrome, msedge, viareto -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "    $($_.ProcessName) '$($_.MainWindowTitle)'" }; Shoot "$($script:n++)-screen" 0 0 $screen.Width $screen.Height; Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+$own = "$env:APPDATA\Viareto"; "  own folder $own, there: $(Test-Path $own)"; Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Filter '*iareto*' | ForEach-Object { "  $($_.FullName)" }
+New-Item $own -ItemType Directory -Force | Out-Null; Copy-Item demo\settings.json, demo\memory.json $own
+function Titles { Start-Sleep 7; Get-Process chrome, msedge, viareto -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "    $($_.ProcessName) '$($_.MainWindowTitle)'" }; $script:n++; Shoot "$($script:n)-screen" 0 0 $screen.Width $screen.Height; Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
 $script:n = 1
 "== HTML from the Explorer, nothing runs"; & explorer.exe $P; Titles
 "== XHTML"; & explorer.exe $X; Titles
 "== a rule"; & explorer.exe $V; Titles
-$app = Start-Process $program -ArgumentList "--resident" -PassThru; Start-Sleep 4
+Get-Process viareto -ErrorAction SilentlyContinue | Stop-Process -Force; $env:VIARETO_DATA_DIR = $own; $app = Start-Process $program -ArgumentList "--resident" -PassThru; Start-Sleep 4
 "== HTML, Viareto runs"; & explorer.exe $P; Titles
 "== a file that is not there"; & $program --open-link "$PWD\pages\gone page.html"; Titles
 "== a file link"; & $program --open-link "file:///$($V.Replace('\', '/').Replace(' ', '%20'))"; Titles
+"== an XHTML page that the user gives to Viareto"; Set-ItemProperty (New-Item "HKCU:\Software\Classes\.xhtml" -Force).PSPath '(default)' 'ViaretoHTML'; Start-Process $X; Titles
+"== the history"; Get-Content "$own\history.json"
 "== the command line"; & $cli route $P --json
 Stop-Process -Id $app.Id -Force; & $cli default-browser remove; & $cli default-browser
-Get-Content "$PWD\demo\history.json"
+Get-Content "$own\history.json"
