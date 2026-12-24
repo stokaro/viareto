@@ -339,8 +339,29 @@ pub fn set_alternative(arguments: &Parsed) -> Outcome {
 }
 
 fn set(which: Which, arguments: &Parsed) -> Outcome {
+    let target = browser(arguments)?;
+    configuration::change(|settings| match which {
+        Which::Primary => settings.primary = Some(target),
+        Which::Alternative => settings.alternative = target,
+    })?;
+    show(which, arguments)
+}
+
+pub fn begin_focus(arguments: &Parsed) -> Outcome {
+    let target = browser(arguments)?;
+    configuration::change(|settings| settings.begin_focus(target))?;
+    show(Which::Primary, arguments)
+}
+
+pub fn end_focus(arguments: &Parsed) -> Outcome {
+    configuration::change(Settings::end_focus)?;
+    show(Which::Primary, arguments)
+}
+
+/// The browser, or the picker, that the options name.
+fn browser(arguments: &Parsed) -> Result<Target, Failure> {
     let named = named(arguments)?;
-    let target = match (named, arguments.has("--prompt")) {
+    Ok(match (named, arguments.has("--prompt")) {
         (Some(_), true) => {
             return Err(Failure::Usage(
                 "--prompt and --app exclude each other".to_owned(),
@@ -360,12 +381,7 @@ fn set(which: Which, arguments: &Parsed) -> Outcome {
             }
             target
         }
-    };
-    configuration::change(|settings| match which {
-        Which::Primary => settings.primary = Some(target),
-        Which::Alternative => settings.alternative = target,
-    })?;
-    show(which, arguments)
+    })
 }
 
 fn show(which: Which, arguments: &Parsed) -> Outcome {
@@ -395,8 +411,13 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
             "name": name,
             "problem": problem,
         });
-        if matches!(which, Which::Alternative) {
-            document["key"] = json!(key);
+        match which {
+            Which::Primary => {
+                if let Some(focus) = settings.focus() {
+                    document["focus"] = json!({ "before": focus.before });
+                }
+            }
+            Which::Alternative => document["key"] = json!(key),
         }
         return Ok(pretty(&document));
     }
@@ -410,6 +431,9 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
             format!("Links open in {name} while the key {} is held.", key.key())
         }
     };
+    if matches!(which, Which::Primary) && settings.focus().is_some() {
+        text.push_str("\nThis lasts until the focus ends.");
+    }
     if let Some(problem) = problem {
         text.push_str(&format!("\nIt cannot be used: {problem}."));
     }

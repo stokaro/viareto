@@ -22,7 +22,7 @@ While the application runs, it listens for links in a folder of its own, with th
 
 On macOS and Linux only the user can read the files.
 
-Removing the application or its package leaves the settings, so that a later installation has them again. On macOS these are `~/Library/Application Support/Viareto` and `~/Library/Preferences/com.stokaro.viareto.plist`, and `~/Library/Containers/com.stokaro.viareto.safari` and `~/Library/Containers/com.stokaro.viareto.share` when the extensions for Safari and for the share menu have run. macOS makes a folder with the same name in `~/Library/Application Scripts` for each. To remove everything, choose "Delete Everything" first. On Windows the installer asks about the settings when it removes Viareto.
+Removing the application or its package leaves the settings, so that a later installation has them again. On macOS these are `~/Library/Application Support/Viareto` and `~/Library/Preferences/com.stokaro.viareto.plist`, and `com.stokaro.viareto.safari`, `com.stokaro.viareto.share` and `com.stokaro.viareto.shortcuts` in `~/Library/Containers` when the extensions for Safari, for the share menu and for Shortcuts have run. macOS makes a folder with the same name in `~/Library/Application Scripts` for each. To remove everything, choose "Delete Everything" first. On Windows the installer asks about the settings when it removes Viareto.
 
 ## Format
 
@@ -63,7 +63,7 @@ Removing the application or its package leaves the settings, so that a later ins
 }
 ```
 
-Every field but `schema_version` can be left out. [rules.md](rules.md) explains the conditions. `viareto-cli browsers` prints the identities. A destination has one of these types:
+Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) has changed the primary browser, `focus` has that browser as `primary` and the one from before as `before`. [rules.md](rules.md) explains the conditions. `viareto-cli browsers` prints the identities. A destination has one of these types:
 
 | `type` | Other fields |
 | --- | --- |

@@ -6,6 +6,7 @@ mod layers;
 mod notices;
 mod package;
 mod runtime;
+mod shortcuts;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

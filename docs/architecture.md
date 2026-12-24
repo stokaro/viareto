@@ -18,7 +18,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/system` | `viareto-system` | MIT | System calls that need no window: installed browsers and profiles, starting a browser, default-browser registration, the source app of a click, the clipboard, settings storage |
 | `crates/script` | `viareto-script` | MIT | Runs the users' scripts: the engine and what a script sees. No files, no network |
 | `crates/ui-model` | `viareto-ui-model` | MIT | Every window and menu as data, and what the user did as events. No dependencies |
-| `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu |
+| `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
@@ -90,6 +90,8 @@ How a link arrives differs by system, and the design follows it.
 On Windows and Linux the started program forwards the link to the application that runs already, and exits. Without one it becomes the application itself and stays, because a rule may want to ask, and that takes a window. Where it can show no window, it does the work and exits: on Linux without a display, on Windows without a desktop that somebody sees or without the files of WinUI beside the program. It looks for them before it takes the link.
 
 On every platform `viareto-cli` uses the same channel: for links that need the picker, and to say that it changed the settings. A start by the user is a message too, and the running application opens the settings for it. A resident program without windows refuses links for the picker and starts by the user, and they stay with the sender.
+
+On macOS the extension for [Shortcuts and Focus](shortcuts.md) uses the channel too. It may not read the settings or start a browser with a profile, so it sends a command of `viareto-cli`. The application runs the command and answers with the output.
 
 The program that the system starts gets `--open-link` and the link; nothing after that switch is read as an option. It hands the click to the resident application with the held keys and the activation token. A link must not open twice and must not get lost, so the hand-over has three steps, and only the last one moves the click:
 

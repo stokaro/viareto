@@ -6,7 +6,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 64 | 7 | 0 |
+| macOS | 66 | 5 | 0 |
 | Windows | 61 | 5 | 5 |
 | Linux | 62 | 4 | 5 |
 
@@ -119,13 +119,13 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Open the links in selected text<br>`integration.services` | Two system services open the links in selected text: directly, and with the prompt. | Built: Services menu entries | Not available: Windows has no system menu that hands selected text to another app | Not available: No desktop has a system menu that hands selected text to another app |
 | Send a page or link from inside a browser<br>`integration.browser-extension` | A toolbar button and context menu items in a browser extension send the current page or a link to the router. An option forces the prompt for them. | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Safari and for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers |
 | Take commands through a URL scheme<br>`integration.url-scheme` | A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser. | Built: Scheme in the application's property list | Built: Protocol registration | Built: Scheme handler in the desktop entry |
-| Change the primary browser with a focus mode<br>`integration.focus-filter` | A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards. | Planned ([#36](https://github.com/stokaro/viareto/issues/36)): Focus filter | Not available: Windows Focus has no interface for an app to change its settings with it | Not available: No desktop has a focus mode that apps can join |
+| Change the primary browser with a focus mode<br>`integration.focus-filter` | A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards. | Built: Focus filter, from macOS 13 on | Not available: Windows Focus has no interface for an app to change its settings with it | Not available: No desktop has a focus mode that apps can join |
 
 ## Automation
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Offer actions to the system's automation app<br>`automation.shortcuts` | Shortcuts actions open links in a chosen browser, get and set the primary and the alternative browser, start a browser or a profile, remove tracking parameters and read a rule's context file. | Planned ([#36](https://github.com/stokaro/viareto/issues/36)): Shortcuts actions through App Intents | Not available: Windows has no automation app that takes actions from other apps; the command-line program has the same operations | Not available: No desktop has an automation app that takes actions from other apps; the command-line program has the same operations |
+| Offer actions to the system's automation app<br>`automation.shortcuts` | Shortcuts actions open links in a chosen browser, get and set the primary and the alternative browser, start a browser or a profile, remove tracking parameters and read a rule's context file. | Built: Shortcuts actions through App Intents, from macOS 13 on | Not available: Windows has no automation app that takes actions from other apps; the command-line program has the same operations | Not available: No desktop has an automation app that takes actions from other apps; the command-line program has the same operations |
 | Do the same from the command line<br>`automation.command-line` | The primary and the alternative browser can be changed from the command line through the system's settings tool. | Built: viareto-cli | Built: viareto-cli | Built: viareto-cli |
 
 ## Settings

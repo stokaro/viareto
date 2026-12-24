@@ -11,6 +11,9 @@
 //! the click. A sender that gives up before it still owns the click, and a
 //! resident that waits for it in vain forgets the click.
 //!
+//! Another part of Viareto can ask for a command in the same way. The resident
+//! runs it after the last step and answers with what it printed.
+//!
 //! The socket is a file in a folder of the user, on Windows too, so the
 //! permissions of the folder keep other users out.
 
@@ -138,6 +141,36 @@ impl Click {
     }
 }
 
+/// A command of `viareto-cli` that another part of Viareto asks for, because
+/// it may not do much itself. The extension for the Shortcuts app is one, and
+/// its messages are in `crates/platform-macos/shortcuts/Application.swift`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Call {
+    version: u32,
+    /// The arguments, with the name of the command first.
+    pub command: Vec<String>,
+    /// What the command reads from its standard input.
+    #[serde(default)]
+    pub input: String,
+}
+
+/// What a command did.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Answer {
+    /// The exit status. Zero says that everything was done.
+    pub status: i32,
+    pub output: String,
+    pub problem: String,
+}
+
+type Answering = Arc<dyn Fn(Call) -> Answer + Send + Sync>;
+
+/// What comes in.
+enum Message {
+    Click(Click),
+    Call(Call),
+}
+
 /// What became of a click that was sent.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Sent {
@@ -237,10 +270,10 @@ fn line(stream: &UnixStream, limit: u64) -> io::Result<String> {
 }
 
 /// The one application of a user that takes the clicks.
-#[derive(Debug)]
 pub struct Resident {
     listener: UnixListener,
     has_windows: bool,
+    answering: Option<Answering>,
     door: Door,
     /// Held as long as the application runs. The system lets go of it even
     /// after a crash, which a socket file does not show.
@@ -276,6 +309,7 @@ impl Resident {
         Ok(Some(Resident {
             listener,
             has_windows: true,
+            answering: None,
             door: Door {
                 folder: folder.to_owned(),
                 is_closed: Arc::default(),
@@ -293,6 +327,15 @@ impl Resident {
         }
     }
 
+    /// Runs commands for other parts of Viareto. Without this a call is
+    /// refused.
+    pub fn answering(self, answer: impl Fn(Call) -> Answer + Send + Sync + 'static) -> Resident {
+        Resident {
+            answering: Some(Arc::new(answer)),
+            ..self
+        }
+    }
+
     pub fn door(&self) -> Door {
         self.door.clone()
     }
@@ -306,11 +349,18 @@ impl Resident {
                 Ok((stream, _)) => {
                     let take = Arc::clone(&take);
                     let has_windows = self.has_windows;
+                    let answering = self.answering.clone();
                     let is_closed = Arc::clone(&self.door.is_closed);
                     thread::spawn(move || {
-                        // A sender that went away has kept its click.
-                        if let Ok(click) = accept(&stream, has_windows, &is_closed) {
-                            take(click);
+                        let message = accept(&stream, has_windows, answering.is_some(), &is_closed);
+                        match (message, answering) {
+                            (Ok(Message::Click(click)), _) => take(click),
+                            (Ok(Message::Call(call)), Some(answer)) => {
+                                // Whoever asked may not wait any more.
+                                let _ = say(&stream, &answer(call));
+                            }
+                            // A sender that went away has kept its click.
+                            _ => {}
                         }
                     });
                 }
@@ -380,15 +430,40 @@ fn clear(folder: &Path) -> Result<Vec<String>, PortError> {
     Ok(removed)
 }
 
+fn say(stream: &UnixStream, answer: &Answer) -> io::Result<()> {
+    let mut text = serde_json::to_string(answer)?;
+    text.push('\n');
+    write(stream, &text)
+}
+
+fn message(text: &str) -> io::Result<Message> {
+    let value: serde_json::Value = serde_json::from_str(text)?;
+    let message = if value.get("command").is_some() {
+        Message::Call(serde_json::from_value(value)?)
+    } else {
+        Message::Click(serde_json::from_value(value)?)
+    };
+    let (Message::Click(Click { version, .. }) | Message::Call(Call { version, .. })) = &message;
+    if *version != VERSION {
+        return Err(io::Error::other("a message of another version"));
+    }
+    Ok(message)
+}
+
 /// The resident's side of the three steps.
-fn accept(stream: &UnixStream, has_windows: bool, is_closed: &AtomicBool) -> io::Result<Click> {
+fn accept(
+    stream: &UnixStream,
+    has_windows: bool,
+    answers: bool,
+    is_closed: &AtomicBool,
+) -> io::Result<Message> {
     stream.set_read_timeout(Some(RESIDENT_PATIENCE))?;
     stream.set_write_timeout(Some(RESIDENT_PATIENCE))?;
-    let click: Click = serde_json::from_str(&line(stream, LIMIT)?)?;
-    if click.version != VERSION {
-        return Err(io::Error::other("a click of another version"));
+    let message = message(&line(stream, LIMIT)?)?;
+    if matches!(message, Message::Call(_)) && !answers {
+        return Err(io::Error::other("a call that nobody answers"));
     }
-    if click.needs_window() && !has_windows {
+    if matches!(&message, Message::Click(click) if click.needs_window()) && !has_windows {
         write(stream, &format!("{NO_WINDOWS}\n"))?;
         return Err(io::Error::other("a click for a window"));
     }
@@ -398,7 +473,7 @@ fn accept(stream: &UnixStream, has_windows: bool, is_closed: &AtomicBool) -> io:
     }
     write(stream, &format!("{READY}{}\n", std::process::id()))?;
     if line(stream, 64)? == YOURS {
-        Ok(click)
+        Ok(message)
     } else {
         Err(io::Error::other("the sender did not let go"))
     }
@@ -510,6 +585,67 @@ mod tests {
         let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
         assert_eq!(got, plain);
         assert_eq!(got.channel, Channel::CommandLine);
+        assert!(clicks.try_recv().is_err());
+    }
+
+    /// The three steps from the other side, as the extension for the
+    /// Shortcuts app does them.
+    fn call(folder: &Path, text: &str) -> io::Result<Answer> {
+        let stream = UnixStream::connect(folder.join(SOCKET))?;
+        write(&stream, &format!("{text}\n"))?;
+        assert!(line(&stream, 64)?.starts_with(READY));
+        write(&stream, &format!("{YOURS}\n"))?;
+        Ok(serde_json::from_str(&line(&stream, LIMIT)?)?)
+    }
+
+    #[test]
+    fn a_command_is_answered() {
+        let folder = tempfile::tempdir().unwrap();
+        let (sender, clicks) = mpsc::channel();
+        let resident = Resident::start(folder.path()).unwrap().unwrap();
+        let resident = resident.answering(|call| Answer {
+            status: 2,
+            output: call.command.join("\n"),
+            problem: call.input,
+        });
+        thread::spawn(move || {
+            resident.run(move |click| {
+                let _ = sender.send(click);
+            })
+        });
+        let text = r#"{"version":4,"command":["primary","--json"],"input":"ü\n"}"#;
+        let answer = call(folder.path(), text).unwrap();
+        assert_eq!(
+            (answer.status, &*answer.output, &*answer.problem),
+            (2, "primary\n--json", "ü\n")
+        );
+        // The version and the socket are written in the extension too.
+        assert!(text.contains(&format!("\"version\":{VERSION},")));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let code = "crates/platform-macos/shortcuts/Application.swift";
+        let code = fs::read_to_string(root.join(code)).unwrap();
+        assert!(code.contains(&format!("let version = {VERSION}\n")));
+        let rights = "apps/viareto/macos/Shortcuts.entitlements";
+        let rights = fs::read_to_string(root.join(rights)).unwrap();
+        for text in [code, rights] {
+            assert!(text.contains(&format!(
+                "\"/Library/Application Support/Viareto/run/{SOCKET}\""
+            )));
+        }
+        assert!(call(folder.path(), &text.replace(":4,", ":3,")).is_err());
+        assert!(clicks.try_recv().is_err());
+        // Clicks go on as before.
+        let sent = click("https://a.example/");
+        assert_eq!(send(folder.path(), &sent), Sent::Taken);
+        assert_eq!(clicks.recv_timeout(RESIDENT_PATIENCE).unwrap(), sent);
+    }
+
+    #[test]
+    fn a_command_is_refused_where_nobody_answers() {
+        let folder = tempfile::tempdir().unwrap();
+        let clicks = resident(folder.path());
+        let text = r#"{"version":4,"command":["primary"]}"#;
+        assert!(call(folder.path(), text).is_err());
         assert!(clicks.try_recv().is_err());
     }
 
@@ -648,7 +784,7 @@ mod tests {
         let sent = send(folder.path(), &click("https://a.example/"));
         assert!(matches!(sent, Sent::Refused(_)), "{sent:?}");
         let (stream, _) = listener.accept().unwrap();
-        assert!(accept(&stream, true, &AtomicBool::new(false)).is_err());
+        assert!(accept(&stream, true, false, &AtomicBool::new(false)).is_err());
     }
 
     #[test]

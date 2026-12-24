@@ -8,20 +8,24 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Options, Result, cargo, extension, run, target_folder};
+use crate::{Options, Result, cargo, extension, run, shortcuts, target_folder};
 
 const INFO: &str = "apps/viareto/macos/Info.plist";
 const ICON: &str = "apps/viareto/macos/Viareto.icns";
 const SAFARI_INFO: &str = "apps/viareto/macos/Safari.plist";
 const SHARE_INFO: &str = "apps/viareto/macos/Share.plist";
+const SHORTCUTS_INFO: &str = "apps/viareto/macos/Shortcuts.plist";
 /// What the extensions may do.
 const RIGHTS: &str = "apps/viareto/macos/Extension.entitlements";
+const SHORTCUTS_RIGHTS: &str = "apps/viareto/macos/Shortcuts.entitlements";
 const SAFARI_PROGRAM: &str = "viareto-safari";
 const SAFARI: &str = "Contents/PlugIns/ViaretoSafari.appex";
 /// The program of the extension for the share menu, and the crate with it.
 pub const SHARE_PROGRAM: &str = "viareto-share";
 pub const SHARE_CRATE: &str = "viareto-platform-macos";
 const SHARE: &str = "Contents/PlugIns/ViaretoShare.appex";
+/// macOS looks for an extension of the newer kind in this folder.
+const SHORTCUTS: &str = "Contents/Extensions/ViaretoShortcuts.appex";
 /// The desktop program is the one that the bundle starts.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
 /// The oldest macOS for the programs. The property lists say the same.
@@ -80,6 +84,10 @@ pub fn assemble(root: &Path, programs: &Path, architectures: &[&str], bundle: &P
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
     share(root, programs, &bundle.join(SHARE))?;
+    let shortcuts = bundle.join(SHORTCUTS).join("Contents");
+    shortcuts::build(root, architectures, &shortcuts)?;
+    fs::copy(root.join(ICON), shortcuts.join("Resources/Viareto.icns"))?;
+    write_info(root, SHORTCUTS_INFO, &shortcuts)?;
     safari(root, architectures, &bundle.join(SAFARI))
 }
 
@@ -134,13 +142,16 @@ pub enum Signature {
 
 /// Signs from the inside to the outside.
 pub fn sign(root: &Path, bundle: &Path, signature: &Signature) -> Result<()> {
-    let [safari, share] = [SAFARI, SHARE].map(|extension| bundle.join(extension));
-    let rights = root.join(RIGHTS);
+    let [safari, share, shortcuts] =
+        [SAFARI, SHARE, SHORTCUTS].map(|extension| bundle.join(extension));
+    let [rights, of_shortcuts] = [RIGHTS, SHORTCUTS_RIGHTS].map(|file| root.join(file));
     let rights = rights.to_str().ok_or("the path is not UTF-8")?;
+    let of_shortcuts = of_shortcuts.to_str().ok_or("the path is not UTF-8")?;
     let program = bundle.join("Contents/MacOS/viareto-cli");
     for (what, more) in [
         (safari.as_path(), &["--entitlements", rights][..]),
         (&share, &["--entitlements", rights]),
+        (&shortcuts, &["--entitlements", of_shortcuts]),
         (&program, &[]),
         (bundle, &[]),
     ] {
@@ -190,10 +201,14 @@ mod tests {
     use super::*;
 
     fn says_oldest(info: &str) -> bool {
+        says(info, OLDEST)
+    }
+
+    fn says(info: &str, oldest: &str) -> bool {
         let after = info.split("<key>LSMinimumSystemVersion</key>").nth(1);
         after.is_some_and(|rest| {
             rest.trim_start()
-                .starts_with(&format!("<string>{OLDEST}</string>"))
+                .starts_with(&format!("<string>{oldest}</string>"))
         })
     }
 
@@ -230,9 +245,10 @@ mod tests {
     fn the_extensions_belong_to_the_application() {
         let root = crate::workspace_root().unwrap();
         // macOS takes only an identifier that begins with the application's.
-        for (info, values) in [
+        for (info, oldest, values) in [
             (
                 SAFARI_INFO,
+                OLDEST,
                 [
                     "com.stokaro.viareto.safari",
                     "com.apple.Safari.web-extension",
@@ -241,16 +257,26 @@ mod tests {
             ),
             (
                 SHARE_INFO,
+                OLDEST,
                 [
                     "com.stokaro.viareto.share",
                     "com.apple.share-services",
                     SHARE_PROGRAM,
                 ],
             ),
+            (
+                SHORTCUTS_INFO,
+                shortcuts::OLDEST,
+                [
+                    "com.stokaro.viareto.shortcuts",
+                    "com.apple.appintents-extension",
+                    shortcuts::PROGRAM,
+                ],
+            ),
         ] {
             let info = fs::read_to_string(root.join(info)).unwrap();
             let info = filled(&info, "0.1.0-dev").unwrap();
-            assert!(says_oldest(&info));
+            assert!(says(&info, oldest));
             for value in values.into_iter().chain(["0.1.0"]) {
                 assert!(
                     info.contains(&format!("<string>{value}</string>")),
@@ -267,8 +293,10 @@ mod tests {
         let info = fs::read_to_string(root.join(SHARE_INFO)).unwrap();
         assert!(class.contains("#[name = \"ViaretoShare\"]"));
         assert!(info.contains("<string>ViaretoShare</string>"));
-        let rights = fs::read_to_string(root.join(RIGHTS)).unwrap();
-        assert!(rights.contains("com.apple.security.app-sandbox"));
+        for rights in [RIGHTS, SHORTCUTS_RIGHTS] {
+            let rights = fs::read_to_string(root.join(rights)).unwrap();
+            assert!(rights.contains("com.apple.security.app-sandbox"));
+        }
     }
 
     #[test]

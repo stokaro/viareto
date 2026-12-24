@@ -210,6 +210,23 @@ const COMMANDS: &[Command] = &[
         run: opening::set_alternative,
     },
     Command {
+        name: "focus begin",
+        about: "Choose another primary browser for a while",
+        details: "The browser from before comes back with `focus end`. From one focus to the next it\n\
+                  stays known. On macOS the Focus filter of Viareto does this.",
+        operands: Operands::None,
+        options: &[APP, PROFILE, PRIVATE, TO_PICKER, JSON],
+        run: opening::begin_focus,
+    },
+    Command {
+        name: "focus end",
+        about: "Return to the primary browser from before the focus",
+        details: "A primary browser that you have chosen since then stays.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: opening::end_focus,
+    },
+    Command {
         name: "default-browser",
         about: "Show which app opens web links",
         details: "",
@@ -304,8 +321,8 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "context",
         about: "Show what a rule's program got to know about a link",
-        details: "For a program or a script that a rule runs. Its argument {context} is the file. In a\n\
-                  shell script this is the link:\n\n  link=$(viareto-cli context \"$1\" --link)",
+        details: "For a program or a script that a rule runs. Its argument {context} is the file. A\n\
+                  - reads the standard input. In a shell script this is the link:\n\n  link=$(viareto-cli context \"$1\" --link)",
         operands: Operands::One(FILE),
         options: &[
             Opt {

@@ -38,7 +38,7 @@ cargo xtask check
 | `crates/core` | The link pipeline, rules, catalogs, settings and the feature ledger. No toolkit, no system calls |
 | `crates/system` | System calls without a window: browsers, profiles, launching, default-browser registration, source app, clipboard |
 | `crates/ui-model` | Every window and menu as data, for each platform's native controls |
-| `crates/platform-macos` | The AppKit shell, and the extension for the [share menu](docs/share-menu.md) |
+| `crates/platform-macos` | The AppKit shell, and the extensions for the [share menu](docs/share-menu.md) and for [Shortcuts](docs/shortcuts.md) |
 | `crates/platform-windows` | The Windows shell |
 | `crates/platform-linux` | The GTK and libadwaita shell |
 | `apps/viareto` | The desktop program |

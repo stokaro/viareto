@@ -575,7 +575,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Change the primary browser with a focus mode",
         reference: "A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards.",
         platforms: [
-            planned("Focus filter", 36),
+            built("Focus filter, from macOS 13 on"),
             unavailable("Windows Focus has no interface for an app to change its settings with it"),
             unavailable("No desktop has a focus mode that apps can join"),
         ],
@@ -586,7 +586,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Offer actions to the system's automation app",
         reference: "Shortcuts actions open links in a chosen browser, get and set the primary and the alternative browser, start a browser or a profile, remove tracking parameters and read a rule's context file.",
         platforms: [
-            planned("Shortcuts actions through App Intents", 36),
+            built("Shortcuts actions through App Intents, from macOS 13 on"),
             unavailable(
                 "Windows has no automation app that takes actions from other apps; the command-line program has the same operations",
             ),
@@ -756,6 +756,8 @@ mod tests {
                     "integration.share",
                     "integration.services",
                     "integration.url-scheme",
+                    "integration.focus-filter",
+                    "automation.shortcuts",
                     "automation.command-line",
                     "settings.window",
                     "settings.store",
