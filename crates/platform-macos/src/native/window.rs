@@ -494,6 +494,11 @@ impl Window {
                 root.layoutSubtreeIfNeeded();
                 form::scroll_to(&root, scrolled);
             }
+            let reveals = old.map_or(&[][..], |old| form.reveals(old));
+            if !reveals.is_empty() {
+                root.layoutSubtreeIfNeeded();
+                form::show(&root, reveals);
+            }
         }
     }
 

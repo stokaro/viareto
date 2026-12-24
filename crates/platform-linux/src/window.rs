@@ -24,6 +24,8 @@ use crate::tray;
 const NARROW: f64 = 560.0;
 /// The least width of a window with one page.
 const EDITOR: i32 = 480;
+/// What stays free above and below the rows of an answer.
+const AROUND: f64 = 12.0;
 
 pub struct Window {
     pub frame: Frame,
@@ -361,6 +363,9 @@ impl Rows {
         }
         self.fit(window);
         self.reveal(window, &form.page);
+        if let (Content::Form(old), Some(body)) = (&before.content, &self.body) {
+            show_rows(&body.root, form.reveals(old));
+        }
     }
 
     /// Scrolls to the row that the user chose in the search and gives it the
@@ -399,6 +404,33 @@ impl Rows {
             field::stack_buttons(&body.root);
         }
     }
+}
+
+/// Scrolls as little as it takes to have the rows in view, once they have
+/// their size.
+fn show_rows(root: &gtk::ScrolledWindow, rows: &[Key]) {
+    if rows.is_empty() {
+        return;
+    }
+    let rows = rows.to_vec();
+    let is_drawn = Cell::new(false);
+    root.add_tick_callback(move |root, _| {
+        if !is_drawn.replace(true) {
+            return glib::ControlFlow::Continue;
+        }
+        let place = root.vadjustment();
+        let areas = rows
+            .iter()
+            .filter_map(|row| form::find(root, row.as_str())?.compute_bounds(root));
+        let edges = areas.map(|area| {
+            let top = place.value() + f64::from(area.y());
+            (top, top + f64::from(area.height()))
+        });
+        if let Some((top, bottom)) = edges.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
+            place.clamp_page(top - AROUND, bottom + AROUND);
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 /// Scrolls to where the page was, once the new rows have their size.

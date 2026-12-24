@@ -460,6 +460,7 @@ impl Window {
             search: (platform != Platform::Macos)
                 .then(|| Search::new("Find a setting", "No setting has these words")),
             buttons: Vec::new(),
+            reveal: None,
         };
         let dialog = self
             .open

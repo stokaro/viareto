@@ -31,9 +31,9 @@ mod windows {
     use viareto_ui_model::{
         self as ui, Accepts, Action, Alert, Button, ButtonRole, Change, Choice, Content, Control,
         Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Listened,
-        Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Row, Screen, Section,
-        Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind, Tone, Tray,
-        samples,
+        Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Reveal, Row, Screen,
+        Section, Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind,
+        Tone, Tray, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -46,11 +46,16 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 32] = [
+    const CASES: [(&str, Uses, Case); 33] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         ("a setting is found", Uses::Hands, a_setting_is_found),
+        (
+            "an answer comes into view",
+            Uses::Hands,
+            an_answer_comes_into_view,
+        ),
         (
             "a window keeps its size",
             Uses::Reader,
@@ -364,6 +369,7 @@ mod windows {
             page: "only".into(),
             search: None,
             buttons: Vec::new(),
+            reveal: None,
         }
     }
 
@@ -510,6 +516,66 @@ mod windows {
         assert!(bench.probe.has_text("No setting has these words"));
         probe::keys(&[RETURN]);
         bench.quiet();
+    }
+
+    /// Many rows, and the answer to what the user did in some of them.
+    fn answered(turn: usize, rows: &[&str]) -> Form {
+        let fields = (0..30).map(|at| text(&format!("field-{at}"), "text"));
+        let mut form = form(fields.collect());
+        form.reveal = (turn > 0).then(|| Reveal {
+            rows: rows.iter().map(|row| Key::new(*row)).collect(),
+            turn,
+        });
+        form
+    }
+
+    fn an_answer_comes_into_view(bench: &mut Bench) {
+        let sees = |bench: &Bench, key: &str| {
+            let [_, top, _, bottom] = bench.probe.bounds(SETTINGS, key).expect("a row");
+            let [_, start, _, end] = bench.probe.frame(SETTINGS).expect("a window");
+            top >= start && bottom <= end && top < bottom
+        };
+        // The reader learns of the new place with one of the next pictures.
+        let wait_for = |bench: &Bench, keys: &[&str]| {
+            let start = Instant::now();
+            while !keys.iter().all(|key| sees(bench, key)) {
+                let has_time = start.elapsed() < Duration::from_secs(5);
+                let places = keys.iter().map(|key| bench.probe.bounds(SETTINGS, key));
+                assert!(
+                    has_time,
+                    "{keys:?} are at {:?} in {:?}",
+                    places.collect::<Vec<_>>(),
+                    bench.probe.frame(SETTINGS)
+                );
+                bench.settle();
+            }
+        };
+        bench.open(SETTINGS, Content::Form(answered(0, &[])));
+        bench.probe.resize(SETTINGS, 700.0, 500.0);
+        bench.settle();
+        assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
+        assert!(bench.probe.focus(SETTINGS, "field-1"));
+        // WinUI brings the field into view a little after it got the keyboard.
+        bench.settle();
+
+        bench.update(answered(1, &["field-27", "field-28"]), None);
+        wait_for(bench, &["field-27", "field-28"]);
+        assert!(!sees(bench, "field-1"));
+        assert_eq!(bench.probe.focused().as_deref(), Some("field-1"));
+
+        // The page moves for a new answer only, and not when it is in view.
+        let place = bench.probe.bounds(SETTINGS, "field-28");
+        let mut other = answered(1, &["field-27", "field-28"]);
+        other.pages[0].sections[0].rows[3] = text("field-3", "another text");
+        bench.update(other, None);
+        assert_eq!(bench.probe.bounds(SETTINGS, "field-28"), place);
+        bench.update(answered(2, &["field-28"]), None);
+        assert_eq!(bench.probe.bounds(SETTINGS, "field-28"), place);
+
+        // The first rows count when there is no room for all.
+        bench.update(answered(3, &["field-2", "field-29"]), None);
+        wait_for(bench, &["field-2"]);
+        assert!(!sees(bench, "field-29"));
     }
 
     fn a_window_keeps_its_size(bench: &mut Bench) {

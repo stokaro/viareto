@@ -13,6 +13,19 @@ pub struct Form {
     pub buttons: Vec<Button>,
     /// The search for a row, where the settings of the platform have one.
     pub search: Option<Search>,
+    /// The rows with the answer to what the user just did.
+    pub reveal: Option<Reveal>,
+}
+
+/// Rows that a shell brings into view when this changes. The keyboard stays
+/// where it is, and the page does not move when they are there already.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reveal {
+    /// From the top to the bottom. The first ones count when the window has no
+    /// room for all of them.
+    pub rows: Vec<Key>,
+    /// Another number asks again for the same rows.
+    pub turn: usize,
 }
 
 /// The field that finds a row on any page, see [`Form::find`].
@@ -168,6 +181,14 @@ pub struct Item {
 }
 
 impl Form {
+    /// The rows to bring into view when this form follows on `old`.
+    pub fn reveals(&self, old: &Form) -> &[Key] {
+        match &self.reveal {
+            Some(reveal) if self.reveal != old.reveal => &reveal.rows,
+            _ => &[],
+        }
+    }
+
     /// The rows that have every word of the text, in any order and also as a
     /// part of a longer word. Those with all of them in the label come first.
     /// The other places are the words of the row, the title of its section and
@@ -362,6 +383,7 @@ mod tests {
             ],
             search: Some(Search::new("Find a setting", "Nothing")),
             buttons: Vec::new(),
+            reveal: None,
         };
         let find = |text: &str| -> Vec<(&str, &str)> {
             let found = form.find(text).into_iter();

@@ -30,8 +30,8 @@ mod linux {
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
         Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, Modifier, Page, Picker,
-        Record, Reorder, Row, Screen, Section, Shell as _, Signal, Surface, Table, TextField,
-        TextKind, Tone, Tray, samples,
+        Record, Reorder, Reveal, Row, Screen, Section, Shell as _, Signal, Surface, Table,
+        TextField, TextKind, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -188,6 +188,7 @@ mod linux {
             page: "only".into(),
             search: None,
             buttons: Vec::new(),
+            reveal: None,
         }
     }
 
@@ -362,6 +363,49 @@ mod linux {
             let lines = bench.probe.read(SETTINGS).1;
             lines.iter().any(|line| line.contains(empty))
         });
+    }
+
+    /// Many rows, and the answer to what the user did in some of them.
+    fn answered(turn: usize, rows: &[&str]) -> Form {
+        let fields = (0..30).map(|at| text(&format!("field-{at}"), "text"));
+        let mut form = form(fields.collect());
+        form.reveal = (turn > 0).then(|| Reveal {
+            rows: rows.iter().map(|row| Key::new(*row)).collect(),
+            turn,
+        });
+        form
+    }
+
+    fn an_answer_comes_into_view(bench: &mut Bench) {
+        let sees = |bench: &Bench, key: &str| {
+            let [_, top, _, height] = bench.probe.bounds(SETTINGS, key).expect("a row");
+            let [_, _, _, room] = bench.probe.area(SETTINGS).expect("a window");
+            top >= 0 && top + height <= room
+        };
+        bench.open(SETTINGS, Content::Form(answered(0, &[])));
+        bench.probe.resize(SETTINGS, 700, 500);
+        bench.settle();
+        assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
+        assert!(bench.probe.focus(SETTINGS, "field-1"));
+
+        bench.update(answered(1, &["field-27", "field-28"]), None);
+        assert!(sees(bench, "field-27") && sees(bench, "field-28"));
+        assert!(!sees(bench, "field-1"));
+        let focused = bench.probe.focused(SETTINGS);
+        assert_eq!(focused.map(|(key, _)| key).as_deref(), Some("field-1"));
+
+        // The page moves for a new answer only, and not when it is in view.
+        let place = bench.probe.bounds(SETTINGS, "field-28");
+        let mut other = answered(1, &["field-27", "field-28"]);
+        other.pages[0].sections[0].rows[3] = text("field-3", "another text");
+        bench.update(other, None);
+        assert_eq!(bench.probe.bounds(SETTINGS, "field-28"), place);
+        bench.update(answered(2, &["field-28"]), None);
+        assert_eq!(bench.probe.bounds(SETTINGS, "field-28"), place);
+
+        // The first rows count when there is no room for all.
+        bench.update(answered(3, &["field-2", "field-29"]), None);
+        assert!(sees(bench, "field-2") && !sees(bench, "field-29"));
     }
 
     fn a_window_keeps_its_size(bench: &mut Bench) {
@@ -1398,11 +1442,12 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 25] = [
+        let tests: [(&str, Test); 26] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
             ("a_setting_is_found", a_setting_is_found),
+            ("an_answer_comes_into_view", an_answer_comes_into_view),
             ("a_window_keeps_its_size", a_window_keeps_its_size),
             (
                 "a_switch_goes_back_when_nothing_changed",
