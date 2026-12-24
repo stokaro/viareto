@@ -53,27 +53,42 @@ pub fn by_user() -> ExitCode {
     }
 }
 
-/// Another Viareto runs. macOS can still start this copy for a link, when
-/// the two are in different places. It passes its links on and ends.
+/// Another Viareto runs. macOS can still start this copy, when the two are in
+/// different places. It passes its links on and ends. Without a link the user
+/// started it, and the other one shows its settings.
 #[cfg(target_os = "macos")]
 fn beside() -> ExitCode {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::Duration;
+    use viareto_system::handover::Click;
     use viareto_ui_model::Shell as _;
 
     use crate::app::source;
     use crate::click;
 
+    /// A link that started the program is here before that, nearly always.
+    const SOON: Duration = Duration::from_millis(500);
+    /// Another link can still come within this time.
+    const LATE: Duration = Duration::from_millis(1500);
+
     report(&["another Viareto is running, so this one ends".to_owned()]);
-    let result = shell::run(|signal| match signal {
+    let has_link = Arc::new(AtomicBool::new(false));
+    let result = shell::run(move |signal| match signal {
         Signal::Started => {
-            // The link comes within this time, if there is one.
-            thread::spawn(|| {
-                thread::sleep(Duration::from_secs(2));
+            let has_link = Arc::clone(&has_link);
+            thread::spawn(move || {
+                thread::sleep(SOON);
+                if !has_link.load(Ordering::Relaxed) {
+                    click::hand_over(&Click::from_start(None));
+                }
+                thread::sleep(LATE);
                 DesktopShell.quit();
             });
         }
         Signal::Arrived(arrived) => {
+            has_link.store(true, Ordering::Relaxed);
             let files = arrived
                 .files
                 .iter()
