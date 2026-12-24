@@ -98,7 +98,7 @@ impl FileStore {
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
             Record::Settings => &self.settings,
-            Record::History | Record::Memory => &self.state,
+            Record::History | Record::Memory | Record::Waiting => &self.state,
         };
         folder.join(record.file_name())
     }
@@ -490,6 +490,7 @@ mod tests {
             "settings.json",
             "settings.json.damaged-1",
             "viareto.lock",
+            "waiting.json",
         ];
         assert_eq!(removed, expected.map(Path::new));
         let mut left: Vec<_> = fs::read_dir(&home)

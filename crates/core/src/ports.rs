@@ -574,16 +574,24 @@ pub enum Record {
     History,
     /// See [`crate::memory`].
     Memory,
+    /// See [`crate::waiting`].
+    Waiting,
 }
 
 impl Record {
-    pub const ALL: [Record; 3] = [Record::Settings, Record::History, Record::Memory];
+    pub const ALL: [Record; 4] = [
+        Record::Settings,
+        Record::History,
+        Record::Memory,
+        Record::Waiting,
+    ];
 
     pub const fn file_name(self) -> &'static str {
         match self {
             Record::Settings => "settings.json",
             Record::History => "history.json",
             Record::Memory => "memory.json",
+            Record::Waiting => "waiting.json",
         }
     }
 }

@@ -51,7 +51,9 @@ pub use form::{
 };
 pub use menu::{Alternate, Command, Entry, Submenu, Tray};
 pub use part::{Accepts, Part};
-pub use picker::{Held, Picker, PickerAction, PickerEntry};
+pub use picker::{
+    Check, Held, Picker, PickerAction, PickerEntry, Spot, Step, Waiting, WaitingLink,
+};
 pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};
 pub use shell::{Arrived, Extent, Listened, Origin, Piece, Selected, Sender, Shell, Signal, Taken};
 pub use table::{Cell, Column, Group, Record, Room, Table};
@@ -63,6 +65,8 @@ pub enum Surface {
     TrayMenu,
     /// The browser picker that appears for a link.
     Picker,
+    /// The window where each waiting link gets a destination of its own.
+    Waiting,
     /// The settings window, with its pages.
     Settings,
     /// The editor of one rule, with its test field.
@@ -78,9 +82,10 @@ pub enum Surface {
 }
 
 impl Surface {
-    pub const ALL: [Surface; 8] = [
+    pub const ALL: [Surface; 9] = [
         Surface::TrayMenu,
         Surface::Picker,
+        Surface::Waiting,
         Surface::Settings,
         Surface::RuleEditor,
         Surface::ScriptEditor,
@@ -94,6 +99,7 @@ impl Surface {
         match self {
             Surface::TrayMenu => "tray menu",
             Surface::Picker => "browser picker",
+            Surface::Waiting => "waiting links",
             Surface::Settings => "settings",
             Surface::RuleEditor => "rule editor",
             Surface::ScriptEditor => "script editor",
@@ -108,9 +114,11 @@ impl Surface {
         match self {
             Surface::TrayMenu => matches!(content, Content::Tray(_)),
             Surface::Picker => matches!(content, Content::Picker(_)),
-            Surface::Settings | Surface::RuleEditor | Surface::ScriptEditor | Surface::Welcome => {
-                matches!(content, Content::Form(_))
-            }
+            Surface::Waiting
+            | Surface::Settings
+            | Surface::RuleEditor
+            | Surface::ScriptEditor
+            | Surface::Welcome => matches!(content, Content::Form(_)),
             Surface::History | Surface::Log => matches!(content, Content::Table(_)),
         }
     }

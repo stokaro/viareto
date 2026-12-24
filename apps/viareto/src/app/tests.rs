@@ -19,6 +19,7 @@ mod rules;
 mod script;
 mod services;
 mod shortcuts;
+mod waiting;
 
 fn form(frame: &Frame) -> &Form {
     match &frame.content {
@@ -51,6 +52,8 @@ struct Bench {
     /// What the shell shows now.
     tray: Option<Frame>,
     picker: Option<Frame>,
+    /// The window with a destination for each link.
+    each: Option<Frame>,
     /// What the shell got ready without showing it.
     prepared: Vec<Picker>,
     options: Option<Frame>,
@@ -112,6 +115,11 @@ impl Bench {
             ..Memory::default()
         };
         memory.write(&store).unwrap();
+        Bench::with(store, platform, prepare)
+    }
+
+    /// Starts Viareto with these files.
+    fn with(store: FakeStore, platform: Platform, prepare: impl FnOnce(&FakeSystem)) -> Bench {
         let system = FakeSystem::with_browsers();
         prepare(&system);
         let calendar = FakeCalendar::default();
@@ -122,6 +130,7 @@ impl Bench {
             calendar,
             tray: None,
             picker: None,
+            each: None,
             prepared: Vec::new(),
             options: None,
             welcome: None,
@@ -180,6 +189,7 @@ impl Bench {
                     match frame.surface {
                         Surface::TrayMenu => self.tray = Some(frame),
                         Surface::Picker => self.picker = Some(frame),
+                        Surface::Waiting => self.each = Some(frame),
                         Surface::Settings => {
                             self.drawn += 1;
                             self.options = Some(frame);
@@ -192,6 +202,7 @@ impl Bench {
                     }
                 }
                 Effect::Hide(Surface::Picker) => self.picker = None,
+                Effect::Hide(Surface::Waiting) => self.each = None,
                 Effect::Hide(Surface::Settings) => self.options = None,
                 Effect::Hide(Surface::Welcome) => self.welcome = None,
                 Effect::Hide(Surface::RuleEditor) => self.editor = None,
@@ -250,6 +261,7 @@ impl Bench {
     fn click(&mut self, links: &[&str]) {
         self.signal(Signal::Arrived(Arrived {
             links: links.iter().map(|link| (*link).to_owned()).collect(),
+            clicked: true,
             ..Arrived::default()
         }));
     }
@@ -271,6 +283,7 @@ impl Bench {
             Surface::History => &self.history,
             Surface::Log => &self.log,
             Surface::Picker => &self.picker,
+            Surface::Waiting => &self.each,
         };
         let serial = frame.as_ref().expect("the surface is open").serial;
         self.signal(Signal::Used(Event {
@@ -568,27 +581,23 @@ fn escape_closes_the_picker_and_opens_nothing() {
 }
 
 #[test]
-fn links_that_come_together_are_one_question_and_later_ones_wait() {
+fn links_that_wait_together_are_one_question() {
     let mut bench = Bench::asking();
     bench.click(&["https://a.example/", "https://b.example/"]);
     let note = |bench: &Bench| bench.picker().note.clone().unwrap().1;
-    assert_eq!(note(&bench), "Opens 2 links");
+    assert_eq!(note(&bench), "Opens all 2 links");
     bench.click(&["https://c.example/"]);
-    assert_eq!(bench.picker().link.as_deref(), Some("https://a.example/"));
-    assert!(note(&bench).contains("more are waiting"));
+    assert_eq!(note(&bench), "Opens all 3 links");
+    assert_eq!(bench.picker().link, None, "the list has them");
 
     bench.choose("browser:firefox");
-    assert_eq!(bench.picker().link.as_deref(), Some("https://c.example/"));
-    assert_eq!(bench.picker().note, None);
-    bench.choose("browser:safari");
     assert!(bench.picker.is_none());
-    assert_eq!(
-        bench.opened(),
-        [
-            to("Firefox", &["https://a.example/", "https://b.example/"]),
-            to("Safari", &["https://c.example/"]),
-        ]
-    );
+    let all = [
+        "https://a.example/",
+        "https://b.example/",
+        "https://c.example/",
+    ];
+    assert_eq!(bench.opened(), [to("Firefox", &all)]);
 }
 
 #[test]
@@ -690,15 +699,19 @@ fn a_rule_that_exists_is_named_instead_of_added() {
 #[test]
 fn copying_takes_the_link_and_closes_the_picker() {
     let mut bench = Bench::asking();
-    bench.click(&["https://a.example/", "https://b.example/"]);
+    let copied = |bench: &Bench| bench.system.clipboard.borrow().clone();
+    bench.click(&["https://a.example/"]);
     bench.choose("share");
     assert!(bench.picker.is_some());
     bench.choose("copy");
     assert!(bench.picker.is_none());
-    assert_eq!(
-        bench.system.clipboard.borrow().as_deref(),
-        Some("https://a.example/\nhttps://b.example/")
-    );
+    assert_eq!(copied(&bench).as_deref(), Some("https://a.example/"));
+    // Several links have to be opened or discarded.
+    bench.click(&["https://a.example/", "https://b.example/"]);
+    bench.choose("copy");
+    let both = "https://a.example/\nhttps://b.example/";
+    assert_eq!(copied(&bench).as_deref(), Some(both));
+    assert_eq!(bench.picker().waiting.as_ref().unwrap().links.len(), 2);
     assert_eq!(bench.opened(), []);
 }
 
@@ -818,6 +831,7 @@ fn the_command_line_can_ask_for_the_picker() {
             prompt: true,
             ..Force::default()
         },
+        clicked: true,
     }));
     assert!(!bench.picker().entries.is_empty());
     assert_eq!(bench.system.opened(), []);
@@ -1080,14 +1094,10 @@ fn quitting_waits_for_links_on_their_way() {
         bench.run(job);
     }
     assert_eq!(bench.quits, 1);
-    // The one in front of the user is closed. The others open somewhere.
-    let mut links: Vec<String> = bench
-        .opened()
-        .into_iter()
-        .flat_map(|(_, links)| links)
-        .collect();
-    links.sort();
-    assert_eq!(links, ["https://b.example/", "https://c.example/"]);
+    // The next start asks about all three.
+    assert_eq!(bench.opened(), []);
+    let store = bench.app.file.store();
+    assert_eq!(List::read(store).len(), 3);
 }
 
 #[test]
@@ -1722,6 +1732,7 @@ fn a_new_link_brings_the_picker_back() {
     bench.passed.clear();
     let arrived = Signal::Arrived(Arrived {
         links: vec!["https://b.example/".to_owned()],
+        clicked: true,
         ..Arrived::default()
     });
     let done = |bench: &mut Bench, signal| {

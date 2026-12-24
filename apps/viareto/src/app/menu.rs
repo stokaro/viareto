@@ -7,6 +7,7 @@ use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
 use viareto_core::settings::{Settings, TrayIcon};
 use viareto_core::target::Target;
+use viareto_core::waiting::List;
 use viareto_ui_model::{
     Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Submenu, Symbol, Tone, Tray,
 };
@@ -16,6 +17,7 @@ use super::registration::BECOME_DEFAULT;
 use crate::work::Seen;
 
 pub const MESSAGES: &str = "messages";
+pub const WAITING: &str = "waiting";
 pub const OPEN_COPIED: &str = "open-copied";
 pub const HISTORY: &str = "history";
 pub const LOG: &str = "log";
@@ -38,12 +40,14 @@ fn asks(settings: &Settings) -> bool {
     settings.primary == Some(Target::Prompt)
 }
 
-/// `has_problem` brings a hidden icon back until the user has read why.
+/// `has_problem` brings a hidden icon back until the user has read why, and
+/// links that were put away do so until they are answered.
 pub fn describe(
     settings: &Settings,
     seen: &Seen,
     messages: usize,
     has_problem: bool,
+    waiting: &List,
     platform: Platform,
 ) -> Tray {
     let choices = choice::shown(settings, &seen.browsers);
@@ -69,6 +73,19 @@ pub fn describe(
         entries.push(
             Command::new(MESSAGES, label)
                 .icon(Icon::Symbol(Symbol::Info))
+                .into(),
+        );
+    }
+    // A single question is on the screen anyway.
+    let shows_waiting = waiting.len() > 1 || waiting.put_away() > 0;
+    if shows_waiting {
+        let label = match waiting.len() {
+            1 => "Show 1 Waiting Link…".to_owned(),
+            count => format!("Show {count} Waiting Links…"),
+        };
+        entries.push(
+            Command::new(WAITING, label)
+                .icon(Icon::Symbol(Symbol::Ask))
                 .into(),
         );
     }
@@ -155,8 +172,12 @@ pub fn describe(
     };
     Tray {
         icon,
-        label: "Viareto".into(),
-        visible: !settings.tray.hidden || has_problem,
+        label: match waiting.len() {
+            _ if !shows_waiting => "Viareto".into(),
+            1 => "Viareto, 1 link is waiting".into(),
+            count => format!("Viareto, {count} links are waiting"),
+        },
+        visible: !settings.tray.hidden || has_problem || waiting.put_away() > 0,
         entries,
     }
 }

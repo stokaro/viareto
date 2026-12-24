@@ -10,14 +10,11 @@ permissions:
 jobs:
   desktop:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         runner: [windows-2025, windows-11-arm]
-    defaults:
-      run:
-        shell: bash
     env:
       VIARETO_TEST_SCREEN: "1"
       VIARETO_TEST_CLIPBOARD: "1"
@@ -30,26 +27,13 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - name: Close the first setup of Windows
-        shell: pwsh
-        run: |
-          $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE"
-          New-Item $policy -Force | Out-Null
-          Set-ItemProperty $policy DisablePrivacyExperience 1 -Type DWord
-          Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
       - run: cargo xtask windows-runtime
-      - name: Both programs
-        shell: pwsh
-        run: |
-          $file = "crates/platform-windows/src/native/running.rs"
-          Copy-Item $file new.rs
-          foreach ($which in "old", "new") {
-            Copy-Item $(if ($which -eq "old") { "probe/running-old.rs.txt" } else { "new.rs" }) $file
-            (Get-Item $file).LastWriteTime = Get-Date
-            cargo xtask package
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            Expand-Archive (Get-ChildItem target/package/*/*.zip)[0].FullName "C:/$which"
-            Remove-Item target/package -Recurse
-          }
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/tight.ps1
-      - run: for i in $(seq 8); do cargo test -q -p viareto --all-features --test application || exit 1; done
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
+      - run: cargo test -p viareto-platform-windows --all-features --test shell
+        env:
+          VIARETO_TEST_PICTURES: ${{ github.workspace }}/pics
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-${{ matrix.runner }}
+          path: pics

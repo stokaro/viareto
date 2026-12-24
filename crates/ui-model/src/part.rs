@@ -44,6 +44,13 @@ impl Frame {
             Content::Tray(tray) => walk.menu(&tray.entries, true),
             Content::Picker(picker) => {
                 picker.entries.iter().for_each(|entry| walk.entry(entry));
+                if let Some(waiting) = &picker.waiting {
+                    let links = waiting.links.iter().map(|link| &link.check);
+                    for check in std::iter::once(&waiting.all).chain(links) {
+                        walk.add(&check.key, &check.label, true, Accepts::Switch);
+                    }
+                    walk.buttons(&waiting.buttons, true);
+                }
                 for action in &picker.actions {
                     walk.button(&action.button, true);
                 }

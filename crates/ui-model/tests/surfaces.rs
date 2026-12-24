@@ -85,7 +85,7 @@ fn every_control_takes_its_event_until_the_surface_changes() {
         assert!(screen.update(new, None).is_some());
         // New lines come into the log all the time.
         let expected = match surface {
-            Surface::Log => Ok(()),
+            Surface::Log | Surface::Picker | Surface::Waiting => Ok(()),
             _ => Err(Refused::Late),
         };
         for event in &events {
