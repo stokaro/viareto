@@ -279,13 +279,19 @@ impl System {
             apps.iter().find(|app| app.id == id)?
         } else {
             let window = front::active()?;
+            let mut fitting = apps.iter().filter(|app| {
+                let classes = super::window_classes(&AppId::new(app.id.as_str()), &app.entry);
+                window.is_one_of(&classes)
+            });
+            // The same app can be here twice, for example from the system and
+            // as a snap. The process alone is not enough: in a sandbox it has
+            // another number.
             let by_process = || app_of(&Process::read(window.process?)?, apps);
-            apps.iter()
-                .find(|app| {
-                    let classes = super::window_classes(&AppId::new(app.id.as_str()), &app.entry);
-                    window.is_one_of(&classes)
-                })
-                .or_else(by_process)?
+            match (fitting.next(), fitting.next()) {
+                (Some(app), None) => app,
+                (Some(app), Some(_)) => by_process().unwrap_or(app),
+                (None, _) => by_process()?,
+            }
         };
         let Sender::App(id, name) = app.sender() else {
             return None;

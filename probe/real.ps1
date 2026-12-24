@@ -45,17 +45,15 @@ public static class Mouse { [DllImport("user32.dll")] public static extern void 
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
 "@
 $got = "$PWD\t\got.txt"; $script:seen = 0
-function New-Links($wait = 5) { Start-Sleep $wait; $lines = @(); if (Test-Path $got) { $lines = @(Get-Content $got | Where-Object { $_ -match '^    link:' }) }; if ($lines.Count -eq $script:seen) { "    got nothing"; return }; $lines[$script:seen..($lines.Count - 1)]; $script:seen = $lines.Count
-  $last = (Get-Content "$PWD\demo\history.json" -Raw | ConvertFrom-Json).links[0]; "    source: $($last.source.confidence) $($last.source.id) ($($last.source.name)) for $($last.link)" }
+function New-Links($wait = 6) { Start-Sleep $wait; $links = @(); if (Test-Path "$PWD\demo\history.json") { $links = @((Get-Content "$PWD\demo\history.json" -Raw | ConvertFrom-Json).links) }; $new = @($links | Where-Object { $_.id -gt $script:seen })
+  if (-not $new) { "    got nothing" }; foreach ($l in $new) { "    link: $($l.link)"; "    source: $($l.source.confidence) $($l.source.id) ($($l.source.name))"; if ($l.id -gt $script:seen) { $script:seen = $l.id } } }
 (New-Object -ComObject Shell.Application).MinimizeAll()
 cargo build -q -p viareto -p viareto-cli 2>&1 | ForEach-Object { "$_" }
 $program = (Resolve-Path target\debug\viareto.exe).Path; $cli = (Resolve-Path target\debug\viareto-cli.exe).Path
 $env:VIARETO_DATA_DIR = "$PWD\demo"; New-Item demo -ItemType Directory -Force | Out-Null
-[IO.File]::WriteAllText("$PWD\demo\memory.json", '{"welcomed":true}', $utf8); [IO.File]::WriteAllText("$PWD\demo\settings.json", '{"schema_version":1,"history":{"keep":true},"links":{"expand":false},"primary":{"type":"browser","browser":"Probe"}}', $utf8)
-$k = "HKCU:\Software\Clients\StartMenuInternet\Probe"; New-Item "$k\Capabilities\URLAssociations", "$k\shell\open\command" -Force | Out-Null; Set-ItemProperty $k '(default)' "Probe"; Set-ItemProperty "$k\Capabilities" ApplicationName "Probe"
-Set-ItemProperty "$k\Capabilities\URLAssociations" http ProbeHTML; Set-ItemProperty "$k\Capabilities\URLAssociations" https ProbeHTML; Set-ItemProperty "$k\shell\open\command" '(default)' "`"$PWD\t\recorder.exe`""
-Set-ItemProperty HKCU:\Software\RegisteredApplications Probe "Software\Clients\StartMenuInternet\Probe\Capabilities"; New-Item HKCU:\Software\Classes\ProbeHTML\shell\open\command -Force | Out-Null; Set-ItemProperty HKCU:\Software\Classes\ProbeHTML\shell\open\command '(default)' "`"$PWD\t\recorder.exe`" `"%1`""
-Start-Sleep 2
+[IO.File]::WriteAllText("$PWD\demo\memory.json", '{"welcomed":true}', $utf8)
+$firefox = ((& $cli browsers --json | Out-String | ConvertFrom-Json).browsers | Where-Object { $_.id -like 'Firefox*' } | Select-Object -First 1).id; "  opens in $firefox"
+$words = '{"schema_version":1,"history":{"keep":true},"links":{"expand":false},"primary":{"type":"browser","browser":"FIREFOX"}}'.Replace("FIREFOX", $firefox); [IO.File]::WriteAllText("$PWD\demo\settings.json", $words, $utf8)
 & $cli default-browser set 2>&1 | ForEach-Object { "  $_" }; Start-Sleep 8
 $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings"
 $page = $A::RootElement.FindFirst($Scope::Children, $is)
@@ -115,14 +113,15 @@ function Look($name) { Shoot $name 0 0 $screen.Width $screen.Height }
 "  a command in it"; Start-Process wt.exe -ArgumentList "cmd /k start https://a.example/in-terminal"; New-Links 8; Start-Process wt.exe -ArgumentList "powershell -NoExit -Command Start-Process https://a.example/in-powershell"; New-Links 9
 if ($sumatra) { "== SumatraPDF"; Start-Process $sumatra.FullName "`"$files\page.pdf`""; Start-Sleep 6; Look "02-pdf"; Try-Click SumatraPDF* "*" 0.5 0.6 }
 if ($bird) { "== Thunderbird"; Start-Process $bird.FullName "`"$files\mail.eml`""; Start-Sleep 25; Look "03-mail"; Try-Click thunderbird "*" 0.4 0.7 }
-if ($office) { "== LibreOffice"; Start-Process $office.FullName "--norestore `"$files\office.html`""; Start-Sleep 30; Look "04-office"; Try-Click soffice* "*" 0.4 0.6 @("control") }
+if ($office) { "== LibreOffice"; Start-Process $office.FullName "--norestore `"$files\office.html`""; Start-Sleep 30; [Win]::keybd_event(27, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(27, 0, 2, [UIntPtr]::Zero); Start-Sleep 2; Look "04-office"; Try-Click soffice* "*" 0.4 0.6 @("control") }
 if ($slack) { "== Slack"; Start-Process $slack.FullName; Start-Sleep 25; Look "05-slack"; Try-Click slack "*" 0.244 0.652; Look "05-slack-after" }
 "== Settings"; Start-Process "ms-settings:about"; Start-Sleep 8; $w = $A::RootElement.FindFirst($Scope::Children, $is); if ($w) { $one = $w.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq "Microsoft Services Agreement" } | Select-Object -First 1; if ($one) { Use $one; New-Links 6 } else { "    no link" } }
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
-"== Notepad"; [IO.File]::WriteAllText("$files\note.md", ("[A long line of text that is one link](https://a.example/notepad) " * 30), $utf8); Start-Process notepad "`"$files\note.md`""; Start-Sleep 8; Look "06-notepad"; Try-Click notepad* "*" 0.4 0.4 @("control"); Look "06-notepad-after"
+"== Notepad"; [IO.File]::WriteAllText("$files\note.md", ("[A long line of text that is one link](https://a.example/notepad) " * 30), $utf8); Start-Process notepad "`"$files\note.md`""; Start-Sleep 8; Look "06-notepad"; Try-Click notepad* "*" 0.4 0.4 @("control"); Look "06-notepad-after"; $w = $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "*Notepad" } | Select-Object -First 1; if ($w) { $one = Find $w $A::NameProperty "Open link"; if ($one) { Use $one; New-Links } }
 if ($element) { "== Element"; Start-Process $element.FullName; Start-Sleep 25; Look "07-element"; Try-Click Element "*" 0.315 0.945 }
 "== without the application"; Get-Process viareto -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 "  Start-Process"; Start-Process "https://a.example/cold"; New-Links 8; if ($sumatra) { Get-Process viareto -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Try-Click SumatraPDF* "*" 0.5 0.6; New-Links 5 }
+"== the tests"; cargo test -q -p viareto-system 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match "test result|panicked|FAILED|left|right" }
 "== the time"
 Add-Content crates\system\src\windows\source.rs @'
 
@@ -134,18 +133,17 @@ mod stages {
         use std::time::Instant;
         let system = System::default();
         for _ in 0..4 {
-            let a = Instant::now(); let processes = ffi::Processes::now();
-            let b = Instant::now(); let parent = processes.parent(std::process::id());
-            let c = Instant::now(); let program = programs::sender(parent, &|id| processes.program(id)).unwrap();
+            let b = Instant::now(); let parent = ffi::parent_of_this();
+            let c = Instant::now(); let program = programs::sender(parent, &ffi::process).unwrap();
             let d = Instant::now(); let all = system.registered().len();
             let e = Instant::now(); let words = ffi::description(&program.path);
             let f = Instant::now(); let front = ffi::program_in_front(&programs::is_desktop);
             let g = Instant::now();
-            println!("list {:?}, parent {:?}, sender {:?}, {all} registered {:?}, description {words:?} {:?}, front {front:?} {:?}", b - a, c - b, d - c, e - d, f - e, g - f);
+            println!("stage parent {:?}, sender {:?}, {all} registered {:?}, description {words:?} {:?}, front {front:?} {:?}", c - b, d - c, e - d, f - e, g - f);
         }
     }
 }
 '@
-cargo test -q --release -p viareto-system --lib stages -- --nocapture 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match "list|error" } | Select-Object -Last 6
+cargo test -q --release -p viareto-system --lib stages -- --nocapture 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match "stage|error" } | Select-Object -Last 6
 cargo test -q --release -p viareto-system --test source -- --nocapture 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ } | Select-Object -Last 5
 exit 0
