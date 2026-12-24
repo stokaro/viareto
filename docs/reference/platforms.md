@@ -162,6 +162,15 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 - Windows shows an app in the share dialog when a package declares it as a share target. An app with an installer of its own can add a package that has only the identity, and Windows installs that one only with a signature it trusts. <https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/integrate-sharesheet-receive>
 - GNOME, Xfce, Cinnamon and the desktops of wlroots have no share menu for apps.
 
+## Shortcuts and Focus on macOS
+
+- Actions for the Shortcuts app and filters for a Focus need the framework App Intents, which has an interface for Swift only, from macOS 13 on. <https://developer.apple.com/documentation/appintents>
+- An extension with them has the type `com.apple.appintents-extension` and is in `Contents/Extensions` of the application. Its program starts in `_NSExtensionMain`. With the entry point that the compiler makes, it ends at once. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
+- macOS reads the actions from `Metadata.appintents` in the extension and not from the program. `appintentsmetadataprocessor` of Xcode makes it from the constants that the Swift compiler writes with `-emit-const-values-path`. It needs no project of Xcode, but whole paths for the source files. Observed with Xcode 16.4, 26.6 and 27.2.
+- macOS does not start such an extension without the sandbox. The sandbox refuses a connection to a socket, also when an exception gives access to its folder, and also with the right to use the network. `com.apple.security.temporary-exception.sbpl` with a rule for this socket allows it. The rule is in `/System/Library/Sandbox/Profiles/application.sb`; Apple does not document it, and the App Store does not take such an exception. Observed on the same systems.
+- macOS asks at the first run of a shortcut whether it may run actions from the application, and in the same way before a shortcut changes a Focus filter. Observed on the same systems.
+- macOS runs the filter with its values when the Focus begins, and with empty ones when it ends. <https://developer.apple.com/documentation/appintents/setfocusfilterintent>
+
 ## Browsers and profiles
 
 - Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders. An entry can be for some desktops only (`OnlyShowIn`, `NotShowIn`), and Viareto leaves it out elsewhere. The snap of Chromium has one for `UbuntuFrame` that starts `/usr/bin/false`. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>
