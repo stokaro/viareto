@@ -2,7 +2,7 @@
 
 Generated from `crates/core/src/catalog.rs` by `cargo xtask parity-sync`. Do not edit it by hand.
 
-Each row is one behavior of the [reference application](reference/velja.md). "Planned" links the issue that owns the work and names the platform mechanism; a cell without a mechanism is done by the shared core. "Built" means it works on that platform. "Not available" means the platform offers nothing to build the feature on, with the reason.
+Each row is one behavior of the [reference application](reference/velja.md). "Planned" links the issue that owns the work and names the platform mechanism; a cell without a mechanism is done by the shared core. "Built" means it works on that platform. "Not available" means the platform offers nothing to build the feature on, with the reason. What Viareto does [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
@@ -145,3 +145,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Signed and notarized disk image; the Mac App Store | Built: Installer for one user, and an archive | Built: deb and rpm packages, and an archive |
 | Try before buying<br>`distribution.trial` | The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version. | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) |
 | Stay up to date<br>`distribution.updates` | The store version updates through the store. The trial does not update itself. | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Store updates, and an updater for the direct download | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): An updater for the installer | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Package repositories, and the portable format's own update |
+
+## Beyond the reference
+
+| Feature | Behavior | macOS | Windows | Linux |
+| --- | --- | --- | --- | --- |
+| Answer all waiting links in one window<br>`picker.waiting-links` | Links that arrive before the first one has an answer stand in one list with check marks. One choice opens all of them or a part, and another window gives each link a destination of its own. What has no answer yet is in the menu, also after a restart. | Built | Built | Built |
