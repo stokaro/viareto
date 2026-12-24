@@ -15,7 +15,7 @@ use std::process::Command;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::{Options, Result, run};
+use crate::{Options, Result, run, target_folder};
 
 const PACKAGE: &str = "microsoft.windowsappsdk.runtime";
 const VERSION: &str = "2.7.2";
@@ -74,19 +74,34 @@ const METADATA: &[&str] = &[
     "Microsoft.Windows.Foundation.winmd",
 ];
 
+/// Microsoft's name for the architecture of a target.
+pub fn architecture(target: &str) -> Result<&'static str> {
+    match target {
+        "x86_64-pc-windows-msvc" => Ok("x64"),
+        "aarch64-pc-windows-msvc" => Ok("arm64"),
+        other => Err(format!("WinUI does not run on {other}").into()),
+    }
+}
+
+/// Where the files for an architecture are, and [`MARKER`] beside them.
+pub fn folder(root: &Path, architecture: &str) -> PathBuf {
+    target_folder(root)
+        .join("windows-runtime")
+        .join(architecture)
+}
+
+/// The file that says which version the others have.
+pub const MARKER: &str = "version";
+
 pub fn runtime(root: &Path, options: &Options) -> Result<()> {
     let architecture = match options.target.as_deref() {
-        Some("x86_64-pc-windows-msvc") => "x64",
-        Some("aarch64-pc-windows-msvc") => "arm64",
-        Some(other) => return Err(format!("WinUI does not run on {other}").into()),
+        Some(target) => architecture(target)?,
         None if cfg!(target_arch = "aarch64") => "arm64",
         None => "x64",
     };
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), |folder| root.join(folder));
-    let folder = target.join("windows-runtime");
-    let staged = folder.join(architecture);
-    let marker = staged.join("version");
+    let staged = folder(root, architecture);
+    let folder = target_folder(root).join("windows-runtime");
+    let marker = staged.join(MARKER);
     let version = format!("{VERSION}+{LAYOUT}");
     if fs::read_to_string(&marker).is_ok_and(|found| found == version) {
         println!("{} is up to date", staged.display());
@@ -102,7 +117,7 @@ pub fn runtime(root: &Path, options: &Options) -> Result<()> {
     }
     fs::create_dir_all(&work)?;
     let package = work.join("package.zip");
-    download(root, &package)?;
+    download(root, PACKAGE, VERSION, SHA256, &package)?;
     let inner = format!("tools/MSIX/win10-{architecture}/Microsoft.WindowsAppRuntime.2.msix");
     unpack(
         root,
@@ -135,7 +150,7 @@ pub fn runtime(root: &Path, options: &Options) -> Result<()> {
     }
     let classes = fs::read_to_string(content.join("AppxManifest.xml"))?;
     fs::write(folder.join("viareto.manifest"), manifest(&classes)?)?;
-    fs::write(ready.join("version"), version)?;
+    fs::write(ready.join(MARKER), version)?;
     fs::rename(&ready, &staged)?;
     fs::remove_dir_all(&work)?;
     println!("{}", staged.display());
@@ -151,7 +166,7 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// Windows and macOS both have these two programs.
-fn system_program(name: &str) -> PathBuf {
+pub fn system_program(name: &str) -> PathBuf {
     match std::env::var_os("SystemRoot") {
         // The shell on a build machine may have another `tar` first, which
         // cannot read the format.
@@ -160,10 +175,10 @@ fn system_program(name: &str) -> PathBuf {
     }
 }
 
-fn download(root: &Path, to: &Path) -> Result<()> {
-    let link = format!(
-        "https://api.nuget.org/v3-flatcontainer/{PACKAGE}/{VERSION}/{PACKAGE}.{VERSION}.nupkg"
-    );
+/// Brings a package from nuget.org and compares its checksum.
+pub fn download(root: &Path, name: &str, version: &str, sha256: &str, to: &Path) -> Result<()> {
+    let link =
+        format!("https://api.nuget.org/v3-flatcontainer/{name}/{version}/{name}.{version}.nupkg");
     run(
         root,
         Command::new(system_program("curl"))
@@ -174,14 +189,15 @@ fn download(root: &Path, to: &Path) -> Result<()> {
     )?;
     let hash = Sha256::digest(fs::read(to)?);
     let found: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-    if found == SHA256 {
+    if found == sha256 {
         Ok(())
     } else {
-        Err(format!("the package has the checksum {found}, not {SHA256}").into())
+        Err(format!("the package {name} has the checksum {found}, not {sha256}").into())
     }
 }
 
-fn unpack(root: &Path, archive: &Path, into: &Path, files: &[&str]) -> Result<()> {
+/// Unpacks these files, or everything when none is named.
+pub fn unpack(root: &Path, archive: &Path, into: &Path, files: &[&str]) -> Result<()> {
     run(
         root,
         Command::new(system_program("tar"))

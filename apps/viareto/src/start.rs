@@ -37,6 +37,8 @@ fn run(resident: Resident, pass: impl Fn(&Inbox, Signal) + 'static) -> ExitCode 
         Ok(store) => store,
         Err(error) => return failed(&error),
     };
+    #[cfg(windows)]
+    shell::come_back_after_update(viareto_core::ports::STAY_SWITCH);
     let inbox = desktop::start(store, DesktopShell, resident);
     match shell::run(move |signal| pass(&inbox, signal)) {
         Ok(()) => ExitCode::SUCCESS,

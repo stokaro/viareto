@@ -31,9 +31,11 @@ Usage: cargo xtask <command> [options]
   build        Build the workspace with the committed dependency lockfile
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
-  package      Make the packages for users in target/package (Linux so far)
+  package      Make the packages for users in target/package
   verify-package
-               Install, use and remove these packages in containers (needs docker)
+               Install, use and remove them: on Linux in containers (needs docker), on macOS
+               and Windows on this machine, which nobody may use then
+  winget       Fill the files for winget from the installers in target/package
   extension    Make the store packages of the browser extension in target/extension
   windows-runtime
                Bring the WinUI files for the Windows shell to target/windows-runtime
@@ -96,6 +98,7 @@ fn execute() -> Result<()> {
         "bundle" => bundle::bundle(&root, &options),
         "package" => package::package(&root, &options),
         "verify-package" => package::verify(&root, &options),
+        "winget" => package::winget(&root),
         "extension" => extension::extension(&root),
         "windows-runtime" => runtime::runtime(&root, &options),
         "ci-matrix" => ci_matrix(&root),
