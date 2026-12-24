@@ -14,6 +14,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - A refusal comes as `NSCocoaErrorDomain` 256, "The file couldn't be opened", with `NSOSStatusErrorDomain` -128 as the error under it. After the user agreed to http, macOS has changed https too, and a request for https returns the same error 256 with -54 under it. An error therefore does not say that nothing changed. Observed with an app made for it on macOS 15.8.3 and 26.7.3 on 23 December 2026.
 - AppKit offers a key together with Command to the window with the keyboard (`performKeyEquivalent:`), then to the main menu, and only then as a normal key press. A panel that reads its keys in `sendEvent:` loses Command+C to the menu when another window of the app can copy something. Observed on the same systems.
 - macOS asks one question for http and https together: whether to use Viareto or to keep the present browser. After "Keep" the old browser stays, and no second question comes. After "Use" Viareto is the default for both schemes. Observed on macOS 15.8.3 and 26.7.3 on 23 December 2026.
+- Two links that the command `open` sends at the same moment reach one application, each once. That is so while it runs, and also when the links start it. Observed with Viareto as the default browser on the same systems on 24 December 2026.
 - When the app that is the default browser is deleted, macOS opens links in Safari again, without a question. Observed on the same systems.
 - Launch Services did not find an app by its identifier while the bundle was in `/private/tmp`, although `open -a` started it from there. Observed on macOS 27.3 on 22 December 2026.
 - Safari asks whether a page may open an app before it follows a link with that app's scheme. The user can allow it for good. Observed on macOS 15.8.3 and 26.7.3 on 23 December 2026.
@@ -48,7 +49,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
 - `xdg-settings get default-web-browser` does not name an application whose `Exec` has the program in quotes, even when it needs none. Observed with Debian 13 on 22 December 2026.
-- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings and Plasma System Settings were not tried yet.
+- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings 48.4 (Apps, Default Apps) and Plasma System Settings 6.3.4 (Default Applications) list Viareto as a web browser, and show it as the chosen one after `viareto-cli default-browser set`. Observed on 24 December 2026.
 - A Flatpak application can be the default browser and start host browsers only with broad permissions, and it cannot set itself as the default from inside the sandbox. <https://github.com/sonnyp/Junction>
 
 ## The app a click came from

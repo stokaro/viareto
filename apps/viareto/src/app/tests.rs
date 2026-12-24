@@ -1583,6 +1583,18 @@ fn a_change_of_the_default_browser_shows_by_itself() {
 }
 
 #[test]
+fn the_default_browser_from_before_stays_known() {
+    let mut bench = Bench::new(|_| {});
+    // The user chooses another one, and then Viareto.
+    bench.default_browser(false, Some("safari"));
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    bench.default_browser(true, Some("viareto"));
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    let memory = Memory::read(bench.app.file.store());
+    assert_eq!(memory.browser_before, Some(AppId::new("safari")));
+}
+
+#[test]
 fn a_problem_in_the_welcome_window_is_told_there() {
     let mut bench = Bench::first(Platform::Macos, |system| {
         *system.refuses_login.borrow_mut() = Some(Err(PortError::new("no permission")));

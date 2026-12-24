@@ -159,18 +159,13 @@ impl Registrar {
     }
 
     fn current(&self) -> DefaultBrowser {
-        let is_viareto = |app: &Option<String>| {
-            app.as_ref().is_some_and(|app| {
-                let app = AppId::new(app.as_str());
-                browsers::OWN_IDS.iter().any(|own| app == AppId::new(*own))
-            })
-        };
-        let http = self.system.default_app(HTTP);
-        let https = self.system.default_app(HTTPS);
+        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
+        let http = self.system.default_app(HTTP).map(AppId::new);
+        let https = self.system.default_app(HTTPS).map(AppId::new);
         DefaultBrowser {
             http: is_viareto(&http),
             https: is_viareto(&https),
-            current: https.map(AppId::new),
+            current: https,
         }
     }
 

@@ -106,10 +106,15 @@ pub fn known(id: &AppId, platform: Platform) -> Option<&'static Known> {
     })
 }
 
+/// Whether the app is Viareto itself.
+pub fn is_own(id: &AppId) -> bool {
+    OWN_IDS.iter().any(|own| *id == AppId::new(*own))
+}
+
 /// Whether the app is Viareto or another link router. Neither is a place to
 /// send a link to: it would only be routed again.
 pub fn is_router(id: &AppId) -> bool {
-    OWN_IDS.iter().any(|own| *id == AppId::new(*own))
+    is_own(id)
         || REGISTRY
             .routers
             .iter()
