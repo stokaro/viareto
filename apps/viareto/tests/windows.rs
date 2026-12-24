@@ -37,7 +37,7 @@ mod mac {
     use viareto_core::request::Keys;
     use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, Use, write};
-    use viareto_core::target::{AutomationTarget, ProfilesUnknown, Target};
+    use viareto_core::target::{AutomationTarget, Extra, ProfilesUnknown, Target};
     use viareto_platform_macos::MacShell;
     use viareto_platform_macos::probe::{Probe, press_for_real};
     use viareto_script::Scripts;
@@ -1018,6 +1018,32 @@ mod mac {
         assert!(bench.probe.pick(SETTINGS, Some(file)));
         bench.go();
         shoot(bench, SETTINGS, &folder, "import");
+
+        // The rule came from a file, so nobody has allowed it yet.
+        let mut later = Rule::new(
+            "later",
+            "Save for later",
+            Target::Automation(AutomationTarget {
+                run: "Read Later".to_owned(),
+                arguments: Vec::new(),
+                confirmed: false,
+                extra: Extra::new(),
+            }),
+        );
+        later.matchers = vec![Matcher::new(MatcherKind::Contains, &["/articles/"])];
+        later.enabled = false;
+        bench.restart(|settings| settings.rules = vec![later]);
+        let shortcuts = ["Print an Article", "Read Later"].map(str::to_owned);
+        bench
+            .system
+            .shortcuts
+            .replace(Availability::Available(shortcuts.to_vec()));
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
+        bench.go();
+        bench.press("rule-edit");
+        shoot(bench, EDITOR, &folder, "automation");
     }
 
     /// Photographs the menu, which only the screen shows. It opens in front of

@@ -9,6 +9,7 @@
 //! Each platform gets a private module here. Code that only a platform's
 //! window needs belongs in that platform's shell crate instead.
 
+mod automation;
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
 mod files;
@@ -39,7 +40,7 @@ use viareto_core::feature::Platform;
 use viareto_core::ports::{Copies, PortError};
 
 #[cfg(target_os = "linux")]
-pub use linux::{LoginItem, Registrar, System, activation_token};
+pub use linux::{LoginItem, Registrar, System, activation_token, only_display};
 #[cfg(target_os = "macos")]
 pub use macos::{LoginItem, Registrar, System, copies};
 #[cfg(windows)]

@@ -10,6 +10,7 @@
 //! Viareto has to do on each platform to match the reference application, and
 //! what is built so far. `docs/parity.md` is generated from it.
 
+pub mod automation;
 pub mod browsers;
 pub mod catalog;
 pub mod choice;

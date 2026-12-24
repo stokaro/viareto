@@ -38,13 +38,13 @@ An expression matches anywhere in the link unless it has `^` or `$`, and it is s
 
 ### Source apps
 
-Viareto knows the app a click came from with certainty, as a guess, or not at all. It is certain when the system names the program that sent the link, or when that program started Viareto. The guess is the app whose window was in front, and it is wrong when a program in the background opened the link. A rule with source apps only accepts a certain answer. `accept_likely_source` accepts a guess too. A link from an unknown app fits no rule with source apps.
+Viareto knows the app a click came from with certainty, as a guess, or not at all. It is certain when the system names the program that sent the link, or when that program started Viareto. The guess is the app whose window was in front, and it is wrong when a program in the background opened the link. On Plasma most answers are a guess, because Plasma starts the browser itself and does not say for whom. A rule with source apps only accepts a certain answer. `accept_likely_source` accepts a guess too. A link from an unknown app fits no rule with source apps.
 
 `app` is the identity of the app: the bundle identifier on macOS and the name of the desktop entry on Linux. On Windows it is the identity of an app from a package, the name under which a browser or an app has registered itself for links, or the name of the program such as `slack.exe`. None of them changes with an update of the app. A rule keeps an identity that this computer does not know. [The platform notes](reference/platforms.md#the-app-a-click-came-from) have what was tried in real apps.
 
 ## Destinations
 
-A browser, a browser profile, a private window, any app, the picker, or an automation. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
+A browser, a browser profile, a private window, any app, the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
 Opening in the background is a request, and the browser has the last word. On macOS a browser of the Chromium family can come to the front anyway, and Firefox does when it gets the link as an argument, as for a private window. On Windows and Linux the browser and the window manager decide.
 
@@ -108,7 +108,7 @@ A file can come from anybody, so the import is careful:
 - A file of more than 4 MB, with more than 1000 rules, in a newer version or of another kind is refused as a whole, and the message says why.
 - The user sees what the file would add before anything is added. New rules go to the end of the list, so the user's own rules decide first. No rule is replaced. A rule that is there already is left out and counted.
 - A rule that cannot be used stays out and is listed with the reason, such as a type of matcher that this version does not know.
-- A rule that runs an automation is added switched off, and its automation is not confirmed.
+- A rule that runs an automation is added switched off, and its automation is not confirmed. The editor shows what it runs and has a switch that allows it.
 - When the file comes from another platform, the preview says so, because browsers and apps have other identities there.
 
 The rules files of the reference application are not supported yet: the format is not documented, and no export was available to read it from.

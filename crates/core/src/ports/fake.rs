@@ -9,10 +9,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock, Copies,
-    DefaultBrowser, Files, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened, Place,
-    PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
-    Session, SourceApps, Stamp, Startup, Store,
+    DefaultBrowser, Files, Guesses, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened,
+    Place, PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput,
+    ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
 };
+use crate::automation::Context;
 use crate::link::Link;
 use crate::request::{Keys, Source};
 use crate::target::{
@@ -79,13 +80,17 @@ pub struct FakeSystem {
     pub breaks_after: RefCell<Vec<(AppId, usize)>>,
     pub launched: RefCell<Vec<Launched>>,
     pub handed_over: RefCell<Vec<String>>,
-    pub automations: RefCell<Vec<String>>,
+    /// The automations that ran, with what they got.
+    pub automations: RefCell<Vec<(String, Context)>>,
+    /// What the user can choose from.
+    pub shortcuts: RefCell<Availability<Vec<String>>>,
     /// How often the permissions were opened in the system's settings.
     pub permissions: Cell<usize>,
     pub locked: RefCell<Availability<bool>>,
     pub running: RefCell<Availability<Vec<AppId>>>,
     pub keys: RefCell<Availability<Keys>>,
     pub source: RefCell<Source>,
+    pub guesses: Cell<Guesses>,
     /// What the network answers for a link. Every other link fails.
     pub answers: RefCell<BTreeMap<String, Result<Answer, NetworkError>>>,
     pub asked: RefCell<Vec<String>>,
@@ -117,11 +122,13 @@ impl Default for FakeSystem {
             launched: RefCell::default(),
             handed_over: RefCell::default(),
             automations: RefCell::default(),
+            shortcuts: RefCell::new(Availability::unavailable("a program is typed")),
             permissions: Cell::default(),
             locked: RefCell::new(Availability::Available(false)),
             running: RefCell::new(Availability::Available(Vec::new())),
             keys: RefCell::new(Availability::Available(Keys::NONE)),
             source: RefCell::new(Source::Unknown("a fake".to_owned())),
+            guesses: Cell::default(),
             answers: RefCell::default(),
             asked: RefCell::default(),
             script: RefCell::new(Box::new(|_| ScriptOutput::failed(ScriptError::Unavailable))),
@@ -246,9 +253,17 @@ impl Launcher for FakeSystem {
 }
 
 impl Automations for FakeSystem {
-    fn run(&self, automation: &AutomationTarget, _: &[Link]) -> Result<(), PortError> {
-        self.automations.borrow_mut().push(automation.run.clone());
+    fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        let ran = (automation.run.clone(), context.clone());
+        self.automations.borrow_mut().push(ran);
+        if self.broken.borrow().contains(&AppId::new(&automation.run)) {
+            return Err(PortError::new("it ended with exit code 3"));
+        }
         Ok(())
+    }
+
+    fn list(&self) -> Availability<Vec<String>> {
+        self.shortcuts.borrow().clone()
     }
 }
 
@@ -284,6 +299,10 @@ impl SourceApps for FakeSystem {
 
     fn source_at(&self, path: &Path) -> Option<App> {
         self.app_at(path)
+    }
+
+    fn guesses(&self) -> Guesses {
+        self.guesses.get()
     }
 }
 

@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
+use crate::automation::Context;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target};
@@ -211,14 +212,23 @@ pub trait Launcher {
 
 /// Runs the user's automations.
 pub trait Automations {
-    fn run(&self, automation: &AutomationTarget, links: &[Link]) -> Result<(), PortError>;
+    /// Runs one for a link and waits for its end, for at most
+    /// [`DEADLINE`](crate::automation::DEADLINE). An error means that the link
+    /// has to open somewhere else.
+    fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError>;
+
+    /// The automations that the user can choose from, by name. Unavailable
+    /// where a program and its arguments are typed instead.
+    fn list(&self) -> Availability<Vec<String>> {
+        Availability::unavailable("this system has no list of automations")
+    }
 }
 
 /// The automations of a build that cannot run any.
 pub struct NoAutomations;
 
 impl Automations for NoAutomations {
-    fn run(&self, _: &AutomationTarget, _: &[Link]) -> Result<(), PortError> {
+    fn run(&self, _: &AutomationTarget, _: &Context) -> Result<(), PortError> {
         Err(PortError::new("this build cannot run automations"))
     }
 }
@@ -307,6 +317,22 @@ pub trait SourceApps {
     /// The app that the user chose by its file, with the identity that
     /// [`SourceApps::source`] gives it. It does not have to take links.
     fn source_at(&self, path: &Path) -> Option<App>;
+
+    /// How often the answer is a guess here.
+    fn guesses(&self) -> Guesses {
+        Guesses::Sometimes
+    }
+}
+
+/// How often the app of a click is a guess from the window in front.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Guesses {
+    /// Nobody tells which window that is.
+    Never,
+    #[default]
+    Sometimes,
+    /// The desktop hides the sender of most links.
+    Mostly,
 }
 
 /// Reads the modifier keys the user holds now.

@@ -31,10 +31,7 @@ const MAP: &[(&str, Shown)] = &[
     ),
     (
         "routing.alternative-browser",
-        At(&[(
-            Settings,
-            &["alternative", "alternative-key", "physical-key"],
-        )]),
+        At(&[(Settings, &["alternative", "alternative-key"])]),
     ),
     ("routing.fallback", At(&[(Log, &["events"])])),
     (
@@ -175,7 +172,14 @@ const MAP: &[(&str, Shown)] = &[
     ),
     (
         "rules.shortcut-target",
-        At(&[(RuleEditor, &["target-automation", "allow-automation"])]),
+        At(&[(
+            RuleEditor,
+            &[
+                "target-automation",
+                "automation-arguments",
+                "allow-automation",
+            ],
+        )]),
     ),
     ("apps.desktop-apps", At(&[(Settings, &["app/meetings"])])),
     ("apps.alternatives", At(&[(Settings, &["app/videos"])])),

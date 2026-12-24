@@ -2,11 +2,14 @@
 //! them.
 
 mod clipboard;
+mod display;
 mod front;
 mod kwin;
 mod login;
 mod registration;
 mod source;
+
+pub use display::only_display;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -17,17 +20,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use viareto_core::automation::{Context, DEADLINE};
 use viareto_core::browsers::{self, Known};
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
-    App, Availability, Catalog, HeldKeys, Launcher, NotOpened, Place, PortError, Session,
+    App, Automations, Availability, Catalog, HeldKeys, Launcher, NotOpened, Place, PortError,
+    Session,
 };
 use viareto_core::request::{Key, Keys};
-use viareto_core::target::{AppId, Browser, Family, OpenOptions};
+use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
 
+use crate::automation;
 use crate::desktop::{self, Entry};
 use crate::found::{self, Found};
 use crate::mimeapps;
@@ -85,6 +91,7 @@ pub struct System {
     lists: Vec<PathBuf>,
     /// The programs that the session bus starts find the display.
     has_bus: bool,
+    is_plasma: bool,
     /// The right to come to the front that came with the click.
     activation_token: Option<String>,
 }
@@ -138,11 +145,10 @@ impl System {
             .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
             .collect();
         names.push("mimeapps.list".to_owned());
+        let desktops = desktops.to_string_lossy();
+        let is_plasma = desktops.split(':').any(|name| name == "KDE");
         // These two tell the bus where the display is when they start.
-        let has_bus = desktops
-            .to_string_lossy()
-            .split(':')
-            .any(|name| ["GNOME", "KDE"].contains(&name));
+        let has_bus = is_plasma || desktops.split(':').any(|name| name == "GNOME");
         let lists = config
             .iter()
             .cloned()
@@ -165,6 +171,7 @@ impl System {
             config,
             home,
             has_bus,
+            is_plasma,
             activation_token: activation_token(),
         }
     }
@@ -319,21 +326,18 @@ impl System {
             .find(|path| is_program(path))
     }
 
-    fn start(&self, command: &[String], background: bool) -> Result<(), PortError> {
-        let (name, arguments) = command
-            .split_first()
-            .ok_or_else(|| PortError::new("the desktop entry has no command"))?;
+    /// The start of a program in the user's home, without Viareto's streams.
+    fn command(&self, name: &str, background: bool) -> Result<Command, PortError> {
         let program = self
             .program(name)
             .ok_or_else(|| PortError::new(format!("the program {name} was not found")))?;
         let mut start = Command::new(&program);
         start
-            .args(arguments)
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            // A signal to Viareto's terminal is not for the browser.
+            // A signal to Viareto's terminal is not for the program.
             .process_group(0)
             .env_remove("XDG_ACTIVATION_TOKEN")
             .env_remove("DESKTOP_STARTUP_ID");
@@ -346,6 +350,16 @@ impl System {
         if let Some(home) = std::env::home_dir().filter(|home| home.is_dir()) {
             start.current_dir(home);
         }
+        Ok(start)
+    }
+
+    fn start(&self, command: &[String], background: bool) -> Result<(), PortError> {
+        let (name, arguments) = command
+            .split_first()
+            .ok_or_else(|| PortError::new("the desktop entry has no command"))?;
+        let mut start = self.command(name, background)?;
+        start.args(arguments);
+        let program = PathBuf::from(start.get_program());
         let failed =
             |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", program.display()));
         let mut child = start.spawn().map_err(|error| failed(&error))?;
@@ -361,6 +375,16 @@ impl System {
         // The system keeps a program that ended until its parent asks.
         std::thread::spawn(move || child.wait());
         Ok(())
+    }
+}
+
+impl Automations for System {
+    fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        automation::run(context, DEADLINE, |file| {
+            let mut command = self.command(&automation.run, context.background)?;
+            command.args(automation.arguments_for(file));
+            Ok(command)
+        })
     }
 }
 

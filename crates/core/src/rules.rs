@@ -197,6 +197,11 @@ impl Rule {
         }
     }
 
+    /// It runs something that came from a file, and the user has not said yes.
+    pub fn waits_for_consent(&self) -> bool {
+        matches!(&self.target, Target::Automation(automation) if !automation.confirmed)
+    }
+
     /// Everything that is wrong with the rule. An editor and an import refuse
     /// a rule with a problem, so a click never meets one there.
     pub fn problems(&self) -> Vec<RuleProblem> {
@@ -228,8 +233,12 @@ impl Rule {
                 }
             }
         }
-        if let Target::Unknown(_) = self.target {
-            problems.push(RuleProblem::UnknownTarget);
+        match &self.target {
+            Target::Unknown(_) => problems.push(RuleProblem::UnknownTarget),
+            Target::Automation(automation) if automation.run.trim().is_empty() => {
+                problems.push(RuleProblem::NoAutomation);
+            }
+            _ => {}
         }
         problems
     }
@@ -268,7 +277,10 @@ pub fn put(rules: &mut Vec<Rule>, mut rule: Rule) -> String {
     let id = rule.id.clone();
     match rules.iter_mut().find(|stored| stored.id == id) {
         Some(stored) => {
-            rule.enabled = stored.enabled;
+            let allowed = stored.waits_for_consent()
+                && matches!(rule.target, Target::Automation(_))
+                && !rule.waits_for_consent();
+            rule.enabled = stored.enabled || allowed;
             *stored = rule;
         }
         None => rules.push(rule),
@@ -364,6 +376,19 @@ pub enum RuleProblem {
         kind: String,
     },
     UnknownTarget,
+    /// The rule runs an automation and does not say which one.
+    NoAutomation,
+}
+
+impl RuleProblem {
+    /// Whether no link can match. The other problems are about the name and
+    /// the destination.
+    pub const fn keeps_from_matching(&self) -> bool {
+        !matches!(
+            self,
+            RuleProblem::NoName | RuleProblem::UnknownTarget | RuleProblem::NoAutomation
+        )
+    }
 }
 
 impl fmt::Display for RuleProblem {
@@ -393,6 +418,9 @@ impl fmt::Display for RuleProblem {
             ),
             RuleProblem::UnknownTarget => {
                 formatter.write_str("this version does not know the rule's destination")
+            }
+            RuleProblem::NoAutomation => {
+                formatter.write_str("the rule does not say which automation it runs")
             }
         }
     }
@@ -545,9 +573,8 @@ impl Rules {
                 // Only a problem with a condition keeps a rule from matching.
                 // A destination that cannot be used is reported when the rule
                 // matches, and the link opens in the fallback.
-                let problem = rule.problems().into_iter().find(|problem| {
-                    !matches!(problem, RuleProblem::NoName | RuleProblem::UnknownTarget)
-                });
+                let mut problems = rule.problems().into_iter();
+                let problem = problems.find(RuleProblem::keeps_from_matching);
                 let matchers = match problem {
                     Some(problem) => Err(problem.to_string()),
                     None => rule

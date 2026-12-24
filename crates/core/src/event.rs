@@ -179,6 +179,10 @@ pub enum EventKind {
     Opened {
         name: String,
     },
+    /// An automation got the link and ended without an error.
+    Ran {
+        name: String,
+    },
     /// A destination could not be used.
     TargetFailed {
         name: String,

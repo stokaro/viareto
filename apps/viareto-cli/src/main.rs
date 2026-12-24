@@ -7,6 +7,7 @@
 mod args;
 mod completions;
 mod configuration;
+mod context;
 mod default_browser;
 mod ledger;
 mod links;
@@ -299,6 +300,22 @@ const COMMANDS: &[Command] = &[
             JSON,
         ],
         run: configuration::reset,
+    },
+    Command {
+        name: "context",
+        about: "Show what a rule's program got to know about a link",
+        details: "For a program or a script that a rule runs. Its argument {context} is the file. In a\n\
+                  shell script this is the link:\n\n  link=$(viareto-cli context \"$1\" --link)",
+        operands: Operands::One(FILE),
+        options: &[
+            Opt {
+                name: "--link",
+                value: None,
+                about: "Print only the link",
+            },
+            JSON,
+        ],
+        run: context::print,
     },
     Command {
         name: "completions",

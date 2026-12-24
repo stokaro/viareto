@@ -9,6 +9,7 @@
 //! No link is lost on the way: every question ends in an answer, in the
 //! user's Escape, or, when the program ends, in the default browser.
 
+mod automation;
 mod editor;
 mod history;
 mod log;
@@ -353,6 +354,12 @@ impl<S: Store> App<S> {
                 }
                 self.look_for_apps();
                 self.draw_options();
+                self.draw_editor();
+            }
+            Outcome::Automations(list) => {
+                if let Some((editor, _)) = &mut self.editor {
+                    editor.listed(list);
+                }
                 self.draw_editor();
             }
             Outcome::Tried(ran) => {
@@ -928,12 +935,21 @@ impl<S: Store> App<S> {
             },
             None => None,
         };
-        let editor = Editor::new(rule, self.settings(), &self.seen);
+        let editor = Editor::new(rule, self.settings(), &self.seen, self.platform);
         let (content, _) = editor.describe(self.settings(), &self.seen, self.platform);
         if let Some(screen) = Screen::new(Surface::RuleEditor, content) {
             self.effects
                 .push(Effect::Show(Box::new(screen.frame().clone())));
             self.editor = Some((editor, screen));
+        }
+        self.look_for_shortcuts();
+    }
+
+    fn look_for_shortcuts(&mut self) {
+        if let Some((editor, _)) = &mut self.editor
+            && editor.wants_shortcuts()
+        {
+            self.start(Job::ListAutomations);
         }
     }
 
@@ -990,6 +1006,7 @@ impl<S: Store> App<S> {
             editor::Wish::EditScript => self.open_script(Owner::Rule),
         }
         self.look_for_apps();
+        self.look_for_shortcuts();
         if !self.draw_editor()
             && changes_itself(change)
             && let Some((_, screen)) = &self.editor

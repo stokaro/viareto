@@ -58,19 +58,6 @@ const ALL: &[Unsure] = &[
     },
     Unsure {
         on: &[Platform::Linux],
-        apps: Apps::Named(&["org.kde.konsole"]),
-        why: COMMANDS,
-        source: "xdg-open has ended when Plasma starts the browser. Observed with Plasma 6.3 on \
-                 Debian 13, 24 December 2026",
-    },
-    Unsure {
-        on: &[Platform::Linux],
-        apps: Apps::Named(&["libreoffice-"]),
-        why: "It opens links through another program, which often ends before the link arrives.",
-        source: "Observed with LibreOffice and Plasma 6.3 on Debian 13, 24 December 2026",
-    },
-    Unsure {
-        on: &[Platform::Linux],
         apps: Apps::In("/flatpak/"),
         why: "It runs in a sandbox, and the desktop opens its links without naming it.",
         source: "https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html",
@@ -83,6 +70,15 @@ const ALL: &[Unsure] = &[
                  xdg-open",
     },
 ];
+
+/// Why most apps can only be guessed on a desktop with
+/// [`Guesses::Mostly`](crate::ports::Guesses::Mostly).
+/// Observed on Ubuntu 24.04 with Plasma 5 and systemd, 24 December 2026:
+/// Thunderbird was certain, and Konsole, Okular, Slack and LibreOffice were
+/// not.
+pub const WHY_MOSTLY: &str = "Plasma names only the apps that use the libraries of GNOME, such as \
+                              Thunderbird. For the others, Viareto takes the app in front as a \
+                              guess.";
 
 /// Why Viareto can only guess that a link came from this app. `file` is what
 /// the system has installed for it.

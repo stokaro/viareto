@@ -8,8 +8,8 @@ use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
-    App, AtLogin, Availability, Clipboard, Files, HeldKeys, NextStep, Place, Ports, Registration,
-    SourceApps, Startup,
+    App, AtLogin, Availability, Clipboard, Files, Guesses, HeldKeys, NextStep, Place, Ports,
+    Registration, SourceApps, Startup,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Opened, Question, Report, Router};
@@ -221,6 +221,8 @@ pub enum Job {
         path: PathBuf,
         by: Asker,
     },
+    /// Asks for the automations that a rule can run.
+    ListAutomations,
     /// Runs a script on a link and opens nothing.
     TryScript {
         script: String,
@@ -261,6 +263,7 @@ pub enum Outcome {
         result: Result<App, String>,
         by: Asker,
     },
+    Automations(Availability<Vec<String>>),
     Tried(Ran),
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
@@ -289,6 +292,8 @@ pub struct Seen {
     pub at_login: Option<AtLogin>,
     /// Why nobody can tell which keys the user holds during a click.
     pub keys_unknown: Option<String>,
+    /// How often the app of a click is only a guess.
+    pub guesses: Guesses,
     pub problem: Option<String>,
 }
 
@@ -429,6 +434,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             .map_err(str::to_owned),
             by,
         },
+        Job::ListAutomations => Outcome::Automations(desk.ports.automations.list()),
         Job::TryScript {
             script,
             link,
@@ -496,6 +502,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             Availability::Available(_) => None,
             Availability::Unavailable(why) => Some(why.to_string()),
         },
+        guesses: desk.source_apps.guesses(),
         problem,
     }
 }

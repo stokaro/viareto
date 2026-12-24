@@ -8,19 +8,20 @@ use std::path::PathBuf;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
-use viareto_core::ports::{App, Place};
+use viareto_core::ports::{App, Availability, Guesses, Place};
 use viareto_core::request::{Channel, Confidence, Source, SourceApp};
 use viareto_core::rules::{
     Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
 };
 use viareto_core::senders;
 use viareto_core::settings::Settings;
-use viareto_core::target::{AppId, Extra, OpenOptions, Target};
+use viareto_core::target::{AppId, AutomationTarget, Extra, OpenOptions, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon, Item, Items,
     Key, Page, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
 };
 
+use super::automation::{self, Shortcuts};
 use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, arrival};
@@ -166,11 +167,20 @@ pub struct Editor {
     /// What the app is for that the user has just chosen.
     naming: Option<Use>,
     open: Option<Open>,
+    shortcuts: Shortcuts,
+    /// Somebody looks for the shortcuts already.
+    is_looking: bool,
+    platform: Platform,
 }
 
 impl Editor {
     /// An editor for this rule, or for a new one.
-    pub fn new(rule: Option<&Rule>, settings: &Settings, seen: &Seen) -> Editor {
+    pub fn new(
+        rule: Option<&Rule>,
+        settings: &Settings,
+        seen: &Seen,
+        platform: Platform,
+    ) -> Editor {
         let is_new = rule.is_none();
         let rule = rule
             .cloned()
@@ -220,7 +230,30 @@ impl Editor {
             selected_sources: Vec::new(),
             naming: None,
             open: None,
+            shortcuts: None,
+            is_looking: false,
+            platform,
         }
+    }
+
+    /// Whether the application has to look for the user's shortcuts now.
+    pub fn wants_shortcuts(&mut self) -> bool {
+        let wants = self.platform == Platform::Macos
+            && matches!(self.draft.target, Target::Automation(_))
+            && self.shortcuts.is_none()
+            && !self.is_looking;
+        self.is_looking |= wants;
+        wants
+    }
+
+    pub fn listed(&mut self, shortcuts: Availability<Vec<String>>) {
+        self.shortcuts = Some(shortcuts);
+        self.is_looking = false;
+    }
+
+    /// The rule runs something that nobody has allowed.
+    fn needs_consent(&self) -> bool {
+        self.rule.waits_for_consent() && matches!(self.draft.target, Target::Automation(_))
     }
 
     pub fn is_changed(&self) -> bool {
@@ -337,9 +370,16 @@ impl Editor {
     fn result(&self, seen: &Seen) -> Rule {
         let draft = &self.draft;
         let takes = takes(&draft.target, seen);
+        let mut target = draft.target.clone();
+        if let Target::Automation(automation) = &mut target
+            && draft.target != self.start.target
+        {
+            let is_text = |argument: &String| !argument.trim().is_empty();
+            automation.arguments.retain(is_text);
+        }
         Rule {
             name: draft.name.trim().to_owned(),
-            target: draft.target.clone(),
+            target,
             matchers: draft.conditions.iter().map(Condition::matcher).collect(),
             sources: draft.sources.clone(),
             accept_likely_source: draft.accept_likely_source,
@@ -397,8 +437,27 @@ impl Editor {
         }
         let list = choice::all(settings, &seen.browsers);
         let target = &self.draft.target;
-        let (mut options, chosen) = place::choices(&list, Some(target), seen);
+        let runs = match target {
+            Target::Automation(automation) => Some(automation),
+            _ => None,
+        };
+        let (mut options, mut chosen) =
+            place::choices(&list, runs.is_none().then_some(target), seen);
         options.push(place::another_app());
+        options.push(automation::choice(self.platform));
+        if let Some(runs) = runs {
+            chosen = Some(automation::CHOICE.into());
+            let row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
+            let mut rows = vec![name, row];
+            rows.extend(automation::rows(
+                runs,
+                &self.shortcuts,
+                self.needs_consent(),
+                self.tried,
+                self.platform,
+            ));
+            return Section::new(rows);
+        }
         let mut row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
         let stored = place::stored(target, seen);
         row.problem = stored.problem;
@@ -544,39 +603,52 @@ impl Editor {
                 ..Items::default()
             }),
         )];
-        rows.push(
-            Row::new(
-                LIKELY,
-                "Also when Viareto only guesses the app",
-                Control::Switch(self.draft.accept_likely_source),
-            )
-            .enabled(!self.draft.sources.is_empty()),
-        );
-        if !self.draft.accept_likely_source {
-            let unsure = self.draft.sources.iter().enumerate();
-            rows.extend(unsure.filter_map(|(index, source)| {
-                let file = seen.app(&source.app).map(|app| app.path.as_path());
-                let why = senders::why_unsure(&source.app, file, platform)?;
-                let name = app_name(&source.app, source.label.as_deref(), seen);
-                Some(note(
-                    &format!("unsure/{index}"),
-                    format!("Links from {name} may not match"),
-                    Tone::Warning,
-                    why,
-                ))
-            }));
+        let can_guess = seen.guesses != Guesses::Never;
+        if can_guess {
+            rows.push(
+                Row::new(
+                    LIKELY,
+                    "Also when Viareto only guesses the app",
+                    Control::Switch(self.draft.accept_likely_source),
+                )
+                .enabled(!self.draft.sources.is_empty()),
+            );
         }
-        Section::new(rows).title("Clicked In").note(match platform {
-            Platform::Macos | Platform::Windows => {
-                "The rule then applies only to clicks in these apps. When the system does not \
-                 name the app, Viareto takes the one in front as a guess."
-            }
-            Platform::Linux => {
-                "The rule then applies only to clicks in these apps. When the system does not \
-                 name the app, Viareto takes the one in front as a guess on Plasma and on X11. \
-                 Other desktops do not say which one that is."
-            }
+        if !(can_guess && self.draft.accept_likely_source) {
+            rows.extend(self.unsure(seen, platform));
+        }
+        Section::new(rows).title("Clicked In").note(if can_guess {
+            "The rule then applies only to clicks in these apps. When the system does not name \
+             the app, Viareto takes the one in front as a guess."
+        } else {
+            "The rule then applies only to clicks in these apps. When the desktop does not name \
+             the app, the rule does not match."
         })
+    }
+
+    /// Notes about the apps that the rule can miss.
+    fn unsure(&self, seen: &Seen, platform: Platform) -> Vec<Row> {
+        if seen.guesses == Guesses::Mostly && !self.draft.sources.is_empty() {
+            return vec![note(
+                "unsure",
+                "Links from most apps may not match".to_owned(),
+                Tone::Warning,
+                senders::WHY_MOSTLY,
+            )];
+        }
+        let sources = self.draft.sources.iter().enumerate();
+        let notes = sources.filter_map(|(index, source)| {
+            let file = seen.app(&source.app).map(|app| app.path.as_path());
+            let why = senders::why_unsure(&source.app, file, platform)?;
+            let name = app_name(&source.app, source.label.as_deref(), seen);
+            Some(note(
+                &format!("unsure/{index}"),
+                format!("Links from {name} may not match"),
+                Tone::Warning,
+                why,
+            ))
+        });
+        notes.collect()
     }
 
     fn options(&self, seen: &Seen) -> Section {
@@ -710,6 +782,7 @@ impl Editor {
             Change::Switched(on) => match key.as_str() {
                 LIKELY => self.draft.accept_likely_source = *on,
                 BACKGROUND => self.draft.background = *on,
+                automation::ALLOW => self.run(|runs| runs.confirmed = *on),
                 NEW_WINDOW => self.draft.new_window = *on,
                 _ => {}
             },
@@ -766,6 +839,7 @@ impl Editor {
             EDIT_SCRIPT => return Wish::EditScript,
             REMOVE_SCRIPT => self.draft.script = None,
             SOURCE_ADD => self.open = Some(Open::App(Use::Source)),
+            automation::LOOK_AGAIN => self.shortcuts = None,
             SOURCE_IDENTITY => {
                 self.open = Some(Open::Identity {
                     typed: String::new(),
@@ -810,6 +884,10 @@ impl Editor {
         match key.as_str() {
             NAME => text.clone_into(&mut self.draft.name),
             SAMPLE => text.clone_into(&mut self.sample),
+            automation::RUN => self.run(|runs| text.clone_into(&mut runs.run)),
+            automation::ARGUMENTS => {
+                self.run(|runs| runs.arguments = automation::split(text));
+            }
             IDENTITY => {
                 self.open = Some(Open::Identity {
                     typed: text.to_owned(),
@@ -827,10 +905,27 @@ impl Editor {
         }
     }
 
+    /// Changes what the rule runs.
+    fn run(&mut self, change: impl FnOnce(&mut AutomationTarget)) {
+        if let Target::Automation(automation) = &mut self.draft.target {
+            change(automation);
+        }
+    }
+
     fn choose(&mut self, key: &Key, chosen: &Key, settings: &Settings, seen: &Seen) {
+        if key.as_str() == automation::RUN {
+            if let Some(name) = automation::chosen(&self.shortcuts, chosen).cloned() {
+                self.run(|runs| runs.run = name);
+            }
+            return;
+        }
         if key.as_str() == TARGET {
             if chosen.as_str() == CHOOSE_APP {
                 self.open = Some(Open::App(Use::Target));
+            } else if chosen.as_str() == automation::CHOICE {
+                if !matches!(self.draft.target, Target::Automation(_)) {
+                    self.draft.target = Target::Automation(automation::new(self.platform));
+                }
             } else if let Some(target) =
                 place::chosen(&choice::all(settings, &seen.browsers), chosen)
             {
@@ -870,6 +965,9 @@ fn first_target(settings: &Settings, seen: &Seen) -> Target {
 /// The options that the destination has. Where that is not known, all of
 /// them can be set, and the ones without an effect are left out later.
 fn takes(target: &Target, seen: &Seen) -> OpenOptions {
+    if matches!(target, Target::Automation(_)) {
+        return OpenOptions::default();
+    }
     match place::stored(target, seen).place {
         Some(place) => place.takes(),
         None => OpenOptions {

@@ -130,6 +130,14 @@ pub fn held_flags() -> CGEventFlags {
     CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState)
 }
 
+/// Whether the Fn key itself is down. Some keyboards report it as a key
+/// without the flag that belongs to it.
+pub fn is_fn_down() -> bool {
+    /// `kVK_Function` in `HIToolbox/Events.h`.
+    const FN: u16 = 0x3F;
+    CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, FN)
+}
+
 /// Whether the screen is locked, or `None` for a process outside a window
 /// session, such as one started over SSH.
 pub fn is_screen_locked() -> Option<bool> {

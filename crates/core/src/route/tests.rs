@@ -498,6 +498,7 @@ fn a_rule_with_a_missing_destination_falls_back_and_names_itself() {
             serde_json::from_value(json!({ "type": "automation", "run": "Save" })).unwrap(),
             "not confirmed",
         ),
+        (automation(" "), "no name"),
     ] {
         bench.settings.rules[0].target = target;
         let decision = bench.decide("https://example.com/");
@@ -508,6 +509,84 @@ fn a_rule_with_a_missing_destination_falls_back_and_names_itself() {
             ["received", "rule-matched", "target-failed", "decided"]
         );
     }
+}
+
+fn automation(name: &str) -> Target {
+    let stored = json!({ "type": "automation", "run": name, "confirmed": true });
+    serde_json::from_value(stored).unwrap()
+}
+
+#[test]
+fn an_automation_gets_what_is_known_about_the_click() {
+    let mut bench = Bench::new();
+    bench.settings.links.clean = true;
+    bench.rule("later", "example.com", automation("Save"));
+    bench.settings.rules[0].background = true;
+    let mut request = from(
+        click(&[
+            "https://example.com/a?utm_source=x",
+            "https://example.com/b",
+        ]),
+        "chat",
+        Confidence::Likely,
+    );
+    request.keys = Availability::Available(Keys::NONE.with(Key::Meta));
+    let report = bench.route(&request);
+    assert!(report.notices.is_empty() && bench.system.opened().is_empty());
+    assert_eq!(report.opened.len(), 2);
+
+    let ran = bench.system.automations.take();
+    // Each link has a run of its own.
+    assert_eq!(ran.len(), 2);
+    let (name, context) = &ran[0];
+    assert_eq!(name, "Save");
+    assert_eq!(context.link.as_str(), "https://example.com/a");
+    assert_eq!(
+        context.arrived.as_str(),
+        "https://example.com/a?utm_source=x"
+    );
+    assert_eq!(context.channel, Channel::Click);
+    assert_eq!(context.source, request.source.app().cloned());
+    assert_eq!(context.keys, Some(vec![Key::Meta]));
+    assert_eq!(context.rule.as_ref().unwrap().name, "later");
+    assert!(context.background);
+    assert_eq!(ran[1].1.link.as_str(), "https://example.com/b");
+    assert!(bench.events().contains(&"ran".to_owned()));
+
+    // Nobody knows the app and the keys.
+    let mut request = click(&["https://example.com/"]);
+    request.keys = Availability::unavailable("Wayland");
+    bench.route(&request);
+    let ran = bench.system.automations.take();
+    assert_eq!((&ran[0].1.source, &ran[0].1.keys), (&None, &None));
+}
+
+#[test]
+fn a_link_opens_in_the_browser_when_the_automation_fails() {
+    let mut bench = Bench::new();
+    bench.rule("later", "example.com", automation("Save"));
+    bench.system.broken.borrow_mut().push("Save".into());
+    let report = bench.route(&click(&["https://example.com/"]));
+    assert_eq!(bench.system.opened()[0].0, "Firefox");
+    assert_eq!(report.opened.len(), 1);
+    assert_eq!(
+        report.notices,
+        [
+            "the automation Save cannot be used: it ended with exit code 3. \
+             The link opens in Firefox instead."
+        ]
+    );
+    let events = bench.events();
+    assert!(!events.contains(&"ran".to_owned()), "{events:?}");
+}
+
+#[test]
+fn the_other_links_do_not_wait_for_an_automation() {
+    let mut bench = Bench::new();
+    bench.rule("later", "example.com", automation("Save"));
+    let report = bench.route(&click(&["https://example.com/", "https://other.example/"]));
+    let names: Vec<&str> = report.opened.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["Firefox", "the automation Save"]);
 }
 
 #[test]

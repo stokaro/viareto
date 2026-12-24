@@ -4,10 +4,11 @@ use std::path::Path;
 
 use serde_json::json;
 use viareto_core::link::Link;
+use viareto_core::ports::Guesses;
 use viareto_core::ports::fake::app;
 use viareto_core::request::Channel as Way;
 use viareto_core::rules::{Position, SourceMatch, file};
-use viareto_core::target::{AppTarget, Extra};
+use viareto_core::target::{AppTarget, AutomationTarget, Extra};
 use viareto_ui_model::{Alert, FileDialog, FileUse, Sheet, Tone};
 
 use super::*;
@@ -68,6 +69,11 @@ impl Bench {
     fn field(&self, key: &str) -> &Row {
         let form = form(self.editor.as_ref().expect("the editor is open"));
         find_row(form, key).unwrap_or_else(|| panic!("there is no row {key}"))
+    }
+
+    fn has_field(&self, key: &str) -> bool {
+        let form = form(self.editor.as_ref().expect("the editor is open"));
+        find_row(form, key).is_some()
     }
 
     fn lines(&self, key: &str) -> &[Item] {
@@ -519,6 +525,33 @@ fn the_editor_says_which_app_can_only_be_guessed() {
 }
 
 #[test]
+fn the_editor_knows_how_often_the_desktop_leaves_a_guess() {
+    let has =
+        |bench: &Bench, row: &str| find_row(form(bench.editor.as_ref().unwrap()), row).is_some();
+    let with_an_app = |guesses| {
+        let mut bench = Bench::on(Platform::Linux, |_| {});
+        bench.system.guesses.set(guesses);
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("rules", pressed());
+        bench.set("rule-add", pressed());
+        // A rule for every app needs no name.
+        assert!(!has(&bench, "unsure"));
+        bench.edit("source-identity", pressed());
+        bench.edit("identity", typed("org.example.Chat"));
+        bench.edit("identity-add", pressed());
+        bench
+    };
+    let mut plasma = with_an_app(Guesses::Mostly);
+    assert!(has(&plasma, "unsure"));
+    plasma.edit("accept-likely-source", Change::Switched(true));
+    assert!(!has(&plasma, "unsure"));
+
+    // Where nobody can guess, there is no choice about it.
+    let gnome = with_an_app(Guesses::Never);
+    assert!(!has(&gnome, "accept-likely-source") && !has(&gnome, "unsure"));
+}
+
+#[test]
 fn an_app_that_sends_no_links_is_no_source() {
     let mut bench = Bench::on(Platform::Windows, |_| {});
     bench.press(Surface::TrayMenu, "settings", &[]);
@@ -759,6 +792,190 @@ fn a_file_from_somebody_else_runs_nothing_and_hides_nothing() {
     assert!(!switch.enabled, "nobody has allowed it: {switch:?}");
     bench.click(&["https://bank.example/"]);
     assert!(bench.system.automations.borrow().is_empty());
+}
+
+#[test]
+fn a_rule_runs_a_program_of_the_user() {
+    let mut bench = Bench::on(Platform::Linux, |settings| {
+        settings.primary = Some(Target::browser("safari"));
+    });
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set("rule-add", pressed());
+    bench.edit("name", typed("Save"));
+    bench.edit("matcher/0/value", typed("one.example, two.example"));
+    bench.edit("target", chosen("automation"));
+    let Control::Text(arguments) = &bench.field("automation-arguments").control else {
+        panic!("the arguments are text");
+    };
+    assert_eq!(arguments.text, "{context}");
+    assert!(!bench.has_field("allow-automation"), "the user writes it");
+    assert!(!bench.has_field("background"), "a program has no window");
+
+    bench.edit("save", pressed());
+    let problem = bench.field("target-automation").problem.as_deref();
+    assert_eq!(problem, Some("Type the path of a program."));
+    assert!(bench.stored().is_empty());
+
+    bench.edit("target-automation", typed("/home/me/save link"));
+    // An empty line stays while the user types, and is no argument.
+    bench.edit("automation-arguments", typed("--from\n\n{context}\n"));
+    let Control::Text(arguments) = &bench.field("automation-arguments").control else {
+        panic!("the arguments are text");
+    };
+    assert_eq!(arguments.text, "--from\n\n{context}\n");
+    bench.edit("save", pressed());
+    let Target::Automation(stored) = &bench.stored()[0].target else {
+        panic!("{:?}", bench.stored());
+    };
+    assert_eq!(stored.run, "/home/me/save link");
+    assert_eq!(stored.arguments, ["--from", "{context}"]);
+    assert!(stored.confirmed && bench.stored()[0].enabled);
+
+    bench.click(&["https://one.example/", "https://two.example/"]);
+    let ran = bench.system.automations.borrow().clone();
+    assert_eq!(ran.len(), 2, "one run for each link");
+    assert_eq!(ran[0].1.link.as_str(), "https://one.example/");
+    assert!(bench.opened().is_empty());
+}
+
+#[test]
+fn a_shortcut_is_chosen_from_the_list_of_the_system() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.system.shortcuts.replace(Availability::Available(vec![
+        "Read Later".to_owned(),
+        "Print \u{202e}gpj".to_owned(),
+    ]));
+    bench.set("rule-add", pressed());
+    bench.edit("name", typed("Later"));
+    bench.edit("matcher/0/value", typed("one.example"));
+    bench.edit("target", chosen("automation"));
+    let Control::Choice {
+        options,
+        chosen: set,
+    } = &bench.field("target-automation").control
+    else {
+        panic!("a shortcut is a choice");
+    };
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0].label, "Read Later");
+    assert_eq!(*set, None);
+    assert!(!bench.has_field("automation-arguments"));
+
+    bench.edit("save", pressed());
+    let problem = bench.field("target-automation").problem.as_deref();
+    assert_eq!(problem, Some("Choose a shortcut."));
+    bench.edit("target-automation", chosen("shortcut/1"));
+    bench.edit("save", pressed());
+    let Target::Automation(stored) = &bench.stored()[0].target else {
+        panic!("{:?}", bench.stored());
+    };
+    assert_eq!(stored.run, "Print \u{202e}gpj", "the name as it is");
+    assert!(stored.arguments.is_empty());
+}
+
+#[test]
+fn a_shortcut_that_is_gone_is_named() {
+    let automation = Target::Automation(AutomationTarget {
+        run: "Read Later".to_owned(),
+        arguments: Vec::new(),
+        confirmed: true,
+        extra: Extra::new(),
+    });
+    let mut bench = Bench::rules(vec![rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        automation,
+    )]);
+    let edit = |bench: &mut Bench| {
+        let line = bench.items(LIST)[0].key.clone();
+        bench.set(LIST, Change::Selected(vec![line]));
+        bench.set("rule-edit", pressed());
+    };
+    edit(&mut bench);
+    let label = &bench.field("shortcuts-note").label;
+    assert_eq!(label, "Viareto cannot list your shortcuts");
+    bench
+        .system
+        .shortcuts
+        .replace(Availability::Available(Vec::new()));
+    bench.edit("look-for-shortcuts", pressed());
+    assert_eq!(bench.field("shortcuts-note").label, "You have no shortcuts");
+    bench
+        .system
+        .shortcuts
+        .replace(Availability::Available(vec!["Other".to_owned()]));
+    bench.edit("look-for-shortcuts", pressed());
+    assert_eq!(
+        bench.field("shortcuts-note").label,
+        "You have no shortcut with this name"
+    );
+    let Control::Choice {
+        options,
+        chosen: set,
+    } = &bench.field("target-automation").control
+    else {
+        panic!("a shortcut is a choice");
+    };
+    assert_eq!(options[1].label, "Read Later (not found)");
+    assert_eq!(set.as_ref().unwrap(), &options[1].key);
+    // It stays when it is chosen again.
+    bench.edit("target-automation", chosen("gone"));
+    bench.close_editor();
+    assert!(bench.editor.is_none(), "nothing has changed");
+
+    bench.system.shortcuts.replace(Availability::Available(vec![
+        "Other".to_owned(),
+        "Read Later".to_owned(),
+    ]));
+    edit(&mut bench);
+    assert!(!bench.has_field("shortcuts-note"));
+}
+
+#[test]
+fn a_program_from_a_file_runs_after_the_user_has_allowed_it() {
+    let mut unconfirmed = rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        Target::Automation(AutomationTarget {
+            run: "Read Later".to_owned(),
+            arguments: Vec::new(),
+            confirmed: false,
+            extra: Extra::new(),
+        }),
+    );
+    unconfirmed.enabled = false;
+    let mut bench = Bench::rules(vec![unconfirmed]);
+    bench
+        .system
+        .shortcuts
+        .replace(Availability::Available(vec!["Read Later".to_owned()]));
+    let open = |bench: &mut Bench| {
+        let line = bench.items(LIST)[0].key.clone();
+        bench.set(LIST, Change::Selected(vec![line]));
+        bench.set("rule-edit", pressed());
+    };
+    open(&mut bench);
+    bench.edit("name", typed("Another name"));
+    bench.edit("save", pressed());
+    assert!(!bench.stored()[0].enabled, "a new name allows nothing");
+    bench.click(&["https://one.example/"]);
+    assert!(bench.system.automations.borrow().is_empty());
+
+    open(&mut bench);
+    bench.edit("allow-automation", Change::Switched(true));
+    bench.edit("save", pressed());
+    assert!(bench.stored()[0].enabled);
+    assert!(bench.items(LIST)[0].rows[0].enabled);
+    bench.click(&["https://one.example/"]);
+    assert_eq!(bench.system.automations.borrow().len(), 1);
+    open(&mut bench);
+    assert!(
+        !bench.has_field("allow-automation"),
+        "it is allowed already"
+    );
 }
 
 #[test]

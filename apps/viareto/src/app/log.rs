@@ -411,6 +411,11 @@ fn tell(event: EventKind) -> Told {
         }
         EventKind::Asked => told(Filter::Opened, "Picker shown", String::new()),
         EventKind::Opened { name } => told(Filter::Opened, "Opened", name),
+        EventKind::Ran { name } => told(
+            Filter::Opened,
+            "Automation ended",
+            format!("{name}, without an error"),
+        ),
         EventKind::TargetFailed { name, error } => told(
             Filter::Problems,
             "Cannot be used",
@@ -597,6 +602,17 @@ mod tests {
     fn the_end_of_a_link_and_every_problem_are_told() {
         let (name, error) = ("Chrome".to_owned(), "no such file".to_owned());
         check(EventKind::Asked, Filter::Opened, ["Picker shown", "", ""]);
+        check(
+            EventKind::Ran {
+                name: "the automation Save".to_owned(),
+            },
+            Filter::Opened,
+            [
+                "Automation ended",
+                "",
+                "the automation Save, without an error",
+            ],
+        );
         check(
             EventKind::Opened { name: name.clone() },
             Filter::Opened,
