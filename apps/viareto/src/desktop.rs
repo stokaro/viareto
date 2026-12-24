@@ -129,6 +129,8 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     let platform = viareto_system::host().expect("a shell is for one of the platforms");
     let (sender, receiver) = channel();
     let inbox = Inbox(sender.clone());
+    #[cfg(target_os = "macos")]
+    let resident = resident.answering(crate::calls::answer);
     let door = resident.door();
     inbox.listen(resident);
     thread::spawn(move || {

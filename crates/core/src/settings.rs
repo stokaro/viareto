@@ -1058,6 +1058,48 @@ mod tests {
     }
 
     #[test]
+    fn a_focus_lends_the_primary_browser() {
+        let [firefox, work, home] = ["firefox", "work", "home"].map(Target::browser);
+        let mut settings = Settings {
+            primary: Some(firefox.clone()),
+            ..Settings::default()
+        };
+        settings.end_focus();
+        assert_eq!(settings.primary, Some(firefox.clone()));
+        // From one focus to the next, without an end between them.
+        settings.begin_focus(work.clone());
+        settings.begin_focus(home.clone());
+        assert_eq!(settings.primary, Some(home));
+        // It is in the file, so a restart changes nothing.
+        settings = read(&write(&settings)).settings;
+        let before = settings.focus().and_then(|focus| focus.before.clone());
+        assert_eq!(before, Some(firefox.clone()));
+        let exported = read(&export(&settings, None)).settings;
+        assert_eq!((exported.primary, exported.focus), (Some(firefox.clone()), None));
+        settings.end_focus();
+        assert_eq!((settings.primary, settings.focus), (Some(firefox), None));
+    }
+
+    #[test]
+    fn a_choice_during_a_focus_stays() {
+        let [work, chosen, later] = ["work", "chosen", "later"].map(Target::browser);
+        let mut settings = Settings::default();
+        settings.begin_focus(work.clone());
+        settings.end_focus();
+        assert_eq!(settings.primary, None);
+        settings.begin_focus(work);
+        settings.primary = Some(chosen.clone());
+        assert_eq!(settings.focus(), None);
+        settings.begin_focus(later);
+        settings.end_focus();
+        assert_eq!(settings.primary, Some(chosen.clone()));
+        settings.begin_focus(Target::Prompt);
+        settings.primary = Some(chosen.clone());
+        settings.end_focus();
+        assert_eq!((settings.primary, settings.focus), (Some(chosen), None));
+    }
+
+    #[test]
     fn an_export_names_its_platform_and_reads_like_a_file() {
         let content = export(&sample(), Some(Platform::Windows));
         assert_eq!(exported_from(&content), Some(Platform::Windows));

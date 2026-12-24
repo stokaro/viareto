@@ -4,22 +4,22 @@ mkdir -p pics; lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }; sw_vers -produ
 n=0; shot() { n=$((n+1)); lim 20 screencapture -x pics/$(printf %02d $n)-$1.png; }
 cargo xtask bundle > pics/bundle.log 2>&1 || { tail -30 pics/bundle.log; exit 1; }
 mkdir -p int; cp probe/intents.Try.swift int/Try.swift; cp probe/intents.protocols.json int/protocols.json; cp probe/intents.build.sh int/build.sh
-cat > box.plist <<'P'
+cat > sbpl.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/>
-<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key><array><string>/Library/Application Support/Viareto/</string></array>
+<key>com.apple.security.temporary-exception.sbpl</key><array><string>(allow network-outbound (home-subpath "/Library/Application Support/Viareto/run"))</string></array>
 </dict></plist>
 P
-cat > net.plist <<'P'
+cat > both.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/>
-<key>com.apple.security.network.client</key><true/>
-<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key><array><string>/Library/Application Support/Viareto/</string></array>
+<key>com.apple.security.temporary-exception.sbpl</key><array><string>(allow network-outbound (home-subpath "/Library/Application Support/Viareto/run"))</string></array>
+<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key><array><string>/Library/Application Support/Viareto/run/</string></array>
 </dict></plist>
 P
-case $VARIANT in none) R=none;; box) R=$PWD/box.plist;; net) R=$PWD/net.plist;; esac
+R=$PWD/$VARIANT.plist
 bash int/build.sh $PWD/ViaretoShortcuts.appex $R 2>&1 | tail -12 || exit 1
 APP=/Applications/Viareto.app; ditto target/bundle/Viareto.app $APP; mkdir -p $APP/Contents/Extensions; ditto ViaretoShortcuts.appex $APP/Contents/Extensions/ViaretoShortcuts.appex
 codesign --force --sign - $APP; codesign --verify --deep --strict -v $APP 2>&1 | tail -3
@@ -67,8 +67,8 @@ let at = CGPoint(x: b.width * a[0], y: b.height * a[1]); print("click \(at) of \
 for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(150000) }
 SW
 swiftc -o click click.swift 2>&1 | grep error
-case $(sw_vers -productVersion) in 15*) AT="0.638 0.627";; *) AT="0.597 0.303";; esac
-go() { python3 fill.py $1; echo "== $1"; rm -f out.txt; lim 60 shortcuts run "$NAME" --output-path out.txt & P=$!; for i in 1 2 3 4 5; do sleep 4; kill -0 $P 2>/dev/null || break; shot $1-asks; ./click $AT; done; wait $P; echo "exit $?"; [ -e out.txt ] && { cat out.txt; echo; }; }
+case $(sw_vers -productVersion) in 15*) AT="0.653 0.33";; *) AT="0.60 0.305";; esac
+go() { python3 fill.py $1; echo "== $1"; rm -f out.txt; lim 60 shortcuts run "$NAME" --output-path out.txt & P=$!; for i in 1 2 3 4 5; do sleep 4; kill -0 $P 2>/dev/null || break; shot $1-asks; ./click $AT; [ $1 = filter ] && { sleep 1; ./click ${AT% *} 0.328; }; done; wait $P; echo "exit $?"; [ -e out.txt ] && { cat out.txt; echo; }; }
 go get; echo "served: $(cat served.txt)"
 kill $V; rm -f "$D/run/try.sock"; pkill -x viareto; sleep 2; go get; sleep 3; pgrep -lx viareto
 go open; go filter; go on; sleep 4; shot on; go off; sleep 4

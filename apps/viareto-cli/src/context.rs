@@ -1,6 +1,7 @@
 //! `context`: what an automation got to know about a link.
 
 use std::fs;
+use std::io::{self, Read as _};
 
 use serde_json::json;
 use viareto_core::automation::ContextFile;
@@ -11,7 +12,13 @@ use crate::{SCHEMA_VERSION, pretty};
 pub fn print(arguments: &Parsed) -> Outcome {
     let path = &arguments.operands[0];
     let failed = |why: String| Failure::Failed(format!("{path}: {why}"));
-    let content = fs::read(path).map_err(|error| failed(error.to_string()))?;
+    let content = if path == "-" {
+        let mut content = Vec::new();
+        io::stdin().read_to_end(&mut content).map(|_| content)
+    } else {
+        fs::read(path)
+    };
+    let content = content.map_err(|error| failed(error.to_string()))?;
     let file = ContextFile::read(&content).map_err(failed)?;
     if arguments.has("--link") {
         if arguments.has("--json") {
