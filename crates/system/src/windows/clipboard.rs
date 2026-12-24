@@ -4,13 +4,14 @@
 //! One program at a time has the clipboard, so nothing can change between
 //! reading a content and replacing it.
 
+use std::thread;
 use std::time::Duration;
 
-use viareto_core::ports::{Clipboard, Copies, PortError};
+use viareto_core::ports::{Availability, Clipboard, Copies, PortError};
 use windows::core::Error;
 
 use super::System;
-use super::ffi::clipboard::{self as board, Board};
+use super::ffi::clipboard::{self as board, Board, Listener};
 use crate::forms::{Change, as_wide, wide};
 
 /// The formats of Windows by their numbers.
@@ -70,10 +71,15 @@ impl Clipboard for System {
         let content = [(TEXT, as_wide(text))];
         open()?.replace(&content).map_err(|error| failed(&error))
     }
+
+    fn shows_copies(&self) -> Availability<()> {
+        Availability::Available(())
+    }
 }
 
 /// Looks at what the user copies.
 struct Watch {
+    listener: Listener,
     /// The number of the last content that was looked at.
     last: u32,
 }
@@ -82,17 +88,31 @@ struct Watch {
 pub fn copies() -> Result<Box<dyn Copies>, PortError> {
     // What is there already was copied before anybody asked.
     Ok(Box::new(Watch {
+        listener: Listener::new().map_err(|error| failed(&error))?,
         last: board::count(),
     }))
 }
 
+/// How long to wait before another look at a content that could not be read.
+const AGAIN: Duration = Duration::from_millis(400);
+
 impl Copies for Watch {
+    fn wait(&mut self) -> Result<(), PortError> {
+        if board::count() != self.last {
+            // Windows has told about this one already.
+            thread::sleep(AGAIN);
+            return Ok(());
+        }
+        self.listener.wait().map_err(|error| failed(&error))
+    }
+
     fn tidy(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool, PortError> {
         if board::count() == self.last {
             return Ok(false);
         }
-        let board = Board::open(Duration::ZERO).map_err(|error| failed(&error))?;
-        // A program may still write what it copies. The next call looks again.
+        // Every program that listens looks now, and one at a time can.
+        let board = Board::open(PATIENCE).map_err(|error| failed(&error))?;
+        // The next call looks again.
         let Some(board) = board else {
             return Ok(false);
         };
@@ -169,6 +189,7 @@ fn tidy_on(board: &Board, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool,
 mod tests {
     use std::process::Command;
     use std::sync::{Mutex, MutexGuard};
+    use std::time::Instant;
 
     use super::*;
 
@@ -255,6 +276,29 @@ mod tests {
             "com.example.private",
         ];
         assert_eq!(names, order);
+    }
+
+    #[test]
+    fn windows_tells_about_each_copy() {
+        let Some(_alone) = alone() else { return };
+        let mut watch = copies().unwrap();
+        for text in [OLD, "a shopping list"] {
+            let user = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                copy(&[("", &as_wide(text))]);
+            });
+            let start = Instant::now();
+            watch.wait().unwrap();
+            let waited = start.elapsed();
+            assert!(waited >= Duration::from_millis(250), "{waited:?}");
+            user.join().unwrap();
+            assert_eq!(watch.tidy(&tidy), Ok(text == OLD));
+            if text == OLD {
+                // Windows tells about the change by Viareto as well.
+                watch.wait().unwrap();
+                assert_eq!(watch.tidy(&tidy), Ok(false));
+            }
+        }
     }
 
     #[test]

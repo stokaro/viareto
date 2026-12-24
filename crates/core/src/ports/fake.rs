@@ -103,6 +103,8 @@ pub struct FakeSystem {
     pub has_new_copy: Cell<bool>,
     /// What is on the clipboard is marked as a secret.
     pub copy_is_secret: Cell<bool>,
+    /// Why nobody sees what the user copies.
+    pub copies_unseen: Cell<Option<&'static str>>,
     /// The files. Nothing can be written below `/read-only`.
     pub files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
     pub default_browser: RefCell<Availability<DefaultBrowser>>,
@@ -135,6 +137,7 @@ impl Default for FakeSystem {
             now: Cell::default(),
             tick: Cell::default(),
             clipboard: RefCell::default(),
+            copies_unseen: Cell::default(),
             has_new_copy: Cell::default(),
             copy_is_secret: Cell::default(),
             files: RefCell::default(),
@@ -358,6 +361,10 @@ impl FakeSystem {
 }
 
 impl Copies for &FakeSystem {
+    fn wait(&mut self) -> Result<(), PortError> {
+        Ok(())
+    }
+
     fn tidy(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool, PortError> {
         if !self.has_new_copy.take() || self.copy_is_secret.get() {
             return Ok(false);
@@ -380,6 +387,13 @@ impl Clipboard for FakeSystem {
     fn set_text(&self, text: &str) -> Result<(), PortError> {
         *self.clipboard.borrow_mut() = Some(text.to_owned());
         Ok(())
+    }
+
+    fn shows_copies(&self) -> Availability<()> {
+        match self.copies_unseen.get() {
+            Some(why) => Availability::unavailable(why),
+            None => Availability::Available(()),
+        }
     }
 }
 

@@ -123,6 +123,8 @@ Three options on the page Links change what the user copies: they remove trackin
 - What a password manager marks as secret or as there for a moment is left alone, and so is what arrives from the user's other devices. Windows does not say where a content came from, so there the last part does not hold.
 - On Windows a content with a picture that only the system can draw, such as the one that Word adds, stays as it is, because that picture would be lost.
 - What was on the clipboard before the option was on stays as it is.
+- On Linux the content belongs to the program that copied it. To change one format, Viareto takes over all of them and hands them out. A copied link is then gone when Viareto quits, unless a clipboard manager has it.
+- A Wayland desktop has to let a program without a window see the clipboard. Sway and KDE Plasma have a protocol for that. GNOME has none, and Viareto uses XWayland there. On a desktop with neither of them, a line that says so stands in place of the switches.
 
 The music services are Spotify, Apple Music, Tidal, Deezer and, for songs only, YouTube Music. The link for all of them is one to song.link or album.link, a site of another company. Viareto makes it from the link and asks nobody. The site learns about it when somebody opens the link.
 

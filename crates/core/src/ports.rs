@@ -353,10 +353,17 @@ pub trait Clipboard {
     fn text(&self) -> Result<Option<String>, PortError>;
 
     fn set_text(&self, text: &str) -> Result<(), PortError>;
+
+    /// Whether [`Copies`] works here.
+    fn shows_copies(&self) -> Availability<()>;
 }
 
-/// What the user copies in any app. Somebody has to look again and again.
+/// What the user copies in any app.
 pub trait Copies {
+    /// Waits until the user may have copied something. A system that tells
+    /// nobody about it lets some time pass instead.
+    fn wait(&mut self) -> Result<(), PortError>;
+
     /// Looks whether the user copied something since the last call. If it is
     /// a text, `tidy` says what it becomes, or `None` when it stays.
     /// The other formats of the same content stay on the clipboard. `tidy`

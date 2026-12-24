@@ -8,7 +8,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | ---: | ---: | ---: |
 | macOS | 60 | 11 | 0 |
 | Windows | 60 | 6 | 5 |
-| Linux | 55 | 11 | 5 |
+| Linux | 58 | 8 | 5 |
 
 ## Routing links
 
@@ -88,9 +88,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Open the link on the clipboard<br>`clipboard.open` | A menu command opens the copied link. Two global shortcuts do it with the primary and with the alternative browser. | Built | Built | Built |
-| Clean a link when it is copied<br>`clipboard.clean-links` | An option removes tracking parameters from a link when the user copies it. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
-| Copy an email address without its scheme<br>`clipboard.mailto` | An option removes the leading mailto: from a copied email address. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
-| Make a copied music link work for every service<br>`clipboard.music-links` | An option converts copied song and album links of four music services to a link that opens in the recipient's own service. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
+| Clean a link when it is copied<br>`clipboard.clean-links` | An option removes tracking parameters from a link when the user copies it. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
+| Copy an email address without its scheme<br>`clipboard.mailto` | An option removes the leading mailto: from a copied email address. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
+| Make a copied music link work for every service<br>`clipboard.music-links` | An option converts copied song and album links of four music services to a link that opens in the recipient's own service. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
 
 ## Menu bar and tray
 
