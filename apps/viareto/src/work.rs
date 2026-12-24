@@ -221,6 +221,8 @@ pub enum Job {
         path: PathBuf,
         by: Asker,
     },
+    /// Asks for the automations that a rule can run.
+    ListAutomations,
     /// Runs a script on a link and opens nothing.
     TryScript {
         script: String,
@@ -261,6 +263,7 @@ pub enum Outcome {
         result: Result<App, String>,
         by: Asker,
     },
+    Automations(Availability<Vec<String>>),
     Tried(Ran),
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
@@ -431,6 +434,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             .map_err(str::to_owned),
             by,
         },
+        Job::ListAutomations => Outcome::Automations(desk.ports.automations.list()),
         Job::TryScript {
             script,
             link,

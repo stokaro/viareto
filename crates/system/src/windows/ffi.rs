@@ -14,6 +14,7 @@ pub mod clipboard;
 
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
@@ -36,6 +37,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
 };
 use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
@@ -124,6 +128,28 @@ pub fn keep_streams() {
 pub fn give_foreground(process: u32) {
     // SAFETY: the function takes any process number.
     let _ = unsafe { AllowSetForegroundWindow(process) };
+}
+
+/// A program and everything that it starts from now on. They go on when this
+/// value goes away.
+pub struct Job(Handle);
+
+impl Job {
+    /// `None` when the system refuses it, for example because the program has
+    /// ended.
+    pub fn with(child: &Child) -> Option<Job> {
+        // SAFETY: the call takes no pointer, and the new handle is ours.
+        let job = Handle(unsafe { CreateJobObjectW(None, None) }.ok()?);
+        // SAFETY: both handles are open for the time of the call.
+        unsafe { AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle())) }.ok()?;
+        Some(Job(job))
+    }
+
+    /// Ends all of them.
+    pub fn stop(&self) {
+        // SAFETY: the handle is open as long as this value lives.
+        let _ = unsafe { TerminateJobObject(self.0.0, 1) };
+    }
 }
 
 /// Brings the window of a program to the front that was there last. `false`

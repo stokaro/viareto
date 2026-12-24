@@ -133,4 +133,4 @@ This moves all settings. To carry only the rules to another machine, use a [rule
 
 Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message. Browsers of the list that this computer does not have are kept too. The page Browsers names them and can remove them.
 
-Automations in an imported file do not run until the user confirms them, because an automation starts a program.
+Automations in an imported file do not run until the user allows them in the editor of the rule, because an [automation](automation.md) starts a program.

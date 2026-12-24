@@ -58,6 +58,46 @@ fn doctor_reports_this_platform() {
 }
 
 #[test]
+fn the_context_of_an_automation_can_be_read_in_a_script() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("context.json");
+    let path = path.to_str().unwrap();
+    std::fs::write(
+        path,
+        r#"{
+            "schema_version": 1,
+            "opened": 1766000000000,
+            "link": "https://example.com/?a=1&b=2",
+            "arrived": "https://example.com/?a=1&b=2&utm_source=x",
+            "channel": "click",
+            "source": null,
+            "keys": [],
+            "rule": { "id": "1", "name": "Save" },
+            "background": false
+        }"#,
+    )
+    .unwrap();
+    let output = run(&["context", path, "--link"]);
+    assert_eq!(stdout(&output), "https://example.com/?a=1&b=2\n");
+    let text = stdout(&run(&["context", path]));
+    assert!(text.contains("Rule: Save\n"), "{text}");
+    assert!(text.contains("Source app: not known\n"), "{text}");
+    assert!(text.contains("Held keys: none\n"), "{text}");
+    let document: serde_json::Value =
+        serde_json::from_str(&stdout(&run(&["context", path, "--json"]))).unwrap();
+    assert_eq!(document["schema_version"], 1);
+    assert_eq!(document["link"], "https://example.com/?a=1&b=2");
+    assert_eq!(document["rule"]["name"], "Save");
+
+    assert_eq!(
+        run(&["context", path, "--link", "--json"]).status.code(),
+        Some(64)
+    );
+    std::fs::write(path, "{}").unwrap();
+    assert_eq!(run(&["context", path]).status.code(), Some(1));
+}
+
+#[test]
 fn an_unknown_command_is_a_usage_error() {
     for args in [
         &["rout"][..],

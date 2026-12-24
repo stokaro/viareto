@@ -7,7 +7,7 @@
 use std::time::SystemTime;
 
 use viareto_core::history;
-use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock, SourceApps as _};
+use viareto_core::ports::{HeldKeys as _, Ports, ProcessClock, SourceApps as _};
 use viareto_core::rules::file;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_script::Scripts;
@@ -105,7 +105,7 @@ fn open(click: &Click) -> Outcome {
     let ports = Ports {
         catalog: &system,
         launcher: &system,
-        automations: &NoAutomations,
+        automations: &system,
         session: &system,
         network: &Web::default(),
         scripts: &Scripts,

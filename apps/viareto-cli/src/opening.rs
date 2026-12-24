@@ -8,7 +8,7 @@ use viareto_core::feature::Platform;
 use viareto_core::history;
 use viareto_core::link::{Link, LinkError};
 use viareto_core::named::{Named, NotFound};
-use viareto_core::ports::{Catalog as _, NoAutomations, Place, Ports, ProcessClock};
+use viareto_core::ports::{Catalog as _, Place, Ports, ProcessClock};
 use viareto_core::request::{Channel, Force, Request, Source};
 use viareto_core::route::{Destination, Report, Router, resolve};
 use viareto_core::rules::Rules;
@@ -69,7 +69,7 @@ fn with_router<T>(
         ports: Ports {
             catalog: &system,
             launcher: &system,
-            automations: &NoAutomations,
+            automations: &system,
             session: &system,
             network: &Web::default(),
             scripts: &Scripts,
@@ -218,7 +218,13 @@ impl Opened {
             pretty(&self.document())
         } else {
             let opened = self.report.opened.iter();
-            let opened = opened.map(|link| format!("{} opened in {}", link.arrived, link.name));
+            let opened = opened.map(|link| {
+                let went = match link.target {
+                    Some(Target::Automation(_)) => "went to",
+                    _ => "opened in",
+                };
+                format!("{} {went} {}", link.arrived, link.name)
+            });
             let asked = self.asked.iter();
             let asked = asked.map(|link| format!("{link} waits in the picker"));
             opened.chain(asked).collect::<Vec<_>>().join("\n")

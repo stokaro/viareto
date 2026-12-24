@@ -135,10 +135,9 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
         Target::Automation(automation) => {
             stored.name = format!("the automation “{}”", short(&automation.run, 40));
             stored.icon = Some(Icon::Symbol(Symbol::Script));
-            stored.problem = Some(
-                "This version cannot run automations. The link opens in the primary browser."
-                    .to_owned(),
-            );
+            stored.problem = (!automation.confirmed).then(|| {
+                "Viareto does not run it until you allow it in the editor of the rule.".to_owned()
+            });
             return stored;
         }
         _ => {}
