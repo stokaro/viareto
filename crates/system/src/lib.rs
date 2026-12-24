@@ -39,7 +39,7 @@ use viareto_core::feature::Platform;
 use viareto_core::ports::{Copies, PortError};
 
 #[cfg(target_os = "linux")]
-pub use linux::{LoginItem, Registrar, System, activation_token};
+pub use linux::{LoginItem, Registrar, System, activation_token, only_display};
 #[cfg(target_os = "macos")]
 pub use macos::{LoginItem, Registrar, System, copies};
 #[cfg(windows)]

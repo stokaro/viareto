@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use viareto_ui_model::{
     Action, Change, Content, Event, Extent, Frame, Key, Modifier, Signal, Surface,
 };
@@ -171,7 +171,12 @@ pub fn quit() {
 }
 
 pub fn look_for_display() -> Result<(), NoDisplay> {
-    adw::init().map_err(|error| NoDisplay(error.to_string()))
+    adw::init().map_err(|error| NoDisplay(error.to_string()))?;
+    // Only the first call of GTK's function says that there is none.
+    match gdk::Display::default() {
+        Some(_) => Ok(()),
+        None => Err(NoDisplay("there is no display".to_owned())),
+    }
 }
 
 /// Prepares the application object. Nothing is on the screen after it.
@@ -185,7 +190,7 @@ pub fn prepare(report: impl Fn(Signal) + 'static) -> Result<adw::Application, No
         .build();
     app.set_accels_for_action("window.close", &["<Control>w"]);
     crate::images::prepare();
-    let display = gtk::gdk::Display::default();
+    let display = gdk::Display::default();
     let server = display.and_then(|display| Server::of(&display));
     with(|state| {
         state.server = server.map(Rc::new);

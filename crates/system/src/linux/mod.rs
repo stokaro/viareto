@@ -2,11 +2,14 @@
 //! them.
 
 mod clipboard;
+mod display;
 mod front;
 mod kwin;
 mod login;
 mod registration;
 mod source;
+
+pub use display::only_display;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

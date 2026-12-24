@@ -207,6 +207,9 @@ mod each {
 #[cfg(target_os = "linux")]
 mod service {
     use std::cell::RefCell;
+    use std::env;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
     use std::rc::Rc;
     use std::thread::{self, JoinHandle};
 
@@ -223,6 +226,11 @@ mod service {
     /// Becomes the application, which takes the calls itself. Where it cannot,
     /// this program takes them, so that no link gets lost.
     pub fn by_bus() -> ExitCode {
+        if !has_display() {
+            // Nor would the browser find one. This comes back only if the
+            // program does not start again.
+            start_again(&viareto_system::only_display());
+        }
         let is_running = match resident() {
             Ok(Some(resident)) if has_display() => {
                 let code = run(resident, Inbox::signal);
@@ -250,6 +258,21 @@ mod service {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => failed(&error),
         }
+    }
+
+    /// Starts this program again in the same process, with a display.
+    fn start_again(display: &[(&str, String)]) {
+        if display.is_empty() {
+            return;
+        }
+        let Ok(program) = env::current_exe() else {
+            return;
+        };
+        let error = Command::new(program)
+            .args(env::args_os().skip(1))
+            .envs(display.iter().map(|(name, value)| (name, value)))
+            .exec();
+        report(&[format!("Viareto cannot use the display: {error}")]);
     }
 
     /// Does what a start of the program with the same link would do.
