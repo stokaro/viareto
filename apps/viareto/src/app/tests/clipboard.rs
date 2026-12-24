@@ -1,6 +1,8 @@
 use super::*;
 use viareto_core::copied;
 use viareto_core::ports::Copies as _;
+use viareto_core::rules::{Matcher, MatcherKind};
+use viareto_ui_model::{Piece, Selected};
 
 const TRACKED: &str = "https://a.example/?id=1&utm_source=x";
 const SONG: &str = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=1f";
@@ -37,6 +39,69 @@ fn the_first_link_in_the_copied_text_opens() {
         ]
     );
     assert!(bench.told.is_empty());
+}
+
+fn selected(pieces: &[Piece], ask: bool) -> Signal {
+    Signal::Selected(Selected {
+        pieces: pieces.to_vec(),
+        ask,
+        sender: Sender::App {
+            id: "com.example.mail".to_owned(),
+            name: "Mail".to_owned(),
+            is_certain: false,
+        },
+    })
+}
+
+#[test]
+fn every_link_of_a_selection_opens_once() {
+    let mut bench = Bench::new(|settings| {
+        let mut rule = Rule::new("r", "Services", Target::browser("safari"));
+        rule.channel = Some(Channel::Services);
+        rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["c.example"])];
+        settings.rules = vec![rule];
+    });
+    let pieces = [
+        Piece::Text("Read https://a.example/b, https://c.example/ or ".to_owned()),
+        Piece::Link("https://d.example/".to_owned()),
+        Piece::Text(" and https://a.example/b.".to_owned()),
+        // Nobody clicked these, so they do nothing.
+        Piece::Link("mailto:me@example.com".to_owned()),
+        Piece::Link("viareto:start".to_owned()),
+        Piece::Link("file:///etc/hosts".to_owned()),
+    ];
+    bench.signal(selected(&pieces, false));
+    let mut opened = bench.opened();
+    opened.sort();
+    assert_eq!(
+        opened,
+        [
+            to("Firefox", &["https://a.example/b", "https://d.example/"]),
+            to("Safari", &["https://c.example/"]),
+        ]
+    );
+    assert!(bench.told.is_empty());
+}
+
+#[test]
+fn a_selection_can_ask_where_its_links_open() {
+    let mut bench = Bench::new(|_| {});
+    let links = Piece::Text("https://a.example/ https://b.example/".to_owned());
+    bench.signal(selected(&[links], true));
+    assert!(bench.picker.is_some());
+    assert!(bench.opened().is_empty());
+}
+
+#[test]
+fn a_selection_without_a_link_opens_nothing_and_says_so() {
+    let mut bench = Bench::new(|_| {});
+    for ask in [false, true] {
+        bench.told.clear();
+        bench.signal(selected(&[Piece::Text("a shopping list".to_owned())], ask));
+        assert_eq!(bench.told, ["There is no link in the selected text."]);
+        assert!(bench.picker.is_none());
+    }
+    assert!(bench.opened().is_empty());
 }
 
 #[test]

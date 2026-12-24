@@ -8,7 +8,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 - `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` (macOS 12 and later) asks the user for consent. The older Launch Services call is deprecated. <https://developer.apple.com/documentation/appkit/nsworkspace/setdefaultapplication(at:toopenurlswithscheme:completion:)>
 - Chromium sets http first and https only after the user agreed, because a declined dialog otherwise appears twice. The dialog can open behind the application's window. On macOS 26.4 and later, claiming the HTML type asks a second time. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/shell_integration_mac.mm>
-- A router declares http and https in `CFBundleURLTypes`, HTML documents in `CFBundleDocumentTypes` and `NSUserActivityTypeBrowsingWeb` for Handoff. Links arrive as a `GetURL` Apple event, which carries the sender's process. <https://raw.githubusercontent.com/johnste/finicky/main/apps/finicky/assets/Info.plist>
+- A router declares http and https in `CFBundleURLTypes`, HTML documents in `CFBundleDocumentTypes` and `NSUserActivityTypeBrowsingWeb` for [Handoff](#handoff-airdrop-and-services-on-macos). Links arrive as a `GetURL` Apple event, which carries the sender's process. <https://raw.githubusercontent.com/johnste/finicky/main/apps/finicky/assets/Info.plist>
 - Consent for http makes the app the default one for https and for HTML pages too. XHTML pages (`public.xhtml`) stay with Safari until the user chooses another app for them in the Finder. A page that the Finder opens arrives as a file, and the event names the Finder as its sender. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
 - The event that launched the application can arrive before its setup has run; buffer links until startup completes. <https://bugzilla.mozilla.org/show_bug.cgi?id=2036237>
 - The `GetURL` event names the sending app when another app opened the link through `NSWorkspace`. A link from the command `open` has no app as its sender. Observed on macOS 27.3 on 22 December 2026.
@@ -136,6 +136,15 @@ Plasma 6.3 on Wayland was tried in a container without systemd. There Plasma sta
 - The look for the app takes less than 5 ms on every system: about 0.1 ms on macOS, 1 to 2 ms on Windows and 2 to 4 ms on Linux with 80 to 140 installed apps, measured with `cargo test --release -p viareto-system --test source -- --nocapture`. A question to KWin comes on top of that when the app is hidden.
 
 Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>, <https://github.com/mortenn/BrowserPicker>
+
+## Handoff, AirDrop and services on macOS
+
+- A page from another device comes to the default browser as a user activity of the type `NSUserActivityTypeBrowsingWeb`, which the application has to name in `NSUserActivityTypes`. The address is its `webpageURL`. <https://developer.apple.com/documentation/foundation/nsuseractivitytypebrowsingweb>
+- A link from AirDrop opens in the default browser like a clicked one. The event has no mark of its own. Its sender should be `/usr/libexec/sharingd`: this program contains the calls that open a link, and the app for the messages of AirDrop, `AirDropUI.app`, does not. Read in macOS 27.3 on 24 December 2026.
+- Handoff and AirDrop have not been tried with two devices ([#167](https://github.com/stokaro/viareto/issues/167)). A test calls the shell with an activity, and another one checks the recognition of the sender.
+- A service is an entry of `NSServices` in the property list. Without `NSRequiredContext` the system registers it and does not show it. The app has to be in a folder for applications. <https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/properties.html>
+- macOS shows a service when the app offers one of the types in `NSSendTypes`, not all of them. TextEdit and Safari hand over formatted text, so the links behind the words are known. Chrome and Terminal hand over plain text, and only an address that is written out is found. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
+- macOS starts the application for a service when it does not run. The error text that a service can return goes to the console only. The system does not say which app asked.
 
 ## Browsers and profiles
 
