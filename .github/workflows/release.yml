@@ -1,0 +1,62 @@
+name: Signed package for macOS
+
+# A tag needs the signature. A run by hand tries the credentials.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Sign, notarize and check
+    runs-on: macos-15
+    timeout-minutes: 90
+    # The secrets belong to this environment, so no other workflow gets them.
+    environment: release
+    env:
+      CARGO_TERM_COLOR: always
+      VIARETO_TEST_SCREEN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "viareto") | .version')"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag $GITHUB_REF_NAME is not v$version"; exit 1; }
+      - name: Install Rosetta 2 to start the part for Intel
+        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-apple-darwin
+      # No cache: what is signed comes only from this commit and Cargo.lock.
+      - name: Take the credentials
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_API_KEY }}
+        run: bash release/macos/credentials.sh "$RUNNER_TEMP"
+      - name: Make, sign and notarize the disk image
+        env:
+          VIARETO_SIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          VIARETO_NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          VIARETO_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          VIARETO_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: cargo xtask package
+      - name: Forget the credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8"
+      - name: Install, use and remove the application
+        run: cargo xtask verify-package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: viareto-universal-apple-darwin-signed
+          path: target/package/universal-apple-darwin/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -37,6 +37,8 @@
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>viareto</string>
+	<key>CFBundleIconFile</key>
+	<string>Viareto</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.stokaro.viareto</string>
 	<key>CFBundleInfoDictionaryVersion</key>

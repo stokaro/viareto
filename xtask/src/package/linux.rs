@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Build, PROGRAMS, licenses, read};
+use super::{Build, PROGRAMS, files, licenses, notices, put, read};
 use crate::{Result, run};
 
 const ID: &str = "com.stokaro.viareto";
@@ -136,24 +136,9 @@ impl Maker<'_> {
             script.push('\n');
             put(&stage.join(to), script.as_bytes(), false)?;
         }
-        self.notices(&stage.join(places.notices))?;
+        notices(self.root, &stage.join(places.notices), belongs)?;
         let about = stage.join("usr/share/doc/viareto/BUILD-INFO.json");
         put(&about, self.build.info()?.as_bytes(), false)
-    }
-
-    /// The licenses of Viareto on Linux, and of what it contains.
-    fn notices(&self, to: &Path) -> Result<()> {
-        for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
-            put(&to.join(name), &fs::read(self.root.join(name))?, false)?;
-        }
-        for file in fs::read_dir(self.root.join("licenses"))? {
-            let file = file?.path();
-            let name = super::name_of(&file)?;
-            if belongs(&name) {
-                put(&to.join("licenses").join(name), &fs::read(&file)?, false)?;
-            }
-        }
-        Ok(())
     }
 
     /// A file of `release/linux` with everything filled in.
@@ -331,15 +316,18 @@ impl Maker<'_> {
     fn archive(&self) -> Result<PathBuf> {
         // The folder has this name too, and `xdg-open` finds no program whose
         // path has a character that needs quotes, such as "~".
-        let version = self.build.package_version().replace('~', "-");
-        let name = format!("viareto-{version}-{}", self.build.target);
+        let name = format!(
+            "viareto-{}-{}",
+            self.build.file_version(),
+            self.build.target
+        );
         let stage = self.work.join("archive");
         let folder = stage.join(&name);
         for program in PROGRAMS {
             let from = fs::read(self.programs.join(program))?;
             put(&folder.join(program), &from, true)?;
         }
-        self.notices(&folder)?;
+        notices(self.root, &folder, belongs)?;
         put(
             &folder.join("INSTALL.txt"),
             self.own("INSTALL.txt")?.as_bytes(),
@@ -428,38 +416,6 @@ fn open_folders(stage: &Path) -> Result<()> {
     let mut command = Command::new("find");
     command.arg(stage).args(["-type", "d"]);
     run(stage, command.args(["-exec", "chmod", "755", "{}", "+"]))
-}
-
-fn put(file: &Path, content: &[u8], is_program: bool) -> Result<()> {
-    let folder = file.parent().ok_or("a file needs a folder")?;
-    fs::create_dir_all(folder)?;
-    fs::write(file, content)?;
-    let mode = if is_program { "755" } else { "644" };
-    let status = Command::new("chmod").arg(mode).arg(file).status()?;
-    if !status.success() {
-        return Err(format!("chmod failed for {}", file.display()).into());
-    }
-    Ok(())
-}
-
-/// The files below a folder, in their order, with paths from there.
-fn files(folder: &Path) -> Result<Vec<String>> {
-    let mut found = Vec::new();
-    let mut open = vec![folder.to_owned()];
-    while let Some(next) = open.pop() {
-        for entry in fs::read_dir(&next)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                open.push(path);
-            } else {
-                let path = path.strip_prefix(folder)?;
-                let path = path.to_str().ok_or("a path is not UTF-8")?;
-                found.push(path.to_owned());
-            }
-        }
-    }
-    found.sort();
-    Ok(found)
 }
 
 #[cfg(test)]

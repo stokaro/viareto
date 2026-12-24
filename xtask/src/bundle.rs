@@ -1,8 +1,8 @@
-//! The macOS application bundle for development. macOS hands links only to a
-//! bundle that declares them, so a bare executable cannot be tried.
+//! The macOS application bundle. macOS hands links only to a bundle that
+//! declares them, so a bare executable cannot be tried.
 //!
-//! It is signed for this machine only. Packages for users are
-//! <https://github.com/stokaro/viareto/issues/40>.
+//! `cargo xtask bundle` makes one for this machine, `cargo xtask package` one
+//! for users.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,11 +11,15 @@ use std::process::Command;
 use crate::{Options, Result, cargo, extension, run, target_folder};
 
 const INFO: &str = "apps/viareto/macos/Info.plist";
+const ICON: &str = "apps/viareto/macos/Viareto.icns";
 const SAFARI_INFO: &str = "apps/viareto/macos/Safari.plist";
 const SAFARI_RIGHTS: &str = "apps/viareto/macos/Safari.entitlements";
 const SAFARI_PROGRAM: &str = "viareto-safari";
+const SAFARI: &str = "Contents/PlugIns/ViaretoSafari.appex";
 /// The desktop program is the one that the bundle starts.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
+/// The oldest macOS for the programs. The property lists say the same.
+pub const OLDEST: &str = "12.0";
 
 pub fn bundle(root: &Path, options: &Options) -> Result<()> {
     if !cfg!(target_os = "macos") {
@@ -34,26 +38,38 @@ pub fn bundle(root: &Path, options: &Options) -> Result<()> {
     built.push(if options.release { "release" } else { "debug" });
 
     let bundle = target.join("bundle/Viareto.app");
-    let contents = bundle.join("Contents");
-    if bundle.exists() {
-        fs::remove_dir_all(&bundle)?;
-    }
-    let programs: PathBuf = contents.join("MacOS");
-    fs::create_dir_all(&programs)?;
-    for program in PROGRAMS {
-        fs::copy(built.join(program), programs.join(program))?;
-    }
-    write_info(root, INFO, &contents)?;
-    safari(root, options, &contents)?;
-    sign(root, &programs.join("viareto-cli"), &[])?;
-    sign(root, &bundle, &[])?;
+    let architecture = match options.target.as_deref() {
+        Some(triple) if triple.starts_with("x86_64") => "x86_64",
+        Some(_) => "arm64",
+        None if cfg!(target_arch = "x86_64") => "x86_64",
+        None => "arm64",
+    };
+    assemble(root, &built, &[architecture], &bundle)?;
+    sign(root, &bundle, &Signature::Local)?;
     println!("{}", bundle.display());
     Ok(())
 }
 
+/// Puts the application together, without a signature. `programs` is the
+/// folder with the two programs.
+pub fn assemble(root: &Path, programs: &Path, architectures: &[&str], bundle: &Path) -> Result<()> {
+    if bundle.exists() {
+        fs::remove_dir_all(bundle)?;
+    }
+    let contents = bundle.join("Contents");
+    let inside: PathBuf = contents.join("MacOS");
+    fs::create_dir_all(&inside)?;
+    for program in PROGRAMS {
+        fs::copy(programs.join(program), inside.join(program))?;
+    }
+    write_info(root, INFO, &contents)?;
+    fs::create_dir_all(contents.join("Resources"))?;
+    fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
+    safari(root, architectures, &bundle.join(SAFARI))
+}
+
 /// The extension for Safari, which macOS finds inside the application.
-fn safari(root: &Path, options: &Options, contents: &Path) -> Result<()> {
-    let bundle = contents.join("PlugIns/ViaretoSafari.appex");
+fn safari(root: &Path, architectures: &[&str], bundle: &Path) -> Result<()> {
     let inside = bundle.join("Contents");
     let programs = inside.join("MacOS");
     fs::create_dir_all(&programs)?;
@@ -61,21 +77,58 @@ fn safari(root: &Path, options: &Options, contents: &Path) -> Result<()> {
     extension::safari(root, &inside.join("Resources"))?;
     // macOS wants a program that starts in a function of the system. The
     // extension has nothing for it to do, so it has no code of its own.
-    let architecture = match options.target.as_deref() {
-        Some(triple) if triple.starts_with("x86_64") => "x86_64",
-        Some(_) => "arm64",
-        None if cfg!(target_arch = "x86_64") => "x86_64",
-        None => "arm64",
-    };
+    let mut compiler = Command::new("/usr/bin/cc");
+    for architecture in architectures {
+        compiler.args(["-arch", architecture]);
+    }
     run(
         root,
-        Command::new("/usr/bin/cc")
-            .args(["-arch", architecture, "-mmacosx-version-min=12.0"])
+        compiler
+            .arg(format!("-mmacosx-version-min={OLDEST}"))
             .args(["-fapplication-extension", "-framework", "Foundation"])
             .args(["-Wl,-e,_NSExtensionMain", "-x", "c", "/dev/null", "-o"])
             .arg(programs.join(SAFARI_PROGRAM)),
-    )?;
-    sign(root, &bundle, &["--entitlements", SAFARI_RIGHTS])
+    )
+}
+
+/// Who signs.
+pub enum Signature {
+    /// Nobody. The system of this machine accepts it, and a debugger can look
+    /// into the program.
+    Local,
+    /// Nobody, and with the limits that a program for users has.
+    Limited,
+    /// An identity of the keychain, with the time from Apple.
+    Identity(String),
+}
+
+/// Signs from the inside to the outside.
+pub fn sign(root: &Path, bundle: &Path, signature: &Signature) -> Result<()> {
+    let extension = bundle.join(SAFARI);
+    let rights = root.join(SAFARI_RIGHTS);
+    let rights = rights.to_str().ok_or("the path is not UTF-8")?;
+    let program = bundle.join("Contents/MacOS/viareto-cli");
+    for (what, more) in [
+        (extension.as_path(), &["--entitlements", rights][..]),
+        (&program, &[]),
+        (bundle, &[]),
+    ] {
+        sign_one(root, what, more, signature)?;
+    }
+    Ok(())
+}
+
+pub fn sign_one(root: &Path, what: &Path, more: &[&str], signature: &Signature) -> Result<()> {
+    let mut command = Command::new("/usr/bin/codesign");
+    command.arg("--force").args(more);
+    match signature {
+        Signature::Local => command.args(["--sign", "-"]),
+        Signature::Limited => command.args(["--sign", "-", "--options", "runtime"]),
+        Signature::Identity(identity) => {
+            command.args(["--sign", identity, "--options", "runtime", "--timestamp"])
+        }
+    };
+    run(root, command.arg(what))
 }
 
 fn write_info(root: &Path, info: &str, contents: &Path) -> Result<()> {
@@ -83,16 +136,6 @@ fn write_info(root: &Path, info: &str, contents: &Path) -> Result<()> {
     let text = filled(&text, env!("CARGO_PKG_VERSION"))?;
     fs::write(contents.join("Info.plist"), text)?;
     Ok(())
-}
-
-fn sign(root: &Path, what: &Path, more: &[&str]) -> Result<()> {
-    run(
-        root,
-        Command::new("/usr/bin/codesign")
-            .args(["--force", "--sign", "-"])
-            .args(more)
-            .arg(what),
-    )
 }
 
 /// Puts the version in. macOS takes numbers only, without a suffix.
@@ -115,12 +158,21 @@ fn filled(info: &str, version: &str) -> Result<String> {
 mod tests {
     use super::*;
 
+    fn says_oldest(info: &str) -> bool {
+        let after = info.split("<key>LSMinimumSystemVersion</key>").nth(1);
+        after.is_some_and(|rest| {
+            rest.trim_start()
+                .starts_with(&format!("<string>{OLDEST}</string>"))
+        })
+    }
+
     #[test]
     fn the_bundle_declares_links_and_pages() {
         let root = crate::workspace_root().unwrap();
         let info = fs::read_to_string(root.join(INFO)).unwrap();
         let info = filled(&info, "0.1.0-dev").unwrap();
         assert_eq!(info.matches("<string>0.1.0</string>").count(), 2);
+        assert!(says_oldest(&info));
         for value in [
             "com.stokaro.viareto",
             "http",
@@ -148,6 +200,7 @@ mod tests {
         let root = crate::workspace_root().unwrap();
         let info = fs::read_to_string(root.join(SAFARI_INFO)).unwrap();
         let info = filled(&info, "0.1.0-dev").unwrap();
+        assert!(says_oldest(&info));
         // macOS takes only an identifier that begins with the application's.
         for value in [
             "0.1.0",
