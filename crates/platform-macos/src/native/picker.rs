@@ -7,13 +7,15 @@
 //! panel, because a button takes the focus from the keyboard only when the
 //! user switched that on for the whole system.
 
+use std::time::{Duration, Instant};
+
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
-    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFocusRingType, NSFont,
-    NSLayoutAttribute, NSLineBreakMode, NSMenu, NSPanel, NSPopUpMenuWindowLevel, NSScreen,
+    NSAccessibility as _, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
+    NSCellImagePosition, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFocusRingType,
+    NSFont, NSLayoutAttribute, NSLineBreakMode, NSMenu, NSPanel, NSPopUpMenuWindowLevel, NSScreen,
     NSSharingServicePicker, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
     NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
     NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
@@ -26,12 +28,14 @@ use viareto_ui_model::{
     Action, Content, Frame, KeyName, Modifier, Picker, PickerEntry, Shortcut, Size, Surface, Tone,
 };
 
-use super::{act, flags, held, images, menu, modifiers, press, text, with};
+use super::{act, flags, held, images, menu, modifiers, on_main, press, text, with};
 
 const SURFACE: Surface = Surface::Picker;
 /// The distance between the pointer and the panel. Nothing of the panel is
 /// below the pointer, so the second half of a double click chooses nothing.
 const GAP: f64 = 12.0;
+/// How long the panel holds on to the keyboard after it has opened.
+const SETTLING: Duration = Duration::from_secs(2);
 
 define_class!(
     // SAFETY: NSPanel allows subclasses to override these methods, and those
@@ -48,6 +52,23 @@ define_class!(
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key(&self) -> bool {
             true
+        }
+
+        /// The app that shares a link closes a sheet right after the panel
+        /// has opened, and its window takes the keyboard again. The user has
+        /// not asked for that without a click.
+        #[unsafe(method(resignKeyWindow))]
+        fn resign_key(&self) {
+            // SAFETY: the method of the superclass takes nothing.
+            let () = unsafe { msg_send![super(self), resignKeyWindow] };
+            if newly_opened().is_some() && NSEvent::pressedMouseButtons() == 0 {
+                on_main(|mtm| {
+                    let is_ours = NSApplication::sharedApplication(mtm).keyWindow().is_some();
+                    if let Some(window) = newly_opened().filter(|_| !is_ours) {
+                        window.makeKeyWindow();
+                    }
+                });
+            }
         }
 
         /// A link can arrive while an alert of Viareto is open.
@@ -102,6 +123,8 @@ struct Cell {
 pub struct Panel {
     pub window: Retained<KeyPanel>,
     pub frame: Option<Frame>,
+    /// When it came to the screen.
+    opened: Option<Instant>,
     cells: Vec<Cell>,
     focus: usize,
     in_row: usize,
@@ -135,6 +158,7 @@ impl Panel {
         Panel {
             window,
             frame: None,
+            opened: None,
             cells: Vec::new(),
             focus: 0,
             in_row: 1,
@@ -261,6 +285,11 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.displayIfNeeded();
         return;
     }
+    with(|state| {
+        if let Some(panel) = &mut state.picker {
+            panel.opened = Some(Instant::now());
+        }
+    });
     window.setFrameOrigin(corner);
     window.orderFrontRegardless();
     window.makeKeyWindow();
@@ -268,10 +297,20 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     window.displayIfNeeded();
 }
 
+/// The panel, while something other than the user may take its keyboard.
+fn newly_opened() -> Option<Retained<KeyPanel>> {
+    with(|state| {
+        let panel = state.picker.as_ref()?;
+        let is_new = panel.opened?.elapsed() < SETTLING;
+        is_new.then(|| panel.window.clone())
+    })
+}
+
 pub fn hide(_: MainThreadMarker) {
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.frame = None;
+        panel.opened = None;
         Some(panel.window.clone())
     });
     if let Some(window) = window {

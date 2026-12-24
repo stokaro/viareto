@@ -150,7 +150,7 @@ cargo xtask verify-package
 
 CI does the same for each pull request and keeps the image for 14 days. No developer signed it, so macOS refuses to open it after a download. To run it all the same, drag it to Applications, open it once, and choose **Open Anyway** in System Settings, Privacy & Security.
 
-`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extension for Safari, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
+`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extensions for Safari and the share menu, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
 
 These variables sign the image. The end of the name says what is missing: `-unsigned`, or `-not-notarized` when only the first one is set.
 

@@ -149,6 +149,19 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 - macOS shows a service when the app offers one of the types in `NSSendTypes`, not all of them. TextEdit and Safari hand over formatted text, so the links behind the words are known. Chrome and Terminal hand over plain text, and only an address that is written out is found. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
 - macOS starts the application for a service when it does not run. The error text that a service can return goes to the console only. The system does not say which app asked.
 
+## Share menus
+
+- macOS shows an app in the share menu for its extension of the type `com.apple.share-services` in `Contents/PlugIns`. The extension must have the sandbox entitlement. <https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html>
+- The principal class has to be a view controller. With a plain object the links arrive, and the app that shares reports "Couldn't communicate with a helper application". With an empty view, and a request that ends at once, no window appears and the app reports success. Its window takes the keyboard again at that moment, also from a panel that has just opened. Observed on macOS 15.8.3 and 26.7.3 on 24 December 2026.
+- macOS finds the extension after the first start of the application, not when Launch Services learns of it. It stays off until the user turns it on. Observed on the same systems.
+- The extension is not told which app shares. A sandboxed extension can open a link with a given application. The event for that names the extension as its sender. Observed on the same systems.
+- KDE Plasma has the library Purpose. A plugin can be a script: `kpackage/Purpose/<id>` in a data folder, with `metadata.json` and `contents/code/main.*`. The app that shares starts the script with `--server`, and the name of a local socket behind it. The socket gives the length of the data on a line, then the data as CBOR, and takes lines of JSON. <https://invent.kde.org/frameworks/purpose>
+- KDE's apps ask for plugins of the type `ShareUrl` to share a link, and of the type `Export` to share a file. The menu of Dolphin has those for files. Seen in Purpose 6.13 with Dolphin 25.04, Angelfish 25.04 and Plasma Browser Integration 6.3 on Debian 13 on 24 December 2026.
+- Plasma Browser Integration passes the text of `navigator.share` as one more link. <https://invent.kde.org/plasma/plasma-browser-integration/-/blob/master/host/purposeplugin.cpp>
+- The app ends the script together with itself: the script is its child. A program that has to stay needs another parent or a group of its own.
+- Windows shows an app in the share dialog when a package declares it as a share target. An app with an installer of its own can add a package that has only the identity, and Windows installs that one only with a signature it trusts. <https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/integrate-sharesheet-receive>
+- GNOME, Xfce, Cinnamon and the desktops of wlroots have no share menu for apps.
+
 ## Browsers and profiles
 
 - Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders. An entry can be for some desktops only (`OnlyShowIn`, `NotShowIn`), and Viareto leaves it out elsewhere. The snap of Chromium has one for `UbuntuFrame` that starts `/usr/bin/false`. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>

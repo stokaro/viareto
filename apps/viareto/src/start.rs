@@ -113,7 +113,7 @@ fn beside() -> ExitCode {
 #[cfg(not(target_os = "macos"))]
 pub use each::{by_user, for_click, has_display, with_session};
 #[cfg(target_os = "linux")]
-pub use service::by_bus;
+pub use {each::hand_over_soon, service::by_bus};
 
 /// Windows and the Linux desktops start a program for each link.
 #[cfg(not(target_os = "macos"))]

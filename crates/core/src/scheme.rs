@@ -34,13 +34,17 @@ pub enum Command {
     Start,
 }
 
+/// The parts of Viareto that send a command and say so: the browser extension
+/// and the one for the share menu.
+const SENDERS: [Channel; 2] = [Channel::Extension, Channel::Share];
+
 /// Links to open, and how. The names are what the sender wrote.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Opening {
     pub links: Vec<Link>,
-    /// The browser extension sent it. Any other sender can say so too, and
-    /// gets no more than the extension does.
-    pub by_extension: bool,
+    /// The part of Viareto that sent it, one of [`SENDERS`]. Any other sender
+    /// can say so too, and gets no more than that part does.
+    pub sender: Option<Channel>,
     pub prompt: bool,
     pub app: Option<String>,
     pub profile: Option<String>,
@@ -109,7 +113,7 @@ impl fmt::Display for Refusal {
             }
             Refusal::UnknownSender(name) => write!(
                 formatter,
-                "\"from\" is \"extension\" or not there, not \"{}\"",
+                "\"from\" is \"extension\", \"share\" or not there, not \"{}\"",
                 shown(name)
             ),
             Refusal::Fragment => formatter.write_str(
@@ -197,7 +201,7 @@ impl Opening {
         let mut links = Vec::new();
         let (mut app, mut profile) = (None, None);
         let (mut prompt, mut private, mut background) = (None, None, None);
-        let mut by_extension = None;
+        let mut sender = None;
         for (name, value) in url.query_pairs() {
             match &*name {
                 "url" if links.len() == MOST_LINKS => return Err(Refusal::TooManyLinks),
@@ -213,16 +217,16 @@ impl Opening {
                         yes_or_no("background", &value)?,
                     )?;
                 }
-                "from" if value == Channel::Extension.key() => {
-                    once(&mut by_extension, "from", true)?;
-                }
-                "from" => return Err(Refusal::UnknownSender(value.into_owned())),
+                "from" => match SENDERS.into_iter().find(|known| known.key() == value) {
+                    Some(known) => once(&mut sender, "from", known)?,
+                    None => return Err(Refusal::UnknownSender(value.into_owned())),
+                },
                 _ => return Err(Refusal::UnknownParameter(name.into_owned())),
             }
         }
         let opening = Opening {
             links,
-            by_extension: by_extension.unwrap_or_default(),
+            sender,
             prompt: prompt.unwrap_or_default(),
             app,
             profile,
@@ -249,12 +253,8 @@ impl Opening {
         Ok(opening)
     }
 
-    pub const fn channel(&self) -> Channel {
-        if self.by_extension {
-            Channel::Extension
-        } else {
-            Channel::UrlScheme
-        }
+    pub fn channel(&self) -> Channel {
+        self.sender.unwrap_or(Channel::UrlScheme)
     }
 
     /// Finds what the sender named among the places that links can go to.

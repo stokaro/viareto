@@ -18,7 +18,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/system` | `viareto-system` | MIT | System calls that need no window: installed browsers and profiles, starting a browser, default-browser registration, the source app of a click, the clipboard, settings storage |
 | `crates/script` | `viareto-script` | MIT | Runs the users' scripts: the engine and what a script sees. No files, no network |
 | `crates/ui-model` | `viareto-ui-model` | MIT | Every window and menu as data, and what the user did as events. No dependencies |
-| `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services |
+| `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
@@ -83,9 +83,9 @@ A request carries what the system knows about the click: the app it came from, t
 
 How a link arrives differs by system, and the design follows it.
 
-- **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. A link from AirDrop comes the same way, and its sender is the sharing service of the system. A page from Handoff is a user activity, and a service of the Services menu is a call with a pasteboard. All of them reach the same process, and macOS starts it when it does not run.
+- **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. A link from AirDrop comes the same way, and its sender is the sharing service of the system. A page from Handoff is a user activity, and a service of the Services menu is a call with a pasteboard. The extension for the [share menu](share-menu.md) is a program of its own and sends a `viareto:` command. All of them reach the same process, and macOS starts it when it does not run.
 - **Windows.** Windows starts the registered program with the link on its command line for every click.
-- **Linux.** GNOME calls Viareto over the session bus, and the bus starts it when it does not run. Everything else starts the command of the desktop entry with the link. The list of apps starts the same entry without a link, which counts as a start by the user.
+- **Linux.** GNOME calls Viareto over the session bus, and the bus starts it when it does not run. Everything else starts the command of the desktop entry with the link. The list of apps starts the same entry without a link, which counts as a start by the user. The [share menu](share-menu.md) of KDE Plasma starts the program with `--kde-share`. KDE ends that program together with the app that shares, so it never becomes the application. It starts one and hands the links over.
 
 On Windows and Linux the started program forwards the link to the application that runs already, and exits. Without one it becomes the application itself and stays, because a rule may want to ask, and that takes a window. Where it can show no window, it does the work and exits: on Linux without a display, on Windows without a desktop that somebody sees or without the files of WinUI beside the program. It looks for them before it takes the link.
 
