@@ -48,7 +48,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
 - `xdg-settings get default-web-browser` does not name an application whose `Exec` has the program in quotes, even when it needs none. Observed with Debian 13 on 22 December 2026.
-- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings and Plasma System Settings were not tried yet.
+- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings 48.4 (Apps, Default Apps) and Plasma System Settings 6.3.4 (Default Applications) list Viareto as a web browser, and show it as the chosen one after `viareto-cli default-browser set`. Observed on 24 December 2026.
 - A Flatpak application can be the default browser and start host browsers only with broad permissions, and it cannot set itself as the default from inside the sandbox. <https://github.com/sonnyp/Junction>
 
 ## The app a click came from
