@@ -488,7 +488,7 @@ fn the_editor_says_which_app_can_only_be_guessed() {
         (Platform::Macos, "com.apple.Terminal"),
         (
             Platform::Windows,
-            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
         ),
     ];
     for (platform, app) in unsure {

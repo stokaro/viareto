@@ -566,10 +566,17 @@ impl Editor {
                 ))
             }));
         }
-        Section::new(rows).title("Clicked In").note(
-            "The rule then applies only to clicks in these apps. When the system does not name \
-             the app, Viareto takes the one in front as a guess.",
-        )
+        Section::new(rows).title("Clicked In").note(match platform {
+            Platform::Macos | Platform::Windows => {
+                "The rule then applies only to clicks in these apps. When the system does not \
+                 name the app, Viareto takes the one in front as a guess."
+            }
+            Platform::Linux => {
+                "The rule then applies only to clicks in these apps. When the system does not \
+                 name the app, Viareto takes the one in front as a guess on Plasma and on X11. \
+                 Other desktops do not say which one that is."
+            }
+        })
     }
 
     fn options(&self, seen: &Seen) -> Section {
