@@ -39,11 +39,17 @@ jobs:
           Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
       - run: cargo xtask windows-runtime
       - name: Both programs
+        shell: pwsh
         run: |
-          file=crates/platform-windows/src/native/running.rs
-          cp $file new.rs; cp probe/running-old.rs.txt $file
-          cargo xtask package && unzip -q target/package/*/*.zip -d /c/old && rm -r target/package
-          cp new.rs $file
-          cargo xtask package && unzip -q target/package/*/*.zip -d /c/new
+          $file = "crates/platform-windows/src/native/running.rs"
+          Copy-Item $file new.rs
+          foreach ($which in "old", "new") {
+            Copy-Item $(if ($which -eq "old") { "probe/running-old.rs.txt" } else { "new.rs" }) $file
+            (Get-Item $file).LastWriteTime = Get-Date
+            cargo xtask package
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Expand-Archive (Get-ChildItem target/package/*/*.zip)[0].FullName "C:/$which"
+            Remove-Item target/package -Recurse
+          }
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/tight.ps1
       - run: for i in $(seq 8); do cargo test -q -p viareto --all-features --test application || exit 1; done
