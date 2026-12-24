@@ -1,27 +1,31 @@
-//! What the system tells the application: links, files, a second start, the
-//! end. And the question for the default browser.
+//! What the system tells the application: links, files, pages from another
+//! device, the services for a selection, a second start, the end. And the
+//! question for the default browser.
 
 use std::cell::RefCell;
 use std::mem::MaybeUninit;
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt as _;
+use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
-use block2::RcBlock;
+use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
-    NSWorkspaceDidActivateApplicationNotification,
+    NSMenuItem, NSPasteboard, NSRunningApplication, NSUserActivityRestoring, NSWorkspace,
+    NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSBundle, NSError, NSNotification,
-    NSObjectProtocol, NSString, NSURL, NSUnderlyingErrorKey,
+    NSObjectProtocol, NSString, NSURL, NSUnderlyingErrorKey, NSUserActivity,
+    NSUserActivityTypeBrowsingWeb,
 };
-use viareto_ui_model::{Arrived, Sender, Signal, Surface};
+use viareto_ui_model::{Arrived, Origin, Selected, Sender, Signal, Surface};
 
-use super::{menu, on_main, report, text, with};
+use super::{menu, on_main, report, selection, text, with};
 
 /// Four letters as the number that Apple events use.
 const fn code(letters: &[u8; 4]) -> u32 {
@@ -39,6 +43,13 @@ const STEPS: usize = 16;
 /// longer time there, the user is in a window of Viareto.
 const COMING: Duration = Duration::from_secs(2);
 
+/// The program that hands over what comes through AirDrop, and the app for
+/// its messages.
+const SHARING: [&str; 2] = [
+    "/usr/libexec/sharingd",
+    "/System/Library/CoreServices/AirDropUI.app",
+];
+
 /// The app that the user worked in last.
 #[derive(Default)]
 pub struct Front {
@@ -49,8 +60,9 @@ pub struct Front {
 
 define_class!(
     // SAFETY: NSObject has no rules for subclasses, and the class has no
-    // `Drop`. The methods have the signatures of their protocols, and the one
-    // for Apple events the signature that NSAppleEventManager documents.
+    // `Drop`. The methods have the signatures of their protocols. The one for
+    // Apple events has the signature that NSAppleEventManager documents, and
+    // those for the services the one from the guide for services.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = RefCell<Front>]
@@ -92,6 +104,11 @@ define_class!(
 
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _: &NSNotification) {
+            // SAFETY: the delegate lives as long as the program and has the
+            // methods that the property list names.
+            unsafe {
+                NSApplication::sharedApplication(self.mtm()).setServicesProvider(Some(self));
+            }
             report(Signal::Started);
         }
 
@@ -99,12 +116,7 @@ define_class!(
         #[unsafe(method(application:openURLs:))]
         fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
             let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent();
-            let mut arrived = Arrived {
-                sender: event
-                    .map(|event| self.sender(&event))
-                    .unwrap_or_default(),
-                ..Arrived::default()
-            };
+            let mut arrived = event.map(|event| self.arrived(&event)).unwrap_or_default();
             for url in urls {
                 let path = url.isFileURL().then(|| url.path()).flatten();
                 if let Some(path) = path {
@@ -114,6 +126,38 @@ define_class!(
                 }
             }
             report(Signal::Arrived(arrived));
+        }
+
+        /// A page that the user had open on another device.
+        #[unsafe(method(application:continueUserActivity:restorationHandler:))]
+        fn continue_activity(
+            &self,
+            _: &NSApplication,
+            activity: &NSUserActivity,
+            _: &DynBlock<dyn Fn(NonNull<NSArray<ProtocolObject<dyn NSUserActivityRestoring>>>)>,
+        ) -> bool {
+            // SAFETY: the name is a constant of the system.
+            let is_page = *activity.activityType() == *unsafe { NSUserActivityTypeBrowsingWeb };
+            let page = activity.webpageURL().filter(|_| is_page);
+            let page = page.and_then(|page| page.absoluteString());
+            let is_taken = page.is_some();
+            if let Some(page) = page {
+                report(Signal::Arrived(Arrived {
+                    links: vec![page.to_string()],
+                    sender: Sender::Unknown("the page came from another device".to_owned()),
+                    origin: Origin::Handoff,
+                    ..Arrived::default()
+                }));
+            }
+            is_taken
+        }
+
+        #[unsafe(method(application:didFailToContinueUserActivityWithType:error:))]
+        fn activity_failed(&self, _: &NSApplication, _: &NSString, error: &NSError) {
+            report(Signal::Failed(format!(
+                "The page from another device did not arrive: {}",
+                error.localizedDescription()
+            )));
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
@@ -160,9 +204,23 @@ define_class!(
                 .unwrap_or_default();
             report(Signal::Arrived(Arrived {
                 links,
-                files: Vec::new(),
-                sender: self.sender(event),
+                ..self.arrived(event)
             }));
+        }
+
+        #[unsafe(method(openLinks:userData:error:))]
+        fn open_links(&self, selected: &NSPasteboard, _: Option<&NSString>, _: *mut *mut NSString) {
+            self.selected(selected, false);
+        }
+
+        #[unsafe(method(chooseForLinks:userData:error:))]
+        fn choose_for_links(
+            &self,
+            selected: &NSPasteboard,
+            _: Option<&NSString>,
+            _: *mut *mut NSString,
+        ) {
+            self.selected(selected, true);
         }
 
         #[unsafe(method(appActivated:))]
@@ -204,13 +262,35 @@ impl Delegate {
         }
     }
 
-    /// The app that sent an event. Some apps leave it to the command `open`,
+    /// Who sent an event, and how the links came to him.
+    fn arrived(&self, event: &NSAppleEventDescriptor) -> Arrived {
+        let process = sending_process(event);
+        if process.and_then(program).is_some_and(|path| shares(&path)) {
+            return Arrived {
+                sender: Sender::Unknown("the link came through AirDrop".to_owned()),
+                origin: Origin::Airdrop,
+                ..Arrived::default()
+            };
+        }
+        Arrived {
+            sender: self.sender(process),
+            ..Arrived::default()
+        }
+    }
+
+    /// The user has chosen a service of Viareto in another app.
+    fn selected(&self, selected: &NSPasteboard, ask: bool) {
+        report(Signal::Selected(Selected {
+            pieces: selection::pieces(selected),
+            ask,
+            sender: self.in_front(),
+        }));
+    }
+
+    /// The app of the process that sent a link. Some apps leave it to the command `open`,
     /// which often has ended when the event comes. Its parent says who it was
     /// while it is there, and after that the app in front is a guess.
-    fn sender(&self, event: &NSAppleEventDescriptor) -> Sender {
-        let mut process = event
-            .attributeDescriptorForKeyword(SENDER_PROCESS)
-            .map(|process| process.int32Value());
+    fn sender(&self, mut process: Option<i32>) -> Sender {
         for _ in 0..STEPS {
             // The first process of the system started all others.
             let Some(id) = process.filter(|id| *id > 1) else {
@@ -222,6 +302,11 @@ impl Delegate {
             }
             process = parent(id);
         }
+        self.in_front()
+    }
+
+    /// The app in front, which is a guess.
+    fn in_front(&self) -> Sender {
         let front = self.ivars().borrow();
         let is_coming = front.own.is_none_or(|since| since.elapsed() < COMING);
         let other = front.other.as_ref().filter(|_| is_coming);
@@ -233,6 +318,27 @@ impl Delegate {
     pub fn as_menu_delegate(&self) -> &ProtocolObject<dyn NSMenuDelegate> {
         ProtocolObject::from_ref(self)
     }
+}
+
+fn sending_process(event: &NSAppleEventDescriptor) -> Option<i32> {
+    let process = event.attributeDescriptorForKeyword(SENDER_PROCESS)?;
+    Some(process.int32Value())
+}
+
+fn shares(program: &Path) -> bool {
+    SHARING.iter().any(|sharing| program.starts_with(sharing))
+}
+
+/// The file of a program that runs.
+fn program(process: i32) -> Option<PathBuf> {
+    let mut path = [0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let size = u32::try_from(path.len()).ok()?;
+    // SAFETY: the buffer is ours and has the size that the call gets.
+    let length = unsafe { libc::proc_pidpath(process, path.as_mut_ptr().cast(), size) };
+    let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(
+        path.get(..length)?,
+    )))
 }
 
 /// One text, or the texts of a list.
@@ -358,5 +464,21 @@ mod tests {
         assert_eq!(answer(&file(-128)), Ok(()));
         let failed = answer(&file(-54)).unwrap_err();
         assert!(failed.ends_with("(NSOSStatusErrorDomain -54)"), "{failed}");
+    }
+
+    #[test]
+    fn a_link_from_airdrop_comes_from_the_sharing_service() {
+        for path in [
+            "/usr/libexec/sharingd",
+            "/System/Library/CoreServices/AirDropUI.app/Contents/MacOS/AirDropUI",
+        ] {
+            assert!(shares(Path::new(path)), "{path}");
+        }
+        for path in ["/usr/libexec/sharingd2", "/Applications/sharingd", "/"] {
+            assert!(!shares(Path::new(path)), "{path}");
+        }
+        let own = i32::try_from(std::process::id()).unwrap();
+        assert_eq!(program(own), std::env::current_exe().ok());
+        assert_eq!(program(-1), None);
     }
 }
