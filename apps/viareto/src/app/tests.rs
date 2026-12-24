@@ -73,6 +73,8 @@ struct Bench {
     /// The tokens, with what each was for.
     passed: Vec<(String, &'static str)>,
     menus: usize,
+    /// What the application wants of a desktop that assigns the keys.
+    wishes: Vec<KeysWish>,
     claims: usize,
     quits: usize,
     /// Keeps jobs instead of doing them.
@@ -135,6 +137,7 @@ impl Bench {
             taken: Vec::new(),
             passed: Vec::new(),
             menus: 0,
+            wishes: Vec::new(),
             claims: 0,
             quits: 0,
             hold: false,
@@ -163,6 +166,8 @@ impl Bench {
                 let what = match &effect {
                     Effect::Show(_) => "a window",
                     Effect::Do(_) => "a job",
+                    Effect::OpenMenu => "the menu",
+                    Effect::AskDesktop(_) => "a dialog",
                     other => panic!("a token for {other:?}"),
                 };
                 self.passed.push((token, what));
@@ -201,6 +206,7 @@ impl Bench {
                 Effect::Tidy(options) => self.tidy = options,
                 Effect::Listen(shortcuts) => listened = Some(shortcuts),
                 Effect::OpenMenu => self.menus += 1,
+                Effect::AskDesktop(wish) => self.wishes.push(wish),
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
                 Effect::Size(_) => {}

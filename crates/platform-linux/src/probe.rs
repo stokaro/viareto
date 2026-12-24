@@ -10,7 +10,7 @@ use viareto_ui_model::{Choice, Signal, Surface};
 
 use crate::picker::Panel;
 use crate::window::Inside;
-use crate::{NoDisplay, field, form, shell, table};
+use crate::{NoDisplay, field, form, shell, table, tray_menu};
 
 pub struct Probe(());
 
@@ -319,6 +319,16 @@ impl Probe {
                 .activate_action(&action, None::<&glib::Variant>)
                 .is_ok()
         })
+    }
+
+    /// The entries of the menu that a shortcut has opened, while it is on the
+    /// screen.
+    pub fn opened_menu(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(model) = tray_menu::shown() {
+            read_menu(&model, &mut lines);
+        }
+        lines
     }
 
     fn menu_model(&self, surface: Surface, key: &str) -> Option<gio::MenuModel> {

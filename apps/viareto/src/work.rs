@@ -292,6 +292,8 @@ pub struct Seen {
     pub at_login: Option<AtLogin>,
     /// Why nobody can tell which keys the user holds during a click.
     pub keys_unknown: Option<String>,
+    /// Why nobody can see what the user copies.
+    pub copies_unseen: Option<String>,
     /// How often the app of a click is only a guess.
     pub guesses: Guesses,
     pub problem: Option<String>,
@@ -500,6 +502,10 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         at_login,
         keys_unknown: match desk.keys.held() {
             Availability::Available(_) => None,
+            Availability::Unavailable(why) => Some(why.to_string()),
+        },
+        copies_unseen: match desk.clipboard.shows_copies() {
+            Availability::Available(()) => None,
             Availability::Unavailable(why) => Some(why.to_string()),
         },
         guesses: desk.source_apps.guesses(),

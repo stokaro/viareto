@@ -16,8 +16,8 @@ use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue};
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PLACE: &str = "/org/freedesktop/portal/desktop";
+pub const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub const PLACE: &str = "/org/freedesktop/portal/desktop";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 
 /// What a request ends with, by name.
@@ -28,6 +28,8 @@ pub type Results = HashMap<String, OwnedValue>;
 pub enum Refusal {
     /// The user or a rule of the desktop said no.
     Denied,
+    /// The question went away without an answer.
+    Ended,
     /// Nobody answered in time.
     NoAnswer,
     /// There is no such portal, or it reported an error.
@@ -38,6 +40,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::Denied => formatter.write_str("the desktop does not allow it"),
+            Refusal::Ended => formatter.write_str("the desktop ended the question"),
             Refusal::NoAnswer => formatter.write_str("the desktop did not answer"),
             Refusal::Failed(why) => write!(formatter, "the desktop's portal failed: {why}"),
         }
@@ -86,7 +89,7 @@ where
     match answers.recv_timeout(patience) {
         Ok(Some(Ok((0, results)))) => Ok(results),
         Ok(Some(Ok((1, _)))) => Err(Refusal::Denied),
-        Ok(Some(Ok(_))) => Err(Refusal::Failed("the request was ended".to_owned())),
+        Ok(Some(Ok(_))) => Err(Refusal::Ended),
         Ok(Some(Err(error))) => Err(error.into()),
         Ok(None) | Err(RecvTimeoutError::Disconnected) => {
             Err(Refusal::Failed("the connection was lost".to_owned()))

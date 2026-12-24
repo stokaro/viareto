@@ -8,7 +8,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | ---: | ---: | ---: |
 | macOS | 60 | 11 | 0 |
 | Windows | 60 | 6 | 5 |
-| Linux | 55 | 11 | 5 |
+| Linux | 60 | 6 | 5 |
 
 ## Routing links
 
@@ -88,9 +88,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Open the link on the clipboard<br>`clipboard.open` | A menu command opens the copied link. Two global shortcuts do it with the primary and with the alternative browser. | Built | Built | Built |
-| Clean a link when it is copied<br>`clipboard.clean-links` | An option removes tracking parameters from a link when the user copies it. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
-| Copy an email address without its scheme<br>`clipboard.mailto` | An option removes the leading mailto: from a copied email address. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
-| Make a copied music link work for every service<br>`clipboard.music-links` | An option converts copied song and album links of four music services to a link that opens in the recipient's own service. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
+| Clean a link when it is copied<br>`clipboard.clean-links` | An option removes tracking parameters from a link when the user copies it. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
+| Copy an email address without its scheme<br>`clipboard.mailto` | An option removes the leading mailto: from a copied email address. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
+| Make a copied music link work for every service<br>`clipboard.music-links` | An option converts copied song and album links of four music services to a link that opens in the recipient's own service. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
 
 ## Menu bar and tray
 
@@ -100,7 +100,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Start a browser from the menu<br>`tray.launch-browsers` | With a modifier key, a click or a number shortcut in the menu starts the browser or profile instead of selecting it. | Built | Built | Built |
 | Choose the icon<br>`tray.icon-style` | The icon is one of several styles, or the icon of the current primary browser. | Built | Built | Built |
 | Hide the icon<br>`tray.hide-icon` | The icon can be hidden. Starting the app again shows it for a few seconds. | Built: Starting Viareto again opens the settings, where the icon can be shown | Built | Built |
-| Open the menu with a shortcut<br>`tray.menu-shortcut` | A global shortcut opens the menu. | Built: System hot keys | Built: System hot keys | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) |
+| Open the menu with a shortcut<br>`tray.menu-shortcut` | A global shortcut opens the menu. | Built: System hot keys | Built: System hot keys | Built: As the shortcuts of the settings. The same menu from GTK, because a panel cannot be asked to open its own |
 
 ## History and log
 
@@ -113,7 +113,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Start at login<br>`integration.launch-at-login` | An option starts the app at login, so links are routed without a delay. | Built: Login item service | Built: Startup entry of the user | Built: XDG autostart entry |
+| Start at login<br>`integration.launch-at-login` | An option starts the app at login, so links are routed without a delay. | Built: Login item service | Built: Startup entry of the user | Built: XDG autostart entry, which the desktop's portal writes for a sandbox |
 | Take a page handed over from another device<br>`integration.handoff` | A page handed over from an iPhone, iPad or another Mac opens through the router. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Web browsing user activity | Not available: Handoff exists only between Apple devices | Not available: Handoff exists only between Apple devices |
 | Send a link from another app's share menu<br>`integration.share` | A share extension sends links from any app's share menu to the router. | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share extension | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share target, which needs a packaged app identity | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): A share plugin on KDE Plasma; other desktops have no share menu |
 | Open the links in selected text<br>`integration.services` | Two system services open the links in selected text: directly, and with the prompt. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Services menu entries | Not available: Windows has no system menu that hands selected text to another app | Not available: No desktop has a system menu that hands selected text to another app |
@@ -134,7 +134,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | --- | --- | --- | --- |
 | Change everything in a native settings window<br>`settings.window` | A settings window has panes for browsers, apps, rules, extras and advanced options. | Built: AppKit settings window | Built: Windows settings window | Built: libadwaita preferences window |
 | Keep, back up and reset settings<br>`settings.store` | Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data. | Built | Built | Built |
-| Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Built: System hot keys with a native recorder | Built: System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): Key grabs on X11; the GlobalShortcuts portal on Wayland |
+| Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Built: System hot keys with a native recorder | Built: System hot keys with a native recorder | Built: X11: keys grabbed from the server, with a native recorder. Wayland: the desktop assigns the keys through the GlobalShortcuts portal, where it has one |
 | Guide the first run<br>`settings.first-run` | A welcome window explains the app, offers start at login and asks to become the default browser. | Built | Built | Built |
 | Help with a support request<br>`settings.support` | A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service. | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) |
 

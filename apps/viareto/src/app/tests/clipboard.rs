@@ -118,3 +118,20 @@ fn a_secret_stays_as_it_is() {
     bench.system.copy_is_secret.set(true);
     assert_eq!(bench.copy(TRACKED), TRACKED);
 }
+
+#[test]
+fn a_desktop_that_hides_what_is_copied_has_no_switches() {
+    let mut bench = Bench::new(|settings| settings.clipboard.clean = true);
+    bench.system.copies_unseen.set(Some("the desktop hides it"));
+    bench.signal(Signal::Reopened);
+    for key in ["clean-copied", "strip-mailto", "convert-music"] {
+        assert!(find_row(bench.form(), key).is_none(), "{key}");
+    }
+    let Control::Note { text, .. } = &bench.row("no-copies").control else {
+        panic!("{:?}", bench.row("no-copies"));
+    };
+    assert!(text.contains("because the desktop hides it"), "{text}");
+    // The command in the menu asks for the text once.
+    bench.open_copied("https://a.example/b");
+    assert_eq!(bench.opened(), [to("Firefox", &["https://a.example/b"])]);
+}

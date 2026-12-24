@@ -53,9 +53,10 @@ pub fn held() -> Vec<Modifier> {
         .unwrap_or_default()
 }
 
-/// The keys by their place, with the number that the kernel gives them.
-/// Letters, digits and punctuation, as in `linux/input-event-codes.h`.
-const PLACES: [(u32, &str); 49] = [
+/// The keys by their place, with the number that the kernel gives them, as in
+/// `linux/input-event-codes.h`.
+const PLACES: [(u32, &str); 106] = [
+    (1, "Escape"),
     (2, "Digit1"),
     (3, "Digit2"),
     (4, "Digit3"),
@@ -68,6 +69,8 @@ const PLACES: [(u32, &str); 49] = [
     (11, "Digit0"),
     (12, "Minus"),
     (13, "Equal"),
+    (14, "Backspace"),
+    (15, "Tab"),
     (16, "KeyQ"),
     (17, "KeyW"),
     (18, "KeyE"),
@@ -80,6 +83,7 @@ const PLACES: [(u32, &str); 49] = [
     (25, "KeyP"),
     (26, "BracketLeft"),
     (27, "BracketRight"),
+    (28, "Enter"),
     (30, "KeyA"),
     (31, "KeyS"),
     (32, "KeyD"),
@@ -103,8 +107,61 @@ const PLACES: [(u32, &str); 49] = [
     (51, "Comma"),
     (52, "Period"),
     (53, "Slash"),
+    (55, "NumpadMultiply"),
+    (57, "Space"),
+    (59, "F1"),
+    (60, "F2"),
+    (61, "F3"),
+    (62, "F4"),
+    (63, "F5"),
+    (64, "F6"),
+    (65, "F7"),
+    (66, "F8"),
+    (67, "F9"),
+    (68, "F10"),
+    (71, "Numpad7"),
+    (72, "Numpad8"),
+    (73, "Numpad9"),
+    (74, "NumpadSubtract"),
+    (75, "Numpad4"),
+    (76, "Numpad5"),
+    (77, "Numpad6"),
+    (78, "NumpadAdd"),
+    (79, "Numpad1"),
+    (80, "Numpad2"),
+    (81, "Numpad3"),
+    (82, "Numpad0"),
+    (83, "NumpadDecimal"),
     (86, "IntlBackslash"),
+    (87, "F11"),
+    (88, "F12"),
     (89, "IntlRo"),
+    (96, "NumpadEnter"),
+    (98, "NumpadDivide"),
+    (102, "Home"),
+    (103, "ArrowUp"),
+    (104, "PageUp"),
+    (105, "ArrowLeft"),
+    (106, "ArrowRight"),
+    (107, "End"),
+    (108, "ArrowDown"),
+    (109, "PageDown"),
+    (110, "Insert"),
+    (111, "Delete"),
+    (117, "NumpadEqual"),
+    (124, "IntlYen"),
+    (183, "F13"),
+    (184, "F14"),
+    (185, "F15"),
+    (186, "F16"),
+    (187, "F17"),
+    (188, "F18"),
+    (189, "F19"),
+    (190, "F20"),
+    (191, "F21"),
+    (192, "F22"),
+    (193, "F23"),
+    (194, "F24"),
 ];
 
 /// GTK counts the keys as X11 does, which is eight more than the kernel.
@@ -175,29 +232,21 @@ pub fn letters(key: gdk::Key, code: u32) -> Vec<char> {
     letters
 }
 
-/// The name of a key that was pressed. `None` for one that a shortcut cannot
-/// have, such as a modifier.
-pub fn name(key: gdk::Key, code: u32) -> Option<KeyName> {
-    if key == gdk::Key::Down {
-        return Some(KeyName::Down);
-    }
-    if let Some((_, name)) = NAMED.iter().find(|(named, _)| *named == key) {
-        return Some(*name);
-    }
-    if let Some(at) = FUNCTIONS.iter().position(|function| *function == key) {
-        return u8::try_from(at + 1).ok().map(KeyName::Function);
-    }
-    place(code).map(KeyName::Place)
+/// The number that GTK and the X server have for the key at this place.
+pub fn code(place: &str) -> Option<u32> {
+    let (number, _) = PLACES.iter().find(|(_, name)| *name == place)?;
+    Some(number + OFFSET)
 }
 
 /// What the key at this place types without another key.
 fn typed(place: &str) -> Option<gdk::Key> {
-    let (number, _) = PLACES.iter().find(|(_, name)| *name == place)?;
-    let display = gdk::Display::default()?;
-    let keys = display.map_keycode(number + OFFSET)?;
-    keys.into_iter()
-        .find(|(map, _)| map.group() == 0 && map.level() == 0)
-        .map(|(_, key)| key)
+    let keys = gdk::Display::default()?.map_keycode(code(place)?)?;
+    // Without Num Lock the keys of the number pad move the cursor.
+    let level = i32::from(place.starts_with("Numpad"));
+    let mut keys = keys.into_iter().filter(|(map, _)| map.group() == 0);
+    let first = keys.next()?.1;
+    let wanted = keys.find(|(map, _)| map.level() == level);
+    Some(wanted.map_or(first, |(_, key)| key))
 }
 
 /// The key and the modifiers as GTK has them.

@@ -1,12 +1,14 @@
 //! Ties the application to a shell and to the system.
 //!
 //! Four kinds of threads: the shell's own, which only passes signals on; the
-//! application's, which takes one message after the other; one for each job,
-//! so that a slow short link holds up neither a menu nor another link; and one
-//! that looks at what the user copies, while an option needs it.
+//! application's, which takes one message after the other; one for each job
+//! and each question to the desktop, so that a slow short link holds up neither
+//! a menu nor another link; and one that looks at what the user copies, while
+//! an option needs it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 #[cfg(target_os = "linux")]
@@ -16,9 +18,10 @@ use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
 use viareto_core::ports::{
-    Calendar, HeldKeys as _, PortError, Ports, ProcessClock, SourceApps as _,
+    Availability, Calendar, DesktopKeys, HeldKeys as _, KeyNews, PortError, Ports, ProcessClock,
+    SourceApps as _,
 };
-use viareto_core::request::{Confidence, Source};
+use viareto_core::request::{Confidence, Keys, Source};
 use viareto_core::settings;
 use viareto_script::Scripts;
 use viareto_system::handover::{About, Click, Door, Resident};
@@ -26,19 +29,17 @@ use viareto_system::store::FileStore;
 use viareto_system::{Disk, LoginItem, Registrar, System, Web};
 use viareto_ui_model::{self as ui, Shell, Signal};
 
-use crate::app::{App, Effect, Message};
+use crate::app::{App, Effect, KeysWish, Message, Said};
 use crate::click;
 use crate::work::{self, Arrival, Desk, Job, Outcome};
 
 /// How long a change that the user makes in the system may take to show.
 const WAKE: Duration = Duration::from_secs(2);
 
-/// How often Viareto looks whether the user copied something, while an option
-/// needs it. Copying and pasting by hand takes longer than this.
-const LOOK: Duration = Duration::from_millis(400);
-
 /// How long a click that was on its way may take when the application ends.
 const LAST: Duration = Duration::from_millis(100);
+
+const NO_KEYS: Availability<Keys> = Availability::Available(Keys::NONE);
 
 /// The way into the application's thread.
 #[derive(Clone)]
@@ -179,7 +180,14 @@ fn serve<S: Shell>(
     receiver: &Receiver<Message>,
 ) {
     let mut next = None;
-    let mut tidier = Tidier::default();
+    let tidier = Tidier::default();
+    let keys = KeyDesk {
+        desk: Arc::default(),
+        sender: sender.clone(),
+    };
+    if viareto_system::desktop_assigns_keys() {
+        app.leave_keys_to_desktop();
+    }
     let mut token = None;
     let mut is_over = false;
     let mut is_closed = false;
@@ -234,7 +242,13 @@ fn serve<S: Shell>(
                 }
                 Effect::Tidy(options) => tidier.set(options),
                 Effect::Listen(shortcuts) => shell.listen(&shortcuts),
-                Effect::OpenMenu => shell.open_menu(),
+                Effect::AskDesktop(wish) => keys.ask(wish, token.take()),
+                Effect::OpenMenu => {
+                    if let Some(token) = token.take() {
+                        shell.pass(&token);
+                    }
+                    shell.open_menu();
+                }
                 Effect::Size(sizes) => shell.size(&sizes),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
@@ -253,51 +267,131 @@ fn serve<S: Shell>(
     shell.quit();
 }
 
-/// The thread that changes what the user copies. It is there while one of the
-/// options is on.
+/// The thread that changes what the user copies. It starts with the first of
+/// the options and ends after the last one is off.
+#[derive(Clone, Default)]
+struct Tidier(Arc<Mutex<Wanted>>);
+
 #[derive(Default)]
-struct Tidier(Option<Sender<settings::Clipboard>>);
+struct Wanted {
+    options: settings::Clipboard,
+    has_thread: bool,
+}
 
 impl Tidier {
-    fn set(&mut self, options: settings::Clipboard) {
-        // The thread ends when the sender is gone.
-        let running = self.0.take().filter(|_| options.is_used());
-        if !options.is_used() {
+    fn wanted(&self) -> MutexGuard<'_, Wanted> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set(&self, options: settings::Clipboard) {
+        let mut wanted = self.wanted();
+        wanted.options = options;
+        if !wanted.options.is_used() || wanted.has_thread {
             return;
         }
-        let sender = running.unwrap_or_else(|| {
-            let (sender, receiver) = channel();
-            thread::spawn(move || {
-                if let Err(why) = tidy(&receiver) {
-                    eprintln!("viareto: copied links stay as they are: {why}");
-                }
-            });
-            sender
+        wanted.has_thread = true;
+        let tidier = self.clone();
+        thread::spawn(move || {
+            if let Err(why) = tidier.run() {
+                eprintln!("viareto: copied links stay as they are: {why}");
+                tidier.wanted().has_thread = false;
+            }
         });
-        // Nobody listens when the clipboard cannot be watched.
-        let _ = sender.send(options);
-        self.0 = Some(sender);
+    }
+
+    /// The options, or `None` when the thread has to end.
+    fn options(&self) -> Option<settings::Clipboard> {
+        let mut wanted = self.wanted();
+        wanted.has_thread = wanted.options.is_used();
+        wanted.has_thread.then(|| wanted.options.clone())
+    }
+
+    fn run(&self) -> Result<(), PortError> {
+        let mut copies = viareto_system::copies()?;
+        let mut last_problem = None;
+        loop {
+            copies.wait()?;
+            // Without an option nobody looks at what was copied.
+            let Some(options) = self.options() else {
+                return Ok(());
+            };
+            let result = copies.tidy(&|text| copied::tidy(text, &options));
+            let problem = result.err().map(|error| error.to_string());
+            if let Some(problem) = &problem
+                && last_problem.as_ref() != Some(problem)
+            {
+                eprintln!("viareto: a copied link stays as it is: {problem}");
+            }
+            last_problem = problem;
+        }
     }
 }
 
-fn tidy(receiver: &Receiver<settings::Clipboard>) -> Result<(), PortError> {
-    let mut copies = viareto_system::copies()?;
-    let mut options = settings::Clipboard::default();
-    let mut last_problem = None;
-    loop {
-        match receiver.recv_timeout(LOOK) {
-            Ok(new) => options = new,
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+/// The way to a desktop that assigns the keys of the shortcuts.
+#[derive(Clone)]
+struct KeyDesk {
+    desk: Arc<Mutex<Option<Arc<dyn DesktopKeys>>>>,
+    sender: Sender<Message>,
+}
+
+impl KeyDesk {
+    /// Every question has its own thread, because the user may have to answer
+    /// a dialog.
+    fn ask(&self, wish: KeysWish, token: Option<String>) {
+        let keys = self.clone();
+        thread::spawn(move || {
+            if let Some(said) = keys.answer(&wish, token.as_deref()) {
+                let _ = keys.sender.send(Message::Keys(said));
+            }
+        });
+    }
+
+    fn answer(&self, wish: &KeysWish, token: Option<&str>) -> Option<Said> {
+        let known = || self.desk.lock().unwrap_or_else(PoisonError::into_inner);
+        if *wish == KeysWish::Look {
+            let sender = self.sender.clone();
+            let desk = viareto_system::desktop_keys(move |news| {
+                let _ = sender.send(from_desktop(news));
+            });
+            return Some(match desk {
+                Ok(desk) => {
+                    let can_change = desk.can_change();
+                    *known() = Some(desk.into());
+                    Said::Ready { can_change }
+                }
+                Err(why) => Said::Absent(why.to_string()),
+            });
         }
-        let result = copies.tidy(&|text| copied::tidy(text, &options));
-        let problem = result.err().map(|error| error.to_string());
-        if let Some(problem) = &problem
-            && last_problem.as_ref() != Some(problem)
-        {
-            eprintln!("viareto: the clipboard cannot be used: {problem}");
+        let desk = known().clone()?;
+        match wish {
+            KeysWish::Look => None,
+            KeysWish::Assign(commands) => {
+                let assigned = desk.assign(commands, token);
+                Some(Said::Assigned(assigned.map_err(|why| why.to_string())))
+            }
+            KeysWish::Recall(commands) => {
+                let assigned = desk.recall(commands);
+                Some(Said::Assigned(assigned.map_err(|why| why.to_string())))
+            }
+            KeysWish::Change => {
+                let why = desk.change(token).err()?;
+                Some(Said::NotChanged(why.to_string()))
+            }
         }
-        last_problem = problem;
+    }
+}
+
+fn from_desktop(news: KeyNews) -> Message {
+    match news {
+        KeyNews::Changed(keys) => Message::Keys(Said::Changed(keys)),
+        KeyNews::Pressed { command, token } => {
+            let signal = Signal::Shortcut {
+                key: command.as_str().into(),
+                closed_menu: false,
+            };
+            // The keys of the shortcut itself do not count.
+            with_token(token, Message::Signal(signal, NO_KEYS))
+        }
     }
 }
 

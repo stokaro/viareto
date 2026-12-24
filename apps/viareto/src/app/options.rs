@@ -291,6 +291,8 @@ pub enum Wish {
     WriteRules(PathBuf),
     /// Makes these keys the shortcut of a command, if they are free.
     Record(Command, Shortcut),
+    /// Opens the dialog of a desktop that assigns the keys.
+    ChooseKeys,
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -435,7 +437,7 @@ impl Window {
                             self.browsers(settings, seen, platform),
                         ),
                         PICKER => ("Picker", Symbol::Ask, picker(settings, seen, platform)),
-                        LINKS => ("Links", Symbol::Link, self.links(settings, platform)),
+                        LINKS => ("Links", Symbol::Link, self.links(settings, seen, platform)),
                         APPS => (
                             "Apps",
                             Symbol::App,
@@ -572,7 +574,7 @@ impl Window {
         item
     }
 
-    fn links(&self, settings: &Settings, platform: Platform) -> Vec<Section> {
+    fn links(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
         let mut rows = toggles(LINKS, settings, platform);
         for row in &mut rows {
             // Without the first one there is nothing the second could change.
@@ -633,12 +635,21 @@ impl Window {
                 .note("Your company may have its own, such as go.example.com."),
             script,
         ];
-        let copied = toggles(COPIED, settings, platform);
-        if !copied.is_empty() {
-            sections.push(Section::new(copied).title("Clipboard").note(
+        let copied = match &seen.copies_unseen {
+            None => Section::new(toggles(COPIED, settings, platform)).note(
                 "Viareto looks at what you copy only while one of these is on, and never at what a password manager marks as secret.",
-            ));
-        }
+            ),
+            Some(why) => Section::new(vec![note(
+                "no-copies",
+                "Copied links",
+                Tone::Plain,
+                &format!(
+                    "Viareto could tidy the links that you copy. That does not work here, \
+                     because {why}."
+                ),
+            )]),
+        };
+        sections.push(copied.title("Clipboard"));
         sections
     }
 
@@ -783,6 +794,7 @@ impl Window {
         }
         match key {
             BECOME_DEFAULT => return Wish::BecomeDefault,
+            shortcuts::CHOOSE_KEYS => return Wish::ChooseKeys,
             FEEDBACK => return Wish::Feedback,
             OPEN_PERMISSIONS => return Wish::OpenPermissions,
             WELCOME => return Wish::Welcome,

@@ -4,13 +4,16 @@
 mod clipboard;
 mod display;
 mod front;
+mod global_keys;
 mod kwin;
 mod login;
 mod portal;
 mod registration;
 mod source;
 
+pub use clipboard::copies;
 pub use display::only_display;
+pub use global_keys::{desktop_assigns_keys, desktop_keys};
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

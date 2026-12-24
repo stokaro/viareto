@@ -22,6 +22,9 @@ pub struct Memory {
     pub welcomed: bool,
     /// The user has read what the log keeps.
     pub log_explained: bool,
+    /// The user has answered the dialog of a desktop that assigns the keys of
+    /// the shortcuts, so it gives them again without a question.
+    pub answered_for_keys: bool,
     /// The default browser before Viareto. No system tells it afterwards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub browser_before: Option<AppId>,
