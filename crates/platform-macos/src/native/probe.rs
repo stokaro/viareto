@@ -281,6 +281,19 @@ impl Probe {
         super::form::scrolled(&root).map_or(0.0, |place| place.y)
     }
 
+    /// Leaves so much height for the rows, as a low screen does.
+    pub fn squeeze(&self, surface: Surface, height: f64) {
+        if let Some(root) = self.front(surface).and_then(|window| window.contentView()) {
+            super::form::squeeze(&root, height);
+        }
+    }
+
+    /// Whether the whole view with this key is in the visible part of the page.
+    pub fn is_in_view(&self, surface: Surface, key: &str) -> bool {
+        let root = self.front(surface).and_then(|window| window.contentView());
+        root.is_some_and(|root| super::form::is_in_view(&root, key))
+    }
+
     /// Where the names of the lines of a list begin.
     pub fn name_edges(&self, surface: Surface, key: &str) -> Vec<f64> {
         let view = self.view(surface, key);

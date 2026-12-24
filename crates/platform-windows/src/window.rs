@@ -487,7 +487,12 @@ impl Window {
                 self.body = Some(body);
             }
         }
-        self.frame = frame;
+        let old = std::mem::replace(&mut self.frame, frame);
+        if let (Some(body), Content::Form(old), Content::Form(form)) =
+            (&self.body, &old.content, &self.frame.content)
+        {
+            body.show(form.reveals(old), &self.scroll)?;
+        }
         self.reveal()
     }
 

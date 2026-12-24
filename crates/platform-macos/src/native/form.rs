@@ -8,7 +8,7 @@ use objc2_app_kit::{
     NSGridView, NSScreen, NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
     NSUserInterfaceItemIdentification as _, NSView,
 };
-use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange};
+use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize};
 use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, TextKind, Tone};
 
 use super::controls::{self, Late, button, column, control, find, heading, label, note, row};
@@ -246,6 +246,55 @@ pub fn scroll_to(root: &NSView, place: NSPoint) {
     if let Some(page) = rows_of(root).and_then(|rows| rows.documentView()) {
         page.scrollPoint(place);
     }
+}
+
+/// The most height for the rows of a page, for the tests.
+#[cfg(feature = "probe")]
+pub fn squeeze(root: &NSView, height: f64) {
+    if let Some(rows) = rows_of(root) {
+        rows.heightAnchor()
+            .constraintLessThanOrEqualToConstant(height)
+            .setActive(true);
+    }
+}
+
+/// Scrolls as little as it takes to have the rows in view. The first ones count
+/// when there is no room for all of them.
+pub fn show(root: &NSView, rows: &[Key]) {
+    let Some(scroll) = rows_of(root) else { return };
+    let edges = rows
+        .iter()
+        .filter_map(|row| edges_of(&scroll, row.as_str()));
+    let Some((top, bottom)) = edges.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+        return;
+    };
+    let room = scroll.documentVisibleRect().size;
+    let (top, bottom) = (top - 10.0, bottom + 10.0);
+    if let Some(page) = scroll.documentView() {
+        page.scrollRectToVisible(NSRect::new(
+            NSPoint::new(0.0, top),
+            NSSize::new(room.width, (bottom - top).min(room.height)),
+        ));
+    }
+}
+
+/// Whether a control is in the visible part of the page, for the tests.
+#[cfg(feature = "probe")]
+pub fn is_in_view(root: &NSView, key: &str) -> bool {
+    rows_of(root).is_some_and(|scroll| {
+        let seen = scroll.documentVisibleRect();
+        edges_of(&scroll, key).is_some_and(|(top, bottom)| {
+            top >= seen.origin.y && bottom <= seen.origin.y + seen.size.height
+        })
+    })
+}
+
+/// Where a control begins and ends on its page.
+fn edges_of(scroll: &NSScrollView, key: &str) -> Option<(f64, f64)> {
+    let page = scroll.documentView()?;
+    let view = find(&page, key)?;
+    let area = view.convertRect_toView(view.bounds(), Some(&page));
+    Some((area.origin.y, area.origin.y + area.size.height))
 }
 
 fn rows_of(root: &NSView) -> Option<Retained<NSScrollView>> {

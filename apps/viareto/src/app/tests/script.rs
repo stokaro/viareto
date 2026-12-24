@@ -133,7 +133,12 @@ fn a_script_is_tried_before_anything_is_saved() {
     assert!(!bench.can("run") && !bench.can("copy-result"));
     bench.write("code", "to https://b.example/?x=1");
     bench.write("test-link", "a.example");
+    assert_eq!(bench.window().reveal, None);
     bench.push("run");
+    // The window can be too low for the answer.
+    let shown = |bench: &Bench| bench.window().reveal.clone().unwrap();
+    let first = shown(&bench);
+    assert_eq!(first.rows, ["result", "console"].map(Key::new));
     let expected = ("Result", "https://b.example/?x=1", Tone::Success);
     assert_eq!(bench.says("result"), expected);
     assert_eq!(bench.says("console").1, "No output");
@@ -152,7 +157,11 @@ fn a_script_is_tried_before_anything_is_saved() {
         bench.says("result"),
         ("Earlier result", "https://b.example/?x=1", Tone::Secondary)
     );
+    // The page stays where it is while the user types.
+    assert_eq!(shown(&bench), first);
     bench.push("run");
+    let second = shown(&bench);
+    assert!(second.rows == first.rows && second.turn != first.turn);
     let (label, text, tone) = bench.says("result");
     assert_eq!((label, tone), ("Result", Tone::Error));
     assert!(text.contains("Error: no (line 1)."), "{text}");
@@ -169,6 +178,8 @@ fn a_test_needs_a_link() {
     assert_eq!(bench.part("test-link").problem, None);
     bench.push("run");
     assert!(bench.part("test-link").problem.is_some());
+    let reveal = bench.window().reveal.as_ref().unwrap();
+    assert_eq!(reveal.rows, [Key::new("test-link")]);
     assert_eq!(bench.says("result").2, Tone::Secondary);
     bench.write("test-link", "https://a.example/");
     assert_eq!(bench.part("test-link").problem, None);

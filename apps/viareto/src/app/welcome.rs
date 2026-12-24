@@ -83,6 +83,7 @@ pub fn describe(
         pages: vec![page],
         search: None,
         buttons: vec![Button::new(DONE, "Done").role(ButtonRole::Default)],
+        reveal: None,
     };
     (
         Content::Form(form),

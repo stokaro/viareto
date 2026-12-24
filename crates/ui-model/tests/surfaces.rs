@@ -217,6 +217,7 @@ fn problems(rows: Vec<Row>, buttons: Vec<Button>) -> Vec<Problem> {
         page: "page".into(),
         search: None,
         buttons,
+        reveal: None,
     };
     audit(
         Screen::new(Surface::Settings, Content::Form(form))
