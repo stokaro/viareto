@@ -52,6 +52,10 @@ cargo build -q -p viareto -p viareto-cli 2>&1 | ForEach-Object { "$_" }
 $program = (Resolve-Path target\debug\viareto.exe).Path; $cli = (Resolve-Path target\debug\viareto-cli.exe).Path
 $env:VIARETO_DATA_DIR = "$PWD\demo"; New-Item demo -ItemType Directory -Force | Out-Null
 [IO.File]::WriteAllText("$PWD\demo\memory.json", '{"welcomed":true}', $utf8); [IO.File]::WriteAllText("$PWD\demo\settings.json", '{"schema_version":1,"history":{"keep":true},"links":{"expand":false},"primary":{"type":"browser","browser":"Probe"}}', $utf8)
+$k = "HKCU:\Software\Clients\StartMenuInternet\Probe"; New-Item "$k\Capabilities\URLAssociations", "$k\shell\open\command" -Force | Out-Null; Set-ItemProperty $k '(default)' "Probe"; Set-ItemProperty "$k\Capabilities" ApplicationName "Probe"
+Set-ItemProperty "$k\Capabilities\URLAssociations" http ProbeHTML; Set-ItemProperty "$k\Capabilities\URLAssociations" https ProbeHTML; Set-ItemProperty "$k\shell\open\command" '(default)' "`"$PWD\t\recorder.exe`""
+Set-ItemProperty HKCU:\Software\RegisteredApplications Probe "Software\Clients\StartMenuInternet\Probe\Capabilities"; New-Item HKCU:\Software\Classes\ProbeHTML\shell\open\command -Force | Out-Null; Set-ItemProperty HKCU:\Software\Classes\ProbeHTML\shell\open\command '(default)' "`"$PWD\t\recorder.exe`" `"%1`""
+Start-Sleep 2
 & $cli default-browser set 2>&1 | ForEach-Object { "  $_" }; Start-Sleep 8
 $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings"
 $page = $A::RootElement.FindFirst($Scope::Children, $is)
@@ -60,9 +64,6 @@ if ($page) { $buttons = New-Object System.Windows.Automation.PropertyCondition $
   if ($button) { Use $button } else { "  no button" }; Start-Sleep 4 }
 & $cli default-browser 2>&1 | ForEach-Object { "  $_" }
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
-$k = "HKCU:\Software\Clients\StartMenuInternet\Probe"; New-Item "$k\Capabilities\URLAssociations", "$k\shell\open\command" -Force | Out-Null; Set-ItemProperty $k '(default)' "Probe"; Set-ItemProperty "$k\Capabilities" ApplicationName "Probe"
-Set-ItemProperty "$k\Capabilities\URLAssociations" http ProbeHTML; Set-ItemProperty "$k\Capabilities\URLAssociations" https ProbeHTML; Set-ItemProperty "$k\shell\open\command" '(default)' "`"$PWD\t\recorder.exe`""
-Set-ItemProperty HKCU:\Software\RegisteredApplications Probe "Software\Clients\StartMenuInternet\Probe\Capabilities"; New-Item HKCU:\Software\Classes\ProbeHTML\shell\open\command -Force | Out-Null; Set-ItemProperty HKCU:\Software\Classes\ProbeHTML\shell\open\command '(default)' "`"$PWD\t\recorder.exe`" `"%1`""
 & $cli browsers 2>&1 | Select-Object -First 12 | ForEach-Object { "  $_" }
 Start-Process $program "--resident"; Start-Sleep 6
 "== programs without a click"
@@ -122,5 +123,29 @@ Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 if ($element) { "== Element"; Start-Process $element.FullName; Start-Sleep 25; Look "07-element"; Try-Click Element "*" 0.315 0.945 }
 "== without the application"; Get-Process viareto -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 "  Start-Process"; Start-Process "https://a.example/cold"; New-Links 8; if ($sumatra) { Get-Process viareto -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Try-Click SumatraPDF* "*" 0.5 0.6; New-Links 5 }
-"== the time"; cargo test -q --release -p viareto-system --test source -- --nocapture 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ } | Select-Object -Last 5
+"== the time"
+Add-Content crates\system\src\windows\source.rs @'
+
+#[cfg(test)]
+mod stages {
+    #[test]
+    fn stages() {
+        use super::*;
+        use std::time::Instant;
+        let system = System::default();
+        for _ in 0..4 {
+            let a = Instant::now(); let processes = ffi::Processes::now();
+            let b = Instant::now(); let parent = processes.parent(std::process::id());
+            let c = Instant::now(); let program = programs::sender(parent, &|id| processes.program(id)).unwrap();
+            let d = Instant::now(); let all = system.registered().len();
+            let e = Instant::now(); let words = ffi::description(&program.path);
+            let f = Instant::now(); let front = ffi::program_in_front(&programs::is_desktop);
+            let g = Instant::now();
+            println!("list {:?}, parent {:?}, sender {:?}, {all} registered {:?}, description {words:?} {:?}, front {front:?} {:?}", b - a, c - b, d - c, e - d, f - e, g - f);
+        }
+    }
+}
+'@
+cargo test -q --release -p viareto-system --lib stages -- --nocapture 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match "list|error" } | Select-Object -Last 6
+cargo test -q --release -p viareto-system --test source -- --nocapture 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ } | Select-Object -Last 5
 exit 0

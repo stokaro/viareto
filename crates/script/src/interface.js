@@ -1,7 +1,7 @@
 // What a script sees. Every engine runs this file first, so the classes
 // behave the same in each. `host` is the only function from outside: it
 // takes texts and returns a text or nothing.
-((host, link, appId, appName) => {
+((host, link, appId, appName, isCertain) => {
   "use strict";
   const PARTS = ["href", "origin", "protocol", "username", "password", "host",
     "hostname", "port", "pathname", "search", "hash"];
@@ -179,7 +179,7 @@
   });
   const context = {
     url: new URL(link),
-    sourceApp: appId === null ? undefined : Object.freeze({ id: appId, name: appName }),
+    sourceApp: appId === undefined ? undefined : Object.freeze({ id: appId, name: appName, isCertain }),
   };
   define("$", context);
   define("URL", URL);

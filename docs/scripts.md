@@ -33,7 +33,7 @@ $.url.setAnyProtocol('tickets')
 | --- | --- |
 | `$.url` | The link as a [`URL`](https://developer.mozilla.org/docs/Web/API/URL). Change it, or replace it with another `URL` or a text |
 | `$.url.setAnyProtocol(scheme)` | Changes the scheme to any other one. The standard does not let `$.url.protocol` turn a web link into the link of an app |
-| `$.sourceApp` | The app the link came from, with `id` and `name`. It is `undefined` when the app is not known, which is always so on Windows and Linux until [#23](https://github.com/stokaro/viareto/issues/23) |
+| `$.sourceApp` | The app the link came from, with `id`, `name` and `isCertain`, which is `false` when Viareto only [guesses it](rules.md#source-apps). It is `undefined` when the app is not known |
 | `URL`, `URLSearchParams` | The classes of the web standard |
 | `crypto.randomUUID()` | A new random identifier |
 | `console.log()` | Writes a line for you to read. `info`, `debug`, `warn` and `error` do the same. The first 1000 lines are kept, with 4000 letters each |
