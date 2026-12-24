@@ -45,6 +45,10 @@ uds_windows.workspace = true
 windows.workspace = true
 windows-registry.workspace = true
 
+# The tests are a desktop of their own, without a bus.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
+
 [dev-dependencies]
 viareto-core = { workspace = true, features = ["fakes"] }
 

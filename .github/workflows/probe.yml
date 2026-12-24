@@ -23,7 +23,7 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: bash probe/pages.sh
+      - run: bash probe/second.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

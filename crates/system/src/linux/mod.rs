@@ -6,6 +6,7 @@ mod display;
 mod front;
 mod kwin;
 mod login;
+mod portal;
 mod registration;
 mod source;
 
