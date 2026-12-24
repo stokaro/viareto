@@ -583,6 +583,69 @@ fn an_app_that_sends_no_links_is_no_source() {
 }
 
 #[test]
+fn a_rule_can_be_for_airdrop_only() {
+    let start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    let mut bench = Bench::rules(vec![start]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    assert_eq!(
+        bench.field("airdrop").control,
+        Control::Switch(false),
+        "the rule is for every link"
+    );
+    bench.edit("airdrop", Change::Switched(true));
+    assert!(!bench.field("sources").enabled);
+    // Without a condition it takes everything from AirDrop.
+    bench.edit("matchers", Change::Removed(vec!["matcher/0".into()]));
+    bench.edit("save", pressed());
+    let stored = bench.stored();
+    assert_eq!(stored[0].channel, Some(Way::Airdrop));
+    assert_eq!(stored[0].matchers, []);
+
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    assert!(!bench.has_field("channel"), "the switch says it");
+    bench.edit("airdrop", Change::Switched(false));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].channel, Some(Way::Airdrop));
+    let problem = bench.field("matchers").problem.clone();
+    assert_eq!(
+        problem.as_deref(),
+        Some("A rule needs a condition or an app.")
+    );
+}
+
+#[test]
+fn apps_and_airdrop_do_not_go_together() {
+    let mut both = Rule::new("a", "Both", Target::Prompt);
+    both.sources = vec![SourceMatch {
+        app: "chat".into(),
+        label: None,
+        extra: Extra::default(),
+    }];
+    let mut bench = Bench::rules(vec![both]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    assert!(!bench.has_field("airdrop-and-apps"));
+    bench.edit("airdrop", Change::Switched(true));
+    assert!(bench.has_field("airdrop-and-apps"));
+    assert!(bench.field("sources").enabled, "the app can be removed");
+    bench.edit("sources", Change::Removed(vec!["source/0".into()]));
+    assert!(!bench.has_field("airdrop-and-apps"));
+}
+
+#[test]
+fn only_a_mac_has_airdrop() {
+    for platform in [Platform::Windows, Platform::Linux] {
+        let mut start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+        start.channel = Some(Way::Airdrop);
+        let mut bench = Bench::on(platform, |settings| settings.rules = vec![start]);
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("rules", pressed());
+        bench.set(LIST, Change::Opened("rule:a".into()));
+        assert!(!bench.has_field("airdrop"));
+        assert!(bench.has_field("channel"), "a rule from a Mac says it");
+    }
+}
+
+#[test]
 fn what_the_editor_does_not_show_stays() {
     let mut full = rule(
         "a",

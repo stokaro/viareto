@@ -100,7 +100,7 @@ print("  performed: \(NSPerformService(a[1], board))")
 X
 swiftc -O -o t/service t/service.swift 2>&1 | grep error
 OPEN="Open Links with Viareto"; ASK="Open Links with Viareto Picker…"
-/System/Library/CoreServices/pbs -update; sleep 3; echo "== the services that the system knows"; /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -i -B12 -A22 'viareto' | grep -i 'NSMenuItem\|default\|NSMessage\|NSPortName\|NSSendTypes\|public\|Context\|BundleId' | head -40
+sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"; /System/Library/CoreServices/pbs -update; sleep 3; echo "== the services that the system knows"; /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -i -B12 -A22 'viareto' | grep -i 'NSMenuItem\|default\|NSMessage\|NSPortName\|NSSendTypes\|public\|Context\|BundleId' | head -40
 windows() { t/hand windows Viareto; }
 echo "== the application does not run"; t/service "$OPEN" text "See https://a.example/cold and https://b.example/cold."; new 5
 echo "== it runs"; t/service "$OPEN" text "See https://a.example/warm, www.example.com/b or notes.txt"; new
@@ -138,7 +138,7 @@ front TextEdit; service TextEdit "$ASK"; sleep 2; windows; screencapture -x pics
 echo "== Safari"; (cd "$F"; python3 -m http.server 8123 > /dev/null 2>&1 &); /usr/bin/open -a Safari "http://localhost:8123/page.html"; sleep 12; front Safari; all; screencapture -x pics/04-safari.png; service Safari "$OPEN"; new
 front Safari; service Safari "$ASK"; sleep 2; windows; osascript -e 'tell application "System Events" to key code 36'; new; esc
 echo "  the context menu"; t/hand in Safari 0.5 0.5 ctrl 1; sleep 1; screencapture -x pics/05-safari-context.png; esc; esc
-echo "== Chrome"; /usr/bin/open -a "Google Chrome" --args --no-first-run --no-default-browser-check "http://localhost:8123/page.html"; sleep 15; front "Google Chrome"; all; screencapture -x pics/06-chrome.png; service "Google Chrome" "$OPEN"; new
+echo "== Chrome"; timeout_open=1; perl -e "alarm 20; exec @ARGV" /usr/bin/open -a "Google Chrome" --args --no-first-run --no-default-browser-check "http://localhost:8123/page.html"; sleep 15; front "Google Chrome"; all; screencapture -x pics/06-chrome.png; service "Google Chrome" "$OPEN"; new
 front "Google Chrome"; service "Google Chrome" "$ASK"; sleep 2; windows; osascript -e 'tell application "System Events" to key code 36'; new; esc
 echo "== Terminal"; printf '#!/bin/bash\nclear; echo "https://a.example/terminal"; sleep 600\n' > "$F/line.command"; chmod +x "$F/line.command"; /usr/bin/open -a Terminal "$F/line.command"; sleep 6; front Terminal; all; service Terminal "$OPEN"; new
 echo "== Notes"; osascript -e 'tell application "Notes" to activate' > /dev/null 2>&1; sleep 6; screencapture -x pics/07-notes.png
