@@ -16,9 +16,9 @@ Search for "Viareto" in the list of actions.
 | Remove Tracking from Links | Returns the links without tracking parameters | `clean LINK...` |
 | Read the File from a Rule | Returns what the input of an [automation](automation.md) says: the link, the source app, the held keys, the rule | `context FILE` |
 
-A field for a browser offers what the picker shows, in the same order, and the search finds the hidden ones too. The identifier of a browser stays the same as long as the browser and the profile are there, so a shortcut can compare it.
+A field for a browser offers what the picker shows, in the same order, and then what is hidden there. It also takes a variable: the result of "Get the Primary Browser", or text with the name or the identifier of a browser. The identifier stays the same as long as the browser and the profile are there, so a shortcut can compare it.
 
-macOS asks once for each shortcut whether it may run actions from Viareto. An action starts Viareto when it does not run. When an action fails, Shortcuts shows why.
+macOS asks at the first run of a shortcut whether it may run actions from Viareto, and whether it may pass a result to them. An action starts Viareto when it does not run. When an action fails, Shortcuts shows why.
 
 ## A Focus with another primary browser
 

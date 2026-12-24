@@ -1,9 +1,9 @@
 // The browsers, profiles and private windows that an action offers. The
 // application has the list and its order.
 //
-// A field for a browser holds text, not an entity. macOS 26 looks an entity up
-// for the extension only when a developer has signed it. Without the lookup the
-// field is empty when the action runs, and Shortcuts asks the user again.
+// A field for a browser holds text, not an entity. When no developer has signed
+// the extension, macOS 26 does not look its entities up. The field is then empty
+// when the action runs, and Shortcuts asks the user again.
 
 import AppIntents
 import Foundation

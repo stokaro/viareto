@@ -23,7 +23,7 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: bash probe/intents.sh
+      - run: bash probe/chain.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
