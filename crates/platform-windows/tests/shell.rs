@@ -535,6 +535,14 @@ mod windows {
             let [_, start, _, end] = bench.probe.frame(SETTINGS).expect("a window");
             top >= start && bottom <= end && top < bottom
         };
+        // The reader learns of the new place with one of the next pictures.
+        let wait_for = |bench: &Bench, keys: &[&str]| {
+            let start = Instant::now();
+            while !keys.iter().all(|key| sees(bench, key)) {
+                assert!(start.elapsed() < Duration::from_secs(5), "{keys:?}");
+                bench.settle();
+            }
+        };
         bench.open(SETTINGS, Content::Form(answered(0, &[])));
         bench.probe.resize(SETTINGS, 700.0, 500.0);
         bench.settle();
@@ -542,7 +550,7 @@ mod windows {
         assert!(bench.probe.focus(SETTINGS, "field-1"));
 
         bench.update(answered(1, &["field-27", "field-28"]), None);
-        assert!(sees(bench, "field-27") && sees(bench, "field-28"));
+        wait_for(bench, &["field-27", "field-28"]);
         assert!(!sees(bench, "field-1"));
         assert_eq!(bench.probe.focused().as_deref(), Some("field-1"));
 
@@ -557,7 +565,8 @@ mod windows {
 
         // The first rows count when there is no room for all.
         bench.update(answered(3, &["field-2", "field-29"]), None);
-        assert!(sees(bench, "field-2") && !sees(bench, "field-29"));
+        wait_for(bench, &["field-2"]);
+        assert!(!sees(bench, "field-29"));
     }
 
     fn a_window_keeps_its_size(bench: &mut Bench) {
