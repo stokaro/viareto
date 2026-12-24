@@ -1,23 +1,25 @@
 // The browsers, profiles and private windows that an action offers. The
 // application has the list and its order.
+//
+// A field for a browser holds text, not an entity. macOS 26 looks an entity up
+// for the extension only when a developer has signed it. Without the lookup the
+// field is empty when the action runs, and Shortcuts asks the user again.
 
 import AppIntents
 import Foundation
 
-struct Browser: AppEntity {
+/// A place for links, as an action returns it.
+struct Browser: TransientAppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Browser"
-    static let defaultQuery = Browsers()
-    static let picker = Browser(id: "picker", name: "Ask with the picker")
+    static let picker = Browser(identifier: "picker", name: "Ask with the picker")
     private static let inPrivate = "private:"
-
-    /// Stays the same while the browser and its profile are there: the bundle
-    /// identifier, with the profile after a slash or with a mark for a private
-    /// window. No bundle identifier has a slash or a colon.
-    let id: String
 
     @Property(title: "Name")
     var name: String
 
+    /// Stays the same while the browser and its profile are there: the bundle
+    /// identifier, with the profile after a slash or with a mark for a private
+    /// window. No bundle identifier has a slash or a colon.
     @Property(title: "Identifier")
     var identifier: String
 
@@ -25,9 +27,14 @@ struct Browser: AppEntity {
         DisplayRepresentation(title: "\(name)")
     }
 
-    init(id: String, name: String) {
-        self.id = id
-        self.identifier = id
+    init() {
+        name = ""
+        identifier = ""
+    }
+
+    init(identifier: String, name: String) {
+        self.init()
+        self.identifier = identifier
         self.name = name
     }
 
@@ -35,9 +42,10 @@ struct Browser: AppEntity {
     init?(_ target: Target, name: String) {
         switch (target.type, target.browser, target.app) {
         case ("browser", let browser?, _):
-            self.init(id: target.profile.map { "\(browser)/\($0)" } ?? browser, name: name)
+            let identifier = target.profile.map { "\(browser)/\($0)" } ?? browser
+            self.init(identifier: identifier, name: name)
         case ("private", _, let app?):
-            self.init(id: Self.inPrivate + app, name: name)
+            self.init(identifier: Self.inPrivate + app, name: name)
         case ("prompt", _, _):
             self = Self.picker
         default:
@@ -45,14 +53,26 @@ struct Browser: AppEntity {
         }
     }
 
+    /// The one that a field names: by its identifier, as the list gives it, or
+    /// by its name, as the result of another action turns into text.
+    static func named(_ text: String) async throws -> Browser {
+        let (shown, hidden) = try await Browsers.all()
+        let all = shown + [picker] + hidden
+        return all.first { $0.identifier == text }
+            ?? all.first { $0.name.compare(text, options: .caseInsensitive) == .orderedSame }
+            // The application says what is wrong with it.
+            ?? Browser(identifier: text, name: text)
+    }
+
     /// The options of `viareto-cli` that name it.
     var options: [String] {
-        if id == Self.picker.id { return ["--prompt"] }
-        if id.hasPrefix(Self.inPrivate) {
-            return ["--app", String(id.dropFirst(Self.inPrivate.count)), "--private"]
+        if identifier == Self.picker.identifier { return ["--prompt"] }
+        if identifier.hasPrefix(Self.inPrivate) {
+            return ["--app", String(identifier.dropFirst(Self.inPrivate.count)), "--private"]
         }
-        let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
-        return ["--app", parts[0]] + (parts.count > 1 ? ["--profile", parts[1]] : [])
+        let parts = identifier.split(separator: "/", maxSplits: 1).map(String.init)
+        guard let app = parts.first else { return [] }
+        return ["--app", app] + (parts.count > 1 ? ["--profile", parts[1]] : [])
     }
 }
 
@@ -64,20 +84,11 @@ struct Target: Decodable {
     let profile: String?
 }
 
-struct Browsers: EntityStringQuery {
-    func entities(for identifiers: [String]) async throws -> [Browser] {
-        try await Self.all(shownOnly: false).filter { identifiers.contains($0.id) }
-    }
+enum Browsers {
+    private static let names = "names"
 
-    func entities(matching text: String) async throws -> [Browser] {
-        try await Self.all(shownOnly: false).filter { $0.name.localizedCaseInsensitiveContains(text) }
-    }
-
-    func suggestedEntities() async throws -> [Browser] {
-        try await Self.all(shownOnly: true)
-    }
-
-    static func all(shownOnly: Bool) async throws -> [Browser] {
+    /// The ones in the picker and the ones that the user has hidden from it.
+    static func all() async throws -> (shown: [Browser], hidden: [Browser]) {
         struct Document: Decodable {
             struct Choice: Decodable {
                 let name: String
@@ -88,15 +99,49 @@ struct Browsers: EntityStringQuery {
             let choices: [Choice]
         }
         let document: Document = try await Application.run(["browsers"])
-        let choices = document.choices.filter { $0.shown || !shownOnly }
-        return choices.compactMap { Browser($0.target, name: $0.name) } + [Browser.picker]
+        let of = { (shown: Bool) in
+            document.choices.filter { $0.shown == shown }
+                .compactMap { Browser($0.target, name: $0.name) }
+        }
+        let (shown, hidden) = (of(true), of(false))
+        let known = (shown + hidden + [Browser.picker]).map { ($0.identifier, $0.name) }
+        UserDefaults.standard.set(
+            Dictionary(known, uniquingKeysWith: { first, _ in first }), forKey: names)
+        return (shown, hidden)
+    }
+
+    /// The name from the last look at the list. The settings of a Focus want
+    /// it at once.
+    static func name(of identifier: String) -> String {
+        UserDefaults.standard.dictionary(forKey: names)?[identifier] as? String ?? identifier
+    }
+
+    /// The options of a field, with the order of the picker.
+    static func options(besides last: [Browser]) async throws -> IntentItemCollection<String> {
+        let (shown, hidden) = try await all()
+        let first = IntentItemSection(items: (shown + last).map(item))
+        let second = IntentItemSection<String>("Hidden in the Picker") {
+            for browser in hidden { item(browser) }
+        }
+        return IntentItemCollection(sections: hidden.isEmpty ? [first] : [first, second])
+    }
+
+    private static func item(_ browser: Browser) -> IntentItem<String> {
+        IntentItem(browser.identifier, title: "\(browser.name)")
+    }
+}
+
+/// The places for a link.
+struct Places: DynamicOptionsProvider {
+    func results() async throws -> IntentItemCollection<String> {
+        try await Browsers.options(besides: [Browser.picker])
     }
 }
 
 /// The places that can start without a link.
 struct Startable: DynamicOptionsProvider {
-    func results() async throws -> [Browser] {
-        try await Browsers.all(shownOnly: true).filter { $0.id != Browser.picker.id }
+    func results() async throws -> IntentItemCollection<String> {
+        try await Browsers.options(besides: [])
     }
 }
 
@@ -119,7 +164,7 @@ enum Which: String {
         return browser
     }
 
-    func set(_ browser: Browser) async throws {
-        try await Application.run([rawValue, "set"] + browser.options)
+    func set(_ browser: String) async throws {
+        try await Application.run([rawValue, "set"] + Browser.named(browser).options)
     }
 }

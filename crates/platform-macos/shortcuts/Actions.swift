@@ -17,8 +17,8 @@ struct OpenLinks: AppIntent {
     @Parameter(title: "Links")
     var links: [URL]
 
-    @Parameter(title: "Browser")
-    var browser: Browser
+    @Parameter(title: "Browser", optionsProvider: Places())
+    var browser: String
 
     @Parameter(
         title: "In the Background",
@@ -34,7 +34,7 @@ struct OpenLinks: AppIntent {
 
     func perform() async throws -> some IntentResult {
         try await Application.run(
-            ["open"] + browser.options + (background ? ["--background"] : []),
+            ["open"] + Browser.named(browser).options + (background ? ["--background"] : []),
             operands: links.map(\.absoluteString))
         return .result()
     }
@@ -55,8 +55,8 @@ struct SetPrimaryBrowser: AppIntent {
     static let description = IntentDescription(
         "Chooses where links open that no rule of Viareto handles.")
 
-    @Parameter(title: "Browser")
-    var browser: Browser
+    @Parameter(title: "Browser", optionsProvider: Places())
+    var browser: String
 
     static var parameterSummary: some ParameterSummary {
         Summary("Make \(\.$browser) the primary browser")
@@ -83,8 +83,8 @@ struct SetAlternativeBrowser: AppIntent {
     static let description = IntentDescription(
         "Chooses where links open while you hold the key for the alternative browser of Viareto.")
 
-    @Parameter(title: "Browser")
-    var browser: Browser
+    @Parameter(title: "Browser", optionsProvider: Places())
+    var browser: String
 
     static var parameterSummary: some ParameterSummary {
         Summary("Make \(\.$browser) the alternative browser")
@@ -122,14 +122,14 @@ struct StartBrowser: AppIntent {
         "Starts a browser, one of its profiles or its private window without a link.")
 
     @Parameter(title: "Browser", optionsProvider: Startable())
-    var browser: Browser
+    var browser: String
 
     static var parameterSummary: some ParameterSummary {
         Summary("Start \(\.$browser)")
     }
 
     func perform() async throws -> some IntentResult {
-        try await Application.run(["start"] + browser.options)
+        try await Application.run(["start"] + Browser.named(browser).options)
         return .result()
     }
 }

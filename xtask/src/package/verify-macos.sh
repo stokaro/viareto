@@ -96,7 +96,8 @@ has_the_one_for_shortcuts() {
     has_extension Extensions/ViaretoShortcuts shortcuts || return 1
     # Without this description macOS knows of no action.
     described=$app/$inside/Resources/Metadata.appintents/extract.actionsdata
-    is "$(plutil -extract actions raw -o - "$described" | wc -l | tr -d ' ')" 11
+    is "$(plutil -extract actions raw -o - "$described" | wc -l | tr -d ' ')" 11 &&
+        is "$(plutil -extract entities raw -o - "$described" | sort | tr '\n' ' ')" "Browser LinkContext "
 }
 has_notices() {
     for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses/dependencies.md \

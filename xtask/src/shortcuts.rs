@@ -20,15 +20,7 @@ const MODULE: &str = "ViaretoShortcuts";
 const DESCRIBER: &str = "appintentsmetadataprocessor";
 
 /// The compiler notes the constants of the types that follow one of these.
-const PROTOCOLS: [&str; 7] = [
-    "AppEntity",
-    "AppEnum",
-    "AppIntent",
-    "AppIntentsPackage",
-    "DynamicOptionsProvider",
-    "EntityQuery",
-    "TransientEntity",
-];
+const PROTOCOLS: [&str; 3] = ["AppEntity", "AppIntent", "DynamicOptionsProvider"];
 
 /// Builds the program and its description into the folder `Contents` of the
 /// extension.
