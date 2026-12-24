@@ -46,9 +46,8 @@ is_for_both() {
     is "$(wc -l <"$work/programs" | tr -d ' ')" 3 || return 1
     while read -r program; do
         is "$(lipo -archs "$program" | tr ' ' '\n' | sort | tr '\n' ' ')" "arm64 x86_64 " || return 1
-        for minimum in $(xcrun vtool -show-build "$program" | awk '$1 == "minos" || $1 == "version" {print $2}'); do
-            is "$minimum" "$oldest" || { echo "$program"; return 1; }
-        done
+        minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}' | tr '\n' ' ')
+        is "$minimum" "$oldest $oldest " || { echo "$program"; return 1; }
         # Everything else would have to be in the bundle.
         others=$(otool -L "$program" | grep '^	' | grep -v '^	/usr/lib/\|^	/System/')
         is "$others" "" || return 1
