@@ -46,12 +46,32 @@ echo before | pbcopy
 NAME=$(shortcuts list | head -1); echo "== rule with the shortcut '$NAME'"; settings "$NAME"
 try() { echo "-- $1"; shift; "$@" > "$T/said.txt" 2>&1 & P=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 1; kill -0 $P 2>/dev/null || break; done; if kill -0 $P 2>/dev/null; then echo "   waits"; shot waits; osascript -e 'tell application "System Events" to get {name, role description, value of every static text} of every window of (every process whose visible is true or background only is true)' 2>&1 | cut -c1-600; kill $P; wait $P 2>/dev/null; else wait $P; echo "   exit $? after about $i s"; fi; echo "   said: $(head -c 400 "$T/said.txt")"; echo "   clipboard: $(pbpaste)"; }
 echo '{"link":"https://hand.example/"}' > "$T/hand.json"
-try "without input" shortcuts run "$NAME"
-try "with a file" shortcuts run "$NAME" --input-path "$T/hand.json"
-try "the order of Viareto" shortcuts run --input-path "$T/hand.json" -- "$NAME"
+cat > "$T/allow.applescript" <<'AS'
+tell application "System Events"
+  set said to ""
+  repeat with p in (every process)
+    if name of p contains "Shortcut" then
+      repeat with w in (every window of p)
+        repeat with e in (entire contents of w)
+          try
+            if role of e is "AXButton" then
+              set said to said & (name of p) & ": " & (name of e) & linefeed
+              if (name of e is "Always Allow") or (name of e is "Allow") then
+                click e
+                return said & "clicked"
+              end if
+            end if
+          end try
+        end repeat
+      end repeat
+    end if
+  end repeat
+  return said & "nothing"
+end tell
+AS
+echo "-- the first run asks"; shortcuts run --input-path "$T/hand.json" -- "$NAME" > "$T/said.txt" 2>&1 & P=$!; for i in 1 2 3 4; do sleep 4; kill -0 $P 2>/dev/null || break; osascript "$T/allow.applescript"; done; sleep 2; kill -0 $P 2>/dev/null && { echo "   waits"; shot waits; kill $P; }; wait $P; echo "   exit $?; clipboard: $(pbpaste)"
+try "again" shortcuts run --input-path "$T/hand.json" -- "$NAME"
 try "no such" shortcuts run "No such shortcut"
-ps -axo pid,etime,comm | grep -i 'shortcut\|siri\|workflow' | grep -v grep | head
-log show --last 2m --style compact --predicate 'process == "shortcuts" OR process CONTAINS "ShortcutRunner" OR process == "siriactionsd"' 2>/dev/null | grep -v 'default\|Default' | tail -25 | cut -c1-260
 time "$CLI" open 'https://save.example/$(touch%20x)?a=`id`&b=%22;1' ; echo "exit $?"; echo "clipboard: $(pbpaste)"
 ls -la "${TMPDIR:-/tmp}" | grep viareto- ; shot ran
 echo "== a shortcut that is not there"; settings "No such shortcut"; time "$CLI" open 'https://save.example/two' --json; echo "exit $?"
