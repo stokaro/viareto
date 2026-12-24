@@ -28,6 +28,7 @@ const STYLE: &str = "
 row.viareto-problem .subtitle { color: @error_color; }
 row.viareto-before { box-shadow: inset 0 2px @accent_color; }
 row.viareto-after { box-shadow: inset 0 -2px @accent_color; }
+window.viareto-nothing { background: alpha(currentColor, 0.01); box-shadow: none; }
 ";
 
 /// The signs of Viareto for the panel, by their names.

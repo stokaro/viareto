@@ -28,14 +28,16 @@ mod picker;
 pub mod probe;
 mod search;
 mod shell;
+mod shortcuts;
 mod table;
 mod tray;
+mod tray_menu;
 mod window;
 mod x11;
 
 use std::fmt;
 
-use viareto_ui_model::{Extent, Frame, Shell, Signal, Surface};
+use viareto_ui_model::{Extent, Frame, Key, Shell, Shortcut, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "GTK 4 and libadwaita";
@@ -78,6 +80,15 @@ impl Shell for LinuxShell {
     fn pass(&self, token: &str) {
         let token = token.to_owned();
         shell::on_main(move || shell::pass(token));
+    }
+
+    fn listen(&self, shortcuts: &[(Key, Shortcut)]) {
+        let wanted = shortcuts.to_vec();
+        shell::on_main(move || shortcuts::listen(wanted));
+    }
+
+    fn open_menu(&self) {
+        shell::on_main(|| tray_menu::open(shell::with(|state| state.token.take())));
     }
 
     fn close(&self) {

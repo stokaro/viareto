@@ -48,11 +48,16 @@ pub struct Server {
     above: u32,
 }
 
+/// The name of the X server. `None` on Wayland.
+pub fn name(display: &gdk::Display) -> Option<String> {
+    let display = display.downcast_ref::<X11Display>()?;
+    Some(display.name().into())
+}
+
 impl Server {
     /// `None` on Wayland.
     pub fn of(display: &gdk::Display) -> Option<Server> {
-        display.downcast_ref::<X11Display>()?;
-        let (connection, screen) = x11rb::connect(Some(&display.name())).ok()?;
+        let (connection, screen) = x11rb::connect(Some(&name(display)?)).ok()?;
         let root = connection.setup().roots.get(screen)?.root;
         let atom = |name: &str| {
             let cookie = connection.intern_atom(false, name.as_bytes()).ok()?;

@@ -11,16 +11,29 @@
 mod app;
 mod click;
 mod desktop;
+#[cfg(windows)]
+mod leave;
 mod start;
 mod work;
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 
 use viareto_core::link::Link;
 #[cfg(target_os = "linux")]
 use viareto_core::ports::BUS_SWITCH;
+#[cfg(windows)]
+use viareto_core::ports::LEAVE_SWITCH;
 use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
 use viareto_core::{PRODUCT_NAME, VERSION};
+
+/// The path of this program, as it was at the start. While a package replaces
+/// the file, Linux calls the running program "viareto (deleted)".
+fn program() -> &'static Path {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    PROGRAM.get_or_init(|| std::env::current_exe().unwrap_or_default())
+}
 
 fn report(messages: &[String]) {
     for message in messages {
@@ -60,6 +73,7 @@ fn stay() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    program();
     // A link can have any character, and a text that is not one is passed
     // through as far as it can be read.
     let arguments: Vec<String> = std::env::args_os()
@@ -77,6 +91,8 @@ fn main() -> ExitCode {
         Some((first, [])) if first == STAY_SWITCH => stay(),
         #[cfg(target_os = "linux")]
         Some((first, [])) if first == BUS_SWITCH => start::by_bus(),
+        #[cfg(windows)]
+        Some((first, [settings])) if first == LEAVE_SWITCH => leave::leave(settings),
         Some((first, _)) if first == "--version" || first == "-V" => {
             println!("{PRODUCT_NAME} {VERSION}");
             ExitCode::SUCCESS

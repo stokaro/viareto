@@ -17,6 +17,8 @@ pub enum Signal {
     /// The system handed over links, on platforms where it gives them to the
     /// application and not to a new process.
     Arrived(Arrived),
+    /// The user wants the links in a selection to open.
+    Selected(Selected),
     /// The user used a control.
     Used(Event),
     /// The surface is about to appear because the user asked for it. The
@@ -82,6 +84,36 @@ pub struct Arrived {
     pub links: Vec<String>,
     pub files: Vec<PathBuf>,
     pub sender: Sender,
+    pub origin: Origin,
+}
+
+/// How a link came to this computer, as far as the system says it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Origin {
+    /// Another program asked for it.
+    #[default]
+    Click,
+    /// The user goes on with a page from another device.
+    Handoff,
+    Airdrop,
+}
+
+/// What the user selected in another app to open the links in it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Selected {
+    /// In the order of the selection.
+    pub pieces: Vec<Piece>,
+    /// The user wants to choose where the links open.
+    pub ask: bool,
+    pub sender: Sender,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Piece {
+    /// Words that can have links between them.
+    Text(String),
+    /// The address behind words or a picture.
+    Link(String),
 }
 
 /// The program a link came from.

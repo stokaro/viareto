@@ -1,0 +1,372 @@
+//! The installer for Windows and the archive, for one architecture each.
+//!
+//! The installer is an MSI that WiX makes of `release/windows/Viareto.wxs`.
+//! `docs/decisions/windows-packages.md` has the reasons for both.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use super::{Build, PROGRAMS, files, notices, programs, put};
+use crate::runtime::{self, MARKER, architecture, download, system_program, unpack};
+use crate::{Options, Result, run, target_folder};
+
+/// WiX 6 and later ask for a fee from those who sell a program.
+const WIX: &str = "5.0.2";
+const WIX_SHA256: &str = "f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173";
+const INSTALLER: &str = "release/windows/Viareto.wxs";
+const ICON: &str = "apps/viareto/windows/Viareto.ico";
+/// What the program writes when it registers itself.
+pub const REGISTRATION: &str = "crates/system/windows/registration.json";
+/// The component with the registration keeps this identity in all versions.
+const COMPONENT: &str = "B1DC6F9C-D251-4385-B47E-6CCA90F610E8";
+/// The libraries of Visual C++ that a new Windows does not have.
+const MISSING: &[&str] = &["vcruntime", "msvcp", "concrt", "vccorlib", "vcomp", "mfc"];
+
+pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf>> {
+    let target = &build.target;
+    let options = Options {
+        target: Some(target.clone()),
+        release: true,
+    };
+    runtime::runtime(root, &options)?;
+    let built = programs(root, target, &[])?;
+
+    let name = format!("viareto-{}-{target}", build.file_version());
+    let work = folder.join("work");
+    let stage = work.join(&name);
+    for program in PROGRAMS {
+        let program = format!("{program}.exe");
+        put(
+            &stage.join(&program),
+            &fs::read(built.join(&program))?,
+            true,
+        )?;
+    }
+    let winui = runtime::folder(root, architecture(target)?);
+    for file in files(&winui)?.iter().filter(|file| *file != MARKER) {
+        put(&stage.join(file), &fs::read(winui.join(file))?, false)?;
+    }
+    needs_nothing_else(&stage)?;
+    let about = stage.join("About");
+    notices(root, &about, belongs)?;
+    put(
+        &about.join("BUILD-INFO.json"),
+        build.info()?.as_bytes(),
+        false,
+    )?;
+    let readme = fs::read_to_string(root.join("release/windows/README.txt"))?;
+    let readme = readme
+        .replace("@VERSION@", &build.version)
+        .replace("@TARGET@", target)
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n");
+    put(&stage.join("README.txt"), readme.as_bytes(), false)?;
+
+    // Nothing signs them yet: <https://github.com/stokaro/viareto/issues/3>.
+    let archive = folder.join(format!("{name}-unsigned.zip"));
+    run(
+        root,
+        Command::new(system_program("tar"))
+            .args(["-a", "-c", "-f"])
+            .arg(&archive)
+            .arg("-C")
+            .arg(&work)
+            .arg(&name),
+    )?;
+    let installer = folder.join(format!("{name}-unsigned.msi"));
+    let version = number(&build.version);
+    make(root, target, &stage, version, false, &installer)?;
+    fs::remove_dir_all(&work)?;
+    Ok(vec![installer, archive])
+}
+
+/// An installer with a lower version and one more file, made of the archive.
+/// A check of the upgrade begins with it.
+pub fn older(root: &Path, target: &str, archive: &Path, work: &Path) -> Result<PathBuf> {
+    if work.exists() {
+        fs::remove_dir_all(work)?;
+    }
+    fs::create_dir_all(work)?;
+    unpack(root, archive, work, &[])?;
+    let stage = fs::read_dir(work)?.next().ok_or("the archive is empty")??;
+    let installer = work.join("older.msi");
+    make(root, target, &stage.path(), "0.0.1", true, &installer)?;
+    fs::remove_dir_all(stage.path())?;
+    Ok(installer)
+}
+
+/// The part of a version that an MSI can have. The builds before a release
+/// take the place of each other, because the installer allows it.
+fn number(version: &str) -> &str {
+    version.split(['-', '+']).next().unwrap_or(version)
+}
+
+fn make(
+    root: &Path,
+    target: &str,
+    stage: &Path,
+    version: &str,
+    is_older: bool,
+    to: &Path,
+) -> Result<()> {
+    let wix = wix(root)?;
+    let work = to.with_extension("wix");
+    fs::create_dir_all(&work)?;
+    let registration = work.join("Registration.wxs");
+    let values = fs::read_to_string(root.join(REGISTRATION))?;
+    fs::write(&registration, source(&values)?)?;
+    let set = |name: &str, value: &Path| format!("{name}={}", value.display());
+    let mut command = Command::new("dotnet");
+    command
+        .arg(&wix)
+        .args(["build", "-nologo", "-pdbtype", "none"])
+        .args(["-arch", architecture(target)?])
+        .args(["-d", &set("Payload", stage)])
+        .args(["-d", &set("Icon", &root.join(ICON))])
+        .args(["-d", &format!("Version={version}")]);
+    if is_older {
+        command.args(["-d", "Older=1"]);
+    }
+    run(
+        root,
+        command
+            .arg(root.join(INSTALLER))
+            .arg(&registration)
+            .arg("-intermediateFolder")
+            .arg(work.join("build"))
+            .arg("-o")
+            .arg(to),
+    )?;
+    // The rules of Windows Installer, without two that do not fit. ICE57
+    // takes the entry in the Start menu for one of all users, and ICE61 does
+    // not want a version to replace itself.
+    run(
+        root,
+        Command::new("dotnet")
+            .arg(&wix)
+            .args(["msi", "validate", "-nologo"])
+            .args(["-sice", "ICE57", "-sice", "ICE61"])
+            .arg("-intermediateFolder")
+            .arg(work.join("validate"))
+            .arg(to),
+    )?;
+    fs::remove_dir_all(&work)?;
+    Ok(())
+}
+
+/// Brings WiX. It only makes the installer, and nothing of it is inside.
+fn wix(root: &Path) -> Result<PathBuf> {
+    let folder = target_folder(root).join("wix").join(WIX);
+    let program = folder.join("tools/net6.0/any/wix.dll");
+    if program.is_file() {
+        return Ok(program);
+    }
+    // The name appears only when everything is there.
+    let work = folder.with_extension("new");
+    if work.exists() {
+        fs::remove_dir_all(&work)?;
+    }
+    fs::create_dir_all(&work)?;
+    let package = work.join("wix.zip");
+    download(root, "wix", WIX, WIX_SHA256, &package)?;
+    unpack(root, &package, &work, &["tools"])?;
+    fs::remove_file(&package)?;
+    fs::rename(&work, &folder)?;
+    Ok(program)
+}
+
+/// The registration as WiX wants it.
+fn source(values: &str) -> Result<String> {
+    let values: Vec<(String, String, String)> = serde_json::from_str(values)?;
+    let mut rows = String::new();
+    let mut own: Vec<&str> = Vec::new();
+    for (at, (key, name, text)) in values.iter().enumerate() {
+        // The keys that Viareto shares with others stay, and so does what the
+        // others have there.
+        let is_shared = key == r"Software\RegisteredApplications";
+        let is_inside = own.iter().any(|own| {
+            key.strip_prefix(own)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        });
+        if !is_shared && !is_inside {
+            own.push(key);
+            rows.push_str(&format!(
+                "        <RegistryKey Root=\"HKCU\" Key=\"{}\" ForceDeleteOnUninstall=\"yes\" />\n",
+                escaped(key)
+            ));
+        }
+        let name = match name.as_str() {
+            "" => String::new(),
+            name => format!(" Name=\"{}\"", escaped(name)),
+        };
+        let text = escaped(text).replace("@PROGRAM@", "[INSTALLFOLDER]viareto.exe");
+        let is_first = if at == 0 { " KeyPath=\"yes\"" } else { "" };
+        rows.push_str(&format!(
+            "        <RegistryValue Root=\"HKCU\" Key=\"{}\"{name} Type=\"string\" \
+             Value=\"{text}\"{is_first} />\n",
+            escaped(key)
+        ));
+    }
+    Ok(format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <ComponentGroup Id="Registration" Directory="INSTALLFOLDER">
+      <Component Id="Registration" Guid="{COMPONENT}">
+{rows}      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
+"#
+    ))
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
+}
+
+/// Whether a file of `licenses/` is about something in the packages.
+fn belongs(name: &str) -> bool {
+    name == "dependencies.md" || name.ends_with(".txt")
+}
+
+/// Viareto has to start on a new Windows, so no file may want a library that
+/// another installer brings.
+fn needs_nothing_else(stage: &Path) -> Result<()> {
+    for name in files(stage)? {
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".exe") && !lower.ends_with(".dll") {
+            continue;
+        }
+        let libraries = imports(&fs::read(stage.join(&name))?)
+            .ok_or_else(|| format!("{name} is no program for Windows"))?;
+        let is_own = PROGRAMS.iter().any(|own| lower == format!("{own}.exe"));
+        for library in libraries {
+            let library = library.to_ascii_lowercase();
+            let is_missing = MISSING.iter().any(|start| library.starts_with(start));
+            // Windows has these, but then our own runtime is not linked in.
+            let is_shared =
+                library.starts_with("api-ms-win-crt-") || library.starts_with("ucrtbase");
+            if is_missing || (is_own && is_shared) {
+                return Err(format!("{name} needs {library}").into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The libraries that a program loads, at its start or later.
+/// <https://learn.microsoft.com/en-us/windows/win32/debug/pe-format>
+fn imports(file: &[u8]) -> Option<Vec<String>> {
+    let word = |at: usize| Some(u16::from_le_bytes(file.get(at..at + 2)?.try_into().ok()?));
+    let double = |at: usize| {
+        let bytes = file.get(at..at + 4)?.try_into().ok()?;
+        usize::try_from(u32::from_le_bytes(bytes)).ok()
+    };
+    let head = double(0x3C)?;
+    if file.get(head..head + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let sections = usize::from(word(head + 6)?);
+    let optional = head + 24;
+    let table = optional + usize::from(word(head + 20)?);
+    // Only programs with 64 bits.
+    if word(optional)? != 0x20B {
+        return None;
+    }
+    // Where a place in the memory is in the file.
+    let place = |address: usize| {
+        (0..sections).find_map(|number| {
+            let section = table + 40 * number;
+            let start = double(section + 12)?;
+            let inside = address.checked_sub(start)?;
+            (inside < double(section + 16)?).then_some(double(section + 20)? + inside)
+        })
+    };
+    let mut found = Vec::new();
+    // The two lists, the size of their rows and the place of the name there.
+    for (list, size, name) in [(1, 20, 12), (13, 32, 4)] {
+        let address = double(optional + 112 + 8 * list)?;
+        if address == 0 {
+            continue;
+        }
+        let mut row = place(address)?;
+        while double(row + name)? != 0 {
+            let text = file.get(place(double(row + name)?)?..)?;
+            let end = text.iter().position(|byte| *byte == 0)?;
+            found.push(String::from_utf8_lossy(&text[..end]).into_owned());
+            row += size;
+        }
+    }
+    Some(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_installer_writes_what_the_program_does() {
+        let values = include_str!("../../../crates/system/windows/registration.json");
+        let source = source(values).unwrap();
+        let count = |part: &str| source.matches(part).count();
+        let list: Vec<(String, String, String)> = serde_json::from_str(values).unwrap();
+        assert_eq!(count("<RegistryValue "), list.len());
+        assert_eq!(count("KeyPath="), 1);
+        // The four classes, the ending of the files and the browser.
+        assert_eq!(count("<RegistryKey "), 6);
+        assert!(source.contains(
+            r#"Value="&quot;[INSTALLFOLDER]viareto.exe&quot; --open-link &quot;%1&quot;""#
+        ));
+        assert!(!source.contains("@PROGRAM@"));
+        let shared = r#"<RegistryKey Root="HKCU" Key="Software\RegisteredApplications""#;
+        assert!(!source.contains(shared));
+    }
+
+    #[test]
+    fn a_version_before_the_release_has_its_number() {
+        assert_eq!(number("0.1.0-dev"), "0.1.0");
+        assert_eq!(number("1.2.3"), "1.2.3");
+    }
+
+    /// A program with one section and one library in each list.
+    fn program() -> Vec<u8> {
+        let mut file = vec![0; 0x400];
+        let mut set = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+        set(0x3C, &0x80_u32.to_le_bytes());
+        set(0x80, b"PE\0\0");
+        set(0x86, &1_u16.to_le_bytes());
+        set(0x94, &240_u16.to_le_bytes());
+        set(0x98, &0x20B_u16.to_le_bytes());
+        set(0x98 + 112 + 8, &0x1000_u32.to_le_bytes());
+        set(0x98 + 112 + 8 * 13, &0x1040_u32.to_le_bytes());
+        let section = 0x98 + 240;
+        set(section + 12, &0x1000_u32.to_le_bytes());
+        set(section + 16, &0x200_u32.to_le_bytes());
+        set(section + 20, &0x200_u32.to_le_bytes());
+        set(0x200 + 12, &0x1100_u32.to_le_bytes());
+        set(0x240 + 4, &0x1110_u32.to_le_bytes());
+        set(0x300, b"KERNEL32.dll\0");
+        set(0x310, b"VCRUNTIME140.dll\0");
+        file
+    }
+
+    #[test]
+    fn the_libraries_of_a_program_are_found() {
+        let file = program();
+        assert_eq!(
+            imports(&file).unwrap(),
+            ["KERNEL32.dll", "VCRUNTIME140.dll"]
+        );
+        assert_eq!(imports(&file[..0x250]), None);
+        assert_eq!(imports(b"MZ"), None);
+
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("a.dll"), &file).unwrap();
+        let error = needs_nothing_else(folder.path()).unwrap_err();
+        assert_eq!(error.to_string(), "a.dll needs vcruntime140.dll");
+    }
+}

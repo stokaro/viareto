@@ -1,0 +1,37 @@
+.TH VIARETO 1 "@DATE@" "Viareto @VERSION@" "User Commands"
+.SH NAME
+viareto \- open each link in the browser you choose
+.SH SYNOPSIS
+.B viareto
+.RI [ LINK .\|.\|.]
+.SH DESCRIPTION
+Viareto is a default browser that opens no page itself.
+It hands each link to the browser, the browser profile or the desktop app that the rules of the user choose, or it asks with a picker.
+.PP
+With links it opens them.
+Without one it starts the application with its icon in the tray, or shows the settings of the application that is running.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print a help text.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/viareto/settings.json
+The settings and the rules.
+The folder is
+.I ~/.config
+without the variable.
+.TP
+.I $XDG_STATE_HOME/viareto/
+The history, and what Viareto remembers.
+The folder is
+.I ~/.local/state
+without the variable.
+.SH SEE ALSO
+.BR viareto-cli (1),
+.BR xdg-settings (1)
+.PP
+https://github.com/stokaro/viareto

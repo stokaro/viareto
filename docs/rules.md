@@ -18,7 +18,7 @@ Before the rules the link is unwrapped, expanded and cleaned, so a rule for `exa
 
 ## Conditions
 
-A rule has link matchers, source apps, or both. With both, one matcher and one source app have to fit. A rule with only source apps matches every link from those apps. A rule without any condition never matches.
+A rule has link matchers, source apps, a channel, or several of them. Then one matcher, one source app and the channel have to fit. A rule with only source apps matches every link from those apps. A rule without any condition never matches.
 
 | Type | Matches | Example |
 | --- | --- | --- |
@@ -49,6 +49,12 @@ An expression matches anywhere in the link unless it has `^` or `$`, and it is s
 Viareto knows the app a click came from with certainty, as a guess, or not at all. It is certain when the system names the program that sent the link, or when that program started Viareto. The guess is the app whose window was in front, and it is wrong when a program in the background opened the link. On Plasma most answers are a guess, because Plasma starts the browser itself and does not say for whom. A rule with source apps only accepts a certain answer. `accept_likely_source` accepts a guess too. A link from an unknown app fits no rule with source apps.
 
 `app` is the identity of the app: the bundle identifier on macOS and the name of the desktop entry on Linux. On Windows it is the identity of an app from a package, the name under which a browser or an app has registered itself for links, or the name of the program such as `slack.exe`. None of them changes with an update of the app. A rule keeps an identity that this computer does not know. [The platform notes](reference/platforms.md#the-app-a-click-came-from) have what was tried in real apps.
+
+### The way a link came
+
+`channel` limits a rule to links that came one way. It is enough as the only condition. The editor has a switch for `airdrop` on macOS. The other values can be set in the [settings file](settings.md): `click`, `file`, `handoff`, `share`, `services`, `clipboard`, `extension`, `url-scheme`, `automation` and `command-line`.
+
+A link from AirDrop, from Handoff or from the clipboard has no source app, so a rule for one of these channels and an app matches nothing. For a link from the Services menu the app in front is a guess.
 
 ## Destinations
 

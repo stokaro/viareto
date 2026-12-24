@@ -148,7 +148,7 @@ mod mac {
                     }
                     Effect::Claim => self.claims += 1,
                     // Nothing changes behind the back of these tests.
-                    Effect::Wake | Effect::Tidy(_) => {}
+                    Effect::Wake | Effect::Tidy(_) | Effect::AskDesktop(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),

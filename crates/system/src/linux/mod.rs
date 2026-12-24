@@ -4,12 +4,16 @@
 mod clipboard;
 mod display;
 mod front;
+mod global_keys;
 mod kwin;
 mod login;
+mod portal;
 mod registration;
 mod source;
 
+pub use clipboard::copies;
 pub use display::only_display;
+pub use global_keys::{desktop_assigns_keys, desktop_keys};
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -92,6 +96,8 @@ pub struct System {
     /// The programs that the session bus starts find the display.
     has_bus: bool,
     is_plasma: bool,
+    /// The names of this desktop, the most specific one first.
+    desktops: Vec<String>,
     /// The right to come to the front that came with the click.
     activation_token: Option<String>,
 }
@@ -137,18 +143,21 @@ impl System {
             .filter(|path| path.is_absolute())
             .or_else(|| Some(home.as_ref()?.join(".config")));
         let config_dirs = variable("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".into());
-        let desktops = variable("XDG_CURRENT_DESKTOP").unwrap_or_default();
-        let mut names: Vec<String> = desktops
+        let desktops: Vec<String> = variable("XDG_CURRENT_DESKTOP")
+            .unwrap_or_default()
             .to_string_lossy()
             .split(':')
             .filter(|name| !name.is_empty() && !name.contains('/'))
+            .map(str::to_owned)
+            .collect();
+        let mut names: Vec<String> = desktops
+            .iter()
             .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
             .collect();
         names.push("mimeapps.list".to_owned());
-        let desktops = desktops.to_string_lossy();
-        let is_plasma = desktops.split(':').any(|name| name == "KDE");
+        let is_plasma = desktops.iter().any(|name| name == "KDE");
         // These two tell the bus where the display is when they start.
-        let has_bus = is_plasma || desktops.split(':').any(|name| name == "GNOME");
+        let has_bus = is_plasma || desktops.iter().any(|name| name == "GNOME");
         let lists = config
             .iter()
             .cloned()
@@ -172,6 +181,7 @@ impl System {
             home,
             has_bus,
             is_plasma,
+            desktops,
             activation_token: activation_token(),
         }
     }
@@ -444,7 +454,7 @@ impl Catalog for System {
             .entries()
             .into_iter()
             .filter(|(_, _, entry)| {
-                entry.opens(WEB) && !entry.no_display && self.is_installed(entry)
+                entry.opens(WEB) && entry.is_shown(&self.desktops) && self.is_installed(entry)
             })
             .inspect(|(id, _, entry)| {
                 commands.insert(AppId::new(id.as_str()), entry.exec.clone());
@@ -767,6 +777,11 @@ mod tests {
         write(
             &apps.join("helper.desktop"),
             &entry("Helper", "NoDisplay=true\n"),
+        );
+        // The snap of Chromium has such an entry, and it starts nothing.
+        write(
+            &apps.join("chromium_daemon.desktop"),
+            &entry("Chromium", &format!("{web}OnlyShowIn=UbuntuFrame;\n")),
         );
         write(&apps.join("removed.desktop"), &entry("Removed", web));
         write(

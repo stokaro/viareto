@@ -4,14 +4,16 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, EnumClipboardFormats,
+    GetClipboardData, GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard,
+    RemoveClipboardFormatListener, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLIPBOARDUPDATE,
 };
 use windows::core::{Error, w};
 
@@ -75,6 +77,48 @@ impl Drop for Owner {
     fn drop(&mut self) {
         // SAFETY: this thread made the window, and it is destroyed once.
         let _ = unsafe { DestroyWindow(self.0) };
+    }
+}
+
+/// A window that Windows tells about each change of the clipboard. It belongs
+/// to the thread that made it.
+/// <https://learn.microsoft.com/en-us/windows/win32/dataxchg/using-the-clipboard#creating-a-clipboard-format-listener>
+pub struct Listener {
+    owner: Owner,
+}
+
+impl Listener {
+    pub fn new() -> Result<Listener, Error> {
+        let owner = Owner::new()?;
+        // SAFETY: the window is ours, and it is taken off the list before it
+        // goes away.
+        unsafe { AddClipboardFormatListener(owner.0) }?;
+        Ok(Listener { owner })
+    }
+
+    /// Waits for the next change, or for one since the last call.
+    pub fn wait(&self) -> Result<(), Error> {
+        let mut message = MSG::default();
+        loop {
+            // SAFETY: the window belongs to this thread, because neither can
+            // be sent to another one, and the message is ours.
+            let result = unsafe { GetMessageW(&raw mut message, Some(self.owner.0), 0, 0) };
+            if result.0 == -1 {
+                return Err(Error::from_thread());
+            }
+            if message.message == WM_CLIPBOARDUPDATE {
+                return Ok(());
+            }
+            // SAFETY: the message came from the call above.
+            unsafe { DispatchMessageW(&raw const message) };
+        }
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // SAFETY: the window is on the list and goes after this.
+        let _ = unsafe { RemoveClipboardFormatListener(self.owner.0) };
     }
 }
 

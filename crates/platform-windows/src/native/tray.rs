@@ -5,14 +5,24 @@
 //! changed or that the session ends.
 
 use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_CLASS_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOWTEXT, GetSysColor};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Recovery::{
+    RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT, RegisterApplicationRestart,
+};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    QueryFullProcessImageNameW, WaitForSingleObject,
+};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
@@ -21,13 +31,13 @@ use windows::Win32::UI::Shell::{
     Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, FindWindowW, HICON,
-    KillTimer, RegisterClassW, RegisterWindowMessageW, SPI_GETHIGHCONTRAST, SetTimer,
-    SystemParametersInfoW, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, FindWindowW,
+    GetWindowThreadProcessId, HICON, KillTimer, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SPI_GETHIGHCONTRAST, SetTimer, SystemParametersInfoW, WM_APP, WM_CLOSE,
+    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_QUERYENDSESSION,
+    WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows_core::{Error, HSTRING, PCWSTR, Result, w};
+use windows_core::{Error, HSTRING, PCWSTR, PWSTR, Result, w};
 
 use super::draw::Pixels;
 
@@ -43,6 +53,9 @@ pub enum Notice {
 }
 
 type Handler = Rc<dyn Fn(Notice)>;
+
+/// The class of the window, by which an installer and a test find it.
+const CLASS: PCWSTR = w!("ViaretoTray");
 
 /// The message for everything that the user does with the icon.
 const USED: u32 = WM_APP + 1;
@@ -149,7 +162,6 @@ unsafe extern "system" fn hear(window: HWND, message: u32, wide: WPARAM, long: L
 /// It lives as long as the program.
 pub fn listen(handler: impl Fn(Notice) + 'static) -> Result<u64> {
     HANDLER.set(Some(Rc::new(handler)));
-    let class = w!("ViaretoTray");
     // SAFETY: the texts are constants, the function has the right type, and
     // the window belongs to this thread.
     unsafe {
@@ -158,7 +170,7 @@ pub fn listen(handler: impl Fn(Notice) + 'static) -> Result<u64> {
         let description = WNDCLASSW {
             lpfnWndProc: Some(hear),
             hInstance: program.into(),
-            lpszClassName: class,
+            lpszClassName: CLASS,
             ..Default::default()
         };
         if RegisterClassW(&description) == 0 {
@@ -169,7 +181,7 @@ pub fn listen(handler: impl Fn(Notice) + 'static) -> Result<u64> {
         }
         let window = CreateWindowExW(
             WS_EX_TOOLWINDOW,
-            class,
+            CLASS,
             w!("Viareto"),
             WS_POPUP,
             0,
@@ -183,6 +195,83 @@ pub fn listen(handler: impl Fn(Notice) + 'static) -> Result<u64> {
         )?;
         Ok(window.0 as usize as u64)
     }
+}
+
+/// A handle of a process, which is closed once.
+struct Process(HANDLE);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: the handle is open, and nobody else has it.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+impl Process {
+    /// The process that has made a window.
+    fn of(window: HWND) -> Result<Process> {
+        let mut number = 0;
+        let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+        // SAFETY: the functions take any window and any number, and the place
+        // for the number is on this stack.
+        unsafe {
+            GetWindowThreadProcessId(window, Some(&raw mut number));
+            OpenProcess(rights, false, number).map(Process)
+        }
+    }
+
+    fn program(&self) -> Result<PathBuf> {
+        let mut path = [0; 1024];
+        let mut length = path.len() as u32;
+        // SAFETY: the buffer has this length, and the function writes how much
+        // of it is the path.
+        unsafe {
+            QueryFullProcessImageNameW(
+                self.0,
+                PROCESS_NAME_WIN32,
+                PWSTR(path.as_mut_ptr()),
+                &raw mut length,
+            )?;
+        }
+        Ok(String::from_utf16_lossy(&path[..length as usize]).into())
+    }
+
+    fn has_ended(&self, limit: Duration) -> bool {
+        // SAFETY: the handle is open and may be waited for.
+        unsafe { WaitForSingleObject(self.0, limit.as_millis() as u32) == WAIT_OBJECT_0 }
+    }
+}
+
+/// Ends the applications that run from this file. Another copy of Viareto,
+/// such as one that was only unpacked, goes on.
+pub fn end_running(program: &Path, limit: Duration) -> bool {
+    let start = Instant::now();
+    // SAFETY: the class is a constant, and no window is excluded.
+    let Ok(window) = (unsafe { FindWindowW(CLASS, PCWSTR::null()) }) else {
+        return true;
+    };
+    let Ok(process) = Process::of(window) else {
+        return false;
+    };
+    let is_this = process
+        .program()
+        .is_ok_and(|path| path.as_os_str().eq_ignore_ascii_case(program.as_os_str()));
+    if !is_this {
+        return true;
+    }
+    // SAFETY: the function takes any handle, and the message has no pointers.
+    let asked = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    asked.is_ok() && process.has_ended(limit.saturating_sub(start.elapsed()))
+}
+
+/// Tells Windows how to start this program after an installer has ended it.
+/// It does not come back by itself after a crash or a new start of Windows.
+pub fn come_back_after_update(arguments: &str) {
+    let arguments = HSTRING::from(arguments);
+    let flags = RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT;
+    // SAFETY: the text lives until the call returns, which copies it. Without
+    // success the user starts the program again.
+    let _ = unsafe { RegisterApplicationRestart(&arguments, flags) };
 }
 
 /// The window goes with its icon.

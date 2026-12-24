@@ -68,7 +68,7 @@ mod on {
             eprintln!("skipped: it needs VIARETO_TEST_SCREEN");
             return;
         }
-        let cases: [(&str, fn()); 4] = [
+        let cases: [(&str, fn()); 5] = [
             ("a link opens without windows", a_link_opens_without_windows),
             (
                 "a click starts the application",
@@ -82,6 +82,7 @@ mod on {
                 "a local page opens by the rules",
                 a_local_page_opens_by_the_rules,
             ),
+            ("a copied link gets tidy", a_copied_link_gets_tidy),
         ];
         for (name, case) in cases {
             case();
@@ -234,23 +235,25 @@ mod on {
         let desk = Desk::new();
         let alone = desk.at("viareto.exe");
         fs::copy(PROGRAM, &alone).unwrap();
-        let links = [
-            "https://a.example/?utm_source=x&b=1",
-            "https://secret.example/",
-        ];
-        for link in links {
+        // The program does not wait for the browser, so the second link waits
+        // until the first one has arrived.
+        for (link, lines) in [
+            ("https://a.example/?utm_source=x&b=1", 1),
+            ("https://secret.example/", 3),
+        ] {
             let child = desk
                 .command(&alone, &["--open-link", link])
                 .spawn()
                 .unwrap();
             is_fine(&finished(child, &[link]));
+            desk.wait_for(lines);
         }
         let wanted = [
             "https://a.example/?b=1",
             "--private-window",
             "https://secret.example/",
         ];
-        assert_eq!(desk.wait_for(3), wanted);
+        assert_eq!(desk.got(), wanted);
         // Nobody can be asked, and the link opens all the same.
         let link = "https://ask.example/";
         let child = desk
@@ -320,6 +323,33 @@ mod on {
             }
             wanted.push(page);
             assert_eq!(desk.wait_for(wanted.len()), wanted);
+        }
+        is_fine(&resident.end());
+    }
+
+    /// The application looks at the clipboard when Windows tells about it.
+    fn a_copied_link_gets_tidy() {
+        if std::env::var_os("VIARETO_TEST_CLIPBOARD").is_none() {
+            eprintln!("skipped: it needs VIARETO_TEST_CLIPBOARD");
+            return;
+        }
+        let desk = Desk::new();
+        let clean = r#""clipboard": { "clean": true }, "rules""#;
+        let settings = SETTINGS.replace("\"rules\"", clean);
+        fs::write(desk.at("settings.json"), settings).unwrap();
+        let resident = Resident::start(&desk, &["--resident"]);
+        let powershell = |script: &str| {
+            let mut command = Command::new("powershell");
+            let output = command.args(["-NoProfile", "-Command", script]).output();
+            String::from_utf8(output.unwrap().stdout).unwrap()
+        };
+        for number in 1..=2 {
+            let link = format!("https://a.example/?id={number}");
+            powershell(&format!("Set-Clipboard '{link}&utm_source=x'"));
+            let start = Instant::now();
+            while powershell("Get-Clipboard").trim_end() != link {
+                assert!(start.elapsed() < Duration::from_secs(20));
+            }
         }
         is_fine(&resident.end());
     }

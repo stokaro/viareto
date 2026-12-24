@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::protocol::Event;
+use x11rb::protocol::xfixes::{self, ConnectionExt as _, SelectionEventMask};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Property,
     SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
@@ -15,7 +16,10 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
-use super::{MOST_TEXT, NO_ANSWER, PATIENCE, as_text};
+use viareto_core::ports::{Copies, PortError};
+
+use super::copies::{self, Form};
+use super::{MOST_TEXT, NO_ANSWER, PATIENCE, as_text, failed};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -24,6 +28,7 @@ x11rb::atom_manager! {
         CLIPBOARD,
         INCR,
         TARGETS,
+        TEXT,
         TIMESTAMP,
         UTF8_STRING,
         PLAIN: b"text/plain;charset=utf-8",
@@ -58,24 +63,116 @@ pub fn text() -> Result<Option<String>> {
 
 pub fn set_text(text: &str) -> Result<()> {
     let seat = Seat::new()?;
-    let most = seat.connection.maximum_request_bytes().saturating_sub(1024);
-    if text.len() > most {
-        return Err("the text is too long".into());
-    }
     let since = seat.now()?;
-    let clipboard = seat.names.CLIPBOARD;
-    seat.connection
-        .set_selection_owner(seat.window, clipboard, since)?
-        .check()?;
-    if seat.owner()? != seat.window {
+    let names = [seat.names.UTF8_STRING, seat.names.PLAIN];
+    let forms = names.map(|name| (name, text.as_bytes().to_vec()));
+    if !seat.offer(forms.to_vec(), since)? {
         return Err("another program was faster".into());
     }
-    let text = text.as_bytes().to_vec();
-    thread::spawn(move || {
-        if let Err(error) = seat.serve(&text, since) {
-            eprintln!("viareto: a copied text is not there any more: {error}");
+    Ok(())
+}
+
+/// Looks at the clipboard of an X server.
+pub struct Watch {
+    seat: Seat,
+    /// The last content that nobody has looked at.
+    new: Option<xfixes::SelectionNotifyEvent>,
+    /// The window with the content that Viareto has changed. The server tells
+    /// about it as well.
+    ours: Option<Window>,
+}
+
+impl Watch {
+    pub fn new() -> Result<Watch> {
+        let seat = Seat::new()?;
+        let connection = &seat.connection;
+        connection.xfixes_query_version(1, 0)?.reply()?;
+        let mask = SelectionEventMask::SET_SELECTION_OWNER;
+        connection
+            .xfixes_select_selection_input(seat.window, seat.names.CLIPBOARD, mask)?
+            .check()?;
+        Ok(Watch {
+            seat,
+            new: None,
+            ours: None,
+        })
+    }
+
+    fn take(&mut self, event: &Event) {
+        let Event::XfixesSelectionNotify(change) = event else {
+            return;
+        };
+        // Another program may get the number of the window later.
+        let is_ours = self.ours.take_if(|ours| *ours == change.owner).is_some();
+        self.new = (!is_ours).then_some(*change);
+    }
+
+    fn look(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool> {
+        while let Some(event) = self.seat.connection.poll_for_event()? {
+            self.take(&event);
         }
-    });
+        let Some(change) = self.new.take().filter(|change| change.owner != NONE) else {
+            return Ok(false);
+        };
+        // Late answers to the last content go to its window.
+        let seat = Seat::new()?;
+        let formats = seat.formats()?;
+        let names: Vec<String> = formats.iter().map(|(name, _)| name.clone()).collect();
+        let read = |name: &str| {
+            let format = formats.iter().find(|(other, _)| other == name);
+            let content = format.map(|(_, atom)| seat.fetch(*atom)).transpose();
+            content
+                .map(Option::flatten)
+                .map_err(|error| failed(&*error))
+        };
+        let Some(text) = copies::text(&names, &read)? else {
+            return Ok(false);
+        };
+        let Some(new) = tidy(&text) else {
+            return Ok(false);
+        };
+        let Some(forms) = copies::renewed(&names, &read, &text, &new)? else {
+            return Ok(false);
+        };
+        // Another program may have answered some of the questions. The next
+        // event is about its content.
+        if seat.owner()? != change.owner {
+            return Ok(false);
+        }
+        let forms = seat.with_atoms(forms)?;
+        let window = seat.window;
+        // The server refuses this time when somebody has copied since.
+        let is_taken = seat.offer(forms, change.selection_timestamp)?;
+        self.ours = is_taken.then_some(window);
+        Ok(is_taken)
+    }
+}
+
+impl Copies for Watch {
+    fn wait(&mut self) -> std::result::Result<(), PortError> {
+        while self.new.is_none() {
+            let event = self.seat.connection.wait_for_event();
+            let event = event.map_err(|error| failed(&error))?;
+            self.take(&event);
+        }
+        Ok(())
+    }
+
+    fn tidy(
+        &mut self,
+        tidy: &dyn Fn(&str) -> Option<String>,
+    ) -> std::result::Result<bool, PortError> {
+        self.look(tidy).map_err(|error| failed(&*error))
+    }
+}
+
+/// Hands a content out in several formats.
+#[cfg(test)]
+pub fn offer(forms: Vec<Form>) -> Result<()> {
+    let seat = Seat::new()?;
+    let since = seat.now()?;
+    let forms = seat.with_atoms(forms)?;
+    seat.offer(forms, since)?;
     Ok(())
 }
 
@@ -112,6 +209,53 @@ impl Seat {
         let clipboard = self.names.CLIPBOARD;
         let owner = self.connection.get_selection_owner(clipboard)?.reply()?;
         Ok(owner.owner)
+    }
+
+    /// What there is, with the names of the formats.
+    fn formats(&self) -> Result<Vec<(String, Atom)>> {
+        let list = self.fetch(self.names.TARGETS)?.unwrap_or_default();
+        let atoms = list.as_chunks().0.iter().copied().map(Atom::from_ne_bytes);
+        // The questions go together, because there may be many.
+        let asked = atoms.map(|atom| Ok((atom, self.connection.get_atom_name(atom)?)));
+        let asked = asked.collect::<Result<Vec<_>>>()?;
+        let mut formats = Vec::new();
+        for (atom, name) in asked {
+            // A number without a name stands for nothing.
+            if let Ok(name) = name.reply() {
+                formats.push((String::from_utf8_lossy(&name.name).into_owned(), atom));
+            }
+        }
+        Ok(formats)
+    }
+
+    fn with_atoms(&self, forms: Vec<Form>) -> Result<Vec<(Atom, Vec<u8>)>> {
+        let mut all = Vec::new();
+        for (name, content) in forms {
+            let atom = self.connection.intern_atom(false, name.as_bytes())?;
+            all.push((atom.reply()?.atom, content));
+        }
+        Ok(all)
+    }
+
+    /// Hands the content out from now on, on a thread of its own. Returns
+    /// whether the server takes it.
+    fn offer(self, forms: Vec<(Atom, Vec<u8>)>, since: u32) -> Result<bool> {
+        let most = self.connection.maximum_request_bytes().saturating_sub(1024);
+        if forms.iter().any(|(_, content)| content.len() > most) {
+            return Err("the content is too long".into());
+        }
+        self.connection
+            .set_selection_owner(self.window, self.names.CLIPBOARD, since)?
+            .check()?;
+        if self.owner()? != self.window {
+            return Ok(false);
+        }
+        thread::spawn(move || {
+            if let Err(error) = self.serve(&forms, since) {
+                eprintln!("viareto: a copied text is not there any more: {error}");
+            }
+        });
+        Ok(true)
     }
 
     fn text(&self) -> Result<Option<String>> {
@@ -210,13 +354,13 @@ impl Seat {
         Ok((found.type_, found.value))
     }
 
-    /// Hands the text out until somebody copies something else.
-    fn serve(&self, text: &[u8], since: u32) -> Result<()> {
+    /// Hands the content out until somebody copies something else.
+    fn serve(&self, forms: &[(Atom, Vec<u8>)], since: u32) -> Result<()> {
         loop {
             match self.connection.wait_for_event()? {
                 Event::SelectionRequest(request) => {
                     // A window that is gone does not matter to the others.
-                    let _ = self.answer(&request, text, since);
+                    let _ = self.answer(&request, forms, since);
                 }
                 Event::SelectionClear(_) => return Ok(()),
                 _ => {}
@@ -224,27 +368,38 @@ impl Seat {
         }
     }
 
-    fn answer(&self, request: &SelectionRequestEvent, text: &[u8], since: u32) -> Result<()> {
+    fn answer(
+        &self,
+        request: &SelectionRequestEvent,
+        forms: &[(Atom, Vec<u8>)],
+        since: u32,
+    ) -> Result<()> {
         let names = &self.names;
         // Very old programs leave the choice of the place to the owner.
         let place = match request.property {
             NONE => request.target,
             place => place,
         };
-        let forms = [names.UTF8_STRING, names.PLAIN];
+        let form = forms.iter().find(|(atom, _)| *atom == request.target);
         let window = request.requestor;
         let mode = PropMode::REPLACE;
         let target = request.target;
         let written = if target == names.TARGETS {
-            let targets = [names.TARGETS, names.TIMESTAMP, forms[0], forms[1]];
+            let mut targets = vec![names.TARGETS, names.TIMESTAMP];
+            targets.extend(forms.iter().map(|(atom, _)| *atom));
             self.connection
                 .change_property32(mode, window, place, AtomEnum::ATOM, &targets)?
         } else if target == names.TIMESTAMP {
             self.connection
                 .change_property32(mode, window, place, AtomEnum::INTEGER, &[since])?
-        } else if forms.contains(&target) {
+        } else if let Some((_, content)) = form {
+            // "TEXT" stands for any encoding, and the answer says which one.
+            let kind = match target {
+                target if target == names.TEXT => AtomEnum::STRING.into(),
+                target => target,
+            };
             self.connection
-                .change_property8(mode, window, place, target, text)?
+                .change_property8(mode, window, place, kind, content)?
         } else {
             return self.tell(request, NONE);
         };
@@ -322,7 +477,8 @@ mod tests {
         let question = with_text.wait(Seat::request).unwrap();
         assert_eq!(question.target, with_text.names.TARGETS);
         with_picture.copies();
-        with_text.answer(&question, b"a text", 0).unwrap();
+        let forms = [(with_text.names.UTF8_STRING, b"a text".to_vec())];
+        with_text.answer(&question, &forms, 0).unwrap();
         while !reader.is_finished() {
             match with_picture.connection.poll_for_event().unwrap() {
                 Some(event) => {

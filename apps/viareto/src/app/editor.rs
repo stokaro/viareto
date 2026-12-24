@@ -37,6 +37,7 @@ const SOURCES: &str = "sources";
 const SOURCE_ADD: &str = "source-add";
 const SOURCE_IDENTITY: &str = "source-identity";
 const LIKELY: &str = "accept-likely-source";
+const AIRDROP: &str = "airdrop";
 const BACKGROUND: &str = "background";
 const NEW_WINDOW: &str = "new-window";
 const POSITION: &str = "position";
@@ -144,6 +145,7 @@ struct Draft {
     conditions: Vec<Condition>,
     sources: Vec<SourceMatch>,
     accept_likely_source: bool,
+    channel: Option<Channel>,
     background: bool,
     new_window: bool,
     position: Position,
@@ -213,6 +215,7 @@ impl Editor {
             target: rule.target.clone(),
             sources: rule.sources.clone(),
             accept_likely_source: rule.accept_likely_source,
+            channel: rule.channel,
             background: rule.background,
             new_window: rule.new_window,
             position: rule.position,
@@ -366,6 +369,10 @@ impl Editor {
         });
     }
 
+    fn is_for_airdrop(&self) -> bool {
+        self.draft.channel == Some(Channel::Airdrop)
+    }
+
     /// The rule as the window has it now.
     fn result(&self, seen: &Seen) -> Rule {
         let draft = &self.draft;
@@ -383,6 +390,7 @@ impl Editor {
             matchers: draft.conditions.iter().map(Condition::matcher).collect(),
             sources: draft.sources.clone(),
             accept_likely_source: draft.accept_likely_source,
+            channel: draft.channel,
             background: draft.background && takes.background,
             new_window: draft.new_window && takes.new_window,
             position: draft.position,
@@ -489,7 +497,9 @@ impl Editor {
             Control::Items(Items {
                 items,
                 selected: self.selected_conditions.clone(),
-                empty: if self.draft.sources.is_empty() {
+                empty: if self.is_for_airdrop() {
+                    "Every link from AirDrop matches."
+                } else if self.draft.sources.is_empty() {
                     "Add a condition, or an app below."
                 } else {
                     "Every link from the apps below matches."
@@ -588,13 +598,19 @@ impl Editor {
                 item
             })
             .collect();
-        let mut rows = vec![Row::new(
+        let is_for_airdrop = self.is_for_airdrop();
+        let list = Row::new(
             SOURCES,
             "Apps",
             Control::Items(Items {
                 items,
                 selected: self.selected_sources.clone(),
-                empty: "A click in any app counts.".to_owned(),
+                empty: if is_for_airdrop {
+                    "A link from AirDrop comes from no app."
+                } else {
+                    "A click in any app counts."
+                }
+                .to_owned(),
                 remove: Some("Remove".to_owned()),
                 buttons: vec![
                     Button::new(SOURCE_ADD, "Add App…").icon(Icon::Symbol(Symbol::Add)),
@@ -602,7 +618,9 @@ impl Editor {
                 ],
                 ..Items::default()
             }),
-        )];
+        );
+        // Apps that are there can be removed.
+        let mut rows = vec![list.enabled(!is_for_airdrop || !self.draft.sources.is_empty())];
         let can_guess = seen.guesses != Guesses::Never;
         if can_guess {
             rows.push(
@@ -682,7 +700,23 @@ impl Editor {
                  links has to come before that.",
             ),
         );
-        if let Some(channel) = self.rule.channel {
+        let has_switch = self.platform == Platform::Macos;
+        let is_for_airdrop = self.is_for_airdrop();
+        if has_switch {
+            let control = Control::Switch(is_for_airdrop);
+            rows.push(Row::new(AIRDROP, "Only links from AirDrop", control));
+        }
+        if has_switch && is_for_airdrop && !self.draft.sources.is_empty() {
+            rows.push(note(
+                "airdrop-and-apps",
+                "This rule matches no link".to_owned(),
+                Tone::Warning,
+                "A link from AirDrop comes from no app. Remove the apps, or let the rule apply to \
+                 other links.",
+            ));
+        }
+        let hidden = |channel: &Channel| !(has_switch && *channel == Channel::Airdrop);
+        if let Some(channel) = self.draft.channel.filter(hidden) {
             rows.push(note(
                 "channel",
                 format!("Only for links {}", arrival(channel)),
@@ -735,13 +769,18 @@ impl Editor {
         let Some(link) = read_link(typed) else {
             return ("This is not a link.".to_owned(), Tone::Error);
         };
-        let from = if self.draft.sources.is_empty() {
+        let from = if self.is_for_airdrop() {
+            " The link has to come through AirDrop, too."
+        } else if self.draft.sources.is_empty() {
             ""
         } else {
             " The click has to come from one of the apps, too."
         };
         if self.draft.conditions.is_empty() {
-            return if self.draft.sources.is_empty() {
+            return if self.is_for_airdrop() {
+                let text = "The rule matches every link from AirDrop.";
+                (text.to_owned(), Tone::Success)
+            } else if self.draft.sources.is_empty() {
                 let text = "The rule has no condition.";
                 (text.to_owned(), Tone::Secondary)
             } else {
@@ -781,6 +820,14 @@ impl Editor {
             Change::Chosen(chosen) => self.choose(key, chosen, settings, seen),
             Change::Switched(on) => match key.as_str() {
                 LIKELY => self.draft.accept_likely_source = *on,
+                AIRDROP => {
+                    let before = self.start.channel;
+                    self.draft.channel = if *on {
+                        Some(Channel::Airdrop)
+                    } else {
+                        before.filter(|channel| *channel != Channel::Airdrop)
+                    };
+                }
                 BACKGROUND => self.draft.background = *on,
                 automation::ALLOW => self.run(|runs| runs.confirmed = *on),
                 NEW_WINDOW => self.draft.new_window = *on,

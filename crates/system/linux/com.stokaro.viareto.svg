@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The sign of the browser extension: one link comes in from the left, and
+       one of two ways is taken. -->
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="#1f5fd0"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10.5">
+    <path stroke="#9dbdf5" d="M39.5 64c17.5 0 14 24.5 31.5 24.5h24.5"/>
+    <path stroke="#fff" d="M25.5 64h14c17.5 0 14-21 31.5-21h24.5"/>
+    <path stroke="#fff" d="M83.25 27.25 99 43l-15.75 15.75"/>
+  </g>
+</svg>

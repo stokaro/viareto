@@ -83,7 +83,7 @@ A request carries what the system knows about the click: the app it came from, t
 
 How a link arrives differs by system, and the design follows it.
 
-- **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. Handoff, the Services menu and the extensions arrive in the same process.
+- **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. A link from AirDrop comes the same way, and its sender is the sharing service of the system. A page from Handoff is a user activity, and a service of the Services menu is a call with a pasteboard. All of them reach the same process, and macOS starts it when it does not run.
 - **Windows.** Windows starts the registered program with the link on its command line for every click.
 - **Linux.** GNOME calls Viareto over the session bus, and the bus starts it when it does not run. Everything else starts the command of the desktop entry with the link. The list of apps starts the same entry without a link, which counts as a start by the user.
 
@@ -161,7 +161,9 @@ flowchart LR
 
 `apps/viareto/src/app` holds the state: the settings, the open surfaces and the questions that wait for the user. It takes one message after the other and returns what has to happen. It never waits. Routing a link, starting a browser and listing the browsers are jobs with a thread of their own, so a slow short link holds up neither the menu nor the next link. The tests run the same code with a system in memory and without threads.
 
-What the user copies has a thread as well, while an [option](interface.md#the-clipboard) needs it. macOS sends no message about a change of the clipboard, so the thread asks for one every 0.4 seconds, on Windows as well. The question does not read the content.
+What the user copies has a thread as well, while an [option](interface.md#the-clipboard) needs it. Windows and Linux tell it about each change, so it sleeps until then. macOS has no message for this, and there the thread asks every 0.4 seconds, without reading the content.
+
+On Wayland the desktop [assigns the shortcuts](interface.md#the-shortcuts). A thread waits for its messages, and each question to it has a thread too, because the user may take minutes for the dialog.
 
 The application counts the jobs, and it ends only when each has answered. When the user quits, the picker that is open closes like with Escape. Links that still wait behind it open in the primary browser.
 
@@ -182,7 +184,8 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Keys | The modifier keys held at the click |
 | Session | Whether the screen is locked, which apps are running |
 | Clipboard | Read and replace the text on the clipboard |
-| Copies | See what the user copies and change it, with its other formats kept. macOS and Windows have it; Linux gets it with [#29](https://github.com/stokaro/viareto/issues/29) |
+| Copies | See what the user copies and change it, with its other formats kept |
+| Desktop keys | Ask a desktop that assigns the keys itself for shortcuts that work in every app, and hear of each press. Only Wayland needs it; elsewhere the shell takes the keys from the system |
 | Network | Follow a redirect of a shortened link, with a deadline |
 | Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
 | Clock | The time for deadlines |
@@ -219,3 +222,4 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Licenses by component | [decisions/licensing.md](decisions/licensing.md) |
 | Native UI per platform | [decisions/ui-toolkit.md](decisions/ui-toolkit.md) |
 | Engine for the users' scripts | [decisions/script-engine.md](decisions/script-engine.md) |
+| Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |

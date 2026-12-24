@@ -180,6 +180,11 @@ fn wait(message: &Message, open: &Open) -> Result<Option<usize>> {
     Ok(button.filter(|button| *button < message.buttons.len()))
 }
 
+/// Shows the message and waits for the number of the button.
+pub fn ask_here(message: &Message) -> Result<Option<usize>> {
+    wait(message, &Open::default())
+}
+
 /// Shows the message. `answer` gets the number of the button on another
 /// thread, or nothing when the user has closed the message. It is not called
 /// after [`Open::close`].

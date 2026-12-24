@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 60 | 11 | 0 |
+| macOS | 63 | 8 | 0 |
 | Windows | 60 | 6 | 5 |
-| Linux | 55 | 11 | 5 |
+| Linux | 61 | 5 | 5 |
 
 ## Routing links
 
@@ -57,7 +57,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Match text anywhere in a link<br>`rules.match-contains` | A rule matches text that occurs anywhere in the link. | Built | Built | Built |
 | Match a regular expression<br>`rules.match-regex` | A rule matches a regular expression against the link without its scheme. An invalid expression is reported in the editor. | Built | Built | Built |
 | Match the app a click came from<br>`rules.source-apps` | A rule can require that the click came from one of several apps. With link matchers in the same rule, both must match. Terminals and a few apps cannot be detected, and the editor says so. | Built: The sender of the link's Apple event or the program that started it; the app in front is a guess | Built: The program that started Viareto for the link; the app in front is a guess | Built: The caller on the session bus or the program that started Viareto; the active window on X11 and Plasma is a guess |
-| Match links that arrive from a nearby device<br>`rules.airdrop` | A rule can apply only to links received through AirDrop. Link matchers are then optional. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Links that the system's sharing service delivers | Not available: Windows has no AirDrop, and links from Nearby Sharing carry no mark of their origin | Not available: No desktop service delivers links from nearby devices with a mark of their origin |
+| Match links that arrive from a nearby device<br>`rules.airdrop` | A rule can apply only to links received through AirDrop. Link matchers are then optional. | Built: Links that the system's sharing service delivers | Not available: Windows has no AirDrop, and links from Nearby Sharing carry no mark of their origin | Not available: No desktop service delivers links from nearby devices with a mark of their origin |
 | Apply rules in the user's order<br>`rules.order` | Rules apply from top to bottom and the first match wins. Each rule runs before or after the built-in app rules. | Built | Built | Built |
 | Send a matched link to any destination<br>`rules.targets` | A rule opens a browser, a profile, a private window, any app, the prompt or a shortcut, with options for a new window and for the background. | Built | Built | Built |
 | Edit rules in the settings<br>`rules.editor` | Rules are added, edited, duplicated, reordered, deleted and removed all at once. A sample link tests the matchers, and help text explains each matcher type. | Built | Built | Built |
@@ -88,9 +88,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Open the link on the clipboard<br>`clipboard.open` | A menu command opens the copied link. Two global shortcuts do it with the primary and with the alternative browser. | Built | Built | Built |
-| Clean a link when it is copied<br>`clipboard.clean-links` | An option removes tracking parameters from a link when the user copies it. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
-| Copy an email address without its scheme<br>`clipboard.mailto` | An option removes the leading mailto: from a copied email address. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
-| Make a copied music link work for every service<br>`clipboard.music-links` | An option converts copied song and album links of four music services to a link that opens in the recipient's own service. | Built: Pasteboard change observation | Built: The number that Windows gives each content | Planned ([#29](https://github.com/stokaro/viareto/issues/29)): Selection events on X11; the data-control protocol on Wayland where the compositor has it |
+| Clean a link when it is copied<br>`clipboard.clean-links` | An option removes tracking parameters from a link when the user copies it. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
+| Copy an email address without its scheme<br>`clipboard.mailto` | An option removes the leading mailto: from a copied email address. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
+| Make a copied music link work for every service<br>`clipboard.music-links` | An option converts copied song and album links of four music services to a link that opens in the recipient's own service. | Built: Pasteboard change observation | Built: Clipboard format listener | Built: Selection events on X11 and XWayland; the data-control protocol on Wayland |
 
 ## Menu bar and tray
 
@@ -100,7 +100,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Start a browser from the menu<br>`tray.launch-browsers` | With a modifier key, a click or a number shortcut in the menu starts the browser or profile instead of selecting it. | Built | Built | Built |
 | Choose the icon<br>`tray.icon-style` | The icon is one of several styles, or the icon of the current primary browser. | Built | Built | Built |
 | Hide the icon<br>`tray.hide-icon` | The icon can be hidden. Starting the app again shows it for a few seconds. | Built: Starting Viareto again opens the settings, where the icon can be shown | Built | Built |
-| Open the menu with a shortcut<br>`tray.menu-shortcut` | A global shortcut opens the menu. | Built: System hot keys | Built: System hot keys | Planned ([#30](https://github.com/stokaro/viareto/issues/30)) |
+| Open the menu with a shortcut<br>`tray.menu-shortcut` | A global shortcut opens the menu. | Built: System hot keys | Built: System hot keys | Built: As the shortcuts of the settings. The same menu from GTK, because a panel cannot be asked to open its own |
 
 ## History and log
 
@@ -113,10 +113,10 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Start at login<br>`integration.launch-at-login` | An option starts the app at login, so links are routed without a delay. | Built: Login item service | Built: Startup entry of the user | Built: XDG autostart entry |
-| Take a page handed over from another device<br>`integration.handoff` | A page handed over from an iPhone, iPad or another Mac opens through the router. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Web browsing user activity | Not available: Handoff exists only between Apple devices | Not available: Handoff exists only between Apple devices |
+| Start at login<br>`integration.launch-at-login` | An option starts the app at login, so links are routed without a delay. | Built: Login item service | Built: Startup entry of the user | Built: XDG autostart entry, which the desktop's portal writes for a sandbox |
+| Take a page handed over from another device<br>`integration.handoff` | A page handed over from an iPhone, iPad or another Mac opens through the router. | Built: Web browsing user activity | Not available: Handoff exists only between Apple devices | Not available: Handoff exists only between Apple devices |
 | Send a link from another app's share menu<br>`integration.share` | A share extension sends links from any app's share menu to the router. | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share extension | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share target, which needs a packaged app identity | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): A share plugin on KDE Plasma; other desktops have no share menu |
-| Open the links in selected text<br>`integration.services` | Two system services open the links in selected text: directly, and with the prompt. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Services menu entries | Not available: Windows has no system menu that hands selected text to another app | Not available: No desktop has a system menu that hands selected text to another app |
+| Open the links in selected text<br>`integration.services` | Two system services open the links in selected text: directly, and with the prompt. | Built: Services menu entries | Not available: Windows has no system menu that hands selected text to another app | Not available: No desktop has a system menu that hands selected text to another app |
 | Send a page or link from inside a browser<br>`integration.browser-extension` | A toolbar button and context menu items in a browser extension send the current page or a link to the router. An option forces the prompt for them. | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Safari and for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers |
 | Take commands through a URL scheme<br>`integration.url-scheme` | A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser. | Built: Scheme in the application's property list | Built: Protocol registration | Built: Scheme handler in the desktop entry |
 | Change the primary browser with a focus mode<br>`integration.focus-filter` | A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards. | Planned ([#36](https://github.com/stokaro/viareto/issues/36)): Focus filter | Not available: Windows Focus has no interface for an app to change its settings with it | Not available: No desktop has a focus mode that apps can join |
@@ -134,7 +134,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | --- | --- | --- | --- |
 | Change everything in a native settings window<br>`settings.window` | A settings window has panes for browsers, apps, rules, extras and advanced options. | Built: AppKit settings window | Built: Windows settings window | Built: libadwaita preferences window |
 | Keep, back up and reset settings<br>`settings.store` | Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data. | Built | Built | Built |
-| Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Built: System hot keys with a native recorder | Built: System hot keys with a native recorder | Planned ([#30](https://github.com/stokaro/viareto/issues/30)): Key grabs on X11; the GlobalShortcuts portal on Wayland |
+| Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Built: System hot keys with a native recorder | Built: System hot keys with a native recorder | Built: X11: keys grabbed from the server, with a native recorder. Wayland: the desktop assigns the keys through the GlobalShortcuts portal, where it has one |
 | Guide the first run<br>`settings.first-run` | A welcome window explains the app, offers start at login and asks to become the default browser. | Built | Built | Built |
 | Help with a support request<br>`settings.support` | A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service. | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) |
 
@@ -142,6 +142,6 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Signed and notarized disk image; the Mac App Store | Planned ([#41](https://github.com/stokaro/viareto/issues/41)): Installer that registers the browser | Planned ([#42](https://github.com/stokaro/viareto/issues/42)): deb and rpm packages and a portable format |
+| Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Signed and notarized disk image; the Mac App Store | Planned ([#41](https://github.com/stokaro/viareto/issues/41)): Installer that registers the browser | Built: deb and rpm packages, and an archive |
 | Try before buying<br>`distribution.trial` | The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version. | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) |
 | Stay up to date<br>`distribution.updates` | The store version updates through the store. The trial does not update itself. | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Store updates, and an updater for the direct download | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): An updater for the installer | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Package repositories, and the portable format's own update |

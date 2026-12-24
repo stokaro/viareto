@@ -2,15 +2,22 @@
 //!
 //! An entry in the user's autostart folder, as the freedesktop.org Desktop
 //! Application Autostart Specification describes it,
-//! <https://specifications.freedesktop.org/autostart/latest/>.
+//! <https://specifications.freedesktop.org/autostart/latest/>. A program in a
+//! sandbox asks the desktop to write it.
+//! <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Background.html>
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use viareto_core::ports::{AtLogin, Availability, PortError, STAY_SWITCH, Startup};
+use zbus::blocking::Connection;
+use zbus::zvariant::Value;
 
 use super::System;
+use super::portal::{self, Refusal};
 use super::registration::{ENTRY, MARK, replace};
 use crate::desktop;
 
@@ -20,8 +27,36 @@ pub struct LoginItem {
     program: PathBuf,
     /// `None` without a home folder.
     folder: Option<PathBuf>,
-    /// Inside a sandbox the folder is not the one the desktop reads.
+    /// Inside a sandbox the folder is not the one the desktop reads. The
+    /// portal does not tell what it was asked for, so the entry there keeps
+    /// the last answer.
     is_sandboxed: bool,
+}
+
+/// The desktop may ask the user, and the user may have to read the question.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// Asks the desktop to start this command at login, or not to do that any
+/// more.
+fn ask(bus: &Connection, command: &[&str], on: bool) -> Result<(), Refusal> {
+    let options = HashMap::from([
+        (
+            "reason",
+            Value::from("Viareto opens each link in the browser you choose."),
+        ),
+        ("autostart", Value::from(on)),
+        ("commandline", Value::from(command)),
+    ]);
+    let interface = "org.freedesktop.portal.Background";
+    let arguments = ("", options);
+    let results = portal::ask(bus, interface, "RequestBackground", &arguments, PATIENCE)?;
+    let is_on = results
+        .get("autostart")
+        .and_then(|value| bool::try_from(value).ok());
+    if on && is_on != Some(true) {
+        return Err(Refusal::Denied);
+    }
+    Ok(())
 }
 
 impl LoginItem {
@@ -57,9 +92,6 @@ impl LoginItem {
     }
 
     fn file(&self) -> Result<PathBuf, PortError> {
-        if self.is_sandboxed {
-            return Err(PortError::new(SANDBOX));
-        }
         self.folder
             .as_ref()
             .map(|folder| folder.join(ENTRY))
@@ -80,14 +112,8 @@ impl LoginItem {
     }
 }
 
-const SANDBOX: &str =
-    "a sandbox has to ask the desktop's Background portal, and Viareto does not yet";
-
 impl Startup for LoginItem {
     fn at_login(&self) -> Result<Availability<AtLogin>, PortError> {
-        if self.is_sandboxed {
-            return Ok(Availability::Unavailable(SANDBOX.into()));
-        }
         let is_on = fs::read_to_string(self.file()?).is_ok_and(|text| self.is_on(&text));
         Ok(Availability::Available(if is_on {
             AtLogin::On
@@ -96,9 +122,17 @@ impl Startup for LoginItem {
         }))
     }
 
-    /// The entry is the user's own file, so nobody else has a say.
+    /// The entry is the user's own file, so nobody else has a say outside a
+    /// sandbox.
     fn start_at_login(&self, on: bool) -> Result<AtLogin, PortError> {
         let file = self.file()?;
+        if self.is_sandboxed {
+            let program = self.program.to_string_lossy();
+            Connection::session()
+                .map_err(Refusal::from)
+                .and_then(|bus| ask(&bus, &[&*program, STAY_SWITCH], on))
+                .map_err(|refusal| PortError::new(refusal.to_string()))?;
+        }
         if on {
             replace(&file, &self.entry())?;
             return Ok(AtLogin::On);
@@ -114,6 +148,14 @@ impl Startup for LoginItem {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixStream;
+    use std::sync::mpsc::{Sender, channel};
+    use std::thread;
+
+    use zbus::Guid;
+    use zbus::blocking::connection::Builder;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
     use super::*;
 
     fn item(folder: &Path) -> LoginItem {
@@ -177,16 +219,76 @@ mod tests {
         );
     }
 
+    /// A portal that gives one answer, and what it was asked.
+    struct Portal {
+        answer: (u32, Option<bool>),
+        asked: Sender<(bool, Vec<String>)>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.portal.Background")]
+    impl Portal {
+        async fn request_background(
+            &self,
+            _parent: String,
+            options: HashMap<String, OwnedValue>,
+            #[zbus(connection)] bus: &zbus::Connection,
+        ) -> OwnedObjectPath {
+            let on = bool::try_from(&options["autostart"]).unwrap();
+            let command = options["commandline"].try_clone().unwrap();
+            let _ = self.asked.send((on, command.try_into().unwrap()));
+            let request = "/org/freedesktop/portal/desktop/request/1_2/a";
+            let results: HashMap<&str, Value<'_>> = self
+                .answer
+                .1
+                .map(|is_on| ("autostart", Value::from(is_on)))
+                .into_iter()
+                .collect();
+            let interface = "org.freedesktop.portal.Request";
+            // One for somebody else, and the right one before the reply.
+            for (path, answer) in [("/other", 2), (request, self.answer.0)] {
+                bus.emit_signal(
+                    None::<&str>,
+                    path,
+                    interface,
+                    "Response",
+                    &(answer, &results),
+                )
+                .await
+                .unwrap();
+            }
+            request.try_into().unwrap()
+        }
+    }
+
     #[test]
-    fn a_sandbox_says_why_it_cannot() {
-        let item = LoginItem {
-            is_sandboxed: true,
-            ..item(Path::new("/nowhere"))
-        };
-        assert!(matches!(
-            item.at_login().unwrap(),
-            Availability::Unavailable(_)
-        ));
-        assert!(item.start_at_login(true).is_err());
+    fn a_sandbox_asks_the_desktop() {
+        for (on, answer, is_done) in [
+            (true, (0, Some(true)), true),
+            // The user allows it to run and not to start.
+            (true, (0, Some(false)), false),
+            (true, (1, None), false),
+            (true, (2, None), false),
+            (false, (0, Some(false)), true),
+            (false, (0, None), true),
+        ] {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let (asked, questions) = channel();
+            let desktop = thread::spawn(move || {
+                Builder::async_io_unix_stream(theirs)
+                    .server(Guid::generate())
+                    .unwrap()
+                    .p2p()
+                    .serve_at("/org/freedesktop/portal/desktop", Portal { answer, asked })
+                    .unwrap()
+                    .build()
+                    .unwrap()
+            });
+            let bus = Builder::async_io_unix_stream(ours).p2p().build().unwrap();
+            let _desktop = desktop.join().unwrap();
+            let result = ask(&bus, &["/app/bin/viareto", STAY_SWITCH], on);
+            assert_eq!(result.is_ok(), is_done, "{on} {answer:?}: {result:?}");
+            let command = vec!["/app/bin/viareto".to_owned(), STAY_SWITCH.to_owned()];
+            assert_eq!(questions.recv().unwrap(), (on, command));
+        }
     }
 }

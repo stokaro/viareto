@@ -484,7 +484,7 @@ fn sign(tone: Tone) -> Sign {
     }
 }
 
-fn message(from: &str, alert: &Alert) -> Message {
+pub fn message(from: &str, alert: &Alert) -> Message {
     let is_default = |role| move |button: &viareto_ui_model::Button| button.role == role;
     let mut buttons = alert.buttons.iter();
     let default = buttons.position(is_default(ButtonRole::Default));

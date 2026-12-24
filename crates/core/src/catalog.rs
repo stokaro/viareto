@@ -6,15 +6,14 @@
 //! run `cargo xtask parity-sync`.
 
 use crate::feature::{
-    Area, Feature, Platform, Support, built, each, everywhere, on_macos_and_windows, planned,
-    shared, unavailable,
+    Area, Feature, Platform, Support, built, each, everywhere, planned, shared, unavailable,
 };
 
 /// How each platform notices a change of the clipboard.
 const CLIPBOARD_MACOS: &str = "Pasteboard change observation";
-const CLIPBOARD_WINDOWS: &str = "The number that Windows gives each content";
+const CLIPBOARD_WINDOWS: &str = "Clipboard format listener";
 const CLIPBOARD_LINUX: &str =
-    "Selection events on X11; the data-control protocol on Wayland where the compositor has it";
+    "Selection events on X11 and XWayland; the data-control protocol on Wayland";
 
 /// Whether a feature is built on a platform. The interface has no control for
 /// one that is not.
@@ -280,7 +279,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Match links that arrive from a nearby device",
         reference: "A rule can apply only to links received through AirDrop. Link matchers are then optional.",
         platforms: [
-            planned("Links that the system's sharing service delivers", 37),
+            built("Links that the system's sharing service delivers"),
             unavailable(
                 "Windows has no AirDrop, and links from Nearby Sharing carry no mark of their origin",
             ),
@@ -407,7 +406,7 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Clipboard,
         title: "Clean a link when it is copied",
         reference: "An option removes tracking parameters from a link when the user copies it.",
-        platforms: on_macos_and_windows(each(
+        platforms: everywhere(each(
             29,
             CLIPBOARD_MACOS,
             CLIPBOARD_WINDOWS,
@@ -419,7 +418,7 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Clipboard,
         title: "Copy an email address without its scheme",
         reference: "An option removes the leading mailto: from a copied email address.",
-        platforms: on_macos_and_windows(each(
+        platforms: everywhere(each(
             29,
             CLIPBOARD_MACOS,
             CLIPBOARD_WINDOWS,
@@ -431,7 +430,7 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Clipboard,
         title: "Make a copied music link work for every service",
         reference: "An option converts copied song and album links of four music services to a link that opens in the recipient's own service.",
-        platforms: on_macos_and_windows(each(
+        platforms: everywhere(each(
             29,
             CLIPBOARD_MACOS,
             CLIPBOARD_WINDOWS,
@@ -483,7 +482,9 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             built("System hot keys"),
             built("System hot keys"),
-            planned("", 30),
+            built(
+                "As the shortcuts of the settings. The same menu from GTK, because a panel cannot be asked to open its own",
+            ),
         ],
     },
     Feature {
@@ -509,7 +510,7 @@ pub const FEATURES: &[Feature] = &[
             31,
             "Login item service",
             "Startup entry of the user",
-            "XDG autostart entry",
+            "XDG autostart entry, which the desktop's portal writes for a sandbox",
         )),
     },
     Feature {
@@ -518,7 +519,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Take a page handed over from another device",
         reference: "A page handed over from an iPhone, iPad or another Mac opens through the router.",
         platforms: [
-            planned("Web browsing user activity", 37),
+            built("Web browsing user activity"),
             unavailable("Handoff exists only between Apple devices"),
             unavailable("Handoff exists only between Apple devices"),
         ],
@@ -541,7 +542,7 @@ pub const FEATURES: &[Feature] = &[
         title: "Open the links in selected text",
         reference: "Two system services open the links in selected text: directly, and with the prompt.",
         platforms: [
-            planned("Services menu entries", 37),
+            built("Services menu entries"),
             unavailable("Windows has no system menu that hands selected text to another app"),
             unavailable("No desktop has a system menu that hands selected text to another app"),
         ],
@@ -629,9 +630,8 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             built("System hot keys with a native recorder"),
             built("System hot keys with a native recorder"),
-            planned(
-                "Key grabs on X11; the GlobalShortcuts portal on Wayland",
-                30,
+            built(
+                "X11: keys grabbed from the server, with a native recorder. Wayland: the desktop assigns the keys through the GlobalShortcuts portal, where it has one",
             ),
         ],
     },
@@ -657,7 +657,7 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             planned("Signed and notarized disk image; the Mac App Store", 40),
             planned("Installer that registers the browser", 41),
-            planned("deb and rpm packages and a portable format", 42),
+            built("deb and rpm packages, and an archive"),
         ],
     },
     Feature {
@@ -726,6 +726,7 @@ mod tests {
                     "rules.match-contains",
                     "rules.match-regex",
                     "rules.source-apps",
+                    "rules.airdrop",
                     "rules.order",
                     "rules.targets",
                     "rules.editor",
@@ -752,6 +753,8 @@ mod tests {
                     "history.recent",
                     "history.log",
                     "integration.launch-at-login",
+                    "integration.handoff",
+                    "integration.services",
                     "integration.url-scheme",
                     "automation.command-line",
                     "settings.window",
@@ -871,10 +874,14 @@ mod tests {
                     "links.global-script",
                     "links.script-editor",
                     "clipboard.open",
+                    "clipboard.clean-links",
+                    "clipboard.mailto",
+                    "clipboard.music-links",
                     "tray.item",
                     "tray.launch-browsers",
                     "tray.icon-style",
                     "tray.hide-icon",
+                    "tray.menu-shortcut",
                     "history.recent",
                     "history.log",
                     "integration.launch-at-login",
@@ -882,7 +889,9 @@ mod tests {
                     "automation.command-line",
                     "settings.window",
                     "settings.store",
+                    "settings.shortcuts",
                     "settings.first-run",
+                    "distribution.packages",
                 ],
             ),
         ];

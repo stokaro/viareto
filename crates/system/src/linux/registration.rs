@@ -9,10 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use viareto_core::browsers;
-use viareto_core::ports::{
-    Availability, BUS_SWITCH, DefaultBrowser, NextStep, OPEN_SWITCH, PortError, Registration,
-};
-use viareto_core::rules::file::EXTENSION;
+use viareto_core::ports::{Availability, DefaultBrowser, NextStep, PortError, Registration};
 use viareto_core::target::AppId;
 
 use super::System;
@@ -31,10 +28,22 @@ const KINDS: &[&str] = &[HTTP, HTTPS, "text/html", "application/xhtml+xml"];
 /// The scheme of Viareto's own commands, which no other browser takes.
 const OWN: &str = "x-scheme-handler/viareto";
 /// The type of a file with rules, and its description for the desktop.
+/// <https://specifications.freedesktop.org/shared-mime-info/latest/>
 const RULES: &str = "application/x-viareto-rules";
 const TYPES: &str = "com.stokaro.viareto.xml";
+const TYPES_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.xml");
 /// What tells the session bus how to start Viareto.
 const SERVICE: &str = "com.stokaro.viareto.service";
+const SERVICE_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.service");
+const ICON: &str = "com.stokaro.viareto.svg";
+const ICON_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.svg");
+
+// `cargo xtask package` puts the same files into the packages.
+const ENTRY_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.desktop");
+/// Stands for the path of the program in these files.
+const PROGRAM: &str = "@PROGRAM@";
+/// The line of the entry that makes the desktop call the bus.
+const ON_THE_BUS: &str = "DBusActivatable=true\n";
 /// A name for the moment in which Viareto looks what the bus knows.
 const CHECK: &str = "com.stokaro.viareto.Check";
 
@@ -59,28 +68,13 @@ impl Registrar {
     /// `has_service` lets the desktop pass a link over the session bus. The
     /// command stays for everything that does not know the bus.
     fn entry(&self, has_service: bool) -> String {
-        let bus = if has_service {
-            "DBusActivatable=true\n"
+        let program = desktop::quote(&self.program.to_string_lossy());
+        let entry = ENTRY_TEXT.replace(PROGRAM, &program);
+        if has_service {
+            entry + MARK + "\n"
         } else {
-            ""
-        };
-        format!(
-            "[Desktop Entry]\n\
-             Type=Application\n\
-             Name=Viareto\n\
-             GenericName=Web Browser\n\
-             Comment=Opens each link in the browser you choose\n\
-             Exec={} {OPEN_SWITCH} %u\n\
-             Icon=com.stokaro.viareto\n\
-             Terminal=false\n\
-             StartupNotify=true\n\
-             Categories=Network;WebBrowser;\n\
-             MimeType={};{OWN};{RULES};\n\
-             {bus}\
-             {MARK}\n",
-            desktop::quote(&self.program.to_string_lossy()),
-            KINDS.join(";"),
-        )
+            entry.replace(ON_THE_BUS, "") + MARK + "\n"
+        }
     }
 
     /// The user's own folder for entries.
@@ -103,7 +97,7 @@ impl Registrar {
     fn service(&self) -> Option<String> {
         let program = self.program.to_str()?;
         let is_plain = !program.contains(|c: char| c == '\'' || c == '\\' || c.is_control());
-        is_plain.then(|| format!("[D-BUS Service]\nName={NAME}\nExec='{program}' {BUS_SWITCH}\n"))
+        is_plain.then(|| SERVICE_TEXT.replace(PROGRAM, &format!("'{program}'")))
     }
 
     /// Whether the session bus starts Viareto from now on. A desktop does not
@@ -126,6 +120,12 @@ impl Registrar {
         }
     }
 
+    /// The user's own file for the icon that the entry names.
+    fn icon(&self) -> Option<PathBuf> {
+        let data = self.system.folders.first()?.parent()?;
+        Some(data.join("icons/hicolor/scalable/apps").join(ICON))
+    }
+
     /// The user's own folder for the types of files.
     fn types(&self) -> Option<PathBuf> {
         let data = self.system.folders.first()?.parent()?;
@@ -138,7 +138,7 @@ impl Registrar {
         let Some(folder) = self.types() else { return };
         let file = folder.join("packages").join(TYPES);
         let is_changed = if is_known {
-            replace(&file, &type_of_rules()).is_ok()
+            replace(&file, TYPES_TEXT).is_ok()
         } else {
             fs::remove_file(&file).is_ok()
         };
@@ -155,11 +155,35 @@ impl Registrar {
             .ok_or_else(|| PortError::new("there is no home folder"))
     }
 
-    fn is_installed(&self) -> bool {
-        self.system
-            .folders
-            .iter()
-            .any(|folder| folder.join(ENTRY).is_file())
+    /// Whether the user's entry is one that Viareto wrote.
+    fn has_own_entry(&self) -> bool {
+        self.own_entry()
+            .and_then(|own| {
+                fs::read_to_string(own).map_err(|error| PortError::new(error.to_string()))
+            })
+            .is_ok_and(|text| text.contains(MARK))
+    }
+
+    /// Whether a package brought an entry for all users.
+    fn is_packaged(&self) -> bool {
+        let mut shared = self.system.folders.iter().skip(1);
+        shared.any(|folder| folder.join(ENTRY).is_file())
+    }
+
+    /// Takes everything away that Viareto wrote for its own entry.
+    fn remove_own_files(&self) -> Result<(), PortError> {
+        if !self.has_own_entry() {
+            return Ok(());
+        }
+        let own = self.own_entry()?;
+        fs::remove_file(&own)
+            .map_err(|error| PortError::new(format!("{}: {error}", own.display())))?;
+        self.set_type(false);
+        self.remove_service();
+        if let Some(icon) = self.icon() {
+            let _ = fs::remove_file(icon);
+        }
+        Ok(())
     }
 
     fn current(&self) -> DefaultBrowser {
@@ -266,21 +290,6 @@ fn is_same_display(said: &str, wayland: &str, x11: &str) -> bool {
     }
 }
 
-/// <https://specifications.freedesktop.org/shared-mime-info/latest/>
-fn type_of_rules() -> String {
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="{RULES}">
-    <comment>Viareto rules</comment>
-    <sub-class-of type="application/json"/>
-    <glob pattern="*.{EXTENSION}"/>
-  </mime-type>
-</mime-info>
-"#
-    )
-}
-
 /// Replaces a file in one step. A list that is a link to another file, as in
 /// a repository of settings, stays one.
 pub(super) fn replace(file: &Path, text: &str) -> Result<(), PortError> {
@@ -314,9 +323,11 @@ impl Registration for Registrar {
             )));
         }
         let own = self.own_entry()?;
-        let is_own = fs::read_to_string(&own).is_ok_and(|text| text.contains(MARK));
-        // An entry of a package stays in charge.
-        if is_own || !self.is_installed() {
+        if self.is_packaged() {
+            // The entry of the package is in charge. One from before it would
+            // hide it, and names a program that can be gone.
+            self.remove_own_files()?;
+        } else if self.has_own_entry() || !own.exists() {
             if !self.program.is_file() {
                 return Err(PortError::new(format!(
                     "{} does not exist",
@@ -331,6 +342,10 @@ impl Registration for Registrar {
                 self.remove_service();
             }
             self.set_type(true);
+            if let Some(icon) = self.icon() {
+                // An entry without an icon opens links as well.
+                let _ = replace(&icon, ICON_TEXT);
+            }
         }
         self.tell_desktop(ENTRY);
         let has = |kind| self.system.default_app(kind).as_deref() == ENTRY.strip_suffix(".desktop");
@@ -359,13 +374,7 @@ impl Registration for Registrar {
             .system
             .default_app(HTTPS)
             .is_some_and(|app| ENTRY.strip_suffix(".desktop") == Some(app.as_str()));
-        let own = self.own_entry()?;
-        if fs::read_to_string(&own).is_ok_and(|text| text.contains(MARK)) {
-            fs::remove_file(&own)
-                .map_err(|error| PortError::new(format!("{}: {error}", own.display())))?;
-            self.set_type(false);
-            self.remove_service();
-        }
+        self.remove_own_files()?;
         for list in &self.system.lists {
             let Ok(text) = fs::read_to_string(list) else {
                 continue;
@@ -408,6 +417,9 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::ffi::OsString;
+
+    use viareto_core::ports::{BUS_SWITCH, OPEN_SWITCH};
+    use viareto_core::rules::file::EXTENSION;
 
     struct Desk {
         folder: tempfile::TempDir,
@@ -500,6 +512,9 @@ mod tests {
                 .unwrap()
                 .contains("*.viareto-rules")
         );
+        let icon = registrar.icon().unwrap();
+        assert!(icon.ends_with("hicolor/scalable/apps/com.stokaro.viareto.svg"));
+        assert!(fs::read_to_string(&icon).unwrap().starts_with("<svg"));
         // A second request changes nothing.
         let changed = fs::read_to_string(&list).unwrap();
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
@@ -507,6 +522,7 @@ mod tests {
 
         registrar.remove(None).unwrap();
         assert!(!types.exists());
+        assert!(!icon.exists());
         assert_eq!(status(&registrar).current, Some("firefox".into()));
         assert_eq!(
             fs::read_to_string(&list)
@@ -618,6 +634,40 @@ mod tests {
         assert_eq!(status(&registrar).current, Some("chromium".into()));
         // Another browser knows nothing about the commands.
         assert_eq!(registrar.system.default_app(OWN), None);
+    }
+
+    /// The files beside this crate say with their own words what the code
+    /// says elsewhere.
+    #[test]
+    fn the_files_for_the_desktop_fit_the_program() {
+        for text in [ENTRY_TEXT, SERVICE_TEXT] {
+            assert_eq!(text.matches(PROGRAM).count(), 1, "{text}");
+        }
+        assert!(ENTRY_TEXT.contains(&format!("\nExec={PROGRAM} {OPEN_SWITCH} %u\n")));
+        assert!(ENTRY_TEXT.contains(&format!("\nMimeType={};{OWN};{RULES};\n", KINDS.join(";"))));
+        assert!(ENTRY_TEXT.ends_with(&format!("\n{ON_THE_BUS}")));
+        assert!(SERVICE_TEXT.contains(&format!("\nName={NAME}\n")));
+        assert!(SERVICE_TEXT.contains(&format!("\nExec={PROGRAM} {BUS_SWITCH}\n")));
+        assert!(TYPES_TEXT.contains(&format!("type=\"{RULES}\"")));
+        assert!(TYPES_TEXT.contains(&format!("pattern=\"*.{EXTENSION}\"")));
+        assert_eq!(ICON, format!("{NAME}.svg"));
+    }
+
+    #[test]
+    fn a_package_replaces_the_entry_from_before() {
+        let Desk { folder, registrar } = desk();
+        registrar.request().unwrap();
+        let own = registrar.own_entry().unwrap();
+        assert!(own.exists());
+        fs::write(
+            folder.path().join("share/applications").join(ENTRY),
+            ENTRY_TEXT.replace(PROGRAM, "/usr/bin/viareto"),
+        )
+        .unwrap();
+        assert_eq!(registrar.request().unwrap(), NextStep::Done);
+        assert!(!own.exists());
+        assert!(!registrar.icon().unwrap().exists());
+        assert!(status(&registrar).is_viareto());
     }
 
     #[test]

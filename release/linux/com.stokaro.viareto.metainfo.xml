@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.stokaro.viareto</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Viareto</name>
+  <summary>Open each link in the browser you choose</summary>
+  <developer id="com.stokaro">
+    <name>Stokaro</name>
+  </developer>
+  <description>
+    <p>
+      Viareto takes the place of the default browser. It gets every link that you click
+      outside a browser, and opens it in the browser, the browser profile, the private window
+      or the desktop app that your rules choose. Where no rule fits, it opens your primary
+      browser, or asks.
+    </p>
+    <ul>
+      <li>Rules by domain, by the start or a part of the link, and by the app of the click</li>
+      <li>Profiles of browsers as destinations of their own</li>
+      <li>Links without tracking parameters and without redirects of other services</li>
+      <li>Meetings, chats and music in their desktop apps</li>
+      <li>A history and a log that say why a link went where it went</li>
+    </ul>
+    <p>Links, rules and the history stay on your computer.</p>
+  </description>
+  <launchable type="desktop-id">com.stokaro.viareto.desktop</launchable>
+  <icon type="stock">com.stokaro.viareto</icon>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
+  <url type="homepage">https://github.com/stokaro/viareto</url>
+  <url type="bugtracker">https://github.com/stokaro/viareto/issues</url>
+  <url type="vcs-browser">https://github.com/stokaro/viareto</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The rules decide where a link opens</caption>
+      <image>https://raw.githubusercontent.com/stokaro/viareto/@SCREENSHOTS@/screenshots/rules/linux-gnome-list-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The editor for a rule</caption>
+      <image>https://raw.githubusercontent.com/stokaro/viareto/@SCREENSHOTS@/screenshots/rules/linux-gnome-editor-light.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>viareto</binary>
+    <binary>viareto-cli</binary>
+    <dbus type="user">com.stokaro.viareto</dbus>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@" type="@KIND@"/>
+  </releases>
+</component>
