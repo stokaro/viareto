@@ -50,6 +50,7 @@ case "type":
   RunLoop.main.run(until: Date(timeIntervalSinceNow: 40)); print("  no answer")
 case "is": for s in ["http", "https"] { print("  \(s): \(NSWorkspace.shared.urlForApplication(toOpen: URL(string: s + "://a.example")!)?.lastPathComponent ?? "-")") }
 case "files": for (n, t) in [("html", UTType.html), ("xhtml", UTType("public.xhtml")!)] { print("  \(n): \(NSWorkspace.shared.urlForApplication(toOpen: t)?.lastPathComponent ?? "-")") }; for f in words.dropFirst() { print("  \(f): \(NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: f))?.lastPathComponent ?? "-")") }
+case "key": let source = CGEventSource(stateID: .hidSystemState); for down in [true, false] { CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(Int(words[1])!), keyDown: down)!.post(tap: .cghidEventTap); usleep(60_000) }
 case "windows": for r in windows(words[1]) { print("  \(words[1]) \(r)") }
 case "in":
   guard let r = windows(words[1]).first else { print("  \(words[1]) has no window"); exit(1) }
@@ -91,23 +92,21 @@ open(seen,'w').write(' '.join(old))
 P
 }
 SEEN=0
-echo "== the default browser"; t/hand is; t/hand files; start
-(t/hand default /Applications/Viareto.app &) ; sleep 6; screencapture -x pics/00-question.png
-osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-120; sleep 5; t/hand is
-t/hand files; screencapture -x pics/01-after.png
-mkdir -p t/pages t/private; P="$W/t/pages/zloty 本 #1 100%.html"; X="$W/t/pages/second page.xhtml"; V="$W/t/private/a.html"
-for f in "$P" "$V"; do echo '<title>A page</title><p>text' > "$f"; done; echo '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>X</title></head><body/></html>' > "$X"
-t/hand files "$P" "$X"
-finder() { osascript -e "tell application \"Finder\" to open POSIX file \"$1\"" 2>&1 | cut -c1-160; }
-echo "== HTML from the Finder"; finder "$P"; new 5
-if [ "$(tail -1 $GOT | grep -c file:)" = 0 ]; then
-  echo "== Viareto for this type"; (t/hand type /Applications/Viareto.app &); sleep 6; screencapture -x pics/02-type.png
-  osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-160; sleep 4; t/hand files "$P" "$X"
-  echo "== HTML from the Finder"; finder "$P"; new 5
-fi
-echo "== XHTML"; finder "$X"; new 5
-echo "== a rule"; finder "$V"; new 5
-quit; echo "== nothing runs"; finder "$P"; new 8
-echo "== a file that is not there"; /usr/bin/open -a /Applications/Viareto.app "$W/t/pages/gone.html"; echo "  exit $?"; new 4
-echo "== a file link"; /usr/bin/open -a /Applications/Viareto.app "file://$W/t/private/a.html"; echo "  exit $?"; new 4
+echo "== the default browser"; t/hand is; t/hand files; SEEN=0
+mkdir -p t/pages t/private; P="$W/t/pages/zloty 本 #1 100%.html"; X="$W/t/pages/second page.xhtml"; V="$W/t/private/a.html"; U="$HOME/Documents/own page.html"
+for f in "$P" "$V" "$U"; do echo '<title>A page</title><p>text' > "$f"; done; echo '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>X</title></head><body/></html>' > "$X"
+xattr "$P" "$V" "$U"; ls -le@ "$V"
+N=10; shot() { N=$((N + 1)); screencapture -x "pics/$N-$1.png"; }
+finder() { (osascript -e "tell application \"Finder\" to open POSIX file \"$1\"" 2>&1 | cut -c1-200) & local o=$!; sleep 5; shot finder; t/hand key 36; sleep 1; wait $o; }
+why() { log show --last 12s --style compact --info --predicate '(process == "Finder" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "viareto" OR process == "tccd" OR process == "syspolicyd") AND (eventMessage CONTAINS[c] "html" OR eventMessage CONTAINS "-54" OR eventMessage CONTAINS[c] "denied" OR eventMessage CONTAINS[c] "viareto" OR eventMessage CONTAINS[c] "permission")' 2>/dev/null | cut -c1-330 | tail -${1:-25}; }
+claim() { (t/hand default "$1" &) ; sleep 6; osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-120; sleep 4; t/hand is; t/hand files; }
+echo "== the test browser is the default one"; claim "/Applications/Test one.app"; finder "$V"; new 2; /usr/bin/open "$V"; new 3
+echo "== Viareto"; start; claim /Applications/Viareto.app
+echo "== open"; /usr/bin/open "$V"; echo "  exit $?"; new 4; /usr/bin/open "$P"; echo "  exit $?"; new 4
+echo "== Finder"; finder "$V"; new 3; why 40
+echo "== Finder, a page in Documents"; finder "$U"; new 3
+echo "== Finder, a name with everything"; finder "$P"; new 3
+echo "== XHTML, open and Finder with Viareto"; /usr/bin/open -a Viareto "$X"; new 4; osascript -e "tell application \"Finder\" to open POSIX file \"$X\" using POSIX file \"/Applications/Viareto.app\"" 2>&1 | cut -c1-200; sleep 3; shot xhtml; t/hand key 36; new 3
+quit; echo "== nothing runs"; finder "$U"; new 8
+echo "== a file that is not there"; /usr/bin/open "file://$W/t/pages/gone.html"; echo "  exit $?"; new 4
 exit 0
