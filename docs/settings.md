@@ -135,7 +135,7 @@ The file is written only while `history.keep` is on, and only the user can read 
 
 `came` is the last time that the link came, in milliseconds since 1970, and `times` how often it did. `arrived` is there when the link was another one before Viareto cleaned it. `put_away` says that the user has closed the picker, so the link is only in the menu.
 
-The file is there only while links could get lost: when more than one waits, when the user has put them away, and when Viareto ends with a question on the screen. It has nothing to do with the option for the history. A link goes out of the file as soon as it opens or is discarded. The file is not part of an export, and a line that cannot be read is left out. When it cannot be written, Viareto says so, and at its end it opens the links in the primary browser instead.
+The file has links only while they could get lost: when more than one waits, when the user has put them away, and when Viareto ends with a question on the screen. Otherwise its list is empty. It has nothing to do with the option for the history. A link goes out of the file as soon as it opens or is discarded. The file is not part of an export, and a line that cannot be read is left out. When it cannot be written, Viareto says so, and at its end it opens the links in the primary browser instead.
 
 ## Guarantees
 
