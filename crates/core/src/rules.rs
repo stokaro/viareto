@@ -741,7 +741,34 @@ mod tests {
             (Prefix, "x.com/team", "https://x.com/teams", true),
             (Prefix, "x.com/team/", "https://x.com/team", false),
             (Prefix, "x.com/team", "https://blog.x.com/team", false),
+            // The beginning of a local page is a folder, as the system writes it
+            // or as it is in a link.
             (Prefix, "/Users/me/", "file:///Users/me/a.html", true),
+            (
+                Prefix,
+                "/a #1 100%/",
+                "file:///a%20%231%20100%25/b.html",
+                true,
+            ),
+            (
+                Prefix,
+                "/a%20%231",
+                "file:///a%20%231%20100%25/b.html",
+                true,
+            ),
+            (Prefix, "/a/Größe?/", "file:///a/Gr%C3%B6%C3%9Fe%3F/b", true),
+            (Prefix, "/a/b", "file:///a/c?/a/b", false),
+            (Prefix, r"C:\My Pages\", "file:///C:/My%20Pages/a", true),
+            (Prefix, "c:/my pages/", "file:///C:/My%20Pages/a", true),
+            (
+                Prefix,
+                "file:///C:/My%20Pages/",
+                "file:///C:/My%20Pages/a",
+                true,
+            ),
+            (Prefix, r"C:\My Pages\", "file:///D:/My%20Pages/a", false),
+            (Prefix, r"\\nas\#1\", "file://nas/%231/a.html", true),
+            (Contains, "#1", "file:///a%20%231/b.html", true),
             (Prefix, "x.com/größe", "https://x.com/gr%C3%B6%C3%9Fe", true),
             // Text can be anywhere.
             (Contains, "docs", "https://x.com/a?tab=docs", true),
