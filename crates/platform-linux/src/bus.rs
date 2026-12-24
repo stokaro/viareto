@@ -194,9 +194,18 @@ fn read(method: &str, arguments: &glib::Variant) -> Option<Signal> {
         .into_iter()
         .find_map(|name| about.get(name)?.get::<String>())
         .filter(|token| !token.is_empty());
-    Some(match token {
-        Some(token) => Signal::WithToken(token, Box::new(signal)),
-        None => signal,
+    Some(match (token, signal) {
+        // A program gets a token for a click or a key of the user. Without
+        // one it may have opened the link by itself.
+        (Some(token), Signal::Arrived(arrived)) => {
+            let arrived = Arrived {
+                clicked: true,
+                ..arrived
+            };
+            Signal::WithToken(token, Box::new(Signal::Arrived(arrived)))
+        }
+        (Some(token), signal) => Signal::WithToken(token, Box::new(signal)),
+        (None, signal) => signal,
     })
 }
 
@@ -215,6 +224,11 @@ mod tests {
             links: vec![link.to_owned()],
             ..Arrived::default()
         });
+        let clicked = Signal::Arrived(Arrived {
+            links: vec![link.to_owned()],
+            clicked: true,
+            ..Arrived::default()
+        });
         let with = |token: &str, signal: &Signal| {
             Signal::WithToken(token.to_owned(), Box::new(signal.clone()))
         };
@@ -222,9 +236,9 @@ mod tests {
         assert_eq!(open(About::new()), Some(arrived.clone()));
         let token = ("activation-token", "t".to_variant());
         let old = ("desktop-startup-id", "x".to_variant());
-        assert_eq!(open(about([token.clone()])), Some(with("t", &arrived)));
-        assert_eq!(open(about([old.clone()])), Some(with("x", &arrived)));
-        assert_eq!(open(about([token.clone(), old])), Some(with("t", &arrived)));
+        assert_eq!(open(about([token.clone()])), Some(with("t", &clicked)));
+        assert_eq!(open(about([old.clone()])), Some(with("x", &clicked)));
+        assert_eq!(open(about([token.clone(), old])), Some(with("t", &clicked)));
         // A value of another type, and an empty one, are no token.
         for value in [7.to_variant(), "".to_variant()] {
             assert_eq!(

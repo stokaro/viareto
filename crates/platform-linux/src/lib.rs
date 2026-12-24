@@ -32,6 +32,7 @@ mod shortcuts;
 mod table;
 mod tray;
 mod tray_menu;
+mod waiting;
 mod window;
 mod x11;
 
@@ -55,6 +56,7 @@ pub const fn surfaces() -> &'static [Surface] {
         Surface::History,
         Surface::Log,
         Surface::Welcome,
+        Surface::Waiting,
     ]
 }
 

@@ -92,6 +92,11 @@ impl Buttons {
         }
     }
 
+    /// The controls, in their order.
+    pub fn all(&self) -> impl Iterator<Item = &gtk::Button> {
+        self.list.iter().map(|(_, button)| button)
+    }
+
     pub fn set(&mut self, buttons: &[Button]) {
         let is_same = self.list.len() == buttons.len()
             && self

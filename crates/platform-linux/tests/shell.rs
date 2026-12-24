@@ -57,7 +57,8 @@ mod linux {
     const HISTORY: Surface = Surface::History;
     const LOG: Surface = Surface::Log;
     const OTHERS: [Surface; 3] = [PICKER, HISTORY, LOG];
-    const FORMS: [Surface; 4] = [
+    const FORMS: [Surface; 5] = [
+        Surface::Waiting,
         Surface::Settings,
         Surface::RuleEditor,
         Surface::ScriptEditor,
@@ -868,6 +869,7 @@ mod linux {
     const SHIFT: u32 = 42;
     const LETTER_C: u32 = 46;
     const SPACE_BAR: u32 = 57;
+    const LETTER_A: u32 = 30;
     const RIGHT: u32 = 106;
     const DOWN: u32 = 108;
     const DELETE: u32 = 111;
@@ -956,6 +958,149 @@ mod linux {
             .map(|event| event.action)
             .collect();
         assert_eq!(events, [Action::Dismissed]);
+    }
+
+    /// The sample with waiting links, with the shortcuts of Linux.
+    fn sample_waiting() -> Picker {
+        let mut picker = samples::waiting();
+        let waiting = picker.waiting.as_mut().expect("links wait");
+        waiting.buttons[1].shortcut = Some(Shortcut::new(&[Modifier::Control], KeyName::Delete));
+        picker
+    }
+
+    /// As many links as a program can open while nobody is there.
+    fn many(picker: &mut Picker, count: usize) {
+        let links = &mut picker.waiting.as_mut().expect("links wait").links;
+        let first = links[0].clone();
+        *links = (0..count)
+            .map(|number| {
+                let mut link = first.clone();
+                link.check.key = Key::new(format!("waiting/{number}"));
+                link.check.label = format!("https://links.example/{number}");
+                link
+            })
+            .collect();
+    }
+
+    fn waiting_links_are_a_list(bench: &mut Bench) {
+        let hand = Hand::new();
+        let switched = |key: &str, on| vec![(key.to_owned(), Change::Switched(on))];
+        let picker = sample_waiting();
+        let waiting = picker.waiting.clone().expect("links wait");
+        let open = |bench: &mut Bench| {
+            bench.open(PICKER, Content::Picker(picker.clone()));
+            bench.probe.wait(Duration::from_millis(100));
+            bench.signals.borrow_mut().clear();
+        };
+        open(bench);
+        let lines = bench.lines();
+        for line in [
+            "[-] 4 links are waiting",
+            "[x] https://links.example/page?id=1 Chat Example, 09:41",
+            "[ ] https://news.example/today Mail Example, 10:17",
+        ] {
+            assert!(lines.iter().any(|it| it == line), "{line} in {lines:?}");
+        }
+        for button in &waiting.buttons {
+            assert!(lines.contains(&format!("<{}>", button.label)), "{lines:?}");
+        }
+        assert!(bench.probe.press(PICKER, "waiting/2"));
+        assert_eq!(bench.changes(), switched("waiting/2", true));
+        // The one for some of the links turns on.
+        assert!(bench.probe.press(PICKER, "waiting"));
+        assert_eq!(bench.changes(), switched("waiting", true));
+        assert!(
+            bench
+                .lines()
+                .contains(&"[x] 4 links are waiting".to_owned())
+        );
+        assert!(bench.probe.press(PICKER, "discard"));
+        assert_eq!(bench.changes(), [pressed("discard")]);
+
+        // The keyboard goes from the entries to the list and the buttons.
+        open(bench);
+        let key = |at: usize| picker.entries[at].key.to_string();
+        let goes = |bench: &mut Bench, codes: &[u32], to: &str| {
+            hand.keys(codes);
+            bench.settle();
+            let focused = bench.probe.focused(PICKER).map(|focus| focus.0);
+            assert_eq!(focused.as_deref(), Some(to), "{codes:?}");
+        };
+        let focus = picker.focus.clone().expect("an entry with the focus");
+        let at = picker.entries.iter().position(|entry| entry.key == focus);
+        let next = key((at.expect("the entry") + 1) % picker.entries.len());
+        goes(bench, &[RIGHT], &next);
+        goes(bench, &[DOWN], "waiting");
+        goes(bench, &[DOWN], "waiting/0");
+        hand.keys(&[SPACE_BAR]);
+        assert_eq!(bench.changes(), switched("waiting/0", false));
+        // Return opens the links in the entry that had the focus.
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(&next)]);
+        hand.keys(&[DIGIT_1]);
+        assert_eq!(bench.changes(), [pressed(&key(0))]);
+        goes(bench, &[TAB], "each");
+        hand.keys(&[SPACE_BAR]);
+        assert_eq!(bench.changes(), [pressed("each")]);
+        goes(bench, &[TAB], &next);
+        goes(bench, &[SHIFT, TAB], "each");
+        goes(bench, &[SHIFT, TAB], "waiting");
+        hand.keys(&[CONTROL, LETTER_A]);
+        assert_eq!(bench.changes(), switched("waiting", true));
+        hand.keys(&[CONTROL, DELETE]);
+        let control = Change::Pressed(vec![Modifier::Control]);
+        assert_eq!(bench.changes(), [("discard".to_owned(), control)]);
+    }
+
+    fn a_further_link_moves_no_entry(bench: &mut Bench) {
+        let hand = Hand::new();
+        let redraw = |bench: &mut Bench, change: &dyn Fn(&mut Picker)| {
+            let Content::Picker(mut picker) = bench.screen().frame().content.clone() else {
+                unreachable!("the picker is open");
+            };
+            change(&mut picker);
+            if let Some(frame) = bench.screen().update(Content::Picker(picker), None) {
+                LinuxShell.show(&frame.clone());
+            }
+            bench.probe.wait(Duration::from_millis(200));
+        };
+        let mut picker = sample_waiting();
+        many(&mut picker, 2);
+        let entry = picker.entries[0].key.to_string();
+        // Where the control is on the screen.
+        let place = |bench: &Bench, key: &str| {
+            let [left, top, ..] = bench.probe.area(PICKER).expect("the picker");
+            let inside = bench.probe.bounds(PICKER, key).expect("a control");
+            [left + inside[0], top + inside[1], inside[2], inside[3]]
+        };
+        hand.point(700, 200);
+        bench.open(PICKER, Content::Picker(picker));
+        bench.probe.wait(Duration::from_millis(200));
+        let before = place(bench, &entry);
+        redraw(bench, &|picker| many(picker, 3));
+        assert_eq!(place(bench, &entry), before);
+
+        // A long list scrolls, and it stays where the user has it.
+        redraw(bench, &|picker| many(picker, 50));
+        assert_eq!(place(bench, &entry), before);
+        let [_, top, _, height] = bench.probe.area(PICKER).expect("the picker");
+        assert!(top >= 0 && top + height <= 1000, "{top} and {height}");
+        hand.keys(&[TAB]);
+        for _ in 0..30 {
+            hand.keys(&[DOWN]);
+        }
+        bench.probe.wait(Duration::from_millis(400));
+        let focused = |bench: &Bench| bench.probe.focused(PICKER).map(|focus| focus.0);
+        assert_eq!(focused(bench).as_deref(), Some("waiting/29"));
+        let line = place(bench, "waiting/29");
+        assert!(
+            line[1] >= top && line[1] + line[3] <= top + height,
+            "{line:?}"
+        );
+        redraw(bench, &|picker| many(picker, 51));
+        assert_eq!(place(bench, "waiting/29"), line);
+        assert_eq!(focused(bench).as_deref(), Some("waiting/29"));
+        hand.point(700, 300);
     }
 
     /// Return must choose the same entry for every link.
@@ -1629,6 +1774,9 @@ mod linux {
                 bench.probe.wait(Duration::from_millis(300));
                 shoot(bench, surface, &place(surface, ""));
             }
+            bench.open(PICKER, Content::Picker(sample_waiting()));
+            bench.probe.wait(Duration::from_millis(300));
+            shoot(bench, PICKER, &place(PICKER, "list"));
             for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
                 if !FORMS.contains(&surface) {
                     continue;
@@ -1719,7 +1867,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 30] = [
+        let tests: [(&str, Test); 32] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
@@ -1752,6 +1900,11 @@ mod linux {
                 every_page_fits_a_narrow_window,
             ),
             ("the_picker_takes_the_keys", the_picker_takes_the_keys),
+            ("waiting_links_are_a_list", waiting_links_are_a_list),
+            (
+                "a_further_link_moves_no_entry",
+                a_further_link_moves_no_entry,
+            ),
             (
                 "the_next_question_keeps_the_keyboard",
                 the_next_question_keeps_the_keyboard,
