@@ -226,9 +226,13 @@ mod service {
     /// Becomes the application, which takes the calls itself. Where it cannot,
     /// this program takes them, so that no link gets lost.
     pub fn by_bus() -> ExitCode {
-        if !has_display() {
-            // Nor would the browser find one. This comes back only if the
-            // program does not start again.
+        // Wayland's library tries `wayland-0` without a variable, so windows
+        // can work here although a browser finds no display.
+        let is_named = ["WAYLAND_DISPLAY", "DISPLAY"]
+            .iter()
+            .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+        if !is_named || !has_display() {
+            // This comes back only if the program does not start again.
             start_again(&viareto_system::only_display());
         }
         let is_running = match resident() {

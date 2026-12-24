@@ -8,7 +8,7 @@ use viareto_core::feature::Platform;
 use viareto_core::history;
 use viareto_core::link::{Link, LinkError};
 use viareto_core::named::{Named, NotFound};
-use viareto_core::ports::{Catalog as _, NoAutomations, Place, Ports, ProcessClock};
+use viareto_core::ports::{Catalog as _, Place, Ports, ProcessClock};
 use viareto_core::request::{Channel, Force, Request, Source};
 use viareto_core::route::{Destination, Report, Router, resolve};
 use viareto_core::rules::Rules;
@@ -69,7 +69,7 @@ fn with_router<T>(
         ports: Ports {
             catalog: &system,
             launcher: &system,
-            automations: &NoAutomations,
+            automations: &system,
             session: &system,
             network: &Web::default(),
             scripts: &Scripts,

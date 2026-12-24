@@ -13,6 +13,7 @@ use super::{
     Place, PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput,
     ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
 };
+use crate::automation::Context;
 use crate::link::Link;
 use crate::request::{Keys, Source};
 use crate::target::{
@@ -79,7 +80,10 @@ pub struct FakeSystem {
     pub breaks_after: RefCell<Vec<(AppId, usize)>>,
     pub launched: RefCell<Vec<Launched>>,
     pub handed_over: RefCell<Vec<String>>,
-    pub automations: RefCell<Vec<String>>,
+    /// The automations that ran, with what they got.
+    pub automations: RefCell<Vec<(String, Context)>>,
+    /// What the user can choose from.
+    pub shortcuts: RefCell<Availability<Vec<String>>>,
     /// How often the permissions were opened in the system's settings.
     pub permissions: Cell<usize>,
     pub locked: RefCell<Availability<bool>>,
@@ -118,6 +122,7 @@ impl Default for FakeSystem {
             launched: RefCell::default(),
             handed_over: RefCell::default(),
             automations: RefCell::default(),
+            shortcuts: RefCell::new(Availability::unavailable("a program is typed")),
             permissions: Cell::default(),
             locked: RefCell::new(Availability::Available(false)),
             running: RefCell::new(Availability::Available(Vec::new())),
@@ -248,9 +253,17 @@ impl Launcher for FakeSystem {
 }
 
 impl Automations for FakeSystem {
-    fn run(&self, automation: &AutomationTarget, _: &[Link]) -> Result<(), PortError> {
-        self.automations.borrow_mut().push(automation.run.clone());
+    fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        let ran = (automation.run.clone(), context.clone());
+        self.automations.borrow_mut().push(ran);
+        if self.broken.borrow().contains(&AppId::new(&automation.run)) {
+            return Err(PortError::new("it ended with exit code 3"));
+        }
         Ok(())
+    }
+
+    fn list(&self) -> Availability<Vec<String>> {
+        self.shortcuts.borrow().clone()
     }
 }
 

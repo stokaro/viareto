@@ -43,7 +43,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 - A desktop entry lists `x-scheme-handler/http` and `x-scheme-handler/https` in `MimeType`. `%u` passes one link, `%U` several. <https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html>
 - With `DBusActivatable=true` the desktop calls `org.freedesktop.Application.Open` on the running application, with [an activation token](#the-token-of-a-click) in the platform data. <https://specifications.freedesktop.org/desktop-entry/latest/dbus.html> GLib does not fall back to `Exec` when the call fails. Observed on 23 December 2026 with GLib 2.84 on Debian 13; `kde-open` of KDE 6.3 with Viareto as the browser of `kdeglobals` started the command of the same entry and made no call.
-- The session bus starts a service with the variables it got at its own start, plus those that a desktop adds with `UpdateActivationEnvironment`. Without them the service finds no display. <https://dbus.freedesktop.org/doc/dbus-specification.html#message-bus-messages>
+- The session bus starts a service with the variables it got at its own start, plus those that a desktop adds with `UpdateActivationEnvironment`. Without them the service finds no display. A Wayland compositor listens on `wayland-N` in `XDG_RUNTIME_DIR`, an X server on `/tmp/.X11-unix/XN`. A socket whose program crashed stays there and refuses a connection. <https://dbus.freedesktop.org/doc/dbus-specification.html#message-bus-messages>
 - Nobody can ask the bus for these variables. Viareto lets it start a small program that writes them to a file. A program that ends without an error and without a name on the bus counts as one that went to the background: `dbus-daemon` 1.16 waits two minutes for it and starts nothing under that name until then. Observed on 24 December 2026.
 - Ubuntu 24.04 confines Evince with an AppArmor profile that lists the browsers it may start. A browser that is not on the list does not start, and the user sees no error. The profile allows calls over the session bus. Observed with Evince 46.3 on 24 December 2026.
 - A file for a new service counts after `ReloadConfig`, and `ListActivatableNames` then has its name. Observed with `dbus-daemon` 1.16 on 23 December 2026; `dbus-broker` was not tried.
@@ -314,22 +314,21 @@ A Wayland client cannot place a normal window or read the pointer's position. It
 
 Observed on 23 and 24 December 2026, each compositor without a monitor. A GTK 4 window filled the screen, and a real click in it opened a link in Viareto. Firefox or Chromium ran behind it.
 
-| | GNOME Shell 51.2, 48.7 | KWin 6.8.4, 6.3.6 | Sway 1.12 | niri 26.04 | labwc 0.20.2 | COSMIC 1.12 | X11, Openbox |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Place of a new window | middle | middle | middle | middle | middle | top, middle | at the pointer |
-| Above a fullscreen window, with a token | yes | yes | no | yes | yes | yes | yes |
-| The same without a token | yes | yes | no | no | yes | yes | yes |
-| The keyboard at once | yes | yes | only when it is visible | only when it is visible | yes | yes | yes |
-| A running browser comes forward with a token | yes | yes | see below | yes | yes | yes | yes |
-| The same without a token | no | no | no | no | no | yes | yes |
-| Layer-shell | no | yes | yes | yes | yes | yes | |
-
-HYPRLAND
+| | GNOME Shell 51.2, 48.7 | KWin 6.8.4, 6.3.6 | Sway 1.12 | niri 26.04 | labwc 0.20.2 | COSMIC 1.12 | Hyprland 0.57.2 | X11, Openbox |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Place of a new window | middle | middle | middle | middle | middle | top, middle | middle | at the pointer |
+| Above a fullscreen window, with a token | yes | yes | no | yes | yes | yes | yes | yes |
+| The same without a token | yes | yes | no | no | yes | yes | yes | yes |
+| The keyboard at once | yes | yes | only when it is visible | only when it is visible | yes | yes | yes | yes |
+| A running browser comes forward with a token | yes | yes | see below | yes | yes | yes | see below | yes |
+| The same without a token | no | no | no | no | no | yes | no | yes |
+| Layer-shell | no | yes | yes | yes | yes | yes | yes | |
 
 - With 6.8.4 the order of the windows comes from a script in KWin, because there were no pictures. A click with a token was tried with 6.3.6 only.
 - Sway keeps every new window behind one that fills the screen, whatever token it has. A window that asks for the whole screen itself comes to the front, and the other one is not on the whole screen any more. A running browser gets the keyboard on Sway only with `focus_on_window_activation smart` or `focus`. By default Sway marks it as urgent. Behind a fullscreen window it stays hidden in any case.
-- A layer-shell surface was above the fullscreen window and had the keyboard without a token on KWin, Sway, niri, labwc and COSMIC. A surface that covers the output learns the pointer's position from the `enter` event. It came at once on KWin, niri and labwc. On Sway and COSMIC it came only when the pointer moved. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>
-- A window learns the held modifiers when it gets the keyboard, a normal one as well as a layer-shell surface. That was so on GNOME, KWin, Sway, niri, labwc and COSMIC. Before that no compositor tells them.
+- Hyprland ran on a virtual graphics card, with the settings it has without a configuration. It brings a running browser forward only with `misc:focus_on_activate`, which is off by default. That setting was not tried. <https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/values/ConfigValues.cpp>
+- A layer-shell surface was above the fullscreen window and had the keyboard without a token on KWin, Sway, niri, labwc, COSMIC and Hyprland. On KWin only the program's own record says so, because the pictures of the nested KWin did not change. A surface that covers the output learns the pointer's position from the `enter` event. It came at once on KWin, niri, labwc and Hyprland. On Sway and COSMIC it came only when the pointer moved. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>
+- A window learns the held modifiers when it gets the keyboard, a normal one as well as a layer-shell surface. That was so on GNOME, KWin, Sway, niri, labwc, COSMIC and Hyprland. Before that no compositor tells them.
 - Mutter gives a useful token only to a window that has the keyboard, and takes the token only while that window still has it. A picker that closes at once leaves a running browser behind the other windows with the note that it demands attention. Viareto keeps the window, invisible, until the browser has the keyboard.
 - A window that is open and not active comes to the front with a token, or when the program closes and opens it again.
 - GTK 4 shows the mark of the focus only for three seconds after a key, so the picker switches it on again.

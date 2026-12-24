@@ -8,6 +8,7 @@
 
 use serde::Serialize;
 
+use crate::automation::{Context, RuleName};
 use crate::browsers::is_router;
 use crate::choice::{self, Choice};
 use crate::event::{EventKind, Listener, Reason, Stage, Trail};
@@ -15,7 +16,7 @@ use crate::feature::Platform;
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
 use crate::ports::{App, Availability, NotOpened, Place, Ports};
-use crate::request::{Channel, Confidence, Request, RequestId, Source};
+use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source};
 use crate::rules::{Hit, Position, Rule, Rules, Subject};
 use crate::script;
 use crate::services::Service;
@@ -59,7 +60,7 @@ impl Destination {
         match self {
             Destination::Place { place } => place.name(),
             Destination::Handler => "the app for this kind of link".to_owned(),
-            Destination::Automation { automation } => automation.run.clone(),
+            Destination::Automation { automation } => format!("the automation {}", automation.run),
             Destination::Prompt => "the picker".to_owned(),
             Destination::Nowhere { .. } => "nowhere".to_owned(),
         }
@@ -94,6 +95,34 @@ pub struct Decision {
     /// The app the link must not go back to.
     #[serde(skip)]
     source: Source,
+    #[serde(skip)]
+    channel: Channel,
+    #[serde(skip)]
+    keys: Availability<Keys>,
+}
+
+impl Decision {
+    /// What an automation gets to know.
+    fn context(&self) -> Context {
+        Context {
+            link: self.link.clone(),
+            arrived: self.arrived.clone(),
+            channel: self.channel,
+            source: self.source.app().cloned(),
+            keys: match &self.keys {
+                Availability::Available(keys) => Some(keys.iter().collect()),
+                Availability::Unavailable(_) => None,
+            },
+            rule: match &self.reason {
+                Reason::Rule { id, name } => Some(RuleName {
+                    id: id.clone(),
+                    name: name.clone(),
+                }),
+                _ => None,
+            },
+            background: self.options.background,
+        }
+    }
 }
 
 /// Links that wait for the user's choice in one picker.
@@ -226,6 +255,9 @@ pub fn resolve(
             }
         }
         Target::Prompt => found(Destination::Prompt),
+        Target::Automation(automation) if automation.run.trim().is_empty() => {
+            Err("it has no name".to_owned())
+        }
         Target::Automation(automation) if !automation.confirmed => {
             Err("it was not confirmed in the rule editor".to_owned())
         }
@@ -386,6 +418,8 @@ impl Router<'_> {
             for_browser,
             fell_back: chosen.fell_back,
             source: request.source.clone(),
+            channel: request.channel,
+            keys: request.keys.clone(),
         }
     }
 
@@ -873,13 +907,18 @@ impl Router<'_> {
             let group = groups.iter_mut().find(|group| {
                 group[0].destination == decision.destination
                     && group[0].options == decision.options
-                    && decision.destination != Destination::Handler
+                    && !matches!(
+                        decision.destination,
+                        Destination::Handler | Destination::Automation { .. }
+                    )
             });
             match group {
                 Some(group) => group.push(decision),
                 None => groups.push(vec![decision]),
             }
         }
+        // The other links do not wait for an automation.
+        groups.sort_by_key(|group| matches!(group[0].destination, Destination::Automation { .. }));
         for group in groups {
             self.open_group(group, &mut report);
         }
@@ -1010,7 +1049,7 @@ impl Router<'_> {
             Destination::Automation { automation } => self
                 .ports
                 .automations
-                .run(automation, &links)
+                .run(automation, &first.context())
                 .map_err(NotOpened::from),
             Destination::Prompt => unreachable!("the picker's links are kept apart"),
             Destination::Nowhere { error } => {
@@ -1023,8 +1062,12 @@ impl Router<'_> {
             Err(failed) => (failed.opened.min(group.len()), Some(failed.error)),
         };
         for decision in group.drain(..opened) {
+            let is_automation = matches!(decision.destination, Destination::Automation { .. });
             self.trail(decision.request, decision.index)
-                .report(|| EventKind::Opened { name: name.clone() });
+                .report(|| match is_automation {
+                    true => EventKind::Ran { name: name.clone() },
+                    false => EventKind::Opened { name: name.clone() },
+                });
             let has_target = !matches!(decision.destination, Destination::Handler);
             report.opened.push(Opened {
                 target: has_target.then(|| decision.destination.target()),

@@ -9,6 +9,7 @@
 //! Each platform gets a private module here. Code that only a platform's
 //! window needs belongs in that platform's shell crate instead.
 
+mod automation;
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
 mod files;

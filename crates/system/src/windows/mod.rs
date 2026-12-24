@@ -8,20 +8,24 @@ mod login;
 mod registration;
 mod source;
 
+use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use viareto_core::automation::{Context, DEADLINE};
 use viareto_core::browsers::{self, Known};
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{
-    App, Availability, Catalog, HeldKeys, Launcher, NotOpened, Place, PortError, Session,
+    App, Automations, Availability, Catalog, HeldKeys, Launcher, NotOpened, Place, PortError,
+    Session,
 };
 use viareto_core::request::{Key, Keys};
-use viareto_core::target::{AppId, Browser, Family, OpenOptions};
+use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions};
 use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
 
+use crate::automation;
 use crate::found;
 use crate::profiles::DataFolder;
 use crate::registered::{self, Registered, Tree};
@@ -31,8 +35,11 @@ use crate::web_app::Shortcut;
 /// or hands the link to a running one is not held up by this.
 const EARLY_FAILURE: Duration = Duration::from_millis(500);
 
+/// `CREATE_NO_WINDOW` for the start of a process.
+const NO_WINDOW: u32 = 0x0800_0000;
+
 pub use clipboard::copies;
-pub(crate) use ffi::give_foreground;
+pub(crate) use ffi::{Job, give_foreground};
 pub use login::LoginItem;
 pub use registration::Registrar;
 
@@ -190,6 +197,24 @@ fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), P
         }
     }
     Ok(())
+}
+
+impl Automations for System {
+    fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        automation::run(context, DEADLINE, |file| {
+            let mut command = Command::new(&automation.run);
+            command
+                .args(automation.arguments_for(file))
+                .stderr(Stdio::null())
+                // A script would show a console for a moment.
+                .creation_flags(NO_WINDOW);
+            if let Some(home) = std::env::home_dir().filter(|home| home.is_dir()) {
+                command.current_dir(home);
+            }
+            ffi::keep_streams();
+            Ok(command)
+        })
+    }
 }
 
 /// An app that a browser made from a page. It registers for no links, and only

@@ -124,7 +124,11 @@ flowchart LR
     S -->|nobody takes it| O[opens the link itself]
 ```
 
-A desktop does not use the command of an entry with `DBusActivatable=true`, not even when the call fails. So the entry says it only when the bus has confirmed that it knows the service and the display. GNOME and KDE Plasma always tell the bus where the display is. Elsewhere Viareto lets the bus start a small program that writes down what the bus knows, and compares it with the display of the session. A program that the bus started always takes the name: where it cannot become the application, it stands in for it, passes the links on like a program that was started with a link, and ends after ten seconds without a call.
+A desktop does not use the command of an entry with `DBusActivatable=true`, not even when the call fails. So the entry says it only when the bus has confirmed that it knows the service and the display. GNOME and KDE Plasma always tell the bus where the display is. Elsewhere Viareto lets the bus start a small program that writes down what the bus knows, and compares it with the display of the session.
+
+The user can log in to another desktop later, whose bus knows less. A program that the bus started without a display looks for the sockets of the user's compositors and X servers. If there is exactly one display, the program starts again in the same process with the variables for it, because the browser needs them too. With several it does not guess.
+
+A program that the bus started always takes the name: where it cannot become the application, it stands in for it, passes the links on like a program that was started with a link, and ends after ten seconds without a call.
 
 The application has a connection of its own for this. The application object of GTK offers an interface with the same name on the shared connection, and would refuse every link.
 
