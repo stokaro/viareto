@@ -1,5 +1,6 @@
 import AppIntents
 import AppKit
+import ExtensionFoundation
 import Foundation
 
 func log(_ text: String) {

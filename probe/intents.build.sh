@@ -6,7 +6,7 @@ min=13.0; arch=$(uname -m); rm -rf "$out" obj; mkdir -p "$out/Contents/MacOS" "$
 list=$here/protocols.json
 xcrun swiftc -parse-as-library -application-extension -module-name ViaretoShortcuts -target $arch-apple-macosx$min -O -wmo \
   -emit-const-values-path obj/Try.swiftconstvalues -Xfrontend -const-gather-protocols-file -Xfrontend "$list" \
-  -framework AppIntents -o "$out/Contents/MacOS/viareto-shortcuts" "$here/Try.swift"
+  -framework AppIntents -Xlinker -e -Xlinker _NSExtensionMain -o "$out/Contents/MacOS/viareto-shortcuts" "$here/Try.swift"
 ls obj; echo "$here/Try.swift" > obj/sources; echo obj/Try.swiftconstvalues > obj/values
 xcrun appintentsmetadataprocessor --output "$out/Contents/Resources" --toolchain-dir "$tool" --module-name ViaretoShortcuts --sdk-root "$sdk" \
   --xcode-version "$(xcodebuild -version | awk '/Build/ {print $3}')" --platform-family macOS --deployment-target $min --target-triple $arch-apple-macosx$min \

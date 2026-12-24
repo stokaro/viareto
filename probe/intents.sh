@@ -64,5 +64,5 @@ go get; echo "served: $(cat served.txt)"
 kill $V; rm -f "$D/run/try.sock"; pkill -x viareto; sleep 2; go get; sleep 3; pgrep -lx viareto
 go open; go filter; go on; sleep 4; shot on; go off; sleep 4
 kill $L; grep -a 'viareto-shortcuts: ' pics/system.log | cut -c1-300
-echo "== refused"; grep -a -i 'deny\|must be sandboxed\|not sandboxed\|violat' pics/system.log | cut -c1-300 | head
+cp ~/Library/Logs/DiagnosticReports/*hortcuts* pics/ 2>/dev/null; ls pics | grep ips; echo "== refused"; grep -a -i 'deny\|must be sandboxed\|not sandboxed\|violat' pics/system.log | cut -c1-300 | head
 true

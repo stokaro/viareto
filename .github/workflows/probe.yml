@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
-        variant: [none, box, net]
+        variant: [box, net]
     timeout-minutes: 15
     env:
       VARIANT: ${{ matrix.variant }}
