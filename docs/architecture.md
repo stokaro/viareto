@@ -18,7 +18,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/system` | `viareto-system` | MIT | System calls that need no window: installed browsers and profiles, starting a browser, default-browser registration, the source app of a click, the clipboard, settings storage |
 | `crates/script` | `viareto-script` | MIT | Runs the users' scripts: the engine and what a script sees. No files, no network |
 | `crates/ui-model` | `viareto-ui-model` | MIT | Every window and menu as data, and what the user did as events. No dependencies |
-| `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services |
+| `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |

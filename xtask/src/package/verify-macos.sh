@@ -180,8 +180,9 @@ function run([link]) {
     $.NSApplication.sharedApplication;
     const service = $.NSSharingService.sharingServiceNamed("com.stokaro.viareto.share");
     if (service.isNil()) throw new Error("the share menu does not have it");
-    service.performWithItems($([$.NSURL.URLWithString(link)]));
-    delay(5);
+    service.performWithItems($.NSArray.arrayWithObject($.NSURL.URLWithString(link)));
+    // The answers come through the run loop, which `delay` does not run.
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(8));
 }
 END
     arrives "$1"

@@ -30,13 +30,12 @@ function run([link, how]) {
     return "done " + service.canPerformWithItems(items);
 }
 J
-for how in loop window timer app; do echo "== $how"; lim 30 osascript -l JavaScript a.js https://a.example/$how $how; sleep 2; cat "$log"; : > "$log"; done
-V=/Applications/Viareto.app/Contents/MacOS/viareto-cli
-echo "== the picker"; $V primary set --prompt; $SH send https://a.example/ask & P=$!; sleep 6; lim 20 screencapture -x pics/ask.png; lim 20 osascript -e 'tell application "System Events" to keystroke "1"'; sleep 4; lim 20 screencapture -x pics/ask1.png; wait $P; cat "$log"; : > "$log"; $V primary set --app com.example.fake
-mkdir -p web; echo '<title>Gold page</title><h1>A page</h1>' > web/gold.html; (cd web && exec python3 -m http.server 8125 >/dev/null 2>&1) & W=$!
-echo "== Chrome"; "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --use-mock-keychain --password-store=basic --no-first-run --no-default-browser-check --user-data-dir=$PWD/chrome http://localhost:8125/gold.html?chrome=1 >/dev/null 2>&1 & C=$!; sleep 15; lim 20 screencapture -x pics/chrome.png
-lim 40 osascript -e 'tell application "System Events" to tell process "Google Chrome"' -e 'set frontmost to true' -e 'click menu bar item "File" of menu bar 1' -e 'delay 1' -e 'click menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'delay 2' -e 'get name of menu items of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1' -e 'end tell'
-lim 20 screencapture -x pics/chrome1.png
-lim 40 osascript -e 'tell application "System Events" to tell process "Google Chrome" to click menu item "Viareto" of menu 1 of menu item "Share" of menu 1 of menu bar item "File" of menu bar 1'; sleep 6; lim 20 screencapture -x pics/chrome2.png; cat "$log"
-kill $C $W; head -c 700 "$D/history.json"
+V=/Applications/Viareto.app/Contents/MacOS/viareto-cli; export HOLD=1
+sed -i '' 's/"rules":\[\]//' "$D/settings.json"
+$V primary set --prompt; open -g /Applications/Viareto.app; sleep 4
+F=/Applications/Firefox.app; ask() { echo "== $1"; $SH $2 "$3" & P=$!; sleep 7; lim 20 screencapture -x pics/$1.png; lim 20 osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' -e 'tell application "System Events" to keystroke "5"'; sleep 6; lim 20 screencapture -x pics/$1-after.png; wait $P; grep -o '"link": .*\|"browser": .*' "$D/history.json" | head -2; pkill -x Safari; sleep 2; }
+ask click front https://a.example/click
+ask share send https://a.example/share
+ask share-again send https://a.example/again
+ask click-again front https://a.example/click-again
 true
