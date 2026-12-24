@@ -146,6 +146,7 @@ define_class!(
                     links: vec![page.to_string()],
                     sender: Sender::Unknown("the page came from another device".to_owned()),
                     origin: Origin::Handoff,
+                    clicked: true,
                     ..Arrived::default()
                 }));
             }
@@ -269,6 +270,7 @@ impl Delegate {
             return Arrived {
                 sender: Sender::Unknown("the link came through AirDrop".to_owned()),
                 origin: Origin::Airdrop,
+                clicked: true,
                 ..Arrived::default()
             };
         }
@@ -284,8 +286,18 @@ impl Delegate {
             } else {
                 self.sender(process)
             },
+            clicked: is_shared || process.is_some_and(|process| self.is_in_front(process)),
             ..Arrived::default()
         }
+    }
+
+    /// Whether the user is at work in the app of this process. A command that
+    /// a program runs is not that app, even in the terminal in front.
+    fn is_in_front(&self, process: i32) -> bool {
+        let front = self.ivars().borrow();
+        let is_coming = front.own.is_none_or(|since| since.elapsed() < COMING);
+        let other = front.other.as_ref().filter(|_| is_coming);
+        other.is_some_and(|app| app.processIdentifier() == process)
     }
 
     /// The user has chosen a service of Viareto in another app.

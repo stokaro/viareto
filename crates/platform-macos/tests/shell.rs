@@ -216,6 +216,137 @@ mod mac {
         assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
     }
 
+    impl Bench {
+        /// Shows the sample with waiting links.
+        fn waiting(&mut self, change: impl FnOnce(&mut Picker)) {
+            let mut picker = samples::waiting();
+            change(&mut picker);
+            MacShell.hide(Surface::Picker);
+            self.show(Surface::Picker, Content::Picker(picker));
+        }
+
+        /// Changes the open picker, as the application does.
+        fn redraw(&mut self, change: impl FnOnce(&mut Picker)) {
+            let screen = self.screen.as_mut().expect("the picker is open");
+            let Content::Picker(mut picker) = screen.frame().content.clone() else {
+                unreachable!("the picker is open");
+            };
+            change(&mut picker);
+            if let Some(frame) = screen.update(Content::Picker(picker), None) {
+                MacShell.show(frame);
+            }
+            self.wait();
+        }
+
+        fn focus(&self) -> String {
+            self.probe.labels().1.expect("something has the focus")
+        }
+    }
+
+    fn links(picker: &mut Picker) -> &mut Vec<viareto_ui_model::WaitingLink> {
+        &mut picker.waiting.as_mut().expect("links wait").links
+    }
+
+    /// As many links as a program can open while nobody is there.
+    fn many(picker: &mut Picker, count: usize) {
+        let first = links(picker)[0].clone();
+        *links(picker) = (0..count)
+            .map(|number| {
+                let mut link = first.clone();
+                link.check.key = format!("waiting/{number}").as_str().into();
+                link.check.label = format!("https://links.example/{number}");
+                link
+            })
+            .collect();
+    }
+
+    fn waiting_links_are_a_list(bench: &mut Bench) {
+        let switched = |key: &str, on| vec![(key.to_owned(), Change::Switched(on))];
+        bench.waiting(|_| {});
+        let checks = bench.probe.checks();
+        assert_eq!(checks.len(), 5);
+        assert_eq!(checks[0], ("4 links are waiting".to_owned(), None));
+        assert_eq!(
+            checks[3],
+            ("https://news.example/today".to_owned(), Some(false))
+        );
+        assert_eq!(bench.probe.details()[1], "Terminal, 10:02, 3 times");
+        // The mouse turns a check box, and the one for some turns on.
+        assert!(bench.probe.click_link("https://news.example/today"));
+        assert_eq!(bench.changes(), switched("waiting/2", true));
+        assert!(bench.probe.click_link("4 links are waiting"));
+        assert_eq!(bench.changes(), switched("waiting", true));
+        assert_eq!(bench.probe.checks()[0].1, Some(true));
+        assert!(bench.probe.click_link("Discard 3 Links"));
+        assert_eq!(bench.used(), pressed("discard", &[]));
+
+        // The keyboard goes from the entries to the list and the buttons.
+        bench.waiting(|_| {});
+        assert_eq!(bench.focus(), "Firefox");
+        bench.key(RIGHT, "\u{f703}", &[]);
+        bench.key(DOWN, "\u{f701}", &[]);
+        assert_eq!(bench.focus(), "4 links are waiting");
+        bench.key(DOWN, "\u{f701}", &[]);
+        assert_eq!(bench.focus(), "https://links.example/page?id=1");
+        bench.probe.key(SPACE, " ", &[], false);
+        assert_eq!(bench.changes(), switched("waiting/0", false));
+        // Return opens the links in the entry that had the focus.
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("chrome:work", &[]));
+        assert_eq!(bench.key(18, "1", &[]), pressed("firefox", &[]));
+        bench.key(TAB, "\t", &[]);
+        assert_eq!(bench.focus(), "Choose for Each…");
+        assert_eq!(bench.key(SPACE, " ", &[]), pressed("each", &[]));
+        bench.key(TAB, "\t", &[]);
+        assert_eq!(bench.focus(), "Chrome, profile Work");
+
+        let command = [Modifier::Command];
+        bench.probe.key(0, "a", &command, false);
+        assert_eq!(bench.changes(), switched("waiting", true));
+        let discard = bench.key(51, "\u{7f}", &command);
+        assert_eq!(discard, pressed("discard", &command));
+    }
+
+    fn a_further_link_moves_no_entry(bench: &mut Bench) {
+        bench.waiting(|picker| many(picker, 2));
+        let (entries, [_, before]) = bench.probe.layout();
+        bench.redraw(|picker| {
+            many(picker, 3);
+            links(picker)[0].check.on = Some(false);
+        });
+        let checks = bench.probe.checks();
+        assert_eq!(checks.len(), 4);
+        assert_eq!(checks[1].1, Some(false));
+        let (now, [_, after]) = bench.probe.layout();
+        assert!(after > before);
+        // They are measured from below, and the upper edge stays.
+        for (old, new) in entries.iter().zip(&now) {
+            assert_eq!((old[0], before - old[1]), (new[0], after - new[1]));
+        }
+
+        // A long list scrolls, and it stays where the user has it.
+        bench.redraw(|picker| many(picker, 50));
+        let [top, shown, all] = bench.probe.scrolled();
+        assert!(
+            top == 0.0 && shown > 60.0 && all > 5.0 * shown,
+            "{shown} of {all}"
+        );
+        let (_, [_, tall]) = bench.probe.layout();
+        assert!(tall < 600.0, "{tall}");
+        bench.key(TAB, "\t", &[]);
+        for _ in 0..30 {
+            bench.key(DOWN, "\u{f701}", &[]);
+        }
+        assert_eq!(bench.focus(), "https://links.example/29");
+        let [down, ..] = bench.probe.scrolled();
+        assert!(down > 0.0);
+        bench.redraw(|picker| {
+            many(picker, 51);
+            links(picker)[29].check.on = Some(false);
+        });
+        assert_eq!(bench.probe.scrolled()[0], down);
+        assert_eq!(bench.focus(), "https://links.example/29");
+    }
+
     fn the_menu_is_the_one_of_the_system(bench: &mut Bench) {
         bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
         let menu = bench.probe.menu();
@@ -1139,6 +1270,15 @@ mod mac {
                 .expect("the picture is written");
             println!("{}", file.display());
         }
+        bench.waiting(six);
+        for (name, dark) in [("light", false), ("dark", true)] {
+            let file = folder.join(format!("picker/macos-waiting-{name}.png"));
+            bench
+                .probe
+                .picture(&file, dark)
+                .expect("the picture is written");
+            println!("{}", file.display());
+        }
     }
 
     fn time(bench: &mut Bench) {
@@ -1215,6 +1355,11 @@ mod mac {
             (
                 "the_picker_closes_and_an_update_keeps_the_focus",
                 the_picker_closes_and_an_update_keeps_the_focus,
+            ),
+            ("waiting_links_are_a_list", waiting_links_are_a_list),
+            (
+                "a_further_link_moves_no_entry",
+                a_further_link_moves_no_entry,
             ),
             (
                 "a_picker_gets_ready_out_of_sight",

@@ -185,6 +185,39 @@ define_class!(
     }
 );
 
+fn page(mtm: MainThreadMarker) -> Retained<FromTheTop> {
+    let page = FromTheTop::alloc(mtm).set_ivars(());
+    // SAFETY: `init` is an initializer that the class has from NSView.
+    let page: Retained<FromTheTop> = unsafe { msg_send![super(page), init] };
+    page.setTranslatesAutoresizingMaskIntoConstraints(false);
+    page
+}
+
+/// A list that starts at its top and scrolls when it is longer than its room.
+/// It is as wide as that room.
+pub fn from_the_top(list: &NSView, mtm: MainThreadMarker) -> Retained<NSScrollView> {
+    let page = page(mtm);
+    page.addSubview(list);
+    super::picker::pin(list, &page);
+    let scroll = NSScrollView::new(mtm);
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setDocumentView(Some(&page));
+    let room = scroll.contentView();
+    for constraint in [
+        page.topAnchor().constraintEqualToAnchor(&room.topAnchor()),
+        page.leadingAnchor()
+            .constraintEqualToAnchor(&room.leadingAnchor()),
+        page.widthAnchor()
+            .constraintEqualToAnchor(&room.widthAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    scroll
+}
+
 /// The rows with a margin. They scroll when the screen has no room for all of
 /// them, so that the buttons below stay on it.
 fn scrolling(
@@ -193,10 +226,7 @@ fn scrolling(
     tallest: f64,
     mtm: MainThreadMarker,
 ) -> Retained<NSScrollView> {
-    let page = FromTheTop::alloc(mtm).set_ivars(());
-    // SAFETY: `init` is an initializer that the class has from NSView.
-    let page: Retained<FromTheTop> = unsafe { msg_send![super(page), init] };
-    page.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let page = page(mtm);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
     page.addSubview(content);
     let scroll = NSScrollView::new(mtm);

@@ -384,7 +384,8 @@ pub fn waiting() -> Picker {
             links: links.into_iter().enumerate().map(link).collect(),
             buttons: vec![
                 Button::new("each", "Choose for Each…"),
-                Button::new("discard", "Discard 3 Links"),
+                Button::new("discard", "Discard 3 Links")
+                    .shortcut(Shortcut::new(&[Modifier::Command], KeyName::Backspace)),
             ],
         }),
         note: Some((Tone::Secondary, "Opens 3 of 4 links".into())),
