@@ -139,7 +139,7 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 
 ## Browsers and profiles
 
-- Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders.
+- Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders. An entry can be for some desktops only (`OnlyShowIn`, `NotShowIn`), and Viareto leaves it out elsewhere. The snap of Chromium has one for `UbuntuFrame` that starts `/usr/bin/false`. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>
 - Chromium family: the `Local State` file in the user data folder maps each profile folder to its name and picture. `--profile-directory=<folder>` selects a profile, `--incognito` a private window, `--new-window` a new window. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_switches.h>, <https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md>
 - Firefox family: classic profiles are in `profiles.ini` and take `-P <name>`; profile groups since Firefox 138 are in a SQLite file per group. `--profile <folder>` selects either kind. `--private-window` and `--new-window` exist. <https://firefox-source-docs.mozilla.org/toolkit/profile/>, <https://source.firefox.dev/docs/browser/CommandLineParameters.html>
 - A profile in `profiles.ini` with a `StoreID` stands for a group. The members are in the table `Profiles` of `Profile Groups/<StoreID>.sqlite`, with paths relative to Firefox's data folder, separated by backslashes on Windows. A picture of the user's is a file in `Profile Groups/avatars`. The database has a write-ahead log, so the newest changes can be in the `-wal` file only. <https://github.com/mozilla-firefox/firefox/tree/main/browser/components/profiles>, <https://github.com/mozilla-firefox/firefox/blob/main/toolkit/profile/ProfilesDatastoreService.sys.mjs>; verified with Firefox ESR 153.
@@ -147,7 +147,22 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 - Firefox, Developer Edition and Nightly share one data folder. `LastPlatformDir` in a profile's `compatibility.ini` names the installation that used it last.
 - On macOS, Firefox Beta is built with the branding of the release, so both have the name Firefox and the identity `org.mozilla.firefox`. macOS and Viareto take two installed copies for one browser, and the one that macOS prefers opens. Developer Edition and Nightly have identities of their own. <https://github.com/mozilla-firefox/firefox/blob/main/browser/config/mozconfigs/macosx64/beta>, <https://github.com/mozilla-firefox/firefox/blob/main/browser/config/mozconfigs/macosx64/devedition>
 - Firefox ESR 153 on Debian 13 keeps its data in `~/.config/mozilla/firefox` when it is new there. `~/.mozilla/firefox` is the older place.
-- Data folders: Chromium's own list has those of Chrome and Chromium. The folders of the other browsers on macOS come from their Homebrew casks. Those on Windows and Linux, and the ones for Flatpak and Snap, were not compared with an installation yet, except Chromium and Firefox from Debian 13 and Firefox 162 on Windows Server 2022. <https://github.com/Homebrew/homebrew-cask>
+- Data folders: Chromium's own list has those of Chrome and Chromium. The folders of the other browsers on macOS come from their Homebrew casks. <https://github.com/Homebrew/homebrew-cask> The table below says which ones were compared with an installation.
+- Two profiles in each browser, and links for both, with the browser closed and running, on GitHub runners on 24 December 2026. The history of each profile had its own links, and none had the link of the private window:
+
+  | Browser | macOS 15.8.3 and 26.7.3 | Windows Server 2025 | Ubuntu 24.04 |
+  | --- | --- | --- | --- |
+  | Chrome 159 | yes | yes | package |
+  | Edge 159 | yes | yes | package |
+  | Brave | yes | yes | Snap |
+  | Vivaldi | yes | yes | Snap |
+  | Chromium 159 | not tried | yes | Snap, Flatpak |
+  | Firefox 162 | yes | yes | package, Snap, Flatpak |
+
+  The beta and nightly channels, and the browsers made from Firefox, were not tried.
+- A new Chrome, Edge or Vivaldi shows its own welcome first, and a link did not open while the welcome was there. Observed on all three systems on 24 December 2026. Nobody tried whether the link opens after it.
+- Vivaldi can change the name of a profile back by itself. The folder stays, so the profile is found under both names.
+- Opera 143 writes profiles into its `Local State` when it starts with `--profile-directory`. Viareto shows none, as the reference does.
 - Both formats are internal to the browsers. Parse them tolerantly, test against real files, and fall back to the browser without a profile.
 - Safari offers no way to open a link in a given profile. <https://support.apple.com/en-au/105100>
 - A browser on macOS declares HTML documents and the Handoff activity `NSUserActivityTypeBrowsingWeb` besides https. Safari, Firefox, Chrome and Opera declare both. iTerm2 declares https and HTML documents, ChatGPT https and Handoff, kitty only https. Observed in the installed applications on macOS 27.3 on 22 December 2026.
