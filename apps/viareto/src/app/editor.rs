@@ -552,7 +552,15 @@ impl Editor {
             )
             .enabled(!self.draft.sources.is_empty()),
         );
-        if !self.draft.accept_likely_source {
+        let warns = !self.draft.accept_likely_source && !self.draft.sources.is_empty();
+        if warns && seen.mostly_guesses {
+            rows.push(note(
+                "unsure",
+                "Links from most apps may not match".to_owned(),
+                Tone::Warning,
+                senders::WHY_MOSTLY,
+            ));
+        } else if warns {
             let unsure = self.draft.sources.iter().enumerate();
             rows.extend(unsure.filter_map(|(index, source)| {
                 let file = seen.app(&source.app).map(|app| app.path.as_path());
@@ -573,8 +581,8 @@ impl Editor {
             }
             Platform::Linux => {
                 "The rule then applies only to clicks in these apps. When the system does not \
-                 name the app, Viareto takes the one in front as a guess on Plasma and on X11. \
-                 Other desktops do not say which one that is."
+                 name the app, Viareto takes the one in front as a guess. Only Plasma and X11 \
+                 tell which one that is."
             }
         })
     }

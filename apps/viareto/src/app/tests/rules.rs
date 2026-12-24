@@ -519,6 +519,27 @@ fn the_editor_says_which_app_can_only_be_guessed() {
 }
 
 #[test]
+fn the_editor_says_when_the_desktop_hides_most_apps() {
+    let mut bench = Bench::on(Platform::Linux, |_| {});
+    bench.system.mostly_guesses.set(true);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set("rule-add", pressed());
+    let warns = |bench: &Bench| {
+        let editor = form(bench.editor.as_ref().unwrap());
+        find_row(editor, "unsure").is_some()
+    };
+    // A rule for every app needs no name.
+    assert!(!warns(&bench));
+    bench.edit("source-identity", pressed());
+    bench.edit("identity", typed("org.example.Chat"));
+    bench.edit("identity-add", pressed());
+    assert!(warns(&bench));
+    bench.edit("accept-likely-source", Change::Switched(true));
+    assert!(!warns(&bench));
+}
+
+#[test]
 fn an_app_that_sends_no_links_is_no_source() {
     let mut bench = Bench::on(Platform::Windows, |_| {});
     bench.press(Surface::TrayMenu, "settings", &[]);

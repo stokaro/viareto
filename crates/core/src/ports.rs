@@ -307,6 +307,12 @@ pub trait SourceApps {
     /// The app that the user chose by its file, with the identity that
     /// [`SourceApps::source`] gives it. It does not have to take links.
     fn source_at(&self, path: &Path) -> Option<App>;
+
+    /// Whether the desktop hides the sender of most links, so that the app is
+    /// a guess more often than not.
+    fn mostly_guesses(&self) -> bool {
+        false
+    }
 }
 
 /// Reads the modifier keys the user holds now.

@@ -333,6 +333,12 @@ impl SourceApps for System {
     fn source_at(&self, path: &Path) -> Option<App> {
         self.app_at(path)
     }
+
+    /// With systemd, Plasma starts the browser as a service of its own. Only
+    /// the apps that use GLib go over the bus and keep their name.
+    fn mostly_guesses(&self) -> bool {
+        self.is_plasma
+    }
 }
 
 #[cfg(test)]

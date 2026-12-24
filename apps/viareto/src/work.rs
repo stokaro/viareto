@@ -289,6 +289,8 @@ pub struct Seen {
     pub at_login: Option<AtLogin>,
     /// Why nobody can tell which keys the user holds during a click.
     pub keys_unknown: Option<String>,
+    /// The desktop names only a few of the apps that links come from.
+    pub mostly_guesses: bool,
     pub problem: Option<String>,
 }
 
@@ -496,6 +498,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             Availability::Available(_) => None,
             Availability::Unavailable(why) => Some(why.to_string()),
         },
+        mostly_guesses: desk.source_apps.mostly_guesses(),
         problem,
     }
 }
