@@ -1,0 +1,278 @@
+//! Pictures of the windows as each system draws them, with a list that says
+//! where they come from. The tests of the shells take them.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{Value, json};
+
+use crate::container::{self, Container, has_failed};
+use crate::{Result, cargo_command, git, package, read, target_folder};
+
+/// The desktops for Linux, and the name of each in a picture.
+const DESKTOPS: [(&str, &str); 2] = [("gnome", "linux-gnome"), ("plasma", "linux-kde")];
+const IMAGE: &str = "fedora:45";
+const SCRIPT: (&str, &str) = ("capture.sh", include_str!("package/capture.sh"));
+
+/// The pictures of one system.
+struct Taken {
+    /// Goes into the name of the list.
+    name: String,
+    system: String,
+    desktop: Option<String>,
+    /// What the tests said, with the file of each picture on a line.
+    said: String,
+}
+
+pub fn capture(root: &Path) -> Result<()> {
+    let folder = target_folder(root).join("gui-capture");
+    fs::create_dir_all(&folder)?;
+    let taken = if cfg!(target_os = "macos") {
+        vec![on_macos(root, &folder)?]
+    } else if cfg!(windows) {
+        vec![on_windows(root, &folder)?]
+    } else {
+        on_linux(root, &folder)?
+    };
+    let origin = json!({
+        "revision": git(root, &["rev-parse", "HEAD"])?,
+        "dirty": !git(root, &["status", "--porcelain"])?.is_empty(),
+    });
+    for taken in taken {
+        let list = list(&taken, &origin, &folder)?;
+        let count = list["pictures"].as_array().map_or(0, Vec::len);
+        let file = folder.join(format!("{}.json", taken.name));
+        fs::write(&file, serde_json::to_string_pretty(&list)? + "\n")?;
+        println!("{}: {count} pictures, {}", taken.system, file.display());
+    }
+    Ok(())
+}
+
+fn is_for_tests() -> bool {
+    std::env::var_os("VIARETO_TEST_SCREEN").is_some()
+}
+
+/// Runs the test of a shell that takes pictures, and returns what it prints.
+fn test(root: &Path, package: &str, name: &str, arguments: &[&str]) -> Result<String> {
+    let mut command = cargo_command();
+    command
+        .current_dir(root)
+        .args(["test", "--locked", "--all-features", "--package", package])
+        .args(["--test", name, "--"])
+        .args(arguments)
+        .stderr(Stdio::inherit());
+    read(&mut command)
+}
+
+/// The windows are photographed where the user does not see them. Only the menu
+/// needs a screen that nobody uses.
+fn on_macos(root: &Path, folder: &Path) -> Result<Taken> {
+    let to = folder.display().to_string();
+    let mut said = test(root, "viareto", "windows", &["pictures", &to])?;
+    said += "\n";
+    said += &test(root, "viareto-platform-macos", "shell", &["pictures", &to])?;
+    if is_for_tests() {
+        let dark = read(Command::new("defaults").args(["read", "-g", "AppleInterfaceStyle"]));
+        let look = if dark.is_ok() { "dark" } else { "light" };
+        let menu = folder.join(format!("menu/macos-menu-{look}.png"));
+        let menu = menu.display().to_string();
+        test(root, "viareto", "windows", &["menu", &menu])?;
+        said += &format!("\n{menu}");
+    }
+    let version = read(Command::new("sw_vers").arg("-productVersion"))?;
+    Ok(Taken {
+        name: "macos".to_owned(),
+        system: format!("macOS {version}"),
+        desktop: None,
+        said,
+    })
+}
+
+/// The windows have the colors that the user chose for the apps of Windows.
+fn on_windows(root: &Path, folder: &Path) -> Result<Taken> {
+    if !is_for_tests() {
+        return Err(
+            "the pictures need the screen and the keyboard, and VIARETO_TEST_SCREEN".into(),
+        );
+    }
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let light = read(Command::new("reg").args(["query", key, "/v", "AppsUseLightTheme"]));
+    let is_dark = light.is_ok_and(|value| value.ends_with("0x0"));
+    let look = if is_dark { "dark" } else { "light" };
+    let to = folder.display().to_string();
+    let arguments = ["pictures", &to, look];
+    Ok(Taken {
+        name: format!("windows-{look}"),
+        system: read(Command::new("cmd").args(["/c", "ver"]))?
+            .trim()
+            .to_owned(),
+        desktop: None,
+        said: test(root, "viareto-platform-windows", "shell", &arguments)?,
+    })
+}
+
+/// A desktop of its own draws the windows, with its panel around them.
+fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
+    let platform = container::platform(std::env::consts::ARCH)?;
+    let program = program(root)?;
+    let checks = folder.join("checks");
+    fs::create_dir_all(&checks)?;
+    for (name, text) in [SCRIPT, container::SESSION, container::DESKTOP] {
+        fs::write(checks.join(name), text)?;
+    }
+    fs::copy(program, checks.join("pictures"))?;
+    let mut all = Vec::new();
+    for (desktop, name) in DESKTOPS {
+        let command = ["/checks/capture.sh", desktop, name];
+        let container = Container::new(IMAGE, platform, &command)?;
+        container.put(&checks, "/checks")?;
+        let said = container.run()?;
+        let kept = folder.join(format!("{name}-kept"));
+        if kept.exists() {
+            fs::remove_dir_all(&kept)?;
+        }
+        container.keep(&kept)?;
+        if has_failed(&said) {
+            return Err(format!("{said}\nsee {}", kept.display()).into());
+        }
+        for picture in pictures(&said) {
+            let to = folder.join(&picture);
+            fs::create_dir_all(to.parent().ok_or("a picture has no folder")?)?;
+            fs::copy(kept.join("pictures").join(&picture), to)?;
+        }
+        fs::remove_dir_all(&kept)?;
+        let after = |word: &str| {
+            let mut lines = said.lines();
+            lines.find_map(|line| line.strip_prefix(word).map(str::to_owned))
+        };
+        all.push(Taken {
+            name: name.to_owned(),
+            system: after("system ").ok_or("the container does not say what it is")?,
+            desktop: after("desktop "),
+            said,
+        });
+    }
+    fs::remove_dir_all(&checks)?;
+    Ok(all)
+}
+
+/// Builds the test of the shell for Linux and returns where it is.
+fn program(root: &Path) -> Result<PathBuf> {
+    let messages = read(
+        cargo_command()
+            .current_dir(root)
+            .args(["test", "--locked", "--all-features", "--no-run"])
+            .args(["--package", "viareto-platform-linux", "--test", "shell"])
+            .args(["--message-format", "json-render-diagnostics"])
+            .stderr(Stdio::inherit()),
+    )?;
+    let mut programs = messages.lines().filter_map(|line| {
+        let message: Value = serde_json::from_str(line).ok()?;
+        let program = message["executable"].as_str()?;
+        (message["target"]["name"] == "shell").then(|| PathBuf::from(program))
+    });
+    Ok(programs
+        .next_back()
+        .ok_or("cargo names no test of the shell")?)
+}
+
+/// The pictures that a test names, each below the folder of its topic.
+fn pictures(said: &str) -> Vec<PathBuf> {
+    let lines = said.lines().map(|line| line.trim_end().replace('\\', "/"));
+    let files = lines.filter(|line| line.ends_with(".png"));
+    let files = files.filter_map(|file| {
+        let mut parts = file.rsplitn(3, '/');
+        let (name, topic) = (parts.next()?, parts.next()?);
+        Some(Path::new(topic).join(name))
+    });
+    files.collect()
+}
+
+fn list(taken: &Taken, origin: &Value, folder: &Path) -> Result<Value> {
+    let mut scale = None;
+    for line in taken.said.lines() {
+        if let Some(number) = line.strip_prefix("scale ") {
+            scale = Some(number.trim().parse::<f64>()?);
+        }
+    }
+    let mut entries = Vec::new();
+    for picture in pictures(&taken.said) {
+        let file = folder.join(&picture);
+        let [width, height] =
+            size(&fs::read(&file)?).ok_or_else(|| format!("{} is no picture", file.display()))?;
+        let name = picture.with_extension("");
+        let name = name.to_string_lossy();
+        let mut looks = ["light", "dark"].into_iter();
+        let look = looks.find(|look| name.ends_with(look));
+        entries.push(json!({
+            "file": picture.to_string_lossy().replace('\\', "/"),
+            "look": look,
+            "width": width,
+            "height": height,
+            "sha256": package::hash(&file)?,
+        }));
+    }
+    if entries.is_empty() {
+        return Err(format!("{} has no pictures", taken.system).into());
+    }
+    Ok(json!({
+        "system": taken.system,
+        "desktop": taken.desktop,
+        "architecture": std::env::consts::ARCH,
+        "scale": scale,
+        "origin": origin,
+        "pictures": entries,
+    }))
+}
+
+/// The width and the height of a PNG file, which its first part has.
+fn size(content: &[u8]) -> Option<[u32; 2]> {
+    let rest = content.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    let number = |at: usize| Some(u32::from_be_bytes(rest.get(at..at + 4)?.try_into().ok()?));
+    (rest.get(4..8)? == b"IHDR").then_some(())?;
+    Some([number(8)?, number(12)?])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_named_below_its_topic() {
+        let said = "scale 2\nC:\\work\\gui-capture\\menu\\windows-light.png\r\n\
+                    /kept/pictures/settings/linux-kde-general-dark.png\nshared: []\n";
+        let wanted = [
+            "menu/windows-light.png",
+            "settings/linux-kde-general-dark.png",
+        ];
+        assert_eq!(pictures(said), wanted.map(PathBuf::from));
+    }
+
+    #[test]
+    fn the_list_says_where_a_picture_comes_from() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut picture = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        picture.extend([0, 0, 1, 2, 0, 0, 0, 9]);
+        fs::create_dir(folder.path().join("menu")).unwrap();
+        fs::write(folder.path().join("menu/macos-dark.png"), picture).unwrap();
+        let mut taken = Taken {
+            name: "macos".to_owned(),
+            system: "macOS 15.8.3".to_owned(),
+            desktop: None,
+            said: "/x/menu/macos-dark.png\nscale 1.5".to_owned(),
+        };
+        let origin = json!({ "revision": "abc", "dirty": false });
+        let written = list(&taken, &origin, folder.path()).unwrap();
+        assert_eq!(written["scale"], 1.5);
+        assert_eq!(written["origin"], origin);
+        let entry = &written["pictures"][0];
+        assert_eq!(
+            (&entry["width"], &entry["height"]),
+            (&json!(258), &json!(9))
+        );
+        assert_eq!(entry["look"], "dark");
+        taken.said = String::new();
+        assert!(list(&taken, &origin, folder.path()).is_err());
+    }
+}

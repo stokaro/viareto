@@ -55,18 +55,6 @@ fedora_tools() {
     fedora_install appstream dbus-daemon dejavu-sans-fonts desktop-file-utils findutils glib2 procps-ng \
         rpmlint shared-mime-info xdg-utils xorg-x11-server-Xvfb xorg-x11-xauth util-linux
 }
-fedora_desktop() {
-    case $session in
-    gnome) set -- gnome-shell ;;
-    plasma) set -- grim kde-cli-tools kwin-wayland plasma-workspace sway ;;
-    esac
-    # Without a graphics card, Mesa draws with the processor.
-    fedora_install "$@" dbus-daemon dbus-tools glib2 libcap mesa-dri-drivers mesa-libEGL mesa-libgbm \
-        procps-ng python3-dbusmock util-linux xdg-utils || return 1
-    # A container may not raise the priority of a program, and then these would
-    # not start.
-    [ "$session" != plasma ] || setcap -r "$(command -v kwin_wayland)" "$(command -v sway)"
-}
 fedora_remove() { dnf remove -qy --no-autoremove viareto; }
 fedora_files() { rpm -ql viareto; }
 fedora_content() { fedora_files; }
@@ -182,7 +170,7 @@ fi
 
 step "install" ${family}_install "$package" || exit 1
 if [ "$session" != x11 ]; then
-    step "the desktop" ${family}_desktop || exit 1
+    step "the desktop" sh "$here/desktop.sh" "$session" || exit 1
     step "two browsers and a user" prepare || exit 1
     click package
     exit 0

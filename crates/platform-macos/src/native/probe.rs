@@ -839,6 +839,11 @@ impl Probe {
         save(&picture, file)
     }
 
+    /// How many pixels a point of the screen has.
+    pub fn scale(&self) -> f64 {
+        NSScreen::mainScreen(self.mtm).map_or(1.0, |screen| screen.backingScaleFactor())
+    }
+
     /// Draws a picture of the shell into a PNG file.
     pub fn icon(&self, icon: &Icon, size: f64, file: &Path) -> std::io::Result<()> {
         let missing = || std::io::Error::other("the picture cannot be drawn");

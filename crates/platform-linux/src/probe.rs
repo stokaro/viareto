@@ -47,6 +47,14 @@ impl Probe {
         });
     }
 
+    /// How many pixels a point of the screen has.
+    pub fn scale(&self) -> i32 {
+        let monitors = gtk::gdk::Display::default().map(|display| display.monitors());
+        let first =
+            monitors.and_then(|monitors| monitors.item(0)?.downcast::<gtk::gdk::Monitor>().ok());
+        first.map_or(1, |monitor| monitor.scale_factor())
+    }
+
     fn window(&self, surface: Surface) -> Option<gtk::Window> {
         shell::with(|state| {
             if surface == Surface::Picker {

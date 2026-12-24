@@ -4,13 +4,14 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::Command;
 use std::thread;
 
 use serde_json::{Value, json};
 
-use super::{find, folder, hash, macos, name_of, read, target, windows};
+use super::{find, folder, hash, macos, name_of, target, windows};
 use crate::bundle::OLDEST;
+use crate::container::{self, Container, has_failed, said};
 use crate::{Options, Result};
 
 /// The ends of the names of the packages for Linux.
@@ -38,9 +39,10 @@ const SYSTEMS: [(&str, &str, &str); 8] = [
 /// A rule for a second browser, and one for a browser that is not there.
 const SETTINGS: &str = include_str!("settings.json");
 
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
+    container::SESSION,
+    container::DESKTOP,
     ("settings.json", SETTINGS),
-    ("session.sh", include_str!("session.sh")),
     ("verify.sh", include_str!("verify.sh")),
     ("click.sh", include_str!("click.sh")),
 ];
@@ -171,14 +173,8 @@ fn on_this_mac(folder: &Path) -> Result<Report> {
     this_machine(&package, said(&output?), &kept)
 }
 
-/// `docker` follows its own settings, such as `DOCKER_CONTEXT`. The files are
-/// copied, so the containers can be on another machine.
 fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
-    let platform = match target.split('-').next() {
-        Some("x86_64") => "linux/amd64",
-        Some("aarch64") => "linux/arm64",
-        _ => return Err(format!("{target} has no containers").into()),
-    };
+    let platform = container::platform(target)?;
     let mut packages = Vec::new();
     for (image, end, session) in SYSTEMS {
         packages.push((image, session, find(folder, end)?));
@@ -207,7 +203,7 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
     Ok(reports)
 }
 
-/// Runs the checks in a container of their own, which goes away afterward.
+/// Runs the checks in a container of their own.
 fn inside(
     image: &'static str,
     session: &str,
@@ -217,64 +213,24 @@ fn inside(
     kept: &Path,
 ) -> Result<Report> {
     let name = name_of(package)?;
-    let container = read(
-        Command::new("docker")
-            .args(["create", "--quiet", "--platform", platform, image])
-            .args(["sh", "/checks/verify.sh"])
-            .arg(format!("/checks/{name}"))
-            .args([env!("CARGO_PKG_VERSION"), session]),
-    )?;
-    let text = fill_and_run(&container, checks, package, &name);
-    if text.as_ref().is_ok_and(|text| has_failed(text)) {
+    let place = format!("/checks/{name}");
+    let version = env!("CARGO_PKG_VERSION");
+    let command = ["/checks/verify.sh", &place, version, session];
+    let container = Container::new(image, platform, &command)?;
+    container.put(checks, "/checks")?;
+    container.put(package, &place)?;
+    let text = container.run()?;
+    if has_failed(&text) {
         let end = package.extension().unwrap_or_default().display();
-        let name = format!("{}-{session}-{end}", image.replace(['/', ':'], "-"));
         fs::create_dir_all(kept)?;
-        let _ = Command::new("docker")
-            .args(["cp", "--quiet", &format!("{container}:/kept")])
-            .arg(kept.join(name))
-            .status();
+        let image = image.replace(['/', ':'], "-");
+        container.keep(&kept.join(format!("{image}-{session}-{end}")))?;
     }
-    let _ = Command::new("docker")
-        .args(["rm", "--force", "--volumes", &container])
-        .stdout(Stdio::null())
-        .status();
     Ok(Report {
         place: image,
         package: name,
-        text: text?,
+        text,
     })
-}
-
-fn fill_and_run(container: &str, checks: &Path, package: &Path, name: &str) -> Result<String> {
-    for (from, to) in [(checks, "/checks"), (package, &*format!("/checks/{name}"))] {
-        read(
-            Command::new("docker")
-                .arg("cp")
-                .arg(from)
-                .arg(format!("{container}:{to}")),
-        )?;
-    }
-    let output = Command::new("docker")
-        .args(["start", "--attach", container])
-        .output()?;
-    Ok(said(&output))
-}
-
-/// The lines of the checks, and one more when they did not come to the end.
-fn said(output: &Output) -> String {
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.status.success() {
-        text.push_str(&format!(
-            "FAILED to the end, {}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    text
-}
-
-fn has_failed(text: &str) -> bool {
-    text.lines().any(|line| line.starts_with("FAILED "))
 }
 
 fn result(report: &Report) -> Value {
