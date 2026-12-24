@@ -51,7 +51,7 @@ has_only_the_application() {
 programs() { find "$app" -path '*/MacOS/*' -type f; }
 is_for_both() {
     programs >"$work/programs"
-    is "$(wc -l <"$work/programs" | tr -d ' ')" 3 || return 1
+    is "$(wc -l <"$work/programs" | tr -d ' ')" 4 || return 1
     while read -r program; do
         is "$(lipo -archs "$program" | tr ' ' '\n' | sort | tr '\n' ' ')" "arm64 x86_64 " || return 1
         minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}' | tr '\n' ' ')

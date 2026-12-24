@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 63 | 8 | 0 |
+| macOS | 64 | 7 | 0 |
 | Windows | 61 | 5 | 5 |
-| Linux | 61 | 5 | 5 |
+| Linux | 62 | 4 | 5 |
 
 ## Routing links
 
@@ -115,7 +115,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | --- | --- | --- | --- | --- |
 | Start at login<br>`integration.launch-at-login` | An option starts the app at login, so links are routed without a delay. | Built: Login item service | Built: Startup entry of the user | Built: XDG autostart entry, which the desktop's portal writes for a sandbox |
 | Take a page handed over from another device<br>`integration.handoff` | A page handed over from an iPhone, iPad or another Mac opens through the router. | Built: Web browsing user activity | Not available: Handoff exists only between Apple devices | Not available: Handoff exists only between Apple devices |
-| Send a link from another app's share menu<br>`integration.share` | A share extension sends links from any app's share menu to the router. | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share extension | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): Share target, which needs a packaged app identity | Planned ([#38](https://github.com/stokaro/viareto/issues/38)): A share plugin on KDE Plasma; other desktops have no share menu |
+| Send a link from another app's share menu<br>`integration.share` | A share extension sends links from any app's share menu to the router. | Built: Share extension, which the user turns on in System Settings | Planned ([#179](https://github.com/stokaro/viareto/issues/179)): Share target, which needs a packaged app identity | Built: A share plugin on KDE Plasma; other desktops have no share menu |
 | Open the links in selected text<br>`integration.services` | Two system services open the links in selected text: directly, and with the prompt. | Built: Services menu entries | Not available: Windows has no system menu that hands selected text to another app | Not available: No desktop has a system menu that hands selected text to another app |
 | Send a page or link from inside a browser<br>`integration.browser-extension` | A toolbar button and context menu items in a browser extension send the current page or a link to the router. An option forces the prompt for them. | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Safari and for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers | Planned ([#34](https://github.com/stokaro/viareto/issues/34)): Extensions for Chromium and Firefox browsers |
 | Take commands through a URL scheme<br>`integration.url-scheme` | A URL scheme opens one or more links, optionally with the prompt, in a given app, a profile or a private window, and can start the default browser. | Built: Scheme in the application's property list | Built: Protocol registration | Built: Scheme handler in the desktop entry |
