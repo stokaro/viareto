@@ -473,8 +473,21 @@ impl Window {
 
     fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let mut rows =
-            vec![primary(settings, &list, seen).help("Opens every link that no rule handles.")];
+        let help = match settings.focus() {
+            Some(focus) => {
+                let before = focus.before.as_ref();
+                let before = before.map_or_else(
+                    || "the first browser of the list".to_owned(),
+                    |target| place::stored(target, seen).name,
+                );
+                format!(
+                    "Opens every link that no rule handles. A Focus has chosen it. When the \
+                     Focus ends, it is {before} again."
+                )
+            }
+            None => "Opens every link that no rule handles.".to_owned(),
+        };
+        let mut rows = vec![primary(settings, &list, seen).help(&help)];
         let label = "Alternative browser";
         rows.extend(match &seen.keys_unknown {
             None => vec![
@@ -1444,6 +1457,33 @@ mod tests {
                 "{feature}"
             );
         }
+    }
+
+    #[test]
+    fn the_primary_browser_says_when_a_focus_has_chosen_it() {
+        use viareto_core::ports::Catalog as _;
+        use viareto_core::ports::fake::FakeSystem;
+
+        let seen = Seen {
+            browsers: FakeSystem::with_browsers().browsers().unwrap(),
+            ..Seen::default()
+        };
+        let help = |settings: &Settings| {
+            let sections = Window::new(None).browsers(settings, &seen, Platform::Macos);
+            let mut rows = sections.into_iter().flat_map(|section| section.rows);
+            let row = rows.find(|row| row.key == Key::from(PRIMARY)).unwrap();
+            row.help.unwrap()
+        };
+        let mut settings = Settings {
+            primary: Some(Target::browser("firefox")),
+            ..Settings::default()
+        };
+        assert!(!help(&settings).contains("Focus"));
+        settings.begin_focus(Target::Prompt);
+        assert!(help(&settings).ends_with("When the Focus ends, it is Firefox again."));
+        // The user has chosen something else since then.
+        settings.primary = Some(Target::browser("firefox"));
+        assert!(!help(&settings).contains("Focus"));
     }
 
     /// The names of all settings, with the objects opened up.

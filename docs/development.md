@@ -4,7 +4,7 @@
 
 Install [rustup](https://rustup.rs). The repository pins Rust **1.100.1** in `rust-toolchain.toml`; rustup selects it, with Clippy and rustfmt.
 
-The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. The macOS shell needs the macOS SDK. The Windows shell needs the files of WinUI beside the program:
+The CLI and the desktop program need a C compiler on every platform, for SQLite and the engine for scripts, and on Linux for the TLS library. The core needs none. The macOS shell needs the macOS SDK, and `cargo xtask bundle` needs Xcode itself: its command line tools lack `appintentsmetadataprocessor`, which describes the actions for Shortcuts. Xcode 16.4, 26.6 and 27.2 work. The Windows shell needs the files of WinUI beside the program:
 
 ```sh
 cargo xtask windows-runtime       # once, and again when its version changes
@@ -150,7 +150,7 @@ cargo xtask verify-package
 
 CI does the same for each pull request and keeps the image for 14 days. No developer signed it, so macOS refuses to open it after a download. To run it all the same, drag it to Applications, open it once, and choose **Open Anyway** in System Settings, Privacy & Security.
 
-`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extensions for Safari and the share menu, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
+`verify-package` looks into the image: the architectures, the oldest macOS, what the application declares, the extensions for Safari, the share menu and Shortcuts, the licenses and the signature. With `VIARETO_TEST_SCREEN` set it also puts the application into `/Applications`, opens links with it, puts the new build over an older one and removes it. Do not set it on a computer that somebody uses. The result is `viareto-universal-apple-darwin.evidence.json` beside the image.
 
 These variables sign the image. The end of the name says what is missing: `-unsigned`, or `-not-notarized` when only the first one is set.
 
@@ -228,8 +228,9 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `route LINK...` | Where each link would go, what changed it and why | `decisions`, one per link in the order given, and `events` |
 | `clean LINK...` | The cleaned links, one per line | `links` with `link`, `cleaned` and `removed` |
 | `expand LINK...` | Where shortened links lead, one per line | `links` with `link`, `expanded`, `steps` and `error` |
-| `browsers` | Name and identity of the installed browsers and their profiles | `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
-| `primary`, `alternative`, and both with `set` | The browser, after the change | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too |
+| `browsers` | Name and identity of the installed browsers and their profiles | `choices`, the list of the settings in its order, with `name`, `target` and `shown`; `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
+| `primary`, `alternative`, and both with `set` | The browser, after the change | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too. During a focus `primary` has `focus` with the browser from `before` |
+| `focus begin`, `focus end` | The primary browser, after the change. `begin` takes the options of `primary set`, `end` brings the browser from before back | As `primary` |
 | `default-browser` | The app that opens web links | `is_viareto`, `http`, `https`, `current` with its identity, and `name`. While it is Viareto, `before` has the identity of the default browser from before |
 | `default-browser set` | What is left to do. On macOS it fails, because the system asks only in the name of the application | `next`: `done`, `consent`, `settings` or `command`, and the `command` |
 | `default-browser remove` | That it was done. On Linux the browser from before is the default one again, or the primary browser when that is gone. On Windows the user chooses another one at the next link. On macOS it fails and names the place in System Settings | `registered` |
@@ -240,7 +241,7 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `settings export` | A [settings file](settings.md#moving-settings) | The same. With `--to`, `file` |
 | `settings import FILE` | What came with the file | `rules`, `automations_to_confirm`, `platform` |
 | `settings reset` | What was deleted | `deleted` |
-| `context FILE` | What an [automation](automation.md) got to know about a link | The fields of the file |
+| `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
 | `features`, `doctor` | See below | `features`; the platform and the totals |
 

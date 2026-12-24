@@ -19,7 +19,7 @@ One Rust core, one toolkit-free description of every surface (`viareto-ui-model`
 
 The application holds all state. It sends a shell a description (pages, rows, controls, tables, menu items, the picker's entries) and gets events back. A shell has no logic and no dependency on the core, so the shells cannot drift apart in behavior and a new one is a renderer.
 
-Two parts of macOS cannot be written in Rust: Shortcuts actions and Focus filters need the App Intents framework, which is Swift only. They get a small Swift extension that talks to the running application ([#36](https://github.com/stokaro/viareto/issues/36)). Nothing else uses Swift.
+Two parts of macOS cannot be written in Rust: Shortcuts actions and Focus filters need the App Intents framework, which is Swift only. They get a small [Swift extension](../shortcuts.md) that talks to the running application ([#36](https://github.com/stokaro/viareto/issues/36)). Nothing else uses Swift.
 
 ## Why not one toolkit
 

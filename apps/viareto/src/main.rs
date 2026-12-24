@@ -9,6 +9,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+#[cfg(target_os = "macos")]
+mod calls;
 mod click;
 mod desktop;
 #[cfg(windows)]
