@@ -14,7 +14,7 @@ struct OpenLinks: AppIntent {
         "Opens links in the browser, the profile or the private window that you choose. The rules of Viareto are not asked."
     )
 
-    @Parameter(title: "Links")
+    @Parameter(title: "Links", inputConnectionBehavior: .connectToPreviousIntentResult)
     var links: [URL]
 
     @Parameter(title: "Browser", optionsProvider: Places())
@@ -140,7 +140,7 @@ struct CleanLinks: AppIntent {
         "Takes the parameters out of links that only follow the reader. Other links stay as they are."
     )
 
-    @Parameter(title: "Links")
+    @Parameter(title: "Links", inputConnectionBehavior: .connectToPreviousIntentResult)
     var links: [URL]
 
     static var parameterSummary: some ParameterSummary {
@@ -167,7 +167,10 @@ struct ReadContext: AppIntent {
         "A shortcut that a rule of Viareto runs gets a file as its input. This action gives you the link in it, the app with the click, and what else is known."
     )
 
-    @Parameter(title: "File", supportedTypeIdentifiers: ["public.json", "public.data"])
+    @Parameter(
+        title: "File",
+        supportedTypeIdentifiers: ["public.json", "public.data"],
+        inputConnectionBehavior: .connectToPreviousIntentResult)
     var file: IntentFile
 
     static var parameterSummary: some ParameterSummary {
