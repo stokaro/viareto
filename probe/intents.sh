@@ -1,7 +1,23 @@
 #!/bin/bash
-[ -n "$GITHUB_ACTIONS" ] || exit 1
+[ -n "$GITHUB_ACTIONS" ] || exit 1; set -- ${1:-short}
 mkdir -p pics; lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }; sw_vers -productVersion; xcodebuild -version
 n=0; shot() { n=$((n+1)); lim 20 screencapture -x pics/$(printf %02d $n)-$1.png; }
+python3 - <<'P'
+import re
+p = "crates/platform-macos/shortcuts/Browsers.swift"; s = open(p).read()
+s = s.replace("import Foundation\n", "import Foundation\nimport OSLog\n\nlet trial = Logger(subsystem: \"com.stokaro.viareto\", category: \"trial\")\n", 1)
+def log(head, text):
+    global s
+    assert s.count(head) == 1, head; s = s.replace(head, head + "\n        trial.notice(\"TRIAL " + text + "\")")
+log("func entities(for identifiers: [String]) async throws -> [Browser] {", "for \\(identifiers.joined(separator: \",\"), privacy: .public)")
+log("func entities(matching text: String) async throws -> [Browser] {", "matching \\(text, privacy: .public)")
+log("func suggestedEntities() async throws -> [Browser] {", "suggested")
+log("let document: Document = try await Application.run([\"browsers\"])", "got \\(document.choices.count, privacy: .public)")
+s = s.replace("func entities(for identifiers: [String]) async throws -> [Browser] {\n        trial", "func entities(for identifiers: [String]) async throws -> [Browser] {\n        trial", 1)
+s = s.replace("try await Self.all(shownOnly", "return try await Self.all(shownOnly")
+open(p, "w").write(s)
+P
+defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false; killall WindowManager 2>/dev/null
 cargo xtask bundle > pics/bundle.log 2>&1 || { tail -30 pics/bundle.log; exit 1; }
 APP=/Applications/Viareto.app; ditto target/bundle/Viareto.app $APP; CLI=$APP/Contents/MacOS/viareto-cli
 D="$HOME/Library/Application Support/Viareto"; mkdir -p "$D"; echo '{"welcomed":true}' > "$D/memory.json"
@@ -46,6 +62,7 @@ if sys.argv[1] == "learn":
     pk, = c.execute("select max(Z_PK) from ZSHORTCUT where ZNAME is not null").fetchone()
     v = plistlib.loads(c.execute("select ZDATA from ZSHORTCUTACTIONS where ZSHORTCUT=?", (pk,)).fetchone()[0])[0]["WFWorkflowActionParameters"].get("browser")
     print("learned", v)
+    print("whole", plistlib.loads(c.execute("select ZDATA from ZSHORTCUTACTIONS where ZSHORTCUT=?", (pk,)).fetchone()[0]))
     if "firefox" in str(v): plistlib.dump(v, open("entity.plist", "wb"))
     sys.exit()
 what, *rest = sys.argv[1:]; links = ["https://a.example/one?x=1&utm_source=mail", "https://a.example/two"]
@@ -76,12 +93,13 @@ let at = CGPoint(x: b.width * a[0], y: b.height * a[1])
 for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(150000) }
 SW
 swiftc -o click click.swift 2>&1 | grep error
-case $(sw_vers -productVersion) in 15*) AT="0.653:0.33 0.653:0.353 0.697:0.335 0.637:0.627 0.80:0.565"; TOKEN="0.32 0.177"; ROW="0.226 0.34";; *) AT="0.60:0.305 0.60:0.328 0.631:0.625"; TOKEN="0.184 0.195"; ROW="0.097 0.319";; esac
+case $(sw_vers -productVersion) in 15*) AT="0.653:0.33 0.653:0.353 0.697:0.335 0.637:0.627 0.80:0.565 0.638:0.528 0.705:0.543"; TOKEN="0.32 0.177"; ROW="0.226 0.34";; *) AT="0.60:0.305 0.60:0.328 0.631:0.625 0.631:0.592 0.631:0.493"; TOKEN="0.184 0.195"; ROW="0.097 0.319";; esac
 key() { lim 20 osascript -e "tell application \"System Events\" to key code $1"; sleep 1; }
 echo "== learn"; python3 fill.py open com.example.fake; open "shortcuts://open-shortcut?name=New%20Shortcut"; sleep 8; front Shortcuts; ./click $TOKEN; sleep 4; shot learn; lim 20 osascript -e 'tell application "System Events" to keystroke "Firefox"'; sleep 2; shot learn; ./click $ROW; sleep 3; shot learn; lim 20 osascript -e 'tell application "Shortcuts" to quit'; sleep 5; python3 fill.py learn
 NAME=$(shortcuts list | head -1)
-go() { python3 fill.py "$@"; echo "== $*"; rm -f out.txt; : > "$log"; lim 40 shortcuts run "$NAME" $INPUT --output-path out.txt & P=$!; for i in 1 2 3 4 5; do for s in 1 2 3; do sleep 1; kill -0 $P 2>/dev/null || break 2; done; shot $1-asks; for at in $AT; do ./click ${at%:*} ${at#*:}; done; done; wait $P; echo "exit $?"; for o in out*; do [ -e "$o" ] && { echo "[$o]"; cat "$o"; echo; }; done; rm -f out*; sleep 2; cat "$log"; }
+go() { [ $1 = as-it-is ] || python3 fill.py "$@"; echo "== $* $(date +%T)"; rm -rf out*; : > "$log"; lim 40 shortcuts run "$NAME" $INPUT --output-path out.txt & P=$!; for i in 1 2 3 4 5; do for s in 1 2 3; do sleep 1; kill -0 $P 2>/dev/null || break 2; done; shot $1-asks; for at in $AT; do ./click ${at%:*} ${at#*:}; done; done; wait $P; echo "exit $?"; for o in out*; do [ -e "$o" ] && { echo "[$o]"; cat "$o"; echo; }; done; rm -rf out*; sleep 2; cat "$log"; }
 primary() { $CLI primary; }
+if [ $1 = short ]; then sudo log config --mode "level:debug" --subsystem com.apple.appintents; sudo log config --mode "level:debug" --subsystem com.apple.shortcuts; go as-it-is; go set com.google.Chrome; primary; go startthis com.example.fake; go clean; INPUT="--input-path context.json"; echo '{"schema_version":1,"opened":1798128282505,"link":"https://a.example/x","arrived":"https://a.example/x?utm_source=1","channel":"click","source":null,"keys":[],"rule":{"id":"a","name":"Read later"},"background":true}' > context.json; go contextlink; kill $L; exit 0; fi
 go get; go set com.google.Chrome; primary; go set private:com.google.Chrome; primary; go set picker; primary; go set com.example.fake; primary
 go set2 com.apple.Safari; $CLI alternative; go get2
 go open com.example.fake; go open com.example.fake background; go clean
