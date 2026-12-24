@@ -28,6 +28,9 @@ use super::{
     act, alert, files, form, images, is_hidden, list, press, recorder, report, table, text, with,
 };
 
+/// More than a window has, so that the search for one ends.
+const MOST_CONTROLS: usize = 500;
+
 pub struct Window {
     pub frame: Frame,
     window: Retained<NSWindow>,
@@ -484,6 +487,9 @@ impl Window {
                 focus.restore(&self.window, late);
             }
             fit(&self.window, root.fittingSize());
+            if is_new && old.is_some() {
+                start_at_the_first(&self.window, &root, !is_same);
+            }
             if let Some(scrolled) = scrolled.filter(|_| is_new && is_same) {
                 root.layoutSubtreeIfNeeded();
                 form::scroll_to(&root, scrolled);
@@ -696,12 +702,38 @@ fn fit(window: &NSWindow, size: NSSize) {
     window.setFrameTopLeftPoint(corner);
 }
 
+/// Tells the window where Tab starts. AppKit knows it for the first content
+/// of a window only: with other content Tab does nothing until the user has
+/// clicked a control. `takes_focus` gives the first control the focus as well,
+/// as when a window opens, unless the user is in the toolbar.
+fn start_at_the_first(window: &NSWindow, root: &NSView, takes_focus: bool) {
+    window.recalculateKeyViewLoop();
+    // The loop has the toolbar too, and may have it first.
+    // SAFETY: the views of the loop belong to the window.
+    let next = |view: &NSView| unsafe { view.nextValidKeyView() };
+    let first = std::iter::successors(next(root), |view| next(view))
+        .take(MOST_CONTROLS)
+        .find(|view| view.isDescendantOf(root));
+    window.setInitialFirstResponder(first.as_deref());
+    let is_free = window
+        .firstResponder()
+        .is_none_or(|responder| responder.downcast::<NSWindow>().is_ok());
+    if let Some(first) = first.filter(|_| takes_focus && is_free) {
+        window.makeFirstResponder(Some(&first));
+    }
+}
+
 /// The control with the focus, and what the user is doing in it.
 struct Focus {
     first: Option<Retained<NSResponder>>,
     key: Option<String>,
     /// The text as typed, with the selected part.
     typed: Option<(String, NSRange)>,
+}
+
+/// The key of the control with the focus.
+pub fn focused(window: &NSWindow) -> Option<String> {
+    Focus::of(window).key
 }
 
 impl Focus {

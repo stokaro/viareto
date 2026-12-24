@@ -360,6 +360,26 @@ impl Probe {
         }
     }
 
+    /// Presses Tab in the window and returns the control that has the focus.
+    pub fn tab(&self, surface: Surface) -> Option<String> {
+        const TAB: u16 = 48;
+        let window = self.front(surface)?;
+        let event = key_event(&window, NSEventType::KeyDown, TAB, "\t", &[], false)?;
+        window.sendEvent(&event);
+        self.focused(surface)
+    }
+
+    /// What a screen reader says about the control after its state.
+    pub fn help(&self, surface: Surface, key: &str) -> Option<String> {
+        let help = self.view(surface, key)?.accessibilityHelp()?;
+        Some(help.to_string())
+    }
+
+    /// The key of the control that has the focus.
+    pub fn focused(&self, surface: Surface) -> Option<String> {
+        super::window::focused(&*self.front(surface)?)
+    }
+
     /// Types into the control that has the focus.
     pub fn write(&self, surface: Surface, typed: &str) {
         let first = self

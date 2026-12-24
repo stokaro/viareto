@@ -696,6 +696,31 @@ fn copying_takes_the_link_and_closes_the_picker() {
 }
 
 #[test]
+fn the_question_names_the_site_for_a_screen_reader() {
+    let mut bench = Bench::asking();
+    for (links, question) in [
+        (&["https://a.example/secret"][..], "a.example"),
+        (&["https://a.example/1", "https://a.example/2"], "a.example"),
+        (&["https://a.example/", "https://b.example/"], "2 links"),
+    ] {
+        bench.click(links);
+        assert_eq!(
+            bench.picker().label,
+            format!("Choose a browser for {question}")
+        );
+        bench.choose("browser:firefox");
+    }
+
+    // It is the title of a window as well, which others can see.
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::Prompt);
+        settings.picker.link = false;
+    });
+    bench.click(&["https://a.example/"]);
+    assert_eq!(bench.picker().label, "Choose a browser for the link");
+}
+
+#[test]
 fn the_look_of_the_picker_follows_the_settings_at_once() {
     let mut bench = Bench::asking();
     bench.click(&["https://a.example/"]);

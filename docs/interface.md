@@ -187,3 +187,5 @@ Every description gets a serial number that no other description of the running 
 `audit` finds a control without a key or a label, a key that is used twice, a choice that is not in its list, and other descriptions that a shell could not draw. `samples` has one description per surface with every planned setting and command. `apps/viareto/tests/interface.rs` ties each record of the [feature ledger](parity.md) to its controls in the samples, or gives the reason why it needs none. Extend the samples and that map in the change that adds a feature.
 
 To try a shell without the application behind it, enable the crate's feature `samples`.
+
+The tests read the names, the roles and the help that a shell gives its controls. What a screen reader makes of them is in [accessibility.md](accessibility.md).
