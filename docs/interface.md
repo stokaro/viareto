@@ -136,7 +136,7 @@ The page Rules has the list of all rules in their order, each with a switch, its
 
 The editor works on a copy, and nothing changes before "Save". Closing it with changes asks whether to save them. It refuses a rule without a name or without a condition, and a regular expression that is not valid has the reason below its field while the user types. The explanation below the conditions covers the types that the rule uses. The sample link shows with every letter whether the rule matches and by which condition.
 
-An app comes from the system's own panel, as a destination and as the source of a click. The identity of a source app can be typed instead, for an app that is not installed here. The row for the source apps says where the system does not name the sender.
+An app comes from the system's own panel, as a destination and as the source of a click. The identity of a source app can be typed instead, for an app that is not installed here. A note names every app in the list that Viareto can only guess, such as a terminal in which a command opens a link, while the rule does not accept a guess. On Plasma most apps are a guess, so one note there speaks for all of them. GNOME and other desktops on Wayland do not say which window is in front, so there is no guess and no switch for it.
 
 The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. The row "Order" decides whether the rule comes before the desktop apps of the services or after them. A script of the rule has [its own window](#the-script-editor). What a rule has and the editor has no row for, such as the way a link has to come, stays as it is, and a note says so.
 

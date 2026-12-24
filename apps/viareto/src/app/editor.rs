@@ -5,15 +5,15 @@
 
 use std::path::PathBuf;
 
-use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
-use viareto_core::ports::{App, Place};
+use viareto_core::ports::{App, Guesses, Place};
 use viareto_core::request::{Channel, Confidence, Source, SourceApp};
 use viareto_core::rules::{
     Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
 };
+use viareto_core::senders;
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, Extra, OpenOptions, Target};
 use viareto_ui_model::{
@@ -24,10 +24,7 @@ use viareto_ui_model::{
 use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, arrival};
-use crate::work::Seen;
-
-/// The feature behind the list of apps.
-const SOURCE_APPS: &str = "rules.source-apps";
+use crate::work::{Asker, Seen};
 
 const NAME: &str = "name";
 const TARGET: &str = "target";
@@ -63,7 +60,7 @@ pub enum Wish {
     Close,
     Save(Box<Rule>),
     /// Finds out which app is at this path.
-    NameApp(PathBuf),
+    NameApp(PathBuf, Asker),
     EditScript,
 }
 
@@ -363,11 +360,13 @@ impl Editor {
         platform: Platform,
     ) -> (Content, Option<Dialog>) {
         let problems = self.result(seen).problems();
-        let mut sections = vec![self.what(settings, seen, &problems), self.links(&problems)];
-        if is_built(SOURCE_APPS, platform) || !self.draft.sources.is_empty() {
-            sections.push(self.apps_section(seen, platform));
-        }
-        sections.extend([self.options(seen), self.test()]);
+        let sections = vec![
+            self.what(settings, seen, &problems),
+            self.links(&problems),
+            self.apps_section(seen, platform),
+            self.options(seen),
+            self.test(),
+        ];
         let page = Page::new("rule", "Rule", sections);
         let form = Form {
             title: if self.rule.id.is_empty() {
@@ -545,36 +544,52 @@ impl Editor {
                 ..Items::default()
             }),
         )];
-        // On macOS the system names the app or says nothing.
-        if platform != Platform::Macos || self.draft.accept_likely_source {
+        let can_guess = seen.guesses != Guesses::Never;
+        if can_guess {
             rows.push(
                 Row::new(
                     LIKELY,
-                    "Also when the system only guesses the app",
+                    "Also when Viareto only guesses the app",
                     Control::Switch(self.draft.accept_likely_source),
                 )
                 .enabled(!self.draft.sources.is_empty()),
             );
         }
-        let words = match platform {
-            _ if !is_built(SOURCE_APPS, platform) => {
-                "Viareto does not see on this system yet which app a link comes from. The rule \
-                 applies to no link while an app is in this list."
-            }
-            Platform::Macos => {
-                "The rule then applies only to clicks in these apps. macOS does not name \
-                 terminals, or a program that opens a link with the open command."
-            }
-            Platform::Windows => {
-                "The rule then applies only to clicks in these apps. Windows does not name the \
-                 app that a link comes from, so Viareto can only guess it."
-            }
-            Platform::Linux => {
-                "The rule then applies only to clicks in these apps. Most desktops do not name \
-                 the app that a link comes from, so Viareto can only guess it."
-            }
-        };
-        Section::new(rows).title("Clicked In").note(words)
+        if !(can_guess && self.draft.accept_likely_source) {
+            rows.extend(self.unsure(seen, platform));
+        }
+        Section::new(rows).title("Clicked In").note(if can_guess {
+            "The rule then applies only to clicks in these apps. When the system does not name \
+             the app, Viareto takes the one in front as a guess."
+        } else {
+            "The rule then applies only to clicks in these apps. When the desktop does not name \
+             the app, the rule does not match."
+        })
+    }
+
+    /// Notes about the apps that the rule can miss.
+    fn unsure(&self, seen: &Seen, platform: Platform) -> Vec<Row> {
+        if seen.guesses == Guesses::Mostly && !self.draft.sources.is_empty() {
+            return vec![note(
+                "unsure",
+                "Links from most apps may not match".to_owned(),
+                Tone::Warning,
+                senders::WHY_MOSTLY,
+            )];
+        }
+        let sources = self.draft.sources.iter().enumerate();
+        let notes = sources.filter_map(|(index, source)| {
+            let file = seen.app(&source.app).map(|app| app.path.as_path());
+            let why = senders::why_unsure(&source.app, file, platform)?;
+            let name = app_name(&source.app, source.label.as_deref(), seen);
+            Some(note(
+                &format!("unsure/{index}"),
+                format!("Links from {name} may not match"),
+                Tone::Warning,
+                why,
+            ))
+        });
+        notes.collect()
     }
 
     fn options(&self, seen: &Seen) -> Section {
@@ -735,7 +750,11 @@ impl Editor {
                     && let Some(file) = files.first()
                 {
                     self.naming = Some(wanted);
-                    return Wish::NameApp(file.clone());
+                    let by = match wanted {
+                        Use::Target => Asker::Editor,
+                        Use::Source => Asker::Sources,
+                    };
+                    return Wish::NameApp(file.clone(), by);
                 }
             }
             _ => {}

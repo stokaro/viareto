@@ -3,8 +3,10 @@
 
 mod clipboard;
 mod front;
+mod kwin;
 mod login;
 mod registration;
+mod source;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -30,6 +32,7 @@ use crate::desktop::{self, Entry};
 use crate::found::{self, Found};
 use crate::mimeapps;
 use crate::profiles::DataFolder;
+use source::Process;
 
 const WEB: &str = "x-scheme-handler/https";
 
@@ -82,6 +85,7 @@ pub struct System {
     lists: Vec<PathBuf>,
     /// The programs that the session bus starts find the display.
     has_bus: bool,
+    is_plasma: bool,
     /// The right to come to the front that came with the click.
     activation_token: Option<String>,
 }
@@ -135,11 +139,10 @@ impl System {
             .map(|name| format!("{}-mimeapps.list", name.to_lowercase()))
             .collect();
         names.push("mimeapps.list".to_owned());
+        let desktops = desktops.to_string_lossy();
+        let is_plasma = desktops.split(':').any(|name| name == "KDE");
         // These two tell the bus where the display is when they start.
-        let has_bus = desktops
-            .to_string_lossy()
-            .split(':')
-            .any(|name| ["GNOME", "KDE"].contains(&name));
+        let has_bus = is_plasma || desktops.split(':').any(|name| name == "GNOME");
         let lists = config
             .iter()
             .cloned()
@@ -162,6 +165,7 @@ impl System {
             config,
             home,
             has_bus,
+            is_plasma,
             activation_token: activation_token(),
         }
     }
@@ -571,23 +575,13 @@ impl Session for System {
                 .find(|(found, _, _)| id == &AppId::new(found.as_str()))
                 .is_some_and(|(id, _, entry)| {
                     let program = entry.exec.first().and_then(|name| self.program(name));
-                    processes
-                        .iter()
-                        .any(|process| process.is_of(id, program.as_deref()))
+                    processes.iter().any(|process| {
+                        process.is_in_group_of(id) || process.is_program(program.as_deref())
+                    })
                 })
         };
         Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
     }
-}
-
-/// A process of this user.
-#[derive(Debug)]
-struct Process {
-    /// The name the program was started with.
-    name: Option<PathBuf>,
-    file: Option<PathBuf>,
-    /// The last part of its control group, which desktops name after the app.
-    group: String,
 }
 
 fn processes() -> Vec<Process> {
@@ -596,57 +590,12 @@ fn processes() -> Vec<Process> {
     };
     entries
         .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.as_encoded_bytes().iter().all(u8::is_ascii_digit)
         })
-        .filter_map(|path| {
-            let arguments = fs::read(path.join("cmdline")).ok()?;
-            let name = arguments.split(|&byte| byte == 0).next()?;
-            let group = fs::read_to_string(path.join("cgroup")).unwrap_or_default();
-            Some(Process {
-                name: (!name.is_empty())
-                    .then(|| PathBuf::from(String::from_utf8_lossy(name).into_owned())),
-                file: fs::read_link(path.join("exe")).ok(),
-                group: group
-                    .trim_end()
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned(),
-            })
-        })
+        .filter_map(|entry| Process::read_from(&entry.path()))
         .collect()
-}
-
-impl Process {
-    fn is_of(&self, id: &str, program: Option<&Path>) -> bool {
-        // systemd names the group `app-<launcher>-<id>-<number>.scope` and
-        // writes a dash in the identity as `\x2d`.
-        // https://systemd.io/DESKTOP_ENVIRONMENTS/
-        let escaped = id.replace('-', "\\x2d");
-        let in_group = self.group.starts_with("app-")
-            && self
-                .group
-                .split(['-', '@'])
-                .any(|part| part == escaped || part.strip_suffix(".service") == Some(&escaped));
-        // `flatpak` and `snap` start every app of theirs.
-        let is_shared = |program: &Path| {
-            program
-                .file_name()
-                .is_some_and(|name| name == "flatpak" || name == "snap" || name == "env")
-        };
-        let is_program = program.is_some_and(|program| {
-            !is_shared(program)
-                && [&self.name, &self.file]
-                    .into_iter()
-                    .flatten()
-                    .any(|own| own == program || own.file_name() == program.file_name())
-        });
-        in_group || is_program
-    }
 }
 
 #[cfg(test)]
@@ -907,28 +856,40 @@ mod tests {
     #[test]
     fn a_running_app_is_known_by_its_group_or_its_program() {
         let process = |name: &str, file: &str, group: &str| Process {
-            name: Some(PathBuf::from(name)),
+            arguments: vec![name.to_owned()],
             file: Some(PathBuf::from(file)),
             group: group.to_owned(),
+            ..Process::default()
+        };
+        let is_of = |process: &Process, id: &str, program: Option<&Path>| {
+            process.is_in_group_of(id) || process.is_program(program)
         };
         let gnome = process("/x", "/x", "app-gnome-google\\x2dchrome-1234.scope");
-        assert!(gnome.is_of("google-chrome", None));
-        assert!(!gnome.is_of("google-chrome-beta", None));
-        assert!(!gnome.is_of("chrome", None));
+        assert!(is_of(&gnome, "google-chrome", None));
+        assert!(!is_of(&gnome, "google-chrome-beta", None));
+        assert!(!is_of(&gnome, "chrome", None));
         let flatpak = process("/x", "/x", "app-flatpak-org.mozilla.firefox-9.scope");
         let program = Path::new("/usr/bin/flatpak");
-        assert!(flatpak.is_of("org.mozilla.firefox", Some(program)));
+        assert!(is_of(&flatpak, "org.mozilla.firefox", Some(program)));
         let service = process("/x", "/x", "app-firefox@autostart.service");
-        assert!(service.is_of("firefox", None));
+        assert!(is_of(&service, "firefox", None));
         let plain = process(
             "/usr/lib/firefox/firefox",
             "/usr/lib/firefox/firefox",
             "session-2.scope",
         );
-        assert!(plain.is_of("firefox", Some(Path::new("/usr/bin/firefox"))));
-        assert!(!plain.is_of("chromium", Some(Path::new("/usr/bin/chromium"))));
+        assert!(is_of(
+            &plain,
+            "firefox",
+            Some(Path::new("/usr/bin/firefox"))
+        ));
+        assert!(!is_of(
+            &plain,
+            "chromium",
+            Some(Path::new("/usr/bin/chromium"))
+        ));
         let other = process("/usr/bin/flatpak", "/usr/bin/flatpak", "session-2.scope");
-        assert!(!other.is_of("org.mozilla.firefox", Some(program)));
+        assert!(!is_of(&other, "org.mozilla.firefox", Some(program)));
     }
 
     #[test]

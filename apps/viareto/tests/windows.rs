@@ -140,6 +140,7 @@ mod mac {
                             registration: &self.system,
                             startup: &self.system,
                             keys: &self.system,
+                            source_apps: &self.system,
                             platform: Platform::Macos,
                             listener: &events,
                         };
@@ -169,9 +170,10 @@ mod mac {
         fn click(&mut self, link: &str, sender: Option<(&str, &str)>) {
             let arrived = Arrived {
                 links: vec![link.to_owned()],
-                sender: sender.map(|(id, name)| Sender {
+                sender: sender.map_or_else(Sender::default, |(id, name)| Sender::App {
                     id: id.to_owned(),
                     name: name.to_owned(),
+                    is_certain: true,
                 }),
                 ..Arrived::default()
             };
@@ -1074,11 +1076,16 @@ mod mac {
             ],
             Target::profile("chrome", "Profile 1"),
         );
-        wiki.sources = vec![SourceMatch {
-            app: "com.apple.mail".into(),
-            label: Some("Mail".to_owned()),
+        wiki.sources = [
+            ("com.apple.mail", "Mail"),
+            ("com.apple.Terminal", "Terminal"),
+        ]
+        .map(|(app, name)| SourceMatch {
+            app: app.into(),
+            label: Some(name.to_owned()),
             extra: Default::default(),
-        }];
+        })
+        .to_vec();
         let mut old = rule(
             "Old tickets",
             vec![Matcher::new(MatcherKind::Regex, &[r"tickets\.example/\d+"])],
@@ -1134,6 +1141,9 @@ mod mac {
             app.path = format!("/System/Applications/{name}.app").into();
             system.apps.borrow_mut().push(app);
         }
+        let mut terminal = app("com.apple.Terminal", "Terminal");
+        terminal.path = "/System/Applications/Utilities/Terminal.app".into();
+        system.apps.borrow_mut().push(terminal);
     }
 
     /// Services whose apps every Mac has.

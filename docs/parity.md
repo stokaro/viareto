@@ -7,8 +7,8 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
 | macOS | 58 | 13 | 0 |
-| Windows | 57 | 9 | 5 |
-| Linux | 52 | 14 | 5 |
+| Windows | 58 | 8 | 5 |
+| Linux | 53 | 13 | 5 |
 
 ## Routing links
 
@@ -56,7 +56,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Match the beginning of a link<br>`rules.match-prefix` | A rule matches the start of the link, compared without the scheme and a leading www. | Built | Built | Built |
 | Match text anywhere in a link<br>`rules.match-contains` | A rule matches text that occurs anywhere in the link. | Built | Built | Built |
 | Match a regular expression<br>`rules.match-regex` | A rule matches a regular expression against the link without its scheme. An invalid expression is reported in the editor. | Built | Built | Built |
-| Match the app a click came from<br>`rules.source-apps` | A rule can require that the click came from one of several apps. With link matchers in the same rule, both must match. Terminals and a few apps cannot be detected, and the editor says so. | Built: The sender of the link's Apple event | Planned ([#23](https://github.com/stokaro/viareto/issues/23)): Foreground and parent process at the click, as far as Windows reveals them | Planned ([#23](https://github.com/stokaro/viareto/issues/23)): Active window or portal caller, as far as the desktop reveals them |
+| Match the app a click came from<br>`rules.source-apps` | A rule can require that the click came from one of several apps. With link matchers in the same rule, both must match. Terminals and a few apps cannot be detected, and the editor says so. | Built: The sender of the link's Apple event or the program that started it; the app in front is a guess | Built: The program that started Viareto for the link; the app in front is a guess | Built: The caller on the session bus or the program that started Viareto; the active window on X11 and Plasma is a guess |
 | Match links that arrive from a nearby device<br>`rules.airdrop` | A rule can apply only to links received through AirDrop. Link matchers are then optional. | Planned ([#37](https://github.com/stokaro/viareto/issues/37)): Links that the system's sharing service delivers | Not available: Windows has no AirDrop, and links from Nearby Sharing carry no mark of their origin | Not available: No desktop service delivers links from nearby devices with a mark of their origin |
 | Apply rules in the user's order<br>`rules.order` | Rules apply from top to bottom and the first match wins. Each rule runs before or after the built-in app rules. | Built | Built | Built |
 | Send a matched link to any destination<br>`rules.targets` | A rule opens a browser, a profile, a private window, any app, the prompt or a shortcut, with options for a new window and for the background. | Built | Built | Built |

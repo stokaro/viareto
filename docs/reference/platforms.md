@@ -54,11 +54,84 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 ## The app a click came from
 
-- macOS: the Apple event's sender, which can be missing. Terminals start a short-lived process that is gone before it can be read.
-- Windows: "No caller identity is available" for a link activation. Other routers take the foreground window and its process at the moment the link arrives, which is wrong when focus moved or the sender has no window. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/handle-uri-activation>, <https://github.com/mortenn/BrowserPicker>
-- Linux: Wayland shows a client no other window. Routers combine the D-Bus caller's process and its parents, the systemd scope of the caller, and on KDE and GNOME a script or extension in the compositor. Links sent through the OpenURI portal hide the caller. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>
+No system simply tells a browser which app the user clicked in. What was tried on 24 December 2026 is below, with real apps and Viareto as the default browser. "Certain" means that the system named the program that sent the link or started the browser. "Guess" means that only the window in front was known.
 
-[#6](https://github.com/stokaro/viareto/issues/6) turns this into a tested matrix.
+| The link comes from | macOS 15.8 and 26.7 | Windows 11 24H2 and Server 2025 | GNOME 48, Wayland | Plasma 5 with systemd, X11 |
+| --- | --- | --- | --- | --- |
+| Mail client: Thunderbird | certain | certain | certain | certain |
+| Chat: Slack | certain | certain, also from a package | not tried | guess |
+| Chat: Element, Discord | not tried | certain | not tried | not tried |
+| Office: LibreOffice | guess, at times certain | certain | not tried | guess |
+| PDF viewer | certain (Preview) | certain (SumatraPDF) | certain (Evince, Okular) | guess (Okular) |
+| PDF viewer in a sandbox: Evince | | | not tried | guess (Snap, Flatpak) |
+| Text editor | certain (TextEdit) | certain (Notepad) | not tried | not tried |
+| File manager, a file with a link | certain | certain | not tried | not tried |
+| Terminal, a click | certain (Terminal, iTerm2) | certain | certain (Konsole) | guess (Konsole) |
+| Terminal, a command that opens a link | guess | certain | certain | guess |
+| Settings of Windows | | guess | | |
+| Browser, a page that opens `viareto:` | not tried | certain (Chrome, Edge) | not tried | not tried |
+| A program without a window | unknown or a wrong guess | the program itself or the one that started it | unknown | unknown |
+
+Plasma 6.3 on Wayland was tried in a container without systemd. There Plasma starts the browser as its own child, and Okular, Konsole, Evince and Thunderbird were certain. The guesses came from KWin instead of the X server and were right.
+
+### macOS
+
+- The Apple event with the link has the process that sent it. Most apps send it themselves. LibreOffice, scripts and people in a terminal use the command `open`, which has often ended when the event arrives. While it runs, its parents lead to the app.
+- `open` brings the default browser to the front before the event arrives, so `frontmostApplication` is Viareto itself then. The app in front before that comes from `NSWorkspaceDidActivateApplicationNotification`.
+- The app Mail was not tried, because it opens no message without an account.
+
+### Windows
+
+- A link activation carries no sender. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/handle-uri-activation> But `ShellExecute` starts the browser as a child of the calling program, so the parent process is the sender. That was right for every app above but the settings.
+- `LaunchUriAsync` from an app in a container goes through `sihost.exe`, as the settings of Windows do. The desktop starts what `explorer.exe LINK` and a file with a link ask for, so the sender is the file manager then.
+- A short command such as `cmd /c start LINK` or `rundll32 url.dll,FileProtocolHandler LINK` still runs when Viareto asks at its own start, and its parents lead to the app. A program that asked half a second later found no parent. The number of a process that has ended can belong to another one, so a parent that is younger than its child is not the parent.
+- The window in front was another app in many cases where a program sent a link by itself. It is a guess only.
+- `NtQueryInformationProcess` with `ProcessBasicInformation` has the parent in a few microseconds. Microsoft warns that it can change. <https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntqueryinformationprocess> A snapshot of all processes has it too and took 3 to 6 ms.
+- A package gives its processes an identity, which `GetApplicationUserModelId` returns. The folder of a packaged app has the version in its name, so the path is no identity.
+- What each source said, on both versions of Windows:
+
+  | The link comes from | Parent process | Window in front |
+  | --- | --- | --- |
+  | SumatraPDF, Thunderbird, LibreOffice, Terminal, Slack, Element, Notepad | the app | the app |
+  | Discord, which opened a link by itself | the app | Discord once, the terminal once |
+  | A page in Chrome or Edge | the browser | the browser, or a dialog of Windows |
+  | A file with a link in the file manager | `explorer.exe` | the desktop, or another app |
+  | Settings | `sihost.exe` | the settings |
+  | `Start-Process`, `LaunchUriAsync` from PowerShell | PowerShell | another app |
+  | A scheduled task without a window | the command that it runs | another app |
+
+- Windows 10 was not tried.
+
+### Linux
+
+- With `DBusActivatable` the caller on the session bus is known. For apps that use GLib it is the app itself, and for `xdg-open` it is `gio`, whose parents lead to the app or to the terminal.
+- Plasma starts the command of the desktop entry in both cases. With systemd it starts the command as a service of the user, so the parent is `systemd`, and the control group of the browser has the browser's own name. The app is a guess then, for every app that does not use GLib. Without systemd the parent is the app, or `kde-open`, whose parent `xdg-open` has often ended.
+- GLib without the bus leaves no parent, but the browser is still in the control group of the app: `app-gnome-org.example.App-123.scope`, or the service of the app such as `gnome-terminal-server.service`. A snap has a group of its own as well.
+- Apps in a Flatpak ask the portal, and apps in a snap ask `snap userd`. Both open the link in their own name.
+- The active window is known on X11 (`_NET_ACTIVE_WINDOW`) and on Plasma. KWin runs a script that a program loads over D-Bus, with nothing installed. It answered in 2 to 6 ms. <https://develop.kde.org/docs/plasma/kwin/> GNOME Shell tells it to extensions only, and other compositors were not tried. The process of a window on X11 has the number that it has in its sandbox.
+- What each source said. An empty cell was not recorded:
+
+  | The link comes from | Caller on the bus or parent | Control group with systemd | Window in front on X11 or Plasma |
+  | --- | --- | --- | --- |
+  | Evince, Thunderbird | the app | | the app |
+  | Okular, Konsole, Slack on Plasma with systemd | `systemd` | the browser | the app |
+  | Okular, Konsole on Plasma without systemd, and on GNOME | the app | | the app |
+  | Evince as a snap | `snap userd` | `dbus.service` | the app |
+  | Evince as a Flatpak | not the app | not the app | the app |
+  | A click in the terminal of GNOME | the terminal | `gnome-terminal-server.service` | |
+  | `xdg-open` in the terminal of GNOME | the terminal, behind `gio` and `xdg-open` | `vte-spawn-….scope` | |
+  | `xdg-open` in Konsole on Plasma | nobody, `xdg-open` has ended | | the terminal |
+  | LibreOffice on Plasma | nobody, `xdg-open` has ended | | the app |
+  | A service without a window | `systemd` | the service | |
+
+### What Viareto does with it
+
+- The sender, one of its parents or its control group make the app certain. The window in front makes it a guess. Without either the app is unknown, and the log says why.
+- A rule accepts a guess only when the user has allowed that in the rule. A wrong app would send a link to the wrong browser. On Plasma, where most apps are a guess, the editor of a rule says so. On other desktops with Wayland there is no guess, and the editor has no switch for it.
+- The KWin script ships as a part of the program and stays loaded only for the question. Viareto has no extension for GNOME Shell: it would have to be installed, reviewed and kept up with every version of GNOME, and the apps that use GLib are certain without it. It would add a guess for apps in a sandbox.
+- The look for the app takes less than 5 ms on every system: about 0.1 ms on macOS, 1 to 2 ms on Windows and 2 to 4 ms on Linux with 80 to 140 installed apps, measured with `cargo test --release -p viareto-system --test source -- --nocapture`. A question to KWin comes on top of that when the app is hidden.
+
+Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>, <https://github.com/mortenn/BrowserPicker>
 
 ## Browsers and profiles
 
@@ -110,10 +183,28 @@ What each system offers a link router, and what other routers do. Checked on 17 
 
 ## Held keys and the locked screen
 
-- macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.
+- macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The event of a link has no keys. A keyboard can report Fn as a key without the flag for it, so Viareto also asks `CGEventSourceKeyState` for the key 0x3F. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.
 - Windows: `GetAsyncKeyState` returns the keys, and `WTSQuerySessionInformation` with `WTSSessionInfoEx` the lock state. The Fn key is handled by the keyboard and never reaches Windows.
 - Linux: an X server returns the modifiers with the pointer's position. Under Wayland an application only sees keys while its own window has the focus. <https://wayland.app/protocols/wayland#wl_keyboard> The login manager knows the lock state as `LockedHint`, if the desktop sets it. <https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html>
-- The key for the alternative browser is Fn on macOS, as in the reference. On Windows and Linux it is Shift, because the other keys are taken. Word and Outlook open a link only with Ctrl held, so with Ctrl every link from there would go to the alternative browser. <https://learn.microsoft.com/en-us/office/vba/api/word.options.ctrlclickhyperlinktoopen> Alt with a click opens the Research pane in Office. <https://learn.microsoft.com/en-us/answers/questions/4897352/changing-research-pane-access> The Windows key opens Start when it goes up, and many Linux desktops do the same with Super. Shift with a click opens a new window in browsers, which Viareto does not see anyway. Nobody has tried Shift in real apps yet; [#18](https://github.com/stokaro/viareto/issues/18) asks for three on each system.
+- The key for the alternative browser is Fn on macOS, as in the reference. On Windows and Linux it is Shift, because the other keys are taken. Word and Outlook open a link only with Ctrl held, so with Ctrl every link from there would go to the alternative browser. <https://learn.microsoft.com/en-us/office/vba/api/word.options.ctrlclickhyperlinktoopen> Alt with a click opens the Research pane in Office. <https://learn.microsoft.com/en-us/answers/questions/4897352/changing-research-pane-access> The Windows key opens Start when it goes up, and many Linux desktops do the same with Super. Shift with a click opens a new window in browsers, which Viareto does not see anyway. In real apps the keys do this, tried on 24 December 2026. "Yes" means that the link opened and that the key was still seen as held. "Nothing" means that the app opened no link.
+
+  | App | Fn | Shift | Control | Alt, Option | Windows key, Super, Command |
+  | --- | --- | --- | --- | --- | --- |
+  | macOS, TextEdit | yes | yes on macOS 26, nothing on 15 | nothing | nothing | nothing |
+  | macOS, Preview | yes | nothing | nothing | nothing | nothing |
+  | macOS, Terminal, with Command | yes | nothing | nothing | yes | yes |
+  | macOS, Thunderbird, Slack | yes | not tried | not tried | not tried | not tried |
+  | macOS, LibreOffice, with Command | yes | nothing | not tried | not tried | not tried |
+  | Windows, SumatraPDF | | yes | yes | yes | yes |
+  | Windows, Thunderbird | | yes | yes | yes | nothing |
+  | Windows, Terminal, with Ctrl | | yes on Server 2025, nothing on 11 | yes | yes | nothing |
+  | Windows, LibreOffice, with Ctrl | | nothing | yes | nothing | nothing |
+  | X11, Okular | | yes | yes | nothing | yes |
+  | X11, Konsole, with Ctrl | | yes | yes | yes | yes |
+  | X11, Evince | | yes | nothing | nothing | yes |
+  | X11, Thunderbird | | yes | yes | nothing | yes |
+
+  The trial on macOS ran on 15.8.3 and 26.7.3, on Windows on 11 24H2 and Server 2025, and on X11 with Openbox on Debian 13. Openbox moves a window with Alt and a click, so no app there got the click. With Plasma 5 on X11, the link opened in the alternative browser with Shift from Okular, Evince, Thunderbird and Slack. Alt let Okular, Evince and Thunderbird open the link there, and with Super no app opened it.
 
 ## Shortcuts for every app
 

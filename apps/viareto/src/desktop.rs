@@ -15,14 +15,16 @@ use std::time::SystemTime;
 use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
-use viareto_core::ports::{Calendar, HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock};
-use viareto_core::request::Source;
+use viareto_core::ports::{
+    Calendar, HeldKeys as _, NoAutomations, PortError, Ports, ProcessClock, SourceApps as _,
+};
+use viareto_core::request::{Confidence, Source};
 use viareto_core::settings;
 use viareto_script::Scripts;
 use viareto_system::handover::{About, Click, Door, Resident};
 use viareto_system::store::FileStore;
 use viareto_system::{Disk, LoginItem, Registrar, System, Web};
-use viareto_ui_model::{Shell, Signal};
+use viareto_ui_model::{self as ui, Shell, Signal};
 
 use crate::app::{App, Effect, Message};
 use crate::click;
@@ -47,7 +49,7 @@ impl Inbox {
     pub fn signal(&self, signal: Signal) {
         let keys = System::default().held();
         // The application has ended when nobody listens.
-        let _ = self.0.send(Message::Signal(signal, keys));
+        let _ = self.0.send(Message::Signal(with_sender(signal), keys));
     }
 
     /// Takes the click that started this program.
@@ -77,6 +79,29 @@ fn message(click: &Click) -> Message {
     with_token(click.activation_token.clone(), message)
 }
 
+/// Puts the app in the place of a process, which can be gone soon.
+pub fn with_sender(signal: Signal) -> Signal {
+    match signal {
+        Signal::Arrived(mut arrived) => {
+            if let ui::Sender::Process(process) = arrived.sender {
+                arrived.sender = match System::default().source(Some(process)) {
+                    Source::Known(app) => ui::Sender::App {
+                        id: app.id.to_string(),
+                        name: app.name,
+                        is_certain: app.confidence == Confidence::Certain,
+                    },
+                    Source::Unknown(why) => ui::Sender::Unknown(why),
+                };
+            }
+            Signal::Arrived(arrived)
+        }
+        Signal::WithToken(token, signal) => {
+            Signal::WithToken(token, Box::new(with_sender(*signal)))
+        }
+        signal => signal,
+    }
+}
+
 fn with_token(token: Option<String>, message: Message) -> Message {
     match token {
         Some(token) => Message::WithToken(token, Box::new(message)),
@@ -89,7 +114,7 @@ fn arrival(click: &Click) -> Arrival {
         texts: click.links.clone(),
         channel: click.channel,
         keys: click.keys(),
-        source: Source::Unknown("the link came through a program of Viareto".to_owned()),
+        source: click.source.clone(),
         force: click.force.clone(),
     }
 }
@@ -320,6 +345,7 @@ fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outc
         registration: &Registrar::new(program),
         startup: &login_item,
         keys: system,
+        source_apps: system,
         platform,
         listener: reports,
     };

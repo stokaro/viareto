@@ -81,15 +81,29 @@ pub struct Arrived {
     /// As the system passed them, not checked.
     pub links: Vec<String>,
     pub files: Vec<PathBuf>,
-    /// The program that sent them, if the system named it.
-    pub sender: Option<Sender>,
+    pub sender: Sender,
 }
 
 /// The program a link came from.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Sender {
-    pub id: String,
-    pub name: String,
+pub enum Sender {
+    App {
+        id: String,
+        name: String,
+        /// The system named it. Otherwise it is a guess.
+        is_certain: bool,
+    },
+    /// The process that asked for the links to open. It can be a helper of
+    /// the app, and it can end at once.
+    Process(u32),
+    /// Why nobody knows it.
+    Unknown(String),
+}
+
+impl Default for Sender {
+    fn default() -> Sender {
+        Sender::Unknown("the system did not name the sender".to_owned())
+    }
 }
 
 /// The way from the application to its windows. The calls return at once and
