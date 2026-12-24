@@ -375,8 +375,10 @@ impl Settings {
             Use::Target(target) => Some(target),
             Use::App | Use::Off => None,
         });
+        let before = self.focus().and_then(|focus| focus.before.as_ref());
         self.primary
             .iter()
+            .chain(before)
             .chain([&self.alternative])
             .chain(self.browsers.iter().map(|shown| &shown.target))
             .chain(self.rules.iter().map(|rule| &rule.target))

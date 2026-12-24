@@ -28,6 +28,7 @@ def one(action, name, part=None):
     v = {"OutputUUID": action["WFWorkflowActionParameters"]["UUID"], "Type": "ActionOutput", "OutputName": name}
     if part: v["Aggrandizements"] = [{"Type": "WFPropertyVariableAggrandizement", "PropertyName": part}]
     return v
+def value(v): return {"Value": v, "WFSerializationType": "WFTextTokenAttachment"}
 def stop(*values):
     text = "\n".join("\ufffc" for _ in values)
     return {"WFWorkflowActionIdentifier": "is.workflow.actions.output", "WFWorkflowActionParameters": {"WFOutput": {"Value": {"string": text, "attachmentsByRange": {"{%d, 1}" % (2 * i): v for i, v in enumerate(values)}}, "WFSerializationType": "WFTextTokenString"}}}
@@ -57,13 +58,14 @@ actions = {
  "open": lambda: [own("OpenLinks", links=links, browser=entity(rest[0]), background=len(rest) > 1)],
  "start": lambda: [own("StartPrimaryBrowser")], "start2": lambda: [own("StartAlternativeBrowser")],
  "startthis": lambda: [own("StartBrowser", browser=entity(rest[0]))],
- "clean": lambda: with_answer(own("CleanLinks", links=links)),
- "context": lambda: with_answer(own("ReadContext", file={"Value": {"Type": "ExtensionInput"}, "WFSerializationType": "WFTextTokenAttachment"}), "link", "app", "keys", "rule", "opened", "channel", "background"),
+ "clean": lambda: (lambda a: [a, own("OpenLinks", links=value(one(a, "Links")), browser=entity("com.example.fake"))])(own("CleanLinks", links=links)),
+ "contextlink": lambda: (lambda a: [a, own("OpenLinks", links=value(one(a, "Link from a Rule", "link")), browser=entity("com.example.fake"))])(own("ReadContext", file=value({"Type": "ExtensionInput"}))),
+ "context": lambda: with_answer(own("ReadContext", file={"Value": {"Type": "ExtensionInput"}, "WFSerializationType": "WFTextTokenAttachment"}), "app", "keys", "rule", "opened", "channel", "background"),
  "filter": lambda: [own("PrimaryBrowserInFocus", browser=entity(rest[0]))],
  "on": lambda: [dnd(True)], "off": lambda: [dnd(False)],
 }[what]()
 pk, = c.execute("select max(Z_PK) from ZSHORTCUT where ZNAME is not null").fetchone()
-c.execute("update ZSHORTCUT set ZACTIONCOUNT=?, ZHASSHORTCUTINPUTVARIABLES=? where Z_PK=?", (len(actions), int(what == "context"), pk))
+c.execute("update ZSHORTCUT set ZACTIONCOUNT=?, ZHASSHORTCUTINPUTVARIABLES=? where Z_PK=?", (len(actions), int(what.startswith("context")), pk))
 c.execute("update ZSHORTCUTACTIONS set ZDATA=? where ZSHORTCUT=?", (plistlib.dumps(actions, fmt=plistlib.FMT_BINARY), pk)); c.commit()
 P
 cat > click.swift <<'SW'
@@ -74,9 +76,9 @@ let at = CGPoint(x: b.width * a[0], y: b.height * a[1])
 for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(150000) }
 SW
 swiftc -o click click.swift 2>&1 | grep error
-case $(sw_vers -productVersion) in 15*) AT="0.653:0.33 0.653:0.353 0.697:0.335 0.637:0.627"; TOKEN="0.32 0.177";; *) AT="0.60:0.305 0.60:0.328 0.631:0.625"; TOKEN="0.184 0.195";; esac
+case $(sw_vers -productVersion) in 15*) AT="0.653:0.33 0.653:0.353 0.697:0.335 0.637:0.627 0.80:0.565"; TOKEN="0.32 0.177"; ROW="0.226 0.34";; *) AT="0.60:0.305 0.60:0.328 0.631:0.625"; TOKEN="0.184 0.195"; ROW="0.097 0.319";; esac
 key() { lim 20 osascript -e "tell application \"System Events\" to key code $1"; sleep 1; }
-echo "== learn"; python3 fill.py open com.example.fake; open "shortcuts://open-shortcut?name=New%20Shortcut"; sleep 8; front Shortcuts; ./click $TOKEN; sleep 4; shot learn; lim 20 osascript -e 'tell application "System Events" to keystroke "Firefox"'; sleep 2; shot learn; key 125; key 36; sleep 2; shot learn; lim 20 osascript -e 'tell application "Shortcuts" to quit'; sleep 5; python3 fill.py learn
+echo "== learn"; python3 fill.py open com.example.fake; open "shortcuts://open-shortcut?name=New%20Shortcut"; sleep 8; front Shortcuts; ./click $TOKEN; sleep 4; shot learn; lim 20 osascript -e 'tell application "System Events" to keystroke "Firefox"'; sleep 2; shot learn; ./click $ROW; sleep 3; shot learn; lim 20 osascript -e 'tell application "Shortcuts" to quit'; sleep 5; python3 fill.py learn
 NAME=$(shortcuts list | head -1)
 go() { python3 fill.py "$@"; echo "== $*"; rm -f out.txt; : > "$log"; lim 40 shortcuts run "$NAME" $INPUT --output-path out.txt & P=$!; for i in 1 2 3 4 5; do for s in 1 2 3; do sleep 1; kill -0 $P 2>/dev/null || break 2; done; shot $1-asks; for at in $AT; do ./click ${at%:*} ${at#*:}; done; done; wait $P; echo "exit $?"; for o in out*; do [ -e "$o" ] && { echo "[$o]"; cat "$o"; echo; }; done; rm -f out*; sleep 2; cat "$log"; }
 primary() { $CLI primary; }
@@ -87,7 +89,7 @@ echo "== nothing runs"; pkill -x viareto; sleep 1; go get; pgrep -lx viareto; sh
 $CLI alternative set --app com.example.fake > /dev/null; pkill -f 'Viareto Test Browser'; go start; pkill -f 'Viareto Test Browser'; go start2; pkill -f 'Viareto Test Browser'; go startthis com.example.fake
 lim 25 true; go open com.example.gone
 echo '{"schema_version":1,"opened":1798128282505,"link":"https://a.example/x","arrived":"https://a.example/x?utm_source=1","channel":"click","source":{"id":"com.apple.mail","name":"Mail","confidence":"certain"},"keys":["shift","fn"],"rule":{"id":"a","name":"Read later"},"background":true}' > context.json
-$CLI context context.json > /dev/null || echo "the file is wrong"; INPUT="--input-path context.json"; go context; INPUT=
+$CLI context context.json > /dev/null || echo "the file is wrong"; INPUT="--input-path context.json"; go context; go contextlink; INPUT=
 echo '{}' > bad.json; INPUT="--input-path bad.json"; go context; INPUT=; shot bad
 echo "== the Focus"; go filter com.google.Chrome; primary; go on; sleep 5; primary; grep -A9 '"focus"' "$D/settings.json"; shot focus-on
 pkill -x viareto; sleep 1; open -g $APP; sleep 4; primary; go off; sleep 5; primary; grep -c '"focus"' "$D/settings.json"

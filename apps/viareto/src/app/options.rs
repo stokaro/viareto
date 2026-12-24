@@ -1459,6 +1459,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_primary_browser_says_when_a_focus_has_chosen_it() {
+        use viareto_core::ports::Catalog as _;
+        use viareto_core::ports::fake::FakeSystem;
+
+        let seen = Seen {
+            browsers: FakeSystem::with_browsers().browsers().unwrap(),
+            ..Seen::default()
+        };
+        let help = |settings: &Settings| {
+            let sections = Window::new(None).browsers(settings, &seen, Platform::Macos);
+            let mut rows = sections.into_iter().flat_map(|section| section.rows);
+            let row = rows.find(|row| row.key == Key::from(PRIMARY)).unwrap();
+            row.help.unwrap()
+        };
+        let mut settings = Settings {
+            primary: Some(Target::browser("firefox")),
+            ..Settings::default()
+        };
+        assert!(!help(&settings).contains("Focus"));
+        settings.begin_focus(Target::Prompt);
+        assert!(help(&settings).ends_with("When the Focus ends, it is Firefox again."));
+        // The user has chosen something else since then.
+        settings.primary = Some(Target::browser("firefox"));
+        assert!(!help(&settings).contains("Focus"));
+    }
+
     /// The names of all settings, with the objects opened up.
     fn names(value: &serde_json::Value, path: &str, found: &mut Vec<(String, String)>) {
         match value {

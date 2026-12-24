@@ -11,7 +11,8 @@ use crate::{SCHEMA_VERSION, pretty};
 
 pub fn print(arguments: &Parsed) -> Outcome {
     let path = &arguments.operands[0];
-    let failed = |why: String| Failure::Failed(format!("{path}: {why}"));
+    let name = if path == "-" { "the input" } else { path };
+    let failed = |why: String| Failure::Failed(format!("{name}: {why}"));
     let content = if path == "-" {
         let mut content = Vec::new();
         io::stdin().read_to_end(&mut content).map(|_| content)
