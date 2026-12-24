@@ -2638,6 +2638,7 @@ name = "viareto-platform-macos"
 version = "0.1.0-dev"
 dependencies = [
  "block2",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
@@ -2695,6 +2696,7 @@ dependencies = [
  "windows-registry",
  "wl-clipboard-rs",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

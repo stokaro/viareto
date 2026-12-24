@@ -43,7 +43,7 @@ use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
-    Listened, Modifier, Picker, Screen, Shortcut, Signal, Surface, Tone,
+    Listened, Modifier, Picker, Screen, Sender, Shortcut, Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
@@ -265,14 +265,7 @@ impl<S: Store> App<S> {
                 self.look();
             }
             Signal::Arrived(arrived) => {
-                let source = match arrived.sender {
-                    Some(sender) => Source::Known(SourceApp {
-                        id: sender.id.as_str().into(),
-                        name: sender.name,
-                        confidence: Confidence::Certain,
-                    }),
-                    None => Source::Unknown("the system did not name the sender".to_owned()),
-                };
+                let source = source(arrived.sender);
                 let (rules, files): (Vec<PathBuf>, Vec<PathBuf>) = arrived
                     .files
                     .into_iter()
@@ -1697,6 +1690,27 @@ fn with_token(token: &str, effects: Vec<Effect>) -> Vec<Effect> {
         all.push(effect);
     }
     all
+}
+
+/// The app of a click, as the shell saw it.
+pub fn source(sender: Sender) -> Source {
+    match sender {
+        Sender::App {
+            id,
+            name,
+            is_certain,
+        } => Source::Known(SourceApp {
+            id: AppId::new(id),
+            name,
+            confidence: if is_certain {
+                Confidence::Certain
+            } else {
+                Confidence::Likely
+            },
+        }),
+        Sender::Process(_) => Source::Unknown("nobody looked up the process".to_owned()),
+        Sender::Unknown(why) => Source::Unknown(why),
+    }
 }
 
 /// A link that Viareto opens for itself.

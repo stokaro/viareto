@@ -1,0 +1,102 @@
+//! The app a link came from, see [`crate::programs`]. Where the parent says
+//! nothing, the window in front is a guess.
+
+use std::path::Path;
+
+use viareto_core::browsers;
+use viareto_core::ports::{App, SourceApps};
+use viareto_core::request::{Confidence, Source, SourceApp};
+use viareto_core::target::AppId;
+
+use super::{System, as_app, ffi, web_app};
+use crate::programs::{self, Program};
+
+impl System {
+    /// An app from a package has an identity, and one that is registered for
+    /// links has the name of its registration. The rest is known by the name
+    /// of its file.
+    fn identify(&self, program: &Program) -> (AppId, String) {
+        if let Some(package) = &program.package {
+            let name = ffi::installed_app(package).map(|item| item.name);
+            let name = name.unwrap_or_else(|| program.file());
+            return (AppId::new(package.as_str()), name);
+        }
+        let path = program.path.as_os_str();
+        let registered = self.registered().into_iter();
+        if let Some(app) = registered
+            .map(as_app)
+            .find(|app| app.path.as_os_str().eq_ignore_ascii_case(path))
+        {
+            return (app.id, app.name);
+        }
+        let name = ffi::description(&program.path).unwrap_or_else(|| program.file());
+        (AppId::new(program.file()), name)
+    }
+
+    fn named(&self, program: &Program, confidence: Confidence) -> Option<SourceApp> {
+        let (id, name) = self.identify(program);
+        (!browsers::is_own(&id) && !is_this(program)).then_some(SourceApp {
+            id,
+            name,
+            confidence,
+        })
+    }
+}
+
+/// Viareto opens pages of its own.
+fn is_this(program: &Program) -> bool {
+    std::env::current_exe().is_ok_and(|own| {
+        own.as_os_str()
+            .eq_ignore_ascii_case(program.path.as_os_str())
+    })
+}
+
+impl SourceApps for System {
+    fn source(&self, process: Option<u32>) -> Source {
+        let start = process.or_else(ffi::parent_of_this);
+        if let Some(program) = programs::sender(start, &ffi::process)
+            && let Some(app) = self.named(&program, Confidence::Certain)
+        {
+            return Source::Known(app);
+        }
+        let front = ffi::program_in_front(&programs::is_desktop);
+        front
+            .and_then(|program| self.named(&program, Confidence::Likely))
+            .map_or_else(
+                || Source::Unknown("Windows does not say which app opened the link".to_owned()),
+                Source::Known,
+            )
+    }
+
+    fn source_at(&self, path: &Path) -> Option<App> {
+        let item = ffi::app_item(path)?;
+        let id = item.id.map(AppId::new);
+        // A page that is an app opens its links in the process of the browser.
+        if id.as_ref().is_some_and(|id| web_app(id).is_some()) {
+            return None;
+        }
+        let package = id
+            .filter(|id| item.program.is_none() && id.as_str().contains('!'))
+            .map(|id| id.to_string());
+        let program = Program {
+            path: item.program.unwrap_or_else(|| path.to_owned()),
+            package,
+            parent: None,
+        };
+        if let Some(file) = programs::behind_updater(&program.file(), &item.arguments) {
+            return Some(App {
+                id: AppId::new(file),
+                name: item.name,
+                path: path.to_owned(),
+                is_web_app: false,
+            });
+        }
+        let (id, name) = self.identify(&program);
+        Some(App {
+            id,
+            name,
+            path: program.path,
+            is_web_app: false,
+        })
+    }
+}

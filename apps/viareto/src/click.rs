@@ -7,8 +7,7 @@
 use std::time::SystemTime;
 
 use viareto_core::history;
-use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock};
-use viareto_core::request::Source;
+use viareto_core::ports::{HeldKeys as _, NoAutomations, Ports, ProcessClock, SourceApps as _};
 use viareto_core::rules::file;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_script::Scripts;
@@ -28,7 +27,10 @@ pub struct Outcome {
 pub fn seen(links: &[String]) -> Click {
     // The token is for one window, so only the click it came with has it.
     let token = viareto_system::activation_token();
-    Click::new(links.to_vec(), &System::default().held(), token)
+    let system = System::default();
+    // The keys come first: the user lets go of them soon.
+    let keys = system.held();
+    Click::new(links.to_vec(), &keys, system.source(None), token)
 }
 
 /// Offers a click to the application that runs.
@@ -125,7 +127,7 @@ fn open(click: &Click) -> Outcome {
         texts,
         channel: click.channel,
         keys: click.keys(),
-        source: Source::Unknown("the sender did not say".to_owned()),
+        source: click.source.clone(),
         force: click.force.clone(),
     };
     let mut routed = work::route(arrival, &settings, ports, platform, None);

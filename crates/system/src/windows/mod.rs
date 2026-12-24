@@ -6,6 +6,7 @@ mod clipboard;
 mod ffi;
 mod login;
 mod registration;
+mod source;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

@@ -1,6 +1,7 @@
 //! What the system tells the application: links, files, a second start, the
 //! end. And the question for the default browser.
 
+use std::mem::MaybeUninit;
 use std::path::PathBuf;
 
 use block2::RcBlock;
@@ -27,6 +28,9 @@ const fn code(letters: &[u8; 4]) -> u32 {
 const GET_URL: u32 = code(b"GURL");
 const DIRECT_OBJECT: u32 = code(b"----");
 const SENDER_PROCESS: u32 = code(b"spid");
+
+/// More steps than any real way from an app to its helper has.
+const STEPS: usize = 16;
 
 define_class!(
     // SAFETY: NSObject has no rules for subclasses, and the class has no
@@ -67,7 +71,7 @@ define_class!(
         fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
             let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent();
             let mut arrived = Arrived {
-                sender: event.as_deref().and_then(sender),
+                sender: event.as_deref().map(sender).unwrap_or_default(),
                 ..Arrived::default()
             };
             for url in urls {
@@ -167,18 +171,53 @@ fn strings(descriptor: &NSAppleEventDescriptor) -> Vec<String> {
         .collect()
 }
 
-/// The app that sent an event. `None` when its process is gone or is no app,
-/// such as a command in a terminal.
-fn sender(event: &NSAppleEventDescriptor) -> Option<Sender> {
-    let process = event
-        .attributeDescriptorForKeyword(SENDER_PROCESS)?
-        .int32Value();
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(process)?;
+/// The app that sent an event. Some apps leave it to the command `open`,
+/// which often has ended when the event comes. Its parent says who it was
+/// while it is there, and after that the app in front is a guess.
+fn sender(event: &NSAppleEventDescriptor) -> Sender {
+    let mut process = event
+        .attributeDescriptorForKeyword(SENDER_PROCESS)
+        .map(|process| process.int32Value());
+    for _ in 0..STEPS {
+        // The first process of the system started all others.
+        let Some(id) = process.filter(|id| *id > 1) else {
+            break;
+        };
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(id);
+        if let Some(sender) = app.and_then(|app| named(&app, true)) {
+            return sender;
+        }
+        process = parent(id);
+    }
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .filter(|app| *app != NSRunningApplication::currentApplication())
+        .and_then(|app| named(&app, false))
+        .unwrap_or_else(|| Sender::Unknown("a program that is no app sent the link".to_owned()))
+}
+
+/// `None` for a program without a bundle, such as a command in a terminal.
+fn named(app: &NSRunningApplication, is_certain: bool) -> Option<Sender> {
     let id = app.bundleIdentifier()?.to_string();
-    let name = app
-        .localizedName()
-        .map_or_else(|| id.clone(), |name| name.to_string());
-    Some(Sender { id, name })
+    let name = app.localizedName();
+    Some(Sender::App {
+        name: name.map_or_else(|| id.clone(), |name| name.to_string()),
+        id,
+        is_certain,
+    })
+}
+
+/// The process that started this one, as long as this one runs.
+fn parent(process: i32) -> Option<i32> {
+    let mut about = MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    let to = about.as_mut_ptr().cast();
+    // SAFETY: the structure is ours and has the size that the call gets.
+    let filled =
+        unsafe { libc::proc_pidinfo(process, libc::PROC_PIDTBSDINFO, 0, to, size) } == size;
+    // SAFETY: the call says that it filled the whole structure.
+    let about = filled.then(|| unsafe { about.assume_init() })?;
+    i32::try_from(about.pbi_ppid).ok()
 }
 
 /// Asks for http first and for https after the user agreed. A refusal would

@@ -190,7 +190,7 @@ pub struct SourceApp {
 
 /// The app a click came from, or why it is not known. An unknown source is a
 /// normal answer: it is better than a wrong one.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Source {
     Known(SourceApp),

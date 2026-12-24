@@ -169,9 +169,10 @@ mod mac {
         fn click(&mut self, link: &str, sender: Option<(&str, &str)>) {
             let arrived = Arrived {
                 links: vec![link.to_owned()],
-                sender: sender.map(|(id, name)| Sender {
+                sender: sender.map_or_else(Sender::default, |(id, name)| Sender::App {
                     id: id.to_owned(),
                     name: name.to_owned(),
+                    is_certain: true,
                 }),
                 ..Arrived::default()
             };
