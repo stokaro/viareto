@@ -143,6 +143,7 @@ define_class!(
 );
 
 struct Cell {
+    #[cfg(feature = "probe")]
     entry: PickerEntry,
     /// Marks the focus.
     around: Retained<NSBox>,
@@ -749,6 +750,7 @@ fn cell(
     // A box does not take its size from what is in it.
     pin(&inside, &around);
     Cell {
+        #[cfg(feature = "probe")]
         entry: entry.clone(),
         around,
         button,

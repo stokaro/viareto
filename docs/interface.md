@@ -9,8 +9,8 @@ Every shell draws all surfaces. The texts in the samples are drafts; the real on
 | Surface | Described by |
 | --- | --- |
 | Tray menu | `Tray`: the icon, its label and menu entries |
-| Browser picker | `Picker`: entries, the link, actions and what the held keys do |
-| Settings, rule editor, script editor, welcome | `Form`: pages, sections and rows with a control |
+| Browser picker | `Picker`: entries, the link or the list of the waiting links, actions and what the held keys do |
+| Settings, rule editor, script editor, waiting links, welcome | `Form`: pages, sections and rows with a control |
 | History, log | `Table`: columns, groups of records, and rows with search and filters above them |
 
 A dialog stands in front of a window: an alert, a sheet with rows, or the panel for a file.
@@ -50,7 +50,21 @@ No platform has a control for the picker, so each shell composes it.
 - **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The digits work by the place of the key there too. Under X11 the window appears below the pointer, or above it where there is no room, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland the compositor chooses the place: most put the window in the middle of the screen and give it the keyboard, and it is in the task bar like any window. Sway keeps it behind a window that fills the screen. Where the picker has no keyboard after half a second, it therefore takes the whole screen, with the entries in the middle. [The page about the platforms](reference/platforms.md#picker-placement-on-wayland) has the behavior of each compositor. GNOME lets a browser come to the front only while the window that the user clicked in has the keyboard. So on Wayland the picker stays after a choice, invisible, until the browser has the keyboard or 1.5 seconds have passed. There is no button to share, because Linux has no share menu.
 - **Windows.** A window without a title bar, with the material of a flyout and a subtle `Button` for each entry. It stays above the other windows and is not in the task bar or in Alt+Tab, and it is where the one of macOS is. The shell makes it at the start and only hides it after an answer, so that a question is there at once. The digits work by the place of the key there too, and on the number pad, and a letter of a non-Latin layout also by the Latin letter of its key. The keys of an entry are below its name. The button to share opens the dialog of Windows, and the question stays until the user answers it.
 
-Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. A question that arrives while the picker is open waits until the first one is answered, and brings the picker back to the front. When the browser of the first link takes the keyboard from the next question, the picker takes it back. On macOS an app that [shares a link](share-menu.md) takes the keyboard when its sheet closes. For two seconds after it has opened, the picker takes the keyboard back there, unless a mouse button is down.
+Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. When the browser of the first link takes the keyboard from the next question, the picker takes it back. On macOS an app that [shares a link](share-menu.md) takes the keyboard when its sheet closes. For two seconds after it has opened, the picker takes the keyboard back there, unless a mouse button is down.
+
+### Several links
+
+Links can arrive while nobody is there, or while the picker already asks about another one. They stand in one list below the browsers, each with a check mark, the app that it came from and the time. A link that came several times stands there once and says so. A browser opens all checked links in one step, and the picker then asks about the rest. The line below the browsers says how many links a choice opens.
+
+- **Keys.** Down goes from the browsers into the list. Tab goes to the list, then to the buttons below it, then back to the browsers. In the list Space sets or clears a check mark, and Control+A (Command+A on macOS) sets all of them. Return and the digits choose a browser from anywhere, and the browser that Return stands for is marked.
+- **A new link** joins the list at its end, checked. The upper edge of the window stays, so no browser moves away from under the pointer. The window comes to the front again only when the user has clicked that link. macOS knows this when the app that sends the link is the one in front, and Linux when the link brings a token of the desktop. On Windows every link counts as clicked. A link that arrives in the moment of a choice was not on the screen yet, so it is not part of the choice and stays.
+- **Escape** closes the window and loses none of several links. The menu then has "Show 3 Waiting Links…", and the icon shows while links wait, also when it is hidden otherwise. A single link is given up, as always.
+- **"Discard 2 Links"** gives the checked links up. Its keys are Command+Backspace on macOS and Ctrl+Delete elsewhere. The history does not have these links.
+- **"Choose for Each…"** opens a larger window for links that belong in different places. Each link has a browser, "Later" or "Discard" there, one choice sets all of them, and one button sends everything. What stays on "Later" is in the menu.
+
+At most seven lines are in view, and fewer on a small screen, so the browsers and the buttons stay in reach. The rest scrolls. When Viareto ends, the links that still wait are [written down](settings.md#the-waiting-links), and it asks about them at the next start.
+
+No platform has a list with check marks beside such a row of browsers, so each shell composes it of its own controls: check boxes in an `NSScrollView` on macOS, `CheckBox` in a `ScrollViewer` on Windows, and `GtkCheckButton` in a `GtkScrolledWindow` on Linux. A screen reader hears the number of links, and for each line the link, the app and the time.
 
 ## The welcome window
 

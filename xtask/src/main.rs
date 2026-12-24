@@ -148,19 +148,14 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     layers::check(root)?;
     parity(root, false)?;
     notices::check(root)?;
-    cargo(
-        root,
-        options,
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--all-features",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )?;
+    // Without the features the shells are as the user gets them, and what only
+    // the tests need is not there.
+    for features in [&["--all-features"][..], &[]] {
+        let mut arguments = vec!["clippy", "--workspace", "--all-targets"];
+        arguments.extend(features);
+        arguments.extend(["--", "-D", "warnings"]);
+        cargo(root, options, &arguments)?;
+    }
     cargo(root, options, TESTS)?;
     cargo(root, options, &["build", "--workspace", "--all-targets"])
 }
