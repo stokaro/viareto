@@ -70,6 +70,8 @@ Viareto waits for the end, so a program with a window that should stay has to be
 
 On Windows, a console program runs without a window.
 
+macOS asks the user before a shortcut does something for the first time, such as "Allow “Read Later” to copy to the clipboard?". The minute goes on while the question is open. Run a new shortcut once in the Shortcuts app and answer there.
+
 ## Who may add one
 
 An automation runs a program with the rights of the user, so one that comes from a file with rules or settings does not run at once. Its rule is added switched off, and the editor has the switch "Allow this rule to run it". Switching it on and saving the rule allows the automation and switches the rule on.
