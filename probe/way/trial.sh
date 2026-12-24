@@ -12,7 +12,7 @@ def walk(n):
 walk(json.load(sys.stdin))';; niri) niri msg windows | grep 'Title\|Window ID' | tr -s ' \n' ' '; echo;; hyprland) hyprctl clients | grep 'class:\|hidden\|fullscreen:\|focusHistory' | tr -s '\t\n' ' '; echo;; gnome) gn windows;; esac; }
 new() { state; tail -n +$((N + 1)) $L | grep -v 'key Control_L' | sed 's/^/    /'; N=$(wc -l < $L); }
 sender() { setsid probe.py sender https://a.example/$1 >$T/s.log 2>&1 & S=$!; sleep 3; }
-[ $KIND = gnome ] || (WAYLAND_DISPLAY=wayland-1 wtype -s 400000 >/dev/null 2>&1 &) ; sleep 1
+[ $KIND = gnome ] || (WAYLAND_DISPLAY=$([ "$HOW" = drm ] && echo $WAYLAND_DISPLAY || echo wayland-1) wtype -s 400000 >/dev/null 2>&1 &) ; sleep 1
 $V --resident >$T/v.log 2>&1 & VP=$!; sleep 4
 echo "== a click, a cold browser"; sender one; hand.sh click 700 500; sleep 2; hand.sh shot $P/1-picker.png; state; hand.sh digit ${DIGIT:-1}; sleep 6; hand.sh shot $P/2-browser.png; new
 echo "== a click, a running browser"; kill $S; sleep 1; sender two; hand.sh click 700 500; sleep 2; hand.sh shot $P/3-picker.png; hand.sh digit ${DIGIT:-1}; sleep 4; hand.sh shot $P/4-browser.png; new

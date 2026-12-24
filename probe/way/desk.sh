@@ -15,7 +15,10 @@ dbus-daemon --config-file=$T/system.conf --nofork >$T/system.log 2>&1 & sleep 0.
 python3 -m dbusmock --system --template logind >$T/logind.log 2>&1 & sleep 1
 printf 'output HEADLESS-1 resolution 1400x1000\noutput * bg #4a6a8a solid_color\ndefault_border none\nseat * hide_cursor 0\nfocus_on_window_activation %s\n' "${ACTIVATE:-smart}" > $T/sway.conf
 [ $KIND = sway -o $KIND = kde ] || printf 'for_window [app_id=".*"] fullscreen enable\n' >> $T/sway.conf
-if [ "$HOW" = headless ]; then
+if [ "$HOW" = drm ]; then
+  printf 'monitor=,preferred,0x0,1\nmisc {\n disable_hyprland_logo=true\n disable_splash_rendering=true\n}\necosystem {\n no_update_news=true\n no_donation_nag=true\n}\nanimations {\n enabled=false\n}\n%s\n' "$HYPR" > $T/hypr.conf
+  LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock Hyprland -c $T/hypr.conf >$T/shell.log 2>&1 & W=wayland-1; sleep 5
+elif [ "$HOW" = headless ]; then
   printf 'monitor=,1400x1000,0x0,1\nmisc {\n disable_hyprland_logo=true\n disable_splash_rendering=true\n}\necosystem {\n no_update_news=true\n no_donation_nag=true\n}\nanimations {\n enabled=false\n}\n' > $T/hypr.conf
   AQ_TRACE=1 HYPRLAND_HEADLESS_ONLY=1 Hyprland -c $T/hypr.conf >$T/shell.log 2>&1 & W=nested; sleep 6; export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1); hyprctl output create headless
 elif [ $KIND = gnome ]; then

@@ -35,7 +35,7 @@ class App(Gtk.Application):
             click = Gtk.GestureClick()
             def clicked(g, n, x, y):
                 say(f"clicked with {g.get_current_event_state()!s}"); Gtk.UriLauncher(uri=sys.argv[2]).launch(w, None, None)
-            click.connect("released", clicked); w.add_controller(click); w.fullscreen()
+            click.connect("released", clicked); w.add_controller(click); os.environ.get("NOFULL") or w.fullscreen()
         if role == "layer":
             p = ctypes.c_void_p(hash(w)); layer.gtk_layer_is_supported.restype = ctypes.c_int
             say(f"supported={layer.gtk_layer_is_supported()}")
