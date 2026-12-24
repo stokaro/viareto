@@ -2,6 +2,7 @@
 //! the settings of GNOME, and an editor has its buttons in the header bar.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{Align, gdk, glib};
@@ -32,7 +33,12 @@ pub struct Window {
     pub window: adw::ApplicationWindow,
     pub inside: Inside,
     pub front: Option<Front>,
+    height: Height,
 }
+
+/// The height that the shell gave to a window. It is none that the user chose.
+#[derive(Clone, Default)]
+struct Height(Rc<Cell<Option<i32>>>);
 
 /// What a window has in it, by the kind of its content.
 pub enum Inside {
@@ -135,6 +141,7 @@ pub fn show(frame: Frame, token: Option<String>) {
     let mut late = Late::new();
     let mut this = old.unwrap_or_else(|| Window::new(&app, frame.clone()));
     this.draw(frame, &mut late);
+    this.fit_height();
     let window = this.window.clone();
     let opens = this.wants_front(&mut late);
     put(this);
@@ -181,14 +188,17 @@ pub fn hide(surface: Surface) {
     if let Inside::Table(table) = &this.inside {
         table.remember();
     }
-    tell_size(surface, &this.window);
+    tell_size(surface, &this.window, &this.height);
     this.window.destroy();
 }
 
 /// Reports the size of the window when it is another one than before. One that
 /// is as high as its rows has none yet.
-fn tell_size(surface: Surface, window: &adw::ApplicationWindow) {
+fn tell_size(surface: Surface, window: &adw::ApplicationWindow, given: &Height) {
     let (width, height) = window.default_size();
+    if given.0.get() == Some(height) {
+        return;
+    }
     let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height)) else {
         return;
     };
@@ -246,9 +256,10 @@ impl Window {
             Some(extent) => (points(extent.width), points(extent.height)),
             None if has_pages => (860, 640),
             None if !is_editor => table::SIZE,
-            // As high as the rows are, up to what the screen has.
+            // As high as the rows are, see `Window::fit_height`.
             None => (640, -1),
         };
+        let given = Height::default();
         window.set_default_size(width, height);
         let inside = match &frame.content {
             Content::Table(table) => {
@@ -282,11 +293,14 @@ impl Window {
         });
         window.add_controller(keys);
         // The settings can have changed while another app was in front.
-        window.connect_is_active_notify(move |window| {
-            if window.is_active() {
-                report(Signal::Opening(surface));
-            } else {
-                tell_size(surface, window);
+        window.connect_is_active_notify({
+            let given = given.clone();
+            move |window| {
+                if window.is_active() {
+                    report(Signal::Opening(surface));
+                } else {
+                    tell_size(surface, window, &given);
+                }
             }
         });
         Window {
@@ -294,6 +308,26 @@ impl Window {
             window,
             inside,
             front: None,
+            height: given,
+        }
+    }
+
+    /// Makes a new window as high as its rows are at its width, up to what the
+    /// screen has. GTK by itself takes the height that they have without a
+    /// limit for the width, where some texts need a line less.
+    fn fit_height(&self) {
+        let (width, height) = self.window.default_size();
+        if height > 0 {
+            return;
+        }
+        if let Some(content) = self.window.content() {
+            let height_at = |width| content.measure(gtk::Orientation::Vertical, width).1;
+            // Without a compositor the window has a border around its content,
+            // which is the same on every side.
+            let border = self.window.measure(gtk::Orientation::Vertical, -1).1 - height_at(-1);
+            let height = height_at(width - border) + border;
+            self.window.set_default_size(width, height);
+            self.height.0.set(Some(height));
         }
     }
 

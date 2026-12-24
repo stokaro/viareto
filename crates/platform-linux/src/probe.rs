@@ -357,6 +357,19 @@ impl Probe {
         crate::x11::area_of(&self.window(surface)?)
     }
 
+    /// How much of the page is out of view.
+    pub fn hidden_height(&self, surface: Surface) -> Option<f64> {
+        shell::with(|state| {
+            let mut windows = state.windows.iter();
+            let window = windows.find(|window| window.frame.surface == surface)?;
+            let Inside::Form(rows) = &window.inside else {
+                return None;
+            };
+            let place = rows.body.as_ref()?.root.vadjustment();
+            Some(place.upper() - place.page_size())
+        })
+    }
+
     /// The width below which the rows of the page would be cut off.
     pub fn least_width(&self, surface: Surface) -> Option<i32> {
         shell::with(|state| {
