@@ -87,7 +87,7 @@ The order of a list changes by drag, with Option (Alt on Linux and Windows) and 
 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
-A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top.
+A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top. After "Run" in the script editor, the answer can be below the edge of the window. The description then names the rows of the answer in `reveal`, and the shell scrolls as little as it takes to show them. The keyboard stays where it is.
 
 ## The shortcuts
 
@@ -187,3 +187,5 @@ Every description gets a serial number that no other description of the running 
 `audit` finds a control without a key or a label, a key that is used twice, a choice that is not in its list, and other descriptions that a shell could not draw. `samples` has one description per surface with every planned setting and command. `apps/viareto/tests/interface.rs` ties each record of the [feature ledger](parity.md) to its controls in the samples, or gives the reason why it needs none. Extend the samples and that map in the change that adds a feature.
 
 To try a shell without the application behind it, enable the crate's feature `samples`.
+
+The tests read the names, the roles and the help that a shell gives its controls. What a screen reader makes of them is in [accessibility.md](accessibility.md).

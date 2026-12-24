@@ -696,6 +696,31 @@ fn copying_takes_the_link_and_closes_the_picker() {
 }
 
 #[test]
+fn the_question_names_the_site_for_a_screen_reader() {
+    let mut bench = Bench::asking();
+    for (links, question) in [
+        (&["https://a.example/secret"][..], "a.example"),
+        (&["https://a.example/1", "https://a.example/2"], "a.example"),
+        (&["https://a.example/", "https://b.example/"], "2 links"),
+    ] {
+        bench.click(links);
+        assert_eq!(
+            bench.picker().label,
+            format!("Choose a browser for {question}")
+        );
+        bench.choose("browser:firefox");
+    }
+
+    // It is the title of a window as well, which others can see.
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::Prompt);
+        settings.picker.link = false;
+    });
+    bench.click(&["https://a.example/"]);
+    assert_eq!(bench.picker().label, "Choose a browser for the link");
+}
+
+#[test]
 fn the_look_of_the_picker_follows_the_settings_at_once() {
     let mut bench = Bench::asking();
     bench.click(&["https://a.example/"]);
@@ -1555,6 +1580,18 @@ fn a_change_of_the_default_browser_shows_by_itself() {
     bench.act(Surface::Settings, Action::Dismissed);
     bench.send(Message::Woke);
     assert_eq!(bench.wakes, 3);
+}
+
+#[test]
+fn the_default_browser_from_before_stays_known() {
+    let mut bench = Bench::new(|_| {});
+    // The user chooses another one, and then Viareto.
+    bench.default_browser(false, Some("safari"));
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    bench.default_browser(true, Some("viareto"));
+    bench.signal(Signal::Opening(Surface::TrayMenu));
+    let memory = Memory::read(bench.app.file.store());
+    assert_eq!(memory.browser_before, Some(AppId::new("safari")));
 }
 
 #[test]

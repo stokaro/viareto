@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 57 | 14 | 0 |
-| Windows | 56 | 10 | 5 |
-| Linux | 51 | 15 | 5 |
+| macOS | 58 | 13 | 0 |
+| Windows | 57 | 9 | 5 |
+| Linux | 52 | 14 | 5 |
 
 ## Routing links
 
@@ -69,7 +69,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Open web app links in the desktop app<br>`apps.desktop-apps` | Links to about thirty services for meetings, chat, design, projects, music and social networks open in the service's desktop app. Each service has a chooser: its app, a specific browser, or off. | Planned ([#24](https://github.com/stokaro/viareto/issues/24)): Apps found by the link scheme they declare | Planned ([#24](https://github.com/stokaro/viareto/issues/24)): Apps found by their registered link scheme | Planned ([#24](https://github.com/stokaro/viareto/issues/24)): Apps found by the link scheme in their desktop entry |
+| Open web app links in the desktop app<br>`apps.desktop-apps` | Links to about thirty services for meetings, chat, design, projects, music and social networks open in the service's desktop app. Each service has a chooser: its app, a specific browser, or off. | Built: Apps found by the link scheme they declare | Built: Apps found by their registered link scheme | Built: Apps found by the link scheme in their desktop entry |
 | Send a service to an app of the user's choice<br>`apps.alternatives` | A service without an app of its own, or with several clients, can go to a chosen app or browser: a meeting service to a Chromium browser, video and social links to third-party clients. | Built | Built | Built |
 
 ## Link processing

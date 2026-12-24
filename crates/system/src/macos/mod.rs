@@ -501,18 +501,13 @@ impl Registration for Registrar {
 impl System {
     /// Which app opens web links now.
     pub fn default_browser(&self) -> DefaultBrowser {
-        let is_viareto = |app: &Option<String>| {
-            app.as_ref().is_some_and(|id| {
-                let id = AppId::new(id.as_str());
-                browsers::OWN_IDS.iter().any(|own| id == AppId::new(*own))
-            })
-        };
-        let http = ffi::default_app("http");
-        let https = ffi::default_app("https");
+        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
+        let http = ffi::default_app("http").map(AppId::new);
+        let https = ffi::default_app("https").map(AppId::new);
         DefaultBrowser {
             http: is_viareto(&http),
             https: is_viareto(&https),
-            current: https.map(AppId::new),
+            current: https,
         }
     }
 }

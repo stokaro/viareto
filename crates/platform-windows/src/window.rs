@@ -21,7 +21,7 @@ use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
 use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, xaml};
 
-const PROGRAM: &str = "Viareto";
+pub const PROGRAM: &str = "Viareto";
 /// The width below which the navigation opens over the page.
 const NARROW: f64 = 760.0;
 /// The sizes of a window without and with a navigation: the least one, and
@@ -487,7 +487,12 @@ impl Window {
                 self.body = Some(body);
             }
         }
-        self.frame = frame;
+        let old = std::mem::replace(&mut self.frame, frame);
+        if let (Some(body), Content::Form(old), Content::Form(form)) =
+            (&self.body, &old.content, &self.frame.content)
+        {
+            body.show(form.reveals(old), &self.scroll)?;
+        }
         self.reveal()
     }
 

@@ -11,7 +11,7 @@ use viareto_core::request::SourceApp;
 use viareto_core::script::Ran;
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Content, Control, Dialog, Form, Key, KeyName,
-    Modifier, Page, Row, Section, Shortcut, Size, TextField, TextKind, Tone,
+    Modifier, Page, Reveal, Row, Section, Shortcut, Size, TextField, TextKind, Tone,
 };
 
 use super::editor::{read_link, sentence};
@@ -19,6 +19,8 @@ use super::options::{CLOSE, failure};
 use super::place::short;
 
 const CODE: &str = "code";
+const RESULT: &str = "result";
+const CONSOLE: &str = "console";
 const HELP: &str = "open-help";
 const SAMPLE: &str = "test-link";
 const RUN: &str = "run";
@@ -86,6 +88,8 @@ pub struct ScriptEditor {
     has_moved_on: bool,
     /// Runs that have no answer yet. Only the last one counts.
     running: usize,
+    /// Where the answer to the last "Run" is. The window can be too low for it.
+    reveal: Option<Reveal>,
     open: Option<Asking>,
 }
 
@@ -107,6 +111,7 @@ impl ScriptEditor {
             is_old: false,
             has_moved_on: false,
             running: 0,
+            reveal: None,
             open: None,
         }
     }
@@ -146,7 +151,16 @@ impl ScriptEditor {
         if self.running == 0 {
             self.ran = Some(ran);
             self.is_old = self.has_moved_on;
+            self.answer_in(&[RESULT, CONSOLE]);
         }
+    }
+
+    fn answer_in(&mut self, rows: &[&str]) {
+        let last = self.reveal.as_ref().map_or(0, |reveal| reveal.turn);
+        self.reveal = Some(Reveal {
+            rows: rows.iter().map(|row| Key::new(*row)).collect(),
+            turn: last + 1,
+        });
     }
 
     // The description.
@@ -166,6 +180,7 @@ impl ScriptEditor {
             page: page.key.clone(),
             pages: vec![page],
             search: None,
+            reveal: self.reveal.clone(),
             buttons: vec![
                 Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
                 Button::new(KEEP, self.keep_word()).role(ButtonRole::Default),
@@ -252,7 +267,7 @@ impl ScriptEditor {
         );
         let (result, tone) = self.outcome();
         let result = Row::new(
-            "result",
+            RESULT,
             if self.is_old {
                 "Earlier result"
             } else {
@@ -266,7 +281,7 @@ impl ScriptEditor {
         );
         let (console, tone) = self.console();
         let console = Row::new(
-            "console",
+            CONSOLE,
             "Console",
             Control::Value {
                 text: console,
@@ -401,6 +416,7 @@ impl ScriptEditor {
                 }
                 None => {
                     self.needs_link = true;
+                    self.answer_in(&[SAMPLE]);
                     Wish::Nothing
                 }
             },

@@ -21,7 +21,8 @@ use crate::shell::{self, on_main};
 use crate::ui::key_of;
 
 pub use crate::native::hand::{
-    click_right, hold, keys, let_go, point, press as press_pointer, release, stranger, write,
+    click_right, held, hold, keys, let_go, let_go_of_all, point, press as press_pointer, release,
+    stranger, write,
 };
 
 pub struct Probe {
@@ -96,6 +97,11 @@ impl Probe {
 
     pub fn has(&self, surface: Surface, key: &str) -> bool {
         self.find(surface, key).is_some()
+    }
+
+    /// What a screen reader says about the control after its state.
+    pub fn description(&self, surface: Surface, key: &str) -> Option<String> {
+        self.reader.description(&self.find(surface, key)?)
     }
 
     /// The title of the window, and a line for each text and control.
@@ -273,6 +279,12 @@ impl Probe {
     /// Another program asks this one to end.
     pub fn ask_to_end(&self) {
         bar::ask_to_end(self.ear().expect("a tray"));
+    }
+
+    /// The titles of the windows, with the ones that nobody sees.
+    pub fn titles(&self) -> Vec<String> {
+        let windows = self.reader.windows().unwrap_or_default();
+        windows.into_iter().map(|window| window.name).collect()
     }
 
     /// Whether a menu is open.

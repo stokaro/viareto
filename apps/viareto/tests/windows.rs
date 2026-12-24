@@ -686,6 +686,35 @@ mod mac {
         assert!(lines.iter().any(|line| line.contains(on)), "{lines:#?}");
     }
 
+    /// The screen can be too low for the whole window.
+    fn the_answer_of_a_script_comes_into_view(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        bench.open();
+        bench.page("links");
+        bench.press("edit-script");
+        bench.probe.squeeze(SCRIPT, 320.0);
+        assert!(bench.probe.focus(SCRIPT, "code"));
+        bench.probe.write(SCRIPT, "console.log('one')");
+        bench.go();
+        let sees = |bench: &Bench, key: &str| bench.probe.is_in_view(SCRIPT, key);
+        assert!(!sees(bench, "result") && !sees(bench, "console"));
+
+        let run = |bench: &mut Bench| {
+            let held = [Modifier::Command];
+            assert!(bench.probe.shortcut(SCRIPT, RETURN, "\r", &held));
+            bench.go();
+        };
+        run(bench);
+        assert!(sees(bench, "result") && sees(bench, "console"));
+        assert_eq!(bench.probe.focused(SCRIPT).as_deref(), Some("code"));
+
+        // The same answer again is still an answer.
+        assert!(bench.probe.scroll(SCRIPT, 1.0) < 2.0);
+        assert!(!sees(bench, "result"));
+        run(bench);
+        assert!(sees(bench, "result") && sees(bench, "console"));
+    }
+
     /// Three links of two days.
     fn fill_history(bench: &mut Bench) {
         bench.click(
@@ -1174,6 +1203,10 @@ mod mac {
                 a_shortcut_is_recorded_and_removed,
             ),
             ("a_script_is_typed_and_tried", a_script_is_typed_and_tried),
+            (
+                "the_answer_of_a_script_comes_into_view",
+                the_answer_of_a_script_comes_into_view,
+            ),
             (
                 "links_open_again_from_the_history",
                 links_open_again_from_the_history,

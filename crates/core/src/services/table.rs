@@ -101,8 +101,19 @@ const X: Hosts = Hosts::Only(&[
     "mobile.twitter.com",
 ]);
 
-/// The address of a page. Nothing is converted, so there is no more to prove.
-const PAGE: &str = "The addresses of the service's pages";
+// These services get no link for an app. The sources say that the address is
+// one of theirs.
+const YOUTUBE_SOURCE: &str =
+    "https://www.youtube.com/oembed, which knows these addresses, observed on 24 December 2026";
+const WEBEX_ROOM_SOURCE: &str = "https://help.webex.com/article/k3jv9i";
+const WEBEX_MEETING_SOURCE: &str =
+    "https://developer.webex.com/meeting/docs/api/v1/meetings/get-a-meeting";
+const X_SOURCE: &str = "https://docs.x.com/x-for-websites/embedded-posts/overview";
+const REDDIT_SOURCE: &str = "https://github.com/reddit-archive/reddit, r2/r2/config/routing.py, observed on 24 December 2026";
+const REDDIT_SHORT_SOURCE: &str =
+    "The redirect of https://redd.it/k967mm, observed on 24 December 2026";
+const BLUESKY_SOURCE: &str =
+    "https://github.com/bluesky-social/social-app, src/routes.ts, observed on 24 December 2026";
 
 pub const SERVICES: &[Service] = &[
     // Meetings.
@@ -197,13 +208,13 @@ pub const SERVICES: &[Service] = &[
                 Hosts::Below(&["webex.com"]),
                 "/{page:meet|join}/{name}",
                 Into::Nothing,
-                PAGE,
+                WEBEX_ROOM_SOURCE,
             ),
             shape(
                 Hosts::Below(&["webex.com"]),
                 "/{site}/j.php",
                 Into::Nothing,
-                PAGE,
+                WEBEX_MEETING_SOURCE,
             ),
         ],
     },
@@ -655,10 +666,26 @@ pub const SERVICES: &[Service] = &[
         name: "YouTube",
         app: None,
         shapes: &[
-            needing(&["v"], shape(YOUTUBE, "/watch", Into::Nothing, PAGE)),
-            needing(&["list"], shape(YOUTUBE, "/playlist", Into::Nothing, PAGE)),
-            shape(YOUTUBE, "/{kind:shorts|live}/{id}", Into::Nothing, PAGE),
-            shape(Hosts::Only(&["youtu.be"]), "/{id}", Into::Nothing, PAGE),
+            needing(
+                &["v"],
+                shape(YOUTUBE, "/watch", Into::Nothing, YOUTUBE_SOURCE),
+            ),
+            needing(
+                &["list"],
+                shape(YOUTUBE, "/playlist", Into::Nothing, YOUTUBE_SOURCE),
+            ),
+            shape(
+                YOUTUBE,
+                "/{kind:shorts|live}/{id}",
+                Into::Nothing,
+                YOUTUBE_SOURCE,
+            ),
+            shape(
+                Hosts::Only(&["youtu.be"]),
+                "/{id}",
+                Into::Nothing,
+                YOUTUBE_SOURCE,
+            ),
         ],
     },
     Service {
@@ -708,12 +735,12 @@ pub const SERVICES: &[Service] = &[
                 X,
                 "/{page:compose|download|explore|hashtag|home|i|intent|jobs|login|logout|messages|notifications|privacy|search|settings|share|signup|tos}/{rest...}",
             ),
-            shape(X, "/{user}", Into::Nothing, PAGE),
+            shape(X, "/{user}", Into::Nothing, X_SOURCE),
             shape(
                 X,
                 "/{user}/status/{id:digits}/{rest...}",
                 Into::Nothing,
-                PAGE,
+                X_SOURCE,
             ),
         ],
     },
@@ -722,8 +749,18 @@ pub const SERVICES: &[Service] = &[
         name: "Reddit",
         app: None,
         shapes: &[
-            shape(REDDIT, "/{kind:r|u|user}/{rest...}", Into::Nothing, PAGE),
-            shape(Hosts::Only(&["redd.it"]), "/{id}", Into::Nothing, PAGE),
+            shape(
+                REDDIT,
+                "/{kind:r|u|user}/{rest...}",
+                Into::Nothing,
+                REDDIT_SOURCE,
+            ),
+            shape(
+                Hosts::Only(&["redd.it"]),
+                "/{id}",
+                Into::Nothing,
+                REDDIT_SHORT_SOURCE,
+            ),
         ],
     },
     Service {
@@ -734,7 +771,7 @@ pub const SERVICES: &[Service] = &[
             Hosts::Only(&["bsky.app"]),
             "/profile/{rest...}",
             Into::Nothing,
-            PAGE,
+            BLUESKY_SOURCE,
         )],
     },
     Service {

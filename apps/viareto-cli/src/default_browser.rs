@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use serde_json::json;
+use viareto_core::memory::Memory;
 use viareto_core::ports::{
     Availability, Catalog as _, DefaultBrowser, NextStep, Registration as _,
 };
@@ -33,11 +34,14 @@ fn status(registrar: &Registrar) -> Result<DefaultBrowser, Failure> {
 
 pub fn show(arguments: &Parsed) -> Outcome {
     let status = status(&Registrar::new(program()?))?;
-    let name = status.current.as_ref().map(|id| {
-        System::default()
-            .app(id)
-            .map_or_else(|| id.to_string(), |app| app.name)
-    });
+    let before = Memory::read(&configuration::store()?)
+        .browser_before
+        .filter(|_| status.is_viareto());
+    let name = |id: &AppId| {
+        let app = System::default().app(id);
+        app.map_or_else(|| id.to_string(), |app| app.name)
+    };
+    let current = status.current.as_ref().map(name);
     if arguments.has("--json") {
         return Ok(pretty(&json!({
             "schema_version": SCHEMA_VERSION,
@@ -45,11 +49,15 @@ pub fn show(arguments: &Parsed) -> Outcome {
             "http": status.http,
             "https": status.https,
             "current": status.current,
-            "name": name,
+            "name": current,
+            "before": before,
         })));
     }
-    Ok(match (status.is_viareto(), name) {
-        (true, _) => "Viareto is the default browser.".to_owned(),
+    Ok(match (status.is_viareto(), current) {
+        (true, _) => match before.as_ref().map(name) {
+            Some(before) => format!("Viareto is the default browser. Before, it was {before}."),
+            None => "Viareto is the default browser.".to_owned(),
+        },
         (false, Some(name)) => format!("{name} is the default browser."),
         (false, None) => "The system names no default browser.".to_owned(),
     })
@@ -58,12 +66,17 @@ pub fn show(arguments: &Parsed) -> Outcome {
 pub fn set(arguments: &Parsed) -> Outcome {
     let registrar = Registrar::new(program()?);
     let before = status(&registrar)?;
+    let store = configuration::store()?;
+    let mut memory = Memory::read(&store);
+    memory.see_default(before.current.as_ref());
+    // Without it only the way back is less exact.
+    let _ = memory.write(&store);
     // Without this, links without a rule would open in the first browser of
     // the list and not in the one the user had.
     if !before.is_viareto()
         && let Some(previous) = before.current.filter(is_browser)
     {
-        let (file, _) = SettingsFile::open(configuration::store()?);
+        let (file, _) = SettingsFile::open(store);
         if file.settings().primary.is_none() {
             configuration::change(|settings| settings.primary = Some(Target::browser(previous)))?;
         }
@@ -99,12 +112,15 @@ fn is_browser(id: &AppId) -> bool {
 }
 
 pub fn remove(arguments: &Parsed) -> Outcome {
-    let primary = configuration::read()?
-        .primary
-        .and_then(|primary| primary.app_id().cloned())
-        .filter(is_browser);
+    // The browser from before, or the primary one when that is gone.
+    let before = Memory::read(&configuration::store()?).browser_before;
+    let primary = configuration::read()?.primary;
+    let successor = before
+        .into_iter()
+        .chain(primary.and_then(|primary| primary.app_id().cloned()))
+        .find(is_browser);
     Registrar::new(program()?)
-        .remove(primary.as_ref())
+        .remove(successor.as_ref())
         .map_err(failed)?;
     if arguments.has("--json") {
         return Ok(pretty(&json!({

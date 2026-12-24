@@ -21,9 +21,9 @@ The real application was tried on 23 and 24 December 2026, with the keys of the 
 | --- | --- | --- | --- |
 | Picker | The question with the site, the link, and each browser on the arrow keys | The question with the site, and each browser on the arrow keys | As NVDA |
 | Menu | The number of entries, each entry with its key and its state | The name of the program, and the entry with its place | Each entry with its state |
-| Settings | The page, and each control with its state | As VoiceOver, and the warning about the default browser | As VoiceOver, with the help of an option |
+| Settings | The page, and each control with its state and, after a pause, its help | Each control with its state and its help, and the warning about the default browser | As NVDA, without the warning before the user reaches it |
 | Rules | A rule with its condition, its destination and its switch, then the buttons | A rule with its place in the list, its switch, then the buttons | As VoiceOver |
-| Rule editor | Each control with its label and its value | As VoiceOver | As VoiceOver, with the help |
+| Rule editor | Each control with its label and its value | As VoiceOver | As VoiceOver |
 | Script editor | The field for the code and the buttons | As VoiceOver | As VoiceOver |
 | History and log | A line as one sentence, then the buttons and the search | As VoiceOver, with the place in the list | As VoiceOver |
 | Welcome window | The title and the controls, but not the texts between them | As VoiceOver | The texts and the controls |

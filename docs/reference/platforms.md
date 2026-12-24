@@ -152,11 +152,25 @@ Some services document how a web link maps to a link of their app, and many do n
 | Documentation of the tool that the app is built with | ClickUp |
 | A program under a permissive license, see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) | Discord, Figma, Notion, Asana, Steam, WorkFlowy |
 
-None of the conversions has been tried in the app itself yet. Zoom's staff call the scheme `zoommtg` deprecated, and its launch page still uses it. <https://devforum.zoom.us/t/deprecated-client-url-scheme/55701>
+Real apps got links from Viareto on 23 and 24 December 2026, on the machines of GitHub Actions and without an account. "Yes" means that the app started with the link or was running and came to the front with it.
+
+| App | Link | macOS 15 and 26 | Windows Server 2025 | Windows 11 ARM64 | Ubuntu 24.04 |
+| --- | --- | --- | --- | --- | --- |
+| Zoom 7.2 and 7.3 | A meeting with a passcode | Yes | Yes | Yes | Yes. It looked for the meeting and named its number |
+| Slack 4.53 | A channel | Yes | Not installed | Yes | Yes, from the package for Debian |
+| Discord | An invitation | Yes | Yes. The window has the address of the invitation | Yes, the same | Yes. It said that the invitation is not valid |
+| Telegram | A channel | Yes | Not installed | Not installed | Yes |
+| Microsoft Teams | A chat | Not tried | Yes | Yes | No app |
+| Microsoft Store | A page of an app | No app | No app | Yes | No app |
+| Podcasts, Music | A show, an album | Yes | No app | No app | No app |
+
+Without an account Slack, Telegram and Teams show their first page, so this does not prove that they go to the right channel or chat. The conversions of the other services have not been tried in their apps.
+
+Zoom's staff call the scheme `zoommtg` deprecated, and its launch page still uses it. <https://devforum.zoom.us/t/deprecated-client-url-scheme/55701>
 
 The scheme finds the app: Launch Services on macOS, `AssocQueryString` on Windows and `x-scheme-handler/…` in the desktop entries on Linux know who takes it. An identity per platform and per edition of an app is not necessary, and an app that does not declare the scheme could not open the link anyway. Windows names only the app that it would start. The others that take the scheme are not listed there.
 
-Windows changes a link without a path on its way to the app: `scheme://join?id=1` arrives as `scheme://join/?id=1`. The CI showed it on Windows Server 2025 and Windows 11. Telegram Desktop accepts both. The links to Slack and Todoist have the same shape, and whether these apps accept the slash is not verified. <https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/SourceFiles/core/local_url_handlers.cpp>
+Windows changes a link without a path on its way to the app: `scheme://join?id=1` arrives as `scheme://join/?id=1`. The CI showed it on Windows Server 2025 and Windows 11. Telegram Desktop accepts both. The links to Slack and Todoist have the same shape. Slack starts with such a link; whether it goes to the channel, and what Todoist does, is not verified. <https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/SourceFiles/core/local_url_handlers.cpp>
 
 Looked at and left out:
 

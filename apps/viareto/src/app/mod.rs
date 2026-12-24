@@ -1439,6 +1439,8 @@ impl<S: Store> App<S> {
     }
 
     fn stands(&mut self, standing: Standing) {
+        let current = standing.current.clone();
+        self.remember(|memory| memory.see_default(current.as_ref()));
         let unclaimed = self.unclaimed.take();
         if standing.is_viareto == Some(true) {
             self.attempt = Attempt::None;
