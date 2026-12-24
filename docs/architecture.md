@@ -83,7 +83,7 @@ A request carries what the system knows about the click: the app it came from, t
 
 How a link arrives differs by system, and the design follows it.
 
-- **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. Handoff, the Services menu and the extensions arrive in the same process.
+- **macOS.** Viareto runs as a menu bar application. Launch Services sends each link to the running application as an Apple event, with the sender's process. A link from AirDrop comes the same way, and its sender is the sharing service of the system. A page from Handoff is a user activity, and a service of the Services menu is a call with a pasteboard. All of them reach the same process, and macOS starts it when it does not run.
 - **Windows.** Windows starts the registered program with the link on its command line for every click.
 - **Linux.** GNOME calls Viareto over the session bus, and the bus starts it when it does not run. Everything else starts the command of the desktop entry with the link. The list of apps starts the same entry without a link, which counts as a start by the user.
 
