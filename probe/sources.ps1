@@ -106,6 +106,7 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText("$data\memory.json", '{"welcomed":true}', $utf8)
 $theme = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 (New-Object -ComObject Shell.Application).MinimizeAll()
+[Win]::keybd_event(27, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(27, 0, 2, [UIntPtr]::Zero); Start-Sleep 1
 foreach ($look in "light", "dark") {
   $light = [int]($look -eq "light")
   Set-ItemProperty $theme AppsUseLightTheme $light; Set-ItemProperty $theme SystemUsesLightTheme $light
@@ -126,7 +127,7 @@ foreach ($look in "light", "dark") {
     $all = $editor.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($e in $all) { if ($e.GetSupportedPatterns().ProgrammaticName -contains 'ScrollPatternIdentifiers.Pattern') {
       $scroll = $e.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
-      if ($scroll.Current.VerticallyScrollable) { $scroll.SetScrollPercent(-1, 45); "scrolled $($e.Current.ClassName)"; break } } }
+      if ($scroll.Current.VerticallyScrollable) { "can scroll: $($e.Current.ClassName), view $($scroll.Current.VerticalViewSize)"; $scroll.SetScrollPercent(-1, 48); Start-Sleep 2; $scroll.SetScrollPercent(-1, 48); Start-Sleep 1; "now at $($scroll.Current.VerticalScrollPercent)" } } }
     Start-Sleep 1; Shoot-Window $editor "editor-$look"
   } else { "no editor" }
   Stop-Process -Id $app.Id -Force; $app.WaitForExit()

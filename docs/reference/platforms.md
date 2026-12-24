@@ -69,7 +69,7 @@ No system simply tells a browser which app the user clicked in. What was tried o
 | Terminal, a command that opens a link | guess | certain | certain | guess |
 | Settings of Windows | | guess | | |
 | Browser, a page that opens `viareto:` | not tried | certain (Chrome, Edge) | not tried | not tried |
-| A program without a window | unknown or a wrong guess | the program that started it, or a wrong guess | unknown | unknown |
+| A program without a window | unknown or a wrong guess | the program itself or the one that started it | unknown | unknown |
 
 ### macOS
 
@@ -81,7 +81,7 @@ No system simply tells a browser which app the user clicked in. What was tried o
 
 - A link activation carries no sender. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/handle-uri-activation> But `ShellExecute` starts the browser as a child of the calling program, so the parent process is the sender. That was right for every app above but the settings.
 - `LaunchUriAsync` from an app in a container goes through `sihost.exe`, as the settings of Windows do. The desktop starts what `explorer.exe LINK` and a file with a link ask for, so the sender is the file manager then.
-- The parent is gone when a short command started the browser, such as `cmd /c start LINK` or `rundll32 url.dll,FileProtocolHandler LINK`. Its number can belong to another process by then. A parent that is younger than its child is not the parent.
+- A short command such as `cmd /c start LINK` or `rundll32 url.dll,FileProtocolHandler LINK` still runs when Viareto asks at its own start, and its parents lead to the app. A program that asked half a second later found no parent. The number of a process that has ended can belong to another one, so a parent that is younger than its child is not the parent.
 - The window in front was another app in many cases where a program sent a link by itself. It is a guess only.
 - `NtQueryInformationProcess` with `ProcessBasicInformation` has the parent in a few microseconds. Microsoft warns that it can change. <https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntqueryinformationprocess> A snapshot of all processes has it too and took 3 to 6 ms.
 - A package gives its processes an identity, which `GetApplicationUserModelId` returns. The folder of a packaged app has the version in its name, so the path is no identity.
@@ -157,7 +157,17 @@ Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/H
 - macOS: `CGEventSourceFlagsState` returns the modifier keys without a permission. The session dictionary has the undocumented key `CGSSessionScreenIsLocked` while the screen is locked; observed on macOS 27.3.
 - Windows: `GetAsyncKeyState` returns the keys, and `WTSQuerySessionInformation` with `WTSSessionInfoEx` the lock state. The Fn key is handled by the keyboard and never reaches Windows.
 - Linux: an X server returns the modifiers with the pointer's position. Under Wayland an application only sees keys while its own window has the focus. <https://wayland.app/protocols/wayland#wl_keyboard> The login manager knows the lock state as `LockedHint`, if the desktop sets it. <https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html>
-- The key for the alternative browser is Fn on macOS, as in the reference. On Windows and Linux it is Shift, because the other keys are taken. Word and Outlook open a link only with Ctrl held, so with Ctrl every link from there would go to the alternative browser. <https://learn.microsoft.com/en-us/office/vba/api/word.options.ctrlclickhyperlinktoopen> Alt with a click opens the Research pane in Office. <https://learn.microsoft.com/en-us/answers/questions/4897352/changing-research-pane-access> The Windows key opens Start when it goes up, and many Linux desktops do the same with Super. Shift with a click opens a new window in browsers, which Viareto does not see anyway. Nobody has tried Shift in real apps yet; [#18](https://github.com/stokaro/viareto/issues/18) asks for three on each system.
+- The key for the alternative browser is Fn on macOS, as in the reference. On Windows and Linux it is Shift, because the other keys are taken. Word and Outlook open a link only with Ctrl held, so with Ctrl every link from there would go to the alternative browser. <https://learn.microsoft.com/en-us/office/vba/api/word.options.ctrlclickhyperlinktoopen> Alt with a click opens the Research pane in Office. <https://learn.microsoft.com/en-us/answers/questions/4897352/changing-research-pane-access> The Windows key opens Start when it goes up, and many Linux desktops do the same with Super. Shift with a click opens a new window in browsers, which Viareto does not see anyway. The keys were tried in real apps on 24 December 2026, with Viareto as the default browser:
+
+  | Key | macOS 15.8 and 26.7 | Windows 11 24H2 and Server 2025 | Plasma 5 and Openbox on X11 |
+  | --- | --- | --- | --- |
+  | Fn | arrives from TextEdit, Preview, Terminal, Thunderbird, LibreOffice and Slack | not known to Windows | not known to X11 |
+  | Shift | arrives from TextEdit on macOS 26; Preview, Terminal and LibreOffice open nothing; Thunderbird sends the link when the key is up again | arrives from SumatraPDF, Thunderbird and Terminal; LibreOffice opens nothing | arrives from Okular, Konsole, Evince and Thunderbird |
+  | Control | opens a menu, no link in any app | arrives from SumatraPDF and Thunderbird; Terminal and LibreOffice need it for every link | arrives from Okular and Thunderbird; Evince opens nothing; Konsole needs it for every link |
+  | Alt or Option | arrives from Terminal only | arrives from SumatraPDF, Thunderbird and Terminal | arrives from Konsole. Openbox moves the window with it, Plasma lets it through to Evince and Thunderbird |
+  | Command, Windows or Super | Terminal and LibreOffice need it for every link | arrives from SumatraPDF; Terminal opens nothing | Openbox lets it through to all four, on Plasma no app opened a link |
+
+  In a terminal and in LibreOffice the key came on top of the one that opens links there: Command on macOS, Ctrl on the others.
 
 ## Shortcuts for every app
 
