@@ -1,6 +1,6 @@
 # Decision: QuickJS runs the users' scripts
 
-Status: proposed on 22 December 2026 with the comparison for [#5](https://github.com/stokaro/viareto/issues/5). The code is in [research/script-engine](../../research/script-engine), and the workflow `Research` repeats it on all six targets.
+Status: decided on 24 December 2026, after the product had run the scripts of the comparison on every target in CI for two days. Proposed on 22 December with the comparison for [#5](https://github.com/stokaro/viareto/issues/5). The code is in [research/script-engine](../../research/script-engine), and the workflow `Research` repeats it on all six targets.
 
 ## Requirement
 
@@ -79,7 +79,11 @@ The names are those of the reference, so that existing scripts work. A script is
 
 - A flaw in the C code of the engine would be a flaw in Viareto. The scripts are the user's own, but the links are not: they come from anywhere and the script reads them. Updates of `rquickjs` have to be taken soon after they appear.
 - The Rust binding is young and changes its interface between versions. Only one crate uses it.
-- The scripts of the comparison become the tests of the product in [#27](https://github.com/stokaro/viareto/issues/27).
+- The scripts of the comparison are the tests of the product, in `crates/script/tests/conformance.rs` ([#27](https://github.com/stokaro/viareto/issues/27)).
+
+## In the product
+
+The comparison measured the engine alone. In Viareto a short script adds a median of 0.3 to 1.2 ms to the decision about a link, and the first script after the start 0.7 to 3.4 ms. The script changes the host and removes a parameter, 200 times on each of six systems: macOS 15, 26 and 27, Windows 11, Windows Server 2025 and Debian 13. [docs/development.md](../development.md) has the command.
 
 ## Sources
 
