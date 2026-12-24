@@ -1075,7 +1075,10 @@ mod tests {
         let before = settings.focus().and_then(|focus| focus.before.clone());
         assert_eq!(before, Some(firefox.clone()));
         let exported = read(&export(&settings, None)).settings;
-        assert_eq!((exported.primary, exported.focus), (Some(firefox.clone()), None));
+        assert_eq!(
+            (exported.primary, exported.focus),
+            (Some(firefox.clone()), None)
+        );
         settings.end_focus();
         assert_eq!((settings.primary, settings.focus), (Some(firefox), None));
     }

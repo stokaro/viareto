@@ -1,0 +1,258 @@
+// The actions in the Shortcuts app. Each one is a call of the command that its
+// `perform` names; nothing is decided here.
+
+import AppIntents
+import ExtensionFoundation
+import Foundation
+
+@main
+struct Extension: AppIntentsExtension {}
+
+struct OpenLinks: AppIntent {
+    static let title: LocalizedStringResource = "Open Links in a Browser"
+    static let description = IntentDescription(
+        "Opens links in the browser, the profile or the private window that you choose. The rules of Viareto are not asked."
+    )
+
+    @Parameter(title: "Links")
+    var links: [URL]
+
+    @Parameter(title: "Browser")
+    var browser: Browser
+
+    @Parameter(
+        title: "In the Background",
+        description: "Leaves the browser behind the current window.",
+        default: false)
+    var background: Bool
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Open \(\.$links) in \(\.$browser)") {
+            \.$background
+        }
+    }
+
+    func perform() async throws -> some IntentResult {
+        try await Application.run(
+            ["open"] + browser.options + (background ? ["--background"] : []),
+            operands: links.map(\.absoluteString))
+        return .result()
+    }
+}
+
+struct GetPrimaryBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Get the Primary Browser"
+    static let description = IntentDescription(
+        "Says where links open that no rule of Viareto handles.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Browser> {
+        .result(value: try await Which.primary.get())
+    }
+}
+
+struct SetPrimaryBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Change the Primary Browser"
+    static let description = IntentDescription(
+        "Chooses where links open that no rule of Viareto handles.")
+
+    @Parameter(title: "Browser")
+    var browser: Browser
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Make \(\.$browser) the primary browser")
+    }
+
+    func perform() async throws -> some IntentResult {
+        try await Which.primary.set(browser)
+        return .result()
+    }
+}
+
+struct GetAlternativeBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Get the Alternative Browser"
+    static let description = IntentDescription(
+        "Says where links open while you hold the key for the alternative browser of Viareto.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Browser> {
+        .result(value: try await Which.alternative.get())
+    }
+}
+
+struct SetAlternativeBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Change the Alternative Browser"
+    static let description = IntentDescription(
+        "Chooses where links open while you hold the key for the alternative browser of Viareto.")
+
+    @Parameter(title: "Browser")
+    var browser: Browser
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Make \(\.$browser) the alternative browser")
+    }
+
+    func perform() async throws -> some IntentResult {
+        try await Which.alternative.set(browser)
+        return .result()
+    }
+}
+
+struct StartPrimaryBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Start the Primary Browser"
+    static let description = IntentDescription("Starts the primary browser without a link.")
+
+    func perform() async throws -> some IntentResult {
+        try await Application.run(["start"])
+        return .result()
+    }
+}
+
+struct StartAlternativeBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Start the Alternative Browser"
+    static let description = IntentDescription("Starts the alternative browser without a link.")
+
+    func perform() async throws -> some IntentResult {
+        try await Application.run(["start", "--alternative"])
+        return .result()
+    }
+}
+
+struct StartBrowser: AppIntent {
+    static let title: LocalizedStringResource = "Start a Browser or a Profile"
+    static let description = IntentDescription(
+        "Starts a browser, one of its profiles or its private window without a link.")
+
+    @Parameter(title: "Browser", optionsProvider: Startable())
+    var browser: Browser
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Start \(\.$browser)")
+    }
+
+    func perform() async throws -> some IntentResult {
+        try await Application.run(["start"] + browser.options)
+        return .result()
+    }
+}
+
+struct CleanLinks: AppIntent {
+    static let title: LocalizedStringResource = "Remove Tracking from Links"
+    static let description = IntentDescription(
+        "Takes the parameters out of links that only follow the reader. Other links stay as they are."
+    )
+
+    @Parameter(title: "Links")
+    var links: [URL]
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Remove tracking from \(\.$links)")
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[URL]> {
+        struct Document: Decodable {
+            struct Link: Decodable {
+                let cleaned: URL
+            }
+
+            let links: [Link]
+        }
+        let document: Document = try await Application.run(
+            ["clean"], operands: links.map(\.absoluteString))
+        return .result(value: document.links.map(\.cleaned))
+    }
+}
+
+struct ReadContext: AppIntent {
+    static let title: LocalizedStringResource = "Read the File from a Rule"
+    static let description = IntentDescription(
+        "A shortcut that a rule of Viareto runs gets a file as its input. This action gives you the link in it, the app with the click, and what else is known."
+    )
+
+    @Parameter(title: "File", supportedTypeIdentifiers: ["public.json", "public.data"])
+    var file: IntentFile
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Read \(\.$file) from a rule")
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<LinkContext> {
+        let document: LinkContext.Document = try await Application.run(
+            ["context"], operands: ["-"], input: String(decoding: file.data, as: UTF8.self))
+        return .result(value: LinkContext(document))
+    }
+}
+
+/// What a rule knows about a click.
+struct LinkContext: TransientAppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Link from a Rule"
+
+    @Property(title: "Link")
+    var link: URL?
+
+    @Property(title: "Link as It Arrived")
+    var arrived: URL?
+
+    @Property(title: "Date")
+    var opened: Date?
+
+    @Property(title: "Way")
+    var channel: String
+
+    @Property(title: "Source App")
+    var app: String?
+
+    @Property(title: "Identifier of the Source App")
+    var appIdentifier: String?
+
+    @Property(title: "Held Keys")
+    var keys: [String]
+
+    @Property(title: "Rule")
+    var rule: String?
+
+    @Property(title: "In the Background")
+    var background: Bool
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(link?.absoluteString ?? "")")
+    }
+
+    init() {
+        channel = ""
+        keys = []
+        background = false
+    }
+
+    init(_ document: Document) {
+        self.init()
+        link = URL(string: document.link)
+        arrived = URL(string: document.arrived)
+        opened = Date(timeIntervalSince1970: document.opened / 1000)
+        channel = document.channel
+        app = document.source?.name
+        appIdentifier = document.source?.id
+        keys = document.keys ?? []
+        rule = document.rule?.name
+        background = document.background
+    }
+
+    /// The file, as `docs/automation.md` describes it.
+    struct Document: Decodable {
+        struct App: Decodable {
+            let id: String
+            let name: String
+        }
+
+        struct Rule: Decodable {
+            let name: String
+        }
+
+        let link: String
+        let arrived: String
+        let opened: Double
+        let channel: String
+        let source: App?
+        let keys: [String]?
+        let rule: Rule?
+        let background: Bool
+    }
+}

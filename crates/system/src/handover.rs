@@ -619,8 +619,19 @@ mod tests {
             (answer.status, &*answer.output, &*answer.problem),
             (2, "primary\n--json", "ü\n")
         );
-        // The version is written in the extension too.
+        // The version and the socket are written in the extension too.
         assert!(text.contains(&format!("\"version\":{VERSION},")));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let code = "crates/platform-macos/shortcuts/Application.swift";
+        let code = fs::read_to_string(root.join(code)).unwrap();
+        assert!(code.contains(&format!("let version = {VERSION}\n")));
+        let rights = "apps/viareto/macos/Shortcuts.entitlements";
+        let rights = fs::read_to_string(root.join(rights)).unwrap();
+        for text in [code, rights] {
+            assert!(text.contains(&format!(
+                "\"/Library/Application Support/Viareto/run/{SOCKET}\""
+            )));
+        }
         assert!(call(folder.path(), &text.replace(":4,", ":3,")).is_err());
         assert!(clicks.try_recv().is_err());
         // Clicks go on as before.

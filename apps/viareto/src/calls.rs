@@ -84,6 +84,8 @@ fn run(program: &Path, call: Call) -> io::Result<Answer> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn words(text: &str) -> Vec<String> {
@@ -114,6 +116,43 @@ mod tests {
             assert!(!is_known(&words(command)), "{command}");
         }
         assert!(!is_known(&[]));
+    }
+
+    /// The command of each call in the code of the extension.
+    fn asked_for() -> Vec<String> {
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/platform-macos/shortcuts");
+        let mut commands = Vec::new();
+        for file in fs::read_dir(folder).unwrap() {
+            let code = fs::read_to_string(file.unwrap().path()).unwrap();
+            for call in code.split("Application.run(").skip(1) {
+                let list = call.split(']').next().unwrap().trim_start();
+                let list = list.strip_prefix('[').unwrap();
+                let words = list.split(", ").filter(|word| !word.contains("--"));
+                let words: Vec<&str> = words.map(|word| word.trim_matches('"')).collect();
+                for which in ["primary", "alternative"] {
+                    commands.push(words.join(" ").replace("rawValue", which));
+                }
+            }
+        }
+        commands.sort();
+        commands.dedup();
+        commands
+    }
+
+    #[test]
+    fn every_action_is_a_command_of_the_cli() {
+        let mut known: Vec<String> = COMMANDS.iter().map(|words| words.join(" ")).collect();
+        known.sort();
+        assert_eq!(asked_for(), known);
+        let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("../viareto-cli/src/main.rs");
+        let table = fs::read_to_string(table).unwrap();
+        for command in known {
+            assert!(
+                table.contains(&format!("name: \"{command}\",")),
+                "{command}"
+            );
+        }
     }
 
     #[test]
