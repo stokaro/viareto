@@ -528,7 +528,18 @@ mod windows {
         assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
         assert!(bench.probe.focus(SETTINGS, "field-1"));
 
+        let dbg = |bench: &Bench, what: &str| {
+            println!("{what}: window {:?} 1 {:?} 27 {:?} 28 {:?} 29 {:?} focus {:?}", bench.probe.frame(SETTINGS), bench.probe.bounds(SETTINGS, "field-1"), bench.probe.bounds(SETTINGS, "field-27"), bench.probe.bounds(SETTINGS, "field-28"), bench.probe.bounds(SETTINGS, "field-29"), bench.probe.focused());
+        };
+        dbg(bench, "before");
         bench.update(answered(1, &["field-27", "field-28"]), None);
+        dbg(bench, "after");
+        bench.probe.wait(Duration::from_millis(1000));
+        dbg(bench, "later");
+        bench.update(answered(2, &["field-27", "field-28"]), None);
+        dbg(bench, "again");
+        bench.probe.wait(Duration::from_millis(1000));
+        dbg(bench, "later");
         assert!(sees(bench, "field-27") && sees(bench, "field-28"));
         assert!(!sees(bench, "field-1"));
         assert_eq!(bench.probe.focused().as_deref(), Some("field-1"));
