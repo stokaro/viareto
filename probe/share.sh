@@ -16,7 +16,7 @@ sudo log stream --style compact --predicate 'process == "viareto-share" OR (proc
 sleep 2; echo "== share while Viareto does not run"; ./share send 'https://a.example/one?x=1&y=+#part' & P=$!; sleep 5; screencapture -x pics/sending.png; wait $P; sleep 6; cat "$log"; pgrep -fl viareto
 echo "== share two"; ./share send https://a.example/two https://b.example/three; sleep 5; cat "$log"
 echo "== history"; cat "$D/history.json" | head -c 1500; echo; /Applications/Viareto.app/Contents/MacOS/viareto-cli history 2>/dev/null | head
-./share menu https://a.example/ & sleep 5; screencapture -x pics/menu.png; wait
+./share menu https://a.example/ & P=$!; sleep 5; screencapture -x pics/menu.png; wait $P
 sudo kill $STREAM; grep -v 'share\[.*CoreUI\|AppKit:' pics/system.log | cut -c1-260 | head -60
 ls ~/Library/Logs/DiagnosticReports | head; cp ~/Library/Logs/DiagnosticReports/* pics/ 2>/dev/null
 find ~/Library -iname '*viareto*' -prune 2>/dev/null

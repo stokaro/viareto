@@ -122,7 +122,10 @@ fn the_parts_of_viareto_say_who_they_are() {
     let shared = opening(
         "viareto:open?url=https%3A%2F%2Fexample.com%2F%3Fa%3D1%26b%3D%2B%23part&url=https%3A%2F%2Fb.example%2F%25C3%25BC&from=share",
     );
-    let links = ["https://example.com/?a=1&b=+#part", "https://b.example/%C3%BC"];
+    let links = [
+        "https://example.com/?a=1&b=+#part",
+        "https://b.example/%C3%BC",
+    ];
     assert_eq!(shared.links, links.map(|link| Link::parse(link).unwrap()));
     let twice = from("extension") + "&from=share";
     assert_eq!(read(&twice), Err(Refusal::Twice("from")));

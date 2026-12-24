@@ -13,6 +13,8 @@ mod click;
 mod desktop;
 #[cfg(windows)]
 mod leave;
+#[cfg(target_os = "linux")]
+mod share;
 mod start;
 mod work;
 
@@ -22,7 +24,7 @@ use std::sync::OnceLock;
 
 use viareto_core::link::Link;
 #[cfg(target_os = "linux")]
-use viareto_core::ports::BUS_SWITCH;
+use viareto_core::ports::{BUS_SWITCH, SHARE_SWITCH};
 #[cfg(windows)]
 use viareto_core::ports::{LEAVE_SWITCH, UPDATE_SWITCH};
 use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
@@ -91,6 +93,8 @@ fn main() -> ExitCode {
         Some((first, [])) if first == STAY_SWITCH => stay(),
         #[cfg(target_os = "linux")]
         Some((first, [])) if first == BUS_SWITCH => start::by_bus(),
+        #[cfg(target_os = "linux")]
+        Some((first, rest)) if first == SHARE_SWITCH => share::share(rest),
         #[cfg(windows)]
         Some((first, [settings])) if first == LEAVE_SWITCH => leave::leave(settings),
         #[cfg(windows)]

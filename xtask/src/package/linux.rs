@@ -112,6 +112,15 @@ impl Maker<'_> {
             let text = text.replace("@PROGRAM@", "/usr/bin/viareto");
             put(&folder.join(&name), text.as_bytes(), false)?;
         }
+        let menu = share.join("kpackage/Purpose").join(ID);
+        for (name, to) in [
+            ("metadata.json", "metadata.json"),
+            ("main.sh", "contents/code/main.sh"),
+        ] {
+            let text = fs::read_to_string(self.root.join(SHARED).join("share").join(name))?;
+            let text = text.replace("@PROGRAM@", "/usr/bin/viareto");
+            put(&menu.join(to), text.as_bytes(), name == "main.sh")?;
+        }
         put(
             &icons.join(format!("symbolic/apps/{ID}-symbolic.svg")),
             &fs::read(self.root.join(SYMBOL))?,
