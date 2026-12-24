@@ -3,7 +3,8 @@
 //! The automation gets the path of a file about the link. The file is only
 //! for the user, and it goes away when the automation has ended.
 
-use std::io::{Read as _, Write as _};
+use std::fs::File;
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
@@ -31,8 +32,32 @@ pub(crate) fn run(
     let path = file
         .to_str()
         .ok_or_else(|| PortError::new(format!("{} is not a readable path", folder.display())))?;
-    let mut command = prepare(path)?;
-    command.stdin(Stdio::null()).stdout(Stdio::null());
+    start(prepare(path)?, Stdio::null(), limit)
+}
+
+/// What a program prints, when it ends in time.
+#[cfg(target_os = "macos")]
+pub(crate) fn output(command: Command, limit: Duration) -> Result<Vec<u8>, PortError> {
+    let failed = |error: std::io::Error| PortError::new(error.to_string());
+    let mut output = tempfile::tempfile().map_err(failed)?;
+    start(command, output.try_clone().map_err(failed)?.into(), limit)?;
+    let mut text = Vec::new();
+    output
+        .seek(SeekFrom::Start(0))
+        .and_then(|_| output.read_to_end(&mut text))
+        .map_err(failed)?;
+    Ok(text)
+}
+
+/// Starts a program and waits for its end.
+fn start(mut command: Command, output: Stdio, limit: Duration) -> Result<(), PortError> {
+    // A pipe would hold up a program that writes more than fits into it.
+    let mut errors = tempfile::tempfile().ok();
+    let own = errors.as_ref().and_then(|errors| errors.try_clone().ok());
+    command
+        .stdin(Stdio::null())
+        .stdout(output)
+        .stderr(own.map_or_else(Stdio::null, Stdio::from));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -43,7 +68,12 @@ pub(crate) fn run(
     let child = command
         .spawn()
         .map_err(|error| PortError::new(format!("{name}: {error}")))?;
-    wait(Family::new(child), limit)
+    wait(Family::new(child), limit).map_err(|why| {
+        PortError::new(match errors.as_mut().and_then(said) {
+            Some(words) => format!("{why}: {words}"),
+            None => why,
+        })
+    })
 }
 
 /// Writes the file about the link. A program can read it as soon as this
@@ -67,45 +97,38 @@ fn write(folder: &Path, context: &Context) -> Result<TempPath, PortError> {
     Ok(file.into_temp_path())
 }
 
-fn wait(mut family: Family, limit: Duration) -> Result<(), PortError> {
+fn wait(mut family: Family, limit: Duration) -> Result<(), String> {
     let started = Instant::now();
     loop {
         match family.child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
-                let why = match status.code() {
+                return Err(match status.code() {
                     Some(code) => format!("it ended with exit code {code}"),
                     None => format!("it ended early, {status}"),
-                };
-                return Err(PortError::new(match said(&mut family.child) {
-                    Some(words) => format!("{why}: {words}"),
-                    None => why,
-                }));
+                });
             }
             Ok(None) if started.elapsed() >= limit => {
                 family.stop();
-                return Err(PortError::new(format!(
-                    "it did not end within {} seconds",
-                    limit.as_secs()
-                )));
+                return Err(format!("it did not end within {} seconds", limit.as_secs()));
             }
             Ok(None) => std::thread::sleep(LOOK),
             Err(error) => {
                 family.stop();
-                return Err(PortError::new(error.to_string()));
+                return Err(error.to_string());
             }
         }
     }
 }
 
-/// The first line that the program wrote about its mistake, if anybody reads
-/// that.
-fn said(child: &mut Child) -> Option<String> {
+/// The first line that the program wrote about its mistake.
+fn said(errors: &mut File) -> Option<String> {
     let mut text = Vec::new();
-    let errors = child.stderr.take()?;
+    errors.seek(SeekFrom::Start(0)).ok()?;
     errors.take(MOST_WORDS).read_to_end(&mut text).ok()?;
     let text = String::from_utf8_lossy(&text);
-    let mut lines = text.lines().map(str::trim);
+    // The message goes on after it, with a full stop of its own.
+    let mut lines = text.lines().map(|line| line.trim().trim_end_matches('.'));
     lines.find(|line| !line.is_empty()).map(str::to_owned)
 }
 
@@ -185,7 +208,6 @@ mod tests {
                 file.clone_into(&mut path);
                 let mut command = Command::new("/bin/sh");
                 command.args(["-c", text, "sh", file]);
-                command.stderr(Stdio::piped());
                 Ok(command)
             });
             (result, path)
@@ -223,7 +245,12 @@ mod tests {
             assert_eq!(error("exit 3"), "it ended with exit code 3");
             assert_eq!(
                 error("echo; echo 'No such list.' >&2; exit 1"),
-                "it ended with exit code 1: No such list."
+                "it ended with exit code 1: No such list"
+            );
+            // More than fits into a pipe holds nobody up.
+            assert_eq!(
+                error("yes full | head -n 50000 >&2; exit 4"),
+                "it ended with exit code 4: full"
             );
             assert!(error("kill -9 $$").starts_with("it ended early"));
             let missing = run(&context(), long, |_| Ok(Command::new("/no/such/program")));
@@ -233,6 +260,20 @@ mod tests {
                     .to_string()
                     .contains("/no/such/program")
             );
+        }
+
+        #[test]
+        #[cfg(target_os = "macos")]
+        fn what_a_program_prints_comes_in_time_or_not_at_all() {
+            let print = |text: &str, limit: Duration| {
+                let mut command = Command::new("/bin/sh");
+                command.args(["-c", text]);
+                output(command, limit)
+            };
+            let names = print("printf 'a\\nb\\n'", Duration::from_secs(20)).unwrap();
+            assert_eq!(names, b"a\nb\n");
+            let error = print("echo a; sleep 600", Duration::from_secs(1)).unwrap_err();
+            assert_eq!(error.to_string(), "it did not end within 1 seconds");
         }
 
         #[test]

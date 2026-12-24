@@ -36,6 +36,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | A command of the `viareto:` scheme | [docs/url-scheme.md](docs/url-scheme.md) |
 | The browser extension, its permissions or the text for a store | [docs/browser-extension.md](docs/browser-extension.md) |
 | What a script gets, and its limits | [docs/scripts.md](docs/scripts.md) and the cases in `crates/script/tests` |
+| What an automation gets, and when it has failed | [docs/automation.md](docs/automation.md); raise `SCHEMA_VERSION` in `crates/core/src/automation.rs` when a field changes its meaning |
 | The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |
 | The CLI's commands or JSON | The contract in [docs/development.md](docs/development.md#command-line-contract) and `schema_version` |
 

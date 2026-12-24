@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use objc2_core_graphics::CGEventFlags;
 use plist::{Dictionary, Value};
@@ -440,31 +440,25 @@ impl System {
     }
 }
 
+/// The first answer of the service behind it takes some seconds.
+const LIST_LIMIT: Duration = Duration::from_secs(20);
+
 impl Automations for System {
     fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
         automation::run(context, DEADLINE, |file| {
             let mut command = self.shortcuts()?;
-            command
-                .args(["run", "--input-path", file, "--", &automation.run])
-                .stderr(Stdio::piped());
+            command.args(["run", "--input-path", file, "--", &automation.run]);
             Ok(command)
         })
     }
 
     fn list(&self) -> Availability<Vec<String>> {
-        let output = match self
-            .shortcuts()
-            .map(|mut command| command.arg("list").output())
-        {
-            Ok(Ok(output)) if output.status.success() => output.stdout,
-            Ok(Ok(output)) => {
-                return Availability::Unavailable(
-                    format!("the list of shortcuts: {}", output.status).into(),
-                );
-            }
-            Ok(Err(error)) => {
-                return Availability::Unavailable(format!("/usr/bin/shortcuts: {error}").into());
-            }
+        let output = self.shortcuts().and_then(|mut command| {
+            command.arg("list");
+            automation::output(command, LIST_LIMIT)
+        });
+        let output = match output {
+            Ok(output) => output,
             Err(error) => return Availability::Unavailable(error.to_string().into()),
         };
         let mut names: Vec<String> = String::from_utf8_lossy(&output)

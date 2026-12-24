@@ -205,7 +205,6 @@ impl Automations for System {
             let mut command = Command::new(&automation.run);
             command
                 .args(automation.arguments_for(file))
-                .stderr(Stdio::null())
                 // A script would show a console for a moment.
                 .creation_flags(NO_WINDOW);
             if let Some(home) = std::env::home_dir().filter(|home| home.is_dir()) {

@@ -19,23 +19,32 @@ plistlib.dump({
   {"WFWorkflowActionIdentifier": "is.workflow.actions.setclipboard", "WFWorkflowActionParameters": {"WFInput": out(B, "Dictionary Value")}},
  ]}, open(sys.argv[1], "wb"), fmt=plistlib.FMT_BINARY)
 PY
-cp "$T/save.plist" "$T/unsigned.shortcut"
-for mode in anyone people-who-know-me; do echo "== sign $mode"; shortcuts sign --mode $mode --input "$T/unsigned.shortcut" --output "$T/Read Later.shortcut" 2>&1 | tail -4; [ -s "$T/Read Later.shortcut" ] && break; done
-ls -la "$T"
-echo "== import"; F="$T/Read Later.shortcut"; [ -s "$F" ] || F="$T/unsigned.shortcut"
-open "$F"; sleep 15; shot import
-osascript -e 'tell application "System Events" to get name of every window of (every process whose visible is true)' 2>&1 | cut -c1-300
-osascript -e 'tell application "System Events" to key code 36'; sleep 5; shot after-return
-osascript -e 'tell application "System Events" to tell process "Shortcuts" to get entire contents of window 1' 2>&1 | tr ',' '\n' | grep -i button | head -20
-echo "== list"; shortcuts list; echo "exit $?"
-osascript -e 'quit app "Shortcuts"'; sleep 2
+echo "== an empty shortcut"; open "shortcuts://create-shortcut"; sleep 15; shot create; shortcuts list
+osascript -e 'tell application "Shortcuts" to quit'; sleep 5; shortcuts list
+cat > "$T/fill.py" <<'PY'
+import glob, os, plistlib, sqlite3, sys
+db = os.path.expanduser("~/Library/Shortcuts/Shortcuts.sqlite"); print(glob.glob(os.path.dirname(db) + "/*"))
+c = sqlite3.connect(db, timeout=20)
+for t in ("ZSHORTCUT", "ZSHORTCUTACTIONS"): print(t, [r[1] for r in c.execute(f"pragma table_info({t})")])
+for row in c.execute("select * from ZSHORTCUT"): print([x if not isinstance(x, bytes) else len(x) for x in row])
+for row in c.execute("select * from ZSHORTCUTACTIONS"): print([x if not isinstance(x, bytes) else x[:60] for x in row])
+actions = plistlib.dumps(plistlib.load(open(sys.argv[1], "rb"))["WFWorkflowActions"], fmt=plistlib.FMT_BINARY)
+names = [r[1] for r in c.execute("pragma table_info(ZSHORTCUT)")]
+pk, = c.execute("select max(Z_PK) from ZSHORTCUT where ZNAME is not null").fetchone()
+sets = {"ZNAME": "Read Later", "ZACTIONCOUNT": 3, "ZHASSHORTCUTINPUTVARIABLES": 1, "ZWANTEDENCRYPTEDSCHEMAVERSION": None}
+for k, v in sets.items():
+    if k in names and v is not None: c.execute(f"update ZSHORTCUT set {k}=? where Z_PK=?", (v, pk))
+c.execute("update ZSHORTCUTACTIONS set ZDATA=? where ZSHORTCUT=?", (actions, pk)); c.commit(); print("changed", c.total_changes)
+PY
+python3 "$T/fill.py" "$T/save.plist"; sleep 2; shortcuts list; echo "exit $?"
 settings() { cat > "$T/settings.json" <<JSON
-{"schema_version":1,"primary":{"type":"browser","app":"com.apple.Safari"},"links":{"expand":false},"history":{"keep":true},"rules":[{"id":"a","name":"Save","matchers":[{"type":"domain","values":["save.example"]}],"target":{"type":"automation","run":"$1","confirmed":true}}]}
+{"schema_version":1,"primary":{"type":"browser","browser":"com.apple.Safari"},"links":{"expand":false},"history":{"keep":true},"rules":[{"id":"a","name":"Save","matchers":[{"type":"domain","values":["save.example"]}],"target":{"type":"automation","run":"$1","confirmed":true}}]}
 JSON
 }
 export VIARETO_DATA_DIR="$T"
 echo before | pbcopy
 NAME=$(shortcuts list | head -1); echo "== rule with the shortcut '$NAME'"; settings "$NAME"
+echo "by hand:"; echo '{"link":"https://hand.example/"}' > "$T/hand.json"; shortcuts run "$NAME" --input-path "$T/hand.json"; echo "exit $?, clipboard: $(pbpaste)"
 time "$CLI" open 'https://save.example/$(touch%20x)?a=`id`&b=%22;1' ; echo "exit $?"; echo "clipboard: $(pbpaste)"
 ls -la "${TMPDIR:-/tmp}" | grep viareto- ; shot ran
 echo "== a shortcut that is not there"; settings "No such shortcut"; time "$CLI" open 'https://save.example/two' --json; echo "exit $?"

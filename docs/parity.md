@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 58 | 13 | 0 |
-| Windows | 58 | 8 | 5 |
-| Linux | 53 | 13 | 5 |
+| macOS | 59 | 12 | 0 |
+| Windows | 59 | 7 | 5 |
+| Linux | 54 | 12 | 5 |
 
 ## Routing links
 
@@ -63,7 +63,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Edit rules in the settings<br>`rules.editor` | Rules are added, edited, duplicated, reordered, deleted and removed all at once. A sample link tests the matchers, and help text explains each matcher type. | Built | Built | Built |
 | Move rules between machines<br>`rules.import-export` | Rules are exported to a file and imported from one. | Built | Built | Built |
 | Rewrite the link of a matched rule<br>`rules.transform-script` | A rule can rewrite its link with a script after it matched. The script sees the link and the source app. | Built | Built | Built |
-| Run an automation as a rule's destination<br>`rules.shortcut-target` | A rule can run a shortcut instead of opening a browser. The shortcut gets a context file with the link, the source app, the held keys and the rule. | Planned ([#35](https://github.com/stokaro/viareto/issues/35)): A shortcut of the Shortcuts app | Planned ([#35](https://github.com/stokaro/viareto/issues/35)): A command or script the user names | Planned ([#35](https://github.com/stokaro/viareto/issues/35)): A command or script the user names |
+| Run an automation as a rule's destination<br>`rules.shortcut-target` | A rule can run a shortcut instead of opening a browser. The shortcut gets a context file with the link, the source app, the held keys and the rule. | Built: A shortcut of the Shortcuts app, through its command-line program | Built: A program or script that the user names | Built: A program or script that the user names |
 
 ## Links that open in desktop apps
 

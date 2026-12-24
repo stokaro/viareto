@@ -218,7 +218,13 @@ impl Opened {
             pretty(&self.document())
         } else {
             let opened = self.report.opened.iter();
-            let opened = opened.map(|link| format!("{} opened in {}", link.arrived, link.name));
+            let opened = opened.map(|link| {
+                let went = match link.target {
+                    Some(Target::Automation(_)) => "went to",
+                    _ => "opened in",
+                };
+                format!("{} {went} {}", link.arrived, link.name)
+            });
             let asked = self.asked.iter();
             let asked = asked.map(|link| format!("{link} waits in the picker"));
             opened.chain(asked).collect::<Vec<_>>().join("\n")

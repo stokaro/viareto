@@ -18,6 +18,8 @@ use viareto_system::handover::{Click, Resident};
 
 const FAKE: &str = "fake browser";
 const NAME: &str = "Viareto Test Browser";
+/// Makes the fake read the context of an automation.
+const AS_AUTOMATION: &str = "--as-automation";
 /// A relative of Firefox takes a private window as an argument on every
 /// platform.
 const ID: &str = if cfg!(target_os = "macos") {
@@ -42,6 +44,10 @@ fn main() {
         (
             "links_open_where_the_rules_say",
             links_open_where_the_rules_say,
+        ),
+        (
+            "an_automation_gets_the_link_or_the_browser_does",
+            an_automation_gets_the_link_or_the_browser_does,
         ),
         (
             "a_named_browser_wins_over_the_rules",
@@ -82,10 +88,26 @@ fn main() {
 }
 
 fn record(program: &Path) {
-    let mut text: String = std::env::args().skip(1).map(|text| text + "\n").collect();
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let [first, file] = arguments.as_slice()
+        && first == AS_AUTOMATION
+    {
+        let context: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        if context["link"].as_str().unwrap().ends_with("/fail") {
+            eprintln!("it is full");
+            std::process::exit(3);
+        }
+        write(program, &format!("{file}\n{}\n", context["link"]));
+        return;
+    }
+    let mut text: String = arguments.into_iter().map(|text| text + "\n").collect();
     if text.is_empty() {
         text.push_str("no arguments\n");
     }
+    write(program, &text);
+}
+
+fn write(program: &Path, text: &str) {
     OpenOptions::new()
         .create(true)
         .append(true)
@@ -342,6 +364,47 @@ fn links_open_where_the_rules_say() {
         format!("https://b.example/ opened in {NAME}")
     );
     assert_eq!(desk.history()[0]["link"], "https://b.example/");
+}
+
+/// The program of the automation is the fake browser again. A test cannot make
+/// a shortcut on macOS, so there it only sees that one is missing.
+fn an_automation_gets_the_link_or_the_browser_does() {
+    let desk = Desk::new(&json!({ "links": { "expand": false } }));
+    let run = if cfg!(target_os = "macos") {
+        "No shortcut has this name"
+    } else {
+        desk.fake.to_str().unwrap()
+    };
+    let file = desk.folder.path().join("settings.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    settings["rules"] = json!([
+        { "id": "a", "name": "Save", "matchers": [{ "type": "domain", "values": ["a.example"] }],
+          "target": { "type": "automation", "run": run, "confirmed": true,
+                      "arguments": [AS_AUTOMATION, "{context}"] } },
+    ]);
+    fs::write(&file, settings.to_string()).unwrap();
+
+    if !cfg!(target_os = "macos") {
+        let link = "https://a.example/$(id)?a=`id`&b=%22%26calc&c=%PATH%";
+        let output = desk.run(&["open", link]);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("went to the automation"), "{text}");
+        let got = desk.got(2);
+        assert_eq!(got[1], json!(link).to_string());
+        assert!(!Path::new(&got[0]).exists(), "{} is left", got[0]);
+    }
+
+    let document = desk.json(&["open", "https://a.example/fail"]);
+    assert_eq!(document["opened"][0]["target"]["type"], "browser");
+    assert_eq!(document["opened"][0]["name"], NAME);
+    let message = document["messages"][0].as_str().unwrap();
+    let why = if cfg!(target_os = "macos") {
+        run
+    } else {
+        "it ended with exit code 3: it is full"
+    };
+    assert!(message.contains(why), "{message}");
 }
 
 fn nothing_is_written_while_the_history_is_off() {
