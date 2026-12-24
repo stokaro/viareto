@@ -29,15 +29,15 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
-        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, Modifier, Page, Picker,
-        Record, Reorder, Reveal, Row, Screen, Section, Shell as _, Signal, Surface, Table,
-        TextField, TextKind, Tone, Tray, samples,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Modifier, Page,
+        Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _, Shortcut,
+        Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
     use x11rb::protocol::xproto::{
-        BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
-        MOTION_NOTIFY_EVENT,
+        BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConnectionExt as _, GrabMode, KEY_PRESS_EVENT,
+        KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, ModMask,
     };
     use x11rb::protocol::xtest::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
@@ -867,12 +867,16 @@ mod linux {
     const DELETE: u32 = 111;
     const F10: u32 = 68;
     const LETTER_W: u32 = 17;
+    const LETTER_Q: u32 = 16;
+    const ALT: u32 = 56;
+    const CAPS_LOCK: u32 = 58;
+    const NUM_LOCK: u32 = 69;
 
     fn code_of(modifier: Modifier) -> u32 {
         match modifier {
             Modifier::Control => CONTROL,
             Modifier::Shift => SHIFT,
-            Modifier::Alt => 56,
+            Modifier::Alt => ALT,
             Modifier::Command => 125,
             Modifier::Fn => unreachable!("no such key on Linux"),
         }
@@ -1415,6 +1419,167 @@ mod linux {
         bench.settle();
     }
 
+    /// Another program that wants keys. Returns whether they were free.
+    fn take_keys(hand: &Hand, held: ModMask, code: u32) -> bool {
+        let code = u8::try_from(code + 8).expect("a small number");
+        let mode = GrabMode::ASYNC;
+        let asked = hand
+            .connection
+            .grab_key(false, hand.root, held, code, mode, mode);
+        asked.expect("a connection").check().is_ok()
+    }
+
+    fn shortcuts_work_in_every_app(bench: &mut Bench) {
+        for surface in FORMS.into_iter().chain(OTHERS) {
+            LinuxShell.hide(surface);
+        }
+        bench.settle();
+        let hand = Hand::new();
+        let held = [Modifier::Control, Modifier::Alt];
+        let keys = |place| Shortcut::new(&held, KeyName::Place(place));
+        let press = |letter: u32| hand.keys(&[CONTROL, ALT, letter]);
+        let both = ModMask::CONTROL | ModMask::M1;
+        let listen = |bench: &Bench, wanted: &[(&'static str, &'static str)]| {
+            bench.signals.borrow_mut().clear();
+            let wanted: Vec<(Key, Shortcut)> = wanted
+                .iter()
+                .map(|(key, place)| ((*key).into(), keys(place)))
+                .collect();
+            LinuxShell.listen(&wanted);
+            bench.settle();
+            let signals = std::mem::take(&mut *bench.signals.borrow_mut());
+            let [Signal::Listening(listened)] = &signals[..] else {
+                panic!("{signals:?}");
+            };
+            let results = listened
+                .iter()
+                .map(|one| (one.key.to_string(), one.result.clone()));
+            results.collect::<Vec<_>>()
+        };
+        let got = |bench: &Bench| {
+            bench.settle();
+            let signals = std::mem::take(&mut *bench.signals.borrow_mut());
+            let keys = signals.into_iter().filter_map(|signal| match signal {
+                Signal::Shortcut { key, closed_menu } => {
+                    assert!(!closed_menu);
+                    Some(key.to_string())
+                }
+                _ => None,
+            });
+            keys.collect::<Vec<_>>()
+        };
+
+        assert!(take_keys(&hand, both, LETTER_C));
+        let results = listen(bench, &[("menu", "KeyC"), ("open", "KeyW")]);
+        let taken = ("menu".to_owned(), Err(Taken::ByApp));
+        assert_eq!(results, [taken, ("open".to_owned(), Ok(()))]);
+        press(LETTER_W);
+        press(LETTER_C);
+        assert_eq!(got(bench), ["open"]);
+        // Another key with them, or one less, is another shortcut.
+        hand.keys(&[CONTROL, ALT, SHIFT, LETTER_W]);
+        hand.keys(&[CONTROL, LETTER_W]);
+        assert_eq!(got(bench), [""; 0]);
+        for lock in [CAPS_LOCK, NUM_LOCK] {
+            hand.keys(&[lock]);
+            press(LETTER_W);
+            hand.keys(&[lock]);
+            assert_eq!(got(bench), ["open"], "{lock}");
+        }
+        // The keyboard repeats a key that stays down.
+        for code in [CONTROL, ALT, LETTER_W] {
+            hand.send(KEY_PRESS_EVENT, code + 8, 0, 0);
+        }
+        bench.probe.wait(Duration::from_millis(1000));
+        for code in [LETTER_W, ALT, CONTROL] {
+            hand.send(KEY_RELEASE_EVENT, code + 8, 0, 0);
+        }
+        assert_eq!(got(bench), ["open"]);
+
+        // Two commands change their keys with each other.
+        listen(bench, &[("open", "KeyW"), ("menu", "KeyD")]);
+        let results = listen(bench, &[("open", "KeyD"), ("menu", "KeyW")]);
+        assert!(
+            results.iter().all(|(_, result)| result.is_ok()),
+            "{results:?}"
+        );
+        press(LETTER_W);
+        assert_eq!(got(bench), ["menu"]);
+
+        // While a field waits, the same keys go into the field.
+        bench.open(SETTINGS, Content::Form(form(vec![recorder(None)])));
+        let button = bench.middle(SETTINGS, "field");
+        hand.click(button, 1);
+        bench.settle();
+        press(LETTER_W);
+        let recorded = Change::Recorded(Some(keys("KeyW")));
+        assert_eq!(bench.changes(), [("field".to_owned(), recorded)]);
+        press(LETTER_W);
+        assert_eq!(got(bench), ["menu"]);
+
+        // Keys that nobody wants any more are free at once.
+        assert!(!take_keys(&hand, both, LETTER_W));
+        assert_eq!(listen(bench, &[]), []);
+        assert!(take_keys(&hand, both, LETTER_W));
+    }
+
+    fn recorder(shortcut: Option<Shortcut>) -> Row {
+        let recorder = Recorder {
+            shortcut,
+            empty: "Record Shortcut".into(),
+            waiting: "Press the keys".into(),
+            clear: "Remove the shortcut".into(),
+        };
+        Row::new("field", "A command", Control::Shortcut(recorder))
+    }
+
+    fn a_shortcut_opens_the_menu(bench: &mut Bench) {
+        let hand = Hand::new();
+        bench.open(TRAY, samples::content(TRAY));
+        let held = [Modifier::Control, Modifier::Alt];
+        let wanted = ("menu".into(), Shortcut::new(&held, KeyName::Place("KeyW")));
+        LinuxShell.listen(&[wanted]);
+        let is_open = |bench: &Bench| !bench.probe.opened_menu().is_empty();
+        let open = |bench: &mut Bench| {
+            hand.point(300, 200);
+            LinuxShell.open_menu();
+            bench.until("the menu is there", || is_open(bench));
+            bench.settle();
+            bench.signals.borrow_mut().clear();
+        };
+        open(bench);
+        let lines = bench.probe.opened_menu();
+        assert!(lines.contains(&"Quit Viareto".to_owned()), "{lines:?}");
+        // The keys next to an entry choose it.
+        hand.keys(&[code_of(Modifier::Command), LETTER_Q]);
+        assert_eq!(bench.changes(), [pressed("quit")]);
+        bench.until("the menu is gone", || !is_open(bench));
+        // The first entry has the focus, and it is the warning.
+        open(bench);
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed("become-default")]);
+        bench.until("the menu is gone", || !is_open(bench));
+        open(bench);
+        hand.keys(&[ESCAPE]);
+        bench.until("Escape closes the menu", || !is_open(bench));
+        assert_eq!(bench.changes(), []);
+        open(bench);
+        hand.click((1200, 900), 1);
+        bench.until("a click elsewhere closes the menu", || !is_open(bench));
+        // The keys that have opened the menu close it.
+        open(bench);
+        hand.keys(&[CONTROL, ALT, LETTER_W]);
+        bench.until("the shortcut closes the menu", || !is_open(bench));
+        let closed = Signal::Shortcut {
+            key: "menu".into(),
+            closed_menu: true,
+        };
+        assert!(bench.signals.borrow().contains(&closed));
+        LinuxShell.listen(&[]);
+        LinuxShell.hide(TRAY);
+        bench.settle();
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
         for is_dark in [false, true] {
             bench.probe.dark(is_dark);
@@ -1525,7 +1690,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 28] = [
+        let tests: [(&str, Test); 30] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
@@ -1580,6 +1745,8 @@ mod linux {
                 the_panel_has_the_icon_and_its_menu,
             ),
             ("the_menu_opens_the_messages", the_menu_opens_the_messages),
+            ("shortcuts_work_in_every_app", shortcuts_work_in_every_app),
+            ("a_shortcut_opens_the_menu", a_shortcut_opens_the_menu),
             (
                 "the_settings_have_the_menu_without_a_tray",
                 the_settings_have_the_menu_without_a_tray,

@@ -70,7 +70,7 @@ fn is_set(variable: &str) -> bool {
     std::env::var_os(variable).is_some_and(|value| !value.is_empty())
 }
 
-fn is_wayland() -> bool {
+pub fn is_wayland() -> bool {
     is_set("WAYLAND_DISPLAY")
 }
 

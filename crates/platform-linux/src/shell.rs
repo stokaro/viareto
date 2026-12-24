@@ -17,7 +17,9 @@ use crate::NoDisplay;
 use crate::bus;
 use crate::front;
 use crate::picker::{self, Panel};
+use crate::shortcuts::Shortcuts;
 use crate::tray;
+use crate::tray_menu;
 use crate::window::{self, Window};
 use crate::x11::Server;
 
@@ -38,14 +40,17 @@ pub struct State {
     pub windows: Vec<Window>,
     pub picker: Option<Panel>,
     pub tray: Option<tray::Item>,
+    /// The menu, while a shortcut has opened it.
+    pub tray_menu: Option<tray_menu::Opened>,
     /// The token for the next frame.
-    token: Option<String>,
+    pub token: Option<String>,
     /// The X server, where there is one.
     server: Option<Rc<Server>>,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, Extent)>,
     /// The widths of the columns in a window that was open before.
     pub widths: Vec<(Surface, Vec<i32>)>,
+    pub shortcuts: Shortcuts,
 }
 
 thread_local! {
@@ -122,6 +127,9 @@ pub fn press(surface: Surface, key: &Key) {
 pub fn press_with(surface: Surface, key: &Key, held: Vec<Modifier>) {
     if surface == Surface::Picker {
         picker::note_choice(key);
+    }
+    if surface == Surface::TrayMenu {
+        tray_menu::note_choice();
     }
     change(surface, key, Change::Pressed(held));
 }

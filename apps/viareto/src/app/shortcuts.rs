@@ -5,12 +5,72 @@
 //! recorded are tried first, and the settings get them when they work.
 
 use viareto_core::feature::Platform;
+use viareto_core::ports::Assigned;
 use viareto_core::request::{Key as Held, Keys};
 use viareto_core::settings;
 use viareto_core::shortcuts::{Command, Place, Refusal, Shortcut};
 use viareto_ui_model::{
-    Control, Key, KeyName, Listened, Modifier, Recorder, Row, Section, Shortcut as Pressed, Taken,
+    Button, Control, Key, KeyName, Listened, Modifier, Recorder, Row, Section, Shortcut as Pressed,
+    Taken, Tone,
 };
+
+/// The button for the dialog of a desktop that assigns the keys.
+pub const CHOOSE_KEYS: &str = "choose-keys";
+
+/// What the user may type into the search of the settings for this page.
+const WORDS: [&str; 4] = ["keyboard", "hot key", "global", "clipboard"];
+
+/// Who gives the commands their keys.
+#[derive(Default)]
+enum Keeper {
+    /// The user records them here, and the shell listens.
+    #[default]
+    Viareto,
+    /// Only the desktop could, and it does not, for this reason.
+    Nobody { why: String, looks: bool },
+    /// The user chooses them in a dialog of the desktop.
+    Desktop(Desktop),
+}
+
+struct Desktop {
+    can_change: bool,
+    /// `None` until the user has answered the dialog.
+    keys: Option<Vec<Assigned>>,
+    /// The dialog is open.
+    asks: bool,
+    problem: Option<String>,
+}
+
+/// What a desktop that assigns the keys has said.
+#[derive(Debug)]
+pub enum Said {
+    /// It has a dialog for them.
+    Ready { can_change: bool },
+    /// It has none, for this reason.
+    Absent(String),
+    /// The answer to [`KeysWish::Assign`] and [`KeysWish::Recall`]. `None`
+    /// when the user has closed the dialog.
+    Assigned(Result<Option<Vec<Assigned>>, String>),
+    /// The user has changed the keys.
+    Changed(Vec<Assigned>),
+    /// The dialog did not open again.
+    NotChanged(String),
+}
+
+/// What the application wants of a desktop that assigns the keys. The answer
+/// is a [`Said`].
+#[derive(Debug, PartialEq)]
+pub enum KeysWish {
+    /// Looks whether it has a dialog for them.
+    Look,
+    /// Keys for these commands, each with its description. The user gets a
+    /// dialog.
+    Assign(Vec<(String, String)>),
+    /// The keys from an earlier start, without a dialog.
+    Recall(Vec<(String, String)>),
+    /// Opens the dialog again.
+    Change,
+}
 
 /// What the application knows beside the settings.
 #[derive(Default)]
@@ -24,6 +84,7 @@ pub struct Shortcuts {
     refused: Option<(Command, Shortcut, String)>,
     /// Shortcuts of the settings that do not work now.
     broken: Vec<(Command, String)>,
+    keeper: Keeper,
 }
 
 /// What the answer of the system means.
@@ -117,7 +178,82 @@ fn taken(taken: &Taken, platform: Platform) -> String {
     }
 }
 
+/// The commands for the dialog of the desktop, which has an order of its own.
+/// So each description stands alone.
+fn commands() -> Vec<(String, String)> {
+    let commands = Command::ALL.map(|command| {
+        let text = match command {
+            Command::OpenCopiedAlternative => "Open the copied link in the alternative browser",
+            Command::OpenMenu | Command::OpenCopied => label(command),
+        };
+        (key(command).to_owned(), text.to_owned())
+    });
+    commands.to_vec()
+}
+
 impl Shortcuts {
+    /// From now on the desktop assigns the keys.
+    pub fn leave_to_desktop(&mut self) {
+        self.keeper = Keeper::Nobody {
+            why: "the desktop has not answered yet".to_owned(),
+            looks: false,
+        };
+    }
+
+    /// A desktop that had no dialog may have one now.
+    pub fn look(&mut self) -> Option<KeysWish> {
+        let Keeper::Nobody { looks, .. } = &mut self.keeper else {
+            return None;
+        };
+        (!std::mem::replace(looks, true)).then_some(KeysWish::Look)
+    }
+
+    /// The user wants to choose keys.
+    pub fn choose(&mut self) -> Option<KeysWish> {
+        let Keeper::Desktop(desktop) = &mut self.keeper else {
+            return None;
+        };
+        desktop.problem = None;
+        if desktop.keys.is_some() && desktop.can_change {
+            return Some(KeysWish::Change);
+        }
+        desktop.asks = true;
+        Some(KeysWish::Assign(commands()))
+    }
+
+    /// Takes what the desktop says. `was_answered` is whether the user has
+    /// answered the dialog at an earlier start.
+    pub fn said(&mut self, said: Said, was_answered: bool) -> Option<KeysWish> {
+        match (said, &mut self.keeper) {
+            (Said::Ready { can_change }, _) => {
+                self.keeper = Keeper::Desktop(Desktop {
+                    can_change,
+                    keys: None,
+                    asks: was_answered,
+                    problem: None,
+                });
+                return was_answered.then(|| KeysWish::Recall(commands()));
+            }
+            (Said::Absent(why), _) => self.keeper = Keeper::Nobody { why, looks: false },
+            (Said::Assigned(answer), Keeper::Desktop(desktop)) => {
+                desktop.asks = false;
+                match answer {
+                    Ok(keys) => desktop.keys = keys,
+                    Err(why) => desktop.problem = Some(failed(&why)),
+                }
+            }
+            (Said::Changed(keys), Keeper::Desktop(desktop)) => {
+                desktop.problem = None;
+                desktop.keys = Some(keys);
+            }
+            (Said::NotChanged(why), Keeper::Desktop(desktop)) => {
+                desktop.problem = Some(failed(&why));
+            }
+            (_, Keeper::Viareto | Keeper::Nobody { .. }) => {}
+        }
+        None
+    }
+
     /// The user has done something with the field of this command.
     pub fn touched(&mut self, command: Command) {
         self.refused.take_if(|(of, ..)| *of == command);
@@ -157,6 +293,9 @@ impl Shortcuts {
     /// What the shell has to listen for, if that is something else than
     /// before.
     pub fn tell(&mut self, settings: &settings::Shortcuts) -> Option<Vec<(Key, Pressed)>> {
+        if !matches!(self.keeper, Keeper::Viareto) {
+            return None;
+        }
         let wanted: Vec<(Command, Shortcut)> = Command::ALL
             .into_iter()
             .filter_map(|command| {
@@ -211,6 +350,11 @@ impl Shortcuts {
 
     /// The rows of the page.
     pub fn describe(&self, settings: &settings::Shortcuts, platform: Platform) -> Vec<Section> {
+        match &self.keeper {
+            Keeper::Viareto => {}
+            Keeper::Nobody { why, .. } => return vec![Section::new(vec![absent(why)])],
+            Keeper::Desktop(desktop) => return vec![desktop.describe()],
+        }
         let rows = Command::ALL.into_iter().map(|command| {
             let refused = self.refused.as_ref().filter(|(of, ..)| *of == command);
             let trial = self.trial.filter(|(of, _)| *of == command);
@@ -236,7 +380,7 @@ impl Shortcuts {
                     clear: "Remove the shortcut".to_owned(),
                 }),
             )
-            .words(&["keyboard", "hot key", "global", "clipboard"]);
+            .words(&WORDS);
             match problem {
                 Some(problem) => row.problem(problem),
                 None => row,
@@ -252,5 +396,66 @@ impl Shortcuts {
             }
         };
         vec![Section::new(rows.collect()).note(note)]
+    }
+}
+
+fn failed(why: &str) -> String {
+    format!("The desktop did not assign the keys: {why}.")
+}
+
+fn absent(why: &str) -> Row {
+    let text = format!(
+        "Viareto could have keys that work in every app. That does not work here, because {why}."
+    );
+    let control = Control::Note {
+        tone: Tone::Plain,
+        text,
+        buttons: Vec::new(),
+    };
+    Row::new("no-shortcuts", "Shortcuts", control)
+}
+
+impl Desktop {
+    fn describe(&self) -> Section {
+        let mut rows: Vec<Row> = Command::ALL
+            .into_iter()
+            .map(|command| {
+                let mut keys = self.keys.iter().flatten();
+                let keys = keys.find(|keys| keys.command == key(command));
+                let (text, tone) = match keys {
+                    Some(keys) => (keys.keys.clone(), Tone::Plain),
+                    None => ("No keys".to_owned(), Tone::Secondary),
+                };
+                let control = Control::Value {
+                    text,
+                    tone,
+                    code: false,
+                };
+                Row::new(key(command), label(command), control).words(&WORDS)
+            })
+            .collect();
+        let button = match &self.keys {
+            Some(_) if self.can_change => Some("Change Keys…"),
+            Some(keys) if !keys.is_empty() => None,
+            _ => Some("Choose Keys…"),
+        };
+        let note = match button {
+            Some(_) => {
+                "These keys work in every app. Your desktop assigns them, and a dialog of the desktop asks you which ones."
+            }
+            None => {
+                "These keys work in every app. Your desktop assigns them. You can change them in its settings for the keyboard."
+            }
+        };
+        if let Some(button) = button {
+            let button = Button::new(CHOOSE_KEYS, button).enabled(!self.asks);
+            let row =
+                Row::new("desktop-keys", "Keys", Control::Buttons(vec![button])).words(&WORDS);
+            rows.push(match &self.problem {
+                Some(problem) => row.problem(problem.clone()),
+                None => row,
+            });
+        }
+        Section::new(rows).note(note)
     }
 }

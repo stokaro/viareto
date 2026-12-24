@@ -291,6 +291,8 @@ pub enum Wish {
     WriteRules(PathBuf),
     /// Makes these keys the shortcut of a command, if they are free.
     Record(Command, Shortcut),
+    /// Opens the dialog of a desktop that assigns the keys.
+    ChooseKeys,
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -792,6 +794,7 @@ impl Window {
         }
         match key {
             BECOME_DEFAULT => return Wish::BecomeDefault,
+            shortcuts::CHOOSE_KEYS => return Wish::ChooseKeys,
             FEEDBACK => return Wish::Feedback,
             OPEN_PERMISSIONS => return Wish::OpenPermissions,
             WELCOME => return Wish::Welcome,

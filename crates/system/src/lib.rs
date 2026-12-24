@@ -36,9 +36,14 @@ mod web_app;
 mod windows;
 
 use viareto_core::feature::Platform;
+#[cfg(not(target_os = "linux"))]
+use viareto_core::ports::{DesktopKeys, KeyNews, PortError};
 
 #[cfg(target_os = "linux")]
-pub use linux::{LoginItem, Registrar, System, activation_token, copies, only_display};
+pub use linux::{
+    LoginItem, Registrar, System, activation_token, copies, desktop_assigns_keys, desktop_keys,
+    only_display,
+};
 #[cfg(target_os = "macos")]
 pub use macos::{LoginItem, Registrar, System, copies};
 #[cfg(windows)]
@@ -52,6 +57,21 @@ pub use network::Web;
 #[cfg(not(target_os = "linux"))]
 pub fn activation_token() -> Option<String> {
     None
+}
+
+/// Whether the desktop assigns the keys that work in every app, and no program
+/// can take them. Only Wayland is like that.
+#[cfg(not(target_os = "linux"))]
+pub const fn desktop_assigns_keys() -> bool {
+    false
+}
+
+/// The way to such a desktop.
+#[cfg(not(target_os = "linux"))]
+pub fn desktop_keys(
+    _: impl Fn(KeyNews) + Send + 'static,
+) -> Result<Box<dyn DesktopKeys>, PortError> {
+    Err(PortError::new("a program takes the keys itself here"))
 }
 
 /// The platform this build runs on, or `None` on a system Viareto has no

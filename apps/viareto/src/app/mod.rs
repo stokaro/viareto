@@ -57,6 +57,7 @@ use picker::Wish;
 use registration::Attempt;
 use script::{Owner, ScriptEditor};
 use shortcuts::Shortcuts;
+pub use shortcuts::{KeysWish, Said};
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
@@ -84,6 +85,8 @@ pub enum Message {
     Done(Outcome),
     /// The time of [`Effect::Wake`] is over.
     Woke,
+    /// From a desktop that assigns the keys of the shortcuts.
+    Keys(Said),
     /// See [`Signal::WithToken`]. A job gives the token back with its answer.
     WithToken(String, Box<Message>),
 }
@@ -107,6 +110,9 @@ pub enum Effect {
     Tidy(settings::Clipboard),
     /// From now on these keys work in every app.
     Listen(Vec<(Key, Shortcut)>),
+    /// The same on a desktop that assigns the keys. The answer is a
+    /// [`Message::Keys`].
+    AskDesktop(KeysWish),
     OpenMenu,
     /// The sizes for the windows, before the first one opens.
     Size(Vec<(Surface, Extent)>),
@@ -220,6 +226,12 @@ impl<S: Store> App<S> {
         self.file.settings()
     }
 
+    /// The desktop assigns the keys that work in every app, and no program can
+    /// take them. To be called before the first message.
+    pub fn leave_keys_to_desktop(&mut self) {
+        self.shortcuts.leave_to_desktop();
+    }
+
     /// Takes one message and returns what has to happen, in this order.
     pub fn handle(&mut self, message: Message) -> Vec<Effect> {
         match message {
@@ -237,6 +249,7 @@ impl<S: Store> App<S> {
                 self.jobs = self.jobs.saturating_sub(1);
                 self.done(outcome);
             }
+            Message::Keys(said) => self.keys_said(said),
             Message::Woke => {
                 self.will_wake = false;
                 if !self.leaving && self.watches() {
@@ -264,6 +277,7 @@ impl<S: Store> App<S> {
                 self.effects.push(Effect::Size(self.sizes()));
                 self.draw_tray();
                 self.look();
+                self.look_for_keys();
             }
             Signal::Arrived(arrived) => {
                 let source = source(arrived.sender);
@@ -706,6 +720,29 @@ impl<S: Store> App<S> {
         }
     }
 
+    /// Asks whether the desktop can assign keys, if nobody else can.
+    fn look_for_keys(&mut self) {
+        let wish = self.shortcuts.look();
+        self.effects.extend(wish.map(Effect::AskDesktop));
+    }
+
+    fn keys_said(&mut self, said: Said) {
+        match &said {
+            Said::Assigned(Ok(keys)) => {
+                let was_answered = keys.is_some();
+                self.remember(|memory| memory.answered_for_keys = was_answered);
+            }
+            // With the window open, the page says it.
+            Said::Assigned(Err(why)) if self.options.is_none() => {
+                self.tell(format!("The shortcuts do not work: {why}"));
+            }
+            _ => {}
+        }
+        let wish = self.shortcuts.said(said, self.memory.answered_for_keys);
+        self.effects.extend(wish.map(Effect::AskDesktop));
+        self.draw_options();
+    }
+
     fn close_messages(&mut self) {
         if self.shows_messages {
             self.shows_messages = false;
@@ -760,6 +797,7 @@ impl<S: Store> App<S> {
         }
         self.refresh();
         self.look();
+        self.look_for_keys();
         if self.options.is_none() {
             let window = Window::new(self.memory.settings_page.as_deref());
             let (content, _) = window.describe(
@@ -861,6 +899,10 @@ impl<S: Store> App<S> {
                 Err(error) => window.fail(error.to_string()),
             },
             options::Wish::BecomeDefault => self.claim(),
+            options::Wish::ChooseKeys => {
+                let wish = self.shortcuts.choose();
+                self.effects.extend(wish.map(Effect::AskDesktop));
+            }
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
             options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
@@ -1696,6 +1738,7 @@ fn with_token(token: &str, effects: Vec<Effect>) -> Vec<Effect> {
             // The menu itself is no window, but the messages have one.
             Effect::Show(frame) => frame.surface != Surface::TrayMenu || frame.dialog.is_some(),
             Effect::Do(job) => job.starts_a_program(),
+            Effect::OpenMenu | Effect::AskDesktop(KeysWish::Assign(_) | KeysWish::Change) => true,
             _ => false,
         };
         if comes_forward {
