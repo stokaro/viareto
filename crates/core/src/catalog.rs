@@ -52,7 +52,7 @@ pub const FEATURES: &[Feature] = &[
             18,
             "Key state of the session when the link arrives, because the event of a link carries no keys; Fn by default",
             "Key state when the link arrives; Windows reports no Fn key, so another key is the default",
-            "Key state from X11. Wayland does not tell a program without a window, so the link takes the usual way there",
+            "Key state from X11. No Wayland compositor tells a program without a window, so the link takes the usual way there",
         )),
     },
     Feature {
@@ -97,7 +97,7 @@ pub const FEATURES: &[Feature] = &[
             15,
             "Floating panel at the pointer",
             "Topmost popup window at the pointer",
-            "Window at the pointer on X11; on Wayland the compositor chooses the place",
+            "Window at the pointer on X11; on Wayland the compositor chooses the place, and the window takes the whole screen where it would stay hidden behind a fullscreen one",
         )),
     },
     Feature {
