@@ -118,10 +118,10 @@ pub fn ask(alert: &Alert) -> Option<Key> {
     alert.buttons.get(at).map(|button| button.key.clone())
 }
 
-/// Ends the application that runs from this file, and waits for that. Returns
-/// whether none runs any more.
+/// Ends the application that runs from this file or is starting, and waits for
+/// that. Returns whether none runs any more.
 pub fn end_running(program: &Path, limit: Duration) -> bool {
-    native::tray::end_running(program, limit)
+    native::running::end(program, limit)
 }
 
 /// Lets an installer that has to end the application start it again, with

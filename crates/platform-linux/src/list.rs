@@ -288,7 +288,7 @@ impl List {
             row.add_prefix(&picture);
         }
         if abilities.order.is_some() {
-            let handle = gtk::Image::from_icon_name("list-drag-handle-symbolic");
+            let handle = gtk::Image::from_icon_name(images::HANDLE);
             handle.add_css_class("dim-label");
             handle.set_accessible_role(gtk::AccessibleRole::Presentation);
             row.add_prefix(&handle);

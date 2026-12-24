@@ -1793,18 +1793,38 @@ mod windows {
     }
 
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
-        std::fs::create_dir_all(folder).expect("a folder for the pictures");
+        for topic in [
+            "settings",
+            "rules",
+            "script-editor",
+            "history",
+            "log",
+            "welcome",
+            "picker",
+            "menu",
+            "dialogs",
+        ] {
+            std::fs::create_dir_all(folder.join(topic)).expect("a folder for the pictures");
+        }
+        let place = |surface, part: &str| {
+            let file = folder.join(samples::picture(surface, "windows", part, look));
+            println!("{}", file.display());
+            file
+        };
         for surface in FORMS {
             bench.open(surface, samples::content(surface));
-            for page in bench.form().pages {
+            let pages = bench.form().pages;
+            for page in &pages {
                 let mut form = bench.form();
                 form.page = page.key.clone();
                 bench.update(form, None);
                 bench.probe.wait(Duration::from_millis(400));
-                let name = format!("{}-{}-{look}.png", surface.name(), page.key);
-                let file = folder.join(name.replace(' ', "-"));
-                bench.probe.picture(surface, &file);
-                println!("{}", file.display());
+                let part = if pages.len() > 1 {
+                    page.key.as_str()
+                } else {
+                    ""
+                };
+                bench.probe.picture(surface, &place(surface, part));
             }
         }
         bench.open(SETTINGS, samples::content(SETTINGS));
@@ -1812,34 +1832,31 @@ mod windows {
         bench.settle();
         probe::write("tracking");
         bench.probe.wait(Duration::from_millis(600));
-        let file = folder.join(format!("settings-search-{look}.png"));
-        bench.probe.picture(SETTINGS, &file);
+        bench.probe.picture(SETTINGS, &place(SETTINGS, "search"));
         for surface in [HISTORY, LOG] {
             bench.open(surface, samples::content(surface));
-            let file = folder.join(format!("{}-{look}.png", surface.name()));
-            bench.probe.picture(surface, &file);
+            bench.probe.picture(surface, &place(surface, ""));
         }
-        let (left, top, right, bottom, _) = bench.probe.area();
+        let (left, top, right, bottom, scale) = bench.probe.area();
         for size in [Size::Small, Size::Medium, Size::Large] {
             probe::point(((left + right) / 2, (top + bottom) / 3));
             let mut picker = sample_picker();
             picker.icon_size = size;
             ask(bench, picker);
-            let file = folder.join(format!("picker-{size:?}-{look}.png").to_lowercase());
-            bench.probe.picture(PICKER, &file);
+            let size = format!("{size:?}").to_lowercase();
+            bench.probe.picture(PICKER, &place(PICKER, &size));
         }
         if bench.probe.press(PICKER, "share") {
             // The dialog of Windows is over the picker, not in it.
             bench.probe.wait(Duration::from_millis(3000));
             println!("shared: {:?}", bench.signals());
-            let file = folder.join(format!("picker-share-{look}.png"));
-            bench.probe.screen(&file);
+            bench.probe.screen(&place(PICKER, "share"));
         }
         bench.open(TRAY, sample_tray(|_| {}));
         bench.probe.click_icon(corner(bench));
         bench.probe.menu();
         bench.probe.wait(Duration::from_millis(600));
-        bench.probe.screen(&folder.join(format!("tray-{look}.png")));
+        bench.probe.screen(&place(TRAY, ""));
         probe::keys(&[ESCAPE]);
         for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
             if !FORMS.contains(&surface) {
@@ -1849,9 +1866,11 @@ mod windows {
             let form = bench.form();
             bench.update(form, Some(dialog));
             bench.probe.wait(Duration::from_millis(700));
-            let file = folder.join(format!("dialog-{at}-{look}.png"));
+            let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
+            println!("{}", file.display());
             bench.probe.picture(surface, &file);
         }
+        println!("scale {scale}");
     }
 
     /// Shows a sample to a person. Nothing answers, so a switch stays as the

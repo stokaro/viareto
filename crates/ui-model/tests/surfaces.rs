@@ -349,3 +349,20 @@ fn a_problem_of_a_dialog_is_found() {
         .unwrap();
     assert_eq!(audit(frame), [Problem::NoLabel("confirm".into())]);
 }
+
+#[test]
+fn a_picture_has_the_name_of_what_it_shows() {
+    let place = |surface, part| samples::picture(surface, "linux-gnome", part, "dark");
+    for (surface, part, name) in [
+        (
+            Surface::Settings,
+            "general",
+            "settings/linux-gnome-general-dark.png",
+        ),
+        (Surface::RuleEditor, "", "rules/linux-gnome-editor-dark.png"),
+        (Surface::Log, "", "log/linux-gnome-list-dark.png"),
+        (Surface::Welcome, "", "welcome/linux-gnome-dark.png"),
+    ] {
+        assert_eq!(place(surface, part), std::path::Path::new(name));
+    }
+}

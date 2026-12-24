@@ -19,6 +19,7 @@ pub mod hand;
 pub mod hot_keys;
 mod local;
 pub mod message;
+pub mod running;
 pub mod share;
 pub mod tray;
 pub mod win32;

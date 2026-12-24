@@ -13,7 +13,7 @@ The [implementation epic](https://github.com/stokaro/viareto/issues/1) defines V
 
 ## Reviewable changes
 
-Keep PRs focused. Explain why the change is needed, the behavior before and after, and how it was verified. Add screenshots for visible changes, taken on the real platform. Distinguish a tested result from an intended capability.
+Keep PRs focused. Explain why the change is needed, the behavior before and after, and how it was verified. Add [screenshots](screenshots/README.md) for visible changes, taken on the real platform. Distinguish a tested result from an intended capability.
 
 Builds on Windows, macOS and Linux are part of the design. Do not make the CLI depend on a shell, a toolkit or a display server. A new native dependency needs target and packaging coverage.
 

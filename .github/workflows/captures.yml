@@ -1,0 +1,104 @@
+name: Captures
+
+# Pictures of every window as each system draws it. They take a while and only
+# a person can judge them, so a pull request asks for them with a label.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Another label must not stop the pictures.
+  group: captures-${{ github.ref }}-${{ github.event.label.name || 'ci-screenshots' }}
+  cancel-in-progress: true
+
+jobs:
+  notice:
+    name: Look for changes of the interface
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The merge commit and the state before it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Say that there are no pictures
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD -- apps/viareto/src crates/ui-model/src 'crates/platform-*/src' 'crates/platform-*/icons')"
+          if [ -n "$changed" ]; then
+            echo "::notice title=No pictures were taken::This changes the interface. The label ci-screenshots takes pictures of every window."
+          fi
+  pictures:
+    name: Pictures on ${{ matrix.system }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci-screenshots') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots'))
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macOS
+            runner: macos-26
+          - system: Windows
+            runner: windows-2025
+          - system: Linux
+            runner: ubuntu-24.04
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      # Nobody works on this machine.
+      VIARETO_TEST_SCREEN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: captures
+      - name: Install GTK and libadwaita
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev
+      # It covers the screen and keeps the keyboard.
+      - name: Close the first setup of Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE"
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy DisablePrivacyExperience 1 -Type DWord
+          Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
+      - name: Bring the files of WinUI
+        if: runner.os == 'Windows'
+        run: cargo xtask windows-runtime
+      - name: Take the pictures
+        if: runner.os != 'Windows'
+        run: cargo xtask gui-capture
+      # The windows have the colors that the user chose, so once for each.
+      - name: Take the pictures in light and dark
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $colors = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          foreach ($light in 1, 0) {
+            Set-ItemProperty $colors AppsUseLightTheme $light -Type DWord
+            cargo xtask gui-capture
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.system }}
+          path: target/gui-capture
+          retention-days: 14

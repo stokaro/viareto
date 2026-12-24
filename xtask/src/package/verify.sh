@@ -2,17 +2,28 @@
 # Installs a package of Viareto in a new container, looks at what the system
 # makes of it, opens links, removes it and looks for what is left.
 #
-# usage: verify.sh PACKAGE VERSION
+# usage: verify.sh PACKAGE VERSION SESSION
+#
+# SESSION is x11 for a desktop without a name, gnome or plasma. The last two are
+# large, and only open links: the other checks are the same with each.
+# What explains a failure is in /kept afterwards.
 #
 # Each line "ok WHAT" or "FAILED WHAT" is one check. Lines after "FAILED" say why.
 set -u
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 package=$1
 version=$2
+session=$3
 here=$(dirname "$0")
 id=com.stokaro.viareto
 . /etc/os-release
-echo "system $PRETTY_NAME"
+. "$here/patiently.sh"
+case $session in
+gnome) echo "system $PRETTY_NAME, GNOME" ;;
+plasma) echo "system $PRETTY_NAME, KDE Plasma" ;;
+*) echo "system $PRETTY_NAME" ;;
+esac
+mkdir -m 777 /kept
 
 step() {
     what=$1
@@ -116,24 +127,29 @@ is_gone() {
     left=$left$(find /usr /etc /opt /var/lib -name '*viareto*')
     [ -z "$left" ] || { echo "$left"; return 1; }
 }
-# A browser that writes down what it gets, and a user who has it.
+# Two browsers that write down what they get and end, and a user who has them.
 prepare() {
-    cat >/usr/bin/fake-browser <<'END' &&
+    for name in first second; do
+        cat >/usr/bin/$name-browser <<END &&
 #!/bin/sh
-for link; do echo "$link" >>/tmp/fake-browser.log; done
+for link; do echo "$name \$link" >>/tmp/links.log; done
 END
-        chmod 755 /usr/bin/fake-browser &&
-        cat >/usr/share/applications/fake-browser.desktop <<'END' &&
+            chmod 755 /usr/bin/$name-browser &&
+            cat >/usr/share/applications/$name-browser.desktop <<END || return 1
 [Desktop Entry]
 Type=Application
-Name=Fake
-Exec=/usr/bin/fake-browser %U
+Name=The $name test browser
+Exec=/usr/bin/$name-browser %U
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 END
-        update-desktop-database /usr/share/applications &&
-        useradd --create-home me
+    done
+    update-desktop-database /usr/share/applications && useradd --create-home me
 }
-click() { runuser -u me -- env -i HOME=/home/me USER=me PATH="$PATH" LC_ALL=C.UTF-8 timeout 300 sh "$here/click.sh" "$@"; }
+click() {
+    runuser -u me -- env -i HOME=/home/me USER=me PATH="$PATH" LC_ALL=C.UTF-8 KEEP=/kept \
+    timeout 300 sh "$here/click.sh" "$session" "$@"
+    [ $? != 124 ] || echo "FAILED to open links in time"
+}
 
 if [ "${package##*.}" = gz ]; then
     libraries() { debian_install libadwaita-1-0; }
@@ -141,24 +157,30 @@ if [ "${package##*.}" = gz ]; then
         mkdir -p /home/me/.local/opt && tar -xzf "$package" -C /home/me/.local/opt &&
             chown -R me /home/me/.local
     }
-    step "the libraries come from the distribution" libraries || exit 1
-    step "the tools for the checks" debian_tools || exit 1
-    step "a user with a browser" prepare || exit 1
+    step "the libraries come from the distribution" patiently libraries || exit 1
+    step "the tools for the checks" patiently debian_tools || exit 1
+    step "two browsers and a user" prepare || exit 1
     step "unpack" unpack || exit 1
     folder=$(find /home/me/.local/opt -mindepth 1 -maxdepth 1)
     step "every library is there" has_libraries "$folder/viareto" "$folder/viareto-cli"
     step "the programs start" says_version "$folder/viareto" "$folder/viareto-cli"
     step "the notices are there" has_notices find "$folder"
-    click archive "$folder" || echo "FAILED to open links in time"
+    click archive "$folder"
     exit 0
 fi
 
-step "install" ${family}_install "$package" || exit 1
+step "install" patiently ${family}_install "$package" || exit 1
+if [ "$session" != x11 ]; then
+    step "the desktop" patiently sh "$here/desktop.sh" "$session" || exit 1
+    step "two browsers and a user" prepare || exit 1
+    click package
+    exit 0
+fi
 ${family}_files >/tmp/files
 step "every library is there" has_libraries /usr/bin/viareto /usr/bin/viareto-cli
 step "the programs start" says_version viareto viareto-cli
 step "the notices are there" has_notices ${family}_content
-step "the tools for the checks" ${family}_tools || exit 1
+step "the tools for the checks" patiently ${family}_tools || exit 1
 [ $family = suse ] || step "the checker of the distribution" ${family}_checker
 step "the desktop entry is valid" is_valid_entry
 step "the AppStream data is valid" appstreamcli validate --no-net --pedantic \
@@ -166,8 +188,8 @@ step "the AppStream data is valid" appstreamcli validate --no-net --pedantic \
 step "it is listed as a browser" is_listed
 step "a file with rules has its type" is_known_file
 step "KDE has it in the share menu" is_in_the_share_menu
-step "a user with a browser" prepare || exit 1
-click package || echo "FAILED to open links in time"
+step "two browsers and a user" prepare || exit 1
+click package
 step "remove" ${family}_remove
 step "nothing is left" is_gone
 step "it is not listed any more" is_not_listed

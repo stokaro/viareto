@@ -920,6 +920,7 @@ mod mac {
                 .probe
                 .photograph(WELCOME, &file, dark)
                 .expect("the picture is written");
+            println!("{}", file.display());
         }
         bench.restart(|settings| {
             settings.primary = Some(Target::browser("safari"));
@@ -1044,6 +1045,7 @@ mod mac {
         bench.go();
         bench.press("rule-edit");
         shoot(bench, EDITOR, &folder, "automation");
+        println!("scale {}", bench.probe.scale());
     }
 
     /// Photographs the menu, which only the screen shows. It opens in front of

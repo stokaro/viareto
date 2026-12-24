@@ -72,11 +72,28 @@ pub fn prepare() {
     if let Err(error) = write_signs() {
         eprintln!("viareto: the icon for the tray was not written: {error}");
     }
-    gtk::IconTheme::for_display(&display).add_search_path(folder());
+    let theme = gtk::IconTheme::for_display(&display);
+    theme.add_search_path(folder());
+    for folder in last_folders() {
+        theme.add_search_path(folder);
+    }
 }
 
+/// The folders with the symbols of Adwaita, which GTK brings to every desktop.
+/// It takes a picture that is directly in a folder when no theme has the name.
+/// The theme of KDE has no browser and no handle to drag a line.
+fn last_folders() -> Vec<PathBuf> {
+    let places = glib::system_data_dirs().into_iter();
+    let all = places.map(|place| place.join("icons/Adwaita/symbolic"));
+    let groups = all.filter_map(|all| std::fs::read_dir(all).ok()).flatten();
+    groups.flatten().map(|group| group.path()).collect()
+}
+
+/// What stands at the start of a line that can be dragged.
+pub const HANDLE: &str = "list-drag-handle-symbolic";
+
 /// The name of the symbol in the icon theme. GTK and libadwaita bring most of
-/// them, the theme of the desktop has the others.
+/// them, the theme of the desktop or Adwaita has the others.
 pub const fn symbol(symbol: Symbol) -> &'static str {
     match symbol {
         Symbol::Add => "list-add-symbolic",

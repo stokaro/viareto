@@ -29,6 +29,25 @@ pub fn content(surface: Surface) -> Content {
     }
 }
 
+/// Where a picture of a surface belongs, below the folder `screenshots`. The
+/// system can have the name of a desktop, and the part is a page or a state.
+pub fn picture(surface: Surface, system: &str, part: &str, look: &str) -> PathBuf {
+    let (topic, first) = match surface {
+        Surface::TrayMenu => ("menu", ""),
+        Surface::Picker => ("picker", ""),
+        Surface::Settings => ("settings", ""),
+        // Beside the list of the rules.
+        Surface::RuleEditor => ("rules", "editor"),
+        Surface::ScriptEditor => ("script-editor", ""),
+        Surface::History => ("history", "list"),
+        Surface::Log => ("log", "list"),
+        Surface::Welcome => ("welcome", ""),
+    };
+    let words = [system, first, part, look];
+    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    PathBuf::from(topic).join(words.join("-") + ".png")
+}
+
 /// The dialogs, each with the surface it stands in front of.
 pub fn dialogs() -> Vec<(Surface, Dialog)> {
     vec![
