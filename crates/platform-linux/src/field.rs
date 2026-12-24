@@ -6,12 +6,12 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{Align, gdk, gio, glib, pango};
 use viareto_ui_model::{
-    Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, Row, Shortcut, Size, Surface,
-    Symbol, TextField, TextKind, Tone,
+    Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, KeyName, Row, Shortcut, Size,
+    Surface, Symbol, TextField, TextKind, Tone,
 };
 
 use crate::shell::{change, press};
-use crate::{images, keys};
+use crate::{images, keys, shortcuts};
 
 /// Texts that the user has typed since the application described the window.
 pub type Late = Vec<(Key, String)>;
@@ -395,6 +395,7 @@ impl Recorder {
             let (button, now, waits) = (self.button.clone(), self.now.clone(), self.waits.clone());
             move || {
                 if waits.replace(false) {
+                    shortcuts::resume();
                     write(&button, &now.borrow(), false);
                 }
             }
@@ -403,6 +404,9 @@ impl Recorder {
             let (now, waits) = (self.now.clone(), self.waits.clone());
             move |button| {
                 waits.set(true);
+                // The keys have to reach the window, also those that Viareto
+                // has now.
+                shortcuts::pause();
                 write(button, &now.borrow(), true);
             }
         });
@@ -430,7 +434,8 @@ impl Recorder {
                         pressed.replace(Some(None));
                     }
                     _ => {
-                        if let Some(name) = keys::name(typed, code) {
+                        if let Some(place) = keys::place(code) {
+                            let name = KeyName::Place(place);
                             pressed.replace(Some(Some(Shortcut::new(&held, name))));
                         }
                     }

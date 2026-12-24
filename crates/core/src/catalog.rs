@@ -482,7 +482,9 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             built("System hot keys"),
             built("System hot keys"),
-            planned("", 30),
+            built(
+                "As the shortcuts of the settings. The same menu from GTK, because a panel cannot be asked to open its own",
+            ),
         ],
     },
     Feature {
@@ -628,9 +630,8 @@ pub const FEATURES: &[Feature] = &[
         platforms: [
             built("System hot keys with a native recorder"),
             built("System hot keys with a native recorder"),
-            planned(
-                "Key grabs on X11; the GlobalShortcuts portal on Wayland",
-                30,
+            built(
+                "X11: keys grabbed from the server, with a native recorder. Wayland: the desktop assigns the keys through the GlobalShortcuts portal, where it has one",
             ),
         ],
     },
@@ -877,6 +878,7 @@ mod tests {
                     "tray.launch-browsers",
                     "tray.icon-style",
                     "tray.hide-icon",
+                    "tray.menu-shortcut",
                     "history.recent",
                     "history.log",
                     "integration.launch-at-login",
@@ -884,6 +886,7 @@ mod tests {
                     "automation.command-line",
                     "settings.window",
                     "settings.store",
+                    "settings.shortcuts",
                     "settings.first-run",
                 ],
             ),

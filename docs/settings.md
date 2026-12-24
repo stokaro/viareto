@@ -79,7 +79,7 @@ Every field but `schema_version` can be left out. [rules.md](rules.md) explains 
 
 `clipboard` says what happens to a link [when the user copies it](interface.md#the-clipboard): `clean` removes tracking parameters, `mail` turns a `mailto:` link into the address, and `music` turns the link of a song or an album into one for every service. All three are off by default.
 
-`shortcuts` has the keys that work [in every app](interface.md#the-shortcuts). `modifiers` are `shift`, `control`, `alt` and `meta`, where `meta` is Command on macOS. `key` is a place on the keyboard by its name in the W3C's list, <https://www.w3.org/TR/uievents-code/>, such as `KeyQ` for the key right of Tab in every layout.
+`shortcuts` has the keys that work [in every app](interface.md#the-shortcuts). `modifiers` are `shift`, `control`, `alt` and `meta`, where `meta` is Command on macOS. `key` is a place on the keyboard by its name in the W3C's list, <https://www.w3.org/TR/uievents-code/>, such as `KeyQ` for the key right of Tab in every layout. On Wayland the desktop has the keys, and Viareto does not read this part.
 
 `history.keep` turns the [history](#the-history) on. It is off by default.
 

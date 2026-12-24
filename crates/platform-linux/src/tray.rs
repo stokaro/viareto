@@ -18,7 +18,7 @@ use crate::dialog::Front;
 use crate::field::Late;
 use crate::images::{self, Sent};
 use crate::shell::{act_with, on_main, report, with};
-use crate::{keys, window};
+use crate::{keys, tray_menu, window};
 
 const SURFACE: Surface = Surface::TrayMenu;
 
@@ -313,6 +313,7 @@ pub fn show(frame: Frame, token: Option<String>) {
         });
     });
     window::draw_main_menu();
+    tray_menu::refresh();
     if let Some(opens) = opens {
         opens.begin(SURFACE, None, token.as_deref());
     }

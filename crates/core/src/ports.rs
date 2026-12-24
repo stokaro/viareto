@@ -372,6 +372,52 @@ pub trait Copies {
     fn tidy(&mut self, tidy: &dyn Fn(&str) -> Option<String>) -> Result<bool, PortError>;
 }
 
+/// The keys that a desktop gave to a command, in the words of the desktop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Assigned {
+    pub command: String,
+    pub keys: String,
+}
+
+/// What a desktop that assigns keys tells on its own.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum KeyNews {
+    /// The user has pressed the keys of this command. The token lets a window
+    /// come to the front.
+    Pressed {
+        command: String,
+        token: Option<String>,
+    },
+    /// These commands have keys now, and no others.
+    Changed(Vec<Assigned>),
+}
+
+/// Keys that work in every app, on a desktop that lets no program take them.
+/// The user chooses them in a dialog of the desktop. They work as long as this
+/// is there.
+pub trait DesktopKeys: Send + Sync {
+    /// Asks the user for keys for these commands, each with its description,
+    /// and returns the ones that have keys. This can take minutes. `None` when
+    /// the user has closed the dialog. An answer without any key is an answer
+    /// too, and the desktop does not ask again.
+    fn assign(
+        &self,
+        commands: &[(String, String)],
+        token: Option<&str>,
+    ) -> Result<Option<Vec<Assigned>>, PortError>;
+
+    /// The same after an answer at an earlier start. The dialog stays away
+    /// unless the desktop has forgotten the commands.
+    fn recall(&self, commands: &[(String, String)]) -> Result<Option<Vec<Assigned>>, PortError>;
+
+    /// Whether [`DesktopKeys::change`] works. Otherwise the keys change only in
+    /// the settings of the desktop.
+    fn can_change(&self) -> bool;
+
+    /// Opens the dialog again after an answer. What comes of it is in [`KeyNews::Changed`].
+    fn change(&self, token: Option<&str>) -> Result<(), PortError>;
+}
+
 /// Files that the user names in a panel or opens with Viareto.
 pub trait Files {
     /// The content of a file. When there is more than `most` bytes, one byte
