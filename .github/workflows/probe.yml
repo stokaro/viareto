@@ -13,8 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
-    timeout-minutes: 45
+        runner: [ubuntu-24.04]
+        half: [gnome, plasma]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,9 +24,9 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: bash probe/realmac.sh
+      - run: bash probe/realsenders.sh ${{ matrix.half }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-${{ matrix.runner }}
+          name: mac-${{ matrix.half }}
           path: pics

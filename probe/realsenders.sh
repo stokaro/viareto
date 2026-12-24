@@ -46,10 +46,10 @@ if [ $HALF = gnome ]; then
   gsettings set org.gnome.shell welcome-dialog-last-shown-version 99; gsettings set org.gnome.desktop.interface enable-animations false
   export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=gnome; systemctl --user import-environment $vars
   gn() { python3 probe/gn.py "$@"; }
-  desk() { systemctl --user is-active -q desk && return; echo "  (the desktop starts)"; systemctl --user reset-failed desk 2>/dev/null; systemd-run --user -q --unit=desk gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode --wayland-display wayland-9; sleep 12; gn eval 'Main.overview.hide()' > /dev/null; }
+  desk() { systemctl --user is-active -q desk && return; echo "  (the desktop starts)"; systemctl --user reset-failed desk 2>/dev/null; systemd-run --user -q --unit=desk gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode --wayland-display wayland-9; sleep 12; gn eval 'Main.overview.hide()' > /dev/null; systemctl --user start xdg-desktop-portal 2>&1 | tail -1; }
   desk; export WAYLAND_DISPLAY=wayland-9 DISPLAY=:0; systemctl --user import-environment WAYLAND_DISPLAY DISPLAY; dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY $vars
   start() { local id=$1 name=$2; shift 2; printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$name" "$*" > "$A/$id.desktop"; sleep 2; gn eval "imports.gi.Shell.AppSystem.get_default().lookup_app('$id.desktop').launch(0, -1, 0)" > /dev/null; }
-  at() { local i r; for i in $(seq 20); do r=$(gn eval "(() => { const w = global.get_window_actors().map(a => a.meta_window).find(w => (w.get_title() || '').includes('$1')); if (!w) return 'none'; w.activate(global.get_current_time()); const r = w.get_frame_rect(); return Math.round(r.x + r.width * $2) + ' ' + Math.round(r.y + r.height * $3); })()" | grep -o '[0-9]\+ [0-9]\+' | head -1); [ -n "$r" ] && { echo "$r"; return; }; sleep 2; done; }
+  at() { local i r; for i in $(seq 45); do r=$(gn eval "(() => { const w = global.get_window_actors().map(a => a.meta_window).find(w => (w.get_title() || '').includes('$1')); if (!w) return 'none'; w.activate(global.get_current_time()); const r = w.get_frame_rect(); return Math.round(r.x + r.width * $2) + ' ' + Math.round(r.y + r.height * $3); })()" | grep -o '[0-9]\+ [0-9]\+' | head -1); [ -n "$r" ] && { echo "$r"; return; }; sleep 2; done; }
   shot() { gn shot "$1"; }; press() { python3 probe/gnclick.py $1 $2 $3; }
   titles() { gn eval 'JSON.stringify(global.get_window_actors().map(a => a.meta_window.get_title()))' | cut -c1-300; }
   close() { gn eval 'global.get_window_actors().map(a => a.meta_window).forEach(w => w.delete(global.get_current_time()))' > /dev/null; sleep 3; }
@@ -70,22 +70,22 @@ else
 fi
 update-desktop-database "$A"; $CLI default-browser set; echo "default: $(xdg-settings get default-web-browser)"
 one() { # ID NAME TITLE FX FY KEY EXTRA COMMAND…
-  local id=$1 name=$2 title=$3 fx=$4 fy=$5 key=$6 extra=$7 place; shift 7; desk; echo "  $name, key $key"; start $id "$name" "$@"
+  local id=$1 name=$2 title=$3 fx=$4 fy=$5 key=$6 extra=$7 place; shift 7; desk; echo "  $name, key $key"; case $HALF.$id in plasma.try-evince) id=org.gnome.Evince;; plasma.evince_evince) id=snap-try;; esac; start $id "$name" "$@"
   place=$(at "$title" 0.5 0.5); sleep $extra; place=$(at "$title" $fx $fy); sleep 1; n=$((n + 1)); shot $P/$(printf %02d $n)-$id.png
   [ -z "$place" ] && { echo "    no window"; titles; close; return; }
   [ $fx = 0 ] || press $place $key; new 6 || { titles; [ $fx = 0 ] || press $place $key; new 6; shot $P/$(printf %02d $n)-$id-after.png; }; [ "$keep" = yes ] || close; }
 rounds() { echo "== $1"; echo "  a service without a window"; systemd-run --user -q xdg-open https://a.example/service; new 8
-  one org.gnome.Evince Evince page.pdf 0.5 0.6 - 2 evince $F/page.pdf
-  if [ $HALF = gnome ]; then one org.gnome.Terminal Terminal Terminal 0.2 0.5 ctrl 2 $(terminal $F/lines.sh); one org.gnome.Terminal Terminal Terminal 0 0 - 3 $(terminal $F/open.sh)
-  else one org.kde.konsole Konsole Konsole 0.3 0.5 ctrl 2 $(terminal $F/lines.sh); one org.kde.konsole Konsole Konsole 0 0 - 3 $(terminal $F/open.sh); one org.kde.okular Okular Okular 0.6 0.6 - 2 okular $F/page.pdf; fi
+  one try-evince Evince page.pdf 0.5 0.6 - 2 evince $F/page.pdf
+  if [ $HALF = gnome ]; then one try-terminal Terminal "" 0.2 0.5 ctrl 4 $(terminal $F/lines.sh); one try-terminal Terminal "" 0 0 - 6 $(terminal $F/open.sh)
+  else one org.kde.konsole Konsole lines.sh 0.3 0.5 ctrl 2 $(terminal $F/lines.sh); one org.kde.konsole Konsole open.sh 0 0 - 3 $(terminal $F/open.sh); one org.kde.okular Okular page.pdf 0.6 0.6 - 2 okular $F/page.pdf; fi
   one thunderbird Thunderbird Links 0.4 0.7 - 10 /opt/thunderbird/thunderbird $F/mail.eml
   one libreoffice-writer Writer office.html 0.4 0.6 ctrl 8 libreoffice --norestore --writer $F/office.html
-  one slack Slack Slack 0.25 0.655 - 8 slack
+  one slack Slack Slack 0.207 0.61 - 8 slack
   one evince_evince 'Snap Evince' snap.pdf 0.5 0.6 - 3 /snap/bin/evince $F/snap.pdf
   one flatpak-try 'Flatpak Evince' flatpak.pdf 0.5 0.6 - 3 flatpak run --file-forwarding org.gnome.Evince @@ $F/flatpak.pdf @@; }
 systemd-run --user -q --unit=app-com.stokaro.viareto@1.service -p Type=exec --setenv=VIARETO_DATA_DIR=$VIARETO_DATA_DIR $PWD/target/debug/viareto --resident; sleep 5
 rounds "with the application"
-if [ $HALF != gnome ]; then echo "== the keys"; for key in shift ctrl alt super; do echo " $key"; one org.gnome.Evince Evince page.pdf 0.5 0.6 $key 2 evince $F/page.pdf; one org.kde.okular Okular Okular 0.6 0.6 $key 2 okular $F/page.pdf; one thunderbird Thunderbird Links 0.4 0.7 $key 10 /opt/thunderbird/thunderbird $F/mail.eml; one slack Slack Slack 0.25 0.655 $key 8 slack; done; fi
+if [ $HALF != gnome ]; then echo "== the keys"; for key in shift ctrl alt super; do echo " $key"; one org.kde.konsole Konsole lines.sh 0.3 0.5 "$key" 2 $(terminal $F/lines.sh); one try-evince Evince page.pdf 0.5 0.6 $key 2 evince $F/page.pdf; one org.kde.okular Okular page.pdf 0.6 0.6 $key 2 okular $F/page.pdf; one thunderbird Thunderbird Links 0.4 0.7 $key 10 /opt/thunderbird/thunderbird $F/mail.eml; one slack Slack Slack 0.207 0.61 $key 8 slack; done; fi
 systemctl --user stop app-com.stokaro.viareto@1.service; sleep 2; rounds "without it"
 echo "== the time"; cargo test -q --release -p viareto-system --test source -- --nocapture 2>&1 | grep -v '^$' | tail -4; ls /usr/share/applications | wc -l
 exit 0
