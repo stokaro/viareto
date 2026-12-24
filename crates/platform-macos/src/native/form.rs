@@ -358,7 +358,8 @@ const fn has_label(control: &Control) -> bool {
 }
 
 fn name_of(row: &Row, mtm: MainThreadMarker) -> Retained<NSTextField> {
-    label(&format!("{}:", row.label), mtm)
+    let end = if row.is_verbatim { "" } else { ":" };
+    label(&format!("{}{end}", row.label), mtm)
 }
 
 fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {

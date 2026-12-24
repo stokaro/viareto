@@ -14,6 +14,8 @@ const MOST: f64 = 6.5;
 /// So many always show, on the smallest screen too.
 const LEAST: f64 = 2.0;
 const WIDTH: i32 = 480;
+/// The names of the buttons that fit next to each other, in characters.
+const IN_ROW: usize = 56;
 
 struct Line {
     key: Key,
@@ -55,7 +57,8 @@ impl Links {
         let all = check_box(surface, all);
         view.append(&all);
         view.append(&scroll);
-        let buttons = Buttons::new(surface, Align::Start);
+        let mut buttons = Buttons::new(surface, Align::Start);
+        buttons.room = IN_ROW;
         view.append(&buttons.holder);
         Links {
             view,

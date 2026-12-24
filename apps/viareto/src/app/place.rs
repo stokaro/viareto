@@ -260,6 +260,19 @@ pub fn target_for(app: App, seen: &Seen) -> Result<Target, String> {
     }))
 }
 
+/// A link in at most this many letters. The end of a link often tells more
+/// than its middle.
+pub fn short_link(link: &str, most: usize) -> String {
+    let length = link.chars().count();
+    if length <= most {
+        return link.to_owned();
+    }
+    let end = most / 3;
+    let start: String = link.chars().take(most - end - 1).collect();
+    let end: String = link.chars().skip(length - end).collect();
+    format!("{start}…{end}")
+}
+
 /// A text from a file in one line of at most this many letters.
 pub fn short(text: &str, most: usize) -> String {
     let mut line: String = text
@@ -272,4 +285,17 @@ pub fn short(text: &str, most: usize) -> String {
         line.push('…');
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_link_keeps_both_ends() {
+        let link = "https://a.example/one/two/three?page=42";
+        assert_eq!(short_link(link, 39), link);
+        assert_eq!(short_link(link, 30), "https://a.example/o…ee?page=42");
+        assert_eq!(short_link("äöüäöüäöü", 6), "äöü…öü");
+    }
 }

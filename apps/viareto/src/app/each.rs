@@ -19,8 +19,10 @@ const CANCEL: &str = "cancel";
 // The destinations that are no browser.
 const LATER: &str = "later";
 const DISCARD: &str = "discard";
+/// What the choice for all links shows when they do not have the same one.
+const MIXED: &str = "mixed";
 /// The most letters of a link that a line shows.
-const MOST: usize = 90;
+const MOST: usize = 72;
 
 /// What the window wants the application to do.
 #[derive(Debug, PartialEq)]
@@ -69,19 +71,27 @@ impl Each {
                 options: options.clone(),
                 chosen: Some(self.chosen(link)),
             };
-            let label = place::short(link.decision.link.as_str(), MOST);
-            Row::new(link_key(link), label, control).help(picker::origin(link, calendar))
+            let label = place::short_link(link.decision.link.as_str(), MOST);
+            Row::new(link_key(link), label, control)
+                .verbatim()
+                .help(picker::origin(link, calendar))
         };
         let mut chosen: Vec<Key> = list.asked().map(|link| self.chosen(link)).collect();
         let opened = chosen.iter().filter(|key| opens(key)).count();
         let discarded = chosen.iter().filter(|key| key.as_str() == DISCARD).count();
         chosen.dedup();
+        let mut for_all = options.clone();
+        let chosen = match &chosen[..] {
+            [one] => one.clone(),
+            _ => {
+                let mixed = Offered::new(MIXED, "Different Destinations").enabled(false);
+                for_all.insert(0, mixed);
+                MIXED.into()
+            }
+        };
         let all = Control::Choice {
-            options: options.clone(),
-            chosen: match &chosen[..] {
-                [one] => Some(one.clone()),
-                _ => None,
-            },
+            options: for_all,
+            chosen: Some(chosen),
         };
         let send = match (opened, discarded) {
             (0, 0) => "Open".to_owned(),
