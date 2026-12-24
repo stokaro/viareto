@@ -62,6 +62,7 @@ mod with_a_fake_browser {
     use std::fs;
     use std::io::{BufRead as _, BufReader};
     use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::PathBuf;
     use std::process::Child;
     use std::thread;
@@ -373,11 +374,22 @@ mod with_a_fake_browser {
         }
     }
 
+    /// What the bus knows about the screen.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Screen {
+        Known,
+        /// The bus does not know the only one.
+        Hidden,
+        /// There are several, and the bus knows none.
+        Several,
+    }
+
     /// A session bus of its own, which can start Viareto. It ends with the
     /// test.
     struct Bus {
         daemon: Child,
         address: String,
+        _compositors: Vec<UnixListener>,
     }
 
     impl Drop for Bus {
@@ -388,7 +400,17 @@ mod with_a_fake_browser {
     }
 
     impl Bus {
-        fn start(desk: &Desk, has_screen: bool) -> Bus {
+        fn start(desk: &Desk, screen: Screen) -> Bus {
+            // Not the compositor of the person who runs the test.
+            let runtime = desk.at("runtime");
+            fs::create_dir_all(&runtime).unwrap();
+            // Without a variable GTK asks `wayland-0`, and nobody answers here.
+            let count = if screen == Screen::Several { 2 } else { 0 };
+            let compositors = (1..=count)
+                .map(|number| {
+                    UnixListener::bind(runtime.join(format!("wayland-{number}"))).unwrap()
+                })
+                .collect();
             let services = desk.at("home/.local/share/dbus-1/services");
             fs::create_dir_all(&services).unwrap();
             fs::write(
@@ -399,9 +421,9 @@ mod with_a_fake_browser {
             )
             .unwrap();
             // What it starts has its variables.
-            let like = match has_screen {
-                true => desk.command_on_screen(&[]),
-                false => desk.command(&[]),
+            let like = match screen {
+                Screen::Known => desk.command_on_screen(&[]),
+                Screen::Hidden | Screen::Several => desk.command(&[]),
             };
             let mut command = Command::new("dbus-daemon");
             for (name, value) in like.get_envs() {
@@ -410,9 +432,13 @@ mod with_a_fake_browser {
                     None => command.env_remove(name),
                 };
             }
-            let mut daemon = command
+            command
                 .args(["--session", "--nofork", "--print-address"])
-                .env("XDG_DATA_HOME", desk.at("home/.local/share"))
+                .env("XDG_DATA_HOME", desk.at("home/.local/share"));
+            if screen != Screen::Known {
+                command.env("XDG_RUNTIME_DIR", &runtime);
+            }
+            let mut daemon = command
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(fs::File::create(desk.at("bus.log")).unwrap())
@@ -423,7 +449,11 @@ mod with_a_fake_browser {
                 .read_line(&mut address)
                 .unwrap();
             let address = address.trim().to_owned();
-            Bus { daemon, address }
+            Bus {
+                daemon,
+                address,
+                _compositors: compositors,
+            }
         }
 
         fn call(&self, name: &str, path: &str, method: &str, arguments: &[&str]) -> Child {
@@ -522,7 +552,7 @@ mod with_a_fake_browser {
     #[test]
     fn a_link_over_the_bus_opens_without_windows() {
         let desk = Desk::new(SETTINGS);
-        let bus = Bus::start(&desk, false);
+        let bus = Bus::start(&desk, Screen::Several);
         opens_every_call_once(&desk, &bus);
         // A resident application that is not on the bus gets the links.
         let _resident = stay(&desk);
@@ -536,7 +566,7 @@ mod with_a_fake_browser {
             return;
         }
         let desk = Desk::new(SETTINGS);
-        let bus = Bus::start(&desk, true);
+        let bus = Bus::start(&desk, Screen::Known);
         opens_every_call_once(&desk, &bus);
         opens_every_call_once(&desk, &bus);
         is_answered(bus.viareto("Activate", &["{}"]));
@@ -554,6 +584,31 @@ mod with_a_fake_browser {
         assert_eq!(
             desk.wait_for(3),
             ["--private-window", "https://secret.example/", "token=t"]
+        );
+        bus.end(&desk);
+    }
+
+    #[test]
+    fn a_program_of_the_bus_finds_the_only_screen() {
+        // A server for X11, and no compositor of Wayland.
+        let has_server = std::env::var_os("DISPLAY").is_some();
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() || !has_server {
+            return;
+        }
+        let servers = fs::read_dir("/tmp/.X11-unix").unwrap().flatten();
+        let answering = servers.filter(|server| UnixStream::connect(server.path()).is_ok());
+        assert_eq!(answering.count(), 1, "this test needs the only X server");
+        let desk = Desk::new(SETTINGS);
+        let bus = Bus::start(&desk, Screen::Hidden);
+        opens_every_call_once(&desk, &bus);
+        let environment = fs::read(format!("/proc/{}/environ", bus.process())).unwrap();
+        let screen = format!("DISPLAY={}", std::env::var("DISPLAY").unwrap());
+        assert!(
+            environment
+                .split(|byte| *byte == 0)
+                .any(|entry| entry == screen.as_bytes()),
+            "{}",
+            String::from_utf8_lossy(&environment)
         );
         bus.end(&desk);
     }

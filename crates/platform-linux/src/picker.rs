@@ -45,12 +45,16 @@ pub struct Panel {
     leaves: Option<glib::SourceId>,
     /// Until when the picker takes the keyboard back, and how many times.
     keeps: Option<(Instant, u8)>,
+    /// Looks whether the picker got the keyboard at all.
+    waits: Option<glib::SourceId>,
 }
 
 /// How long a browser may need to open its window after an answer.
 const STARTS: Duration = Duration::from_secs(10);
 /// How long a browser that runs already may need to come to the front.
 const TOKEN_LASTS: Duration = Duration::from_millis(1500);
+/// How long a compositor may need to give the picker the keyboard.
+const COMES: Duration = Duration::from_millis(500);
 /// How many windows it may open then: the ones from its last session too.
 const WINDOWS: u8 = 3;
 
@@ -78,6 +82,7 @@ impl Panel {
         });
         window.connect_is_active_notify(|window| {
             if window.is_active() {
+                stop_waiting();
                 show_held(&keys::held());
             } else {
                 leave();
@@ -120,6 +125,7 @@ impl Panel {
             chosen: false,
             leaves: None,
             keeps: None,
+            waits: None,
         }
     }
 
@@ -156,6 +162,9 @@ impl Panel {
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
+            // For a window on the whole screen.
+            .halign(Align::Center)
+            .valign(Align::Center)
             .margin_top(14)
             .margin_bottom(10)
             .margin_start(MARGIN)
@@ -281,6 +290,47 @@ fn present(window: &adw::Window, token: Option<String>) {
         window.set_startup_id(&token);
     }
     window.present();
+    if server().is_none() {
+        wait_for_keyboard(window);
+    }
+}
+
+fn stop_waiting() {
+    if let Some(waits) = with(|state| state.picker.as_mut()?.waits.take()) {
+        waits.remove();
+    }
+}
+
+/// Sway keeps a new window behind one that fills the screen, whatever token it
+/// has, so nobody would see the question. A window may ask for the whole
+/// screen, and then it is in front. The other window is not on the whole screen
+/// any more, which it could not stay with a browser in front of it either.
+fn wait_for_keyboard(window: &adw::Window) {
+    stop_waiting();
+    let window = window.clone();
+    let waits = glib::timeout_add_local_once(COMES, move || {
+        let is_asked = with(|state| {
+            let panel = state.picker.as_mut()?;
+            panel.waits = None;
+            panel.frame.as_ref().map(|_| ())
+        });
+        // Without a keyboard no window ever gets it.
+        let seat = WidgetExt::display(&window).default_seat();
+        let has_keyboard = seat.is_some_and(|seat| {
+            seat.capabilities()
+                .contains(gdk::SeatCapabilities::KEYBOARD)
+        });
+        if is_asked.is_some() && has_keyboard && window.is_visible() && !window.is_active() {
+            // A window of one size only would stay in a corner.
+            window.set_resizable(true);
+            window.fullscreen();
+        }
+    });
+    with(|state| {
+        if let Some(panel) = &mut state.picker {
+            panel.waits = Some(waits);
+        }
+    });
 }
 
 /// Notes that the user has chosen a place. A command such as the one that
@@ -301,12 +351,16 @@ pub fn note_choice(key: &Key) {
 /// token only while the window that asked for it has the keyboard, so that
 /// window stays for a moment, and nobody sees it.
 pub fn hide() {
+    stop_waiting();
     let has_compositor = server().is_none();
     let is_seen = with(|state| {
         let panel = state.picker.as_mut()?;
         if panel.frame.take().is_some() {
             panel.closed = Some(Instant::now());
         }
+        // Nothing comes in front of a window on the whole screen.
+        panel.window.unfullscreen();
+        panel.window.set_resizable(false);
         let has_chosen = std::mem::take(&mut panel.chosen);
         if !has_compositor || !has_chosen || !panel.window.is_active() {
             return None;
