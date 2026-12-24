@@ -120,7 +120,7 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
     let program = program(root)?;
     let checks = folder.join("checks");
     fs::create_dir_all(&checks)?;
-    for (name, text) in [SCRIPT, container::SESSION, container::DESKTOP] {
+    for (name, text) in [SCRIPT].into_iter().chain(container::DESKTOP) {
         fs::write(checks.join(name), text)?;
     }
     fs::copy(program, checks.join("pictures"))?;

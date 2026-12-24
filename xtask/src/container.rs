@@ -9,8 +9,11 @@ use crate::{Result, read};
 
 /// The files for a desktop in a container. The scripts expect them in
 /// `/checks`.
-pub const SESSION: (&str, &str) = ("session.sh", include_str!("package/session.sh"));
-pub const DESKTOP: (&str, &str) = ("desktop.sh", include_str!("package/desktop.sh"));
+pub const DESKTOP: [(&str, &str); 3] = [
+    ("desktop.sh", include_str!("package/desktop.sh")),
+    ("patiently.sh", include_str!("package/patiently.sh")),
+    ("session.sh", include_str!("package/session.sh")),
+];
 
 /// The folder in the container for what it leaves.
 const KEPT: &str = "/kept";

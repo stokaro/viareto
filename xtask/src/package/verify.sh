@@ -17,6 +17,7 @@ session=$3
 here=$(dirname "$0")
 id=com.stokaro.viareto
 . /etc/os-release
+. "$here/patiently.sh"
 case $session in
 gnome) echo "system $PRETTY_NAME, GNOME" ;;
 plasma) echo "system $PRETTY_NAME, KDE Plasma" ;;
@@ -156,8 +157,8 @@ if [ "${package##*.}" = gz ]; then
         mkdir -p /home/me/.local/opt && tar -xzf "$package" -C /home/me/.local/opt &&
             chown -R me /home/me/.local
     }
-    step "the libraries come from the distribution" libraries || exit 1
-    step "the tools for the checks" debian_tools || exit 1
+    step "the libraries come from the distribution" patiently libraries || exit 1
+    step "the tools for the checks" patiently debian_tools || exit 1
     step "two browsers and a user" prepare || exit 1
     step "unpack" unpack || exit 1
     folder=$(find /home/me/.local/opt -mindepth 1 -maxdepth 1)
@@ -168,9 +169,9 @@ if [ "${package##*.}" = gz ]; then
     exit 0
 fi
 
-step "install" ${family}_install "$package" || exit 1
+step "install" patiently ${family}_install "$package" || exit 1
 if [ "$session" != x11 ]; then
-    step "the desktop" sh "$here/desktop.sh" "$session" || exit 1
+    step "the desktop" patiently sh "$here/desktop.sh" "$session" || exit 1
     step "two browsers and a user" prepare || exit 1
     click package
     exit 0
@@ -179,7 +180,7 @@ ${family}_files >/tmp/files
 step "every library is there" has_libraries /usr/bin/viareto /usr/bin/viareto-cli
 step "the programs start" says_version viareto viareto-cli
 step "the notices are there" has_notices ${family}_content
-step "the tools for the checks" ${family}_tools || exit 1
+step "the tools for the checks" patiently ${family}_tools || exit 1
 [ $family = suse ] || step "the checker of the distribution" ${family}_checker
 step "the desktop entry is valid" is_valid_entry
 step "the AppStream data is valid" appstreamcli validate --no-net --pedantic \

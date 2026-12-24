@@ -36,6 +36,15 @@ is_without_overview() {
         sleep 1 &&
         $shell org.freedesktop.DBus.Properties.Get org.gnome.Shell OverviewActive | grep false
 }
+has_plain_desktop() {
+    gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell \
+        --method org.kde.PlasmaShell.evaluateScript 'for (const desktop of desktops()) {
+            desktop.wallpaperPlugin = "org.kde.color";
+            desktop.currentConfigGroup = ["Wallpaper", "org.kde.color", "General"];
+            desktop.writeConfig("Color", "61,110,165");
+        }
+        print("desktops: " + desktops().length);' | grep 'desktops: [1-9]'
+}
 # These desktops want to know about the login, and a container has none.
 login() {
     DBUS_SYSTEM_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/system
@@ -92,6 +101,8 @@ gnome)
     ;;
 plasma)
     export XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_SESSION_TYPE=wayland
+    # Without its menu, KDE knows no program that could open a link.
+    export XDG_MENU_PREFIX=plasma-
     login
     # KWin gives its pictures to few programs. So it is a window of Sway, which
     # takes them.
@@ -110,7 +121,8 @@ END
     wait_for test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
     tell_the_bus
     plasmashell --no-respawn >>"$KEEP/session.log" 2>&1 &
-    wait_for gdbus wait --session --timeout 1 org.kde.plasmashell
+    # A picture with the wallpaper would be ten times as large.
+    wait_for has_plain_desktop
     ;;
 esac
 tell_the_bus

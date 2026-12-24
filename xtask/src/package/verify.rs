@@ -39,9 +39,7 @@ const SYSTEMS: [(&str, &str, &str); 8] = [
 /// A rule for a second browser, and one for a browser that is not there.
 const SETTINGS: &str = include_str!("settings.json");
 
-const FILES: [(&str, &str); 5] = [
-    container::SESSION,
-    container::DESKTOP,
+const FILES: [(&str, &str); 3] = [
     ("settings.json", SETTINGS),
     ("verify.sh", include_str!("verify.sh")),
     ("click.sh", include_str!("click.sh")),
@@ -181,7 +179,7 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
     }
     let checks = folder.join("checks");
     fs::create_dir_all(&checks)?;
-    for (name, text) in FILES {
+    for (name, text) in FILES.into_iter().chain(container::DESKTOP) {
         fs::write(checks.join(name), text)?;
     }
     let runs: Vec<_> = packages

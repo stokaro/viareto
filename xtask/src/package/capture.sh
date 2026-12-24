@@ -9,15 +9,16 @@ set -u
 export LC_ALL=C.UTF-8
 . /etc/os-release
 here=$(dirname "$0")
+. "$here/patiently.sh"
 mkdir -m 777 /kept
 case $1 in
 gnome) set -- "$1" "$2" google-noto-sans-fonts google-noto-sans-mono-fonts gtk4 libadwaita ;;
-plasma) set -- "$1" "$2" fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 ;;
+plasma) set -- "$1" "$2" fonts-hack fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 ;;
 esac
 desktop=$1
 system=$2
 shift 2
-if ! sh "$here/desktop.sh" "$desktop" adwaita-icon-theme "$@" >/kept/install.log 2>&1; then
+if ! patiently sh "$here/desktop.sh" "$desktop" adwaita-icon-theme "$@" >/kept/install.log 2>&1; then
     echo "FAILED to install the desktop"
     tail -n 40 /kept/install.log
     exit 1
