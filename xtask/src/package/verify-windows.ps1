@@ -58,9 +58,7 @@ function Msi([string]$what, [string]$file, [string]$more = "") {
     # Without this, PowerShell forgets the exit code.
     [void]$done.Handle
     if (-not $done.WaitForExit(300000)) {
-        throw "msiexec does not end`
-" + ((Get-Content $report -Tail 25) -join "`
-")
+        throw "msiexec does not end`n" + ((Get-Content $report -Tail 25) -join "`n")
     }
     if ($done.ExitCode -ne 0) {
         $lines = Get-Content $report
@@ -76,14 +74,24 @@ function Listed {
             Get-ItemProperty | Where-Object DisplayName -eq "Viareto"
     }
 }
-function Running { @(Get-Process viareto -ErrorAction SilentlyContinue | Where-Object Path -eq $program) }
+function Running([string]$path = $program) {
+    @(Get-Process viareto -ErrorAction SilentlyContinue | Where-Object Path -eq $path)
+}
+function Settings-In([string]$to) {
+    [void](New-Item -ItemType Directory $to)
+    Set-Content "$to\settings.json" '{ "schema_version": 1, "primary": { "type": "browser", "browser": "Waterfox" }, "links": { "expand": false } }'
+    Set-Content "$to\memory.json" '{ "welcomed": true }'
+}
 function Links { if (Test-Path $log) { @(Get-Content $log) } else { @() } }
+function Open([string]$with, [string]$link) {
+    Start-Process $with -ArgumentList "--open-link `"$link`""
+    Wait-For "$link is not in the browser" { (Links) -contains $link }
+}
 function Click([string]$link) {
     # The way of a click: Windows puts the link into the registered command.
     $command = (Value "Software\Classes\ViaretoURL\shell\open\command" "").Replace("%1", $link)
     Is $command "`"$program`" --open-link `"$link`"" "the command"
-    Start-Process $program -ArgumentList "--open-link `"$link`""
-    Wait-For "$link is not in the browser, which has: $(Links)" { (Links) -contains $link }
+    Open $program $link
 }
 function Is-Registered {
     foreach ($value in (Get-Content $Registration -Raw | ConvertFrom-Json)) {
@@ -99,7 +107,7 @@ function Is-Installed([string]$version) {
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $icon = $installer.GetType().InvokeMember("ProductInfo", "GetProperty", $null, $installer,
         @($listed[0].PSChildName, "ProductIcon"))
-    if (-not (Test-Path $icon)) { throw "it has no icon" }
+    if (-not $icon -or -not (Test-Path $icon)) { throw "it has no icon at `"$icon`"" }
     foreach ($file in $program, "$folder\viareto-cli.exe", "$folder\Microsoft.UI.Xaml.Controls.dll",
         "$folder\windows-app-sdk-license.txt", "$folder\About\LICENSE", "$folder\About\NOTICE",
         "$folder\About\licenses\PolyForm-Strict-1.0.0.txt", "$folder\About\licenses\dependencies.md",
@@ -137,19 +145,6 @@ Step "the archive has both programs with their description" {
     Is (Get-Item "$portable\viareto.exe").VersionInfo.FileDescription "Viareto" "the description"
     Is ((& "$portable\viareto-cli.exe" --version) -split " ")[-1] $Version "the answer"
 }
-Step "the program in the archive runs without an installation" {
-    $env:VIARETO_DATA_DIR = "$work\portable"
-    [void](New-Item -ItemType Directory $env:VIARETO_DATA_DIR)
-    Set-Content "$env:VIARETO_DATA_DIR\memory.json" '{ "welcomed": true }'
-    try {
-        $alone = Start-Process "$portable\viareto.exe" --resident -PassThru
-        Wait-For "it does not listen" { Test-Path "$work\portable\run\links.sock" }
-        [void](taskkill /PID $alone.Id)
-        if (-not $alone.WaitForExit(15000)) { throw "it does not end" }
-    } finally {
-        $env:VIARETO_DATA_DIR = $null
-    }
-}
 Step "a browser for the check" {
     Add-Type -OutputType WindowsApplication -OutputAssembly "$work\browser.exe" -TypeDefinition @'
         public static class Browser {
@@ -161,12 +156,24 @@ Step "a browser for the check" {
 '@
     $user.CreateSubKey($browser).SetValue("", "Viareto Test Browser")
     $user.CreateSubKey("$browser\shell\open\command").SetValue("", "`"$work\browser.exe`"")
-    [void](New-Item -ItemType Directory $settings)
-    Set-Content "$settings\settings.json" '{ "schema_version": 1, "primary": { "type": "browser", "browser": "Waterfox" }, "links": { "expand": false } }'
-    Set-Content "$settings\memory.json" '{ "welcomed": true }'
+}
+Step "the program in the archive opens a link without an installation" {
+    $env:VIARETO_DATA_DIR = "$work\data"
+    try {
+        Settings-In $env:VIARETO_DATA_DIR
+        Open "$portable\viareto.exe" "https://a.example/portable"
+        $alone = @(Running "$portable\viareto.exe")
+        Is $alone.Count 1 "the number of running programs"
+        [void](taskkill /PID $alone[0].Id)
+        if (-not $alone[0].WaitForExit(15000)) { throw "it does not end" }
+        Is (Links).Count 1 "the number of links"
+        Remove-Item $log
+    } finally {
+        $env:VIARETO_DATA_DIR = $null
+    }
 }
 
-Step "an older build installs" { Msi "/i" $Older }
+Step "an older build installs" { Settings-In $settings; Msi "/i" $Older }
 Step "it is among the installed apps" {
     Is-Installed "0.0.1"
     if (-not (Test-Path "$folder\older.txt")) { throw "older.txt is missing" }

@@ -66,15 +66,18 @@
 
     <!-- Before the files go, Viareto ends the running application and takes
          its entry for the start at login away. It asks about the settings
-         when the user can see the question. DELETESETTINGS=1 deletes them
-         without a question, and an uninstallation without windows keeps them. -->
+         when the user can answer: Settings starts the uninstallation with
+         little more than a progress bar, which is level 3, and so does
+         /passive, which asks nothing. DELETESETTINGS=1 deletes them without a
+         question, and an uninstallation without windows keeps them. -->
     <Property Id="DELETESETTINGS" Secure="yes" />
     <Property Id="LeaveSettings" Value="keep" />
     <SetProperty Action="AskAboutSettings" Id="LeaveSettings" Value="ask"
-                 After="CostFinalize" Sequence="execute" Condition="UILevel &gt; 3" />
+                 After="CostFinalize" Sequence="execute" Condition="UILevel &gt;= 3 AND NOT MsiUIProgressOnly" />
     <SetProperty Action="DeleteSettings" Id="LeaveSettings" Value="delete"
                  After="AskAboutSettings" Sequence="execute" Condition="DELETESETTINGS = 1" />
-    <CustomAction Id="Leave" FileRef="ViaretoExe" ExeCommand="--before-removal [LeaveSettings]"
+    <CustomAction Id="Leave" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-removal [LeaveSettings]"
                   Execute="immediate" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="Leave" Before="InstallValidate"
@@ -88,8 +91,10 @@
     <CustomAction Id="EndOld" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-update"
                   Execute="immediate" Return="ignore" />
-    <CustomAction Id="Start" FileRef="ViaretoExe" ExeCommand="" Return="asyncNoWait" />
-    <CustomAction Id="StartAgain" FileRef="ViaretoExe" ExeCommand="--resident" Return="asyncNoWait" />
+    <CustomAction Id="Start" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="StartAgain" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --resident" Return="asyncNoWait" />
     <InstallUISequence>
       <Custom Action="EndOld" Before="ExecuteAction"
               Condition="WIX_UPGRADE_DETECTED AND NOT Installed" />
