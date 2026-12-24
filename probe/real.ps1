@@ -45,15 +45,15 @@ public static class Mouse { [DllImport("user32.dll")] public static extern void 
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
 "@
 $got = "$PWD\t\got.txt"; $script:seen = 0
-function New-Links($wait = 6) { Start-Sleep $wait; $links = @(); if (Test-Path "$PWD\demo\history.json") { $links = @((Get-Content "$PWD\demo\history.json" -Raw | ConvertFrom-Json).links) }; $new = @($links | Where-Object { $_.id -gt $script:seen })
-  if (-not $new) { "    got nothing" }; foreach ($l in $new) { "    link: $($l.link)"; "    source: $($l.source.confidence) $($l.source.id) ($($l.source.name))"; if ($l.id -gt $script:seen) { $script:seen = $l.id } } }
+function New-Links($wait = 6) { Start-Sleep $wait; $links = @(); if (Test-Path "$demo\history.json") { $links = @((Get-Content "$demo\history.json" -Raw | ConvertFrom-Json).links) }; $new = @($links | Where-Object { $_.id -gt $script:seen })
+  if (-not $new) { "    got nothing" }; foreach ($l in $new) { "    link: $($l.link)"; "    source: $($l.source.confidence) $($l.source.id) ($($l.source.name)), opened in $($l.name) $($l.target.browser)"; if ($l.id -gt $script:seen) { $script:seen = $l.id } } }
 (New-Object -ComObject Shell.Application).MinimizeAll()
 cargo build -q -p viareto -p viareto-cli 2>&1 | ForEach-Object { "$_" }
 $program = (Resolve-Path target\debug\viareto.exe).Path; $cli = (Resolve-Path target\debug\viareto-cli.exe).Path
-$env:VIARETO_DATA_DIR = "$PWD\demo"; New-Item demo -ItemType Directory -Force | Out-Null
-[IO.File]::WriteAllText("$PWD\demo\memory.json", '{"welcomed":true}', $utf8)
+$demo = "$env:APPDATA\Viareto"; New-Item $demo -ItemType Directory -Force | Out-Null
+[IO.File]::WriteAllText("$demo\memory.json", '{"welcomed":true}', $utf8)
 $firefox = ((& $cli browsers --json | Out-String | ConvertFrom-Json).browsers | Where-Object { $_.id -like 'Firefox*' } | Select-Object -First 1).id; "  opens in $firefox"
-$words = '{"schema_version":1,"history":{"keep":true},"links":{"expand":false},"primary":{"type":"browser","browser":"FIREFOX"}}'.Replace("FIREFOX", $firefox); [IO.File]::WriteAllText("$PWD\demo\settings.json", $words, $utf8)
+$words = '{"schema_version":1,"history":{"keep":true},"links":{"expand":false},"primary":{"type":"browser","browser":"FIREFOX"},"rules":[{"id":"r","name":"Mail in Chrome","sources":[{"app":"thunderbird.exe"}],"target":{"type":"browser","browser":"Google Chrome"}}]}'.Replace("FIREFOX", $firefox); [IO.File]::WriteAllText("$demo\settings.json", $words, $utf8)
 & $cli default-browser set 2>&1 | ForEach-Object { "  $_" }; Start-Sleep 8
 $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings"
 $page = $A::RootElement.FindFirst($Scope::Children, $is)
