@@ -1,6 +1,6 @@
 # Decision: a native shell per platform over one description
 
-Status: proposed with the repository, 17 December 2026; prototypes for macOS and Linux on 22 December, for Windows on 23 December. The owner has not confirmed it yet, which is the last part of [#2](https://github.com/stokaro/viareto/issues/2). Versions and facts below were checked on that date; the sources are at the end.
+Status: decided on 24 December 2026, when the owner confirmed WinUI 3 for Windows. That was the only platform with a real choice, between WinUI 3 and Win32 controls; on macOS and Linux the toolkit of the system was the starting point. Proposed on 17 December, with prototypes for macOS and Linux on 22 December and for Windows on 23 December ([#2](https://github.com/stokaro/viareto/issues/2)). Versions and facts below were checked in that week; the sources are at the end.
 
 ## Requirement
 
@@ -35,7 +35,7 @@ Two parts of macOS cannot be written in Rust: Shortcuts actions and Focus filter
 
 ## Why not the platform language everywhere
 
-Swift and SwiftUI on macOS, C# and WinUI on Windows, over a generated interface such as UniFFI, is what Ghostty, Mozilla's components and Bitwarden do. It gives the best tooling per platform, above all SwiftUI. It also gives three languages, three build systems and an FFI surface to a team that wants one language, and the owner asked for Rust. The description-and-events boundary keeps this door open: a SwiftUI shell could replace the AppKit one behind the same model. #2 records the cost of the settings window in `objc2` so that the choice rests on a measurement.
+Swift and SwiftUI on macOS, C# and WinUI on Windows, over a generated interface such as UniFFI, is what Ghostty, Mozilla's components and Bitwarden do. It gives the best tooling per platform, above all SwiftUI. It also gives three languages, three build systems and an FFI surface to a team that wants one language, and the owner asked for Rust. The description-and-events boundary keeps this door open: a SwiftUI shell could replace the AppKit one behind the same model. The list of rules shows the price: 169 lines with `objc2` in the prototype, and 74 lines for the same list in SwiftUI, written only for this comparison and checked by the compiler, not run. The interface between Swift and Rust would come on top. The list of the application has grown to about 590 lines since, with fields in its lines and a menu for each.
 
 ## Prototype results
 
@@ -55,11 +55,27 @@ Tried on Linux with a real pointer and keyboard under Openbox: a digit, a letter
 
 On Windows the settings window was on the screen 130 to 270 ms after the start of the program, and 220 to 520 ms after the first start on a fresh machine. The process took 85 to 110 MB of memory. The picker had the keyboard as soon as it was visible.
 
-Not checked yet:
+### The application since then
 
-- Windows: a computer that somebody uses, a graphics card, Windows 10, Narrator. The first-start page of Windows 11 covers the screen of GitHub's ARM64 machine, so there are times from it and no pictures.
-- macOS: the keyboard, dragging, VoiceOver, an Intel Mac, and the time until the picture is on the display.
-- Linux: Orca, and hardware rendering. The accessibility tree of the settings listed the rules more than once, which needs a look. The shell itself has since run on GNOME 48 and Plasma 6.3 on Wayland, without a monitor.
+The shells have replaced the prototypes, and the application was measured and tried with them on 23 and 24 December 2026.
+
+| | From the click to the visible picker |
+| --- | --- |
+| macOS 27.3 on an M3 Pro, the shell alone | 32 to 42 ms for the first one, then 27 ms |
+| macOS 15.8.3, virtual, Apple silicon | 244 ms, then 82 to 95 ms |
+| macOS 26.7.3, virtual, Apple silicon | 503 ms, then 138 to 251 ms |
+| macOS 15.8.3, virtual, Intel i7-8700B | 180 ms, then 136 to 267 ms, of which macOS takes 71 to 192 ms to hand over the link |
+| Windows Server 2025, x64 | 74 to 98 ms, then 30 to 63 ms |
+| Windows 11, ARM64 | 109 to 217 ms, then 45 to 91 ms |
+| Debian 13 with X11 | 21 to 40 ms |
+
+None of these machines but the first has a graphics card. The goal of 100 ms holds for Windows and Linux after the first picker, and for the real Mac. The virtual Macs miss it with the first picker, and two of the three with the later ones. Nobody has measured the whole way of a link on a real Mac.
+
+VoiceOver on macOS 15 and 26, NVDA on Windows Server 2025 and Orca on GNOME read the picker, the menu and every window. [accessibility.md](../accessibility.md) has what they say.
+
+On Plasma the shell for Linux works, and these parts look foreign there: the window has the rounded corners and the header bar of libadwaita with a close button only, and the lists, the switches and the symbols are those of GNOME. The menu of the icon is the one of Plasma. [#45](https://github.com/stokaro/viareto/issues/45) is the answer to the rest.
+
+Not checked: Windows 10, Narrator, Windows and Linux on a computer with a graphics card, and the picture on the display of a real Mac. #43 and the test before a release have to cover them. Two parts of the plan were dropped, because the decision does not need them any more: a settings page in Win32 controls for comparison, and the size of a package that uses an installed runtime.
 
 What the prototypes changed or showed:
 
