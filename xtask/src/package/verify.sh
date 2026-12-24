@@ -94,6 +94,13 @@ is_known_file() {
     echo '{}' >/tmp/some.viareto-rules
     gio info -a standard::content-type /tmp/some.viareto-rules | grep application/x-viareto-rules
 }
+# KDE runs the script, which says what is missing without a socket.
+is_in_the_share_menu() {
+    menu=/usr/share/kpackage/Purpose/$id
+    grep -qF '"ShareUrl"' "$menu/metadata.json" || return 1
+    said=$("$menu/contents/code/main.sh" 2>&1)
+    [ "$said" = "viareto: KDE's share menu names no socket" ] || { echo "$said"; return 1; }
+}
 # The programs for Linux have no code under the other license.
 has_notices() {
     "$@" >/tmp/content-files || return 1
@@ -158,6 +165,7 @@ step "the AppStream data is valid" appstreamcli validate --no-net --pedantic \
     "/usr/share/metainfo/$id.metainfo.xml"
 step "it is listed as a browser" is_listed
 step "a file with rules has its type" is_known_file
+step "KDE has it in the share menu" is_in_the_share_menu
 step "a user with a browser" prepare || exit 1
 click package || echo "FAILED to open links in time"
 step "remove" ${family}_remove

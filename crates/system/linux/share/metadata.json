@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Category": "Utilities",
+        "Description": "Opens the link where your rules say",
+        "Icon": "com.stokaro.viareto",
+        "Id": "com.stokaro.viareto",
+        "License": "MIT",
+        "Name": "Viareto",
+        "Website": "https://github.com/stokaro/viareto"
+    },
+    "X-Purpose-ActionDisplay": "Open with Viareto",
+    "X-Purpose-Configuration": [],
+    "X-Purpose-Constraints": [],
+    "X-Purpose-PluginTypes": ["ShareUrl"]
+}

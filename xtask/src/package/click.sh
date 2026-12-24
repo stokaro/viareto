@@ -43,7 +43,7 @@ if [ "$kind" = package ]; then
     [ -z "$own" ]
     say $? "the files of the package are enough" "$own"
 else
-    [ "$(printf '%s\n' "$own" | wc -l)" = 4 ]
+    [ "$(printf '%s\n' "$own" | wc -l)" = 5 ]
     say $? "it writes the files for the desktop" "$own"
 fi
 

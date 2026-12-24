@@ -283,6 +283,10 @@ pub const UPDATE_SWITCH: &str = "--before-update";
 /// then passes it the links and the starts that wait there.
 pub const BUS_SWITCH: &str = "--dbus-service";
 
+/// The share menu of KDE Plasma starts the desktop program with this. What
+/// follows says where the links are.
+pub const SHARE_SWITCH: &str = "--kde-share";
+
 /// Registration as the default browser.
 pub trait Registration {
     fn status(&self) -> Result<Availability<DefaultBrowser>, PortError>;

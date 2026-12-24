@@ -12,8 +12,8 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use super::{Build, notices, programs, put};
-use crate::bundle::{OLDEST, Signature, assemble, sign, sign_one};
-use crate::{Result, run};
+use crate::bundle::{OLDEST, SHARE_CRATE, SHARE_PROGRAM, Signature, assemble, sign, sign_one};
+use crate::{Result, cargo_command, run};
 
 pub const TARGET: &str = "universal-apple-darwin";
 const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
@@ -87,8 +87,16 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
             target,
             &[("MACOSX_DEPLOYMENT_TARGET", OLDEST)],
         )?);
+        // On its own, because it needs less of the shell than the
+        // application.
+        let mut share = cargo_command();
+        share
+            .args(["build", "--locked", "--release", "--target", target])
+            .args(["-p", SHARE_CRATE, "--bin", SHARE_PROGRAM])
+            .env("MACOSX_DEPLOYMENT_TARGET", OLDEST);
+        run(root, &mut share)?;
     }
-    for program in super::PROGRAMS {
+    for program in super::PROGRAMS.into_iter().chain([SHARE_PROGRAM]) {
         let to = both.join(program);
         let mut join = Command::new("/usr/bin/lipo");
         join.arg("-create");

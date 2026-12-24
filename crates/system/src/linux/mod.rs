@@ -8,6 +8,7 @@ mod global_keys;
 mod kwin;
 mod login;
 mod portal;
+mod purpose;
 mod registration;
 mod source;
 
@@ -56,6 +57,7 @@ const EARLY_FAILURE: Duration = Duration::from_millis(500);
 const EXPORTS: &[&str] = &["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"];
 
 pub use login::LoginItem;
+pub use purpose::{Shared, start_resident};
 pub use registration::Registrar;
 
 /// The right to bring a window to the front that came with the click.

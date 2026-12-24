@@ -5,6 +5,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write as _};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -17,13 +18,13 @@ use crate::{desktop, mimeapps};
 
 /// The entry has the application's identity, which D-Bus activation needs.
 pub(super) const ENTRY: &str = "com.stokaro.viareto.desktop";
-const NAME: &str = "com.stokaro.viareto";
+pub(super) const NAME: &str = "com.stokaro.viareto";
 
 /// Marks an entry that Viareto wrote itself, not a package.
 pub(super) const MARK: &str = "X-Viareto-Generated=true";
 
 const HTTP: &str = "x-scheme-handler/http";
-const HTTPS: &str = "x-scheme-handler/https";
+pub(super) const HTTPS: &str = "x-scheme-handler/https";
 const KINDS: &[&str] = &[HTTP, HTTPS, "text/html", "application/xhtml+xml"];
 /// The scheme of Viareto's own commands, which no other browser takes.
 const OWN: &str = "x-scheme-handler/viareto";
@@ -37,6 +38,11 @@ const SERVICE: &str = "com.stokaro.viareto.service";
 const SERVICE_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.service");
 const ICON: &str = "com.stokaro.viareto.svg";
 const ICON_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.svg");
+
+/// What puts Viareto into the share menu of KDE Plasma: a description, and
+/// the program that KDE starts.
+const SHARE_TEXT: &str = include_str!("../../linux/share/metadata.json");
+const SHARE_PROGRAM: &str = include_str!("../../linux/share/main.sh");
 
 // `cargo xtask package` puts the same files into the packages.
 const ENTRY_TEXT: &str = include_str!("../../linux/com.stokaro.viareto.desktop");
@@ -92,12 +98,18 @@ impl Registrar {
         Some(data.join("dbus-1/services").join(SERVICE))
     }
 
-    /// <https://dbus.freedesktop.org/doc/dbus-daemon.1.html>. The bus reads
-    /// the command like a shell. `None` for a path that needs more than quotes.
-    fn service(&self) -> Option<String> {
+    /// The path of the program for a shell. `None` for one that needs more
+    /// than quotes.
+    fn quoted(&self) -> Option<String> {
         let program = self.program.to_str()?;
         let is_plain = !program.contains(|c: char| c == '\'' || c == '\\' || c.is_control());
-        is_plain.then(|| SERVICE_TEXT.replace(PROGRAM, &format!("'{program}'")))
+        is_plain.then(|| format!("'{program}'"))
+    }
+
+    /// <https://dbus.freedesktop.org/doc/dbus-daemon.1.html>. The bus reads
+    /// the command like a shell.
+    fn service(&self) -> Option<String> {
+        Some(SERVICE_TEXT.replace(PROGRAM, &self.quoted()?))
     }
 
     /// Whether the session bus starts Viareto from now on. A desktop does not
@@ -147,6 +159,22 @@ impl Registrar {
         }
     }
 
+    /// The user's own folder for the share menu of KDE Plasma.
+    fn share_folder(&self) -> Option<PathBuf> {
+        let data = self.system.folders.first()?.parent()?;
+        Some(data.join("kpackage/Purpose").join(NAME))
+    }
+
+    /// Every other desktop leaves this folder alone.
+    fn set_share(&self) -> Option<()> {
+        let (folder, program) = (self.share_folder()?, self.quoted()?);
+        let file = folder.join("contents/code/main.sh");
+        replace(&file, &SHARE_PROGRAM.replace(PROGRAM, &program)).ok()?;
+        fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).ok()?;
+        // KDE sees the folder only from here on.
+        replace(&folder.join("metadata.json"), SHARE_TEXT).ok()
+    }
+
     fn own_list(&self) -> Result<PathBuf, PortError> {
         self.system
             .config
@@ -183,6 +211,9 @@ impl Registrar {
         if let Some(icon) = self.icon() {
             let _ = fs::remove_file(icon);
         }
+        if let Some(folder) = self.share_folder() {
+            let _ = fs::remove_dir_all(folder);
+        }
         Ok(())
     }
 
@@ -218,7 +249,7 @@ fn run(tool: &str, arguments: &[impl AsRef<OsStr>]) {
 
 /// Calls the session bus itself. `gdbus` belongs to the library through which
 /// the desktops open links.
-fn ask_bus(method: &str, arguments: &[&str]) -> Option<String> {
+pub(super) fn ask_bus(method: &str, arguments: &[&str]) -> Option<String> {
     let answer = Command::new("gdbus")
         .args(["call", "--session", "--timeout", "3"])
         .args(["--dest", "org.freedesktop.DBus"])
@@ -300,7 +331,7 @@ pub(super) fn replace(file: &Path, text: &str) -> Result<(), PortError> {
         .ok_or_else(|| PortError::new(format!("{} has no folder", target.display())))?;
     fs::create_dir_all(folder).map_err(failed)?;
     let mut new = tempfile::Builder::new()
-        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))
+        .permissions(PermissionsExt::from_mode(0o644))
         .tempfile_in(folder)
         .map_err(failed)?;
     new.write_all(text.as_bytes()).map_err(failed)?;
@@ -346,6 +377,8 @@ impl Registration for Registrar {
                 // An entry without an icon opens links as well.
                 let _ = replace(&icon, ICON_TEXT);
             }
+            // Neither does the share menu matter for that.
+            let _ = self.set_share();
         }
         self.tell_desktop(ENTRY);
         let has = |kind| self.system.default_app(kind).as_deref() == ENTRY.strip_suffix(".desktop");
@@ -418,7 +451,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
 
-    use viareto_core::ports::{BUS_SWITCH, OPEN_SWITCH};
+    use viareto_core::ports::{BUS_SWITCH, OPEN_SWITCH, SHARE_SWITCH};
     use viareto_core::rules::file::EXTENSION;
 
     struct Desk {
@@ -651,6 +684,33 @@ mod tests {
         assert!(TYPES_TEXT.contains(&format!("type=\"{RULES}\"")));
         assert!(TYPES_TEXT.contains(&format!("pattern=\"*.{EXTENSION}\"")));
         assert_eq!(ICON, format!("{NAME}.svg"));
+        assert!(SHARE_PROGRAM.ends_with(&format!("\nexec {PROGRAM} {SHARE_SWITCH} \"$@\"\n")));
+        let share: serde_json::Value = serde_json::from_str(SHARE_TEXT).unwrap();
+        assert_eq!(share["KPlugin"]["Id"], NAME);
+        assert_eq!(share["KPlugin"]["Icon"], NAME);
+        // The links of a page or an app. Files have another type, and Dolphin
+        // opens a page with Viareto without this menu.
+        assert_eq!(
+            share["X-Purpose-PluginTypes"],
+            serde_json::json!(["ShareUrl"])
+        );
+    }
+
+    #[test]
+    fn kde_can_start_what_the_share_menu_has() {
+        let Desk { folder, registrar } = desk();
+        registrar.request().unwrap();
+        let menu = registrar.share_folder().unwrap();
+        assert!(menu.starts_with(folder.path()));
+        let text = fs::read_to_string(menu.join("metadata.json")).unwrap();
+        assert_eq!(text, SHARE_TEXT);
+        let program = menu.join("contents/code/main.sh");
+        let mode = fs::metadata(&program).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+        let text = fs::read_to_string(&program).unwrap();
+        assert!(text.contains(&format!("exec '{}'", registrar.program.display())));
+        registrar.remove(None).unwrap();
+        assert!(!menu.exists());
     }
 
     #[test]
@@ -667,6 +727,7 @@ mod tests {
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
         assert!(!own.exists());
         assert!(!registrar.icon().unwrap().exists());
+        assert!(!registrar.share_folder().unwrap().exists());
         assert!(status(&registrar).is_viareto());
     }
 

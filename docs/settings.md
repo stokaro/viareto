@@ -22,7 +22,7 @@ While the application runs, it listens for links in a folder of its own, with th
 
 On macOS and Linux only the user can read the files.
 
-Removing the application or its package leaves the settings, so that a later installation has them again. On macOS these are `~/Library/Application Support/Viareto` and `~/Library/Preferences/com.stokaro.viareto.plist`, and `~/Library/Containers/com.stokaro.viareto.safari` when Safari has used the extension. To remove everything, choose "Delete Everything" first. On Windows the installer asks about the settings when it removes Viareto.
+Removing the application or its package leaves the settings, so that a later installation has them again. On macOS these are `~/Library/Application Support/Viareto` and `~/Library/Preferences/com.stokaro.viareto.plist`, and `~/Library/Containers/com.stokaro.viareto.safari` and `~/Library/Containers/com.stokaro.viareto.share` when the extensions for Safari and for the share menu have run. macOS makes a folder with the same name in `~/Library/Application Scripts` for each. To remove everything, choose "Delete Everything" first. On Windows the installer asks about the settings when it removes Viareto.
 
 ## Format
 
