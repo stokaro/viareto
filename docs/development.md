@@ -151,9 +151,9 @@ The tests of the clipboard that everybody uses overwrite what you copied, so the
 | `expand LINK...` | Where shortened links lead, one per line | `links` with `link`, `expanded`, `steps` and `error` |
 | `browsers` | Name and identity of the installed browsers and their profiles | `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
 | `primary`, `alternative`, and both with `set` | The browser, after the change | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too |
-| `default-browser` | The app that opens web links | `is_viareto`, `http`, `https`, `current` with its identity, and `name` |
+| `default-browser` | The app that opens web links | `is_viareto`, `http`, `https`, `current` with its identity, and `name`. While it is Viareto, `before` has the identity of the default browser from before |
 | `default-browser set` | What is left to do | `next`: `done`, `consent`, `settings` or `command`, and the `command` |
-| `default-browser remove` | That it was done | `registered` |
+| `default-browser remove` | That it was done. On Linux the browser from before is the default one again, or the primary browser when that is gone. On Windows and macOS the system decides | `registered` |
 | `rules list` | The rules in their order | `rules` as in the settings |
 | `rules test LINK` | The rule that matches, and why each one before it does not | `matched`, `tested`, `rules` |
 | `rules export` | A [rules file](rules.md#rules-in-a-file) | The same. With `--to`, `file` |

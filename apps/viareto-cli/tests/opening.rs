@@ -399,7 +399,14 @@ fn the_default_browser_is_set_and_given_back() {
     }
     let settings: Value = serde_json::from_slice(&fs::read(at("settings.json")).unwrap()).unwrap();
     assert_eq!(settings["primary"]["browser"], ID);
+    assert_eq!(after["before"], ID);
 
+    // The primary browser does not have to be the one from before.
+    fs::write(
+        at("settings.json"),
+        r#"{ "schema_version": 1, "primary": { "type": "prompt" } }"#,
+    )
+    .unwrap();
     assert_eq!(run(&["default-browser", "remove"])["registered"], false);
     let end = run(&["default-browser"]);
     assert_eq!(end["is_viareto"], false);
