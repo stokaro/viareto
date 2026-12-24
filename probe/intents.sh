@@ -35,24 +35,34 @@ while True:
     c, _ = s.accept(); print("got", c.recv(1000), flush=True); c.sendall(b"Safari from the socket"); c.close()
 P
 python3 serve.py > served.txt 2>&1 & V=$!
-sudo log stream --style compact --predicate 'eventMessage CONTAINS[c] "viareto" AND NOT process == "kernel"' > pics/system.log 2>&1 & L=$!
+sudo log stream --style compact --predicate 'eventMessage CONTAINS[c] "viareto" AND NOT process == "runningboardd"' > pics/system.log 2>&1 & L=$!
 open "shortcuts://create-shortcut"; sleep 12; shot create
 lim 30 osascript -e 'tell application "System Events" to tell process "Shortcuts" to get {role, description, value} of every text field of entire contents of window 1' 2>&1 | cut -c1-600
 lim 20 osascript -e 'tell application "System Events" to tell process "Shortcuts" to set frontmost to true' -e 'delay 1' -e 'tell application "System Events" to keystroke "f" using {command down}'; sleep 2; shot find
 lim 20 osascript -e 'tell application "System Events" to keystroke "Viareto"'; sleep 5; shot search
 lim 20 osascript -e 'tell application "System Events" to keystroke return'; sleep 3; shot added
 lim 20 osascript -e 'tell application "Shortcuts" to quit'; sleep 5
-cat > look.py <<'P'
-import os, plistlib, sqlite3, pprint
-c = sqlite3.connect(os.path.expanduser("~/Library/Shortcuts/Shortcuts.sqlite"), timeout=20)
-print(list(c.execute("select Z_PK, ZNAME, ZACTIONCOUNT from ZSHORTCUT")))
-for r in c.execute("select ZDATA from ZSHORTCUTACTIONS"): pprint.pprint(plistlib.loads(r[0]) if r[0] else None)
+cat > fill.py <<'P'
+import json, os, plistlib, sqlite3, sys, uuid
+db = os.path.expanduser("~/Library/Shortcuts/Shortcuts.sqlite"); c = sqlite3.connect(db, timeout=20)
+def own(name, **more): return {"WFWorkflowActionIdentifier": "com.stokaro.viareto." + name, "WFWorkflowActionParameters": {"AppIntentDescriptor": {"AppIntentIdentifier": name, "BundleIdentifier": "com.stokaro.viareto", "Name": "Viareto", "TeamIdentifier": "0000000000"}, "UUID": str(uuid.uuid4()).upper(), **more}}
+def out(action, name): return {"Value": {"string": "\ufffc", "attachmentsByRange": {"{0, 1}": {"OutputUUID": action["WFWorkflowActionParameters"]["UUID"], "Type": "ActionOutput", "OutputName": name}}}, "WFSerializationType": "WFTextTokenString"}
+def stop(action, name): return {"WFWorkflowActionIdentifier": "is.workflow.actions.output", "WFWorkflowActionParameters": {"WFOutput": out(action, name)}}
+def entity(id, name): return {"identifier": id, "title": {"key": name}, "subtitle": {"key": ""}}
+what = sys.argv[1]
+if what == "get": a = own("GetPrimary"); actions = [a, stop(a, "Result")]
+if what == "open": actions = [own("OpenLinks", links=["https://a.example/one", "https://a.example/two"], browser=entity("com.apple.Safari", "Safari"), background=True)]
+if what == "filter": actions = [own("PrimaryDuringFocus", browser=entity("com.google.Chrome", "Google Chrome"))]
+if what in ("on", "off"): actions = [{"WFWorkflowActionIdentifier": "is.workflow.actions.dnd.set", "WFWorkflowActionParameters": {"Enabled": int(what == "on"), "UUID": str(uuid.uuid4()).upper(), "FocusModes": {"DisplayString": "Do Not Disturb", "Identifier": "com.apple.donotdisturb.mode.default"}, "AssertionType": "Turned Off"}}]
+pk, = c.execute("select max(Z_PK) from ZSHORTCUT where ZNAME is not null").fetchone()
+c.execute("update ZSHORTCUT set ZACTIONCOUNT=? where Z_PK=?", (len(actions), pk))
+c.execute("update ZSHORTCUTACTIONS set ZDATA=? where ZSHORTCUT=?", (plistlib.dumps(actions, fmt=plistlib.FMT_BINARY), pk)); c.commit()
 P
-python3 look.py; shortcuts list
-NAME=$(shortcuts list | head -1); lim 40 shortcuts run "$NAME" --output-path out.txt; echo "exit $?"; cat out.txt; echo; cat served.txt; shot ran
-echo "== the settings of Focus"; open "x-apple.systempreferences:com.apple.Focus-Settings.extension"; sleep 8; shot focus
-kill $V $L; python3 - <<'P'
-import subprocess
-P
-grep -v 'xpc:conn' pics/system.log | grep -i 'shortcuts\|intent\|extension' | cut -c1-300 | head -60
+NAME=$(shortcuts list | head -1)
+go() { python3 fill.py $1; echo "== $1"; rm -f out.txt; lim 40 shortcuts run "$NAME" --output-path out.txt; echo "exit $?"; [ -e out.txt ] && { cat out.txt; echo; }; shot $1; }
+go get; echo "served: $(cat served.txt)"
+kill $V; rm -f "$D/run/try.sock"; pkill -x viareto; sleep 2; go get; sleep 3; pgrep -lx viareto
+go open; go filter; go on; sleep 4; shot on; go off; sleep 4
+kill $L; grep -a 'viareto-shortcuts: ' pics/system.log | cut -c1-300
+echo "== refused"; grep -a -i 'deny\|must be sandboxed\|not sandboxed\|violat' pics/system.log | cut -c1-300 | head
 true
