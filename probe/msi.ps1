@@ -10,9 +10,9 @@ function Tops { Get-Process | Where-Object MainWindowTitle | ForEach-Object { " 
 Add-Type -Namespace Trial -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);'
 function Click-On($name) { $is = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, $name; foreach ($w in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { $b = $w.FindFirst($Scope::Descendants, $is); if ($b) { $r = $b.Current.BoundingRectangle; "  clicking $name in '$($w.Current.Name)' of $((Get-Process -Id $w.Current.ProcessId).ProcessName) at $r"; [void][Trial.Mouse]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 300; [Trial.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Trial.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); return } }; "  no $name" }
 function Default { $page = $A::RootElement.FindFirst($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings")); if (-not $page) { "  no Settings"; return }; $button = $page.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Button))) | Where-Object { $_.Current.AutomationId -like "*DefaultBrowser*_Button" } | Select-Object -First 1; if ($button) { Use $button } else { "  no button" } }
-function Search($text) { $page = $A::RootElement.FindFirst($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings")); $page.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Edit))) | Where-Object { $_.Current.Name -like "Search apps*" } | ForEach-Object { $_.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text) } }
+function Search($text) { $page = $A::RootElement.FindFirst($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Settings")); $edits = $page.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Edit))); foreach ($e in $edits) { "  edit '$($e.Current.Name)' '$($e.Current.AutomationId)' $($e.Current.BoundingRectangle)" }; $e = $edits | Where-Object { $_.Current.BoundingRectangle.Y -gt $page.Current.BoundingRectangle.Y + 60 } | Select-Object -First 1; if ($e) { $r = $e.Current.BoundingRectangle; [void][Trial.Mouse]::SetCursorPos([int]($r.X + 40), [int]($r.Y + 10)); Start-Sleep 1; [Trial.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Trial.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 1; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($text) } }
 function Wait-End($p, $what) { [void]$p.Handle; if (-not $p.WaitForExit(60000)) { Screen "$what-stuck"; "  stuck"; Tops; Stop-Process $p -Force }; "  ended $($p.ExitCode)" }
-Click-On "OK"
+Get-Process SystemPropertiesPerformance, SystemPropertiesAdvanced -ErrorAction SilentlyContinue | Stop-Process -Force
 "== install with windows"
 $at = Get-Date; $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /l*v `"$PWD\pics\install.txt`"" -PassThru
 Start-Sleep 2; Screen "a1-progress"; Start-Sleep 3; Screen "a2-progress"; Wait-End $p a
@@ -26,6 +26,7 @@ function Choice { "  http goes to $((Get-ItemProperty HKCU:\Software\Microsoft\W
 Choice; Start-Process "ms-settings:defaultapps?registeredAppUser=Viareto"; Start-Sleep 6; Default; Start-Sleep 5; Screen "b3-chosen"; Choice
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 "== an update with windows while it runs"
+$first = "$PWD\first.msi"; Copy-Item $msi $first
 cargo xtask package *> pics\package.txt; $msi = (Get-ChildItem target\package\*\*.msi).FullName; $ids = (Get-Process viareto).Id
 $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /l*v `"$PWD\pics\again.txt`"" -PassThru
 Start-Sleep 3; Screen "c1-again"; Tops; Wait-End $p c; Start-Sleep 6; Choice; Screen "c3-after"; "  before $ids, now $((Get-Process viareto -ErrorAction SilentlyContinue).Id) $((Get-CimInstance Win32_Process -Filter "Name='viareto.exe'").CommandLine)"
@@ -43,7 +44,8 @@ Start-Process "ms-settings:defaultapps?registeredAppUser=Viareto"; Start-Sleep 5
 Copy-Item target\package\*\* pics\ -Include *.json, *.sha256
 "== /passive does not ask"
 $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn" -PassThru; Wait-End $p p1; New-Item "$env:APPDATA\Viareto" -ItemType Directory -Force | Out-Null; Set-Content "$env:APPDATA\Viareto\settings.json" '{ "schema_version": 1 }'
-$p = Start-Process msiexec -ArgumentList "/x `"$msi`" /passive" -PassThru; Wait-End $p p2; "  left: $(Test-Path $folder) $(Test-Path $env:APPDATA\Viareto)"
+Start-Process "$folder\viareto.exe" --resident; Start-Sleep 5; $was = (Get-Process viareto).Id; $p = Start-Process msiexec -ArgumentList "/i `"$first`" /passive" -PassThru; Wait-End $p p3; Start-Sleep 5; "  before $was, now $((Get-Process viareto -ErrorAction SilentlyContinue).Id), version of the program $((Get-Item $folder\viareto.exe).LastWriteTime)"
+$msi = $first; $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /passive" -PassThru; Wait-End $p p2; "  left: $(Test-Path $folder) $(Test-Path $env:APPDATA\Viareto)"
 "== a user without rights"
 Copy-Item $msi C:\Users\Public\v.msi; $secret = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid()) -AsPlainText -Force
 New-LocalUser trial -Password $secret | Out-Null; Add-LocalGroupMember Users trial -ErrorAction SilentlyContinue

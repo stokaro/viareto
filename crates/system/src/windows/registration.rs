@@ -203,7 +203,7 @@ mod tests {
         // Whatever is written goes away again.
         for (key, ..) in &values[..values.len() - 1] {
             let is_own = |own: &&str| key == *own || key.starts_with(&format!(r"{own}\"));
-            assert!(OWN_KEYS.iter().any(|own| is_own(own)), "{key}");
+            assert!(OWN_KEYS.iter().any(is_own), "{key}");
         }
     }
 

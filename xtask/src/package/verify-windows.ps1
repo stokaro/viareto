@@ -107,6 +107,7 @@ function Is-Installed([string]$version) {
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $icon = $installer.GetType().InvokeMember("ProductInfo", "GetProperty", $null, $installer,
         @($listed[0].PSChildName, "ProductIcon"))
+    $icon = [Environment]::ExpandEnvironmentVariables($icon)
     if (-not $icon -or -not (Test-Path $icon)) { throw "it has no icon at `"$icon`"" }
     foreach ($file in $program, "$folder\viareto-cli.exe", "$folder\Microsoft.UI.Xaml.Controls.dll",
         "$folder\windows-app-sdk-license.txt", "$folder\About\LICENSE", "$folder\About\NOTICE",
@@ -164,8 +165,8 @@ Step "the program in the archive opens a link without an installation" {
         Open "$portable\viareto.exe" "https://a.example/portable"
         $alone = @(Running "$portable\viareto.exe")
         Is $alone.Count 1 "the number of running programs"
-        [void](taskkill /PID $alone[0].Id)
-        if (-not $alone[0].WaitForExit(15000)) { throw "it does not end" }
+        Start-Process "$portable\viareto.exe" --before-update -Wait
+        if (-not $alone[0].HasExited) { throw "it does not end" }
         Is (Links).Count 1 "the number of links"
         Remove-Item $log
     } finally {

@@ -20,7 +20,7 @@ Both have the two programs, the files of WinUI, the licenses and the build infor
 - **The registration is the program's own.** The program and the installer read the same list, `crates/system/windows/registration.json`. Viareto is in Default apps before its first start.
 - **An update replaces everything in one transaction.** The old version goes first, and comes back if something fails. A build of the same version replaces the one before it; a lower version is refused.
 - **A running Viareto ends and comes back.** Without windows, Windows Installer does that through the Restart Manager. With windows it would ask the user to close Viareto, so the installer ends it before that and starts it again afterward.
-- **Before a removal Viareto cleans up after itself.** The installer starts `viareto.exe --before-removal`. It ends the running application, takes its entry for the start at login away, and asks whether the settings may go. Without windows they stay, unless `DELETESETTINGS=1` is on the command line.
+- **Before a removal Viareto cleans up after itself.** The installer starts `viareto.exe --before-removal`. It ends the running application, takes its entry for the start at login away, and asks whether the settings may go. With `/qn` and `/passive` they stay without a question, unless `DELETESETTINGS=1` is on the command line.
 
 The installer does not put `viareto-cli` on the `PATH`.
 

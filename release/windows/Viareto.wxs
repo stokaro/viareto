@@ -79,30 +79,32 @@
     <CustomAction Id="Leave" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-removal [LeaveSettings]"
                   Execute="immediate" Return="ignore" />
-    <InstallExecuteSequence>
-      <Custom Action="Leave" Before="InstallValidate"
-              Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-    </InstallExecuteSequence>
-
     <!-- An installation with windows ends with Viareto on the screen, and an
          update with Viareto beside the clock. The old one ends before that,
          or Windows would ask the user to close it. Without windows, Windows
-         ends the running program and starts it again. -->
+         ends the running program and starts it again. All of this is in the
+         sequence that the service runs: from the other one, Windows on ARM64
+         starts no program that it does not wait for (error 1631). -->
     <CustomAction Id="EndOld" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --before-update"
                   Execute="immediate" Return="ignore" />
     <CustomAction Id="Start" Directory="INSTALLFOLDER"
-                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot;" Return="asyncNoWait" />
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot;"
+                  Execute="immediate" Return="asyncNoWait" />
     <CustomAction Id="StartAgain" Directory="INSTALLFOLDER"
-                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --resident" Return="asyncNoWait" />
-    <InstallUISequence>
-      <Custom Action="EndOld" Before="ExecuteAction"
-              Condition="WIX_UPGRADE_DETECTED AND NOT Installed" />
-      <Custom Action="Start" After="ExecuteAction"
-              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+                  ExeCommand="&quot;[INSTALLFOLDER]viareto.exe&quot; --resident"
+                  Execute="immediate" Return="asyncNoWait" />
+
+    <InstallExecuteSequence>
+      <Custom Action="Leave" Before="InstallValidate"
+              Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="EndOld" Before="Leave"
+              Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND UILevel &gt;= 3" />
+      <Custom Action="Start" After="InstallFinalize"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND UILevel &gt;= 5" />
       <Custom Action="StartAgain" After="Start"
-              Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
-    </InstallUISequence>
+              Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND UILevel &gt;= 3" />
+    </InstallExecuteSequence>
   </Package>
 
   <Fragment>

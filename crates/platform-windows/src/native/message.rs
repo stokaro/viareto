@@ -5,14 +5,15 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_ERROR_ICON, TD_INFORMATION_ICON,
     TD_WARNING_ICON, TDE_CONTENT, TDF_ALLOW_DIALOG_CANCELLATION, TDF_SIZE_TO_CONTENT,
     TDM_CLICK_BUTTON, TDM_SET_ELEMENT_TEXT, TDN_CREATED,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IDCANCEL, PostMessageW, SendMessageW, SetForegroundWindow,
+    HWND_TOPMOST, ICON_BIG, ICON_SMALL, IDCANCEL, IDI_APPLICATION, LoadIconW, PostMessageW,
+    SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetWindowPos, WM_SETICON,
 };
 use windows_core::{BOOL, Error, HRESULT, HSTRING, PCWSTR, Result, s, w};
 
@@ -44,6 +45,8 @@ struct Shared {
     /// The text that came before that.
     text: Mutex<Option<HSTRING>>,
     is_over: AtomicBool,
+    /// Above the windows of every other program.
+    is_on_top: bool,
 }
 
 /// A message that is open, or is about to.
@@ -102,6 +105,31 @@ impl Open {
     }
 }
 
+/// The title bar gets the icon of the program. Without that Windows shows a
+/// sign of its own there.
+fn dress(window: HWND) {
+    // SAFETY: the functions take any handle. The icon is in the resources of
+    // the program under the number that `IDI_APPLICATION` has too, and Windows
+    // keeps it as long as the program runs. A program without one, such as a
+    // test, gets an error here.
+    unsafe {
+        let Ok(program) = GetModuleHandleW(None) else {
+            return;
+        };
+        if let Ok(icon) = LoadIconW(Some(program.into()), IDI_APPLICATION) {
+            for size in [ICON_SMALL, ICON_BIG] {
+                let size = WPARAM(size as usize);
+                SendMessageW(
+                    window,
+                    WM_SETICON,
+                    Some(size),
+                    Some(LPARAM(icon.0 as isize)),
+                );
+            }
+        }
+    }
+}
+
 unsafe extern "system" fn hear(
     window: HWND,
     message: u32,
@@ -115,6 +143,12 @@ unsafe extern "system" fn hear(
         let open = unsafe { &*(data as *const Open) };
         open.0.window.store(window.0 as usize, Ordering::SeqCst);
         open.write_text();
+        dress(window);
+        if open.0.is_on_top {
+            let same = SWP_NOMOVE | SWP_NOSIZE;
+            // SAFETY: the function takes any handle.
+            let _ = unsafe { SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, same) };
+        }
         // SAFETY: the function takes any handle.
         let _ = unsafe { SetForegroundWindow(window) };
         if open.0.is_over.load(Ordering::SeqCst) {
@@ -180,9 +214,15 @@ fn wait(message: &Message, open: &Open) -> Result<Option<usize>> {
     Ok(button.filter(|button| *button < message.buttons.len()))
 }
 
-/// Shows the message and waits for the number of the button.
+/// Shows the message and waits for the number of the button. The program that
+/// asks has no window yet, and Windows does not let it take the keyboard, so
+/// the message is above the windows of the others, such as an installer.
 pub fn ask_here(message: &Message) -> Result<Option<usize>> {
-    wait(message, &Open::default())
+    let shared = Shared {
+        is_on_top: true,
+        ..Default::default()
+    };
+    wait(message, &Open(Arc::new(shared)))
 }
 
 /// Shows the message. `answer` gets the number of the button on another
