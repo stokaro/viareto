@@ -46,7 +46,8 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 32] = [
+    const CASES: [(&str, Uses, Case); 33] = [
+        ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
         ("a setting is found", Uses::Hands, a_setting_is_found),
@@ -432,6 +433,18 @@ mod windows {
 
     /// Every control of the samples that the user sees is there, with the
     /// name of its key.
+    /// Another program can take the keyboard in the middle of a case. The next
+    /// one must not start with its keys.
+    fn no_key_stays_down(bench: &mut Bench) {
+        probe::hold(CONTROL);
+        probe::hold(SHIFT);
+        bench.settle();
+        assert!(probe::held().contains(&CONTROL) && probe::held().contains(&SHIFT));
+        probe::let_go_of_all();
+        bench.settle();
+        assert_eq!(probe::held(), []);
+    }
+
     fn the_samples_are_drawn(bench: &mut Bench) {
         for surface in FORMS {
             bench.open(surface, samples::content(surface));
@@ -522,25 +535,31 @@ mod windows {
             let [_, start, _, end] = bench.probe.frame(SETTINGS).expect("a window");
             top >= start && bottom <= end && top < bottom
         };
+        // The reader learns of the new place with one of the next pictures.
+        let wait_for = |bench: &Bench, keys: &[&str]| {
+            let start = Instant::now();
+            while !keys.iter().all(|key| sees(bench, key)) {
+                let has_time = start.elapsed() < Duration::from_secs(5);
+                let places = keys.iter().map(|key| bench.probe.bounds(SETTINGS, key));
+                assert!(
+                    has_time,
+                    "{keys:?} are at {:?} in {:?}",
+                    places.collect::<Vec<_>>(),
+                    bench.probe.frame(SETTINGS)
+                );
+                bench.settle();
+            }
+        };
         bench.open(SETTINGS, Content::Form(answered(0, &[])));
         bench.probe.resize(SETTINGS, 700.0, 500.0);
         bench.settle();
         assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
         assert!(bench.probe.focus(SETTINGS, "field-1"));
+        // WinUI brings the field into view a little after it got the keyboard.
+        bench.settle();
 
-        let dbg = |bench: &Bench, what: &str| {
-            println!("{what}: window {:?} 1 {:?} 27 {:?} 28 {:?} 29 {:?} focus {:?}", bench.probe.frame(SETTINGS), bench.probe.bounds(SETTINGS, "field-1"), bench.probe.bounds(SETTINGS, "field-27"), bench.probe.bounds(SETTINGS, "field-28"), bench.probe.bounds(SETTINGS, "field-29"), bench.probe.focused());
-        };
-        dbg(bench, "before");
         bench.update(answered(1, &["field-27", "field-28"]), None);
-        dbg(bench, "after");
-        bench.probe.wait(Duration::from_millis(1000));
-        dbg(bench, "later");
-        bench.update(answered(2, &["field-27", "field-28"]), None);
-        dbg(bench, "again");
-        bench.probe.wait(Duration::from_millis(1000));
-        dbg(bench, "later");
-        assert!(sees(bench, "field-27") && sees(bench, "field-28"));
+        wait_for(bench, &["field-27", "field-28"]);
         assert!(!sees(bench, "field-1"));
         assert_eq!(bench.probe.focused().as_deref(), Some("field-1"));
 
@@ -555,7 +574,8 @@ mod windows {
 
         // The first rows count when there is no room for all.
         bench.update(answered(3, &["field-2", "field-29"]), None);
-        assert!(sees(bench, "field-2") && !sees(bench, "field-29"));
+        wait_for(bench, &["field-2"]);
+        assert!(!sees(bench, "field-29"));
     }
 
     fn a_window_keeps_its_size(bench: &mut Bench) {
@@ -1891,7 +1911,10 @@ mod windows {
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.
-            let mut run = || catch_unwind(AssertUnwindSafe(|| case(&mut bench)));
+            let mut run = || {
+                probe::let_go_of_all();
+                catch_unwind(AssertUnwindSafe(|| case(&mut bench)))
+            };
             let mut result = run();
             if uses == Uses::Hands
                 && result.is_err()

@@ -19,7 +19,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
     MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
@@ -266,8 +266,9 @@ fn key(code: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
 fn stroke(code: u16, up: bool) -> INPUT {
     // SAFETY: the function takes any number.
     let scan = unsafe { MapVirtualKeyW(u32::from(code), MAPVK_VK_TO_VSC) };
-    // The arrows and the keys around them, the Windows keys.
-    let is_extended = matches!(code, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C);
+    // The arrows and the keys around them, the Windows keys, Control and Alt on
+    // the right.
+    let is_extended = matches!(code, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0xA3 | 0xA5);
     let mut flags = KEYBD_EVENT_FLAGS::default();
     if is_extended {
         flags |= KEYEVENTF_EXTENDEDKEY;
@@ -294,6 +295,27 @@ pub fn hold(code: u16) {
 
 pub fn let_go(code: u16) {
     send(&[stroke(code, true)]);
+}
+
+/// The keys and the buttons of the mouse that are down.
+pub fn held() -> Vec<u16> {
+    // SAFETY: the function takes any number.
+    let is_down = |code: &u16| unsafe { GetAsyncKeyState(i32::from(*code)) } < 0;
+    (1..=0xFE).filter(is_down).collect()
+}
+
+/// Lets go of everything that is down. A test that ends in the middle leaves
+/// its keys that way.
+pub fn let_go_of_all() {
+    for code in held() {
+        match code {
+            1 => mouse(MOUSEEVENTF_LEFTUP, (0, 0)),
+            2 => mouse(MOUSEEVENTF_RIGHTUP, (0, 0)),
+            // The other buttons, which no test presses.
+            3..=6 => {}
+            code => let_go(code),
+        }
+    }
 }
 
 /// Types a text, whatever the keyboard has.

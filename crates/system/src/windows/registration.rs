@@ -166,10 +166,7 @@ impl Registration for Registrar {
                 })
                 .map(|app| app.found.id.clone())
         };
-        let is_viareto = |app: &Option<AppId>| {
-            app.as_ref()
-                .is_some_and(|app| browsers::OWN_IDS.iter().any(|own| *app == AppId::new(*own)))
-        };
+        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
         let http = app("http");
         let https = app("https");
         Ok(Availability::Available(DefaultBrowser {

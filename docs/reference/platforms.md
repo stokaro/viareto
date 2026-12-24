@@ -48,7 +48,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
 - `xdg-settings get default-web-browser` does not name an application whose `Exec` has the program in quotes, even when it needs none. Observed with Debian 13 on 22 December 2026.
-- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings and Plasma System Settings were not tried yet.
+- An `xdg-open` with the entry of Viareto as the default reached Chromium and Firefox through the rules on Debian 13, two links at once included. GNOME Settings 48.4 (Apps, Default Apps) and Plasma System Settings 6.3.4 (Default Applications) list Viareto as a web browser, and show it as the chosen one after `viareto-cli default-browser set`. Observed on 24 December 2026.
 - A Flatpak application can be the default browser and start host browsers only with broad permissions, and it cannot set itself as the default from inside the sandbox. <https://github.com/sonnyp/Junction>
 
 ## The app a click came from
@@ -152,11 +152,25 @@ Some services document how a web link maps to a link of their app, and many do n
 | Documentation of the tool that the app is built with | ClickUp |
 | A program under a permissive license, see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) | Discord, Figma, Notion, Asana, Steam, WorkFlowy |
 
-None of the conversions has been tried in the app itself yet. Zoom's staff call the scheme `zoommtg` deprecated, and its launch page still uses it. <https://devforum.zoom.us/t/deprecated-client-url-scheme/55701>
+Real apps got links from Viareto on 23 and 24 December 2026, on the machines of GitHub Actions and without an account. "Yes" means that the app started with the link or was running and came to the front with it.
+
+| App | Link | macOS 15 and 26 | Windows Server 2025 | Windows 11 ARM64 | Ubuntu 24.04 |
+| --- | --- | --- | --- | --- | --- |
+| Zoom 7.2 and 7.3 | A meeting with a passcode | Yes | Yes | Yes | Yes. It looked for the meeting and named its number |
+| Slack 4.53 | A channel | Yes | Not installed | Yes | Yes, from the package for Debian |
+| Discord | An invitation | Yes | Yes. The window has the address of the invitation | Yes, the same | Yes. It said that the invitation is not valid |
+| Telegram | A channel | Yes | Not installed | Not installed | Yes |
+| Microsoft Teams | A chat | Not tried | Yes | Yes | No app |
+| Microsoft Store | A page of an app | No app | No app | Yes | No app |
+| Podcasts, Music | A show, an album | Yes | No app | No app | No app |
+
+Without an account Slack, Telegram and Teams show their first page, so this does not prove that they go to the right channel or chat. The conversions of the other services have not been tried in their apps.
+
+Zoom's staff call the scheme `zoommtg` deprecated, and its launch page still uses it. <https://devforum.zoom.us/t/deprecated-client-url-scheme/55701>
 
 The scheme finds the app: Launch Services on macOS, `AssocQueryString` on Windows and `x-scheme-handler/…` in the desktop entries on Linux know who takes it. An identity per platform and per edition of an app is not necessary, and an app that does not declare the scheme could not open the link anyway. Windows names only the app that it would start. The others that take the scheme are not listed there.
 
-Windows changes a link without a path on its way to the app: `scheme://join?id=1` arrives as `scheme://join/?id=1`. The CI showed it on Windows Server 2025 and Windows 11. Telegram Desktop accepts both. The links to Slack and Todoist have the same shape, and whether these apps accept the slash is not verified. <https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/SourceFiles/core/local_url_handlers.cpp>
+Windows changes a link without a path on its way to the app: `scheme://join?id=1` arrives as `scheme://join/?id=1`. The CI showed it on Windows Server 2025 and Windows 11. Telegram Desktop accepts both. The links to Slack and Todoist have the same shape. Slack starts with such a link; whether it goes to the channel, and what Todoist does, is not verified. <https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/SourceFiles/core/local_url_handlers.cpp>
 
 Looked at and left out:
 

@@ -182,10 +182,9 @@ impl Body {
             return Ok(());
         };
         let way = way_to(top - AROUND, bottom + AROUND, scroll.ActualHeight()?);
-        eprintln!("DBG top {top} bottom {bottom} room {} way {way} at {} of {}", scroll.ActualHeight()?, scroll.VerticalOffset()?, scroll.ScrollableHeight()?);
         if way != 0.0 {
             let place = scroll.VerticalOffset()? + way;
-            let did = scroll.ChangeViewWithOptionalAnimation(None, Some(place.max(0.0)), None, true)?; eprintln!("DBG did {did:?}");
+            scroll.ChangeViewWithOptionalAnimation(None, Some(place.max(0.0)), None, true)?;
         }
         Ok(())
     }
