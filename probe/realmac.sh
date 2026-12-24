@@ -106,8 +106,8 @@ echo "  the command open"; /usr/bin/open "https://a.example/open"; new
 echo "  a program without a window"; t/hand open "https://a.example/program"; new
 echo "  a job of launchd"; launchctl submit -l com.example.job -- "$W/t/hand" open "https://a.example/job"; sleep 3; launchctl remove com.example.job; new 1
 echo "  python"; python3 -c 'import webbrowser; webbrowser.open("https://a.example/python")'; new
-brew install --quiet --cask thunderbird libreoffice slack iterm2 kitty > t/brew.log 2>&1; tail -1 t/brew.log
-for a in Thunderbird LibreOffice Slack iTerm kitty; do sudo xattr -dr com.apple.quarantine "/Applications/$a.app"; done
+brew install --quiet --cask thunderbird libreoffice slack iterm2 > t/brew.log 2>&1; tail -1 t/brew.log
+ls -d /Applications/{Slack,iTerm,Thunderbird,LibreOffice}.app; for a in Thunderbird LibreOffice Slack iTerm; do sudo xattr -dr com.apple.quarantine "/Applications/$a.app"; done
 echo "== TextEdit"; /usr/bin/open -a TextEdit "$F/note.rtf"; sleep 5; try TextEdit 0.4 0.5 - 1
 echo "== Preview"; /usr/bin/open -a Preview "$F/page.pdf"; sleep 5; try Preview 0.5 0.6 - 1; osascript -e 'tell application "System Events" to tell process "Preview" to click (first button of sheet 1 of window 1 whose name starts with "Open")' 2>&1 | cut -c1-160; new
 echo "== Finder"; osascript -e "tell application \"Finder\" to open POSIX file \"$F/finder.webloc\"" 2>&1 | cut -c1-100; new
@@ -116,9 +116,8 @@ printf '#!/bin/bash\nsleep 2; open "https://a.example/open-in-terminal"; sleep 3
 echo "  commands in it"; /usr/bin/open -a Terminal "$F/open.command"; sleep 9; new; screencapture -x pics/01-terminal.png
 echo "== Thunderbird"; /usr/bin/open -a Thunderbird "$F/mail.eml"; sleep 25; refuse; sleep 5; /usr/bin/open -a Thunderbird "$F/mail.eml"; sleep 8; try Thunderbird 0.4 0.7 - 1; screencapture -x pics/02-thunderbird.png
 echo "== LibreOffice"; page "https://a.example/office" > "$F/office.html"; /usr/bin/open -a LibreOffice --args --norestore --writer "$F/office.html"; sleep 25; refuse; escape; sleep 2; try LibreOffice 0.4 0.7 cmd 1; screencapture -x pics/03-office.png
-echo "== Slack"; /usr/bin/open -a Slack; sleep 20; refuse; try Slack 0.244 0.61 - 1; screencapture -x pics/04-slack.png
-echo "== iTerm"; sed 's/terminal"/iterm"/' "$F/lines.command" > "$F/iterm.command"; chmod +x "$F/iterm.command"; /usr/bin/open -a iTerm "$F/iterm.command"; sleep 8; refuse; osascript -e 'tell application "System Events" to tell process "iTerm2" to click button "OK" of window 1' 2>&1 | cut -c1-200; sleep 3; screencapture -x pics/05-iterm.png; try iTerm2 0.1 0.5 cmd 1; screencapture -x pics/06-iterm.png
-echo "== kitty"; /usr/bin/open -n -a kitty --args --override confirm_os_window_close=0 "$F/lines.command"; sleep 8; screencapture -x pics/07-kitty.png; try kitty 0.1 0.5 ctrl,shift 1; screencapture -x pics/08-kitty.png
+echo "== Slack"; /usr/bin/open -a /Applications/Slack.app; sleep 20; refuse; try Slack 0.244 0.61 - 1; screencapture -x pics/04-slack.png
+echo "== iTerm"; sed 's/terminal"/iterm"/' "$F/lines.command" > "$F/iterm.command"; chmod +x "$F/iterm.command"; /usr/bin/open -a /Applications/iTerm.app "$F/iterm.command"; sleep 8; refuse; osascript -e 'tell application "System Events" to tell process "iTerm2" to click button "OK" of window 1' 2>&1 | cut -c1-200; sleep 3; screencapture -x pics/05-iterm.png; try iTerm2 0.1 0.5 cmd 1; screencapture -x pics/06-iterm.png; osascript -e 'tell application "System Events" to tell process "iTerm2" to click button "Use System Browser" of window 1' 2>&1 | cut -c1-200; new
 quit; echo "== the application does not run"; try TextEdit 0.4 0.5 - 1; new 5; quit; echo "  the command open"; osascript -e 'tell application "Finder" to activate'; /usr/bin/open "https://a.example/open-cold"; new 6
 echo "== the time"; VIARETO_DATA_DIR=$W/t/data cargo test -q --release -p viareto-system --test source -- --nocapture 2>&1 | grep -v '^$' | tail -4
 screencapture -x pics/12-end.png; ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5; exit 0

@@ -4,7 +4,6 @@
 //! and the script of the rule in the rule editor, which goes back to that
 //! window and is saved with the rule.
 
-use viareto_core::catalog::is_built;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::request::SourceApp;
@@ -166,11 +165,7 @@ impl ScriptEditor {
     // The description.
 
     pub fn describe(&self, platform: Platform) -> (Content, Option<Dialog>) {
-        let page = Page::new(
-            "script",
-            "Script",
-            vec![self.script(platform), self.test(platform)],
-        );
+        let page = Page::new("script", "Script", vec![self.script(), self.test(platform)]);
         let form = Form {
             title: match self.owner {
                 Owner::EveryLink => "Script for Every Link",
@@ -198,13 +193,7 @@ impl ScriptEditor {
         }
     }
 
-    fn script(&self, platform: Platform) -> Section {
-        let app = if is_built("rules.source-apps", platform) {
-            "$.sourceApp has the id and the name of the app that the link comes from."
-        } else {
-            "$.sourceApp is undefined, because Viareto does not know here which app a link comes \
-             from."
-        };
+    fn script(&self) -> Section {
         let when = match self.owner {
             Owner::EveryLink => "It runs for every link, before the rules look at it.",
             Owner::Rule => "It runs after the rule has matched. What it leaves is what opens.",
@@ -231,7 +220,8 @@ impl ScriptEditor {
             "{when} The language is JavaScript.\n\
              $.url is the link. Change it, for example with $.url.hostname = 'example.org', or \
              put another link there.\n\
-             {app}\n\
+             $.sourceApp has the id and the name of the app that the link comes from, if Viareto \
+             knows it.\n\
              console.log() writes a line below."
         ))
     }
@@ -295,11 +285,7 @@ impl ScriptEditor {
                 "In the test the link comes from {}.",
                 short(&app.name, 60)
             )),
-            None if is_built("rules.source-apps", platform) => {
-                section.note("In the test no app is known, so $.sourceApp is undefined.")
-            }
-            // The text above says it for every link.
-            None => section,
+            None => section.note("In the test no app is known, so $.sourceApp is undefined."),
         }
     }
 

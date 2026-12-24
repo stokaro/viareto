@@ -69,7 +69,7 @@ None of these is a link that people click in an app.
 
 - `$.url`, which the script changes or replaces with a `URL` or a text.
 - `$.url.setAnyProtocol(scheme)`, because the standard does not let `protocol` change a web link into one of an app.
-- `$.sourceApp` with `id` and `name`, or `undefined` when the app is not known.
+- `$.sourceApp` with `id`, `name` and `isCertain`, or `undefined` when the app is not known.
 - `URL`, `URLSearchParams`, `crypto.randomUUID()` and `console`.
 - The language itself, with dates, regular expressions and promises that are ready. There are no timers, modules, files, network or processes.
 

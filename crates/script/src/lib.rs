@@ -20,6 +20,7 @@ use rquickjs::context::{EvalOptions, intrinsic};
 use rquickjs::function::{Func, Rest};
 use rquickjs::{Context, Ctx, Error, Function, Runtime, Value};
 use viareto_core::ports::{ScriptEngine, ScriptError, ScriptInput, ScriptOutput};
+use viareto_core::request::{Confidence, SourceApp};
 
 use host::Console;
 
@@ -44,9 +45,7 @@ impl ScriptEngine for Scripts {
         let task = Task {
             script: input.script.to_owned(),
             link: input.link.as_str().to_owned(),
-            app: input
-                .source
-                .map(|app| (app.id.as_str().to_owned(), app.name.clone())),
+            app: input.source.cloned(),
             console: console.clone(),
             until: Instant::now() + input.deadline,
         };
@@ -76,7 +75,7 @@ impl ScriptEngine for Scripts {
 struct Task {
     script: String,
     link: String,
-    app: Option<(String, String)>,
+    app: Option<SourceApp>,
     console: Console,
     until: Instant,
 }
@@ -124,11 +123,11 @@ fn evaluate(ctx: &Ctx<'_>, task: &Task) -> rquickjs::Result<String> {
     let console = task.console.clone();
     let host =
         Func::from(move |arguments: Rest<Option<String>>| host::call(&arguments.0, &console));
-    let (id, name) = match &task.app {
-        Some((id, name)) => (Some(id.as_str()), Some(name.as_str())),
-        None => (None, None),
-    };
-    let finish: Function<'_> = interface.call((host, task.link.as_str(), id, name))?;
+    let app = task.app.as_ref();
+    let id = app.map(|app| app.id.as_str());
+    let name = app.map(|app| app.name.as_str());
+    let is_certain = app.is_some_and(|app| app.confidence == Confidence::Certain);
+    let finish: Function<'_> = interface.call((host, task.link.as_str(), id, name, is_certain))?;
     // The body of a function may return early. It starts in the first line,
     // which keeps the lines of its errors right.
     let script = format!("(function () {{ {}\n}})()", task.script);

@@ -12,6 +12,7 @@
 
 pub mod clipboard;
 
+use std::collections::HashMap;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -409,44 +410,52 @@ pub fn is_session_locked() -> Option<bool> {
 
 /// The programs of every process this user may look at.
 pub fn running_programs() -> Vec<PathBuf> {
-    processes()
-        .into_iter()
-        .filter_map(|(id, _)| program(id))
-        .collect()
+    let Processes(processes) = Processes::now();
+    processes.into_keys().filter_map(program).collect()
 }
 
 /// Every process with the one that started it. That one can be gone, and its
 /// number can belong to another process by now.
-fn processes() -> Vec<(u32, u32)> {
-    // SAFETY: the snapshot takes no pointers.
-    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return Vec::new();
-    };
-    let snapshot = Handle(snapshot);
-    let mut entry = PROCESSENTRY32W {
-        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a small structure"),
-        ..Default::default()
-    };
-    let mut processes = Vec::new();
-    // SAFETY: the entry is ours and has its size, here and below.
-    let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
-    while more {
-        processes.push((entry.th32ProcessID, entry.th32ParentProcessID));
-        // SAFETY: see above.
-        more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
+pub struct Processes(HashMap<u32, u32>);
+
+impl Processes {
+    /// The list takes Windows some milliseconds.
+    pub fn now() -> Processes {
+        let mut processes = HashMap::new();
+        // SAFETY: the snapshot takes no pointers.
+        let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+            return Processes(processes);
+        };
+        let snapshot = Handle(snapshot);
+        let mut entry = PROCESSENTRY32W {
+            dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a small structure"),
+            ..Default::default()
+        };
+        // SAFETY: the entry is ours and has its size, here and below.
+        let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
+        while more {
+            processes.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+            // SAFETY: see above.
+            more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
+        }
+        Processes(processes)
     }
-    processes
-}
 
-/// The process that started this program, if it still runs.
-pub fn parent_of_this() -> Option<u32> {
-    parent(std::process::id())
-}
+    /// The process that started another one, if it still runs.
+    pub fn parent(&self, process: u32) -> Option<u32> {
+        let parent = *self.0.get(&process)?;
+        // A parent is older. A younger process only got its number.
+        let is_older = started(&open_process(parent)?)? <= started(&open_process(process)?)?;
+        is_older.then_some(parent)
+    }
 
-fn parent(process: u32) -> Option<u32> {
-    let (_, parent) = processes().into_iter().find(|(id, _)| *id == process)?;
-    // A parent is older. A younger process only got its number.
-    (started(&open_process(parent)?)? <= started(&open_process(process)?)?).then_some(parent)
+    /// What there is to know about a process that runs.
+    pub fn program(&self, id: u32) -> Option<Program> {
+        Some(Program {
+            parent: self.parent(id),
+            ..process(id)?
+        })
+    }
 }
 
 fn open_process(process: u32) -> Option<Handle> {
@@ -477,12 +486,11 @@ fn package(process: &Handle) -> Option<String> {
     Some(String::from_utf16_lossy(name.get(..end)?))
 }
 
-/// What there is to know about a process that runs.
-pub fn process(id: u32) -> Option<Program> {
+fn process(id: u32) -> Option<Program> {
     Some(Program {
         path: program(id)?,
         package: package(&open_process(id)?),
-        parent: parent(id),
+        parent: None,
     })
 }
 
