@@ -539,7 +539,14 @@ mod windows {
         let wait_for = |bench: &Bench, keys: &[&str]| {
             let start = Instant::now();
             while !keys.iter().all(|key| sees(bench, key)) {
-                assert!(start.elapsed() < Duration::from_secs(5), "{keys:?}");
+                let has_time = start.elapsed() < Duration::from_secs(5);
+                let places = keys.iter().map(|key| bench.probe.bounds(SETTINGS, key));
+                assert!(
+                    has_time,
+                    "{keys:?} are at {:?} in {:?}",
+                    places.collect::<Vec<_>>(),
+                    bench.probe.frame(SETTINGS)
+                );
                 bench.settle();
             }
         };
@@ -548,6 +555,8 @@ mod windows {
         bench.settle();
         assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
         assert!(bench.probe.focus(SETTINGS, "field-1"));
+        // WinUI brings the field into view a little after it got the keyboard.
+        bench.settle();
 
         bench.update(answered(1, &["field-27", "field-28"]), None);
         wait_for(bench, &["field-27", "field-28"]);
