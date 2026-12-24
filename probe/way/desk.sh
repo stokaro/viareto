@@ -17,12 +17,14 @@ printf 'output HEADLESS-1 resolution 1400x1000\noutput * bg #4a6a8a solid_color\
 [ $KIND = sway -o $KIND = kde ] || printf 'for_window [app_id=".*"] fullscreen enable\n' >> $T/sway.conf
 if [ "$HOW" = headless ]; then
   printf 'monitor=,1400x1000,0x0,1\nmisc {\n disable_hyprland_logo=true\n disable_splash_rendering=true\n}\necosystem {\n no_update_news=true\n no_donation_nag=true\n}\nanimations {\n enabled=false\n}\n' > $T/hypr.conf
-  AQ_BACKENDS=headless HYPRLAND_HEADLESS_ONLY=1 Hyprland -c $T/hypr.conf >$T/shell.log 2>&1 & W=nested; sleep 6; export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1); hyprctl output create headless
+  AQ_TRACE=1 HYPRLAND_HEADLESS_ONLY=1 Hyprland -c $T/hypr.conf >$T/shell.log 2>&1 & W=nested; sleep 6; export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1); hyprctl output create headless
 elif [ $KIND = gnome ]; then
   gsettings set org.gnome.shell welcome-dialog-last-shown-version 99; gsettings set org.gnome.shell enabled-extensions "[]"; gsettings set org.gnome.desktop.background picture-uri ""; gsettings set org.gnome.desktop.background primary-color "#4a6a8a"
   gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode --wayland-display wayland-9 >$T/shell.log 2>&1 & W=wayland-9
 else
-  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=${HOST:-pixman} sway -c $T/sway.conf >$T/sway.log 2>&1 & sleep 2; export WAYLAND_DISPLAY=wayland-1; W=wayland-1
+  if [ "$HOW" = nested ]; then mkdir -p $T/labwc; printf '<?xml version="1.0"?><labwc_config><windowRules><windowRule identifier="*"><action name="ToggleFullscreen"/></windowRule></windowRules></labwc_config>' > $T/labwc/rc.xml
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=gles2 labwc -C $T/labwc >$T/sway.log 2>&1 & sleep 3; [ -S $XDG_RUNTIME_DIR/wayland-1 ] || ln -s wayland-0 $XDG_RUNTIME_DIR/wayland-1; WAYLAND_DISPLAY=wayland-1 wlr-randr --output HEADLESS-1 --custom-mode 1400x1000
+  else WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=${HOST:-pixman} sway -c $T/sway.conf >$T/sway.log 2>&1 & sleep 2; fi; export WAYLAND_DISPLAY=wayland-1; W=wayland-1
   case $KIND in
   kde) env -u WAYLAND_DISPLAY -u KDE_FULL_SESSION -u KDE_SESSION_VERSION KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_COMPOSE=${COMPOSE:-Q} kwin_wayland --virtual --width 1400 --height 1000 --socket wayland-7 --no-lockscreen --no-global-shortcuts >$T/shell.log 2>&1 & W=wayland-7;;
   kde63) kwin_wayland --width 1400 --height 1000 --socket wayland-7 --no-lockscreen --no-global-shortcuts >$T/shell.log 2>&1 & W=wayland-7;;
@@ -32,6 +34,6 @@ else
   hyprland) printf 'monitor=,1400x1000,0x0,1\nmisc {\n disable_hyprland_logo=true\n disable_splash_rendering=true\n%s\n}\necosystem {\n no_update_news=true\n no_donation_nag=true\n}\nanimations {\n enabled=false\n}\n' "$HYPR" > $T/hypr.conf; Hyprland --i-am-really-stupid -c $T/hypr.conf >$T/shell.log 2>&1 & W=nested;;
   esac
 fi
-sleep 5; [ "$HOW" = headless ] && W=wayland-1; [ $W = nested ] && W=$(cd $XDG_RUNTIME_DIR; find . -maxdepth 1 -name 'wayland-?' ${KEEP:-! -name wayland-1} -printf '%f\n' | head -1)
+sleep 5; [ "$HOW" = headless ] && W=wayland-1; [ "$HOW" = nested ] && KEEP='! -name wayland-1 ! -name wayland-0'; [ $W = nested ] && W=$(cd $XDG_RUNTIME_DIR; find . -maxdepth 1 -name 'wayland-?' ${KEEP:-! -name wayland-1} -printf '%f\n' | head -1)
 export SWAYSOCK=$(find $XDG_RUNTIME_DIR -name 'sway-ipc*' | head -1) NIRI_SOCKET=$(find $XDG_RUNTIME_DIR -name 'niri*.sock' | head -1) HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr 2>/dev/null | head -1); export WAYLAND_DISPLAY=$W; export -p | grep -v 'LS_COLORS\|OLDPWD\|SHLVL\|PWD' > $T/env; dbus-update-activation-environment --all 2>/dev/null
 while [ ! -e $T/stop ]; do sleep 0.3; done; kill $(jobs -p)

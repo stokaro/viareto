@@ -242,14 +242,15 @@ fn bus_knows_display(service: &Path) -> bool {
 }
 
 /// The service that writes the displays that the bus knows to a file. `None`
-/// for a path that needs more than quotes.
+/// for a path that needs more than quotes. After a success without a name the
+/// bus would wait two minutes for the name, and start nothing in that time.
 fn check(answer: &Path) -> Option<String> {
     let answer = answer.to_str()?;
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
     answer.chars().all(is_plain).then(|| {
         format!(
             "[D-BUS Service]\nName={CHECK}\nExec=/bin/sh -c \
-             'echo \"$WAYLAND_DISPLAY/$DISPLAY\" > {answer}'\n"
+             'echo \"$WAYLAND_DISPLAY/$DISPLAY\" > {answer}; exit 1'\n"
         )
     })
 }
@@ -528,7 +529,7 @@ mod tests {
         assert_eq!(
             service,
             "[D-BUS Service]\nName=com.stokaro.viareto.Check\nExec=/bin/sh -c \
-             'echo \"$WAYLAND_DISPLAY/$DISPLAY\" > /run/user/1000/viareto-display-7'\n"
+             'echo \"$WAYLAND_DISPLAY/$DISPLAY\" > /run/user/1000/viareto-display-7; exit 1'\n"
         );
         assert_eq!(check(Path::new("/run/a user/x")), None);
         assert_eq!(check(Path::new("/run/$HOME/x")), None);
