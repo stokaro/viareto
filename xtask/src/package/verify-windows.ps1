@@ -53,7 +53,15 @@ function Value([string]$key, [string]$name) {
 }
 function Msi([string]$what, [string]$file, [string]$more = "") {
     $report = "$work\msi.txt"
-    $done = Start-Process msiexec -Wait -PassThru -ArgumentList "$what `"$file`" /qn /norestart /l*v `"$report`" $more"
+    # With -Wait it would also wait for the Viareto that comes back.
+    $done = Start-Process msiexec -PassThru -ArgumentList "$what `"$file`" /qn /norestart /l*v `"$report`" $more"
+    # Without this, PowerShell forgets the exit code.
+    [void]$done.Handle
+    if (-not $done.WaitForExit(300000)) {
+        throw "msiexec does not end`
+" + ((Get-Content $report -Tail 25) -join "`
+")
+    }
     if ($done.ExitCode -ne 0) {
         $lines = Get-Content $report
         $at = ($lines | Select-String "Return value 3" | Select-Object -First 1).LineNumber

@@ -31,6 +31,7 @@ jobs:
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
       - run: cargo xtask verify-package
         continue-on-error: true
+        timeout-minutes: 14
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/msi.ps1
       - uses: actions/upload-artifact@v4
         if: always()
