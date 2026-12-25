@@ -434,3 +434,15 @@ pub fn picture(icon: &Icon, badge: Option<&Badge>, size: i32) -> gtk::Widget {
     both.add_overlay(&sign);
     both.upcast()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kde_does_not_cut_the_name_of_a_sign() {
+        for (name, _) in SIGNS {
+            assert_eq!(name.trim_end_matches("-symbolic").find('-'), None, "{name}");
+        }
+    }
+}
