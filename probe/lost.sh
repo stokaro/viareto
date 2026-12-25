@@ -38,7 +38,7 @@ ps -axo pid,args | grep -i "usernoted\|NotificationCenter" | grep -v grep | cut 
 echo "== Test one is the default, then Viareto by its own button"
 (t/hand default "/Applications/Test one.app" &) ; consent
 /usr/bin/open --stderr /tmp/viareto-err.txt /Applications/Viareto.app; sleep 6; /usr/bin/open /Applications/Viareto.app; sleep 5; bar settings
-t/ax Viareto press "Make Default…"; consent; bar asks-notices
+t/ax Viareto press "Make Default…"; consent; for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do t/ax $NC list 2>/dev/null | grep -q "Name:Allow" && { echo "  the question came after $n s"; break; }; sleep 1; done; bar asks-notices
 echo "-- what the system asks"; t/ax $NC list | head -20
 t/ax $NC act "Name:Allow"; sleep 1; t/ax $NC list | head -20; bar allowing; t/ax $NC act "Name:Allow"; sleep 3; bar allowed; item
 t/ax Viareto list | grep -i "warn\|notice\|default" | cut -c1-260

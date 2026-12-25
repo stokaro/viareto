@@ -157,7 +157,10 @@ fn the_system_is_asked_for_notices_when_the_user_does_something() {
     bench.signal(Signal::Opening(Surface::TrayMenu));
     bench.press(Surface::TrayMenu, "become-default", &[]);
     bench.default_browser(true, None);
-    bench.signal(Signal::Claimed(Ok(())));
+    // macOS says this although it has done both.
+    bench.signal(Signal::Claimed(Err("for https".to_owned())));
+    assert_eq!(bench.asked_for_notices, 1);
+    bench.send(Message::RoleChanged);
     assert_eq!(bench.asked_for_notices, 1);
 
     bench.signal(Signal::Notices(Err("They are turned off.".to_owned())));

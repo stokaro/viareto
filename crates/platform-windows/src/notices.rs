@@ -11,6 +11,7 @@ use windows::UI::Notifications::{
     NotificationSetting, ToastActivatedEventArgs, ToastFailedEventArgs, ToastNotification,
     ToastNotificationManager, ToastNotifier,
 };
+use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_core::{HSTRING, IInspectable, Interface as _, Ref, Result, h};
 
 use crate::shell::{on_main, report, with};
@@ -78,7 +79,12 @@ fn refusal(setting: NotificationSetting) -> Option<&'static str> {
 /// The way to the notices, when Windows shows them.
 fn notifier() -> Result<std::result::Result<ToastNotifier, String>> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(APP)?;
-    Ok(match refusal(notifier.Setting()?) {
+    let setting = match notifier.Setting() {
+        // Windows has no setting for an app before its first notice.
+        Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => NotificationSetting::Enabled,
+        setting => setting?,
+    };
+    Ok(match refusal(setting) {
         Some(why) => Err(why.to_owned()),
         None => Ok(notifier),
     })
