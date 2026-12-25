@@ -724,6 +724,7 @@ fn rules_are_switched_ordered_copied_and_deleted() {
         },
     );
     assert_eq!(bench.ids(), ["c", "a", "b"]);
+    assert_eq!(bench.said, [(Surface::Settings, "c, 1 of 3".to_owned())]);
 
     let is_enabled = |bench: &Bench, key: &str| {
         let Control::Items(items) = &bench.row(LIST).control else {

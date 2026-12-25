@@ -558,8 +558,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
         block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
         face.Children()?.Append(&block)?;
     }
-    let keys = entry.digit.into_iter().chain(entry.letter);
-    let keys: Vec<String> = keys.map(|key| key.to_uppercase().to_string()).collect();
+    let keys = entry.keys();
     let hint = label(&keys.join("  "), Look::Caption, Tone::Secondary)?;
     hint.SetHorizontalAlignment(HorizontalAlignment::Center)?;
     face.Children()?.Append(&hint)?;
@@ -574,8 +573,10 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
     button.SetWidth(width)?;
     button.SetContent(&face)?;
     mark(&button, &entry.key)?;
-    // The screen reader does not need the keys in the name.
     name(&button, &entry.label)?;
+    // A screen reader says the keys after the name.
+    let spoken = text(&keys.join(", "));
+    AutomationProperties::SetAcceleratorKey(&button.cast::<DependencyObject>()?, &spoken)?;
     if entry.label != entry.name || !picker.show_names {
         tooltip(&button, &entry.label)?;
     }

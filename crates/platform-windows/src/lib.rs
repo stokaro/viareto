@@ -78,6 +78,11 @@ impl Shell for WindowsShell {
         shell::on_main(tray::open_menu);
     }
 
+    fn say(&self, surface: Surface, words: &str) {
+        let words = words.to_owned();
+        shell::on_main(move || ui::failed(window::say(surface, &words)));
+    }
+
     fn quit(&self) {
         // Windows may wait for this on the thread of the shell.
         native::tray::done();

@@ -75,6 +75,16 @@ pub struct PickerEntry {
     pub menu: Vec<Entry>,
 }
 
+impl PickerEntry {
+    /// The keys that choose it, as the user sees them on the keyboard. The
+    /// shell shows them below the name, and a screen reader says them after
+    /// it.
+    pub fn keys(&self) -> Vec<String> {
+        let keys = self.digit.into_iter().chain(self.letter);
+        keys.map(|key| key.to_uppercase().to_string()).collect()
+    }
+}
+
 /// What a click or a key means while a modifier is held.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Held {

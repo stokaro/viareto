@@ -253,6 +253,7 @@ fn serve<S: Shell>(
                     shell.open_menu();
                 }
                 Effect::Size(sizes) => shell.size(&sizes),
+                Effect::Say(surface, words) => shell.say(surface, &words),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
                     is_over = true;
