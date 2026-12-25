@@ -105,7 +105,7 @@ fn framed(
         .title(title)
         .child(&view)
         .can_close(false)
-        .content_width(560)
+        .content_width(field::scaled(560))
         .build();
     let is_over = is_over.clone();
     dialog.connect_close_attempt(move |_| {
@@ -166,7 +166,7 @@ fn apps(surface: Surface, file: &FileDialog, is_over: &Rc<Cell<bool>>) -> adw::D
         .child(&search)
         .build();
     view.add_top_bar(&bar);
-    dialog.set_content_height(560);
+    dialog.set_content_height(field::scaled(560));
     dialog.set_default_widget(Some(&accept));
     let mut found: Vec<(String, PathBuf, gio::AppInfo)> = gio::AppInfo::all()
         .into_iter()

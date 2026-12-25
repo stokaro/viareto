@@ -19,7 +19,7 @@ use viareto_ui_model::{
     Size, Spot, Step, Surface, Tone,
 };
 
-use crate::field::{label, name};
+use crate::field::{self, label, name};
 use crate::menu::{self, Menu};
 use crate::shell::{act, press_with, server, with};
 use crate::waiting::Links;
@@ -183,25 +183,16 @@ impl Panel {
 
     /// The width that the entries may take.
     fn space(&self) -> i32 {
-        let widest = || self.smallest(gdk::Rectangle::width);
+        let widest = || field::smallest(gdk::Rectangle::width);
         let width = self.spot.map(|spot| spot.width()).or_else(widest);
         width.unwrap_or(1280) * 9 / 10
     }
 
     /// The height that the window may take.
     fn room(&self) -> i32 {
-        let highest = || Some(self.smallest(gdk::Rectangle::height)? * 8 / 10);
+        let highest = || Some(field::smallest(gdk::Rectangle::height)? * 8 / 10);
         let height = self.spot.map(|spot| spot.height(self.top)).or_else(highest);
         height.unwrap_or(640)
-    }
-
-    /// The compositor does not say which monitor it will be.
-    fn smallest(&self, side: impl Fn(&gdk::Rectangle) -> i32) -> Option<i32> {
-        let monitors = WidgetExt::display(&self.window).monitors();
-        (0..monitors.n_items())
-            .filter_map(|at| monitors.item(at).and_downcast::<gdk::Monitor>())
-            .map(|monitor| side(&monitor.geometry()))
-            .min()
     }
 
     fn focused(&self) -> Option<Spot> {
@@ -228,7 +219,7 @@ impl Panel {
             Size::Medium => 48,
             Size::Large => 64,
         };
-        let width = size + 44;
+        let width = field::scaled(size + 44);
         let fitting = (self.space() - 2 * MARGIN) / (width + SPACE);
         let entries = picker.entries.len().max(1);
         self.in_row = usize::try_from(fitting).unwrap_or(1).clamp(1, entries);
@@ -658,7 +649,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
 }
 
 fn action(description: &PickerAction) -> gtk::Button {
-    let button = crate::field::button(SURFACE, &description.button);
+    let button = field::button(SURFACE, &description.button);
     // Its keys work anywhere in the window. Tab stays with the entries.
     button.set_focusable(false);
     button

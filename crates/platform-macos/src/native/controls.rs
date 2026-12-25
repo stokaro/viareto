@@ -11,10 +11,10 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition, NSColor, NSControl,
     NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSFont,
-    NSFontWeightRegular, NSImageView, NSLayoutAttribute, NSMenuItem, NSPopUpButton, NSSearchField,
-    NSStackView, NSStackViewDistribution, NSTextDelegate, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSTextViewDelegate, NSUserInterfaceItemIdentification as _,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSFontWeightRegular, NSImageView, NSLayoutAttribute, NSLayoutPriorityDefaultHigh, NSMenuItem,
+    NSPopUpButton, NSSearchField, NSStackView, NSStackViewDistribution, NSTextDelegate,
+    NSTextField, NSTextFieldDelegate, NSTextView, NSTextViewDelegate,
+    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSNotification, NSObjectProtocol};
 use viareto_ui_model::{
@@ -378,7 +378,10 @@ fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Ret
         field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         fix_width(&field, 32.0);
     } else {
-        fix_width(&field, FIELD);
+        // A list makes it narrower.
+        let width = field.widthAnchor().constraintEqualToConstant(FIELD);
+        width.setPriority(NSLayoutPriorityDefaultHigh);
+        width.setActive(true);
     }
     field.into_super().into_super()
 }

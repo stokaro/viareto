@@ -798,6 +798,39 @@ mod linux {
         }
     }
 
+    /// With texts twice as large nothing is cut off either.
+    fn large_text_gets_larger_windows(bench: &mut Bench) {
+        let entry = |bench: &mut Bench| {
+            bench.open(PICKER, samples::content(PICKER));
+            // It has its places only once it is on the screen.
+            bench.probe.wait(Duration::from_millis(300));
+            let key = sample_picker().entries[0].key.clone();
+            let bounds = bench.probe.bounds(PICKER, key.as_str());
+            bounds.expect("the first browser")[2]
+        };
+        let before = entry(bench);
+        bench.probe.text_scale(2.0);
+        let after = entry(bench);
+        let mut narrow = Vec::new();
+        for surface in FORMS {
+            bench.open(surface, samples::content(surface));
+            let least = if surface == SETTINGS { 720 } else { 960 };
+            bench.probe.resize(surface, least, 400);
+            for page in bench.form().pages {
+                let mut form = bench.form();
+                form.page = page.key.clone();
+                bench.update(form, None);
+                let width = bench.probe.least_width(surface);
+                if width.is_none_or(|width| width > least - FRAME) {
+                    narrow.push((surface.name(), page.key, width));
+                }
+            }
+        }
+        bench.probe.text_scale(1.0);
+        assert_eq!(after, 2 * before);
+        assert!(narrow.is_empty(), "{narrow:?}");
+    }
+
     /// A pointer and a keyboard of the X server.
     struct Hand {
         connection: RustConnection,
@@ -1867,7 +1900,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 32] = [
+        let tests: [(&str, Test); 33] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
@@ -1898,6 +1931,10 @@ mod linux {
             (
                 "every_page_fits_a_narrow_window",
                 every_page_fits_a_narrow_window,
+            ),
+            (
+                "large_text_gets_larger_windows",
+                large_text_gets_larger_windows,
             ),
             ("the_picker_takes_the_keys", the_picker_takes_the_keys),
             ("waiting_links_are_a_list", waiting_links_are_a_list),

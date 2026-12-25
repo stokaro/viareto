@@ -179,6 +179,11 @@ pub fn system_program(name: &str) -> PathBuf {
 pub fn download(root: &Path, name: &str, version: &str, sha256: &str, to: &Path) -> Result<()> {
     let link =
         format!("https://api.nuget.org/v3-flatcontainer/{name}/{version}/{name}.{version}.nupkg");
+    fetch(root, &link, sha256, to)
+}
+
+/// Brings a file and compares its checksum.
+pub fn fetch(root: &Path, link: &str, sha256: &str, to: &Path) -> Result<()> {
     run(
         root,
         Command::new(system_program("curl"))
@@ -192,7 +197,7 @@ pub fn download(root: &Path, name: &str, version: &str, sha256: &str, to: &Path)
     if found == sha256 {
         Ok(())
     } else {
-        Err(format!("the package {name} has the checksum {found}, not {sha256}").into())
+        Err(format!("{link} has the checksum {found}, not {sha256}").into())
     }
 }
 
