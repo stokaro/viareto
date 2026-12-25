@@ -141,8 +141,15 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
     window.add_controller(typing);
     let press = gtk::GestureClick::new();
     press.set_propagation_phase(gtk::PropagationPhase::Capture);
-    press.connect_pressed(|_, _, _, _| {
+    press.connect_pressed(|press, _, _, _| {
         end_pause();
+        // Under X11 the window manager gives the keyboard to a window that is
+        // clicked. There may be none.
+        let window = press.widget().and_downcast::<adw::Window>();
+        let window = window.filter(|window| !window.is_active());
+        if let (Some(server), Some(window)) = (server(), window) {
+            server.focus(&window, press.current_event_time());
+        }
         show_keyboard();
     });
     window.add_controller(press);

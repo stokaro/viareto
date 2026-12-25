@@ -20,8 +20,8 @@ use objc2_app_kit::{
     NSAccessibility as _, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
     NSCellImagePosition, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFocusRingType,
     NSFont, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSMenu, NSPanel,
-    NSPopUpMenuWindowLevel, NSScreen, NSSharingServicePicker, NSStackView, NSTextAlignment,
-    NSTextField, NSTitlePosition, NSUserInterfaceItemIdentification as _,
+    NSPopUpMenuWindowLevel, NSScreen, NSSharingServicePicker, NSStackView, NSStackViewGravity,
+    NSTextAlignment, NSTextField, NSTitlePosition, NSUserInterfaceItemIdentification as _,
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
@@ -286,6 +286,15 @@ impl Panel {
             .collect();
         let size = self.window.frame().size;
         (cells, [size.width, size.height])
+    }
+
+    /// How far the middle of the line is from the middle of the panel.
+    pub fn line_offset(&self) -> f64 {
+        let Some(line) = &self.line else {
+            return f64::NAN;
+        };
+        let area = line.convertRect_toView(line.bounds(), None);
+        area.origin.x + (area.size.width - self.window.frame().size.width) / 2.0
     }
 
     pub fn hint(&self) -> (String, bool) {
@@ -595,19 +604,16 @@ fn fill(
     }
 
     let foot = stack(ROW, 6.0, mtm);
-    // The buttons keep their room while they are hidden, so the panel does
-    // not change its size under the pointer.
-    foot.setDetachesHiddenViews(false);
     let line = small(" ", mtm);
     line.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     line.setAlignment(NSTextAlignment::Center);
-    foot.addArrangedSubview(&line);
+    foot.addView_inGravity(&line, NSStackViewGravity::Center);
     let actions: Vec<_> = picker
         .actions
         .iter()
         .map(|action| {
             let button = action_button(window, action, mtm);
-            foot.addArrangedSubview(&button);
+            foot.addView_inGravity(&button, NSStackViewGravity::Center);
             button
         })
         .collect();
@@ -621,6 +627,14 @@ fn fill(
         .map(|words| small(words, mtm).fittingSize().width)
         .fold(0.0, f64::max);
     fix_width(&line, (longest + 4.0).min(width.max(320.0)));
+    // The room of the buttons stays while they are hidden, so the panel does
+    // not change its size under the pointer. The line is in the middle of it.
+    let room = foot.fittingSize();
+    foot.setDetachesHiddenViews(true);
+    fix_width(&foot, room.width);
+    foot.heightAnchor()
+        .constraintEqualToConstant(room.height)
+        .setActive(true);
     content.addArrangedSubview(&foot);
     around.push(foot.into_super());
     show_parts(window, picker, &content, width, old, screen, mtm);

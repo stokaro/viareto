@@ -286,6 +286,12 @@ impl Probe {
         })
     }
 
+    /// How far the middle of that line is from the middle of the panel.
+    pub fn line_offset(&self) -> f64 {
+        with(|state| state.picker.as_ref().map(super::picker::Panel::line_offset))
+            .unwrap_or(f64::NAN)
+    }
+
     /// The menu of the menu bar item as text, one line per entry.
     pub fn menu(&self) -> Vec<String> {
         self.tray_menu()
