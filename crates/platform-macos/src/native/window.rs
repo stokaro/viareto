@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -19,7 +20,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSDictionary, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange,
-    NSRect, NSSize, NSString,
+    NSRect, NSSize, NSString, NSTimer,
 };
 use viareto_ui_model::{
     Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, Signal,
@@ -202,8 +203,21 @@ fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
     })
 }
 
+/// How long VoiceOver gets to read the control that has the focus after the
+/// window has drawn itself again. On macOS 15 it drops words that come before
+/// that.
+const PAUSE: f64 = 0.5;
+
 /// Lets VoiceOver say something that has happened in the window.
 pub fn say(surface: Surface, words: &str, _: MainThreadMarker) {
+    let words = words.to_owned();
+    let block = RcBlock::new(move |_: NonNull<NSTimer>| say_now(surface, &words));
+    // SAFETY: the timer belongs to the run loop of this thread, which is the
+    // main one, and what the block owns is `Send`.
+    unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(PAUSE, false, &block) };
+}
+
+fn say_now(surface: Surface, words: &str) {
     let window = match surface {
         Surface::Picker => with(|state| {
             let panel = Retained::into_super(state.picker.as_ref()?.window.clone());

@@ -259,6 +259,13 @@ impl Probe {
         is_open
     }
 
+    /// Waits until a window with this title is on the screen, or until it has
+    /// gone. Says whether that has happened.
+    pub fn sees(&self, title: &str, shown: bool) -> bool {
+        let look = || (hand::is_shown(title) == shown).then_some(());
+        self.soon(look).is_some()
+    }
+
     /// The names in the menu that is open.
     pub fn menu(&self) -> Vec<String> {
         let names = self.soon(|| Some(self.commands()).filter(|names| !names.is_empty()));

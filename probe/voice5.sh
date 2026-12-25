@@ -9,6 +9,7 @@ n=0; shot() { n=$((n+1)); screencapture -x pics/$(printf %02d $n)-$1.png; }
 ps -axo comm | grep -i voiceover | head -4
 osascript -e 'tell application "System Events" to get name of every window of process "VoiceOver"'
 key 'key code 9' 3; shot after-v
+burst() { for i in 1 2 3 4 5 6 7 8 9 10 11 12; do screencapture -x -R 0,560,1024,140 pics/$1-$(printf %02d $i).png; sleep 0.5; done; }
 ui() { osascript -e "tell application \"System Events\" to tell process \"Viareto\" to $1" 2>&1 | head -2; }
 menu() { (ui 'click menu bar item 1 of menu bar 2' > /dev/null &); sleep 2.5; }
 downs() { for i in $(seq 1 $1); do key 'key code 125' ${3:-1.1}; [ -n "$2" ] && shot "$2-down"; done; }
@@ -16,8 +17,8 @@ tabs() { for i in $(seq 1 $1); do key 'key code 48'; shot "$2-tab"; done; }
 choose() { menu; downs $1 "" 0.4; shot "menu-at-$2"; key 'key code 36' 3; shot "$2"; }
 link() { /usr/bin/open -g -a "$PWD/target/bundle/Viareto.app" "$1"; sleep ${2:-1}; }
 link "https://video.example/one" 3; shot picker
-link "https://video.example/two" 1; shot second; sleep 2; shot second-later
-link "https://video.example/three" 1; shot third; sleep 2; shot third-later
+link "https://video.example/two" 0; burst two
+link "https://video.example/three" 0; burst three
 key 'key code 125'; shot down; key 'key code 49'; shot space
 ui 'get name of every button of window 1'
 osascript -e 'tell application "System Events" to tell process "Viareto"
@@ -29,7 +30,7 @@ exit repeat
 end if
 end try
 end repeat
-end tell' 2>&1 | head -2; sleep 3; shot each; burst() { for i in 1 2 3 4 5 6 7 8 9 10 11 12; do screencapture -x -R 0,560,1024,140 pics/$1-$(printf %02d $i).png; sleep 0.15; done; }
+end tell' 2>&1 | head -2; sleep 3; shot each; 
 link "https://video.example/four" 0; burst four; tabs 2 each; link "https://video.example/five" 0; burst five
 key 'key code 53'; screencapture -x pics/end.png; cat speed/err.txt
 exit 0
