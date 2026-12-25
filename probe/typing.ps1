@@ -79,18 +79,9 @@ $state = 0; [void][Q]::SHQueryUserNotificationState([ref]$state); "  the state f
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class K { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra); }'
 function WinN { [K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x4E,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x4E,0,2,[UIntPtr]::Zero); [K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero); Start-Sleep 3 }
 $tree = [System.Windows.Automation.TreeScope]; $any = [System.Windows.Automation.Condition]::TrueCondition
-WinN; Shoot "04-center" 0 0 1024 768
-foreach ($top in $A::RootElement.FindAll($tree::Children, $any)) {
-  if ($top.Current.ClassName -notmatch "Windows.UI|XamlExplorer|ControlCenter|Shell_") { continue }
-  "  top: '$($top.Current.Name)' $($top.Current.ClassName)"
-  foreach ($part in $top.FindAll($tree::Descendants, $any)) {
-    if ($part.Current.Name -match "disturb") {
-      "    part: '$($part.Current.Name)' $($part.Current.ControlType.ProgrammaticName) $($part.Current.AutomationId)"
-      $toggle = $null
-      if ($part.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { "    was $($toggle.Current.ToggleState)"; if ($toggle.Current.ToggleState -eq "On") { $toggle.Toggle(); Start-Sleep 1; "    is $($toggle.Current.ToggleState)" } }
-    }
-  }
-}
+WinN; $f = $A::FocusedElement; "  the focus: '$($f.Current.Name)' $($f.Current.AutomationId)"
+if ($f.Current.Name -match "disturb") { [K]::keybd_event(0x20,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x20,0,2,[UIntPtr]::Zero); Start-Sleep 2 }
+Shoot "04-center" 0 0 1024 768
 Shoot "05-center" 0 0 1024 768; WinN
 [void][Q]::SHQueryUserNotificationState([ref]$state); "  the state for messages now: $state"
 $log = "$PWD\pics\nvda.log"; $window = Start-Process "$out\front.exe" -PassThru; Start-Sleep 3
