@@ -15,6 +15,7 @@
   ["Software\\Classes\\viareto\\shell\\open\\command", "", "\"@PROGRAM@\" --open-link \"%1\""],
   ["Software\\Classes\\.viareto-rules", "", "ViaretoRules"],
   ["Software\\Classes\\AppUserModelId\\Stokaro.Viareto", "DisplayName", "Viareto"],
+  ["Software\\Classes\\AppUserModelId\\Stokaro.Viareto", "IconUri", "@FOLDER@\\Viareto.ico"],
   ["Software\\Clients\\StartMenuInternet\\Viareto", "", "Viareto"],
   ["Software\\Clients\\StartMenuInternet\\Viareto\\DefaultIcon", "", "@PROGRAM@,0"],
   ["Software\\Clients\\StartMenuInternet\\Viareto\\shell\\open\\command", "", "\"@PROGRAM@\""],
