@@ -78,7 +78,7 @@ done
 R=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister; $R -f "/Applications/Viareto.app" "/Applications/Test one.app" "/Applications/Test two.app"
 
 echo '{"welcomed":true}' > d/memory.json
-echo '{"schema_version":1,"primary":{"type":"prompt"},"links":{"expand":false},"history":{"keep":true},"rules":[{"id":"a","name":"One","target":{"type":"browser","browser":"com.example.one"},"matchers":[{"type":"domain","values":["rule.example"]}]},{"id":"b","name":"Behind","target":{"type":"browser","browser":"com.example.one"},"open_in_background":true,"matchers":[{"type":"domain","values":["behind.example"]}]}]}' > d/settings.json
+echo '{"schema_version":1,"primary":{"type":"prompt"},"links":{"expand":false},"history":{"keep":true},"rules":[{"id":"a","name":"One","target":{"type":"browser","browser":"com.example.one"},"matchers":[{"type":"domain","values":["rule.example"]}]},{"id":"b","name":"Behind","target":{"type":"browser","browser":"com.example.one"},"background":true,"matchers":[{"type":"domain","values":["behind.example"]}]}]}' > d/settings.json
 /usr/bin/open -g --stderr "$W/pics/said.txt" --env VIARETO_DATA_DIR="$W/d" /Applications/Viareto.app; sleep 6
 V=/Applications/Viareto.app; SAID=0
 said() { local n; n=$(wc -l < pics/said.txt); tail -n +$((SAID + 1)) pics/said.txt | sed 's/^/    /' | cut -c1-330; SAID=$n; }
