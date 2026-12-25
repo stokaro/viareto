@@ -782,16 +782,10 @@ impl Field {
                 recorder.clear.SetIsEnabled(row.enabled)?;
                 recorder.button.SetIsEnabled(row.enabled)
             }
-            (
-                Input::Note(bar, now),
-                Kinds::Note {
-                    tone,
-                    text: is,
-                    buttons,
-                },
-            ) => {
+            (Input::Note(bar, now), Kinds::Note { tone, buttons, .. }) => {
+                let words = row.note().unwrap_or_default();
                 bar.SetTitle(&text(&row.label))?;
-                bar.SetMessage(&text(is))?;
+                bar.SetMessage(&text(&words))?;
                 bar.SetSeverity(match tone {
                     Tone::Success => InfoBarSeverity::Success,
                     Tone::Warning => InfoBarSeverity::Warning,
@@ -801,7 +795,13 @@ impl Field {
                 // Without the sign, a text of one line has no height of its own
                 // in the bar, and the buttons cover it.
                 bar.SetIsIconVisible(*tone != Tone::Plain || !buttons.is_empty())?;
-                now.set(&with_state(buttons, row.enabled))
+                now.set(&with_state(buttons, row.enabled))?;
+                // The bar cannot have the keyboard, so its button says why it
+                // is there.
+                match now.list.first() {
+                    Some((_, first)) => describe(first, &format!("{}: {words}", row.label)),
+                    None => Ok(()),
+                }
             }
             // The key and the kind of the row were compared before.
             _ => Ok(()),

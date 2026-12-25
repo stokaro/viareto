@@ -56,6 +56,15 @@ pub fn symbol(symbol: Symbol) -> Option<Retained<NSImage>> {
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(name(symbol)), None)
 }
 
+/// A symbol with words for a screen reader. Without them it says the name of
+/// the symbol, such as "selected" for a check mark.
+pub fn spoken_symbol(symbol: Symbol, words: &str) -> Option<Retained<NSImage>> {
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &text(name(symbol)),
+        Some(&text(words)),
+    )
+}
+
 pub fn color(tone: Tone) -> Retained<NSColor> {
     match tone {
         Tone::Plain => NSColor::labelColor(),

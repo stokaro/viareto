@@ -46,6 +46,7 @@ Texts "."
 Press-Key $w "send-test-link"; Start-Sleep 6; Shoot-Window $w "tested"; Texts "test link|came from|The link"; Edges
 "== the page with a problem"
 Settings '{"schema_version":1,"primary":{"type":"browser","browser":"Gone"}}'; Start-Sleep 2; Press-Key $w "check-again"; Start-Sleep 4; Shoot-Window $w "problem"; Texts "problem|installed"
+$look = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"; Set-ItemProperty $look AppsUseLightTheme 0; Start-Sleep 3; Shoot-Window $w "problem-dark"; Set-ItemProperty $look AppsUseLightTheme 1; Start-Sleep 2
 Press-Key $w "fix/browsers"; Start-Sleep 3; Shoot-Window $w "browsers"
 "== a contrast theme"
 Add-Type @"
