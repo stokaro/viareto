@@ -75,11 +75,29 @@ Get-Process nvda* -ErrorAction SilentlyContinue | Stop-Process -Force; New-Item 
 Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings" -ErrorAction SilentlyContinue | Format-List | Out-String
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Q { [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state); }'
 $state = 0; [void][Q]::SHQueryUserNotificationState([ref]$state); "  the state for messages: $state"
+# Turns "Do not disturb" off in the notification center, as a person does.
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class K { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra); }'
+function WinN { [K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x4E,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x4E,0,2,[UIntPtr]::Zero); [K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero); Start-Sleep 3 }
+$tree = [System.Windows.Automation.TreeScope]; $any = [System.Windows.Automation.Condition]::TrueCondition
+WinN; Shoot "04-center" 0 0 1024 768
+foreach ($top in $A::RootElement.FindAll($tree::Children, $any)) {
+  if ($top.Current.ClassName -notmatch "Windows.UI|XamlExplorer|ControlCenter|Shell_") { continue }
+  "  top: '$($top.Current.Name)' $($top.Current.ClassName)"
+  foreach ($part in $top.FindAll($tree::Descendants, $any)) {
+    if ($part.Current.Name -match "disturb") {
+      "    part: '$($part.Current.Name)' $($part.Current.ControlType.ProgrammaticName) $($part.Current.AutomationId)"
+      $toggle = $null
+      if ($part.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { "    was $($toggle.Current.ToggleState)"; if ($toggle.Current.ToggleState -eq "On") { $toggle.Toggle(); Start-Sleep 1; "    is $($toggle.Current.ToggleState)" } }
+    }
+  }
+}
+Shoot "05-center" 0 0 1024 768; WinN
+[void][Q]::SHQueryUserNotificationState([ref]$state); "  the state for messages now: $state"
 $log = "$PWD\pics\nvda.log"; $window = Start-Process "$out\front.exe" -PassThru; Start-Sleep 3
 Start-Process $nvda -ArgumentList "--minimal --config-path=`"$PWD\nv`" --log-file=`"$log`" --log-level=12"; Start-Sleep 12
 function Said($what) { "-- $what"; $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $reader = New-Object IO.StreamReader $stream; $now = $reader.ReadToEnd() -split "`r?`n"; $reader.Close(); for ($i = $script:seen; $i -lt $now.Count; $i++) { if ($now[$i] -match '^Speaking (.*)$') { "    " + ($Matches[1] -replace "LangChangeCommand \([^)]*\),? ?|CancellableSpeech \([^)]*\),? ?|EndUtteranceCommand\(\),? ?", '') } }; $script:seen = $now.Count }
 $script:seen = 0; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 2; Said "the window with the text"
-foreach ($at in 1..2) { Start-Process "$out\child.exe" -ArgumentList "reader$at", "800"; Start-Sleep 5; "  in front: $(Front)"; Said "link $at" }
+foreach ($at in 1..2) { Start-Process "$out\child.exe" -ArgumentList "reader$at", "800"; Start-Sleep 3; Shoot "05-link$at" 0 0 1024 768; Start-Sleep 4; "  in front: $(Front)"; Said "link $at" }
 function Focus { $f = $A::FocusedElement; "  the focus: '$($f.Current.Name)' $($f.Current.ClassName) $($f.Current.AutomationId)" }
 Shoot "06-reader" 0 0 1024 768; Click-Picker; Start-Sleep 2; Focus; Said "a click into the picker"; Keys "{RIGHT}" 1500; Focus; Said "Right"; Keys "{ESC}" 1500; Said "Escape"
 Start-Process "$out\child.exe" -ArgumentList "reader3", "800"; Start-Sleep 1; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 5; Said "link 3"; Shoot "07-reader" 0 0 1024 768; Keys "{ESC}" 500

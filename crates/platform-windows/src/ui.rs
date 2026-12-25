@@ -12,10 +12,8 @@ use crate::shell::report;
 
 /// Says what went wrong while the shell drew something. A window that lacks a
 /// part is still better than none.
-#[track_caller]
 pub fn failed(result: Result<()>) {
     if let Err(error) = result {
-        eprintln!("failed at {}: {error:?}", std::panic::Location::caller());
         report(Signal::Failed(error.message()));
     }
 }
