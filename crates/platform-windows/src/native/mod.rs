@@ -11,7 +11,6 @@
 //!   call returns.
 #![allow(unsafe_code)]
 
-pub mod activator;
 pub mod application;
 pub mod draw;
 pub mod files;

@@ -118,31 +118,7 @@ fn handle(window: u64) -> HWND {
 /// it to a program that the user has just used.
 pub fn to_front(window: u64) {
     // SAFETY: the function takes any handle.
-    let before = in_front();
-    let done = unsafe { SetForegroundWindow(handle(window)) }.as_bool();
-    eprintln!("  to front: {done}, before: {before}, after: {}", in_front());
-    std::thread::spawn(move || {
-        let start = std::time::Instant::now();
-        let mut last = String::new();
-        while start.elapsed().as_millis() < 600 {
-            let now = in_front();
-            if now != last {
-                eprintln!("    {} ms: {now}", start.elapsed().as_millis());
-                last = now;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(3));
-        }
-    });
-}
-
-pub fn in_front() -> String {
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId};
-    let mut name = [0; 200];
-    let mut process = 0;
-    let window = unsafe { GetForegroundWindow() };
-    let length = unsafe { GetClassNameW(window, &mut name) };
-    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
-    format!("{:?} {} of {process}", window.0, String::from_utf16_lossy(&name[..length as usize]))
+    let _ = unsafe { SetForegroundWindow(handle(window)) };
 }
 
 /// Whether somebody can see the windows of this process. A service has a
