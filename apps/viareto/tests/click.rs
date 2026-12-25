@@ -138,6 +138,8 @@ mod with_a_fake_browser {
                 .env("HOME", self.at("home"))
                 .env("XDG_DATA_DIRS", self.at("share"))
                 .env("XDG_CONFIG_HOME", self.at("config"))
+                // As on a system without a bus for screen readers.
+                .env("GTK_A11Y", "test")
                 .env_remove("XDG_ACTIVATION_TOKEN")
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -329,7 +331,8 @@ mod with_a_fake_browser {
         let process = resident.0.id().to_string();
         let killed = Command::new("kill").arg(process).status().unwrap();
         assert!(killed.success());
-        assert!(resident.0.wait().unwrap().success());
+        let ended = resident.0.wait().unwrap();
+        assert!(ended.success(), "{ended:?}");
     }
 
     /// The user clicks while the application ends. The program for a click
@@ -363,7 +366,8 @@ mod with_a_fake_browser {
                 let output = click.wait_with_output().unwrap();
                 assert!(output.status.success(), "{output:?}");
             }
-            assert!(resident.0.wait().unwrap().success());
+            let ended = resident.0.wait().unwrap();
+            assert!(ended.success(), "{ended:?}");
             thread::sleep(Duration::from_millis(300));
             let mut got = desk.wait_for(1);
             got.retain(|line| line != "token=");
