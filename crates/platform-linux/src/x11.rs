@@ -7,7 +7,8 @@ use gtk::gdk;
 use gtk::prelude::*;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
-    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, KeyButMask,
+    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus, KeyButMask,
+    StackMode,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -142,9 +143,12 @@ impl Server {
         // The shadow around a window belongs to its surface.
         let (left, above) = window.surface_transform();
         let inside = |distance: f64| distance.round() as i32 * spot.scale;
+        // Without a window manager a window that does not take the keyboard
+        // stays below the others.
         let position = ConfigureWindowAux::new()
             .x(x - inside(left))
-            .y(y - inside(above));
+            .y(y - inside(above))
+            .stack_mode(StackMode::ABOVE);
         const ADD: u32 = 1;
         const FROM_AN_APP: u32 = 1;
         let above =
@@ -158,6 +162,19 @@ impl Server {
         let _ = self.connection.configure_window(id, &position).map(drop);
         let _ = self.connection.flush();
         Some(y)
+    }
+
+    /// Gives the keyboard to a window that the user has clicked, at the time
+    /// of the click. GTK would take the time from its own notes, and they can
+    /// be wrong.
+    pub fn focus(&self, window: &impl IsA<gtk::Window>, time: u32) {
+        let surface = window.as_ref().surface().and_downcast::<X11Surface>();
+        let id = surface.and_then(|surface| u32::try_from(surface.xid()).ok());
+        if let Some(id) = id {
+            let parent = InputFocus::PARENT;
+            let _ = self.connection.set_input_focus(parent, id, time).map(drop);
+            let _ = self.connection.flush();
+        }
     }
 }
 

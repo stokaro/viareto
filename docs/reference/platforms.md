@@ -142,6 +142,32 @@ Plasma 6.3 on Wayland was tried in a container without systemd. There Plasma sta
 
 Other routers combine the same sources. <https://github.com/psoldunov/wye/blob/HEAD/docs/architecture.md>, <https://github.com/rgdevment/LinkUnbound>, <https://github.com/mortenn/BrowserPicker>
 
+
+## Who waits for a link
+
+A link can come from a click, from a command that somebody typed, or from a program on its own. No system says which. What was tried on 25 December 2026 is below. In each trial another window had the keyboard and got letters at a steady pace while the link came.
+
+### macOS
+
+- The system brings the default browser to the front for every link, also for one that a program opens, and in most cases does so before the event with the link, by up to 0.1 seconds. The app that was in front gets the keyboard back when Viareto calls `activateWithOptions` on it. Of 72 letters, 71 or 72 reached TextEdit or the program in the terminal. Observed on macOS 15.8.3 and 26.7.3.
+- The command `open` that somebody types has ended in most cases when the event arrives on macOS 15, and is still there in most cases on macOS 26. So its process cannot say who started it.
+- The time of the last access of a terminal, `/dev/ttysNNN`, is when a program last read a key from it. A typed command starts within two milliseconds after that. An agent has started long before the user types into it. `proc_listpids` with `PROC_TTY_ONLY` has the processes of a terminal, and `e_tpgid` in `proc_bsdinfo` the job that has the keyboard there.
+- `login`, which stands between Terminal and the shell, belongs to root. `proc_pidinfo` says nothing about it with `PROC_PIDTBSDINFO`, but has its parent with `PROC_PIDT_SHORTBSDINFO`. Observed on macOS 27.3.
+
+### Windows
+
+- `AllowSetForegroundWindow` says nothing about a click. The right to come to the front also came with links that hidden programs opened, on Windows Server 2025 always and on Windows 11 24H2 at times. Only a scheduled task never had it.
+- A window that is shown with `AppWindow.ShowWithActivation(false)` leaves the keyboard where it is, and all of the letters reached their window. A click into it gives it the keyboard.
+- `AttachConsole` and `GetConsoleWindow` lead from a command to the window of its console. In Windows Terminal that window is not shown, and `GetAncestor` with `GA_ROOTOWNER` returns the one of the terminal. The console of a command that was started with `CREATE_NO_WINDOW` has no window in front. `GetConsoleProcessList` has the shell and everything that runs in it.
+- `powershell -Command Start-Process LINK` has often ended when Viareto asks, so a link from it counts as one that nobody clicked.
+- NVDA 2026.3 says nothing about a window that opens in the background, nor what the program in it announces. It reads a message that `Shell_NotifyIconW` shows with `NIF_INFO`. Pressing the message sends `NIN_BALLOONUSERCLICK`, and the program may then come to the front. An empty text takes the message away, also from the notification center. While "Do not disturb" is on, Windows does not show it and NVDA does not read it. That is so on a new account.
+
+### Linux
+
+- On X11 a window whose `_NET_WM_USER_TIME` is zero does not get the keyboard when it appears. <https://specifications.freedesktop.org/wm-spec/latest/> Openbox keeps to it.
+- On Wayland GNOME Shell, KWin 6.3 and Sway give the keyboard to a new window, with or without a token of the desktop. No protocol for ordinary windows lets one refuse it. A window that is there already does not come to the front without a token.
+- `/proc/PID/stat` has the terminal of a process, the job that has the keyboard there, and the time of the start.
+
 ## Handoff, AirDrop and services on macOS
 
 - A page from another device comes to the default browser as a user activity of the type `NSUserActivityTypeBrowsingWeb`, which the application has to name in `NSUserActivityTypes`. The address is its `webpageURL`. <https://developer.apple.com/documentation/foundation/nsuseractivitytypebrowsingweb>

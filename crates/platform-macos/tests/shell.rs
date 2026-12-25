@@ -139,6 +139,9 @@ mod mac {
     fn held_keys_explain_themselves(bench: &mut Bench) {
         bench.picker(|_| {});
         assert_eq!(bench.probe.line(), ("2 links".to_owned(), false));
+        let is_in_the_middle = |bench: &Bench| bench.probe.line_offset().abs() <= 1.0;
+        assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
+        let (_, size) = bench.probe.layout();
         bench.probe.hold(&[Modifier::Command]);
         assert_eq!(bench.probe.line().0, "Opens in the background");
         bench.probe.hold(&[Modifier::Alt]);
@@ -146,8 +149,15 @@ mod mac {
             bench.probe.line(),
             ("Copy or share the link".to_owned(), true)
         );
+        bench.wait();
+        // The buttons are beside it, in a panel of the same size.
+        assert!(bench.probe.line_offset() < -10.0);
+        assert_eq!(bench.probe.layout().1, size);
         bench.probe.hold(&[]);
         assert_eq!(bench.probe.line(), ("2 links".to_owned(), false));
+        bench.wait();
+        assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
+        assert_eq!(bench.probe.layout().1, size);
     }
 
     fn the_mouse_and_the_context_menu_choose(bench: &mut Bench) {
@@ -304,6 +314,20 @@ mod mac {
         assert_eq!(bench.changes(), switched("waiting", true));
         let discard = bench.key(51, "\u{7f}", &command);
         assert_eq!(discard, pressed("discard", &command));
+    }
+
+    /// The panel of a test never has the keyboard.
+    fn a_quiet_picker_says_so(bench: &mut Bench) {
+        let words = "Click here to use the keys";
+        bench.picker(|picker| picker.quiet = Some(words.into()));
+        assert_eq!(bench.probe.line().0, words);
+        // The user has clicked the next link.
+        let Content::Picker(sample) = samples::content(Surface::Picker) else {
+            unreachable!("the sample of the picker is a picker");
+        };
+        let (_, note) = sample.note.expect("the sample has a note");
+        bench.redraw(|picker| picker.quiet = None);
+        assert_eq!(bench.probe.line().0, note);
     }
 
     fn a_further_link_replaces_no_control(bench: &mut Bench) {
@@ -1324,14 +1348,21 @@ mod mac {
                 println!("{}", file.display());
             }
         }
-        bench.picker(six);
-        for (name, dark) in [("light", false), ("dark", true)] {
-            let file = folder.join(format!("picker/macos-{name}.png"));
-            bench
-                .probe
-                .picture(&file, dark)
-                .expect("the picture is written");
-            println!("{}", file.display());
+        for part in ["", "quiet-"] {
+            bench.picker(|picker| {
+                six(picker);
+                if !part.is_empty() {
+                    picker.quiet = Some("Click here to use the keys".into());
+                }
+            });
+            for (look, dark) in [("light", false), ("dark", true)] {
+                let file = folder.join(format!("picker/macos-{part}{look}.png"));
+                bench
+                    .probe
+                    .picture(&file, dark)
+                    .expect("the picture is written");
+                println!("{}", file.display());
+            }
         }
     }
 
@@ -1411,6 +1442,7 @@ mod mac {
                 the_picker_closes_and_an_update_keeps_the_focus,
             ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
+            ("a_quiet_picker_says_so", a_quiet_picker_says_so),
             (
                 "a_further_link_replaces_no_control",
                 a_further_link_replaces_no_control,

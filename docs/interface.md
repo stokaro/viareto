@@ -57,7 +57,7 @@ Return and Space choose the entry with the focus. The arrow keys, Tab and Contro
 Links can arrive while nobody is there, or while the picker already asks about another one. They stand in one list below the browsers, each with a check mark, the app that it came from and the time. A link that came several times stands there once and says so. A browser opens all checked links in one step, and the picker then asks about the rest. The line below the browsers says how many links a choice opens.
 
 - **Keys.** Down goes from the browsers into the list. Tab goes to the list, then to the buttons below it, then back to the browsers. In the list Space sets or clears a check mark, and Control+A (Command+A on macOS) sets all of them. Return and the digits choose a browser from anywhere, and the browser that Return stands for is marked.
-- **A new link** joins the list at its end, checked. The upper edge of the window stays, so no browser moves away from under the pointer. The window comes to the front again only when the user has clicked that link. macOS knows this when the app that sends the link is the one in front, and Linux when the link brings a token of the desktop. On Windows every link counts as clicked. A link that arrives in the moment of a choice was not on the screen yet, so it is not part of the choice and stays.
+- **A new link** joins the list at its end, checked. The upper edge of the window stays, so no browser moves away from under the pointer. The window comes to the front again only when [the user has clicked that link](#a-link-that-nobody-clicked). A link that arrives in the moment of a choice was not on the screen yet, so it is not part of the choice and stays.
 - **Escape** closes the window and loses none of several links. The menu then has "Show 3 Waiting Links…", and the icon shows while links wait, also when it is hidden otherwise. A single link is given up, as always.
 - **"Discard 2 Links"** gives the checked links up. Its keys are Command+Backspace on macOS and Ctrl+Delete elsewhere. The history does not have these links.
 - **"Choose for Each…"** opens a larger window for links that belong in different places. Each link has a browser, "Later" or "Discard" there, one choice sets all of them, and one button sends everything. What stays on "Later" is in the menu.
@@ -65,6 +65,27 @@ Links can arrive while nobody is there, or while the picker already asks about a
 At most seven lines are in view, and fewer on a small screen, so the browsers and the buttons stay in reach. The rest scrolls. When Viareto ends, the links that still wait are [written down](settings.md#the-waiting-links), and it asks about them at the next start.
 
 No platform has a list with check marks beside such a row of browsers, so each shell composes it of its own controls: check boxes in an `NSScrollView` on macOS, `CheckBox` in a `ScrollViewer` on Windows, and `GtkCheckButton` in a `GtkScrolledWindow` on Linux. A screen reader hears the number of links, and for each line the link, the app and the time.
+
+### A link that nobody clicked
+
+Programs open links too: a script, an agent, an app that wakes up. The user may be typing at that moment, and a digit in their text must not choose a browser. The picker then opens above the other windows and leaves the keyboard where it is. It marks no browser and says "Click here to use the keys".
+
+- A click on a browser opens the link at once.
+- A click beside the browsers gives the picker the keyboard. So do "Show 1 Waiting Link…" in the menu and a further link that the user has clicked. On a desktop without a place for the icon, starting Viareto once more does the same.
+- On Wayland a window cannot refuse the keyboard, and a new window gets it. The picker therefore takes no key there until nobody has typed for one second, or until a click. What the user types in that time chooses nothing, but it does not reach their own window either.
+- On Windows a screen reader says nothing about a window in the background. While one runs, Viareto also shows a message of the system, "A link is waiting". Pressing it gives the picker the keyboard, and it goes away with the question.
+
+No system says whether somebody clicked. Viareto takes these links for clicked ones:
+
+| The link comes from | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| The app in front, or a helper that it started | yes | yes | with a token of the desktop, or where X11 or KWin names the window in front |
+| A command in the terminal in front | when nobody has typed there since the command began | in the first three seconds of the command | in the first three seconds of the command |
+| A part of the system that hides the app, such as a portal | | yes | with a token of the desktop |
+| `viareto-cli open` | when a person sees its output | the same | the same |
+| Anything else: a program in the background, an agent, a command that an agent runs | no | no | no |
+
+Where this is wrong for a link that the user did click, they need one more click. [The page about the platforms](reference/platforms.md#who-waits-for-a-link) has what the systems say, and what was tried.
 
 ## The welcome window
 

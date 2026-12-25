@@ -327,6 +327,14 @@ pub trait SourceApps {
     /// Without a process it is the one that started this program.
     fn source(&self, process: Option<u32>) -> Source;
 
+    /// Whether the user waits for what this process opens: it belongs to the
+    /// app in front, or they gave the command in a terminal. Other programs
+    /// open links while the user does something else. `source` is what
+    /// [`SourceApps::source`] says about the process.
+    fn is_awaited(&self, _process: Option<u32>, _source: &Source) -> bool {
+        true
+    }
+
     /// The app that the user chose by its file, with the identity that
     /// [`SourceApps::source`] gives it. It does not have to take links.
     fn source_at(&self, path: &Path) -> Option<App>;

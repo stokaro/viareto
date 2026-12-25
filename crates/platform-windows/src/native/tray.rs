@@ -19,18 +19,18 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
-    NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
-    Shell_NotifyIconGetRect, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
+    NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, FindWindowW, HICON,
-    KillTimer, RegisterClassW, RegisterWindowMessageW, SPI_GETHIGHCONTRAST, SetTimer,
-    SystemParametersInfoW, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    KillTimer, RegisterClassW, RegisterWindowMessageW, SPI_GETHIGHCONTRAST, SPI_GETSCREENREADER,
+    SetTimer, SystemParametersInfoW, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows_core::{Error, HSTRING, PCWSTR, Result, w};
+use windows_core::{BOOL, Error, HSTRING, PCWSTR, Result, w};
 
 use super::draw::Pixels;
 
@@ -39,6 +39,8 @@ use super::draw::Pixels;
 pub enum Notice {
     /// The user has used the icon, which is at this place of the screen.
     Used((i32, i32)),
+    /// The user has pressed the message for screen readers.
+    Read,
     /// The task bar has other colors or another size.
     Changed,
     /// The session ends, or another program asks this one to.
@@ -68,6 +70,8 @@ thread_local! {
     static ICON: RefCell<Option<Icon>> = const { RefCell::new(None) };
     /// The message that a new task bar sends to every window.
     static NEW_BAR: Cell<u32> = const { Cell::new(0) };
+    /// Whether there is a message for screen readers.
+    static HAS_MESSAGE: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone)]
@@ -116,6 +120,8 @@ unsafe extern "system" fn hear(window: HWND, message: u32, wide: WPARAM, long: L
             let what = (long.0 & 0xFFFF) as u32;
             if [NIN_SELECT, NIN_KEYSELECT, WM_CONTEXTMENU].contains(&what) {
                 tell(Notice::Used(halves(wide.0)));
+            } else if what == NIN_BALLOONUSERCLICK {
+                tell(Notice::Read);
             }
             LRESULT(0)
         }
@@ -284,6 +290,40 @@ pub fn show(window: u64, label: &str, pixels: &Pixels) -> Result<()> {
         let _ = unsafe { DestroyIcon(old.picture) };
     }
     Ok(())
+}
+
+/// Shows a message of the system beside the icon, if a program reads the
+/// screen to the user. Nobody else needs it.
+pub fn tell_reader(words: &str) {
+    let mut has_reader = BOOL::default();
+    // SAFETY: the number is ours and has the size that this question has.
+    let answer = unsafe {
+        let to = (&raw mut has_reader).cast();
+        SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some(to), Default::default())
+    };
+    if answer.is_ok() && has_reader.as_bool() {
+        HAS_MESSAGE.set(true);
+        message(words);
+    }
+}
+
+/// Takes the message away, because the user knows by now.
+pub fn told() {
+    if HAS_MESSAGE.take() {
+        message("");
+    }
+}
+
+fn message(words: &str) {
+    let Some(icon) = ICON.with_borrow(Clone::clone) else {
+        return;
+    };
+    let mut data = data(&icon);
+    data.uFlags |= NIF_INFO;
+    let words: Vec<u16> = words.encode_utf16().take(255).collect();
+    data.szInfo[..words.len()].copy_from_slice(&words);
+    // SAFETY: the structure is filled in and says its size.
+    let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
 }
 
 pub fn hide() {
