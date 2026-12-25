@@ -16,3 +16,6 @@ crates/platform-windows/src/native/winui.rs linguist-generated=true
 *.gz binary
 *.sqlite binary
 *.sqlite-wal binary
+
+# Sources of another project, unchanged.
+crates/platform-linux/vendor/** linguist-vendored=true -whitespace
