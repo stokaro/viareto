@@ -1375,6 +1375,8 @@ mod windows {
         probe::release();
         bench.probe.wait(long);
         assert!(!bench.says(words), "after a click");
+        let focus = quiet.focus.as_ref().map(Key::as_str);
+        assert_eq!(bench.probe.focused().as_deref(), focus);
         assert_eq!(chosen(bench), [choice()]);
 
         // The user has clicked the next link.

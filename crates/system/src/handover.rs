@@ -765,10 +765,15 @@ mod tests {
         // One that ended leaves its socket behind.
         drop(Resident::start(folder.path()).unwrap().unwrap());
         assert!(folder.path().join(SOCKET).exists());
-        assert_eq!(
-            send(folder.path(), &click("https://a.example/")),
-            Sent::NoResident
-        );
+        // A program that another test starts in this moment holds the socket
+        // until it runs.
+        let is_gone = (0..20).any(|_| {
+            let sent = send(folder.path(), &click("https://a.example/"));
+            assert_ne!(sent, Sent::Taken);
+            thread::sleep(Duration::from_millis(5));
+            sent == Sent::NoResident
+        });
+        assert!(is_gone);
         assert!(start.elapsed() < PATIENCE, "{:?}", start.elapsed());
         // And the next one can start.
         let clicks = resident(folder.path());

@@ -19,9 +19,9 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_RESPECT_QUIET_TIME, NIM_ADD,
-    NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
-    NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
+    Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, FindWindowW, HICON,
@@ -303,12 +303,10 @@ pub fn tell_reader(words: &str) {
     }
     let mut data = data(&icon);
     data.uFlags |= NIF_INFO;
-    data.dwInfoFlags = NIIF_RESPECT_QUIET_TIME;
     let words: Vec<u16> = words.encode_utf16().take(255).collect();
     data.szInfo[..words.len()].copy_from_slice(&words);
     // SAFETY: the structure is filled in and says its size.
-    let done = unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
-    eprintln!("told the reader: {done:?}");
+    let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
 }
 
 pub fn hide() {

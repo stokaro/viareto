@@ -55,9 +55,6 @@ foreach ($round in 1..1) {
   Start-Process "$out\child.exe" -ArgumentList "hidden$round", "1200"; Start-Sleep -Milliseconds 200; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep -Milliseconds 200
   Type-Text; Start-Sleep 1; Typed; State "picker"; if ($round -eq 1) { Shoot "01-quiet" 0 0 1024 768 }; Close-Picker; "  in front: $(Front)"; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 1
 }
-"== a hidden console program"; Keys "{F8}" 300; Start-Process "$out\tool.exe" -ArgumentList "console", "1200" -WindowStyle Hidden; Start-Sleep -Milliseconds 200; Type-Text; Start-Sleep 1; Typed; State "picker"; Close-Picker; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 1
-"== the app in front opens a link itself"; Keys "{F5}" 2500; State "picker"; Shoot "02-own" 0 0 1024 768; Keys "{ESC}" 1200; State "after Escape"; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 1
-"== a helper of the app in front"; Keys "{F6}" 2500; State "picker"; Keys "{ESC}" 1200; State "after Escape"; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 1
 "== a second link that somebody clicked"; Start-Process "$out\child.exe" -ArgumentList "first", "800"; Start-Sleep 3; State "quiet"; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 1; Keys "{F5}" 2500; State "after the click"; Shoot "03-both" 0 0 1024 768; Keys "{ESC}" 1200; Keys "{ESC}" 1200; State "after Escape twice"
 Stop-Process -Id $window.Id -Force; Start-Sleep 1
 function Console-Tour($name) {
@@ -68,15 +65,16 @@ function Console-Tour($name) {
   Keys "$out\agent.exe $name-same same{ENTER}" 1500; Type-Text; Start-Sleep 1; State "agent, same console"; if (Picker) { Close-Picker }; "  in front: $(Front)"; Keys "{ESC}" 300; Keys "{ENTER}" 500
   Keys "$out\agent.exe $name-hidden hidden{ENTER}" 1500; Type-Text; Start-Sleep 1; State "agent, hidden console"; Shoot "05-$name-agent" 0 0 1024 768; if (Picker) { Close-Picker }; Keys "{ESC}" 300; Keys "{ENTER}" 500
 }
-Start-Process conhost.exe -ArgumentList "cmd.exe /k cd /d $out"; Start-Sleep 3; Console-Tour "conhost"; Keys "exit{ENTER}"
-$wt = Get-Command wt.exe -ErrorAction SilentlyContinue; "terminal: $($wt.Source)"
-if ($wt) { Start-Process wt.exe -ArgumentList "cmd.exe", "/k", "cd /d $out"; Start-Sleep 8; Console-Tour "terminal" }
 # What NVDA says about a window that has no keyboard.
 Get-Process WindowsTerminal, conhost, cmd -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "cmd" } | ForEach-Object { "  left: $($_.ProcessName) $($_.MainWindowTitle)" }
 winget install --id NVAccess.NVDA -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Select-Object -Last 1
 $nvda = @("$env:ProgramFiles\NVDA\nvda.exe", "${env:ProgramFiles(x86)}\NVDA\nvda.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 Get-Process nvda* -ErrorAction SilentlyContinue | Stop-Process -Force; New-Item nv -ItemType Directory -Force | Out-Null
 [IO.File]::WriteAllText("$PWD\nv\nvda.ini", "schemaVersion = 13`r`n[general]`r`n`tshowWelcomeDialogAtStartup = False`r`n[speech]`r`n`tsynth = silence`r`n[update]`r`n`tautoCheck = False`r`n`tstartupNotification = False`r`n`tallowUsageStats = False`r`n`taskedAllowUsageStats = True`r`n[braille]`r`n`tdisplay = noBraille`r`n", $utf8)
+# A new account does not show messages at first.
+Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings" -ErrorAction SilentlyContinue | Format-List | Out-String
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Q { [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state); }'
+$state = 0; [void][Q]::SHQueryUserNotificationState([ref]$state); "  the state for messages: $state"
 $log = "$PWD\pics\nvda.log"; $window = Start-Process "$out\front.exe" -PassThru; Start-Sleep 3
 Start-Process $nvda -ArgumentList "--minimal --config-path=`"$PWD\nv`" --log-file=`"$log`" --log-level=12"; Start-Sleep 12
 function Said($what) { "-- $what"; $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $reader = New-Object IO.StreamReader $stream; $now = $reader.ReadToEnd() -split "`r?`n"; $reader.Close(); for ($i = $script:seen; $i -lt $now.Count; $i++) { if ($now[$i] -match '^Speaking (.*)$') { "    " + ($Matches[1] -replace "LangChangeCommand \([^)]*\),? ?|CancellableSpeech \([^)]*\),? ?|EndUtteranceCommand\(\),? ?", '') } }; $script:seen = $now.Count }

@@ -22,8 +22,8 @@ use crate::native::win32::{self, Area};
 use crate::native::winui::*;
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
-    Look, arrange, failed, handler, has_focus, keep, label, mark, name, resource, set_look, text,
-    text_scale, tooltip, xaml,
+    Look, arrange, bare_handler, failed, handler, has_focus, keep, label, mark, name, resource,
+    set_look, text, text_scale, tooltip, xaml,
 };
 use crate::waiting::{self, Links};
 use crate::{images, keys, menu};
@@ -37,6 +37,10 @@ const LINE: i32 = 1;
 const ACTION: f64 = 32.0;
 /// The width of the list of the links.
 const LIST: f64 = 500.0;
+
+/// A click beside the controls brings the window to the front, and only then
+/// takes the focus from what has it. That is over by now.
+const CLICK: TimeSpan = TimeSpan::from_millis(100);
 
 pub struct Panel {
     pub window: Window,
@@ -64,6 +68,8 @@ pub struct Panel {
     /// Until when the picker takes the keyboard back, and how many times.
     keeps: Option<(Instant, u8)>,
     has_keyboard: bool,
+    /// Gives the focus back after a click, see [`CLICK`].
+    after_click: DispatcherQueueTimer,
 }
 
 /// Whether the window stays above the others.
@@ -128,6 +134,10 @@ impl Panel {
                     if let Some(window) = window {
                         set_above(&window, true)?;
                     }
+                    let timer = with(|state| Some(state.picker.as_ref()?.after_click.clone()));
+                    if let Some(timer) = timer {
+                        timer.Start()?;
+                    }
                     failed(start_focus());
                 } else {
                     come_back();
@@ -135,6 +145,15 @@ impl Panel {
                 show_held(&keys::held_now())
             },
         )))?;
+        let after_click = window.DispatcherQueue()?.CreateTimer()?;
+        after_click.SetInterval(CLICK)?;
+        keep(after_click.Tick(bare_handler(|| {
+            let timer = with(|state| Some(state.picker.as_ref()?.after_click.clone()));
+            if let Some(timer) = timer {
+                timer.Stop()?;
+            }
+            start_focus()
+        })))?;
         // Before a button takes Return or Space.
         keep(
             root.PreviewKeyDown(handler(|_: &IInspectable, event: &KeyRoutedEventArgs| {
@@ -164,6 +183,7 @@ impl Panel {
             closed: None,
             keeps: None,
             has_keyboard: false,
+            after_click,
         })
     }
 
