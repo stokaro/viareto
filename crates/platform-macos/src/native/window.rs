@@ -494,8 +494,13 @@ impl Window {
         };
         let focus = Focus::of(&self.window);
         let old_root = self.window.contentView();
-        let scrolled = old_root.and_then(|root| form::scrolled(&root));
-        let is_new = old.is_none_or(|old| shape(old) != shape(form));
+        let scrolled = old_root.as_ref().and_then(|root| form::scrolled(root));
+        let grows = |old: &Form| {
+            let is_same = old.page == form.page && old.buttons == form.buttons;
+            let root = old_root.as_ref().filter(|_| is_same);
+            root.is_some_and(|root| form::grow(root, sections(old), sections(form), mtm))
+        };
+        let is_new = old.is_none_or(|old| shape(old) != shape(form) && !grows(old));
         if is_new {
             let view = form::view(None, sections(form), &form.buttons, mtm);
             fill(&self.window, &view);
