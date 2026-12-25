@@ -65,6 +65,10 @@ pub struct Panel {
     /// The surface of the layer has the keyboard. GTK takes every such surface
     /// for the active window.
     has_keyboard: bool,
+    /// Since when the user can leave the surface for another window.
+    loose: Option<Instant>,
+    /// The compositor took the keyboard away at once when that was allowed.
+    holds: bool,
     /// The size and the place that the surface of the layer has.
     placed: Option<Placed>,
     /// The output that it is on.
@@ -83,6 +87,8 @@ pub struct Panel {
     pause: Option<glib::SourceId>,
 }
 
+/// A user who leaves the picker for another window needs longer than this.
+const SLIPS: Duration = Duration::from_millis(200);
 /// How long after a surface of a layer its output may go.
 const LEAVES: Duration = Duration::from_millis(100);
 
@@ -203,17 +209,44 @@ fn keyboard_moved(window: &adw::Window, is_here: bool) {
     };
     if is_here {
         match layer {
-            // From now on the user can leave it for another window.
-            Some(layer) => layer.set_keyboard(Keyboard::AsWindow),
+            Some(layer) => loosen(&layer),
             // X11 gives the keyboard only to a window that the user clicks.
             None if server().is_none() => wait_for_pause(),
             None => {}
         }
-    } else {
+    } else if !layer.is_some_and(|layer| holds(&layer)) {
         leave();
         come_back();
     }
     show_keyboard();
+}
+
+/// From now on the user can leave the picker for another window.
+fn loosen(layer: &Layer) {
+    let may_leave = with(|state| {
+        let panel = state.picker.as_mut().filter(|panel| !panel.holds)?;
+        panel.loose = Some(Instant::now());
+        Some(())
+    });
+    if may_leave.is_some() {
+        layer.set_keyboard(Keyboard::AsWindow);
+    }
+}
+
+/// Hyprland gives the keyboard to the window below the pointer as soon as the
+/// picker lets go of it. There the picker has it until the answer.
+fn holds(layer: &Layer) -> bool {
+    let slipped = with(|state| {
+        let panel = state.picker.as_mut()?;
+        panel.frame.as_ref()?;
+        let is_new = panel.loose.take()?.elapsed() < SLIPS;
+        panel.holds |= is_new;
+        is_new.then_some(())
+    });
+    if slipped.is_some() {
+        layer.set_keyboard(Keyboard::Always);
+    }
+    slipped.is_some()
 }
 
 /// The surface of the layer is closed. The user can do that, but it also goes
@@ -280,6 +313,8 @@ impl Panel {
             search: None,
             words: None,
             has_keyboard: false,
+            loose: None,
+            holds: false,
             placed: None,
             output: None,
             top: None,
@@ -337,6 +372,7 @@ impl Panel {
         let (new, layer) = window(&self.app, &self.parts);
         self.layer = layer;
         self.has_keyboard = false;
+        self.loose = None;
         self.placed = None;
         self.output = None;
         new.set_title(self.window.title().as_deref());
@@ -559,8 +595,10 @@ pub fn show(frame: Frame, token: Option<String>) {
         control.grab_focus();
     }
     follow_focus();
-    // The content may have another size now.
-    place();
+    // The content may have another size now. A window finds that out itself.
+    if with(|state| state.has_layers) {
+        place_layer();
+    }
     if comes_forward && has_quiet {
         present_quietly();
     } else if comes_forward {

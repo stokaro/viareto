@@ -209,7 +209,7 @@ What the platform draws, Viareto does not: menus, alerts, file panels, tables, s
 
 ## Unsafe code
 
-The workspace forbids unsafe code. The three shells and `viareto-system` will call Objective-C, Win32 and C libraries. Each keeps those calls in one private module per platform with a written safety contract, permits unsafe code only there, and denies it in the rest of the crate.
+The workspace forbids unsafe code. The three shells and `viareto-system` call Objective-C, Win32 and C libraries. Each keeps those calls in one private module per platform with a written safety contract, permits unsafe code only there, and denies it in the rest of the crate.
 
 ## Privacy
 
@@ -224,5 +224,6 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Licenses by component | [decisions/licensing.md](decisions/licensing.md) |
 | Native UI per platform | [decisions/ui-toolkit.md](decisions/ui-toolkit.md) |
 | Engine for the users' scripts | [decisions/script-engine.md](decisions/script-engine.md) |
+| The picker on Wayland | [decisions/layer-shell.md](decisions/layer-shell.md) |
 | Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
 | Packages for Windows | [decisions/windows-packages.md](decisions/windows-packages.md) |
