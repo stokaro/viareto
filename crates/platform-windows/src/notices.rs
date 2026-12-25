@@ -106,6 +106,15 @@ pub fn show(notice: &Notice) {
 }
 
 fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
+    if std::env::var_os("VIARETO_ACTIVATOR").is_some() {
+        let registered = crate::native::activator::register(|arguments| {
+            eprintln!("activator: '{arguments}', in front: {}", crate::native::win32::in_front());
+            let button = (!arguments.is_empty()).then(|| Key::new(arguments));
+            on_main(move || report(Signal::Noticed { notice: "links".into(), button }));
+        });
+        eprintln!("registered: {registered:?}");
+        std::mem::forget(registered);
+    }
     let notifier = match notifier()? {
         Ok(notifier) => notifier,
         Err(why) => return Ok(Err(why)),
@@ -119,6 +128,10 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
     toast.Activated(&TypedEventHandler::new(
         move |_: Ref<'_, ToastNotification>, event: Ref<'_, IInspectable>| {
             let event: ToastActivatedEventArgs = event.ok()?.cast()?;
+            if std::env::var_os("VIARETO_ACTIVATOR").is_some() {
+                eprintln!("event: '{}'", event.Arguments()?.to_string_lossy());
+                return Ok(());
+            }
             pressed(key.clone(), &event.Arguments()?.to_string_lossy());
             Ok(())
         },
