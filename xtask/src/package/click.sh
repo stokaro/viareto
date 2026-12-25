@@ -39,6 +39,9 @@ about() { echo "$(cat /tmp/said) $(cat "$log" 2>&1) $(pgrep -a viareto)"; }
 
 mkdir -p "$HOME/.config/viareto" "$KEEP"
 sed 's/@SECOND@/second-browser/; s/@GONE@/gone-browser/' "$here/settings.json" >"$HOME/.config/viareto/settings.json"
+for scheme in http https; do
+    gio mime "x-scheme-handler/$scheme" second-browser.desktop >/dev/null
+done
 output=$("$cli" primary set --app first-browser 2>&1 && "$cli" default-browser set 2>&1)
 say $? "it becomes the default browser" "$output"
 default=$(xdg-settings get default-web-browser 2>&1)
@@ -82,10 +85,18 @@ say $? "one application, and no link twice" "$(about)"
 pkill -x viareto
 sleep 1
 
-if [ "$kind" = archive ]; then
+# In the session without a desktop, verify.sh removes the package and nothing
+# else.
+if [ "$kind" != package ] || [ "$1" != x11 ]; then
     output=$("$cli" default-browser remove 2>&1) && own=$(find "$data" -name "*viareto*" -not -type d)
     [ -z "$own" ]
     say $? "it takes its files away" "$output $own"
+    default=$(xdg-settings get default-web-browser 2>&1)
+    [ "$default" = second-browser.desktop ]
+    say $? "the desktop names the browser from before" "$default $output"
+    open_link https://a.example/after >/tmp/said 2>&1
+    arrived second https://a.example/after
+    say $? "a link opens in the browser from before" "$(about)"
 fi
 cp -R "$log" "$HOME/.local/state/viareto" "$HOME/.config/viareto" "$KEEP" 2>/dev/null
 exit 0

@@ -145,9 +145,19 @@ END
     done
     update-desktop-database /usr/share/applications && useradd --create-home me
 }
+as_me() { runuser -u me -- env -i HOME=/home/me USER=me PATH="$PATH" LC_ALL=C.UTF-8 KEEP=/kept "$@"; }
+# Only the package went, and nobody has told Viareto before.
+opens_in_the_browser_from_before() {
+    as_me timeout 40 gio open https://a.example/after
+    for _ in $(seq 50); do
+        grep -qxF "second https://a.example/after" /tmp/links.log && return 0
+        sleep 0.2
+    done
+    cat /tmp/links.log /home/me/.config/mimeapps.list
+    return 1
+}
 click() {
-    runuser -u me -- env -i HOME=/home/me USER=me PATH="$PATH" LC_ALL=C.UTF-8 KEEP=/kept \
-    timeout 300 sh "$here/click.sh" "$session" "$@"
+    as_me timeout 300 sh "$here/click.sh" "$session" "$@"
     [ $? != 124 ] || echo "FAILED to open links in time"
 }
 
@@ -193,3 +203,4 @@ click package
 step "remove" ${family}_remove
 step "nothing is left" is_gone
 step "it is not listed any more" is_not_listed
+step "a link opens in the browser from before" opens_in_the_browser_from_before
