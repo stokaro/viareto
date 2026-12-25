@@ -65,13 +65,13 @@ function Lock { $v = [uint32]77; [void][Try.Lock]::SystemParametersInfoW(0x2000,
 Lock
 $class = "{6f1f3c0e-6d0b-4a53-9d57-3b8a1c9f2e64}"; $app = "HKCU:\Software\Classes\AppUserModelId\Stokaro.Viareto"
 $round = 0
-foreach ($lock in 0, 200000) { if ($lock) { Start-Process notepad; Start-Sleep 3; "  set: $([Try.Lock]::Set(0x2001, 0, [IntPtr]$lock, 0)) $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }; Lock
-foreach ($kind in "event", "activator", "event", "server", "event", "activator") { $round++; "== $round $kind"; Quit; Remove-Item env:VIARETO_ACTIVATOR -ErrorAction SilentlyContinue; Remove-ItemProperty $app CustomActivator -ErrorAction SilentlyContinue; Remove-Item "HKCU:\Software\Classes\CLSID\$class" -Recurse -Force -ErrorAction SilentlyContinue
-  if ($kind -ne "event") { $env:VIARETO_ACTIVATOR = "1"; Set-ItemProperty $app CustomActivator $class }
+foreach ($lock in ,0) { if ($lock) { Start-Process notepad; Start-Sleep 3; "  set: $([Try.Lock]::Set(0x2001, 0, [IntPtr]$lock, 0)) $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }; Lock
+foreach ($kind in "event", "input", "event", "input", "input", "event", "input") { $round++; "== $round $kind"; Quit; Remove-Item env:VIARETO_ACTIVATOR -ErrorAction SilentlyContinue; Remove-ItemProperty $app CustomActivator -ErrorAction SilentlyContinue; Remove-Item "HKCU:\Software\Classes\CLSID\$class" -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item env:VIARETO_INPUT -ErrorAction SilentlyContinue; if ($kind -eq "input") { $env:VIARETO_INPUT = "1" }
   if ($kind -eq "server") { New-Item "HKCU:\Software\Classes\CLSID\$class\LocalServer32" -Force | Out-Null; Set-Item "HKCU:\Software\Classes\CLSID\$class\LocalServer32" "`"$folder\viareto.exe`" --resident" }
   $log = "$PWD\pics\$round-$kind.txt"; $p = Start-Process "$folder\viareto.exe" -ArgumentList "--resident" -PassThru -RedirectStandardError $log; Start-Sleep 5
   Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Process notepad; Start-Sleep 3
-  Link "https://work.example/$round-a"; Start-Sleep 3; Press-At 737 673 "Open Elsewhere"; Start-Sleep 2; Front; Tap 0x34; Start-Sleep 1; Got | Select-Object -Last 1
-  Start-Sleep 4; Link "https://work.example/$round-b"; Start-Sleep 3; Press-At 897 673 "Edit Rule"; Start-Sleep 2; Front; Get-Content $log | Select-String "to front|activator|event|regis" | ForEach-Object { "      $_" } } }
+  Link "https://work.example/$round-a"; Start-Sleep 3; Press-At 737 673 "Open Elsewhere"; Start-Sleep 2; Front; Tap 0x34; Start-Sleep 1; Got | Select-Object -Last 1; Screen "$round-a"
+  Start-Sleep 4; Link "https://work.example/$round-b"; Start-Sleep 3; Press-At 897 673 "Edit Rule"; Start-Sleep 2; Front; Get-Content $log | Select-String "to front|event" | ForEach-Object { "      $_" } } }
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 Quit; $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -PassThru; Wait-End $p b

@@ -230,3 +230,10 @@ pub fn typed(code: u16) -> Option<char> {
     // The highest bit marks a key that waits for a letter, such as an accent.
     char::from_u32(sign & 0x7FFF_FFFF).filter(|sign| !sign.is_control())
 }
+
+pub fn touch() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+    let nothing = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+    let sent = unsafe { SendInput(&[nothing], size_of::<INPUT>() as i32) };
+    eprintln!("  sent an empty event: {sent}");
+}

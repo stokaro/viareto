@@ -161,6 +161,9 @@ fn pressed(notice: Key, button: &str) {
         eprintln!("  waited {wait} ms, in front: {}", crate::native::win32::in_front());
     }
     on_main(move || {
+        if std::env::var_os("VIARETO_INPUT").is_some() {
+            crate::native::win32::touch();
+        }
         with(|state| state.notices.retain(|(shown, _)| *shown != notice));
         report(Signal::Noticed { notice, button });
     });
