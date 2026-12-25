@@ -131,6 +131,10 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
             Ok(())
         },
     ))?;
+    // With the same tag the new notice would take the place of the old one. But
+    // when that is still on the screen, Windows takes it away and shows the new
+    // one seconds later, or never.
+    withdraw(&notice.key);
     let started = *STARTED.get_or_init(std::time::Instant::now);
     let words = notice.title.clone();
     toast.Dismissed(&TypedEventHandler::new(
@@ -143,10 +147,7 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
     eprintln!("{:?} show {} {}: {shown:?}", started.elapsed(), notice.key, notice.title);
     shown?;
     // The handlers go with the object.
-    with(|state| {
-        state.notices.retain(|(shown, _)| *shown != notice.key);
-        state.notices.push((notice.key.clone(), toast));
-    });
+    with(|state| state.notices.push((notice.key.clone(), toast)));
     Ok(Ok(()))
 }
 
@@ -175,7 +176,6 @@ pub fn withdraw(notice: &Key) {
 }
 
 fn remove(notice: &Key) -> Result<()> {
-    eprintln!("remove {notice}");
     let tag = HSTRING::from(notice.as_str());
     ToastNotificationManager::History()?.RemoveGroupedTagWithId(&tag, GROUP, APP)
 }

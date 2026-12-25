@@ -163,6 +163,44 @@ fn links_for_one_browser_are_counted() {
 }
 
 #[test]
+fn a_failure_is_in_the_notice_of_its_moment() {
+    let mut bench = with_rule(Level::Rules);
+    bench.edit_file(|settings| settings.rules.push(rule("old", "old.example", "gone")));
+    bench.click(&["https://work.example/a", "https://work.example/b"]);
+    bench.send(Message::Gathered);
+    assert_eq!(notice(&bench).title, "2 links opened in Chrome");
+    // One more comes at once, so the new notice stands for both.
+    bench.click(&["https://old.example/"]);
+    bench.send(Message::Gathered);
+    let notice = notice(&bench);
+    assert_eq!(notice.title, "1 of 3 links did not go where it should");
+    assert_eq!(
+        notice.text,
+        "gone cannot be used: it is not installed. Opened: 2 in Chrome, 1 in Safari. The links \
+         stay open there if you open them elsewhere too."
+    );
+    assert_eq!(labels(notice), ["Open Elsewhere…", "Show Rules…"]);
+}
+
+#[test]
+fn an_alert_keeps_its_links_when_others_come() {
+    let mut bench = with_rule(Level::Rules);
+    bench.edit_file(|settings| settings.rules.push(rule("old", "old.example", "gone")));
+    bench.click(&["https://work.example/a"]);
+    bench.send(Message::Gathered);
+    pressed(&mut bench, None);
+    let dialog = |bench: &Bench| bench.tray.as_ref().unwrap().dialog.clone();
+    let before = dialog(&bench);
+    bench.click(&["https://old.example/"]);
+    bench.send(Message::Gathered);
+    assert_eq!(dialog(&bench), before);
+    assert_eq!(notice(&bench).title, "Opened in Safari instead");
+    bench.press(Surface::TrayMenu, "elsewhere", &[]);
+    let link = bench.picker().link.clone();
+    assert_eq!(link.as_deref(), Some("https://work.example/a"));
+}
+
+#[test]
 fn escape_leaves_the_link_where_it_is() {
     let mut bench = with_rule(Level::Every);
     bench.click(&["https://work.example/", "https://b.example/"]);
