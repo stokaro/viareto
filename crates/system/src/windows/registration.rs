@@ -103,6 +103,15 @@ impl Registrar {
         Ok(())
     }
 
+    /// Every value is there. A program that cleans up the registry can take
+    /// some of them away.
+    fn is_complete(&self) -> bool {
+        values("").iter().all(|(key, name, _)| {
+            let key = CURRENT_USER.open(format!("{}{key}", self.root));
+            key.and_then(|key| key.get_string(name)).is_ok()
+        })
+    }
+
     fn delete(&self) -> Result<(), PortError> {
         if let Ok(apps) = CURRENT_USER
             .options()
@@ -152,8 +161,13 @@ impl Registration for Registrar {
         let own = apps.find(|app| browsers::is_own(&app.found.id));
         Ok(Availability::Available(match own {
             None => Registered::No,
-            Some(own) if own.found.path.is_file() => Registered::Yes,
-            Some(own) => Registered::Broken(format!("{} is gone", own.found.path.display())),
+            Some(own) if !own.found.path.is_file() => {
+                Registered::Broken(format!("{} is gone", own.found.path.display()))
+            }
+            Some(_) if !self.is_complete() => {
+                Registered::Broken("a part of its entries in the registry is gone".to_owned())
+            }
+            Some(_) => Registered::Yes,
         }))
     }
 
@@ -284,6 +298,22 @@ mod tests {
         gone.write().unwrap();
         let why = r"C:\gone\viareto.exe is gone".to_owned();
         assert_eq!(look(&registrar), (Registered::Broken(why), false));
+
+        // Without this value Windows does not offer Viareto to the user.
+        registrar.write().unwrap();
+        assert_eq!(look(&registrar), (Registered::Yes, true));
+        CURRENT_USER
+            .options()
+            .read()
+            .write()
+            .open(format!(r"{root}\{APPS}"))
+            .unwrap()
+            .remove_value(NAME)
+            .unwrap();
+        assert!(matches!(
+            look(&registrar),
+            (Registered::Broken(why), true) if why.contains("registry")
+        ));
 
         registrar.write().unwrap();
         registrar.delete().unwrap();

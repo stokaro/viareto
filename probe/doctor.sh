@@ -89,7 +89,7 @@ echo "== a newer file"; echo '{ "schema_version": 99 }' > "$D/settings.json"; pr
 echo "== a browser that is gone, a rule for a profile that is gone"
 echo '{"schema_version":1,"primary":{"type":"browser","browser":"com.example.gone"},"rules":[{"id":"a","name":"Work","matchers":[{"type":"domain","values":["a.example"]}],"target":{"type":"browser","browser":"com.google.Chrome","profile":"Profile 9"}}]}' > "$D/settings.json"; problems $CLI doctor
 echo "== the profiles of Chrome cannot be read"; settings; C="$HOME/Library/Application Support/Google/Chrome"; mkdir -p "$C"; ls "$C" | head -3; chmod 000 "$C"; problems $CLI doctor; chmod 700 "$C"
-echo "== the page in the settings"; settings; echo '{"welcomed":true,"page":"diagnostics"}' > "$D/memory.json"; /usr/bin/open /Applications/Viareto.app; sleep 5; /usr/bin/open /Applications/Viareto.app; sleep 5
+echo "== the page in the settings"; settings; echo '{"welcomed":true,"settings_page":"diagnostics"}' > "$D/memory.json"; /usr/bin/open /Applications/Viareto.app; sleep 5; /usr/bin/open /Applications/Viareto.app; sleep 5
 ax() { osascript -e "tell application \"System Events\" to tell process \"Viareto\" to $1" 2>&1 | cut -c1-1500; }
 ax 'get name of windows'; ax 'get name of every button of toolbar 1 of window 1'
 ax 'click (first button of toolbar 1 of window 1 whose name is "Diagnostics")' | cut -c1-80; sleep 4; screencapture -x pics/page.png

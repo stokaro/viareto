@@ -33,7 +33,7 @@ mod welcome;
 use std::path::PathBuf;
 
 use asking::Asked;
-use viareto_core::checks::Finding;
+use viareto_core::checks::{Finding, Verdict};
 use viareto_core::copied;
 use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
@@ -345,6 +345,7 @@ impl<S: Store> App<S> {
             Signal::Claimed(Ok(())) => {
                 self.attempt = Attempt::None;
                 self.start(Job::LookAtDefault);
+                self.examine();
             }
             Signal::Claimed(Err(problem)) => self.not_claimed(problem),
             Signal::Shortcut { key, closed_menu } => self.shortcut_pressed(&key, closed_menu),
@@ -830,9 +831,14 @@ impl<S: Store> App<S> {
         let Some((window, _)) = &mut self.options else {
             return;
         };
+        let is_lost = finding.verdict == Verdict::Failed;
         let words = window.diagnostics.tested(finding);
         self.draw_options();
         self.effects.push(Effect::Say(Surface::Settings, words));
+        if is_lost {
+            // The checks above can be from before the fault.
+            self.examine();
+        }
     }
 
     /// Draws the window if something in it has changed. Returns whether it

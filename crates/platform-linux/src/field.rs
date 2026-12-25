@@ -823,6 +823,8 @@ impl Field {
                     _ => {}
                 }
                 images::set_tone(sign, *tone);
+                let spoken = tone.spoken().unwrap_or_default();
+                sign.update_property(&[gtk::accessible::Property::Label(spoken)]);
                 now.set(buttons);
             }
             // The shape of the page says that the kinds are the same.

@@ -581,6 +581,21 @@ pub struct Card {
     foot: TextBlock,
 }
 
+/// A note where nothing is wrong looks like the other rows and has only a
+/// green sign. Several of them in green would hide the one with a problem.
+const NOTE: &str = "<InfoBar IsOpen='True' IsClosable='False'>\
+    <InfoBar.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>\
+    <ResourceDictionary x:Key='Light'>\
+    <SolidColorBrush x:Key='InfoBarSuccessSeverityBackgroundBrush' \
+    Color='{ThemeResource CardBackgroundFillColorDefault}'/></ResourceDictionary>\
+    <ResourceDictionary x:Key='Default'>\
+    <SolidColorBrush x:Key='InfoBarSuccessSeverityBackgroundBrush' \
+    Color='{ThemeResource CardBackgroundFillColorDefault}'/></ResourceDictionary>\
+    <ResourceDictionary x:Key='HighContrast'>\
+    <SolidColorBrush x:Key='InfoBarSuccessSeverityBackgroundBrush' \
+    Color='{ThemeResource SystemColorWindowColor}'/></ResourceDictionary>\
+    </ResourceDictionary.ThemeDictionaries></ResourceDictionary></InfoBar.Resources></InfoBar>";
+
 pub const CARD: &str = "<Border Background='{ThemeResource CardBackgroundFillColorDefaultBrush}' \
     BorderBrush='{ThemeResource CardStrokeColorDefaultBrush}' BorderThickness='1' \
     CornerRadius='{ThemeResource ControlCornerRadius}'/>";
@@ -685,9 +700,7 @@ impl Field {
                 Input::Shortcut(Card::new(&recorder.holder.cast()?, false)?, recorder)
             }
             Kinds::Note { .. } => {
-                let bar = InfoBar::new()?;
-                bar.SetIsClosable(false)?;
-                bar.SetIsOpen(true)?;
+                let bar: InfoBar = xaml(NOTE)?;
                 mark(&bar, key)?;
                 let buttons = Buttons::new(surface)?;
                 buttons.holder.SetMargin(Thickness {
@@ -785,7 +798,9 @@ impl Field {
                     Tone::Error => InfoBarSeverity::Error,
                     Tone::Plain | Tone::Secondary | Tone::Info => InfoBarSeverity::Informational,
                 })?;
-                bar.SetIsIconVisible(*tone != Tone::Plain)?;
+                // Without the sign, a text of one line has no height of its own
+                // in the bar, and the buttons cover it.
+                bar.SetIsIconVisible(*tone != Tone::Plain || !buttons.is_empty())?;
                 now.set(&with_state(buttons, row.enabled))
             }
             // The key and the kind of the row were compared before.

@@ -51,6 +51,18 @@ impl Diagnostics {
         if number != self.number {
             return None;
         }
+        // Another default browser takes the meaning from the last test link.
+        let default = findings
+            .iter()
+            .find(|finding| finding.check == Check::DefaultBrowser);
+        let is_old = |test: &Finding| match default.map(|finding| finding.verdict) {
+            Some(Verdict::Passed) => test.fix == Some(Fix::MakeDefault),
+            Some(Verdict::Failed) => test.verdict == Verdict::Passed,
+            _ => false,
+        };
+        if matches!(&self.test, Test::Done(test) if is_old(test)) {
+            self.test = Test::None;
+        }
         self.findings = Some(findings);
         std::mem::take(&mut self.is_awaited).then(|| self.summary())
     }
@@ -137,12 +149,12 @@ impl Diagnostics {
         let send = Button::new(SEND_TEST_LINK, "Send Test Link");
         let (tone, text, fix) = match &self.test {
             Test::None => (
-                Tone::Plain,
+                Tone::Secondary,
                 "Opens a link the way other apps do, and tells you whether it comes to Viareto. \
                  No browser opens.",
                 None,
             ),
-            Test::Running => (Tone::Plain, "The link is on its way…", None),
+            Test::Running => (Tone::Secondary, "The link is on its way…", None),
             Test::Done(finding) => (
                 tone(finding.verdict),
                 finding.text.as_str(),
@@ -201,7 +213,7 @@ const fn tone(verdict: Verdict) -> Tone {
     match verdict {
         Verdict::Passed => Tone::Success,
         Verdict::Failed => Tone::Error,
-        Verdict::NotApplicable => Tone::Plain,
+        Verdict::NotApplicable => Tone::Secondary,
         Verdict::Unknown => Tone::Info,
     }
 }

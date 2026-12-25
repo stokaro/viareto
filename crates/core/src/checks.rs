@@ -325,7 +325,7 @@ fn registration(patient: Patient<'_>) -> Finding {
         ),
         Ok(Availability::Available(Registered::Broken(why))) => finding(
             Verdict::Failed,
-            format!("The system knows Viareto, but it cannot start it for a link: {why}."),
+            format!("The system knows Viareto, but a link may not start it: {why}."),
         )
         .fix(Fix::MakeDefault),
         Ok(Availability::Available(Registered::No)) => {
@@ -700,7 +700,7 @@ pub fn send_test_link(
         return finding(
             Verdict::Failed,
             format!(
-                "The system took the link, but it did not come to Viareto within {} seconds.",
+                "The link was sent, but it did not come to Viareto within {} seconds.",
                 PATIENCE.as_secs()
             ),
         );
