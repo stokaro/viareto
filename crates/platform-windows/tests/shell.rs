@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 35] = [
+    const CASES: [(&str, Uses, Case); 36] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -86,6 +86,11 @@ mod windows {
             a_combination_is_recorded,
         ),
         ("dialogs are answered", Uses::Hands, dialogs_are_answered),
+        (
+            "a panel for files is taken away",
+            Uses::Reader,
+            a_panel_for_files_is_taken_away,
+        ),
         (
             "the window closes only when told",
             Uses::Hands,
@@ -875,6 +880,26 @@ mod windows {
         assert_eq!(bench.changes(), std::slice::from_ref(&nothing));
         assert!(bench.probe.press(SETTINGS, "keys/clear"));
         assert_eq!(bench.changes(), [nothing]);
+    }
+
+    fn a_panel_for_files_is_taken_away(bench: &mut Bench) {
+        let content = form(vec![text("one", "ab")]);
+        bench.open(EDITOR, Content::Form(content.clone()));
+        let mut titles = Vec::new();
+        for (_, dialog) in samples::dialogs() {
+            let Dialog::File(file) = &dialog else {
+                continue;
+            };
+            let title = file.title.clone();
+            bench.update(content.clone(), Some(dialog));
+            assert!(bench.probe.sees(&title, true), "{title} does not come");
+            bench.update(content.clone(), None);
+            assert!(bench.probe.sees(&title, false), "{title} stays");
+            titles.push(title);
+        }
+        assert_eq!(titles.len(), 2);
+        // Nobody has chosen a file.
+        assert_eq!(bench.changes(), []);
     }
 
     fn dialogs_are_answered(bench: &mut Bench) {
@@ -2027,19 +2052,23 @@ mod windows {
             bench.open(surface, samples::content(surface));
             let form = bench.form();
             // The panels for files belong to Windows.
-            let is_own = !matches!(dialog, Dialog::File(_));
+            let panel = match &dialog {
+                Dialog::File(file) => Some(file.title.clone()),
+                _ => None,
+            };
             bench.update(form, Some(dialog));
             bench.probe.wait(Duration::from_millis(700));
             let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
             println!("{}", file.display());
             bench.probe.picture(surface, &file);
-            if is_own {
+            if panel.is_none() {
                 audit(&format!("dialog-{at}"));
             }
-            // A panel for files takes a moment to go away.
             let form = bench.form();
             bench.update(form, None);
-            bench.probe.wait(Duration::from_millis(700));
+            if let Some(title) = panel {
+                assert!(bench.probe.sees(&title, false), "{title} stays");
+            }
         }
         println!("scale {scale}");
     }
