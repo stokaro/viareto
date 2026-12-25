@@ -10,7 +10,7 @@ permissions:
 jobs:
   desktop:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -29,7 +29,12 @@ jobs:
           cache-on-failure: true
       - run: cargo xtask windows-runtime
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/nvda3.ps1
+      - run: mkdir -p pics/held
+        shell: bash
+      - run: cargo test -p viareto-platform-windows --all-features --test shell -- next question
+        env:
+          VIARETO_TEST_PICTURES: ${{ github.workspace }}/pics/held
+          ROUNDS: "80"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

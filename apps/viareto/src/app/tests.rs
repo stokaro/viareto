@@ -56,8 +56,6 @@ struct Bench {
     each: Option<Frame>,
     /// What the shell got ready without showing it.
     prepared: Vec<Picker>,
-    /// What a screen reader was asked to say.
-    said: Vec<(Surface, String)>,
     options: Option<Frame>,
     welcome: Option<Frame>,
     editor: Option<Frame>,
@@ -134,7 +132,6 @@ impl Bench {
             picker: None,
             each: None,
             prepared: Vec::new(),
-            said: Vec::new(),
             options: None,
             welcome: None,
             editor: None,
@@ -224,7 +221,6 @@ impl Bench {
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
                 Effect::Size(_) => {}
-                Effect::Say(surface, words) => self.said.push((surface, words)),
                 Effect::Prepare(picker) => self.prepared.push(*picker),
             }
         }
@@ -1193,9 +1189,6 @@ fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
         },
     );
     assert_eq!(names(&bench)[..2], ["Safari", "Firefox"]);
-    // The line keeps the keyboard, so a screen reader hears it from here.
-    let place = format!("Safari, 1 of {}", before.len());
-    assert_eq!(bench.said, [(Surface::Settings, place)]);
     bench.set("shown/browser:chrome/on", Change::Switched(false));
     assert!(
         !bench

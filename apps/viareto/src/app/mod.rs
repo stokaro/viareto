@@ -121,8 +121,6 @@ pub enum Effect {
     OpenMenu,
     /// The sizes for the windows, before the first one opens.
     Size(Vec<(Surface, Extent)>),
-    /// For a screen reader, see [`viareto_ui_model::Shell::say`].
-    Say(Surface, String),
     /// For the log. The user sees it in the menu as well.
     Tell(String),
     Quit,
@@ -904,35 +902,11 @@ impl<S: Store> App<S> {
         self.read_history();
         self.draw_history();
         let is_drawn = self.draw_options();
-        if let Change::Moved { item, .. } = change
-            && is_drawn
-        {
-            self.say_place(key, item);
-        }
         // The control has changed on the screen already. When the setting has
         // not, the window has to go back to it. A text field is different: it
         // keeps what the user types.
         if changes_itself(change) && !is_drawn {
             self.show_options_again();
-        }
-    }
-
-    /// Tells the new place of an item that the user has moved. Its line keeps
-    /// the keyboard, so a screen reader has nothing to say on its own.
-    fn say_place(&mut self, list: &Key, item: &Key) {
-        let Some((_, screen)) = &self.options else {
-            return;
-        };
-        let Content::Form(form) = &screen.frame().content else {
-            return;
-        };
-        let Some(items) = form.items(list) else {
-            return;
-        };
-        let all = &items.items;
-        if let Some(at) = all.iter().position(|other| other.key == *item) {
-            let words = format!("{}, {} of {}", all[at].label, at + 1, all.len());
-            self.effects.push(Effect::Say(Surface::Settings, words));
         }
     }
 

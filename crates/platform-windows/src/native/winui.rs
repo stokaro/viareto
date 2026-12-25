@@ -1440,138 +1440,6 @@ impl windows_core::RuntimeType for AutomationHeadingLevel {
     );
 }
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct AutomationNotificationKind(pub i32);
-impl AutomationNotificationKind {
-    pub const ItemAdded: Self = Self(0);
-    pub const ItemRemoved: Self = Self(1);
-    pub const ActionCompleted: Self = Self(2);
-    pub const ActionAborted: Self = Self(3);
-    pub const Other: Self = Self(4);
-}
-impl windows_core::imp::TypeKind for AutomationNotificationKind {
-    type TypeKind = windows_core::imp::CopyType;
-}
-impl windows_core::RuntimeType for AutomationNotificationKind {
-    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"enum(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind;i4)",
-    );
-    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind",
-    );
-}
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct AutomationNotificationProcessing(pub i32);
-impl AutomationNotificationProcessing {
-    pub const ImportantAll: Self = Self(0);
-    pub const ImportantMostRecent: Self = Self(1);
-    pub const All: Self = Self(2);
-    pub const MostRecent: Self = Self(3);
-    pub const CurrentThenMostRecent: Self = Self(4);
-}
-impl windows_core::imp::TypeKind for AutomationNotificationProcessing {
-    type TypeKind = windows_core::imp::CopyType;
-}
-impl windows_core::RuntimeType for AutomationNotificationProcessing {
-    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"enum(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing;i4)",
-    );
-    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing",
-    );
-}
-#[repr(transparent)]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AutomationPeer(windows_core::IUnknown);
-windows_core::imp::interface_hierarchy!(
-    AutomationPeer,
-    windows_core::IUnknown,
-    windows_core::IInspectable
-);
-windows_core::imp::required_hierarchy!(AutomationPeer, DependencyObject);
-impl AutomationPeer {
-    pub fn GetAutomationId(&self) -> windows_core::Result<windows_core::HSTRING> {
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(self).GetAutomationId)(
-                windows_core::Interface::as_raw(self),
-                &mut result__,
-            )
-            .map(|| core::mem::transmute(result__))
-        }
-    }
-    pub fn SetFocus(&self) -> windows_core::Result<()> {
-        unsafe {
-            (windows_core::Interface::vtable(self).SetFocus)(windows_core::Interface::as_raw(self))
-                .ok()
-        }
-    }
-    pub fn GetParent(&self) -> windows_core::Result<Self> {
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(self).GetParent)(
-                windows_core::Interface::as_raw(self),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-    pub fn GetFocusedElement(&self) -> windows_core::Result<windows_core::IInspectable> {
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(self).GetFocusedElement)(
-                windows_core::Interface::as_raw(self),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-    pub fn RaiseNotificationEvent(
-        &self,
-        notificationkind: AutomationNotificationKind,
-        notificationprocessing: AutomationNotificationProcessing,
-        displaystring: &windows_core::HSTRING,
-        activityid: &windows_core::HSTRING,
-    ) -> windows_core::Result<()> {
-        unsafe {
-            (windows_core::Interface::vtable(self).RaiseNotificationEvent)(
-                windows_core::Interface::as_raw(self),
-                notificationkind,
-                notificationprocessing,
-                core::mem::transmute_copy(displaystring),
-                core::mem::transmute_copy(activityid),
-            )
-            .ok()
-        }
-    }
-    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
-        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).DispatcherQueue)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-}
-impl windows_core::RuntimeType for AutomationPeer {
-    const SIGNATURE: windows_core::imp::ConstBuffer =
-        windows_core::imp::ConstBuffer::for_class::<Self, IAutomationPeer>();
-}
-unsafe impl windows_core::Interface for AutomationPeer {
-    type Vtable = <IAutomationPeer as windows_core::Interface>::Vtable;
-    const IID: windows_core::GUID = <IAutomationPeer as windows_core::Interface>::IID;
-    const INSPECTABLE: bool = true;
-}
-impl windows_core::RuntimeName for AutomationPeer {
-    const NAME: &'static str = "Microsoft.UI.Xaml.Automation.Peers.AutomationPeer";
-}
-unsafe impl Send for AutomationPeer {}
-unsafe impl Sync for AutomationPeer {}
-#[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AutomationProperties(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
@@ -1580,22 +1448,6 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl AutomationProperties {
-    pub fn SetAcceleratorKey<P0>(
-        element: P0,
-        value: &windows_core::HSTRING,
-    ) -> windows_core::Result<()>
-    where
-        P0: windows_core::Param<DependencyObject>,
-    {
-        Self::IAutomationPropertiesStatics(|this| unsafe {
-            (windows_core::Interface::vtable(this).SetAcceleratorKey)(
-                windows_core::Interface::as_raw(this),
-                element.param().abi(),
-                core::mem::transmute_copy(value),
-            )
-            .ok()
-        })
-    }
     pub fn GetAutomationId<P0>(element: P0) -> windows_core::Result<windows_core::HSTRING>
     where
         P0: windows_core::Param<DependencyObject>,
@@ -4250,6 +4102,18 @@ impl CheckBox {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn IsChecked(&self) -> windows_core::Result<bool> {
+        let this = &windows_core::Interface::cast::<IToggleButton>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IsChecked)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+            .and_then(|r__: windows_reference::IReference<bool>| r__.Value())
         }
     }
     pub fn SetIsChecked(&self, value: Option<bool>) -> windows_core::Result<()> {
@@ -11018,132 +10882,6 @@ unsafe impl Send for FrameworkElement {}
 unsafe impl Sync for FrameworkElement {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FrameworkElementAutomationPeer(windows_core::IUnknown);
-windows_core::imp::interface_hierarchy!(
-    FrameworkElementAutomationPeer,
-    windows_core::IUnknown,
-    windows_core::IInspectable
-);
-windows_core::imp::required_hierarchy!(
-    FrameworkElementAutomationPeer,
-    AutomationPeer,
-    DependencyObject
-);
-impl FrameworkElementAutomationPeer {
-    pub fn GetAutomationId(&self) -> windows_core::Result<windows_core::HSTRING> {
-        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).GetAutomationId)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .map(|| core::mem::transmute(result__))
-        }
-    }
-    pub fn SetFocus(&self) -> windows_core::Result<()> {
-        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
-        unsafe {
-            (windows_core::Interface::vtable(this).SetFocus)(windows_core::Interface::as_raw(this))
-                .ok()
-        }
-    }
-    pub fn GetParent(&self) -> windows_core::Result<AutomationPeer> {
-        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).GetParent)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-    pub fn GetFocusedElement(&self) -> windows_core::Result<windows_core::IInspectable> {
-        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).GetFocusedElement)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-    pub fn RaiseNotificationEvent(
-        &self,
-        notificationkind: AutomationNotificationKind,
-        notificationprocessing: AutomationNotificationProcessing,
-        displaystring: &windows_core::HSTRING,
-        activityid: &windows_core::HSTRING,
-    ) -> windows_core::Result<()> {
-        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
-        unsafe {
-            (windows_core::Interface::vtable(this).RaiseNotificationEvent)(
-                windows_core::Interface::as_raw(this),
-                notificationkind,
-                notificationprocessing,
-                core::mem::transmute_copy(displaystring),
-                core::mem::transmute_copy(activityid),
-            )
-            .ok()
-        }
-    }
-    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
-        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).DispatcherQueue)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-    pub fn CreatePeerForElement<P0>(element: P0) -> windows_core::Result<AutomationPeer>
-    where
-        P0: windows_core::Param<UIElement>,
-    {
-        Self::IFrameworkElementAutomationPeerStatics(|this| unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).CreatePeerForElement)(
-                windows_core::Interface::as_raw(this),
-                element.param().abi(),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        })
-    }
-    fn IFrameworkElementAutomationPeerStatics<
-        R,
-        F: FnOnce(&IFrameworkElementAutomationPeerStatics) -> windows_core::Result<R>,
-    >(
-        callback: F,
-    ) -> windows_core::Result<R> {
-        static SHARED: windows_core::imp::FactoryCache<
-            FrameworkElementAutomationPeer,
-            IFrameworkElementAutomationPeerStatics,
-        > = windows_core::imp::FactoryCache::new();
-        SHARED.call(callback)
-    }
-}
-impl windows_core::RuntimeType for FrameworkElementAutomationPeer {
-    const SIGNATURE: windows_core::imp::ConstBuffer =
-        windows_core::imp::ConstBuffer::for_class::<Self, IFrameworkElementAutomationPeer>();
-}
-unsafe impl windows_core::Interface for FrameworkElementAutomationPeer {
-    type Vtable = <IFrameworkElementAutomationPeer as windows_core::Interface>::Vtable;
-    const IID: windows_core::GUID =
-        <IFrameworkElementAutomationPeer as windows_core::Interface>::IID;
-    const INSPECTABLE: bool = true;
-}
-impl windows_core::RuntimeName for FrameworkElementAutomationPeer {
-    const NAME: &'static str = "Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer";
-}
-unsafe impl Send for FrameworkElementAutomationPeer {}
-unsafe impl Sync for FrameworkElementAutomationPeer {}
-#[repr(transparent)]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneralTransform(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     GeneralTransform,
@@ -13063,83 +12801,6 @@ pub struct IAutoSuggestBoxTextChangedEventArgs_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
-    IAutomationPeer,
-    IAutomationPeer_Vtbl,
-    0xe51d3e4e_34f0_568c_999f_6277e2afe6d7,
-    b"Microsoft.UI.Xaml.Automation.Peers.IAutomationPeer"
-);
-#[repr(C)]
-pub struct IAutomationPeer_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-    EventsSource: usize,
-    SetEventsSource: usize,
-    GetPattern: usize,
-    RaiseAutomationEvent: usize,
-    RaisePropertyChangedEvent: usize,
-    GetAcceleratorKey: usize,
-    GetAccessKey: usize,
-    GetAutomationControlType: usize,
-    pub GetAutomationId: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-    GetBoundingRectangle: usize,
-    GetChildren: usize,
-    Navigate: usize,
-    GetClassName: usize,
-    GetClickablePoint: usize,
-    GetHelpText: usize,
-    GetItemStatus: usize,
-    GetItemType: usize,
-    GetLabeledBy: usize,
-    GetLocalizedControlType: usize,
-    GetName: usize,
-    GetOrientation: usize,
-    HasKeyboardFocus: usize,
-    IsContentElement: usize,
-    IsControlElement: usize,
-    IsEnabled: usize,
-    IsKeyboardFocusable: usize,
-    IsOffscreen: usize,
-    IsPassword: usize,
-    IsRequiredForForm: usize,
-    pub SetFocus: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
-    pub GetParent: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-    InvalidatePeer: usize,
-    GetPeerFromPoint: usize,
-    GetElementFromPoint: usize,
-    pub GetFocusedElement: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-    GetLiveSetting: usize,
-    ShowContextMenu: usize,
-    GetControlledPeers: usize,
-    GetAnnotations: usize,
-    SetParent: usize,
-    RaiseTextEditTextChangedEvent: usize,
-    GetPositionInSet: usize,
-    GetSizeOfSet: usize,
-    GetLevel: usize,
-    RaiseStructureChangedEvent: usize,
-    GetLandmarkType: usize,
-    GetLocalizedLandmarkType: usize,
-    IsPeripheral: usize,
-    IsDataValidForForm: usize,
-    GetFullDescription: usize,
-    GetCulture: usize,
-    pub RaiseNotificationEvent: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        AutomationNotificationKind,
-        AutomationNotificationProcessing,
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-}
-windows_core::imp::define_winrt_interface!(
     IAutomationProperties,
     IAutomationProperties_Vtbl,
     0x525c6a71_dd8a_52a0_977b_db1b02f8e896,
@@ -13160,11 +12821,7 @@ pub struct IAutomationPropertiesStatics_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     AcceleratorKeyProperty: usize,
     GetAcceleratorKey: usize,
-    pub SetAcceleratorKey: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
+    SetAcceleratorKey: usize,
     AccessKeyProperty: usize,
     GetAccessKey: usize,
     SetAccessKey: usize,
@@ -14429,32 +14086,6 @@ pub struct IFrameworkElement_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
-    IFrameworkElementAutomationPeer,
-    IFrameworkElementAutomationPeer_Vtbl,
-    0x7dab4f24_605c_51cb_87db_3eed1b9fb37b,
-    b"Microsoft.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeer"
-);
-#[repr(C)]
-pub struct IFrameworkElementAutomationPeer_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-}
-windows_core::imp::define_winrt_interface!(
-    IFrameworkElementAutomationPeerStatics,
-    IFrameworkElementAutomationPeerStatics_Vtbl,
-    0x081f6fbe_6500_528a_a506_f5a4d41ddf6c,
-    b"Microsoft.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics"
-);
-#[repr(C)]
-pub struct IFrameworkElementAutomationPeerStatics_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-    FromElement: usize,
-    pub CreatePeerForElement: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-}
-windows_core::imp::define_winrt_interface!(
     IGeneralTransform,
     IGeneralTransform_Vtbl,
     0x04eedeeb_31e5_54c0_ae3f_8bd06645d339,
@@ -15608,7 +15239,11 @@ pub struct IPropertyValueStatics_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     CreateChar16: usize,
-    CreateBoolean: usize,
+    pub CreateBoolean: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        bool,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub CreateString: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -16262,7 +15897,10 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IToggleButton_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    IsChecked: usize,
+    pub IsChecked: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub SetIsChecked: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -16280,7 +15918,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IToggleMenuFlyoutItem_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    IsChecked: usize,
+    pub IsChecked:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     pub SetIsChecked:
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
@@ -30199,6 +29838,17 @@ impl PropertyValue {
             .and_then(|| windows_core::imp::from_abi(result__))
         })
     }
+    pub fn CreateBoolean(value: bool) -> windows_core::Result<windows_core::IInspectable> {
+        Self::IPropertyValueStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateBoolean)(
+                windows_core::Interface::as_raw(this),
+                value,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
     pub fn CreateString(
         value: &windows_core::HSTRING,
     ) -> windows_core::Result<windows_core::IInspectable> {
@@ -36060,6 +35710,16 @@ impl ToggleMenuFlyoutItem {
                 token__,
                 windows_core::Interface::vtable(this).RemoveClick,
             ))
+        }
+    }
+    pub fn IsChecked(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsChecked)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetIsChecked(&self, value: bool) -> windows_core::Result<()> {

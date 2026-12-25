@@ -159,7 +159,6 @@ mod mac {
                     Effect::Tell(message) => println!("told: {message}"),
                     // AppKit keeps the sizes itself.
                     Effect::Size(_) => {}
-                    Effect::Say(surface, words) => MacShell.say(surface, &words),
                     Effect::Quit => {}
                 }
             }

@@ -1264,9 +1264,11 @@ mod windows {
         let chooses = |bench: &mut Bench| {
             WindowsShell.hide(EDITOR);
             bench.settle();
+            eprintln!("  -- shows the other");
             WindowsShell.show(other.frame());
             bench.probe.wait(Duration::from_millis(500));
             bench.signals();
+            eprintln!("  -- key");
             probe::keys(&[DIGIT_1]);
             bench.settle();
             let is_choice =
@@ -2048,7 +2050,8 @@ mod windows {
             _ => {}
         }
         let mut failed = 0;
-        for (name, uses, case) in CASES {
+        let rounds: usize = std::env::var("ROUNDS").ok().and_then(|it| it.parse().ok()).unwrap_or(1);
+        for (name, uses, case) in (0..rounds).flat_map(|_| CASES) {
             if !arguments.iter().all(|part| name.contains(part)) {
                 continue;
             }

@@ -85,27 +85,6 @@ fn button(surface: Surface, role: ButtonRole) -> Option<Key> {
     })
 }
 
-/// Lets a screen reader say something that has happened in the window. The
-/// words come from the control with the keyboard, because the window itself
-/// is nothing that a reader knows.
-pub fn say(surface: Surface, words: &str) -> Result<()> {
-    let Some(root) = with(|state| {
-        let mut windows = state.windows.iter();
-        let window = windows.find(|window| window.frame.surface == surface)?;
-        Some(window.root.clone())
-    }) else {
-        return Ok(());
-    };
-    let focus = FocusManager::GetFocusedElementWithRoot(&root.XamlRoot()?)?;
-    let peer = FrameworkElementAutomationPeer::CreatePeerForElement(&focus.cast::<UIElement>()?)?;
-    peer.RaiseNotificationEvent(
-        AutomationNotificationKind::ActionCompleted,
-        AutomationNotificationProcessing::All,
-        &text(words),
-        &text("said"),
-    )
-}
-
 /// Takes a window out of the state. While it is out, its controls report
 /// nothing, so the shell can change them.
 fn take(surface: Surface) -> Option<Window> {

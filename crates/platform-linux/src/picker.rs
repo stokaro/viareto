@@ -586,7 +586,12 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
             .build();
         face.append(&text);
     }
-    let keys = entry.keys();
+    let keys: Vec<String> = entry
+        .digit
+        .into_iter()
+        .chain(entry.letter)
+        .map(|key| key.to_uppercase().to_string())
+        .collect();
     let hint = gtk::Label::builder()
         .label(keys.join("  "))
         .css_classes(["caption", "dim-label"])
@@ -599,10 +604,8 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
         .tooltip_text(&entry.label)
         .build();
     name(&button, &entry.key);
+    // The screen reader does not need the keys in the name.
     label(&button, &entry.label);
-    // A screen reader says the keys after the name.
-    let spoken = keys.join(", ");
-    button.update_property(&[gtk::accessible::Property::Description(&spoken)]);
     let key = entry.key.clone();
     button.connect_clicked(move |_| press_with(SURFACE, &key, keys::held()));
     if !entry.menu.is_empty() {

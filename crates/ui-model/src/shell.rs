@@ -178,11 +178,6 @@ pub trait Shell {
     /// Opens the menu of the tray, wherever the user is.
     fn open_menu(&self) {}
 
-    /// A screen reader says these words now, after what it is saying. They
-    /// are about something that the user did in this window, and that nobody
-    /// hears otherwise.
-    fn say(&self, _surface: Surface, _words: &str) {}
-
     /// Takes no more links from the system, because the program ends soon.
     /// Those that have come already are reported.
     fn close(&self) {}

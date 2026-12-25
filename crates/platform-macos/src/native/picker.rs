@@ -719,9 +719,12 @@ fn cell(
         unsafe { button.setMenu(Some(&context)) };
     }
 
-    let keys = entry.keys();
-    // Without it the tooltip is the help, and that is the name once more.
-    button.setAccessibilityHelp(Some(&text(&keys.join(", "))));
+    let keys: Vec<String> = entry
+        .digit
+        .into_iter()
+        .chain(entry.letter)
+        .map(|key| key.to_uppercase().to_string())
+        .collect();
     let inside = stack(NSUserInterfaceLayoutOrientation::Vertical, 2.0, mtm);
     inside.setAlignment(NSLayoutAttribute::CenterX);
     inside.setEdgeInsets(NSEdgeInsets {
@@ -732,7 +735,7 @@ fn cell(
     });
     inside.addArrangedSubview(&button);
     let hint = small(&keys.join("  "), mtm);
-    // The screen reader has the keys already.
+    // The screen reader has the name already.
     hint.setAccessibilityElement(false);
     inside.addArrangedSubview(&hint);
 

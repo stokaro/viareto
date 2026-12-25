@@ -93,11 +93,6 @@ impl Shell for LinuxShell {
         shell::on_main(|| tray_menu::open(shell::with(|state| state.token.take())));
     }
 
-    fn say(&self, surface: Surface, words: &str) {
-        let words = words.to_owned();
-        shell::on_main(move || window::say(surface, &words));
-    }
-
     fn close(&self) {
         shell::on_main(shell::close);
     }

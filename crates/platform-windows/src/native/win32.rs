@@ -116,9 +116,14 @@ fn handle(window: u64) -> HWND {
 
 /// Brings a window to the front and gives it the keyboard. The system permits
 /// it to a program that the user has just used.
-pub fn to_front(window: u64) {
+pub fn front() -> u64 {
+    // SAFETY: probe only
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as usize as u64 }
+}
+
+pub fn to_front(window: u64) -> bool {
     // SAFETY: the function takes any handle.
-    let _ = unsafe { SetForegroundWindow(handle(window)) };
+    unsafe { SetForegroundWindow(handle(window)) }.as_bool()
 }
 
 /// Whether somebody can see the windows of this process. A service has a

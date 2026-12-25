@@ -192,18 +192,6 @@ impl Form {
         }
     }
 
-    /// The list in the row with this key.
-    pub fn items(&self, key: &Key) -> Option<&Items> {
-        let sections = self.pages.iter().flat_map(|page| &page.sections);
-        let row = sections
-            .flat_map(|section| &section.rows)
-            .find(|row| row.key == *key)?;
-        match &row.control {
-            Control::Items(items) => Some(items),
-            _ => None,
-        }
-    }
-
     /// The rows that have every word of the text, in any order and also as a
     /// part of a longer word. Those with all of them in the label come first.
     /// The other places are the words of the row, the title of its section and
