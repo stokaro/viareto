@@ -16,7 +16,7 @@ const SHARED: &str = "crates/system/linux";
 /// Where KDE looks for the programs of its share menu.
 const SHARE_MENU: &str = "usr/share/kpackage/Purpose";
 const OWN: &str = "release/linux";
-const SYMBOL: &str = "crates/platform-linux/icons/com.stokaro.viareto-outline-symbolic.svg";
+const SYMBOL: &str = "crates/platform-linux/icons/com.stokaro.viareto.outline-symbolic.svg";
 /// No mail arrives there. The packages name the page for problems.
 const MAINTAINER: &str = "Stokaro <stokaro@users.noreply.github.com>";
 const HOME: &str = "https://github.com/stokaro/viareto";
