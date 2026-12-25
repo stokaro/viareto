@@ -25,13 +25,30 @@ pub fn is_built(key: &str, platform: Platform) -> bool {
 }
 
 /// What Viareto does and the reference does not. It is no part of parity.
-pub const BEYOND: &[Feature] = &[Feature {
-    key: "picker.waiting-links",
-    area: Area::Picker,
-    title: "Answer all waiting links in one window",
-    reference: "Links that arrive before the first one has an answer stand in one list with check marks. One choice opens all of them or a part, and another window gives each link a destination of its own. What has no answer yet is in the menu, also after a restart.",
-    platforms: everywhere(shared(185)),
-}];
+pub const BEYOND: &[Feature] = &[
+    Feature {
+        key: "picker.waiting-links",
+        area: Area::Picker,
+        title: "Answer all waiting links in one window",
+        reference: "Links that arrive before the first one has an answer stand in one list with check marks. One choice opens all of them or a part, and another window gives each link a destination of its own. What has no answer yet is in the menu, also after a restart.",
+        platforms: everywhere(shared(185)),
+    },
+    Feature {
+        key: "picker.unasked",
+        area: Area::Picker,
+        title: "Leave the keyboard to a user who types",
+        reference: "When a program opens a link that nobody has clicked, the picker appears without the keyboard, so the text that the user types goes on to their window and chooses no browser. A click or the menu gives the picker the keyboard.",
+        platforms: [
+            built(
+                "A panel that is not the key window; Viareto gives the front back to the app that had it",
+            ),
+            built("A window that is shown without activation"),
+            built(
+                "A window with no user time on X11. On Wayland every new window gets the keyboard, so the picker takes no key until nobody has typed for a second, and that text is lost",
+            ),
+        ],
+    },
+];
 
 pub const FEATURES: &[Feature] = &[
     Feature {

@@ -14,8 +14,9 @@ use crate::dialog::{Front, Opens, Stage};
 use crate::field::{Buttons, IN_BAR, Late};
 use crate::form::Body;
 use crate::images;
-use crate::native::win32;
 use crate::native::winui::*;
+use crate::native::{tray, win32};
+use crate::picker;
 use crate::search::Finder;
 use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
@@ -92,27 +93,27 @@ fn button(surface: Surface, role: ButtonRole) -> Option<Key> {
 
 /// Lets a screen reader say something that has happened in the window. The
 /// words come from the control with the keyboard, because the window itself
-/// is nothing that a reader knows. A picker without the keyboard has none, and
-/// its first browser stands in.
+/// is nothing that a reader knows. A reader passes over an app that is not in
+/// front, but reads the messages of the system.
 pub fn say(surface: Surface, words: &str) -> Result<()> {
-    let Some((root, first)) = with(|state| {
+    if surface == Surface::Picker && picker::is_quiet() {
+        tray::tell_reader(words);
+        return Ok(());
+    }
+    let Some(root) = with(|state| {
         if surface == Surface::Picker {
             let panel = state.picker.as_ref()?;
             panel.frame.as_ref()?;
-            return Some((panel.root().clone(), panel.first()));
+            return Some(panel.root().clone());
         }
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
-        Some((window.root.clone(), None))
+        Some(window.root.clone())
     }) else {
         return Ok(());
     };
-    let focus = FocusManager::GetFocusedElementWithRoot(&root.XamlRoot()?);
-    let speaker = focus.and_then(|focus| focus.cast()).ok().or(first);
-    let Some(speaker) = speaker else {
-        return Ok(());
-    };
-    let peer = FrameworkElementAutomationPeer::CreatePeerForElement::<&UIElement>(&speaker)?;
+    let focus = FocusManager::GetFocusedElementWithRoot(&root.XamlRoot()?)?;
+    let peer = FrameworkElementAutomationPeer::CreatePeerForElement(&focus.cast::<UIElement>()?)?;
     peer.RaiseNotificationEvent(
         AutomationNotificationKind::ActionCompleted,
         AutomationNotificationProcessing::All,

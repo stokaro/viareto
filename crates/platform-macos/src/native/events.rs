@@ -281,8 +281,7 @@ impl Delegate {
         }
         let other = self.ivars().borrow().other.clone();
         if let Some(other) = other {
-            let done = other.activateWithOptions(NSApplicationActivationOptions::empty());
-            eprintln!("given back: {done}");
+            other.activateWithOptions(NSApplicationActivationOptions::empty());
         }
     }
 
@@ -309,13 +308,6 @@ impl Delegate {
         } else {
             self.sender(process)
         };
-        eprintln!(
-            "arrived from {process:?} {:?}, front {:?} own {:?}, clicked {clicked}, active {}",
-            process.and_then(program),
-            self.ivars().borrow().other.as_ref().and_then(|app| app.localizedName()).map(|it| it.to_string()),
-            self.ivars().borrow().own.map(|own| own.elapsed()),
-            NSApplication::sharedApplication(self.mtm()).isActive(),
-        );
         if !clicked {
             self.ivars().borrow_mut().unasked = Some(Instant::now());
             self.give_back();
