@@ -131,7 +131,17 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
             Ok(())
         },
     ))?;
-    notifier.Show(&toast)?;
+    let started = *STARTED.get_or_init(std::time::Instant::now);
+    let words = notice.title.clone();
+    toast.Dismissed(&TypedEventHandler::new(
+        move |_: Ref<'_, ToastNotification>, event: Ref<'_, windows::UI::Notifications::ToastDismissedEventArgs>| {
+            eprintln!("{:?} dismissed {words}: {:?}", started.elapsed(), event.ok()?.Reason());
+            Ok(())
+        },
+    ))?;
+    let shown = notifier.Show(&toast);
+    eprintln!("{:?} show {} {}: {shown:?}", started.elapsed(), notice.key, notice.title);
+    shown?;
     // The handlers go with the object.
     with(|state| {
         state.notices.retain(|(shown, _)| *shown != notice.key);
@@ -139,6 +149,8 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
     });
     Ok(Ok(()))
 }
+
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// Windows says it on a thread of its own.
 fn pressed(notice: Key, button: &str) {
@@ -163,6 +175,7 @@ pub fn withdraw(notice: &Key) {
 }
 
 fn remove(notice: &Key) -> Result<()> {
+    eprintln!("remove {notice}");
     let tag = HSTRING::from(notice.as_str());
     ToastNotificationManager::History()?.RemoveGroupedTagWithId(&tag, GROUP, APP)
 }
