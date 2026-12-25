@@ -625,7 +625,7 @@ mod tests {
                 let _ = sender.send(click);
             })
         });
-        let text = r#"{"version":4,"command":["primary","--json"],"input":"ü\n"}"#;
+        let text = r#"{"version":5,"command":["primary","--json"],"input":"ü\n"}"#;
         let answer = call(folder.path(), text).unwrap();
         assert_eq!(
             (answer.status, &*answer.output, &*answer.problem),
@@ -644,7 +644,7 @@ mod tests {
                 "\"/Library/Application Support/Viareto/run/{SOCKET}\""
             )));
         }
-        assert!(call(folder.path(), &text.replace(":4,", ":3,")).is_err());
+        assert!(call(folder.path(), &text.replace(":5,", ":4,")).is_err());
         assert!(clicks.try_recv().is_err());
         // Clicks go on as before.
         let sent = click("https://a.example/");
@@ -656,7 +656,7 @@ mod tests {
     fn a_command_is_refused_where_nobody_answers() {
         let folder = tempfile::tempdir().unwrap();
         let clicks = resident(folder.path());
-        let text = r#"{"version":4,"command":["primary"]}"#;
+        let text = r#"{"version":5,"command":["primary"]}"#;
         assert!(call(folder.path(), text).is_err());
         assert!(clicks.try_recv().is_err());
     }

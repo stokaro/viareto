@@ -518,6 +518,10 @@ impl Panel {
         &self.root
     }
 
+    pub fn first(&self) -> Option<UIElement> {
+        self.cells.first()?.cast().ok()
+    }
+
     fn control(&self, spot: Spot) -> Result<Option<Control>> {
         match (spot, &self.links) {
             (Spot::Entry(at), _) => {

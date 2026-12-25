@@ -165,6 +165,16 @@ fn the_picker_is_quiet_until_the_user_wants_it() {
     assert!(is_quiet(&bench));
     bench.press(Surface::TrayMenu, "waiting", &[]);
     assert!(!is_quiet(&bench));
+    bench.escape();
+
+    // The keys can reach a single one through the menu.
+    let mut bench = Bench::asking();
+    bench.arrive(&[A]);
+    assert_eq!(bench.reminder().as_deref(), Some("Show 1 Waiting Link…"));
+    bench.press(Surface::TrayMenu, "waiting", &[]);
+    assert!(!is_quiet(&bench));
+    assert_eq!(bench.reminder(), None);
+    bench.arrive(&[B]);
     bench.check(A, false);
     bench.choose("browser:firefox");
     assert!(!is_quiet(&bench), "the rest of what the user answers");

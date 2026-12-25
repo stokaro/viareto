@@ -92,22 +92,27 @@ fn button(surface: Surface, role: ButtonRole) -> Option<Key> {
 
 /// Lets a screen reader say something that has happened in the window. The
 /// words come from the control with the keyboard, because the window itself
-/// is nothing that a reader knows.
+/// is nothing that a reader knows. A picker without the keyboard has none, and
+/// its first browser stands in.
 pub fn say(surface: Surface, words: &str) -> Result<()> {
-    let Some(root) = with(|state| {
+    let Some((root, first)) = with(|state| {
         if surface == Surface::Picker {
             let panel = state.picker.as_ref()?;
             panel.frame.as_ref()?;
-            return Some(panel.root().clone());
+            return Some((panel.root().clone(), panel.first()));
         }
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
-        Some(window.root.clone())
+        Some((window.root.clone(), None))
     }) else {
         return Ok(());
     };
-    let focus = FocusManager::GetFocusedElementWithRoot(&root.XamlRoot()?)?;
-    let peer = FrameworkElementAutomationPeer::CreatePeerForElement(&focus.cast::<UIElement>()?)?;
+    let focus = FocusManager::GetFocusedElementWithRoot(&root.XamlRoot()?);
+    let speaker = focus.and_then(|focus| focus.cast()).ok().or(first);
+    let Some(speaker) = speaker else {
+        return Ok(());
+    };
+    let peer = FrameworkElementAutomationPeer::CreatePeerForElement::<&UIElement>(&speaker)?;
     peer.RaiseNotificationEvent(
         AutomationNotificationKind::ActionCompleted,
         AutomationNotificationProcessing::All,

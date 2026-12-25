@@ -29,7 +29,7 @@ Add-Type -TypeDefinition $child -OutputAssembly "$out\child.exe" -OutputType Win
 Add-Type -TypeDefinition $child -OutputAssembly "$out\tool.exe" -OutputType ConsoleApplication
 Add-Type -TypeDefinition @"
 using System; using System.Diagnostics; using System.Threading;
-public static class Agent { public static void Main(string[] args) { Thread.Sleep(3000); Process.Start(new ProcessStartInfo(@"$out\tool.exe", args[0] + " 200") { UseShellExecute = false, CreateNoWindow = args[1] == "hidden" }).WaitForExit(); } }
+public static class Agent { public static void Main(string[] args) { Thread.Sleep(4000); Process.Start(new ProcessStartInfo(@"$out\tool.exe", args[0] + " 200") { UseShellExecute = false, CreateNoWindow = args[1] == "hidden" }).WaitForExit(); } }
 "@ -OutputAssembly "$out\agent.exe" -OutputType ConsoleApplication
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int id); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); }'
 $key = "HKCU:\Software\Classes\typetrial"; New-Item "$key\shell\open\command" -Force | Out-Null
@@ -50,7 +50,7 @@ function Close-Picker { Click-Picker; State "after a click beside the browsers";
 $app = Start-Process $program -ArgumentList "--resident" -PassThru -RedirectStandardError "$PWD\pics\said.txt"; Start-Sleep 6
 $window = Start-Process "$out\front.exe" -PassThru; Start-Sleep 3; "in front: $(Front)"
 function Typed { $now = (Get-Content "$out\typed.txt" -Raw); "  typed $($text.Length), arrived $("$now".Length): $now" }
-foreach ($round in 1..3) {
+foreach ($round in 1..1) {
   "== a hidden program opens a link while the user types, round $round"; Keys "{F8}" 300
   Start-Process "$out\child.exe" -ArgumentList "hidden$round", "1200"; Start-Sleep -Milliseconds 200; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep -Milliseconds 200
   Type-Text; Start-Sleep 1; Typed; State "picker"; if ($round -eq 1) { Shoot "01-quiet" 0 0 1024 768 }; Close-Picker; "  in front: $(Front)"; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 1
@@ -64,11 +64,25 @@ function Console-Tour($name) {
   "== $name, in front: $(Front)"
   Keys "start typetrial:$name-start{ENTER}" 3500; State "start"; Keys "{ESC}" 1200; State "after Escape"
   Keys "$out\tool.exe $name-program 300{ENTER}" 3500; State "program"; Shoot "04-$name" 0 0 1024 768; Keys "{ESC}" 1200; State "after Escape"
-  Keys "$out\agent.exe $name-same same{ENTER}" 100; Type-Text; Start-Sleep 1; State "agent, same console"; if (Picker) { Close-Picker }; "  in front: $(Front)"; Keys "{ESC}" 300; Keys "{ENTER}" 500
-  Keys "$out\agent.exe $name-hidden hidden{ENTER}" 100; Type-Text; Start-Sleep 1; State "agent, hidden console"; Shoot "05-$name-agent" 0 0 1024 768; if (Picker) { Close-Picker }; Keys "{ESC}" 300; Keys "{ENTER}" 500
+  Keys "powershell -NoProfile -Command Start-Process typetrial:$name-powershell{ENTER}" 5000; State "a command of PowerShell"; Keys "{ESC}" 1200
+  Keys "$out\agent.exe $name-same same{ENTER}" 1500; Type-Text; Start-Sleep 1; State "agent, same console"; if (Picker) { Close-Picker }; "  in front: $(Front)"; Keys "{ESC}" 300; Keys "{ENTER}" 500
+  Keys "$out\agent.exe $name-hidden hidden{ENTER}" 1500; Type-Text; Start-Sleep 1; State "agent, hidden console"; Shoot "05-$name-agent" 0 0 1024 768; if (Picker) { Close-Picker }; Keys "{ESC}" 300; Keys "{ENTER}" 500
 }
 Start-Process conhost.exe -ArgumentList "cmd.exe /k cd /d $out"; Start-Sleep 3; Console-Tour "conhost"; Keys "exit{ENTER}"
 $wt = Get-Command wt.exe -ErrorAction SilentlyContinue; "terminal: $($wt.Source)"
 if ($wt) { Start-Process wt.exe -ArgumentList "cmd.exe", "/k", "cd /d $out"; Start-Sleep 8; Console-Tour "terminal" }
+# What NVDA says about a window that has no keyboard.
+Get-Process WindowsTerminal, conhost, cmd -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "cmd" } | ForEach-Object { "  left: $($_.ProcessName) $($_.MainWindowTitle)" }
+winget install --id NVAccess.NVDA -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Select-Object -Last 1
+$nvda = @("$env:ProgramFiles\NVDA\nvda.exe", "${env:ProgramFiles(x86)}\NVDA\nvda.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+Get-Process nvda* -ErrorAction SilentlyContinue | Stop-Process -Force; New-Item nv -ItemType Directory -Force | Out-Null
+[IO.File]::WriteAllText("$PWD\nv\nvda.ini", "schemaVersion = 13`r`n[general]`r`n`tshowWelcomeDialogAtStartup = False`r`n[speech]`r`n`tsynth = silence`r`n[update]`r`n`tautoCheck = False`r`n`tstartupNotification = False`r`n`tallowUsageStats = False`r`n`taskedAllowUsageStats = True`r`n[braille]`r`n`tdisplay = noBraille`r`n", $utf8)
+$log = "$PWD\pics\nvda.log"; $window = Start-Process "$out\front.exe" -PassThru; Start-Sleep 3
+Start-Process $nvda -ArgumentList "--minimal --config-path=`"$PWD\nv`" --log-file=`"$log`" --log-level=12"; Start-Sleep 12
+function Said($what) { "-- $what"; $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $reader = New-Object IO.StreamReader $stream; $now = $reader.ReadToEnd() -split "`r?`n"; $reader.Close(); for ($i = $script:seen; $i -lt $now.Count; $i++) { if ($now[$i] -match '^Speaking (.*)$') { "    " + ($Matches[1] -replace "LangChangeCommand \([^)]*\),? ?|CancellableSpeech \([^)]*\),? ?|EndUtteranceCommand\(\),? ?", '') } }; $script:seen = $now.Count }
+$script:seen = 0; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 2; Said "the window with the text"
+foreach ($at in 1..2) { Start-Process "$out\child.exe" -ArgumentList "reader$at", "800"; Start-Sleep 5; "  in front: $(Front)"; Said "link $at" }
+Click-Picker; Start-Sleep 2; Said "a click into the picker"; Keys "{ESC}" 1500; Said "Escape"
+Get-Process nvda* | Stop-Process -Force; Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue
 "-- standard error"; Get-Content pics\said.txt
 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; exit 0

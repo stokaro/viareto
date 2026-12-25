@@ -97,8 +97,9 @@ impl Terminal {
             return false;
         }
         let front = known.iter().filter(|(_, it)| it.pbi_pgid == one.e_tpgid);
+        // The command ends in this moment, and the shell does not know yet.
         let Some((first, about)) = front.min_by_key(|(_, it)| started(it)) else {
-            return false;
+            return true;
         };
         is_shell(*first) || started(about) + STARTS >= self.read
     }

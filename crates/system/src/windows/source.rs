@@ -2,6 +2,7 @@
 //! nothing, the window in front is a guess.
 
 use std::path::Path;
+use std::time::Duration;
 
 use viareto_core::browsers;
 use viareto_core::ports::{App, SourceApps};
@@ -10,6 +11,10 @@ use viareto_core::target::AppId;
 
 use super::{System, as_app, ffi, web_app};
 use crate::programs::{self, Program};
+
+/// How long ago somebody typed a command that they still wait for. An agent
+/// that has been running for longer opens links on its own.
+const JUST: Duration = Duration::from_secs(3);
 
 impl System {
     /// An app from a package has an identity, and one that is registered for
@@ -74,8 +79,10 @@ impl SourceApps for System {
         let Some(start) = process.or_else(ffi::parent_of_this) else {
             return false;
         };
-        if let Some(is_in_front) = ffi::has_console_in_front(start) {
-            return is_in_front;
+        if let Some(console) = ffi::console_of(start) {
+            let command = programs::command(start, &console.processes, &ffi::process);
+            let is_new = command.and_then(ffi::age).is_none_or(|age| age < JUST);
+            return console.is_in_front && is_new;
         }
         // Nobody types on the desktop.
         let Some(front) = ffi::program_in_front(&programs::is_desktop) else {

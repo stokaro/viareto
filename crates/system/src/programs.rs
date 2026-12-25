@@ -84,6 +84,26 @@ pub fn sender(start: Option<u32>, program: &dyn Fn(u32) -> Option<Program>) -> O
     Some(first).filter(|first| !first.is_one_of(HELPERS))
 }
 
+/// The command that the user typed in a console, on the way from the program
+/// that asked for a link. `console` has the processes there, and the topmost
+/// one is the shell. `None` when the shell itself asked.
+pub fn command(
+    start: u32,
+    console: &[u32],
+    program: &dyn Fn(u32) -> Option<Program>,
+) -> Option<u32> {
+    let (mut command, mut at) = (None, start);
+    for _ in 0..STEPS {
+        let above = program(at).and_then(|it| it.parent);
+        let Some(above) = above.filter(|above| console.contains(above)) else {
+            break;
+        };
+        command = Some(at);
+        at = above;
+    }
+    command
+}
+
 /// Whether the user waits for a link, as far as the way from the program that
 /// asked for it says that. `front` is the file of the program in front.
 ///
@@ -209,6 +229,18 @@ mod tests {
         // The start menu started it, or nobody who is there still.
         assert_eq!(from(&["cmd.exe", "explorer.exe"]), is("cmd.exe"));
         assert_eq!(from(&["powershell.exe"]), is("powershell.exe"));
+    }
+
+    #[test]
+    fn a_command_is_below_the_shell() {
+        let programs = programs(&["node.exe", "agent.exe", "pwsh.exe", "WindowsTerminal.exe"]);
+        let command = |start, console: &[u32]| {
+            super::command(start, console, &|id| programs.get(&id).cloned())
+        };
+        assert_eq!(command(1, &[1, 2, 3]), Some(2));
+        assert_eq!(command(2, &[2, 3, 9]), Some(2));
+        assert_eq!(command(3, &[3]), None);
+        assert_eq!(command(8, &[]), None);
     }
 
     #[test]

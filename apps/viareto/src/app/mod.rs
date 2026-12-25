@@ -334,7 +334,7 @@ impl<S: Store> App<S> {
             Signal::Reopened if self.is_first_start => {}
             Signal::Reopened if self.welcome.is_some() => self.open_welcome(),
             // There is no menu that could bring them back.
-            Signal::Reopened if !self.has_tray && self.waiting.put_away() > 0 => {
+            Signal::Reopened if !self.has_tray && self.reminds() => {
                 self.show_waiting();
             }
             Signal::Reopened => self.open_options(),
@@ -511,6 +511,7 @@ impl<S: Store> App<S> {
             self.messages.len(),
             self.has_problem,
             &self.waiting,
+            self.reminds(),
             self.platform,
         ));
         let dialog = self.shows_messages.then(|| {
