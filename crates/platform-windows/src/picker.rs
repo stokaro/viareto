@@ -3,12 +3,16 @@
 //!
 //! WinUI has no such control. It is composed of a window with the backdrop of
 //! a menu and of the buttons that Windows has in its own bars.
+//!
+//! Several links are a list below the entries. While the window is open its
+//! upper edge and its middle stay, so that a further link moves no entry away
+//! from under the pointer.
 
 use std::time::{Duration, Instant};
 
 use viareto_ui_model::{
-    Action, Change, Content, Event, Frame, KeyName, Modifier, Picker, PickerAction, PickerEntry,
-    Shortcut, Signal, Size, Surface, Tone,
+    Action, Change, Content, Event, Frame, Key, KeyName, Modifier, Picker, PickerAction,
+    PickerEntry, Shortcut, Signal, Size, Spot, Step, Surface, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
 
@@ -18,9 +22,10 @@ use crate::native::win32::{self, Area};
 use crate::native::winui::*;
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
-    Look, failed, handler, has_focus, keep, key_of, label, mark, name, resource, set_look, text,
+    Look, arrange, failed, handler, has_focus, keep, label, mark, name, resource, set_look, text,
     tooltip, xaml,
 };
+use crate::waiting::{self, Links};
 use crate::{images, keys, menu};
 
 const SURFACE: Surface = Surface::Picker;
@@ -30,18 +35,27 @@ const SPACE: f64 = 4.0;
 const LINE: i32 = 1;
 /// The side of a button for the link.
 const ACTION: f64 = 32.0;
+/// The width of the list of the links.
+const LIST: f64 = 500.0;
 
 pub struct Panel {
     pub window: Window,
     pub frame: Option<Frame>,
     root: Grid,
+    /// What is above the list, and the list.
+    parts: StackPanel,
+    links: Option<Links>,
     cells: Vec<Button>,
+    /// The entry that Return chooses while the focus is in the list.
+    home: usize,
     in_row: usize,
     /// The line below the entries.
     line: TextBlock,
     actions: Vec<ButtonBase>,
     /// Where the pointer was when the picker opened.
     pointer: (i32, i32),
+    /// The upper edge while it is open.
+    top: Option<i32>,
     area: Area,
     /// When the last question went away.
     closed: Option<Instant>,
@@ -85,6 +99,9 @@ impl Panel {
         win32::round(handle(&window)?);
         let root = Grid::new()?;
         window.SetContent(&root)?;
+        let parts = StackPanel::new()?;
+        parts.SetSpacing(8.0)?;
+        root.Children()?.Append(&parts)?;
         keep(frame.Closing(handler(
             |_: &AppWindow, event: &AppWindowClosingEventArgs| {
                 let is_open = with(|state| state.picker.as_ref()?.frame.as_ref().map(|_| ()));
@@ -124,19 +141,39 @@ impl Panel {
             window,
             frame: None,
             root,
+            parts,
+            links: None,
             cells: Vec::new(),
+            home: 0,
             in_row: 1,
             line: TextBlock::new()?,
             actions: Vec::new(),
             pointer: (0, 0),
+            top: None,
             area: Area::default(),
             closed: None,
             keeps: None,
         })
     }
 
-    fn focused(&self) -> Option<usize> {
-        self.cells.iter().position(has_focus)
+    fn focused(&self) -> Option<Spot> {
+        let cell = self.cells.iter().position(has_focus).map(Spot::Entry);
+        cell.or_else(|| self.links.as_ref()?.focused())
+    }
+
+    /// Return chooses an entry also while the focus is in the list. Then that
+    /// entry is marked.
+    fn mark_home(&self) -> Result<()> {
+        let is_away = matches!(self.focused(), Some(Spot::Check(_)));
+        for (at, cell) in self.cells.iter().enumerate() {
+            let brush = if is_away && at == self.home {
+                "SubtleFillColorSecondaryBrush"
+            } else {
+                "SubtleFillColorTransparentBrush"
+            };
+            cell.SetBackground(&resource::<Brush>(brush)?)?;
+        }
+        Ok(())
     }
 
     /// Puts new content into the window.
@@ -153,12 +190,6 @@ impl Panel {
 
         let content = StackPanel::new()?;
         content.SetSpacing(8.0)?;
-        content.SetMargin(Thickness {
-            Left: MARGIN,
-            Top: MARGIN,
-            Right: MARGIN,
-            Bottom: 10.0,
-        })?;
         let children = content.Children()?;
         if let Some(link) = &picker.link {
             let block = label(link, Look::Caption, Tone::Secondary)?;
@@ -181,8 +212,30 @@ impl Panel {
             children.Append(&row)?;
         }
         children.Append(&self.foot(picker)?)?;
-        self.root.Children()?.Clear()?;
-        self.root.Children()?.Append(&content)?;
+        let mut parts = vec![content.cast()?];
+        match &picker.waiting {
+            Some(waiting) => {
+                let width = LIST.min(space - 2.0 * MARGIN);
+                let links = match &mut self.links {
+                    Some(links) => links,
+                    none => none.insert(Links::new(SURFACE, turned, width)?),
+                };
+                links.update(waiting, turned)?;
+                parts.push(links.view.cast()?);
+            }
+            None => self.links = None,
+        }
+        self.parts.SetMargin(Thickness {
+            Left: MARGIN,
+            Top: MARGIN,
+            Right: MARGIN,
+            Bottom: if picker.waiting.is_some() {
+                MARGIN
+            } else {
+                10.0
+            },
+        })?;
+        arrange(&self.parts.Children()?, &parts)?;
         // The screen reader says the title when the window gets the focus.
         self.window.SetTitle(&text(&picker.label))
     }
@@ -234,7 +287,7 @@ impl Panel {
 
     /// Gives the window the size of its content and a place at the pointer:
     /// below it, or above it where there is no room.
-    fn place(&self) -> Result<()> {
+    fn place(&mut self) -> Result<()> {
         let window = self.window.AppWindow()?;
         let Area {
             left,
@@ -244,15 +297,27 @@ impl Panel {
             scale,
         } = self.area;
         // The window takes the scale of the screen that it is on.
-        window.Move(PointInt32 {
-            X: left + 1,
-            Y: top + 1,
-        })?;
-        self.root.Measure(crate::native::winui::Size {
-            Width: f32::INFINITY,
-            Height: f32::INFINITY,
-        })?;
-        let size = self.root.DesiredSize()?;
+        if self.top.is_none() {
+            window.Move(PointInt32 {
+                X: left + 1,
+                Y: top + 1,
+            })?;
+        }
+        let measure = || -> Result<crate::native::winui::Size> {
+            self.root.Measure(crate::native::winui::Size {
+                Width: f32::INFINITY,
+                Height: f32::INFINITY,
+            })?;
+            self.root.DesiredSize()
+        };
+        let mut size = measure()?;
+        // The entries stay where they are, and the list gets what is left.
+        let room = f64::from(bottom - self.top.unwrap_or(top)) / scale - 2.0;
+        let over = f64::from(size.Height) - room;
+        if let Some(links) = self.links.as_ref().filter(|_| over > 0.0) {
+            links.shrink(over)?;
+            size = measure()?;
+        }
         let points = |length: f32| (f64::from(length) * scale).ceil() as i32;
         // `ResizeClient` leaves room for the title bar that is not there.
         let (outer, inner) = (window.Size()?, window.ClientSize()?);
@@ -269,12 +334,15 @@ impl Panel {
         let most = (right - width).max(left);
         let below = down + gap;
         let above = down - gap - height;
+        let y = match self.top {
+            Some(old) => old.min(bottom - height).max(top),
+            None if below + height <= bottom => below,
+            None => above.max(top),
+        };
+        self.top = Some(y);
         window.Move(PointInt32 {
             X: (across - width / 2).clamp(left, most) - side,
-            Y: match below + height <= bottom {
-                true => below,
-                false => above.max(top),
-            },
+            Y: y,
         })
     }
 }
@@ -331,21 +399,27 @@ fn open(frame: Frame) -> Result<bool> {
         present(&window)?;
     }
     failed(show_held(&keys::held_now()));
-    if let Some(cell) = focus {
-        failed(cell.Focus(FocusState::Keyboard).map(drop));
+    if let Some(control) = focus {
+        failed(control.Focus(FocusState::Keyboard).map(drop));
     }
+    failed(mark_home());
     Ok(true)
 }
 
-/// The entry that gets the focus, and whether the window comes to the front.
-type Drawn = Option<(Option<Button>, bool)>;
+/// The control that gets the focus, and whether the window comes to the front.
+type Drawn = Option<(Option<Control>, bool)>;
 
 fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
     let Content::Picker(picker) = &frame.content else {
         return Ok(None);
     };
     let old = panel.frame.take();
-    let had_focus = panel.focused().and_then(|at| key_of(&panel.cells[at]));
+    let key = |spot| match &old.as_ref()?.content {
+        Content::Picker(old) => old.key_at(spot).cloned(),
+        _ => None,
+    };
+    let had_focus = panel.focused().and_then(key);
+    let had_home = key(Spot::Entry(panel.home));
     if old.is_none() {
         // The browser of the question before comes to the front about now.
         let just = |at: Instant| at.elapsed() < Duration::from_secs(1);
@@ -353,18 +427,74 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
         panel.keeps = follows.then(|| (Instant::now() + STARTS, WINDOWS));
         panel.pointer = win32::pointer();
         panel.area = win32::area_at(panel.pointer);
+        panel.top = None;
+        // A new list starts at its top.
+        panel.links = None;
     }
     panel.fill(picker)?;
     // An update of the open picker keeps the focus where the user put it.
-    let wanted = had_focus.filter(|_| old.is_some());
-    let wanted = wanted.or_else(|| picker.focus.clone());
-    let mut cells = panel.cells.iter();
-    let focus = wanted.and_then(|key| cells.find(|cell| key_of(*cell).as_ref() == Some(&key)));
-    let focus = focus.or(panel.cells.first()).cloned();
+    let entry = |key: &Key| match picker.find(key) {
+        Some(Spot::Entry(at)) => Some(at),
+        _ => None,
+    };
+    let home = had_home.as_ref().and_then(entry);
+    let home = home.or_else(|| entry(picker.focus.as_ref()?));
+    panel.home = home.unwrap_or_default();
+    let spot = had_focus.and_then(|key| picker.find(&key));
+    let spot = spot.unwrap_or(Spot::Entry(panel.home));
+    // What is still in the list has the keyboard still.
+    let focus = match spot {
+        spot if panel.focused() == Some(spot) => None,
+        spot => panel.control(spot)?,
+    };
     let comes_forward = old.is_none_or(|old| old.serial == frame.serial);
     panel.frame = Some(frame);
     panel.place()?;
     Ok(Some((focus, comes_forward)))
+}
+
+impl Panel {
+    fn control(&self, spot: Spot) -> Result<Option<Control>> {
+        match (spot, &self.links) {
+            (Spot::Entry(at), _) => {
+                let cell = self.cells.get(at).or(self.cells.first());
+                cell.map(Interface::cast).transpose()
+            }
+            (spot, Some(links)) => links.control(spot),
+            (_, None) => Ok(None),
+        }
+    }
+}
+
+fn mark_home() -> Result<()> {
+    with(|state| state.picker.as_ref().map(Panel::mark_home)).unwrap_or(Ok(()))
+}
+
+/// The user has pressed a check box. The one for all links that stands for
+/// some of them turns on.
+fn turned(key: &Key) {
+    turn(key, None);
+}
+
+fn turn(key: &Key, wanted: Option<bool>) {
+    let found = with(|state| {
+        let panel = state.picker.as_ref()?;
+        let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
+            return None;
+        };
+        let Some(Spot::Check(at)) = picker.find(key) else {
+            return None;
+        };
+        let was = picker.check_at(at)?.on;
+        let control = panel.links.as_ref()?.check(key)?.clone();
+        Some((control, wanted.unwrap_or(was != Some(true))))
+    });
+    if let Some((control, on)) = found {
+        // WinUI has an order of its own for the three states.
+        failed(waiting::set(&control, Some(on)));
+        act(SURFACE, Action::Used(key.clone(), Change::Switched(on)));
+        failed(mark_home());
+    }
 }
 
 /// Brings the window to the front. It opens only after the user has clicked a
@@ -428,8 +558,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
         block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
         face.Children()?.Append(&block)?;
     }
-    let keys = entry.digit.into_iter().chain(entry.letter);
-    let keys: Vec<String> = keys.map(|key| key.to_uppercase().to_string()).collect();
+    let keys = entry.keys();
     let hint = label(&keys.join("  "), Look::Caption, Tone::Secondary)?;
     hint.SetHorizontalAlignment(HorizontalAlignment::Center)?;
     face.Children()?.Append(&hint)?;
@@ -444,8 +573,10 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
     button.SetWidth(width)?;
     button.SetContent(&face)?;
     mark(&button, &entry.key)?;
-    // The screen reader does not need the keys in the name.
     name(&button, &entry.label)?;
+    // A screen reader says the keys after the name.
+    let spoken = text(&keys.join(", "));
+    AutomationProperties::SetAcceleratorKey(&button.cast::<DependencyObject>()?, &spoken)?;
     if entry.label != entry.name || !picker.show_names {
         tooltip(&button, &entry.label)?;
     }
@@ -534,11 +665,16 @@ fn show_held(held: &[Modifier]) -> Result<()> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Meaning {
     Close,
-    Move(isize),
-    Row(isize),
+    Move(Step),
+    /// Return.
     ChooseFocused,
+    /// The space bar.
+    UseFocused,
     Choose(usize),
     Action(usize),
+    /// A button below the list.
+    Button(usize),
+    CheckAll,
 }
 
 /// `letters` is what the key types, in the layout of the user and in the
@@ -553,12 +689,14 @@ fn meaning(
     let back = held.contains(&Modifier::Shift);
     match key {
         VirtualKey::Escape => return Some(Meaning::Close),
-        VirtualKey::Enter | VirtualKey::Space => return Some(Meaning::ChooseFocused),
-        VirtualKey::Tab => return Some(Meaning::Move(if back { -1 } else { 1 })),
-        VirtualKey::Left => return Some(Meaning::Move(-1)),
-        VirtualKey::Right => return Some(Meaning::Move(1)),
-        VirtualKey::Up => return Some(Meaning::Row(-1)),
-        VirtualKey::Down => return Some(Meaning::Row(1)),
+        VirtualKey::Enter => return Some(Meaning::ChooseFocused),
+        VirtualKey::Space => return Some(Meaning::UseFocused),
+        VirtualKey::Tab if back => return Some(Meaning::Move(Step::Previous)),
+        VirtualKey::Tab => return Some(Meaning::Move(Step::Next)),
+        VirtualKey::Left => return Some(Meaning::Move(Step::Left)),
+        VirtualKey::Right => return Some(Meaning::Move(Step::Right)),
+        VirtualKey::Up => return Some(Meaning::Move(Step::Up)),
+        VirtualKey::Down => return Some(Meaning::Move(Step::Down)),
         _ => {}
     }
     let is = |wanted: char| {
@@ -567,13 +705,35 @@ fn meaning(
             .next()
             .is_some_and(|wanted| letters.contains(&wanted))
     };
-    let action = picker.actions.iter().position(|action| {
-        matches!(&action.button.shortcut,
-            Some(Shortcut { modifiers, key: KeyName::Character(key) })
-                if is(*key) && same(held, modifiers))
-    });
+    let is_pressed = |shortcut: &Shortcut| {
+        let is_key = match shortcut.key {
+            KeyName::Character(key) => is(key),
+            KeyName::Delete => key == VirtualKey::Delete,
+            _ => false,
+        };
+        is_key && same(held, &shortcut.modifiers)
+    };
+    let action = picker
+        .actions
+        .iter()
+        .position(|action| action.button.shortcut.as_ref().is_some_and(is_pressed));
     if let Some(action) = action {
         return Some(Meaning::Action(action));
+    }
+    if let Some(waiting) = &picker.waiting {
+        let button = waiting
+            .buttons
+            .iter()
+            .position(|button| button.shortcut.as_ref().is_some_and(is_pressed));
+        if let Some(button) = button {
+            return Some(Meaning::Button(button));
+        }
+        if is_pressed(&Shortcut::new(
+            &[Modifier::Control],
+            KeyName::Character('a'),
+        )) {
+            return Some(Meaning::CheckAll);
+        }
     }
     // A letter of the user goes before the place of a digit key. Some
     // keyboards, such as the Czech and the French one, type digits only
@@ -607,58 +767,71 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
         };
         let place = keys::place(status.ScanCode).filter(|_| !status.IsExtendedKey);
         let meaning = meaning(key, &letters, place, &held, picker)?;
-        let entry = |at: usize| Some(picker.entries.get(at)?.key.clone());
-        let chosen = match meaning {
-            Meaning::Choose(at) => entry(at),
-            Meaning::Action(at) => {
+        let focus = panel.focused().unwrap_or(Spot::Entry(panel.home));
+        let press = |spot| picker.key_at(spot).cloned().map(Doing::Press);
+        Some(match (meaning, focus) {
+            (Meaning::Close, _) => Some(Doing::Close),
+            (Meaning::Move(step), focus) => {
+                let to = picker.step(focus, step, panel.in_row, panel.home);
+                Some(Doing::Go(to))
+            }
+            (Meaning::Choose(at), _) => press(Spot::Entry(at)),
+            (Meaning::Button(at), _) => press(Spot::Button(at)),
+            (Meaning::Action(at), _) => {
                 let action = picker.actions.get(at);
                 let action = action.filter(|action| action.button.enabled);
-                action.map(|action| action.button.key.clone())
+                action.map(|action| Doing::Press(action.button.key.clone()))
             }
-            _ => None,
-        };
-        Some((meaning, chosen, panel.cells.clone(), panel.in_row))
+            (Meaning::CheckAll, _) => {
+                let all = picker.key_at(Spot::Check(0)).cloned();
+                all.map(|all| Doing::Turn(all, Some(true)))
+            }
+            (Meaning::UseFocused, spot @ Spot::Check(_)) => {
+                let key = picker.key_at(spot).cloned();
+                key.map(|key| Doing::Turn(key, None))
+            }
+            // The links are checked, and Return opens them.
+            (Meaning::ChooseFocused, Spot::Check(_)) => press(Spot::Entry(panel.home)),
+            (Meaning::ChooseFocused | Meaning::UseFocused, spot) => press(spot),
+        })
     });
-    let Some((meaning, chosen, cells, in_row)) = used else {
+    let Some(doing) = used else {
         return Ok(());
     };
     event.SetHandled(true)?;
-    match meaning {
-        Meaning::Move(step) => return move_focus(&cells, step, true),
-        Meaning::Row(step) => return move_focus(&cells, step * in_row.cast_signed(), false),
+    match doing {
+        Some(Doing::Go(spot)) => return go(spot),
         // A key that is held down chooses once, not in the next question too.
         _ if status.WasKeyDown => {}
-        Meaning::Close => act(SURFACE, Action::Dismissed),
-        Meaning::ChooseFocused => {
-            let focused = cells.iter().find(|cell| has_focus(*cell));
-            if let Some(key) = focused.and_then(key_of) {
-                press(SURFACE, &key);
-            }
-        }
-        Meaning::Choose(_) | Meaning::Action(_) => {
-            if let Some(key) = chosen {
-                act(SURFACE, Action::Used(key, Change::Pressed(held)));
-            }
-        }
+        Some(Doing::Close) => act(SURFACE, Action::Dismissed),
+        Some(Doing::Press(key)) => act(SURFACE, Action::Used(key, Change::Pressed(held))),
+        Some(Doing::Turn(key, on)) => turn(&key, on),
+        None => {}
     }
     Ok(())
 }
 
-/// Moves the focus. A step to the side goes around at the ends, one to
-/// another row does not.
-fn move_focus(cells: &[Button], step: isize, goes_around: bool) -> Result<()> {
-    let count = cells.len().cast_signed();
-    let now = cells.iter().position(has_focus).unwrap_or_default();
-    let to = now.cast_signed() + step;
-    let to = match goes_around {
-        true => to.checked_rem_euclid(count),
-        false => Some(to),
-    };
-    let to = to.and_then(|to| usize::try_from(to).ok());
-    match to.and_then(|to| cells.get(to)) {
-        Some(cell) => cell.Focus(FocusState::Keyboard).map(drop),
-        None => Ok(()),
+/// What the picker does for a key.
+enum Doing {
+    Close,
+    Go(Spot),
+    Press(Key),
+    /// `None` turns a check box to its other state.
+    Turn(Key, Option<bool>),
+}
+
+fn go(spot: Spot) -> Result<()> {
+    let control = with(|state| {
+        let panel = state.picker.as_mut()?;
+        if let Spot::Entry(at) = spot {
+            panel.home = at;
+        }
+        Some(panel.control(spot))
+    });
+    if let Some(control) = control.transpose()?.flatten() {
+        control.Focus(FocusState::Keyboard)?;
     }
+    mark_home()
 }
 
 #[cfg(test)]
@@ -719,16 +892,32 @@ mod tests {
     }
 
     #[test]
+    fn the_list_has_keys_of_its_own() {
+        let mut picker = samples::waiting();
+        let waiting = picker.waiting.as_mut().expect("links wait");
+        waiting.buttons[1].shortcut = Some(Shortcut::new(&[Modifier::Control], KeyName::Delete));
+        let control = [Modifier::Control];
+        let of =
+            |key, letters: &[char], held: &[Modifier]| meaning(key, letters, None, held, &picker);
+        let all = of(VirtualKey::A, &['a'], &control);
+        assert_eq!(all, Some(Meaning::CheckAll));
+        let discard = of(VirtualKey::Delete, &[], &control);
+        assert_eq!(discard, Some(Meaning::Button(1)));
+        assert_eq!(of(VirtualKey::Delete, &[], &[]), None);
+    }
+
+    #[test]
     fn tab_and_the_arrows_move() {
         let picker = picker();
         let of = |key, held: &[Modifier]| meaning(key, &[], None, held, &picker);
-        assert_eq!(of(VirtualKey::Tab, &[]), Some(Meaning::Move(1)));
+        assert_eq!(of(VirtualKey::Tab, &[]), Some(Meaning::Move(Step::Next)));
         assert_eq!(
             of(VirtualKey::Tab, &[Modifier::Shift]),
-            Some(Meaning::Move(-1))
+            Some(Meaning::Move(Step::Previous))
         );
-        assert_eq!(of(VirtualKey::Down, &[]), Some(Meaning::Row(1)));
-        assert_eq!(of(VirtualKey::Space, &[]), Some(Meaning::ChooseFocused));
+        assert_eq!(of(VirtualKey::Down, &[]), Some(Meaning::Move(Step::Down)));
+        assert_eq!(of(VirtualKey::Space, &[]), Some(Meaning::UseFocused));
+        assert_eq!(of(VirtualKey::Enter, &[]), Some(Meaning::ChooseFocused));
         assert_eq!(of(VirtualKey::Escape, &[]), Some(Meaning::Close));
     }
 }

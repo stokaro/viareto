@@ -32,7 +32,10 @@ fn change_for(accepts: Accepts<'_>) -> Option<Change> {
         Accepts::Press => Change::Pressed(vec![Modifier::Alt]),
         Accepts::Switch => Change::Switched(true),
         Accepts::Text => Change::Typed("text".into()),
-        Accepts::Choice(options) => Change::Chosen(options.first()?.key.clone()),
+        Accepts::Choice(options) => {
+            let option = options.iter().find(|option| option.enabled);
+            Change::Chosen(option?.key.clone())
+        }
         Accepts::Shortcut => Change::Recorded(None),
         Accepts::Items(items) => Change::Selected(vec![items.items.first()?.key.clone()]),
         Accepts::Records(table) => {
@@ -85,7 +88,7 @@ fn every_control_takes_its_event_until_the_surface_changes() {
         assert!(screen.update(new, None).is_some());
         // New lines come into the log all the time.
         let expected = match surface {
-            Surface::Log => Ok(()),
+            Surface::Log | Surface::Picker | Surface::Waiting => Ok(()),
             _ => Err(Refused::Late),
         };
         for event in &events {
@@ -348,4 +351,21 @@ fn a_problem_of_a_dialog_is_found() {
         )
         .unwrap();
     assert_eq!(audit(frame), [Problem::NoLabel("confirm".into())]);
+}
+
+#[test]
+fn a_picture_has_the_name_of_what_it_shows() {
+    let place = |surface, part| samples::picture(surface, "linux-gnome", part, "dark");
+    for (surface, part, name) in [
+        (
+            Surface::Settings,
+            "general",
+            "settings/linux-gnome-general-dark.png",
+        ),
+        (Surface::RuleEditor, "", "rules/linux-gnome-editor-dark.png"),
+        (Surface::Log, "", "log/linux-gnome-list-dark.png"),
+        (Surface::Welcome, "", "welcome/linux-gnome-dark.png"),
+    ] {
+        assert_eq!(place(surface, part), std::path::Path::new(name));
+    }
 }

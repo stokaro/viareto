@@ -31,6 +31,8 @@ pub struct Arrival {
     pub source: Source,
     /// What the sender asks for regardless of the rules.
     pub force: Force,
+    /// The user has just asked for it, as far as anybody can tell.
+    pub clicked: bool,
 }
 
 /// What came of an arrival.
@@ -41,6 +43,8 @@ pub struct Routed {
     /// How many texts and links did not open and do not wait in the question.
     pub lost: usize,
     pub question: Option<Question>,
+    /// As in [`Arrival`].
+    pub clicked: bool,
     pub messages: Vec<String>,
 }
 
@@ -93,7 +97,10 @@ pub fn route(
     platform: Platform,
     listener: Option<&dyn Listener>,
 ) -> Routed {
-    let mut routed = Routed::default();
+    let mut routed = Routed {
+        clicked: arrival.clicked,
+        ..Routed::default()
+    };
     let (mut files, mut links, mut commands) = (Vec::new(), Vec::new(), Vec::new());
     for text in &arrival.texts {
         match Link::from_argument(text) {
@@ -381,6 +388,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 keys,
                 source: Source::Unknown("the link came from the clipboard".to_owned()),
                 force: Force::default(),
+                clicked: true,
             };
             Outcome::Routed(route(
                 arrival,

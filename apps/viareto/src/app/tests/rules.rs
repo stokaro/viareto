@@ -724,6 +724,7 @@ fn rules_are_switched_ordered_copied_and_deleted() {
         },
     );
     assert_eq!(bench.ids(), ["c", "a", "b"]);
+    assert_eq!(bench.said, [(Surface::Settings, "c, 1 of 3".to_owned())]);
 
     let is_enabled = |bench: &Bench, key: &str| {
         let Control::Items(items) = &bench.row(LIST).control else {
@@ -1157,6 +1158,7 @@ fn a_file_with_rules_can_arrive_the_way_of_a_link() {
             keys: Availability::Available(Keys::NONE),
             source: Source::Unknown("a program of Viareto".to_owned()),
             force: Force::default(),
+            clicked: true,
         }));
         assert_eq!(bench.form().page.as_str(), "rules");
         assert_eq!(list_in(bench.sheet(), "import-new").unwrap().len(), 1);

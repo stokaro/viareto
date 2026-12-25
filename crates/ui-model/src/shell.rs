@@ -85,6 +85,9 @@ pub struct Arrived {
     pub files: Vec<PathBuf>,
     pub sender: Sender,
     pub origin: Origin,
+    /// The user has just asked for it, as far as the system can tell.
+    /// Programs also open links on their own.
+    pub clicked: bool,
 }
 
 /// How a link came to this computer, as far as the system says it.
@@ -174,6 +177,11 @@ pub trait Shell {
 
     /// Opens the menu of the tray, wherever the user is.
     fn open_menu(&self) {}
+
+    /// A screen reader says these words now, after what it is saying. They
+    /// are about something that the user did in this window, and that nobody
+    /// hears otherwise.
+    fn say(&self, _surface: Surface, _words: &str) {}
 
     /// Takes no more links from the system, because the program ends soon.
     /// Those that have come already are reported.

@@ -18,10 +18,20 @@ const CLIPBOARD_LINUX: &str =
 /// Whether a feature is built on a platform. The interface has no control for
 /// one that is not.
 pub fn is_built(key: &str, platform: Platform) -> bool {
-    let record = FEATURES.iter().find(|feature| feature.key == key);
+    let mut records = FEATURES.iter().chain(BEYOND);
+    let record = records.find(|feature| feature.key == key);
     debug_assert!(record.is_some(), "{key} is in the ledger");
     record.is_some_and(|feature| matches!(feature.support(platform), Support::Implemented { .. }))
 }
+
+/// What Viareto does and the reference does not. It is no part of parity.
+pub const BEYOND: &[Feature] = &[Feature {
+    key: "picker.waiting-links",
+    area: Area::Picker,
+    title: "Answer all waiting links in one window",
+    reference: "Links that arrive before the first one has an answer stand in one list with check marks. One choice opens all of them or a part, and another window gives each link a destination of its own. What has no answer yet is in the menu, also after a restart.",
+    platforms: everywhere(shared(185)),
+}];
 
 pub const FEATURES: &[Feature] = &[
     Feature {
@@ -688,6 +698,15 @@ mod tests {
     #[test]
     fn the_ledger_is_valid() {
         assert_eq!(feature::problem(FEATURES), None);
+    }
+
+    #[test]
+    fn what_goes_beyond_the_reference_is_listed_apart() {
+        assert_eq!(feature::problem(BEYOND), None);
+        for own in BEYOND {
+            assert!(FEATURES.iter().all(|record| record.key != own.key));
+            assert!(is_built(own.key, Platform::Linux), "{}", own.key);
+        }
     }
 
     #[test]

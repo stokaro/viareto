@@ -32,6 +32,7 @@ mod shortcuts;
 mod table;
 mod tray;
 mod tray_menu;
+mod waiting;
 mod window;
 mod x11;
 
@@ -55,6 +56,7 @@ pub const fn surfaces() -> &'static [Surface] {
         Surface::History,
         Surface::Log,
         Surface::Welcome,
+        Surface::Waiting,
     ]
 }
 
@@ -89,6 +91,11 @@ impl Shell for LinuxShell {
 
     fn open_menu(&self) {
         shell::on_main(|| tray_menu::open(shell::with(|state| state.token.take())));
+    }
+
+    fn say(&self, surface: Surface, words: &str) {
+        let words = words.to_owned();
+        shell::on_main(move || window::say(surface, &words));
     }
 
     fn close(&self) {

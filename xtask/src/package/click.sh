@@ -33,6 +33,8 @@ arrived() {
     done
     return 1
 }
+# A desktop that does not answer must not stop the check.
+open_link() { timeout 40 xdg-open "$1"; }
 about() { echo "$(cat /tmp/said) $(cat "$log" 2>&1) $(pgrep -a viareto)"; }
 
 mkdir -p "$HOME/.config/viareto" "$KEEP"
@@ -61,17 +63,17 @@ say $? "the bus has started it" "$output"
 gio open https://a.example/second >/tmp/said 2>&1
 arrived first https://a.example/second
 say $? "the next link goes to the same program" "$(about)"
-xdg-open https://a.example/third >/tmp/said 2>&1
+open_link https://a.example/third >/tmp/said 2>&1
 arrived first https://a.example/third
 say $? "a link of xdg-open opens" "$(about)"
-xdg-open https://wiki.second.example/ >/tmp/said 2>&1
+open_link https://wiki.second.example/ >/tmp/said 2>&1
 arrived second https://wiki.second.example/
 say $? "a rule opens a link in the second browser" "$(about)"
-xdg-open https://a.example/one >/tmp/said 2>&1 &
-xdg-open https://second.example/two >>/tmp/said 2>&1 &
+open_link https://a.example/one >/tmp/said 2>&1 &
+open_link https://second.example/two >>/tmp/said 2>&1 &
 arrived first https://a.example/one && arrived second https://second.example/two
 say $? "two links at once open" "$(about)"
-xdg-open https://gone.example/ >/tmp/said 2>&1
+open_link https://gone.example/ >/tmp/said 2>&1
 arrived first https://gone.example/
 say $? "without its browser, a link opens in the primary one" "$(about)"
 sleep 1

@@ -8,7 +8,7 @@ Microsoft.UI.Xaml.{
 }
 Microsoft.UI.Xaml.Controls.{
     AutoSuggestBox, AutoSuggestBoxQuerySubmittedEventArgs, AutoSuggestBoxTextChangedEventArgs, AutoSuggestionBoxTextChangeReason, Border,
-    Button, ColumnDefinition, ColumnDefinitionCollection, ComboBox, ComboBoxItem, ContentControl,
+    Button, CheckBox, ColumnDefinition, ColumnDefinitionCollection, ComboBox, ComboBoxItem, ContentControl,
     ContentDialog, ContentDialogButton, ContentDialogButtonClickEventArgs,
     ContentDialogClosedEventArgs, ContentDialogClosingEventArgs, ContentDialogResult, Control, DragItemsCompletedEventArgs,
     DragItemsStartingEventArgs, FontIcon, FontIconSource, Grid, HyperlinkButton, IconElement,

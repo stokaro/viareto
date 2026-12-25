@@ -6,6 +6,10 @@
 //! each button that marks the one with the focus. The keys are read by the
 //! panel, because a button takes the focus from the keyboard only when the
 //! user switched that on for the whole system.
+//!
+//! Several links are a list below the entries. While the panel is open its
+//! upper edge and its middle stay, so that a further link moves no entry away
+//! from under the pointer.
 
 use std::time::{Duration, Instant};
 
@@ -25,9 +29,11 @@ use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
 };
 use viareto_ui_model::{
-    Action, Content, Frame, KeyName, Modifier, Picker, PickerEntry, Shortcut, Size, Surface, Tone,
+    Action, Change, Check, Content, Frame, KeyName, Modifier, Picker, PickerEntry, Shortcut, Size,
+    Spot, Step, Surface, Tone,
 };
 
+use super::waiting::{self, Links};
 use super::{act, flags, held, images, menu, modifiers, on_main, press, text, with};
 
 const SURFACE: Surface = Surface::Picker;
@@ -36,6 +42,8 @@ const SURFACE: Surface = Surface::Picker;
 const GAP: f64 = 12.0;
 /// How long the panel holds on to the keyboard after it has opened.
 const SETTLING: Duration = Duration::from_secs(2);
+/// The width of the list of the links, unless the entries need more.
+const LIST: f64 = 480.0;
 
 define_class!(
     // SAFETY: NSPanel allows subclasses to override these methods, and those
@@ -110,10 +118,32 @@ define_class!(
         fn use_action(&self, button: &NSButton) {
             use_action(button);
         }
+
+        #[unsafe(method(checkLink:))]
+        fn check_link(&self, button: &NSButton) {
+            if let Some(key) = button.identifier().map(|key| key.to_string())
+                && let Some(check) = check(|picker| {
+                    let spot = picker.find(&key.as_str().into())?;
+                    let Spot::Check(at) = spot else { return None };
+                    picker.check_at(at).cloned()
+                })
+            {
+                // AppKit has a state of its own after the one for "some".
+                waiting::set(button, &turn(check));
+            }
+        }
+
+        #[unsafe(method(pressButton:))]
+        fn press_button(&self, button: &NSButton) {
+            if let Some(key) = button.identifier() {
+                press(SURFACE, &key.to_string(), Vec::new());
+            }
+        }
     }
 );
 
 struct Cell {
+    #[cfg(feature = "probe")]
     entry: PickerEntry,
     /// Marks the focus.
     around: Retained<NSBox>,
@@ -126,8 +156,13 @@ pub struct Panel {
     /// When it came to the screen.
     opened: Option<Instant>,
     cells: Vec<Cell>,
-    focus: usize,
+    focus: Spot,
+    /// The entry that Return chooses while the focus is in the list.
+    home: usize,
     in_row: usize,
+    /// Everything above the list.
+    top: Option<Retained<NSStackView>>,
+    links: Option<Links>,
     /// The line below the entries.
     line: Option<Retained<NSTextField>>,
     actions: Vec<Retained<NSButton>>,
@@ -160,8 +195,11 @@ impl Panel {
             frame: None,
             opened: None,
             cells: Vec::new(),
-            focus: 0,
+            focus: Spot::Entry(0),
+            home: 0,
             in_row: 1,
+            top: None,
+            links: None,
             line: None,
             actions: Vec::new(),
         }
@@ -184,8 +222,18 @@ impl Panel {
             .filter_map(|cell| cell.button.accessibilityLabel())
             .map(|label| label.to_string())
             .collect();
-        let focus = labels.get(self.focus).cloned();
+        let focus = match self.focus {
+            Spot::Entry(at) => labels.get(at).cloned(),
+            spot => {
+                let control = self.links.as_ref().and_then(|links| links.control(spot));
+                control.map(|control| control.title().to_string())
+            }
+        };
         (labels, focus)
+    }
+
+    pub fn links(&self) -> Option<&Links> {
+        self.links.as_ref()
     }
 
     /// The entries as left, bottom, width and height, and the size of the
@@ -226,7 +274,8 @@ pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
         panel.frame.is_none().then(|| panel.window.clone())
     });
     if let Some(window) = free {
-        fill(&window, picker, 1280.0, mtm);
+        let screen = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1280.0, 800.0));
+        fill(&window, picker, None, screen, mtm);
         window.displayIfNeeded();
     }
 }
@@ -238,25 +287,42 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Some(window) = with(|state| state.picker.as_ref().map(|panel| panel.window.clone())) else {
         return;
     };
-    let was_open = with(|state| {
-        state
-            .picker
-            .as_ref()
-            .is_some_and(|panel| panel.frame.is_some())
-    });
-    let pointer = NSEvent::mouseLocation();
-    let screen = screen_at(pointer, mtm);
-    let filled = fill(&window, picker, screen.size.width, mtm);
-
-    let had_focus = with(|state| {
+    let before = with(|state| {
         let panel = state.picker.as_ref()?;
-        Some(panel.cells.get(panel.focus)?.entry.key.clone())
+        let frame = panel.frame.as_ref()?;
+        let Content::Picker(old) = &frame.content else {
+            return None;
+        };
+        let key = |spot| old.key_at(spot).cloned();
+        let keys = (key(panel.focus), key(Spot::Entry(panel.home)));
+        Some((frame.serial, keys))
     });
+    let old = before.is_some().then(|| window.frame());
+    // The same frame again asks for the keyboard. A change does not: the user
+    // can be at work in another window, and a program sent the link.
+    let comes_forward = before
+        .as_ref()
+        .is_none_or(|(serial, _)| *serial == frame.serial);
+    let pointer = match old {
+        Some(old) => NSPoint::new(old.origin.x + old.size.width / 2.0, old.origin.y),
+        None => NSEvent::mouseLocation(),
+    };
+    let screen = screen_at(pointer, mtm);
+    let filled = fill(&window, picker, old, screen, mtm);
+
     // An update of the open picker keeps the focus where the user put it.
-    let wanted = had_focus.filter(|_| was_open).or(picker.focus.clone());
-    let focus = wanted
-        .and_then(|key| filled.cells.iter().position(|cell| cell.entry.key == key))
+    let (had_focus, had_home) = before.map_or((None, None), |(_, keys)| keys);
+    let entry = |key: &viareto_ui_model::Key| match picker.find(key) {
+        Some(Spot::Entry(at)) => Some(at),
+        _ => None,
+    };
+    let home = had_home
+        .and_then(|key| entry(&key))
+        .or_else(|| entry(picker.focus.as_ref()?))
         .unwrap_or_default();
+    let focus = had_focus
+        .and_then(|key| picker.find(&key))
+        .unwrap_or(Spot::Entry(home));
     with(|state| {
         if let Some(panel) = &mut state.picker {
             panel.cells = filled.cells;
@@ -264,6 +330,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
             panel.line = Some(filled.line);
             panel.actions = filled.actions;
             panel.focus = focus;
+            panel.home = home;
             panel.frame = Some(frame);
         }
     });
@@ -271,12 +338,9 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     show_held(&held());
 
     let size = window.frame().size;
-    let corner = if was_open {
-        // The upper edge stays when the height changes.
-        let old = window.frame();
-        old.origin
-    } else {
-        place(pointer, size, screen)
+    let corner = match old {
+        Some(old) => stay(old, size, screen),
+        None => place(pointer, size, screen),
     };
     #[cfg(feature = "probe")]
     if with(|state| state.hidden) {
@@ -285,12 +349,16 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.displayIfNeeded();
         return;
     }
+    window.setFrameOrigin(corner);
+    if !comes_forward {
+        window.displayIfNeeded();
+        return;
+    }
     with(|state| {
         if let Some(panel) = &mut state.picker {
             panel.opened = Some(Instant::now());
         }
     });
-    window.setFrameOrigin(corner);
     window.orderFrontRegardless();
     window.makeKeyWindow();
     // The panel is on its way to the display before anything else happens.
@@ -354,6 +422,16 @@ fn place(pointer: NSPoint, size: NSSize, screen: NSRect) -> NSPoint {
     )
 }
 
+/// Where the open panel goes with a new size: the upper edge and the middle
+/// stay as long as the display has room.
+fn stay(old: NSRect, size: NSSize, screen: NSRect) -> NSPoint {
+    let (left, bottom) = (screen.origin.x, screen.origin.y);
+    let right = left + screen.size.width - size.width;
+    let x = old.origin.x + (old.size.width - size.width) / 2.0;
+    let y = old.origin.y + old.size.height - size.height;
+    NSPoint::new(x.min(right).max(left).round(), y.max(bottom).round())
+}
+
 struct Filled {
     cells: Vec<Cell>,
     in_row: usize,
@@ -361,7 +439,7 @@ struct Filled {
     actions: Vec<Retained<NSButton>>,
 }
 
-fn stack(
+pub fn stack(
     orientation: NSUserInterfaceLayoutOrientation,
     spacing: f64,
     mtm: MainThreadMarker,
@@ -372,7 +450,7 @@ fn stack(
     stack
 }
 
-fn small(string: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
+pub fn small(string: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
     let field = NSTextField::labelWithString(&text(string), mtm);
     field.setFont(Some(&NSFont::systemFontOfSize(
         NSFont::smallSystemFontSize(),
@@ -388,7 +466,7 @@ fn fix_width(view: &NSView, width: f64) {
 }
 
 /// Ties the edges of a view to those of the one around it.
-fn pin(inside: &NSView, around: &NSView) {
+pub fn pin(inside: &NSView, around: &NSView) {
     inside.setTranslatesAutoresizingMaskIntoConstraints(false);
     for constraint in [
         inside
@@ -408,8 +486,15 @@ fn pin(inside: &NSView, around: &NSView) {
     }
 }
 
-/// Puts new content into the panel.
-fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -> Filled {
+/// Puts new content into the panel. `old` is where the panel is, if it is
+/// open. Then the list of the links stays the one it was.
+fn fill(
+    window: &KeyPanel,
+    picker: &Picker,
+    old: Option<NSRect>,
+    screen: NSRect,
+    mtm: MainThreadMarker,
+) -> Filled {
     const ROW: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Horizontal;
     const COLUMN: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Vertical;
     let icon = match picker.icon_size {
@@ -418,17 +503,13 @@ fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -
         Size::Large => 64.0,
     };
     let cell_width = icon + 40.0;
+    let space = screen.size.width;
     let fitting = ((space * 0.9 - 32.0) / (cell_width + 4.0)).floor();
     let in_row = (fitting.max(1.0) as usize).min(picker.entries.len().max(1));
 
     let content = stack(COLUMN, 8.0, mtm);
     content.setAlignment(NSLayoutAttribute::CenterX);
     let width = (in_row as f64 * (cell_width + 4.0)).max(240.0);
-    // Centered rows ignore the insets at the sides.
-    content
-        .widthAnchor()
-        .constraintGreaterThanOrEqualToConstant(width + 32.0)
-        .setActive(true);
     if let Some(link) = &picker.link {
         let view = small(link, mtm);
         view.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
@@ -476,10 +557,110 @@ fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -
         .fold(0.0, f64::max);
     fix_width(&line, (longest + 4.0).min(width.max(320.0)));
     content.addArrangedSubview(&foot);
+    show_parts(window, picker, &content, width, old, screen, mtm);
+    Filled {
+        cells,
+        in_row,
+        line,
+        actions,
+    }
+}
+
+/// Puts what is above the list into the panel, and brings the list up to date.
+fn show_parts(
+    window: &KeyPanel,
+    picker: &Picker,
+    top: &Retained<NSStackView>,
+    width: f64,
+    old: Option<NSRect>,
+    screen: NSRect,
+    mtm: MainThreadMarker,
+) {
+    let kept = with(|state| {
+        let panel = state.picker.as_mut()?;
+        let above = panel.top.replace(top.clone());
+        Some((above, panel.links.take()))
+    });
+    let (above, links) = kept.unwrap_or_default();
+    let width = if picker.waiting.is_some() {
+        width.max(LIST.min(screen.size.width * 0.9))
+    } else {
+        width
+    };
+    window.setTitle(&text(&picker.label));
+    window.setAccessibilityLabel(Some(&text(&picker.label)));
+
+    let links = match (&picker.waiting, links) {
+        (Some(waiting), Some(mut links)) if old.is_some() => {
+            links.update(window, waiting, mtm);
+            if let (Some(above), Some(content)) = (above, whole(&links)) {
+                above.removeFromSuperview();
+                content.insertArrangedSubview_atIndex(top, 0);
+            }
+            Some(links)
+        }
+        (waiting, _) => {
+            let links = waiting
+                .as_ref()
+                .map(|waiting| Links::new(window, waiting, width, mtm));
+            show_new(window, top, links.as_ref(), width, mtm);
+            links
+        }
+    };
+    let mut size = window
+        .contentView()
+        .map_or(NSSize::ZERO, |view| view.fittingSize());
+    if let Some(links) = &links {
+        // The entries stay where they are, and the list gets what is left.
+        // Its display can be gone.
+        let top = old.map(|old| old.origin.y + old.size.height - screen.origin.y);
+        let room = top
+            .filter(|top| (0.0..=screen.size.height).contains(top))
+            .unwrap_or(screen.size.height - 2.0 * GAP);
+        if size.height > room
+            && let Some(view) = window.contentView()
+        {
+            links.shrink(size.height - room);
+            size = view.fittingSize();
+        }
+    }
+    window.setContentSize(size);
+    with(|state| {
+        if let Some(panel) = &mut state.picker {
+            panel.links = links;
+        }
+    });
+}
+
+/// The stack around a list.
+fn whole(links: &Links) -> Option<Retained<NSStackView>> {
+    // SAFETY: the view above another one is a view.
+    let around = unsafe { links.view.superview() }?;
+    around.downcast::<NSStackView>().ok()
+}
+
+fn show_new(
+    window: &KeyPanel,
+    top: &NSStackView,
+    links: Option<&Links>,
+    width: f64,
+    mtm: MainThreadMarker,
+) {
+    let content = stack(NSUserInterfaceLayoutOrientation::Vertical, 8.0, mtm);
+    content.setAlignment(NSLayoutAttribute::CenterX);
+    // Centered rows ignore the insets at the sides.
+    content
+        .widthAnchor()
+        .constraintGreaterThanOrEqualToConstant(width + 32.0)
+        .setActive(true);
+    content.addArrangedSubview(top);
+    if let Some(links) = links {
+        content.addArrangedSubview(&links.view);
+    }
     content.setEdgeInsets(NSEdgeInsets {
         top: 14.0,
         left: 16.0,
-        bottom: 10.0,
+        bottom: if links.is_some() { 14.0 } else { 10.0 },
         right: 16.0,
     });
 
@@ -491,17 +672,7 @@ fn fill(window: &KeyPanel, picker: &Picker, space: f64, mtm: MainThreadMarker) -
     back.setMaskImage(Some(&images::round(14.0)));
     back.addSubview(&content);
     pin(&content, &back);
-    let size = content.fittingSize();
-    window.setTitle(&text(&picker.label));
-    window.setAccessibilityLabel(Some(&text(&picker.label)));
     window.setContentView(Some(&back));
-    window.setContentSize(size);
-    Filled {
-        cells,
-        in_row,
-        line,
-        actions,
-    }
 }
 
 fn cell(
@@ -548,12 +719,9 @@ fn cell(
         unsafe { button.setMenu(Some(&context)) };
     }
 
-    let keys: Vec<String> = entry
-        .digit
-        .into_iter()
-        .chain(entry.letter)
-        .map(|key| key.to_uppercase().to_string())
-        .collect();
+    let keys = entry.keys();
+    // Without it the tooltip is the help, and that is the name once more.
+    button.setAccessibilityHelp(Some(&text(&keys.join(", "))));
     let inside = stack(NSUserInterfaceLayoutOrientation::Vertical, 2.0, mtm);
     inside.setAlignment(NSLayoutAttribute::CenterX);
     inside.setEdgeInsets(NSEdgeInsets {
@@ -564,7 +732,7 @@ fn cell(
     });
     inside.addArrangedSubview(&button);
     let hint = small(&keys.join("  "), mtm);
-    // The screen reader has the name already.
+    // The screen reader has the keys already.
     hint.setAccessibilityElement(false);
     inside.addArrangedSubview(&hint);
 
@@ -579,6 +747,7 @@ fn cell(
     // A box does not take its size from what is in it.
     pin(&inside, &around);
     Cell {
+        #[cfg(feature = "probe")]
         entry: entry.clone(),
         around,
         button,
@@ -608,31 +777,66 @@ fn action_button(
 
 /// Marks the entry with the focus, for the eye and for the screen reader.
 fn mark_focus() {
-    let (window, cells, focus) = with(|state| {
-        let panel = state.picker.as_ref();
-        (
-            panel.map(|panel| panel.window.clone()),
-            panel
-                .iter()
-                .flat_map(|panel| &panel.cells)
-                .map(|cell| (cell.around.clone(), cell.button.clone()))
-                .collect::<Vec<_>>(),
-            panel.map_or(0, |panel| panel.focus),
-        )
+    let marked = with(|state| {
+        let panel = state.picker.as_ref()?;
+        let cells: Vec<_> = panel
+            .cells
+            .iter()
+            .map(|cell| (cell.around.clone(), cell.button.clone()))
+            .collect();
+        let control = match panel.focus {
+            Spot::Entry(at) => cells.get(at).map(|(_, button)| button.clone()),
+            spot => panel.links.as_ref()?.control(spot).cloned(),
+        };
+        let window = panel.window.clone();
+        Some((window, cells, panel.focus, panel.home, control))
     });
-    for (index, (around, button)) in cells.iter().enumerate() {
-        let has_focus = index == focus;
-        if has_focus {
-            around.setBorderColor(&NSColor::controlAccentColor());
-            around.setFillColor(&NSColor::unemphasizedSelectedContentBackgroundColor());
-            if let Some(window) = &window {
-                window.makeFirstResponder(Some(button));
-            }
+    let Some((window, cells, focus, home, control)) = marked else {
+        return;
+    };
+    for (index, (around, _)) in cells.iter().enumerate() {
+        let has_focus = focus == Spot::Entry(index);
+        // Return chooses this one from the list too.
+        let is_next = has_focus || (home == index && matches!(focus, Spot::Check(_)));
+        let border = if has_focus {
+            NSColor::controlAccentColor()
         } else {
-            around.setBorderColor(&NSColor::clearColor());
-            around.setFillColor(&NSColor::clearColor());
-        }
+            NSColor::clearColor()
+        };
+        let back = if is_next {
+            NSColor::unemphasizedSelectedContentBackgroundColor()
+        } else {
+            NSColor::clearColor()
+        };
+        around.setBorderColor(&border);
+        around.setFillColor(&back);
     }
+    if let Some(control) = control {
+        window.makeFirstResponder(Some(&control));
+    }
+}
+
+/// A check box of the open picker.
+fn check(find: impl FnOnce(&Picker) -> Option<Check>) -> Option<Check> {
+    with(|state| {
+        let panel = state.picker.as_ref()?;
+        let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
+            return None;
+        };
+        find(picker)
+    })
+}
+
+/// The user has turned a check box. The one for all links that stands for
+/// some of them turns on. Returns how it is now.
+fn turn(mut check: Check) -> Check {
+    let on = check.on != Some(true);
+    act(
+        SURFACE,
+        Action::Used(check.key.clone(), Change::Switched(on)),
+    );
+    check.on = Some(on);
+    check
 }
 
 /// Says what the held keys do, and shows the buttons that belong to them.
@@ -675,11 +879,16 @@ fn show_held(held: &[Modifier]) {
 #[derive(Debug, Eq, PartialEq)]
 enum Meaning {
     Close,
-    Move(isize),
-    Row(isize),
+    Move(Step),
+    /// Return.
     ChooseFocused,
+    /// The space bar.
+    UseFocused,
     Choose(usize),
     Action(usize),
+    /// A button below the list.
+    Button(usize),
+    CheckAll,
 }
 
 /// The digits of the upper row by the place of the key. On some keyboards,
@@ -704,12 +913,14 @@ fn meaning(
     let shift = held.contains(NSEventModifierFlags::Shift);
     match code {
         53 => return Some(Meaning::Close),
-        36 | 76 | 49 => return Some(Meaning::ChooseFocused),
-        48 => return Some(Meaning::Move(if shift { -1 } else { 1 })),
-        123 => return Some(Meaning::Move(-1)),
-        124 => return Some(Meaning::Move(1)),
-        126 => return Some(Meaning::Row(-1)),
-        125 => return Some(Meaning::Row(1)),
+        36 | 76 => return Some(Meaning::ChooseFocused),
+        49 => return Some(Meaning::UseFocused),
+        48 if shift => return Some(Meaning::Move(Step::Previous)),
+        48 => return Some(Meaning::Move(Step::Next)),
+        123 => return Some(Meaning::Move(Step::Left)),
+        124 => return Some(Meaning::Move(Step::Right)),
+        126 => return Some(Meaning::Move(Step::Up)),
+        125 => return Some(Meaning::Move(Step::Down)),
         _ => {}
     }
     let lower = |key: Option<char>| key.and_then(|key| key.to_lowercase().next());
@@ -718,13 +929,35 @@ fn meaning(
         let wanted = lower(Some(wanted));
         candidates.contains(&wanted)
     };
-    let action = picker.actions.iter().position(|action| {
-        matches!(&action.button.shortcut,
-            Some(Shortcut { modifiers, key: KeyName::Character(key) })
-                if is(*key) && held_only(held) == flags(modifiers))
-    });
+    let is_pressed = |shortcut: &Shortcut| {
+        let is_key = match shortcut.key {
+            KeyName::Character(key) => is(key),
+            KeyName::Backspace => code == 51,
+            _ => false,
+        };
+        is_key && held_only(held) == flags(&shortcut.modifiers)
+    };
+    let action = picker
+        .actions
+        .iter()
+        .position(|action| action.button.shortcut.as_ref().is_some_and(is_pressed));
     if let Some(action) = action {
         return Some(Meaning::Action(action));
+    }
+    if let Some(waiting) = &picker.waiting {
+        let button = waiting
+            .buttons
+            .iter()
+            .position(|button| button.shortcut.as_ref().is_some_and(is_pressed));
+        if let Some(button) = button {
+            return Some(Meaning::Button(button));
+        }
+        if is_pressed(&Shortcut::new(
+            &[Modifier::Command],
+            KeyName::Character('a'),
+        )) {
+            return Some(Meaning::CheckAll);
+        }
     }
     // A letter of the user goes before the place of a digit key.
     let entry = |matches: &dyn Fn(&PickerEntry) -> bool| {
@@ -759,63 +992,61 @@ fn typed(event: &NSEvent) -> bool {
             return None;
         };
         let meaning = meaning(code, characters, latin, held, picker)?;
-        let key = |index: usize| panel.cells.get(index).map(|cell| cell.entry.key.clone());
-        Some(match meaning {
-            Meaning::Choose(index) => (Meaning::Choose(index), key(index), None),
-            Meaning::ChooseFocused => (Meaning::ChooseFocused, key(panel.focus), None),
-            Meaning::Action(index) => {
-                let button = panel.actions.get(index).cloned();
-                (Meaning::Action(index), None, button)
+        let press = |spot| picker.key_at(spot).cloned().map(Doing::Press);
+        Some(match (meaning, panel.focus) {
+            (Meaning::Close, _) => Some(Doing::Close),
+            (Meaning::Move(step), focus) => {
+                let to = picker.step(focus, step, panel.in_row, panel.home);
+                Some(Doing::Go(to))
             }
-            other => (other, None, None),
+            (Meaning::Choose(index), _) => press(Spot::Entry(index)),
+            (Meaning::Button(index), _) => press(Spot::Button(index)),
+            (Meaning::Action(index), _) => panel.actions.get(index).cloned().map(Doing::Act),
+            (Meaning::CheckAll, _) => picker.check_at(0).cloned().map(|mut all| {
+                all.on = Some(false);
+                Doing::Turn(all)
+            }),
+            (Meaning::UseFocused, Spot::Check(at)) => picker.check_at(at).cloned().map(Doing::Turn),
+            // The links are checked, and Return opens them.
+            (Meaning::ChooseFocused, Spot::Check(_)) => press(Spot::Entry(panel.home)),
+            (Meaning::ChooseFocused | Meaning::UseFocused, spot) => press(spot),
         })
     });
-    let Some((meaning, key, button)) = used else {
+    let Some(doing) = used else {
         return false;
     };
-    match meaning {
+    match doing {
+        Some(Doing::Go(spot)) => {
+            with(|state| {
+                if let Some(panel) = &mut state.picker {
+                    panel.focus = spot;
+                    if let Spot::Entry(at) = spot {
+                        panel.home = at;
+                    }
+                }
+            });
+            mark_focus();
+        }
         // A key that is held down chooses once, not in the next question too.
-        Meaning::Choose(_) | Meaning::ChooseFocused | Meaning::Action(_) | Meaning::Close
-            if event.isARepeat() => {}
-        Meaning::Close => act(SURFACE, Action::Dismissed),
-        Meaning::Choose(_) | Meaning::ChooseFocused => {
-            if let Some(key) = key {
-                press(SURFACE, key.as_str(), modifiers(held));
-            }
+        _ if event.isARepeat() => {}
+        Some(Doing::Close) => act(SURFACE, Action::Dismissed),
+        Some(Doing::Press(key)) => press(SURFACE, key.as_str(), modifiers(held)),
+        Some(Doing::Act(button)) => use_action(&button),
+        Some(Doing::Turn(check)) => {
+            turn(check);
         }
-        Meaning::Action(_) => {
-            if let Some(button) = button {
-                use_action(&button);
-            }
-        }
-        Meaning::Move(step) => move_focus(step),
-        Meaning::Row(step) => {
-            let in_row = with(|state| state.picker.as_ref().map_or(1, |panel| panel.in_row));
-            move_focus(step * in_row.cast_signed());
-        }
+        None => {}
     }
     true
 }
 
-/// Moves the focus. A step to the side goes around at the ends, one to
-/// another row does not.
-fn move_focus(step: isize) {
-    with(|state| {
-        let Some(panel) = &mut state.picker else {
-            return;
-        };
-        let count = panel.cells.len().cast_signed();
-        if count == 0 {
-            return;
-        }
-        let to = panel.focus.cast_signed() + step;
-        if step.abs() == 1 {
-            panel.focus = to.rem_euclid(count).cast_unsigned();
-        } else if (0..count).contains(&to) {
-            panel.focus = to.cast_unsigned();
-        }
-    });
-    mark_focus();
+/// What the picker does for a key.
+enum Doing {
+    Close,
+    Go(Spot),
+    Press(viareto_ui_model::Key),
+    Act(Retained<NSButton>),
+    Turn(Check),
 }
 
 fn use_action(button: &NSButton) {

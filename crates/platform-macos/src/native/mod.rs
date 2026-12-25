@@ -39,6 +39,7 @@ mod recorder;
 mod selection;
 pub mod share;
 mod table;
+mod waiting;
 mod window;
 
 use std::cell::RefCell;
@@ -227,6 +228,10 @@ pub fn listen(shortcuts: Vec<(Key, Shortcut)>, mtm: MainThreadMarker) {
 
 pub fn open_menu(mtm: MainThreadMarker) {
     menu::open(mtm);
+}
+
+pub fn say(surface: Surface, words: &str, mtm: MainThreadMarker) {
+    window::say(surface, words, mtm);
 }
 
 pub fn quit(mtm: MainThreadMarker) {

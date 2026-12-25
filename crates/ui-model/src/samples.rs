@@ -8,11 +8,11 @@
 use std::path::PathBuf;
 
 use crate::{
-    Alert, Badge, Button, ButtonLook, ButtonRole, Cell, Choice, Column, Command, Content, Control,
-    Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items, Key,
-    KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder, Room,
-    Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField,
-    TextKind, Tone, Tray,
+    Alert, Badge, Button, ButtonLook, ButtonRole, Cell, Check, Choice, Column, Command, Content,
+    Control, Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items,
+    Key, KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder,
+    Room, Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField,
+    TextKind, Tone, Tray, Waiting, WaitingLink,
 };
 
 /// The sample of a surface.
@@ -20,6 +20,7 @@ pub fn content(surface: Surface) -> Content {
     match surface {
         Surface::TrayMenu => Content::Tray(tray()),
         Surface::Picker => Content::Picker(picker()),
+        Surface::Waiting => Content::Form(each()),
         Surface::Settings => Content::Form(settings()),
         Surface::RuleEditor => Content::Form(rule_editor()),
         Surface::ScriptEditor => Content::Form(script_editor()),
@@ -27,6 +28,26 @@ pub fn content(surface: Surface) -> Content {
         Surface::Log => Content::Table(log()),
         Surface::Welcome => Content::Form(welcome()),
     }
+}
+
+/// Where a picture of a surface belongs, below the folder `screenshots`. The
+/// system can have the name of a desktop, and the part is a page or a state.
+pub fn picture(surface: Surface, system: &str, part: &str, look: &str) -> PathBuf {
+    let (topic, first) = match surface {
+        Surface::TrayMenu => ("menu", ""),
+        Surface::Picker => ("picker", ""),
+        Surface::Waiting => ("picker", "each"),
+        Surface::Settings => ("settings", ""),
+        // Beside the list of the rules.
+        Surface::RuleEditor => ("rules", "editor"),
+        Surface::ScriptEditor => ("script-editor", ""),
+        Surface::History => ("history", "list"),
+        Surface::Log => ("log", "list"),
+        Surface::Welcome => ("welcome", ""),
+    };
+    let words = [system, first, part, look];
+    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    PathBuf::from(topic).join(words.join("-") + ".png")
 }
 
 /// The dialogs, each with the surface it stands in front of.
@@ -282,6 +303,7 @@ fn picker() -> Picker {
     Picker {
         label: "Open the link in".into(),
         link: Some(link.into()),
+        waiting: None,
         note: Some((Tone::Plain, "2 links".into())),
         entries: vec![firefox, work],
         focus: Some("firefox".into()),
@@ -319,6 +341,118 @@ fn picker() -> Picker {
                 share: Some(vec![link.into()]),
             },
         ],
+    }
+}
+
+/// The picker with links that came while nobody was there.
+pub fn waiting() -> Picker {
+    let links = [
+        (
+            "https://links.example/page?id=1",
+            "Chat Example, 09:41",
+            true,
+        ),
+        (
+            "https://builds.example/projects/viareto/runs/1204/summary?from=mail",
+            "Terminal, 10:02, 3 times",
+            true,
+        ),
+        ("https://news.example/today", "Mail Example, 10:17", false),
+        (
+            "https://meet.example/abc-defg-hij",
+            "Calendar Example, 10:25",
+            true,
+        ),
+    ];
+    let link = |(at, (link, detail, on)): (usize, (&str, &str, bool))| WaitingLink {
+        check: Check {
+            key: Key::from("waiting").part(&at.to_string()),
+            label: link.into(),
+            on: Some(on),
+        },
+        detail: detail.into(),
+    };
+    Picker {
+        label: "Choose a browser for 3 links".into(),
+        link: None,
+        waiting: Some(Waiting {
+            all: Check {
+                key: "waiting".into(),
+                label: "4 links are waiting".into(),
+                on: None,
+            },
+            links: links.into_iter().enumerate().map(link).collect(),
+            buttons: vec![
+                Button::new("each", "Choose for Each…"),
+                Button::new("discard", "Discard 3 Links")
+                    .shortcut(Shortcut::new(&[Modifier::Command], KeyName::Backspace)),
+            ],
+        }),
+        note: Some((Tone::Secondary, "Opens 3 of 4 links".into())),
+        ..picker()
+    }
+}
+
+/// The window where each waiting link gets its own destination.
+fn each() -> Form {
+    let options = || {
+        let mut later = Choice::new("later", "Later");
+        later.group = None;
+        vec![
+            later,
+            Choice::new("firefox", "Firefox").icon(app("firefox")),
+            Choice::new("chrome:work", "Chrome, Work").icon(app("chrome")),
+            Choice::new("discard", "Discard").icon(symbol(Symbol::Remove)),
+        ]
+    };
+    let row = |key: &str, label: &str, help: &str, chosen: &str| {
+        let control = Control::Choice {
+            options: options(),
+            chosen: Some(chosen.into()),
+        };
+        Row::new(key, label, control).verbatim().help(help)
+    };
+    let mixed = Choice::new("mixed", "Different Destinations").enabled(false);
+    let all = Control::Choice {
+        options: std::iter::once(mixed).chain(options()).collect(),
+        chosen: Some("mixed".into()),
+    };
+    Form {
+        title: "Waiting Links".into(),
+        page: "waiting".into(),
+        pages: vec![Page::new(
+            "waiting",
+            "Waiting Links",
+            vec![
+                Section::new(vec![Row::new("all", "All links", all)]),
+                Section::new(vec![
+                    row(
+                        "link/1",
+                        "links.example/page?id=1",
+                        "Chat Example, 09:41",
+                        "firefox",
+                    ),
+                    row(
+                        "link/2",
+                        "builds.example/projects/viareto/runs/1204",
+                        "Terminal, 10:02, 3 times",
+                        "chrome:work",
+                    ),
+                    row(
+                        "link/3",
+                        "news.example/today",
+                        "Mail Example, 10:17",
+                        "later",
+                    ),
+                ]),
+            ],
+        )],
+        search: None,
+        buttons: vec![
+            Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
+            Button::new("open", "Open 2 Links").role(ButtonRole::Default),
+        ],
+        reveal: None,
     }
 }
 

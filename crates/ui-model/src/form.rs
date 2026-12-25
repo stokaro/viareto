@@ -65,6 +65,9 @@ pub struct Section {
 pub struct Row {
     pub key: Key,
     pub label: String,
+    /// The label is something of the user, such as a link. A shell adds
+    /// nothing to it, not even the colon that a platform has after a label.
+    pub is_verbatim: bool,
     /// An explanation below the control.
     pub help: Option<String>,
     /// Other words a search finds this row by.
@@ -189,6 +192,18 @@ impl Form {
         }
     }
 
+    /// The list in the row with this key.
+    pub fn items(&self, key: &Key) -> Option<&Items> {
+        let sections = self.pages.iter().flat_map(|page| &page.sections);
+        let row = sections
+            .flat_map(|section| &section.rows)
+            .find(|row| row.key == *key)?;
+        match &row.control {
+            Control::Items(items) => Some(items),
+            _ => None,
+        }
+    }
+
     /// The rows that have every word of the text, in any order and also as a
     /// part of a longer word. Those with all of them in the label come first.
     /// The other places are the words of the row, the title of its section and
@@ -273,6 +288,7 @@ impl Row {
         Row {
             key: key.into(),
             label: label.into(),
+            is_verbatim: false,
             help: None,
             words: Vec::new(),
             problem: None,
@@ -283,6 +299,11 @@ impl Row {
 
     pub fn help(mut self, help: impl Into<String>) -> Row {
         self.help = Some(help.into());
+        self
+    }
+
+    pub fn verbatim(mut self) -> Row {
+        self.is_verbatim = true;
         self
     }
 
@@ -312,6 +333,11 @@ impl Choice {
             group: None,
             enabled: true,
         }
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Choice {
+        self.enabled = enabled;
+        self
     }
 
     pub fn icon(mut self, icon: Icon) -> Choice {

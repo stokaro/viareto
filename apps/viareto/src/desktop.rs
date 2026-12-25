@@ -117,6 +117,7 @@ fn arrival(click: &Click) -> Arrival {
         keys: click.keys(),
         source: click.source.clone(),
         force: click.force.clone(),
+        clicked: true,
     }
 }
 
@@ -252,6 +253,7 @@ fn serve<S: Shell>(
                     shell.open_menu();
                 }
                 Effect::Size(sizes) => shell.size(&sizes),
+                Effect::Say(surface, words) => shell.say(surface, &words),
                 Effect::Tell(message) => eprintln!("viareto: {message}"),
                 Effect::Quit => {
                     is_over = true;

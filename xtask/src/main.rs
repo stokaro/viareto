@@ -1,6 +1,8 @@
 //! Portable development commands for the Viareto workspace.
 
 mod bundle;
+mod capture;
+mod container;
 mod extension;
 mod layers;
 mod notices;
@@ -36,6 +38,8 @@ Usage: cargo xtask <command> [options]
   verify-package
                Install, use and remove them: on Linux in containers (needs docker), on macOS
                and Windows on this machine, which nobody may use then
+  gui-capture  Take pictures of the windows into target/gui-capture: on Linux on the desktops
+               of new containers (needs docker), on Windows on this screen, which nobody may use
   winget       Fill the files for winget from the installers in target/package
   extension    Make the store packages of the browser extension in target/extension
   windows-runtime
@@ -99,6 +103,7 @@ fn execute() -> Result<()> {
         "bundle" => bundle::bundle(&root, &options),
         "package" => package::package(&root, &options),
         "verify-package" => package::verify(&root, &options),
+        "gui-capture" => capture::capture(&root),
         "winget" => package::winget(&root),
         "extension" => extension::extension(&root),
         "windows-runtime" => runtime::runtime(&root, &options),
@@ -143,19 +148,14 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     layers::check(root)?;
     parity(root, false)?;
     notices::check(root)?;
-    cargo(
-        root,
-        options,
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--all-features",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )?;
+    // Without the features the shells are as the user gets them, and what only
+    // the tests need is not there.
+    for features in [&["--all-features"][..], &[]] {
+        let mut arguments = vec!["clippy", "--workspace", "--all-targets"];
+        arguments.extend(features);
+        arguments.extend(["--", "-D", "warnings"]);
+        cargo(root, options, &arguments)?;
+    }
     cargo(root, options, TESTS)?;
     cargo(root, options, &["build", "--workspace", "--all-targets"])
 }
@@ -186,6 +186,32 @@ fn run(root: &Path, command: &mut Command) -> Result<()> {
     } else {
         Err(format!("{:?} failed with {status}", command.get_program()).into())
     }
+}
+
+fn git(root: &Path, arguments: &[&str]) -> Result<String> {
+    read(
+        Command::new("git")
+            .current_dir(root)
+            .env("TZ", "UTC")
+            .args(arguments),
+    )
+}
+
+/// What a program prints, without the last end of a line.
+fn read(command: &mut Command) -> Result<String> {
+    let output = command
+        .output()
+        .map_err(|error| format!("{:?}: {error}", command.get_program()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{:?} failed with {}: {}",
+            command.get_program(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
 }
 
 /// Compares `docs/parity.md` with the ledger the command-line program

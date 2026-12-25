@@ -239,7 +239,9 @@ impl Opened {
             let spot = server.spot(&WidgetExt::display(window));
             if let (Some(spot), Some(surface)) = (spot, window.surface()) {
                 let window = window.clone();
-                surface.connect_layout(move |_, _, _| server.place(&window, &spot));
+                surface.connect_layout(move |_, _, _| {
+                    server.place(&window, &spot, None);
+                });
             }
         }
         if let Some(token) = front::now(window).or(token) {

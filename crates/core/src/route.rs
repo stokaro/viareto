@@ -102,6 +102,30 @@ pub struct Decision {
 }
 
 impl Decision {
+    /// A link that waited for an answer when Viareto ended. Everything that
+    /// changes a link has been done already.
+    pub(crate) fn asked_again(link: Link, arrived: Link, source: Source) -> Decision {
+        Decision {
+            request: RequestId::next(),
+            index: 0,
+            arrived,
+            for_browser: link.clone(),
+            link,
+            destination: Destination::Prompt,
+            options: OpenOptions::default(),
+            reason: Reason::Primary,
+            notices: Vec::new(),
+            fell_back: false,
+            source,
+            channel: Channel::Click,
+            keys: Availability::unavailable("the link comes from an earlier time"),
+        }
+    }
+
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
     /// What an automation gets to know.
     fn context(&self) -> Context {
         Context {

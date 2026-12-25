@@ -3,14 +3,15 @@
 use viareto_core::choice::{self, Choice};
 use viareto_core::event::Reason;
 use viareto_core::feature::Platform;
-use viareto_core::ports::Place;
+use viareto_core::ports::{Calendar, Place};
 use viareto_core::route::Question;
 use viareto_core::rules::{host_for_rule, opens_host};
 use viareto_core::settings::{IconSize, Settings};
 use viareto_core::target::{OpenOptions, Target};
+use viareto_core::waiting::{List, Waiting as Kept};
 use viareto_ui_model::{
-    Button, ButtonLook, Command, Entry, Held, Icon, Key, KeyName, Modifier, Picker, PickerAction,
-    PickerEntry, Shortcut, Size, Symbol, Tone,
+    Button, ButtonLook, Check, Command, Entry, Held, Icon, Key, KeyName, Modifier, Picker,
+    PickerAction, PickerEntry, Shortcut, Size, Symbol, Tone, Waiting, WaitingLink,
 };
 
 use super::place;
@@ -20,6 +21,10 @@ const SHARE: &str = "share";
 const NEW_WINDOW: &str = "new-window";
 const PRIVATE: &str = "private";
 const RULE: &str = "rule";
+/// The check box for all links. The one of a link has its number after it.
+const WAITING: &str = "waiting";
+const EACH: &str = "each";
+const DISCARD: &str = "discard";
 
 /// The key that opens the link in the background, and the one for shortcuts.
 const fn main_modifier(platform: Platform) -> Modifier {
@@ -117,14 +122,98 @@ fn question_for(host: Option<&str>, count: usize) -> String {
     }
 }
 
-/// Describes the picker. `waiting` is how many other questions come after
-/// this one.
+/// Where a link came from and when, such as "Slack, 14:32, 3 times".
+pub fn origin(link: &Kept, calendar: &dyn Calendar) -> String {
+    let source = link.decision.source().app().map(|app| app.name.clone());
+    let day = calendar.day(link.came);
+    let mut words: Vec<String> = source.into_iter().collect();
+    if day != calendar.day(calendar.now()) {
+        words.push(day);
+    }
+    words.push(calendar.time(link.came, false));
+    if link.times > 1 {
+        words.push(format!("{} times", link.times));
+    }
+    words.join(", ")
+}
+
+/// "1 link", "5 links".
+pub fn links(count: usize) -> String {
+    match count {
+        1 => "1 link".to_owned(),
+        _ => format!("{count} links"),
+    }
+}
+
+/// The list of the links, for more than one.
+fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<Waiting> {
+    let all = list.asked().count();
+    if all < 2 {
+        return None;
+    }
+    let checked = list.asked().filter(|link| link.checked).count();
+    let key = Key::from(WAITING);
+    let lines = list.asked().map(|link| WaitingLink {
+        check: Check {
+            key: key.part(&link.id.to_string()),
+            label: link.decision.link.to_string(),
+            on: Some(link.checked),
+        },
+        detail: origin(link, calendar),
+    });
+    let discard = match checked {
+        0 => "Discard".to_owned(),
+        1 => "Discard 1 Link".to_owned(),
+        _ => format!("Discard {checked} Links"),
+    };
+    let discard_keys = match platform {
+        Platform::Macos => KeyName::Backspace,
+        Platform::Windows | Platform::Linux => KeyName::Delete,
+    };
+    Some(Waiting {
+        links: lines.collect(),
+        all: Check {
+            key,
+            label: format!("{all} links are waiting"),
+            on: match checked {
+                0 => Some(false),
+                _ if checked == all => Some(true),
+                _ => None,
+            },
+        },
+        buttons: vec![
+            Button::new(EACH, "Choose for Each…"),
+            Button::new(DISCARD, discard)
+                .enabled(checked > 0)
+                .shortcut(Shortcut::new(&[main_modifier(platform)], discard_keys)),
+        ],
+    })
+}
+
+/// Which links a check box stands for.
+#[derive(Debug, PartialEq)]
+pub enum Checked {
+    All,
+    Link(u64),
+}
+
+pub fn checked(key: &Key) -> Option<Checked> {
+    match key.as_str().strip_prefix(WAITING)? {
+        "" => Some(Checked::All),
+        id => id.strip_prefix('/')?.parse().ok().map(Checked::Link),
+    }
+}
+
+/// Describes the picker for the links that an answer now counts for. All that
+/// are asked about are in the list.
 pub fn describe(
     question: &Question,
-    waiting: usize,
+    list: &List,
     settings: &Settings,
+    calendar: &dyn Calendar,
     platform: Platform,
 ) -> Picker {
+    let waiting = waiting(list, calendar, platform);
     let host = host(question);
     let entries: Vec<PickerEntry> = question
         .choices
@@ -138,18 +227,20 @@ pub fn describe(
         .and_then(|primary| choice::find(&question.choices, primary))
         .map(|choice| Key::new(place::key(&choice.place)))
         .or_else(|| Some(entries.first()?.key.clone()));
-    let links: Vec<String> = question
+    let texts: Vec<String> = question
         .decisions
         .iter()
         .map(|decision| decision.link.to_string())
         .collect();
-    let count = links.len();
-    let note = match (count, waiting) {
-        (0 | 1, 0) => None,
-        (0 | 1, 1) => Some("1 more link is waiting".to_owned()),
-        (0 | 1, _) => Some(format!("{waiting} more questions are waiting")),
-        (_, 0) => Some(format!("Opens {count} links")),
-        (_, _) => Some(format!("Opens {count} links, and more are waiting")),
+    let count = texts.len();
+    let note = match (&waiting, count, list.put_away()) {
+        (Some(_), 0, _) => Some("Check the links to open".to_owned()),
+        (Some(waiting), _, _) if count < waiting.links.len() => {
+            Some(format!("Opens {count} of {} links", waiting.links.len()))
+        }
+        (Some(_), _, _) => Some(format!("Opens all {count} links")),
+        (None, _, 0) => None,
+        (None, _, more) => Some(format!("{} more in the menu", links(more))),
     };
     let mut held = vec![Held {
         modifier: main_modifier(platform),
@@ -184,16 +275,15 @@ pub fn describe(
             button: Button::new(SHARE, "Share…")
                 .icon(Icon::Symbol(Symbol::Share))
                 .look(ButtonLook::Icon),
-            share: Some(links.clone()),
+            share: Some(texts.clone()),
         });
     }
     Picker {
         label: question_for(host.filter(|_| settings.picker.link), count),
-        link: settings
-            .picker
-            .link
-            .then(|| links.first().cloned())
+        link: (settings.picker.link && waiting.is_none())
+            .then(|| texts.first().cloned())
             .flatten(),
+        waiting,
         note: note.map(|text| (Tone::Secondary, text)),
         entries,
         focus,
@@ -218,6 +308,10 @@ pub enum Wish {
         always: bool,
     },
     Copy(String),
+    /// Give the links up.
+    Discard,
+    /// Choose a destination for each link.
+    Each,
     /// The shell shows the share menu. The question stays.
     Nothing,
 }
@@ -231,8 +325,11 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
             .collect();
         return Some(Wish::Copy(links.join("\n")));
     }
-    if key.as_str() == SHARE {
-        return Some(Wish::Nothing);
+    match key.as_str() {
+        SHARE => return Some(Wish::Nothing),
+        DISCARD => return Some(Wish::Discard),
+        EACH => return Some(Wish::Each),
+        _ => {}
     }
     let mut options = OpenOptions {
         background: held.contains(&main_modifier(platform)),

@@ -1,14 +1,14 @@
 # Settings file
 
-Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there.
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too.
 
 ## Locations
 
-| System | Settings | History and memory |
+| System | Settings | History, memory and waiting links |
 | --- | --- | --- |
-| macOS | `~/Library/Application Support/Viareto/settings.json` | `history.json` and `memory.json` in the same folder |
-| Windows | `%APPDATA%\Viareto\settings.json` | `history.json` and `memory.json` in the same folder |
-| Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `history.json` and `memory.json` in `$XDG_STATE_HOME/viareto`, by default in `~/.local/state` |
+| macOS | `~/Library/Application Support/Viareto/settings.json` | `history.json`, `memory.json` and `waiting.json` in the same folder |
+| Windows | `%APPDATA%\Viareto\settings.json` | `history.json`, `memory.json` and `waiting.json` in the same folder |
+| Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `history.json`, `memory.json` and `waiting.json` in `$XDG_STATE_HOME/viareto`, by default in `~/.local/state` |
 
 `VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
 
@@ -16,7 +16,7 @@ Beside the settings there can be `viareto.lock`, which keeps two programs from w
 
 While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
-`viareto-cli settings reset` deletes all of these, the history, the memory and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder. The files of an application that runs stay until it ends.
+`viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder. The files of an application that runs stay until it ends.
 
 `memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and the default browser from before Viareto. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
 
@@ -114,6 +114,28 @@ An identity is the bundle identifier on macOS, the name under which the browser 
 `opened` is in milliseconds since 1970. `link` is what the browser got, and `arrived` is there when that was something else. An app that opens links of its own scheme has no `target`, only a name.
 
 The file is written only while `history.keep` is on, and only the user can read it. Links that opened in a private window are left out. A file that is damaged is set aside like the settings, and the history starts again. A field the program does not know stays. Turning the option off keeps the links until the user removes them. `viareto-cli open` writes it too. A window with the history that is open shows those links when it opens again.
+
+## The waiting links
+
+`waiting.json` has the links that [wait for an answer](interface.md#several-links), in the order in which they came:
+
+```json
+{
+  "links": [
+    {
+      "link": "https://example.com/start",
+      "came": 1798020000000,
+      "times": 2,
+      "source": { "id": "com.apple.mail", "name": "Mail", "confidence": "certain" },
+      "put_away": true
+    }
+  ]
+}
+```
+
+`came` is the last time that the link came, in milliseconds since 1970, and `times` how often it did. `arrived` is there when the link was another one before Viareto cleaned it. `put_away` says that the user has closed the picker, so the link is only in the menu.
+
+The file has links only while they could get lost: when more than one waits, when the user has put them away, and when Viareto ends with a question on the screen. Otherwise its list is empty. It has nothing to do with the option for the history. A link goes out of the file as soon as it opens or is discarded. The file is not part of an export, and a line that cannot be read is left out. When it cannot be written, Viareto says so, and at its end it opens the links in the primary browser instead.
 
 ## Guarantees
 
