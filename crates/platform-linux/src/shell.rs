@@ -17,7 +17,7 @@ use crate::NoDisplay;
 use crate::bus;
 use crate::front;
 use crate::native;
-use crate::notices::Notices;
+use crate::notices::{self, Notices};
 use crate::picker::{self, Panel};
 use crate::shortcuts::Shortcuts;
 use crate::tray;
@@ -178,6 +178,7 @@ pub fn quit() {
         state.app.clone()
     });
     tray::hide();
+    notices::hide();
     if let Some(app) = app {
         app.quit();
     }

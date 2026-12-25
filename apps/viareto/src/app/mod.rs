@@ -194,6 +194,8 @@ pub struct App<S> {
     no_notices: Option<String>,
     /// Viareto is giving the links back, so that they go is no loss.
     gives_back: bool,
+    /// The user wants Viareto to be the default browser.
+    claims: bool,
     /// Why the links may still be here.
     not_given: Option<String>,
     /// [`Message::Woke`] is on its way.
@@ -249,6 +251,7 @@ impl<S: Store> App<S> {
             has_notice: false,
             no_notices: None,
             gives_back: false,
+            claims: false,
             not_given: None,
             will_wake: false,
             memory,
@@ -377,9 +380,6 @@ impl<S: Store> App<S> {
             }
             Signal::Claimed(Ok(())) => {
                 self.attempt = Attempt::None;
-                if self.settings().default_browser.warn {
-                    self.effects.push(Effect::AskForNotices);
-                }
                 self.start(Job::LookAtDefault);
                 self.examine();
             }
@@ -1575,6 +1575,7 @@ impl<S: Store> App<S> {
 
     fn claim(&mut self) {
         self.attempt = Attempt::None;
+        self.claims = true;
         self.effects.push(Effect::Claim);
         self.draw_windows();
     }
@@ -1631,6 +1632,11 @@ impl<S: Store> App<S> {
         let unclaimed = self.unclaimed.take();
         if standing.is_viareto() == Some(true) {
             self.attempt = Attempt::None;
+            // The user is there and has just thought about the links, so a
+            // question of the system is no surprise.
+            if std::mem::take(&mut self.claims) && self.settings().default_browser.warn {
+                self.effects.push(Effect::AskForNotices);
+            }
         } else if let Some(problem) = unclaimed {
             self.tell(format!("Viareto is not the default browser: {problem}"));
         }

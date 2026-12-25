@@ -38,7 +38,7 @@ A field that has the focus keeps what the user typed. When its text differs from
 
 ## Shell and application
 
-A shell implements the trait `Shell`: show a frame, hide a surface, get a picker ready without showing it, take the sizes that the windows had last, ask the system for the default browser where only the application can, listen for shortcuts, open the menu, take no more links, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, a window has another size, the desktop has a place for the icon or not, the user answered the question about the default browser, a shortcut was pressed or could not be taken, the system wants it to end. No call in either direction waits for an answer. On Linux a signal can come with a token, which the application passes back before the frame that has to come [to the front](architecture.md#the-right-to-come-to-the-front).
+A shell implements the trait `Shell`: show a frame, hide a surface, get a picker ready without showing it, take the sizes that the windows had last, ask the system for the default browser where only the application can, give the links to another browser in the same way, ask whether the system shows notices, show a notice or take it away, listen for shortcuts, open the menu, take no more links, and end. It reports a `Signal`: it is ready, links arrived, a control was used, a surface is about to open, the user started the application again, a window has another size, the desktop has a place for the icon or not, the user answered the question about the default browser, the system shows notices or says why not, the user pressed a notice, a shortcut was pressed or could not be taken, the system wants it to end. No call in either direction waits for an answer. On Linux a signal can come with a token, which the application passes back before the frame that has to come [to the front](architecture.md#the-right-to-come-to-the-front).
 
 When the system asks the application to end, the shell reports it and keeps running until the application calls `quit`, so that links on their way still open.
 
@@ -92,6 +92,27 @@ Where this is wrong for a link that the user did click, they need one more click
 It opens on the first start, once the system has been looked at, and later from the page Advanced of the settings. It says what Viareto does, leads to the default browser, and has the primary browser and the start at login. The browser that was the default one until then becomes the primary one. When another router was the default, nothing is chosen, and the first browser of the list stands in.
 
 "Make Default…" means something different on each system, and the row says which: macOS asks the user, Windows opens a page of its settings, and a Linux desktop changes it at once or needs a command, which the row then shows. While the settings or the welcome window say that Viareto is not the default browser, the application looks again every two seconds, so a change that the user makes elsewhere shows by itself.
+
+## When another app takes the links
+
+Another browser can become the default one, by a click of the user in its own question or with an update. Viareto then gets no links any more, and nothing on the screen says so. It notices the change a few seconds later while it runs, and otherwise at its next start.
+
+```mermaid
+flowchart LR
+    C[the system<br/>reports a change] --> L{who gets http<br/>and https?}
+    L -->|Viareto, as before| N[nothing]
+    L -->|another app now| O[one notice,<br/>and the mark on the icon]
+    O -->|Make Default…| A[the same way as<br/>in the settings]
+    O -->|Do Not Warn| Q[the setting is off,<br/>no mark]
+    L -->|Viareto again| W[the notice and<br/>the mark go]
+```
+
+- **One notice for a loss.** It names the browser that has the links now, or both when http and https go to different ones. It has the buttons "Make Default…" and "Do Not Warn", and a press on the notice itself opens the settings. Another change while Viareto is not the default browser brings no other notice.
+- **The mark.** After that a dot on the icon in the menu bar or the tray is all that is left, and the name of the icon says it in words. A hidden icon comes back for that time. The dot on the sign of Viareto has the color of the sign, because a menu bar or a panel gives a sign one color. On the icon of a browser it is orange.
+- **No change by itself.** Viareto never takes the links back without the user. "Warn when another app becomes the default browser" on the page General turns the notice and the mark off.
+- **What the system allows.** The notices are those of the platform: the Notification Center, a toast of Windows, and the service for `org.freedesktop.Notifications` on Linux. macOS asks the user once, right after Viareto has become the default browser. When the system does not show the notices, the row of the setting says so.
+
+"Give the Links Back…" on the page Advanced is for the time before Viareto is removed. The browser from before gets each scheme back, and the primary browser when that one is gone. Linux changes it at once, macOS asks the user, and on Windows the dialog names the browser and says that Windows asks at the next link. The start at login goes off too.
 
 ## The menu
 

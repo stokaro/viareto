@@ -32,7 +32,7 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
-        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Modifier,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, MARK, Modifier,
         Notice, Page, Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _,
         Shortcut, Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
     };
@@ -1631,6 +1631,108 @@ mod linux {
         host.stop();
     }
 
+    fn the_panel_gets_a_picture_when_the_icon_has_no_name(bench: &mut Bench) {
+        use gtk::prelude::TextureExt as _;
+        const SIDE: i32 = 64;
+        let folder = std::env::temp_dir().join(format!("viareto-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let (picture, app) = (folder.join("icon.png"), folder.join("browser.desktop"));
+        // A blue square.
+        let bytes = [0, 0, 255, 255].repeat((SIDE * SIDE) as usize);
+        let bytes = gtk::glib::Bytes::from_owned(bytes);
+        let format = gtk::gdk::MemoryFormat::R8g8b8a8;
+        let blue = gtk::gdk::MemoryTexture::new(SIDE, SIDE, format, &bytes, SIDE as usize * 4);
+        std::fs::write(&picture, blue.save_to_png_bytes()).expect("a picture");
+        let entry = "[Desktop Entry]\nType=Application\nName=Browser\nExec=/bin/true %u\nIcon=";
+        std::fs::write(&app, format!("{entry}{}\n", picture.display())).expect("an entry");
+
+        let mut host = Host::new();
+        host.start();
+        bench.settle();
+        let sample = |icon: &Icon, is_marked: bool| {
+            sample_tray(|tray| {
+                tray.icon = icon.clone();
+                tray.is_marked = is_marked;
+            })
+        };
+        let of_app = Icon::App {
+            id: "browser".to_owned(),
+            path: app,
+        };
+        bench.open(TRAY, sample(&of_app, false));
+        bench.until("the icon is there", || host.item().is_some());
+        type Pictures = Vec<(i32, i32, Vec<u8>)>;
+        let look = || {
+            let name = host.property("IconName").get::<String>().expect("a text");
+            let pictures = host.property("IconPixmap").get::<Pictures>();
+            (name, pictures.expect("a list of pictures"))
+        };
+        // The alpha, red, green and blue at a place of the largest picture, in
+        // parts of its side.
+        let at = |pictures: &Pictures, (x, y): (f64, f64)| {
+            let (width, _, bytes) = pictures.last().expect("a picture");
+            let pixel = |part: f64| (part * f64::from(*width)) as usize;
+            let start = (pixel(y) * *width as usize + pixel(x)) * 4;
+            bytes[start..start + 4].to_vec()
+        };
+        const BLUE: [u8; 4] = [255, 0, 0, 255];
+        let (name, pictures) = look();
+        assert_eq!(name, "");
+        let sides: Vec<_> = pictures.iter().map(|(x, y, _)| (*x, *y)).collect();
+        assert_eq!(sides, [(24, 24), (32, 32), (64, 64)]);
+        assert_eq!(at(&pictures, (0.1, 0.1)), BLUE);
+        assert_eq!(at(&pictures, MARK.middle), BLUE);
+
+        let mut show = |icon: &Icon, is_marked: bool| {
+            if let Some(frame) = bench.screen().update(sample(icon, is_marked), None) {
+                LinuxShell.show(&frame.clone());
+            }
+            bench.settle();
+        };
+        show(&of_app, true);
+        let (name, pictures) = look();
+        assert_eq!(name, "");
+        assert_eq!(at(&pictures, (0.1, 0.1)), BLUE);
+        let mark = at(&pictures, MARK.middle);
+        assert!(mark[0] == 255 && mark[1] > 200 && mark[3] < 50, "{mark:?}");
+        // The ring around the mark is free.
+        let ring = MARK.middle.0 - (MARK.radius + MARK.free) / 2.0;
+        assert_eq!(at(&pictures, (ring, MARK.middle.1))[0], 0);
+
+        // The signs of Viareto have a drawing with the mark.
+        for name in ["tray-outline", "tray-filled"] {
+            let own = Icon::Viareto(name.into());
+            show(&own, false);
+            let (plain, _) = look();
+            show(&own, true);
+            let (marked, pictures) = look();
+            assert_ne!(plain, marked);
+            assert!(pictures.is_empty());
+            let folder = host.property("IconThemePath").get::<String>();
+            let file = Path::new(&folder.expect("a text")).join(format!("{marked}.svg"));
+            assert!(file.is_file(), "{file:?}");
+        }
+        bench.add(TRAY, sample_tray(|tray| tray.visible = false));
+        bench.until("the icon is gone", || host.item().is_none());
+        host.stop();
+        std::fs::remove_dir_all(&folder).expect("the folder of the test");
+    }
+
+    /// The last one, because the application is over after it.
+    fn the_notices_go_with_the_application(bench: &mut Bench) {
+        let service = Service::start();
+        LinuxShell.notify(&Notice {
+            key: "a".into(),
+            title: "Another browser".to_owned(),
+            text: "Firefox".to_owned(),
+            buttons: Vec::new(),
+        });
+        bench.until("the notice comes", || !service.notices.borrow().is_empty());
+        bench.settle();
+        LinuxShell.quit();
+        bench.until("the notice goes", || *service.closed.borrow() == [1]);
+    }
+
     fn the_settings_have_the_menu_without_a_tray(bench: &mut Bench) {
         let has_button = |bench: &Bench| {
             let [button] = ["main-menu"].map(|key| bench.probe.is_visible(SETTINGS, key));
@@ -2094,7 +2196,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 36] = [
+        let tests: [(&str, Test); 38] = [
             (
                 "a_notice_is_shown_and_answered",
                 a_notice_is_shown_and_answered,
@@ -2169,12 +2271,20 @@ mod linux {
                 "the_panel_has_the_icon_and_its_menu",
                 the_panel_has_the_icon_and_its_menu,
             ),
+            (
+                "the_panel_gets_a_picture_when_the_icon_has_no_name",
+                the_panel_gets_a_picture_when_the_icon_has_no_name,
+            ),
             ("the_menu_opens_the_messages", the_menu_opens_the_messages),
             ("shortcuts_work_in_every_app", shortcuts_work_in_every_app),
             ("a_shortcut_opens_the_menu", a_shortcut_opens_the_menu),
             (
                 "the_settings_have_the_menu_without_a_tray",
                 the_settings_have_the_menu_without_a_tray,
+            ),
+            (
+                "the_notices_go_with_the_application",
+                the_notices_go_with_the_application,
             ),
         ];
         for (name, test) in tests {

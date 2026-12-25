@@ -15,6 +15,8 @@ use crate::shell::{ID, report, with};
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 
+const CLOSE: &str = "CloseNotification";
+
 /// What the desktop reports for a press on the notice itself.
 const WHOLE: &str = "default";
 
@@ -121,9 +123,7 @@ async fn work(task: Task) -> Result<(), glib::Error> {
         Task::Withdraw(key) => {
             if let Some(number) = number(&key) {
                 gone(number);
-                let _ = service
-                    .call("CloseNotification", (number,).to_variant())
-                    .await;
+                let _ = service.call(CLOSE, (number,).to_variant()).await;
             }
         }
     }
@@ -132,6 +132,35 @@ async fn work(task: Task) -> Result<(), glib::Error> {
 
 fn forget() {
     with(|state| state.notices.service = None);
+}
+
+/// Nobody would hear a press after the end.
+pub fn hide() {
+    let (service, shown) = with(|state| {
+        let notices = &mut state.notices;
+        notices.tasks.clear();
+        (notices.service.take(), std::mem::take(&mut notices.shown))
+    });
+    let Some(service) = service.filter(|_| !shown.is_empty()) else {
+        return;
+    };
+    for (number, _) in shown {
+        let arguments = (number,).to_variant();
+        // The answer comes too late for this program.
+        service.bus.call(
+            Some(SERVICE),
+            PATH,
+            SERVICE,
+            CLOSE,
+            Some(&arguments),
+            None,
+            gio::DBusCallFlags::NO_AUTO_START,
+            -1,
+            gio::Cancellable::NONE,
+            |_| {},
+        );
+    }
+    let _ = service.bus.flush_sync(gio::Cancellable::NONE);
 }
 
 /// Returns the notice with this number, which the user does not see any more.
