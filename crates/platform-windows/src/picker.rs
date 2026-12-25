@@ -15,15 +15,16 @@ use viareto_ui_model::{
     PickerEntry, Shortcut, Signal, Size, Spot, Step, Surface, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
+use windows_time::TimeSpan;
 
 use crate::field;
-use crate::native::share;
 use crate::native::win32::{self, Area};
 use crate::native::winui::*;
+use crate::native::{share, tray};
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
-    Look, arrange, failed, handler, has_focus, keep, label, mark, name, resource, set_look, text,
-    text_scale, tooltip, xaml,
+    Look, arrange, bare_handler, failed, handler, has_focus, keep, label, mark, name, resource,
+    set_look, text, text_scale, tooltip, xaml,
 };
 use crate::waiting::{self, Links};
 use crate::{images, keys, menu};
@@ -37,6 +38,10 @@ const LINE: i32 = 1;
 const ACTION: f64 = 32.0;
 /// The width of the list of the links.
 const LIST: f64 = 500.0;
+
+/// A click beside the controls brings the window to the front, and only then
+/// takes the focus from what has it. That is over by now.
+const CLICK: TimeSpan = TimeSpan::from_millis(100);
 
 pub struct Panel {
     pub window: Window,
@@ -64,6 +69,8 @@ pub struct Panel {
     /// Until when the picker takes the keyboard back, and how many times.
     keeps: Option<(Instant, u8)>,
     has_keyboard: bool,
+    /// Gives the focus back after a click, see [`CLICK`].
+    after_click: DispatcherQueueTimer,
 }
 
 /// Whether the window stays above the others.
@@ -128,6 +135,11 @@ impl Panel {
                     if let Some(window) = window {
                         set_above(&window, true)?;
                     }
+                    let timer = with(|state| Some(state.picker.as_ref()?.after_click.clone()));
+                    if let Some(timer) = timer {
+                        timer.Start()?;
+                    }
+                    tray::told();
                     failed(start_focus());
                 } else {
                     come_back();
@@ -135,6 +147,15 @@ impl Panel {
                 show_held(&keys::held_now())
             },
         )))?;
+        let after_click = window.DispatcherQueue()?.CreateTimer()?;
+        after_click.SetInterval(CLICK)?;
+        keep(after_click.Tick(bare_handler(|| {
+            let timer = with(|state| Some(state.picker.as_ref()?.after_click.clone()));
+            if let Some(timer) = timer {
+                timer.Stop()?;
+            }
+            start_focus()
+        })))?;
         // Before a button takes Return or Space.
         keep(
             root.PreviewKeyDown(handler(|_: &IInspectable, event: &KeyRoutedEventArgs| {
@@ -164,6 +185,7 @@ impl Panel {
             closed: None,
             keeps: None,
             has_keyboard: false,
+            after_click,
         })
     }
 
@@ -581,6 +603,15 @@ fn start_focus() -> Result<()> {
     mark_home()
 }
 
+/// Gives the keyboard to a picker that opened without it.
+pub fn come() -> Result<()> {
+    let window = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.quiet().map(|_| panel.window.clone())
+    });
+    window.map_or(Ok(()), |window| present(&window))
+}
+
 /// Brings the window to the front, for a user who waits for it. So it may take
 /// the keyboard.
 fn present(window: &Window) -> Result<()> {
@@ -590,6 +621,7 @@ fn present(window: &Window) -> Result<()> {
 }
 
 pub fn hide() {
+    tray::told();
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         if panel.frame.take().is_some() {

@@ -23,14 +23,15 @@ elif [ "$HOW" = headless ]; then
   AQ_TRACE=1 HYPRLAND_HEADLESS_ONLY=1 Hyprland -c $T/hypr.conf >$T/shell.log 2>&1 & W=nested; sleep 6; export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1); hyprctl output create headless
 elif [ $KIND = gnome ]; then
   gsettings set org.gnome.shell welcome-dialog-last-shown-version 99; gsettings set org.gnome.shell enabled-extensions "[]"; gsettings set org.gnome.desktop.background picture-uri ""; gsettings set org.gnome.desktop.background primary-color "#4a6a8a"
-  gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode --wayland-display wayland-9 >$T/shell.log 2>&1 & W=wayland-9
+  gnome-shell --headless --no-x11 --virtual-monitor 1400x1000 --unsafe-mode --wayland-display wayland-9 >$T/shell.log 2>&1 & W=wayland-9
 else
   if [ "$HOW" = nested ]; then mkdir -p $T/labwc; printf '<?xml version="1.0"?><labwc_config><windowRules><windowRule identifier="*"><action name="ToggleFullscreen"/></windowRule></windowRules></labwc_config>' > $T/labwc/rc.xml
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=gles2 labwc -C $T/labwc >$T/sway.log 2>&1 & sleep 3; [ -S $XDG_RUNTIME_DIR/wayland-1 ] || ln -s wayland-0 $XDG_RUNTIME_DIR/wayland-1; WAYLAND_DISPLAY=wayland-1 wlr-randr --output HEADLESS-1 --custom-mode 1400x1000
   else WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=${HOST:-pixman} sway -c $T/sway.conf >$T/sway.log 2>&1 & sleep 2; fi; export WAYLAND_DISPLAY=wayland-1; W=wayland-1
   case $KIND in
-  kde) env -u WAYLAND_DISPLAY -u KDE_FULL_SESSION -u KDE_SESSION_VERSION KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_COMPOSE=${COMPOSE:-Q} kwin_wayland --virtual --width 1400 --height 1000 --socket wayland-7 --no-lockscreen --no-global-shortcuts >$T/shell.log 2>&1 & W=wayland-7;;
-  kde63) kwin_wayland --width 1400 --height 1000 --socket wayland-7 --no-lockscreen --no-global-shortcuts >$T/shell.log 2>&1 & W=wayland-7;;
+  kde) env -u WAYLAND_DISPLAY -u KDE_FULL_SESSION -u KDE_SESSION_VERSION KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_COMPOSE=${COMPOSE:-Q} kwin_wayland --virtual --width 1400 --height 1000 --socket wayland-7 --no-lockscreen $([ -n "$KEYS" ] || echo --no-global-shortcuts) >$T/shell.log 2>&1 || echo "kwin ended with $?" >> $T/shell.log & W=wayland-7;;
+  kde63) KWIN_COMPOSE=$COMPOSE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 kwin_wayland --width 1400 --height 1000 --socket wayland-7 --no-lockscreen $([ -n "$KEYS" ] || echo --no-global-shortcuts) >$T/shell.log 2>&1 || echo "kwin ended with $?" >> $T/shell.log & W=wayland-7;;
+  labwc2) mkdir -p $T/run2; WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman labwc >$T/shell.log 2>&1 & W=nested; export OUTER=wayland-0;;
   labwc) WLR_BACKENDS=wayland WLR_RENDERER=pixman labwc >$T/shell.log 2>&1 & W=nested;;
   niri) printf 'hotkey-overlay { skip-at-startup; }\n%s\n' "$NIRI" > $T/niri.kdl; niri -c $T/niri.kdl >$T/shell.log 2>&1 & W=nested;;
   cosmic) COSMIC_BACKEND=winit cosmic-comp >$T/shell.log 2>&1 & W=nested;;

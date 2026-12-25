@@ -138,6 +138,8 @@ mod with_a_fake_browser {
                 .env("HOME", self.at("home"))
                 .env("XDG_DATA_DIRS", self.at("share"))
                 .env("XDG_CONFIG_HOME", self.at("config"))
+                // As on a system without a bus for screen readers.
+                .env("GTK_A11Y", "test")
                 .env_remove("XDG_ACTIVATION_TOKEN")
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -329,7 +331,23 @@ mod with_a_fake_browser {
         let process = resident.0.id().to_string();
         let killed = Command::new("kill").arg(process).status().unwrap();
         assert!(killed.success());
-        assert!(resident.0.wait().unwrap().success());
+        let ended = resident.0.wait().unwrap();
+        assert!(ended.success(), "{ended:?}");
+    }
+
+    /// A session that was started from a console may have no bus.
+    #[test]
+    fn the_application_needs_no_bus() {
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            return;
+        }
+        let desk = Desk::new(SETTINGS);
+        let mut command = desk.command_on_screen(&["--resident"]);
+        let nowhere = format!("unix:path={}", desk.text("no-bus"));
+        command.env("DBUS_SESSION_BUS_ADDRESS", nowhere);
+        let mut resident = wait_for_resident(&desk, command);
+        opens_every_click_once(&desk);
+        assert!(resident.0.try_wait().unwrap().is_none());
     }
 
     /// The user clicks while the application ends. The program for a click
@@ -363,7 +381,8 @@ mod with_a_fake_browser {
                 let output = click.wait_with_output().unwrap();
                 assert!(output.status.success(), "{output:?}");
             }
-            assert!(resident.0.wait().unwrap().success());
+            let ended = resident.0.wait().unwrap();
+            assert!(ended.success(), "{ended:?}");
             thread::sleep(Duration::from_millis(300));
             let mut got = desk.wait_for(1);
             got.retain(|line| line != "token=");
@@ -372,6 +391,130 @@ mod with_a_fake_browser {
             wanted.sort_unstable();
             assert_eq!(got, wanted, "round {round}");
         }
+    }
+
+    /// Sway without a screen, in a folder of its own. It ends with the test.
+    struct Compositor {
+        process: Child,
+        runtime: PathBuf,
+    }
+
+    impl Drop for Compositor {
+        fn drop(&mut self) {
+            let _ = self.process.kill();
+            let _ = self.process.wait();
+        }
+    }
+
+    impl Compositor {
+        /// `None` where Sway is not installed.
+        fn start(desk: &Desk) -> Option<Compositor> {
+            let runtime = desk.at("compositor");
+            fs::create_dir_all(&runtime).unwrap();
+            fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+            let settings = desk.at("sway");
+            fs::write(&settings, "xwayland disable\n").unwrap();
+            let process = Command::new("sway")
+                .arg("--config")
+                .arg(settings)
+                .env("XDG_RUNTIME_DIR", &runtime)
+                .env("SWAYSOCK", runtime.join("sway.sock"))
+                .env("WLR_BACKENDS", "headless")
+                .env("WLR_LIBINPUT_NO_DEVICES", "1")
+                .env("WLR_RENDERER", "pixman")
+                .env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
+            let compositor = Compositor { process, runtime };
+            let start = Instant::now();
+            while !compositor.runtime.join("wayland-1").exists() {
+                assert!(start.elapsed() < Duration::from_secs(20));
+                thread::sleep(Duration::from_millis(20));
+            }
+            Some(compositor)
+        }
+
+        fn tell(&self, command: &[&str]) {
+            let output = Command::new("swaymsg")
+                .arg("--socket")
+                .arg(self.runtime.join("sway.sock"))
+                .args(command)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        }
+    }
+
+    /// The program has functions with the names of libwayland's, and the
+    /// linker has to find them first. So this needs the program itself.
+    #[test]
+    fn the_picker_is_a_surface_above_the_windows() {
+        if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+            return;
+        }
+        let desk = Desk::new(SETTINGS);
+        let Some(compositor) = Compositor::start(&desk) else {
+            assert!(std::env::var_os("CI").is_none(), "CI needs Sway");
+            return;
+        };
+        let mut command = desk.command_on_screen(&["--resident"]);
+        command
+            .env("XDG_RUNTIME_DIR", &compositor.runtime)
+            .env("WAYLAND_DISPLAY", "wayland-1")
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            // Every request goes to the standard error.
+            .env("WAYLAND_DEBUG", "client")
+            .stderr(fs::File::create(desk.at("requests")).unwrap());
+        let mut resident = wait_for_resident(&desk, command);
+        // Counts the pickers that the compositor has shown.
+        let wait_for_pickers = |count: usize| {
+            let start = Instant::now();
+            loop {
+                let requests = fs::read_to_string(desk.at("requests")).unwrap();
+                let made = |line: &&str| {
+                    line.contains("get_layer_surface(") && line.contains("\"viareto-picker\"")
+                };
+                let made = requests.lines().filter(made);
+                // `new id zwlr_layer_surface_v1#51, wl_surface#48, …`
+                let shown = made.filter(|line| {
+                    let surface = line.split(['#', '@', ',']).find_map(|part| {
+                        let number = part.trim();
+                        (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+                            .then_some(number)
+                    });
+                    let surface = surface.unwrap_or_default();
+                    ["#", "@"].iter().any(|mark| {
+                        requests.contains(&format!(
+                            "-> zwlr_layer_surface_v1{mark}{surface}.ack_configure("
+                        ))
+                    })
+                });
+                if shown.count() >= count {
+                    return;
+                }
+                assert!(start.elapsed() < Duration::from_secs(20), "{requests}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let asked = desk
+            .command(&["--open-link", "https://ask.example/"])
+            .output()
+            .unwrap();
+        assert!(asked.status.success(), "{asked:?}");
+        wait_for_pickers(1);
+
+        // The question does not go with the screen that it was on.
+        compositor.tell(&["output", "*", "disable"]);
+        thread::sleep(Duration::from_millis(500));
+        compositor.tell(&["output", "*", "enable"]);
+        wait_for_pickers(2);
+        assert!(!desk.at("log").exists());
+        assert!(resident.0.try_wait().unwrap().is_none());
     }
 
     /// What the bus knows about the screen.

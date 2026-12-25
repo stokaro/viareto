@@ -19,8 +19,8 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_RESPECT_QUIET_TIME, NIM_ADD,
-    NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
     NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -39,6 +39,8 @@ use super::draw::Pixels;
 pub enum Notice {
     /// The user has used the icon, which is at this place of the screen.
     Used((i32, i32)),
+    /// The user has pressed the message for screen readers.
+    Read,
     /// The task bar has other colors or another size.
     Changed,
     /// The session ends, or another program asks this one to.
@@ -68,6 +70,8 @@ thread_local! {
     static ICON: RefCell<Option<Icon>> = const { RefCell::new(None) };
     /// The message that a new task bar sends to every window.
     static NEW_BAR: Cell<u32> = const { Cell::new(0) };
+    /// Whether there is a message for screen readers.
+    static HAS_MESSAGE: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone)]
@@ -116,6 +120,8 @@ unsafe extern "system" fn hear(window: HWND, message: u32, wide: WPARAM, long: L
             let what = (long.0 & 0xFFFF) as u32;
             if [NIN_SELECT, NIN_KEYSELECT, WM_CONTEXTMENU].contains(&what) {
                 tell(Notice::Used(halves(wide.0)));
+            } else if what == NIN_BALLOONUSERCLICK {
+                tell(Notice::Read);
             }
             LRESULT(0)
         }
@@ -295,15 +301,25 @@ pub fn tell_reader(words: &str) {
         let to = (&raw mut has_reader).cast();
         SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some(to), Default::default())
     };
+    if answer.is_ok() && has_reader.as_bool() {
+        HAS_MESSAGE.set(true);
+        message(words);
+    }
+}
+
+/// Takes the message away, because the user knows by now.
+pub fn told() {
+    if HAS_MESSAGE.take() {
+        message("");
+    }
+}
+
+fn message(words: &str) {
     let Some(icon) = ICON.with_borrow(Clone::clone) else {
         return;
     };
-    if answer.is_err() || !has_reader.as_bool() {
-        return;
-    }
     let mut data = data(&icon);
     data.uFlags |= NIF_INFO;
-    data.dwInfoFlags = NIIF_RESPECT_QUIET_TIME;
     let words: Vec<u16> = words.encode_utf16().take(255).collect();
     data.szInfo[..words.len()].copy_from_slice(&words);
     // SAFETY: the structure is filled in and says its size.

@@ -116,24 +116,33 @@ fn cancel(surface: Surface) -> Option<Key> {
 
 /// Lets a screen reader say something that has happened in the window.
 pub fn say(surface: Surface, words: &str) {
+    if surface == Surface::Picker {
+        crate::picker::say(words);
+        return;
+    }
     let window = with(|state| {
-        if surface == Surface::Picker {
-            return Some(
-                state
-                    .picker
-                    .as_ref()?
-                    .window
-                    .clone()
-                    .upcast::<gtk::Widget>(),
-            );
-        }
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
-        Some(window.window.clone().upcast())
+        Some(window.window.clone())
     });
     if let Some(window) = window {
+        announce(window.upcast_ref(), words);
+    }
+}
+
+pub fn announce(window: &gtk::Widget, words: &str) {
+    if can_be_heard(window) {
         window.announce(words, gtk::AccessibleAnnouncementPriority::Medium);
     }
+}
+
+/// Without a bus for screen readers GTK describes the controls to a stand-in.
+/// That one cannot announce anything, and GTK 4.14 and 4.18 crash when it is
+/// asked to.
+fn can_be_heard(window: &gtk::Widget) -> bool {
+    let role = gtk::AccessibleRole::Window;
+    let context = gtk::ATContext::create(role, window, &window.display());
+    context.is_some_and(|context| context.type_().name() != "GtkTestATContext")
 }
 
 /// Takes a window out of the state. While it is out, its controls report

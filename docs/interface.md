@@ -73,6 +73,7 @@ Programs open links too: a script, an agent, an app that wakes up. The user may 
 - A click on a browser opens the link at once.
 - A click beside the browsers gives the picker the keyboard. So do "Show 1 Waiting Link…" in the menu and a further link that the user has clicked. On a desktop without a place for the icon, starting Viareto once more does the same.
 - On Wayland a window cannot refuse the keyboard, and a new window gets it. The picker therefore takes no key there until nobody has typed for one second, or until a click. What the user types in that time chooses nothing, but it does not reach their own window either.
+- On Windows a screen reader says nothing about a window in the background. While one runs, Viareto also shows a message of the system, "A link is waiting". Pressing it gives the picker the keyboard, and it goes away with the question.
 
 No system says whether somebody clicked. Viareto takes these links for clicked ones:
 

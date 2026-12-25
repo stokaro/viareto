@@ -1270,6 +1270,7 @@ mod linux {
                 .retain(|signal| !is_other(signal));
             bench.changes()
         };
+        let is_quiet = |bench: &Bench| bench.probe.read(PICKER).1.contains(&words);
         let open = |bench: &mut Bench, picker: &Picker| {
             bench.open(PICKER, Content::Picker(sample_picker()));
             LinuxShell.hide(PICKER);
@@ -1283,7 +1284,7 @@ mod linux {
             bench.signals.borrow_mut().clear();
         };
         open(bench, &quiet);
-        assert!(bench.lines().contains(&words));
+        assert!(is_quiet(bench));
         hand.keys(&[DIGIT_1]);
         hand.keys(&[RETURN]);
         assert_eq!(only_picker(bench), []);
@@ -1291,8 +1292,7 @@ mod linux {
         let [left, top, _, _] = bench.probe.area(PICKER).expect("the picker");
         let small = |number: i32| i16::try_from(number + 5).expect("a place on the screen");
         hand.click((small(left), small(top)), 1);
-        bench.probe.wait(long);
-        assert!(!bench.lines().contains(&words));
+        bench.until("the keys count", || !is_quiet(bench));
         hand.keys(&[DIGIT_1]);
         assert_eq!(only_picker(bench), [pressed(&first)]);
         LinuxShell.hide(PICKER);
@@ -1310,8 +1310,7 @@ mod linux {
         let frame = frame.expect("a change");
         LinuxShell.show(&frame);
         LinuxShell.show(&frame);
-        bench.probe.wait(long);
-        assert!(!bench.lines().contains(&words));
+        bench.until("the keys count", || !is_quiet(bench));
         hand.keys(&[DIGIT_1]);
         assert_eq!(only_picker(bench), [pressed(&first)]);
         LinuxShell.hide(LOG);
@@ -1915,6 +1914,12 @@ mod linux {
             bench.open(PICKER, Content::Picker(sample_waiting()));
             bench.probe.wait(Duration::from_millis(300));
             shoot(bench, PICKER, &place(PICKER, "list"));
+            let mut quiet = sample_picker();
+            quiet.quiet = Some("Click here to use the keys".into());
+            LinuxShell.hide(PICKER);
+            // On Wayland it is an ordinary picker after a second.
+            bench.open(PICKER, Content::Picker(quiet));
+            shoot(bench, PICKER, &place(PICKER, "quiet"));
             for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
                 if !FORMS.contains(&surface) {
                     continue;

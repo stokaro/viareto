@@ -1375,6 +1375,8 @@ mod windows {
         probe::release();
         bench.probe.wait(long);
         assert!(!bench.says(words), "after a click");
+        let focus = quiet.focus.as_ref().map(Key::as_str);
+        assert_eq!(bench.probe.focused().as_deref(), focus);
         assert_eq!(chosen(bench), [choice()]);
 
         // The user has clicked the next link.
@@ -2101,6 +2103,11 @@ mod windows {
         ask(bench, sample_waiting());
         bench.probe.picture(PICKER, &place(PICKER, "list"));
         audit("picker-list");
+        let mut quiet = sample_picker();
+        quiet.quiet = Some("Click here to use the keys".into());
+        WindowsShell.hide(PICKER);
+        ask(bench, quiet);
+        bench.probe.picture(PICKER, &place(PICKER, "quiet"));
         ask(bench, sample_picker());
         audit("picker");
         if bench.probe.press(PICKER, "share") {

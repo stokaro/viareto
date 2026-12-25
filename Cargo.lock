@@ -2668,12 +2668,14 @@ dependencies = [
 name = "viareto-platform-linux"
 version = "0.1.0-dev"
 dependencies = [
+ "cc",
  "gdk4-x11",
  "gio-unix",
  "glib-unix",
  "gtk4",
  "ksni",
  "libadwaita",
+ "pkg-config",
  "viareto-ui-model",
  "x11rb",
 ]

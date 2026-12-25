@@ -16,6 +16,7 @@ use viareto_ui_model::{
 use crate::NoDisplay;
 use crate::bus;
 use crate::front;
+use crate::native;
 use crate::picker::{self, Panel};
 use crate::shortcuts::Shortcuts;
 use crate::tray;
@@ -46,6 +47,8 @@ pub struct State {
     pub token: Option<String>,
     /// The X server, where there is one.
     server: Option<Rc<Server>>,
+    /// The compositor lets a window be above all others, at any place.
+    pub has_layers: bool,
     /// The size of the windows that were open before.
     pub sizes: Vec<(Surface, Extent)>,
     /// The widths of the columns in a window that was open before.
@@ -199,8 +202,10 @@ pub fn prepare(report: impl Fn(Signal) + 'static) -> Result<adw::Application, No
     app.set_accels_for_action("window.close", &["<Control>w"]);
     crate::images::prepare();
     let display = gdk::Display::default();
+    let has_layers = display.as_ref().is_some_and(native::has_layers);
     let server = display.and_then(|display| Server::of(&display));
     with(|state| {
+        state.has_layers = has_layers;
         state.server = server.map(Rc::new);
         state.report = Some(Rc::new(report));
         state.app = Some(app.clone());
@@ -218,7 +223,9 @@ pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
             state.picker = Some(panel);
         });
         report(Signal::Started);
-        with(|state| state.name = bus::offer());
+        // It reports a failure, so the state has to be free.
+        let name = bus::offer();
+        with(|state| state.name = name);
     });
     for signal in [SIGTERM, SIGINT] {
         glib_unix::unix_signal_add_local(signal, || {

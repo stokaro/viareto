@@ -2,8 +2,9 @@
 //! browser.
 //!
 //! GTK has no such control. It is composed of an `AdwWindow` and flat
-//! buttons. X11 lets it appear at the pointer. On Wayland the compositor
-//! chooses the place.
+//! buttons. X11 lets it appear at the pointer. On Wayland it is a surface of a
+//! layer, which can do that too. Where the compositor has no layers, it
+//! chooses the place of the window.
 //!
 //! Several links are a list below the entries. While the window is open its
 //! upper edge stays, so that a further link moves no entry away from under the
@@ -21,7 +22,9 @@ use viareto_ui_model::{
 };
 
 use crate::field::{self, label, name};
+use crate::layer::{self, Found, Search};
 use crate::menu::{self, Menu};
+use crate::native::{Keyboard, Layer};
 use crate::shell::{act, press_with, server, with};
 use crate::waiting::Links;
 use crate::{front, images, keys, x11};
@@ -29,9 +32,13 @@ use crate::{front, images, keys, x11};
 const SURFACE: Surface = Surface::Picker;
 const MARGIN: i32 = 16;
 const SPACE: i32 = 4;
+/// The room for the shadow around a surface of a layer, as in the style.
+const SHADOW: i32 = 24;
 
 pub struct Panel {
     pub window: adw::Window,
+    /// The window as a surface of a layer, where the compositor has them.
+    layer: Option<Layer>,
     app: adw::Application,
     pub frame: Option<Frame>,
     /// What is above the list, and the list.
@@ -51,6 +58,17 @@ pub struct Panel {
     down: HashSet<u32>,
     /// Where the user was when the picker opened.
     spot: Option<x11::Spot>,
+    /// Looks for that place. The picker appears when it ends.
+    search: Option<Search>,
+    /// What a screen reader says then.
+    words: Option<String>,
+    /// The surface of the layer has the keyboard. GTK takes every such surface
+    /// for the active window.
+    has_keyboard: bool,
+    /// The size and the place that the surface of the layer has.
+    placed: Option<Placed>,
+    /// The output that it is on.
+    output: Option<gdk::Monitor>,
     /// The upper edge while it is open.
     top: Option<i32>,
     /// When the last question went away.
@@ -61,18 +79,20 @@ pub struct Panel {
     leaves: Option<glib::SourceId>,
     /// Until when the picker takes the keyboard back, and how many times.
     keeps: Option<(Instant, u8)>,
-    /// Looks whether the picker got the keyboard at all.
-    waits: Option<glib::SourceId>,
     /// Runs while the user may still be typing for another window.
     pause: Option<glib::SourceId>,
 }
+
+/// How long after a surface of a layer its output may go.
+const LEAVES: Duration = Duration::from_millis(100);
+
+/// The size of a window, and its upper left corner where one is known.
+type Placed = ((i32, i32), Option<(i32, i32)>);
 
 /// How long a browser may need to open its window after an answer.
 const STARTS: Duration = Duration::from_secs(10);
 /// How long a browser that runs already may need to come to the front.
 const TOKEN_LASTS: Duration = Duration::from_millis(1500);
-/// How long a compositor may need to give the picker the keyboard.
-const COMES: Duration = Duration::from_millis(500);
 /// How many windows it may open then: the ones from its last session too.
 const WINDOWS: u8 = 3;
 /// Somebody who types leaves less time than this between two keys.
@@ -80,7 +100,7 @@ const PAUSE: Duration = Duration::from_secs(1);
 
 /// A window for one question. It is made while there is none, so that it is
 /// there at once.
-fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
+fn window(app: &adw::Application, parts: &gtk::Box) -> (adw::Window, Option<Layer>) {
     let window = adw::Window::builder()
         .application(app)
         .resizable(false)
@@ -88,35 +108,46 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
         // more than two browsers need.
         .width_request(1)
         .height_request(1)
-        .content(parts)
         .build();
-    window.connect_close_request(|_| {
-        act(SURFACE, Action::Dismissed);
+    let layer = with(|state| state.has_layers).then(|| Layer::new(&window, c"viareto-picker"));
+    if layer.is_some() {
+        // The compositor draws nothing around it, and GTK does not either.
+        let panel = gtk::Box::builder().css_classes(["viareto-panel"]).build();
+        panel.append(parts);
+        window.add_css_class("viareto-layer");
+        window.set_content(Some(&panel));
+    } else {
+        window.set_content(Some(parts));
+    }
+    let is_layer = layer.is_some();
+    window.connect_close_request(move |_| {
+        if is_layer {
+            glib::timeout_add_local_once(LEAVES, closed);
+        } else {
+            act(SURFACE, Action::Dismissed);
+        }
         glib::Propagation::Stop
     });
-    window.connect_realize(|window| {
-        // The size is known here, and only then the place.
-        if let Some(surface) = window.surface() {
-            surface.connect_layout(|_, _, _| place());
-        }
-    });
-    window.connect_is_active_notify(|window| {
-        // The one from the last question goes away.
-        if with(|state| state.picker.as_ref().is_none_or(|it| it.window != *window)) {
+    window.connect_realize(move |window| {
+        let Some(surface) = window.surface() else {
             return;
+        };
+        // The size is known here, and only then the place.
+        surface.connect_layout(|_, _, _| place());
+        if is_layer {
+            let window = window.downgrade();
+            surface.connect_event(move |_, event| {
+                let focus = event.downcast_ref::<gdk::FocusEvent>();
+                if let (Some(focus), Some(window)) = (focus, window.upgrade()) {
+                    keyboard_moved(&window, focus.is_in());
+                }
+                false
+            });
         }
-        if window.is_active() {
-            stop_waiting();
-            // X11 gives the keyboard only to a window that the user clicks.
-            if server().is_none() {
-                wait_for_pause();
-            }
-        } else {
-            leave();
-            come_back();
-        }
-        show_keyboard();
     });
+    if !is_layer {
+        window.connect_is_active_notify(|window| keyboard_moved(window, window.is_active()));
+    }
     // GTK takes the mark of the focus away after a few seconds, but here it
     // tells what Return chooses.
     window.connect_focus_visible_notify(|window| {
@@ -141,14 +172,82 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
     window.add_controller(typing);
     let press = gtk::GestureClick::new();
     press.set_propagation_phase(gtk::PropagationPhase::Capture);
-    press.connect_pressed(|_, _, _, _| {
+    press.connect_pressed(|press, _, _, _| {
         end_pause();
+        // Under X11 the window manager gives the keyboard to a window that is
+        // clicked. There may be none.
+        let window = press.widget().and_downcast::<adw::Window>();
+        let window = window.filter(|window| !window.is_active());
+        if let (Some(server), Some(window)) = (server(), window) {
+            server.focus(&window, press.current_event_time());
+        }
+        take_keyboard();
         show_keyboard();
     });
     window.add_controller(press);
     // The question does not wait for this.
     WidgetExt::realize(&window);
-    window
+    (window, layer)
+}
+
+/// The picker got the keyboard, or lost it.
+fn keyboard_moved(window: &adw::Window, is_here: bool) {
+    let layer = with(|state| {
+        // The one from the last question goes away.
+        let panel = state.picker.as_mut().filter(|it| it.window == *window)?;
+        panel.has_keyboard = is_here;
+        Some(panel.layer.clone())
+    });
+    let Some(layer) = layer else {
+        return;
+    };
+    if is_here {
+        match layer {
+            // From now on the user can leave it for another window.
+            Some(layer) => layer.set_keyboard(Keyboard::AsWindow),
+            // X11 gives the keyboard only to a window that the user clicks.
+            None if server().is_none() => wait_for_pause(),
+            None => {}
+        }
+    } else {
+        leave();
+        come_back();
+    }
+    show_keyboard();
+}
+
+/// The surface of the layer is closed. The user can do that, but it also goes
+/// with its output, and then the question comes back on another one.
+fn closed() {
+    let is_gone = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.frame.as_ref()?;
+        let shown = || {
+            let surface = panel.window.surface()?;
+            WidgetExt::display(&panel.window).monitor_at_surface(&surface)
+        };
+        let output = panel.output.clone().or_else(shown);
+        Some(output.is_none_or(|output| !output.is_valid()))
+    });
+    match is_gone {
+        Some(true) => {
+            again();
+            present_layer(false);
+        }
+        Some(false) => act(SURFACE, Action::Dismissed),
+        None => {}
+    }
+}
+
+/// Asks for the keyboard for a surface of a layer that has none.
+fn take_keyboard() {
+    let layer = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.layer.clone().filter(|_| !panel.has_keyboard)
+    });
+    if let Some(layer) = layer {
+        layer.set_keyboard(Keyboard::Always);
+    }
 }
 
 impl Panel {
@@ -156,16 +255,15 @@ impl Panel {
         let parts = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
-            // For a window on the whole screen.
-            .halign(Align::Center)
-            .valign(Align::Center)
             .margin_top(14)
             .margin_bottom(10)
             .margin_start(MARGIN)
             .margin_end(MARGIN)
             .build();
+        let (window, layer) = window(app, &parts);
         Panel {
-            window: window(app, &parts),
+            window,
+            layer,
             app: app.clone(),
             frame: None,
             parts,
@@ -179,12 +277,16 @@ impl Panel {
             actions: Vec::new(),
             down: HashSet::new(),
             spot: None,
+            search: None,
+            words: None,
+            has_keyboard: false,
+            placed: None,
+            output: None,
             top: None,
             closed: None,
             chosen: false,
             leaves: None,
             keeps: None,
-            waits: None,
             pause: None,
         }
     }
@@ -196,7 +298,30 @@ impl Panel {
             return None;
         };
         let quiet = picker.quiet.as_deref()?;
-        (self.pause.is_some() || !self.window.is_active()).then_some(quiet)
+        (self.pause.is_some() || !self.is_active()).then_some(quiet)
+    }
+
+    fn is_active(&self) -> bool {
+        match self.layer {
+            Some(_) => self.has_keyboard,
+            None => self.window.is_active(),
+        }
+    }
+
+    /// The size of a surface of a layer, with the room for the shadow. GTK
+    /// takes the size that it is told, also when the content grows.
+    fn fit(&self) -> (i32, i32) {
+        let content = AdwWindowExt::content(&self.window);
+        let size = content.map(|content| {
+            let width = content.measure(gtk::Orientation::Horizontal, -1).1;
+            (width, content.measure(gtk::Orientation::Vertical, width).1)
+        });
+        let size = size.unwrap_or_default();
+        // This asks for another layout.
+        if self.window.default_size() != size {
+            self.window.set_default_size(size.0, size.1);
+        }
+        size
     }
 
     /// Puts the content into a new window, and gives the old one back.
@@ -205,8 +330,15 @@ impl Panel {
     /// reader, while its content still names the one from before. The reader
     /// then knows no window at the focus, and reads it wrong.
     fn renew(&mut self) -> adw::Window {
-        self.window.set_content(None::<&gtk::Widget>);
-        let new = window(&self.app, &self.parts);
+        match self.parts.parent().and_downcast::<gtk::Box>() {
+            Some(panel) => panel.remove(&self.parts),
+            None => self.window.set_content(None::<&gtk::Widget>),
+        }
+        let (new, layer) = window(&self.app, &self.parts);
+        self.layer = layer;
+        self.has_keyboard = false;
+        self.placed = None;
+        self.output = None;
         new.set_title(self.window.title().as_deref());
         std::mem::replace(&mut self.window, new)
     }
@@ -381,6 +513,7 @@ pub fn show(frame: Frame, token: Option<String>) {
         }
         panel.window.set_opacity(1.0);
         panel.top = None;
+        panel.spot = None;
         // A new list starts at its top.
         if let Some(links) = panel.links.take() {
             panel.parts.remove(&links.view);
@@ -426,6 +559,8 @@ pub fn show(frame: Frame, token: Option<String>) {
         control.grab_focus();
     }
     follow_focus();
+    // The content may have another size now.
+    place();
     if comes_forward && has_quiet {
         present_quietly();
     } else if comes_forward {
@@ -434,10 +569,76 @@ pub fn show(frame: Frame, token: Option<String>) {
     show_keyboard();
 }
 
+/// Shows the surface of the layer. `false` if the compositor has no layers.
+fn present_layer(wants_keyboard: bool) -> bool {
+    let found = with(|state| {
+        let panel = state.picker.as_ref()?;
+        let is_open = panel.window.is_visible() || panel.search.is_some();
+        Some((panel.layer.clone()?, panel.window.clone(), is_open))
+    });
+    let Some((layer, window, is_open)) = found else {
+        return false;
+    };
+    if wants_keyboard {
+        layer.set_keyboard(Keyboard::Always);
+        window.set_focus_visible(true);
+    }
+    if !is_open {
+        let search = Search::start(&WidgetExt::display(&window), appear);
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.search = Some(search);
+            }
+        });
+    }
+    true
+}
+
+/// The place of the user is known, or nobody knows it.
+fn appear(found: Found) {
+    let ready = with(|state| {
+        let panel = state.picker.as_mut()?;
+        let search = panel.search.take();
+        panel.frame.as_ref()?;
+        panel.spot = found.as_ref().map(|(_, spot)| *spot);
+        panel.output = found.as_ref().map(|(monitor, _)| monitor.clone());
+        panel.top = None;
+        let words = panel.words.take();
+        Some((search, panel.layer.clone()?, panel.window.clone(), words))
+    });
+    if let Some((search, layer, window, words)) = ready {
+        drop(search);
+        layer.put_on(found.as_ref().map(|(monitor, _)| monitor));
+        place();
+        window.set_visible(true);
+        if let Some(words) = words {
+            say(&words);
+        }
+    }
+}
+
+/// Has a screen reader say something, once the window is on the screen.
+pub fn say(words: &str) {
+    let window = with(|state| {
+        let panel = state.picker.as_mut()?;
+        if panel.search.is_some() {
+            panel.words = Some(words.to_owned());
+            return None;
+        }
+        Some(panel.window.clone())
+    });
+    if let Some(window) = window {
+        crate::window::announce(window.upcast_ref(), words);
+    }
+}
+
 /// Opens the window for a user who may be typing in another one. Under X11 it
 /// leaves the keyboard there. Wayland has no way to say that, so the keys do
 /// nothing until there is a pause.
 fn present_quietly() {
+    if present_layer(false) {
+        return;
+    }
     let Some(window) = with(|state| Some(state.picker.as_ref()?.window.clone())) else {
         return;
     };
@@ -525,83 +726,43 @@ fn follow_focus() {
 /// Brings the window to the front, for a user who waits for it. So it may take
 /// the keyboard.
 fn present(token: Option<String>) {
-    let Some(mut panel) = with(|state| state.picker.take()) else {
+    if present_layer(true) {
+        return;
+    }
+    let find = || with(|state| Some(state.picker.as_ref()?.window.clone()));
+    let Some(old) = find() else {
         return;
     };
-    let now = front::now(&panel.window);
-    let mut old = None;
-    let mut focus = None;
-    if now.is_none() && panel.window.is_visible() && !panel.window.is_active() {
+    let now = front::now(&old);
+    if now.is_none() && old.is_visible() && !old.is_active() {
         // Without a token, and with one from before the browser started, a
         // compositor leaves an open window where it is. It puts a new window
         // in front.
-        focus = panel.focused().and_then(|spot| panel.control(spot));
-        old = Some(panel.renew());
+        again();
     }
-    let window = panel.window.clone();
-    with(|state| state.picker = Some(panel));
-    if let Some(old) = old {
-        old.destroy();
-    }
-    if let Some(control) = focus {
-        control.grab_focus();
-    }
+    let Some(window) = find() else {
+        return;
+    };
     // The entry that Return chooses is marked from the start.
     window.set_focus_visible(true);
     if let Some(token) = now.or(token) {
         window.set_startup_id(&token);
     }
     window.present();
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP");
-    if server().is_none() && can_hide_a_new_window(&desktop.unwrap_or_default()) {
-        wait_for_keyboard(&window);
+}
+
+/// Gives the question a new window. The focus stays where it is.
+fn again() {
+    let Some(mut panel) = with(|state| state.picker.take()) else {
+        return;
+    };
+    let focus = panel.focused().and_then(|spot| panel.control(spot));
+    let old = panel.renew();
+    with(|state| state.picker = Some(panel));
+    old.destroy();
+    if let Some(control) = focus {
+        control.grab_focus();
     }
-}
-
-/// GNOME and KDE put every new window in front, also of one that fills the
-/// screen. When the picker has no keyboard there, the machine is only slow.
-fn can_hide_a_new_window(desktop: &str) -> bool {
-    !desktop
-        .split(':')
-        .any(|name| name.eq_ignore_ascii_case("GNOME") || name.eq_ignore_ascii_case("KDE"))
-}
-
-fn stop_waiting() {
-    if let Some(waits) = with(|state| state.picker.as_mut()?.waits.take()) {
-        waits.remove();
-    }
-}
-
-/// Sway keeps a new window behind one that fills the screen, whatever token it
-/// has, so nobody would see the question. A window may ask for the whole
-/// screen, and then it is in front. The other window is not on the whole screen
-/// any more, which it could not stay with a browser in front of it either.
-fn wait_for_keyboard(window: &adw::Window) {
-    stop_waiting();
-    let window = window.clone();
-    let waits = glib::timeout_add_local_once(COMES, move || {
-        let is_asked = with(|state| {
-            let panel = state.picker.as_mut()?;
-            panel.waits = None;
-            panel.frame.as_ref().map(|_| ())
-        });
-        // Without a keyboard no window ever gets it.
-        let seat = WidgetExt::display(&window).default_seat();
-        let has_keyboard = seat.is_some_and(|seat| {
-            seat.capabilities()
-                .contains(gdk::SeatCapabilities::KEYBOARD)
-        });
-        if is_asked.is_some() && has_keyboard && window.is_visible() && !window.is_active() {
-            // A window of one size only would stay in a corner.
-            window.set_resizable(true);
-            window.fullscreen();
-        }
-    });
-    with(|state| {
-        if let Some(panel) = &mut state.picker {
-            panel.waits = Some(waits);
-        }
-    });
 }
 
 /// Notes that the user has chosen a place. A command such as the one that
@@ -623,19 +784,17 @@ pub fn note_choice(key: &Key) {
 /// token only while the window that asked for it has the keyboard, so that
 /// window stays for a moment, and nobody sees it.
 pub fn hide() {
-    stop_waiting();
     end_pause();
-    let has_compositor = server().is_none();
+    drop(with(|state| state.picker.as_mut()?.search.take()));
+    // Only the compositors without layers need the window for the token.
+    let keeps_window = server().is_none() && !with(|state| state.has_layers);
     let is_seen = with(|state| {
         let panel = state.picker.as_mut()?;
         if panel.frame.take().is_some() {
             panel.closed = Some(Instant::now());
         }
-        // Nothing comes in front of a window on the whole screen.
-        panel.window.unfullscreen();
-        panel.window.set_resizable(false);
         let has_chosen = std::mem::take(&mut panel.chosen);
-        if !has_compositor || !has_chosen || !panel.window.is_active() {
+        if !keeps_window || !has_chosen || !panel.window.is_active() {
             return None;
         }
         panel.window.set_opacity(0.0);
@@ -692,7 +851,8 @@ fn come_back() {
                 panel.frame.as_ref()?;
                 Some(panel.window.clone())
             });
-            if window.is_some_and(|it| it.is_visible() && !it.is_active()) {
+            let has_keyboard = with(|state| Some(state.picker.as_ref()?.is_active()));
+            if window.is_some_and(|it| it.is_visible()) && has_keyboard == Some(false) {
                 present(None);
             }
         });
@@ -701,6 +861,10 @@ fn come_back() {
 
 /// Brings the window to the pointer, where that is allowed.
 fn place() {
+    if with(|state| state.has_layers) {
+        place_layer();
+        return;
+    }
     let found = with(|state| {
         let panel = state.picker.as_ref()?;
         panel.frame.as_ref()?;
@@ -713,6 +877,36 @@ fn place() {
                 panel.top = top;
             }
         });
+    }
+}
+
+/// The same for a surface of a layer. The compositor puts one without a place
+/// into the middle of the output that it likes.
+fn place_layer() {
+    let Some(mut panel) = with(|state| state.picker.take_if(|panel| panel.frame.is_some())) else {
+        return;
+    };
+    let size = panel.fit();
+    let surface = panel.window.surface().filter(|_| panel.window.is_visible());
+    if let (None, Some(surface)) = (panel.spot, &surface) {
+        panel.output = WidgetExt::display(&panel.window).monitor_at_surface(surface);
+        let middle = |output| x11::Spot::on(output, None);
+        panel.spot = panel.output.as_ref().map(middle);
+    }
+    let shown = (size.0 - 2 * SHADOW, size.1 - 2 * SHADOW);
+    let corner = panel.spot.map(|spot| spot.corner(shown, panel.top));
+    panel.top = corner.map(|(_, top)| top);
+    // Every change makes the surface draw itself again, and that comes here.
+    let is_new = surface.is_some() && panel.placed.replace((size, corner)) != Some((size, corner));
+    if let Some(surface) = surface.filter(|_| is_new) {
+        // A click on the shadow is for what is below it.
+        let area = gtk::cairo::RectangleInt::new(SHADOW, SHADOW, shown.0, shown.1);
+        surface.set_input_region(Some(&gtk::cairo::Region::create_rectangle(&area)));
+    }
+    let layer = panel.layer.clone();
+    with(|state| state.picker = Some(panel));
+    if let Some(layer) = layer {
+        layer::place(&layer, corner.map(|(x, y)| (x - SHADOW, y - SHADOW)));
     }
 }
 
@@ -1032,16 +1226,6 @@ mod tests {
         assert_eq!(of(&[Modifier::Control]), Some(Meaning::Action(0)));
         assert_eq!(of(&[Modifier::Control, Modifier::Alt]), None);
         assert_eq!(of(&[]), None);
-    }
-
-    #[test]
-    fn only_some_desktops_can_hide_a_new_window() {
-        for desktop in ["GNOME", "ubuntu:GNOME", "GNOME-Classic:GNOME", "KDE"] {
-            assert!(!can_hide_a_new_window(desktop), "{desktop}");
-        }
-        for desktop in ["sway", "niri", ""] {
-            assert!(can_hide_a_new_window(desktop), "{desktop}");
-        }
     }
 
     #[test]
