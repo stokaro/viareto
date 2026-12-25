@@ -892,14 +892,18 @@ mod windows {
             };
             let title = file.title.clone();
             bench.update(content.clone(), Some(dialog));
-            println!("TRIAL {title} comes {}", bench.probe.sees(&title, true));
+            assert!(bench.probe.sees(&title, true), "{title} does not come");
             bench.update(content.clone(), None);
-            println!("TRIAL {title} goes {}", bench.probe.sees(&title, false));
-            bench.probe.wait(Duration::from_millis(3000));
-            println!("TRIAL {title} gone {}", bench.probe.sees(&title, false));
+            assert!(bench.probe.sees(&title, false), "{title} stays");
             titles.push(title);
         }
         assert_eq!(titles.len(), 2);
+        // One that is not wanted any more before it has come.
+        let (_, dialog) = samples::dialogs().remove(2);
+        bench.update(content.clone(), Some(dialog));
+        bench.update(content.clone(), None);
+        bench.probe.wait(Duration::from_millis(2000));
+        assert!(bench.probe.sees(&titles[0], false), "{} came", titles[0]);
         // Nobody has chosen a file.
         assert_eq!(bench.changes(), []);
     }
@@ -2129,7 +2133,6 @@ mod windows {
                 failed += 1;
                 continue;
             }
-            if name != "a panel for files is taken away" { continue; }
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.
