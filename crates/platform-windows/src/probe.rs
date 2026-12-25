@@ -2,6 +2,8 @@
 //! on the screen meanwhile. The tests run on a thread of their own, because
 //! the windows have the first one.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -22,11 +24,24 @@ use crate::ui::key_of;
 
 pub use crate::native::hand::{
     click_right, held, hold, keys, let_go, let_go_of_all, point, press as press_pointer, release,
-    stranger, write,
+    write,
 };
 
 pub struct Probe {
     reader: Reader,
+    strangers: RefCell<Strangers>,
+}
+
+/// The windows of other programs that had the keyboard so far.
+#[derive(Default)]
+struct Strangers {
+    known: HashSet<u64>,
+    newcomer: Option<String>,
+}
+
+/// The title of the window of another program that has the keyboard.
+pub fn stranger() -> Option<String> {
+    hand::stranger().map(|(_, title)| title)
 }
 
 /// Runs the closure on the thread of the windows and waits for its answer.
@@ -57,14 +72,35 @@ impl Probe {
     pub fn new() -> Probe {
         Probe {
             reader: Reader::new().expect("the system can read windows"),
+            strangers: RefCell::default(),
         }
     }
 
     /// Lets the shell work.
     pub fn wait(&self, duration: Duration) {
         ask(|| ());
-        std::thread::sleep(duration);
+        let end = Instant::now() + duration;
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            self.watch();
+            std::thread::sleep(left.min(Duration::from_millis(10)));
+        }
         ask(|| ());
+    }
+
+    fn watch(&self) {
+        if let Some((window, title)) = hand::stranger().filter(|(window, _)| *window != 0) {
+            let mut strangers = self.strangers.borrow_mut();
+            if strangers.known.insert(window) {
+                strangers.newcomer = Some(title);
+            }
+        }
+    }
+
+    /// The title of a window of another program that has had the keyboard
+    /// since the last call, and never before. It can be gone by now.
+    pub fn newcomer(&self) -> Option<String> {
+        self.watch();
+        self.strangers.borrow_mut().newcomer.take()
     }
 
     fn handle(&self, surface: Surface) -> Option<u64> {
@@ -221,6 +257,13 @@ impl Probe {
         let is_open = self.press(surface, &format!("{line}/menu"));
         self.wait(Duration::from_millis(300));
         is_open
+    }
+
+    /// Waits until a window with this title is on the screen, or until it has
+    /// gone. Says whether that has happened.
+    pub fn sees(&self, title: &str, shown: bool) -> bool {
+        let look = || (hand::is_shown(title) == shown).then_some(());
+        self.soon(look).is_some()
     }
 
     /// The names in the menu that is open.

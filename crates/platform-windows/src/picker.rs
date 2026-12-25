@@ -23,7 +23,7 @@ use crate::native::winui::*;
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
     Look, arrange, failed, handler, has_focus, keep, label, mark, name, resource, set_look, text,
-    tooltip, xaml,
+    text_scale, tooltip, xaml,
 };
 use crate::waiting::{self, Links};
 use crate::{images, keys, menu};
@@ -44,6 +44,8 @@ pub struct Panel {
     root: Grid,
     /// What is above the list, and the list.
     parts: StackPanel,
+    /// The link, the entries and the line below them.
+    content: Option<StackPanel>,
     links: Option<Links>,
     cells: Vec<Button>,
     /// The entry that Return chooses while the focus is in the list.
@@ -142,6 +144,7 @@ impl Panel {
             frame: None,
             root,
             parts,
+            content: None,
             links: None,
             cells: Vec::new(),
             home: 0,
@@ -176,49 +179,46 @@ impl Panel {
         Ok(())
     }
 
-    /// Puts new content into the window.
-    fn fill(&mut self, picker: &Picker) -> Result<()> {
+    /// Puts new content into the window. `before` is what it shows now.
+    fn fill(&mut self, picker: &Picker, before: Option<&Picker>) -> Result<()> {
         let size = match picker.icon_size {
             Size::Small => 32.0,
             Size::Medium => 48.0,
             Size::Large => 64.0,
         };
-        let width = size + 44.0;
+        let width = width_of(size);
         let space = f64::from(self.area.right - self.area.left) / self.area.scale * 0.9;
+        let within = |width: f64| (width * text_scale()).min(space - 2.0 * MARGIN);
         let fitting = ((space - 2.0 * MARGIN) / (width + SPACE)) as usize;
-        self.in_row = fitting.clamp(1, picker.entries.len().max(1));
-
-        let content = StackPanel::new()?;
-        content.SetSpacing(8.0)?;
-        let children = content.Children()?;
-        if let Some(link) = &picker.link {
-            let block = label(link, Look::Caption, Tone::Secondary)?;
-            block.SetTextWrapping(TextWrapping::NoWrap)?;
-            block.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
-            block.SetMaxWidth(340.0)?;
-            block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
-            tooltip(&block, link)?;
-            children.Append(&block)?;
-        }
-        self.cells.clear();
-        for entries in picker.entries.chunks(self.in_row) {
-            let row = field::line(SPACE)?;
-            row.SetHorizontalAlignment(HorizontalAlignment::Center)?;
-            for entry in entries {
-                let cell = cell(entry, picker, size, width)?;
-                row.Children()?.Append(&cell)?;
-                self.cells.push(cell);
+        let in_row = fitting.clamp(1, picker.entries.len().max(1));
+        // When only a link has come or gone, the entries stay the same
+        // controls. A screen reader would read the one with the keyboard again.
+        let above = |picker: &Picker| Picker {
+            label: String::new(),
+            waiting: None,
+            note: None,
+            focus: None,
+            held: Vec::new(),
+            actions: Vec::new(),
+            ..picker.clone()
+        };
+        let stays = in_row == std::mem::replace(&mut self.in_row, in_row)
+            && before.is_some_and(|before| above(before) == above(picker));
+        let content = match self.content.take_if(|_| stays) {
+            Some(content) => {
+                content.Children()?.RemoveAtEnd()?;
+                content
             }
-            children.Append(&row)?;
-        }
-        children.Append(&self.foot(picker)?)?;
+            None => self.entries(picker, size, within(340.0))?,
+        };
+        content.Children()?.Append(&self.foot(picker)?)?;
+        self.content = Some(content.clone());
         let mut parts = vec![content.cast()?];
         match &picker.waiting {
             Some(waiting) => {
-                let width = LIST.min(space - 2.0 * MARGIN);
                 let links = match &mut self.links {
                     Some(links) => links,
-                    none => none.insert(Links::new(SURFACE, turned, width)?),
+                    none => none.insert(Links::new(SURFACE, turned, within(LIST))?),
                 };
                 links.update(waiting, turned)?;
                 parts.push(links.view.cast()?);
@@ -240,6 +240,34 @@ impl Panel {
         self.window.SetTitle(&text(&picker.label))
     }
 
+    /// The link, which has this much room, and the entries.
+    fn entries(&mut self, picker: &Picker, size: f64, room: f64) -> Result<StackPanel> {
+        let content = StackPanel::new()?;
+        content.SetSpacing(8.0)?;
+        let children = content.Children()?;
+        if let Some(link) = &picker.link {
+            let block = label(link, Look::Caption, Tone::Secondary)?;
+            block.SetTextWrapping(TextWrapping::NoWrap)?;
+            block.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
+            block.SetMaxWidth(room)?;
+            block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
+            tooltip(&block, link)?;
+            children.Append(&block)?;
+        }
+        self.cells.clear();
+        for entries in picker.entries.chunks(self.in_row) {
+            let row = field::line(SPACE)?;
+            row.SetHorizontalAlignment(HorizontalAlignment::Center)?;
+            for entry in entries {
+                let cell = cell(entry, picker, size, width_of(size))?;
+                row.Children()?.Append(&cell)?;
+                self.cells.push(cell);
+            }
+            children.Append(&row)?;
+        }
+        Ok(content)
+    }
+
     /// The line below the entries, with the buttons for the link.
     fn foot(&mut self, picker: &Picker) -> Result<Grid> {
         // The line stays in the middle, whether the buttons are there or not.
@@ -253,7 +281,7 @@ impl Panel {
             let block = label(content, Look::Caption, Tone::Secondary)?;
             block.SetTextWrapping(TextWrapping::NoWrap)?;
             block.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
-            block.SetMaxWidth(280.0)?;
+            block.SetMaxWidth(280.0 * text_scale())?;
             block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
             block.SetVerticalAlignment(VerticalAlignment::Center)?;
             Grid::SetColumn(&block, 1)?;
@@ -310,6 +338,10 @@ impl Panel {
             })?;
             self.root.DesiredSize()
         };
+        if let Some(links) = &self.links {
+            measure()?;
+            links.shrink(0.0)?;
+        }
         let mut size = measure()?;
         // The entries stay where they are, and the list gets what is left.
         let room = f64::from(bottom - self.top.unwrap_or(top)) / scale - 2.0;
@@ -431,7 +463,11 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
         // A new list starts at its top.
         panel.links = None;
     }
-    panel.fill(picker)?;
+    let before = old.as_ref().and_then(|old| match &old.content {
+        Content::Picker(before) => Some(before),
+        _ => None,
+    });
+    panel.fill(picker, before)?;
     // An update of the open picker keeps the focus where the user put it.
     let entry = |key: &Key| match picker.find(key) {
         Some(Spot::Entry(at)) => Some(at),
@@ -454,6 +490,11 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
 }
 
 impl Panel {
+    /// The content of the window.
+    pub fn root(&self) -> &Grid {
+        &self.root
+    }
+
     fn control(&self, spot: Spot) -> Result<Option<Control>> {
         match (spot, &self.links) {
             (Spot::Entry(at), _) => {
@@ -545,6 +586,11 @@ fn come_back() {
     }
 }
 
+/// The width of an entry, by the size of its icon.
+fn width_of(size: f64) -> f64 {
+    (size + 44.0) * text_scale()
+}
+
 fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<Button> {
     let face = StackPanel::new()?;
     face.SetSpacing(4.0)?;
@@ -558,8 +604,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
         block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
         face.Children()?.Append(&block)?;
     }
-    let keys = entry.digit.into_iter().chain(entry.letter);
-    let keys: Vec<String> = keys.map(|key| key.to_uppercase().to_string()).collect();
+    let keys = entry.keys();
     let hint = label(&keys.join("  "), Look::Caption, Tone::Secondary)?;
     hint.SetHorizontalAlignment(HorizontalAlignment::Center)?;
     face.Children()?.Append(&hint)?;
@@ -574,8 +619,10 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
     button.SetWidth(width)?;
     button.SetContent(&face)?;
     mark(&button, &entry.key)?;
-    // The screen reader does not need the keys in the name.
     name(&button, &entry.label)?;
+    // A screen reader says the keys after the name.
+    let spoken = text(&keys.join(", "));
+    AutomationProperties::SetAcceleratorKey(&button.cast::<DependencyObject>()?, &spoken)?;
     if entry.label != entry.name || !picker.show_names {
         tooltip(&button, &entry.label)?;
     }

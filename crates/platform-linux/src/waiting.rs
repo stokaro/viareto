@@ -6,7 +6,7 @@ use adw::prelude::*;
 use gtk::{Align, pango};
 use viareto_ui_model::{Change, Check, Key, Spot, Surface, Waiting, WaitingLink};
 
-use crate::field::{Buttons, has_focus, label, name};
+use crate::field::{Buttons, has_focus, label, name, scaled};
 use crate::shell::change;
 
 /// So many links show at once. The half says that there are more.
@@ -37,7 +37,7 @@ impl Links {
         let view = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
-            .width_request(WIDTH.min(room))
+            .width_request(scaled(WIDTH).min(room))
             .build();
         view.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let rows = gtk::Box::new(gtk::Orientation::Vertical, 0);

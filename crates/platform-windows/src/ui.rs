@@ -84,6 +84,13 @@ pub fn resource<T: Interface>(name: &str) -> Result<T> {
     resources.Lookup(&boxed(name)?)?.cast()
 }
 
+/// How much larger than usual the user wants texts, from 1 to 2.25. WinUI
+/// makes the texts larger by itself, and the lengths around them are ours.
+pub fn text_scale() -> f64 {
+    let scale = UISettings::new().and_then(|settings| settings.TextScaleFactor());
+    scale.unwrap_or(1.0).clamp(1.0, 2.25)
+}
+
 /// The way a text looks, by its place in a window.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Look {

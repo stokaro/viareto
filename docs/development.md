@@ -12,7 +12,7 @@ cargo xtask windows-runtime       # once, and again when its version changes
 
 The command downloads 170 MB from nuget.org, compares the checksum and leaves 60 MB in `target/windows-runtime`. The next build puts them beside the program. Without them everything compiles, and the windows do not start.
 
-The Linux shell needs GTK 4.12 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
+The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
 
 ## Shared build interface
 
@@ -70,7 +70,7 @@ The first command signs the bundle for this machine only. The second one starts 
 
 `cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker and of the icons in the menu, `--test shell -- time` measures the picker.
 
-`cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing.
+`cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing. With `VIARETO_TEST_CONTRAST` set, the pictures show what somebody gets who has asked the system for more contrast.
 
 `cargo test --release -p viareto-script --test speed -- --ignored --nocapture` measures how much time a short script adds to the way of a link.
 
@@ -90,7 +90,7 @@ The test starts itself again under `dbus-run-session`, so that the tray of your 
 
 ### Trying the Windows windows
 
-`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there. The test reads the windows as a screen reader does, through UI Automation, and types and clicks with the keyboard and the pointer of the system. A case that another program disturbs, because its window takes the keyboard, runs once more. A window that keeps the keyboard fails the cases that type. CI closes the first setup of Windows for that reason, which a new machine of GitHub can still show.
+`cargo test -p viareto-platform-windows --all-features` runs WinUI on your screen, so it does so only with `VIARETO_TEST_SCREEN` set. The machines of GitHub Actions have a desktop where nobody works, and CI runs the test there. The test reads the windows as a screen reader does, through UI Automation, and types and clicks with the keyboard and the pointer of the system. A case that another program disturbs, because its window takes the keyboard, runs once more, also when that window is gone again by the time the case fails. A window that keeps the keyboard fails the cases that type. CI closes the first setup of Windows for that reason, which a new machine of GitHub can still show.
 
 ```powershell
 $env:VIARETO_TEST_SCREEN = "1"
@@ -99,7 +99,7 @@ cargo test -p viareto-platform-windows --all-features --test shell -- try settin
 cargo test -p viareto-platform-windows --all-features --test shell -- pictures C:\pictures light
 ```
 
-The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows.
+The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows. `cargo xtask gui-capture` takes the same pictures and lets Axe.Windows look for mistakes, see [screenshots/README.md](../screenshots/README.md).
 
 `cargo test -p viareto --test application` starts the program itself with settings of its own, sends it clicks and looks at what reaches the browser. The browser is a copy of the test, registered under your account for that time. It needs `VIARETO_TEST_SCREEN` too.
 

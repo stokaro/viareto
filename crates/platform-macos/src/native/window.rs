@@ -10,13 +10,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSBackingStoreType, NSModalResponse, NSResponder, NSSavePanel,
-    NSSearchToolbarItem, NSTextField, NSTextView, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarItem, NSUserInterfaceItemIdentification as _, NSView, NSWindow,
-    NSWindowDelegate, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+    NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
+    NSAccessibilityPriorityLevel, NSAlert, NSApplication, NSBackingStoreType, NSModalResponse,
+    NSResponder, NSSavePanel, NSSearchToolbarItem, NSTextField, NSTextView, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem, NSUserInterfaceItemIdentification as _,
+    NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
+    NSArray, NSDictionary, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange,
+    NSRect, NSSize, NSString,
 };
 use viareto_ui_model::{
     Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, Signal,
@@ -197,6 +200,27 @@ fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
         let window = windows.find(|window| window.frame.surface == surface)?;
         Some(window.window.clone())
     })
+}
+
+/// Lets VoiceOver say something that has happened. The application asks for it
+/// and not the window: from a window macOS 26 takes it, and macOS 15 says
+/// nothing.
+pub fn say(words: &str, mtm: MainThreadMarker) {
+    let words = text(words);
+    let level = NSNumber::new_isize(NSAccessibilityPriorityLevel::High.0);
+    // SAFETY: the names are constants of the system. It documents the user
+    // info for this notification as a string and a number under these keys,
+    // and the application as the element that asks for it.
+    unsafe {
+        let keys = [NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey];
+        let values: [&AnyObject; 2] = [&words, &level];
+        let info = NSDictionary::from_slices(&keys, &values);
+        NSAccessibilityPostNotificationWithUserInfo(
+            &NSApplication::sharedApplication(mtm),
+            NSAccessibilityAnnouncementRequestedNotification,
+            Some(&info),
+        );
+    }
 }
 
 /// The surface that a view belongs to.
@@ -470,8 +494,13 @@ impl Window {
         };
         let focus = Focus::of(&self.window);
         let old_root = self.window.contentView();
-        let scrolled = old_root.and_then(|root| form::scrolled(&root));
-        let is_new = old.is_none_or(|old| shape(old) != shape(form));
+        let scrolled = old_root.as_ref().and_then(|root| form::scrolled(root));
+        let grows = |old: &Form| {
+            let is_same = old.page == form.page && old.buttons == form.buttons;
+            let root = old_root.as_ref().filter(|_| is_same);
+            root.is_some_and(|root| form::grow(root, sections(old), sections(form), mtm))
+        };
+        let is_new = old.is_none_or(|old| shape(old) != shape(form) && !grows(old));
         if is_new {
             let view = form::view(None, sections(form), &form.buttons, mtm);
             fill(&self.window, &view);

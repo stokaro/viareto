@@ -19,7 +19,7 @@ use viareto_ui_model::{
     Size, Spot, Step, Surface, Tone,
 };
 
-use crate::field::{label, name};
+use crate::field::{self, label, name};
 use crate::menu::{self, Menu};
 use crate::shell::{act, press_with, server, with};
 use crate::waiting::Links;
@@ -31,10 +31,13 @@ const SPACE: i32 = 4;
 
 pub struct Panel {
     pub window: adw::Window,
+    app: adw::Application,
     pub frame: Option<Frame>,
     /// What is above the list, and the list.
     parts: gtk::Box,
     content: Option<gtk::Box>,
+    /// What is above and below the entries. It changes with every link.
+    around: Vec<gtk::Widget>,
     links: Option<Links>,
     cells: Vec<gtk::Button>,
     /// The entry that Return chooses while the focus is in the list.
@@ -70,59 +73,70 @@ const COMES: Duration = Duration::from_millis(500);
 /// How many windows it may open then: the ones from its last session too.
 const WINDOWS: u8 = 3;
 
+/// A window for one question. It is made while there is none, so that it is
+/// there at once.
+fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
+    let window = adw::Window::builder()
+        .application(app)
+        .resizable(false)
+        // Instead of the least size of a window of libadwaita, which is
+        // more than two browsers need.
+        .width_request(1)
+        .height_request(1)
+        .content(parts)
+        .build();
+    window.connect_close_request(|_| {
+        act(SURFACE, Action::Dismissed);
+        glib::Propagation::Stop
+    });
+    window.connect_realize(|window| {
+        // The size is known here, and only then the place.
+        if let Some(surface) = window.surface() {
+            surface.connect_layout(|_, _, _| place());
+        }
+    });
+    window.connect_is_active_notify(|window| {
+        // The one from the last question goes away.
+        if with(|state| state.picker.as_ref().is_none_or(|it| it.window != *window)) {
+            return;
+        }
+        if window.is_active() {
+            stop_waiting();
+            show_held(&keys::held());
+        } else {
+            leave();
+            come_back();
+        }
+    });
+    // GTK takes the mark of the focus away after a few seconds, but here it
+    // tells what Return chooses.
+    window.connect_focus_visible_notify(|window| {
+        if !window.gets_focus_visible() {
+            window.set_focus_visible(true);
+        }
+    });
+    window.connect_focus_widget_notify(|_| follow_focus());
+    let typing = gtk::EventControllerKey::new();
+    // Before a button takes Return or Space.
+    typing.set_propagation_phase(gtk::PropagationPhase::Capture);
+    typing.connect_key_pressed(|_, key, code, held| typed(key, code, held));
+    typing.connect_key_released(|_, key, code, held| {
+        // An event has the modifiers from before it.
+        show_held(&keys::modifiers(held - keys::modifier(key)));
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.down.remove(&code);
+            }
+        });
+    });
+    window.add_controller(typing);
+    // The question does not wait for this.
+    WidgetExt::realize(&window);
+    window
+}
+
 impl Panel {
-    /// The window is made once and hidden between two questions, so that it
-    /// is there at once.
     pub fn new(app: &adw::Application) -> Panel {
-        let window = adw::Window::builder()
-            .application(app)
-            .resizable(false)
-            // Instead of the least size of a window of libadwaita, which is
-            // more than two browsers need.
-            .width_request(1)
-            .height_request(1)
-            .build();
-        window.connect_close_request(|_| {
-            act(SURFACE, Action::Dismissed);
-            glib::Propagation::Stop
-        });
-        window.connect_realize(|window| {
-            // The size is known here, and only then the place.
-            if let Some(surface) = window.surface() {
-                surface.connect_layout(|_, _, _| place());
-            }
-        });
-        window.connect_is_active_notify(|window| {
-            if window.is_active() {
-                stop_waiting();
-                show_held(&keys::held());
-            } else {
-                leave();
-                come_back();
-            }
-        });
-        // GTK takes the mark of the focus away after a few seconds, but here it
-        // tells what Return chooses.
-        window.connect_focus_visible_notify(|window| {
-            if !window.gets_focus_visible() {
-                window.set_focus_visible(true);
-            }
-        });
-        window.connect_focus_widget_notify(|_| follow_focus());
-        let typing = gtk::EventControllerKey::new();
-        // Before a button takes Return or Space.
-        typing.set_propagation_phase(gtk::PropagationPhase::Capture);
-        typing.connect_key_pressed(|_, key, code, held| typed(key, code, held));
-        typing.connect_key_released(|_, key, code, held| {
-            // An event has the modifiers from before it.
-            show_held(&keys::modifiers(held - keys::modifier(key)));
-            with(|state| {
-                if let Some(panel) = &mut state.picker {
-                    panel.down.remove(&code);
-                }
-            });
-        });
-        window.add_controller(typing);
         let parts = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
@@ -134,14 +148,13 @@ impl Panel {
             .margin_start(MARGIN)
             .margin_end(MARGIN)
             .build();
-        window.set_content(Some(&parts));
-        // The first question does not wait for this.
-        WidgetExt::realize(&window);
         Panel {
-            window,
+            window: window(app, &parts),
+            app: app.clone(),
             frame: None,
             parts,
             content: None,
+            around: Vec::new(),
             links: None,
             cells: Vec::new(),
             home: 0,
@@ -159,27 +172,30 @@ impl Panel {
         }
     }
 
+    /// Puts the content into a new window, and gives the old one back.
+    ///
+    /// A window that comes to the screen again is another object for a screen
+    /// reader, while its content still names the one from before. The reader
+    /// then knows no window at the focus, and reads it wrong.
+    fn renew(&mut self) -> adw::Window {
+        self.window.set_content(None::<&gtk::Widget>);
+        let new = window(&self.app, &self.parts);
+        new.set_title(self.window.title().as_deref());
+        std::mem::replace(&mut self.window, new)
+    }
+
     /// The width that the entries may take.
     fn space(&self) -> i32 {
-        let widest = || self.smallest(gdk::Rectangle::width);
+        let widest = || field::smallest(gdk::Rectangle::width);
         let width = self.spot.map(|spot| spot.width()).or_else(widest);
         width.unwrap_or(1280) * 9 / 10
     }
 
     /// The height that the window may take.
     fn room(&self) -> i32 {
-        let highest = || Some(self.smallest(gdk::Rectangle::height)? * 8 / 10);
+        let highest = || Some(field::smallest(gdk::Rectangle::height)? * 8 / 10);
         let height = self.spot.map(|spot| spot.height(self.top)).or_else(highest);
         height.unwrap_or(640)
-    }
-
-    /// The compositor does not say which monitor it will be.
-    fn smallest(&self, side: impl Fn(&gdk::Rectangle) -> i32) -> Option<i32> {
-        let monitors = WidgetExt::display(&self.window).monitors();
-        (0..monitors.n_items())
-            .filter_map(|at| monitors.item(at).and_downcast::<gdk::Monitor>())
-            .map(|monitor| side(&monitor.geometry()))
-            .min()
     }
 
     fn focused(&self) -> Option<Spot> {
@@ -200,21 +216,48 @@ impl Panel {
     }
 
     /// Puts new content into the window.
-    fn fill(&mut self, picker: &Picker) {
+    fn fill(&mut self, picker: &Picker, old: Option<&Picker>) {
         let size = match picker.icon_size {
             Size::Small => 32,
             Size::Medium => 48,
             Size::Large => 64,
         };
-        let width = size + 44;
+        let width = field::scaled(size + 44);
         let fitting = (self.space() - 2 * MARGIN) / (width + SPACE);
         let entries = picker.entries.len().max(1);
-        self.in_row = usize::try_from(fitting).unwrap_or(1).clamp(1, entries);
-
-        let content = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .build();
+        let in_row = usize::try_from(fitting).unwrap_or(1).clamp(1, entries);
+        // A screen reader would read a new entry with the focus once more.
+        let look = |picker: &Picker| (picker.icon_size, picker.show_names);
+        let stays =
+            old.is_some_and(|old| old.entries == picker.entries && look(old) == look(picker));
+        let old_content = self.content.take_if(|_| !stays || self.in_row != in_row);
+        self.in_row = in_row;
+        let has_entries = self.content.is_some();
+        let content = self.content.get_or_insert_with(|| {
+            gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(8)
+                .build()
+        });
+        let content = content.clone();
+        for widget in self.around.drain(..).filter(|_| has_entries) {
+            content.remove(&widget);
+        }
+        if !has_entries {
+            self.cells.clear();
+            for entries in picker.entries.chunks(in_row) {
+                let row = gtk::Box::builder()
+                    .spacing(SPACE)
+                    .halign(Align::Center)
+                    .build();
+                for entry in entries {
+                    let cell = cell(entry, picker, size, width);
+                    row.append(&cell);
+                    self.cells.push(cell);
+                }
+                content.append(&row);
+            }
+        }
         if let Some(link) = &picker.link {
             let text = gtk::Label::builder()
                 .label(link)
@@ -223,20 +266,8 @@ impl Panel {
                 .max_width_chars(50)
                 .css_classes(["caption", "dim-label"])
                 .build();
-            content.append(&text);
-        }
-        self.cells.clear();
-        for entries in picker.entries.chunks(self.in_row) {
-            let row = gtk::Box::builder()
-                .spacing(SPACE)
-                .halign(Align::Center)
-                .build();
-            for entry in entries {
-                let cell = cell(entry, picker, size, width);
-                row.append(&cell);
-                self.cells.push(cell);
-            }
-            content.append(&row);
+            content.prepend(&text);
+            self.around.push(text.upcast());
         }
 
         self.line = gtk::Label::builder()
@@ -261,22 +292,22 @@ impl Panel {
             .end_widget(&actions)
             .build();
         content.append(&foot);
+        self.around.push(foot.upcast());
         // The screen reader says the title when the window gets the focus.
         self.window.set_title(Some(&picker.label));
-        // GTK gives the focus of a removed control to the one after it. In a
-        // hidden window it does so after the next picture, whatever has got
-        // the focus since.
-        if !self
-            .links
-            .as_ref()
-            .is_some_and(|links| links.focused().is_some())
-        {
-            GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+        if !has_entries {
+            // GTK gives the focus of a removed control to the one after it. In
+            // a hidden window it does so after the next picture, whatever has
+            // got the focus since.
+            let links = self.links.as_ref();
+            if links.is_none_or(|links| links.focused().is_none()) {
+                GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+            }
+            if let Some(old) = old_content {
+                self.parts.remove(&old);
+            }
+            self.parts.prepend(&content);
         }
-        if let Some(old) = self.content.replace(content.clone()) {
-            self.parts.remove(&old);
-        }
-        self.parts.prepend(&content);
         let Some(waiting) = &picker.waiting else {
             if let Some(links) = self.links.take() {
                 self.parts.remove(&links.view);
@@ -336,7 +367,11 @@ pub fn show(frame: Frame, token: Option<String>) {
             panel.down.extend(server.down());
         }
     }
-    panel.fill(picker);
+    let before = old.as_ref().and_then(|old| match &old.content {
+        Content::Picker(old) => Some(old),
+        _ => None,
+    });
+    panel.fill(picker, before);
     // An update of the open picker keeps the focus where the user put it.
     let entry = |key: &Key| match picker.find(key) {
         Some(Spot::Entry(at)) => Some(at),
@@ -354,7 +389,6 @@ pub fn show(frame: Frame, token: Option<String>) {
     };
     let comes_forward = old.is_none_or(|old| old.serial == frame.serial);
     panel.frame = Some(frame);
-    let window = panel.window.clone();
     with(|state| state.picker = Some(panel));
     if let Some(control) = focus {
         control.grab_focus();
@@ -362,9 +396,7 @@ pub fn show(frame: Frame, token: Option<String>) {
     follow_focus();
     show_held(&keys::held());
     if comes_forward {
-        // The entry that Return chooses is marked from the start.
-        window.set_focus_visible(true);
-        present(&window, token);
+        present(token);
     }
 }
 
@@ -401,21 +433,37 @@ fn follow_focus() {
 
 /// Brings the window to the front. It opens only after the user has clicked a
 /// link, so it may take the keyboard.
-fn present(window: &adw::Window, token: Option<String>) {
-    let now = front::now(window);
-    if now.is_none() && window.is_visible() && !window.is_active() {
+fn present(token: Option<String>) {
+    let Some(mut panel) = with(|state| state.picker.take()) else {
+        return;
+    };
+    let now = front::now(&panel.window);
+    let mut old = None;
+    let mut focus = None;
+    if now.is_none() && panel.window.is_visible() && !panel.window.is_active() {
         // Without a token, and with one from before the browser started, a
         // compositor leaves an open window where it is. It puts a new window
         // in front.
-        window.set_visible(false);
+        focus = panel.focused().and_then(|spot| panel.control(spot));
+        old = Some(panel.renew());
     }
+    let window = panel.window.clone();
+    with(|state| state.picker = Some(panel));
+    if let Some(old) = old {
+        old.destroy();
+    }
+    if let Some(control) = focus {
+        control.grab_focus();
+    }
+    // The entry that Return chooses is marked from the start.
+    window.set_focus_visible(true);
     if let Some(token) = now.or(token) {
         window.set_startup_id(&token);
     }
     window.present();
     let desktop = std::env::var("XDG_CURRENT_DESKTOP");
     if server().is_none() && can_hide_a_new_window(&desktop.unwrap_or_default()) {
-        wait_for_keyboard(window);
+        wait_for_keyboard(&window);
     }
 }
 
@@ -513,25 +561,29 @@ pub fn hide() {
     }
 }
 
-/// Takes the window from the screen if there is no question in it.
+/// Takes the window from the screen if there is no question in it. The one
+/// for the next question is ready then.
 fn leave() {
     let found = with(|state| {
-        let panel = state.picker.as_mut()?;
-        panel.frame.is_none().then_some(())?;
-        Some((panel.window.clone(), panel.leaves.take()))
+        let panel = state.picker.as_ref()?;
+        let is_done = panel.frame.is_none() && panel.window.is_visible();
+        is_done.then(|| state.picker.take())?
     });
-    if let Some((window, leaves)) = found {
-        if let Some(leaves) = leaves {
-            leaves.remove();
-        }
-        window.set_visible(false);
+    let Some(mut panel) = found else {
+        return;
+    };
+    if let Some(leaves) = panel.leaves.take() {
+        leaves.remove();
     }
+    let old = panel.renew();
+    with(|state| state.picker = Some(panel));
+    old.destroy();
 }
 
 /// The browser that got the link before has just taken the keyboard, while the
 /// next link still waits for an answer.
 fn come_back() {
-    let window = with(|state| {
+    let is_wanted = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.frame.as_ref()?;
         let (until, left) = panel.keeps.take()?;
@@ -539,12 +591,17 @@ fn come_back() {
             return None;
         }
         panel.keeps = (left > 1).then_some((until, left - 1));
-        Some(panel.window.clone())
+        Some(())
     });
-    if let Some(window) = window {
-        glib::idle_add_local_once(move || {
-            if window.is_visible() && !window.is_active() {
-                present(&window, None);
+    if is_wanted.is_some() {
+        glib::idle_add_local_once(|| {
+            let window = with(|state| {
+                let panel = state.picker.as_ref()?;
+                panel.frame.as_ref()?;
+                Some(panel.window.clone())
+            });
+            if window.is_some_and(|it| it.is_visible() && !it.is_active()) {
+                present(None);
             }
         });
     }
@@ -586,12 +643,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
             .build();
         face.append(&text);
     }
-    let keys: Vec<String> = entry
-        .digit
-        .into_iter()
-        .chain(entry.letter)
-        .map(|key| key.to_uppercase().to_string())
-        .collect();
+    let keys = entry.keys();
     let hint = gtk::Label::builder()
         .label(keys.join("  "))
         .css_classes(["caption", "dim-label"])
@@ -604,8 +656,10 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
         .tooltip_text(&entry.label)
         .build();
     name(&button, &entry.key);
-    // The screen reader does not need the keys in the name.
     label(&button, &entry.label);
+    // A screen reader says the keys after the name.
+    let spoken = keys.join(", ");
+    button.update_property(&[gtk::accessible::Property::Description(&spoken)]);
     let key = entry.key.clone();
     button.connect_clicked(move |_| press_with(SURFACE, &key, keys::held()));
     if !entry.menu.is_empty() {
@@ -617,7 +671,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
 }
 
 fn action(description: &PickerAction) -> gtk::Button {
-    let button = crate::field::button(SURFACE, &description.button);
+    let button = field::button(SURFACE, &description.button);
     // Its keys work anywhere in the window. Tab stays with the entries.
     button.set_focusable(false);
     button

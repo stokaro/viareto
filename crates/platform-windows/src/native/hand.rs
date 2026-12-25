@@ -25,8 +25,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId, SM_CXSCREEN,
-    SM_CYSCREEN,
+    FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
 };
 use windows_core::{BSTR, HSTRING, Interface, Result};
 
@@ -367,19 +367,28 @@ pub fn click_right() {
     mouse(MOUSEEVENTF_RIGHTUP, (0, 0));
 }
 
-/// The title of the window of another program that has the keyboard.
-pub fn stranger() -> Option<String> {
+/// The window of another program that has the keyboard: its number and title.
+pub fn stranger() -> Option<(u64, String)> {
     let mut owner = 0;
     let mut title = [0; 200];
     // SAFETY: the system takes any handle, and the number and the text are ours
     // and live until the calls return.
-    let length = unsafe {
+    let (window, length) = unsafe {
         let window = GetForegroundWindow();
         GetWindowThreadProcessId(window, Some(&raw mut owner));
-        GetWindowTextW(window, &mut title)
+        (window, GetWindowTextW(window, &mut title))
     };
     let title = &title[..usize::try_from(length).unwrap_or_default()];
-    (owner != std::process::id()).then(|| String::from_utf16_lossy(title))
+    let number = window.0 as usize as u64;
+    (owner != std::process::id()).then(|| (number, String::from_utf16_lossy(title)))
+}
+
+/// Whether a window with this title is on the screen, also one of the system.
+pub fn is_shown(title: &str) -> bool {
+    let title = HSTRING::from(title);
+    // SAFETY: the text lives until the call returns, and the system takes a
+    // handle of a window that has gone.
+    unsafe { FindWindowW(None, &title).is_ok_and(|window| IsWindowVisible(window).as_bool()) }
 }
 
 /// The part of the screen that a window takes, without its shadow.

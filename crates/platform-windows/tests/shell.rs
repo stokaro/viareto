@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 35] = [
+    const CASES: [(&str, Uses, Case); 36] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -86,6 +86,11 @@ mod windows {
             a_combination_is_recorded,
         ),
         ("dialogs are answered", Uses::Hands, dialogs_are_answered),
+        (
+            "a panel for files is taken away",
+            Uses::Reader,
+            a_panel_for_files_is_taken_away,
+        ),
         (
             "the window closes only when told",
             Uses::Hands,
@@ -875,6 +880,32 @@ mod windows {
         assert_eq!(bench.changes(), std::slice::from_ref(&nothing));
         assert!(bench.probe.press(SETTINGS, "keys/clear"));
         assert_eq!(bench.changes(), [nothing]);
+    }
+
+    fn a_panel_for_files_is_taken_away(bench: &mut Bench) {
+        let content = form(vec![text("one", "ab")]);
+        bench.open(EDITOR, Content::Form(content.clone()));
+        let mut titles = Vec::new();
+        for (_, dialog) in samples::dialogs() {
+            let Dialog::File(file) = &dialog else {
+                continue;
+            };
+            let title = file.title.clone();
+            bench.update(content.clone(), Some(dialog));
+            assert!(bench.probe.sees(&title, true), "{title} does not come");
+            bench.update(content.clone(), None);
+            assert!(bench.probe.sees(&title, false), "{title} stays");
+            titles.push(title);
+        }
+        assert_eq!(titles.len(), 2);
+        // One that is not wanted any more before it has come.
+        let (_, dialog) = samples::dialogs().remove(2);
+        bench.update(content.clone(), Some(dialog));
+        bench.update(content.clone(), None);
+        bench.probe.wait(Duration::from_millis(2000));
+        assert!(bench.probe.sees(&titles[0], false), "{} came", titles[0]);
+        // Nobody has chosen a file.
+        assert_eq!(bench.changes(), []);
     }
 
     fn dialogs_are_answered(bench: &mut Bench) {
@@ -1921,6 +1952,32 @@ mod windows {
         assert_eq!(bench.signals(), []);
     }
 
+    /// Lets Axe.Windows look at the windows that are open now, if the tests
+    /// know where it is, and says what it found. `cargo xtask gui-capture`
+    /// looks for these lines.
+    fn audit(name: &str) {
+        let Some(axe) = std::env::var_os("VIARETO_AXE") else {
+            return;
+        };
+        let folder = Path::new(&axe).with_file_name("found");
+        let output = Command::new(&axe)
+            .args(["--processid", &std::process::id().to_string()])
+            .args(["--scanid", name, "--verbosity", "verbose"])
+            .arg("--outputdirectory")
+            .arg(&folder)
+            .output()
+            .expect("Axe.Windows starts");
+        if output.status.success() {
+            return;
+        }
+        println!("Axe.Windows, {name}: {}", output.status);
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            if !line.trim().is_empty() {
+                println!("Axe.Windows, {name}: {line}");
+            }
+        }
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
         for topic in [
             "settings",
@@ -1954,6 +2011,7 @@ mod windows {
                     ""
                 };
                 bench.probe.picture(surface, &place(surface, part));
+                audit(&format!("{}-{part}", surface.name().replace(' ', "-")));
             }
         }
         bench.open(SETTINGS, samples::content(SETTINGS));
@@ -1965,6 +2023,7 @@ mod windows {
         for surface in [HISTORY, LOG] {
             bench.open(surface, samples::content(surface));
             bench.probe.picture(surface, &place(surface, ""));
+            audit(surface.name());
         }
         let (left, top, right, bottom, scale) = bench.probe.area();
         for size in [Size::Small, Size::Medium, Size::Large] {
@@ -1977,7 +2036,9 @@ mod windows {
         }
         ask(bench, sample_waiting());
         bench.probe.picture(PICKER, &place(PICKER, "list"));
+        audit("picker-list");
         ask(bench, sample_picker());
+        audit("picker");
         if bench.probe.press(PICKER, "share") {
             // The dialog of Windows is over the picker, not in it.
             bench.probe.wait(Duration::from_millis(3000));
@@ -1996,11 +2057,24 @@ mod windows {
             }
             bench.open(surface, samples::content(surface));
             let form = bench.form();
+            // The panels for files belong to Windows.
+            let panel = match &dialog {
+                Dialog::File(file) => Some(file.title.clone()),
+                _ => None,
+            };
             bench.update(form, Some(dialog));
             bench.probe.wait(Duration::from_millis(700));
             let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
             println!("{}", file.display());
             bench.probe.picture(surface, &file);
+            if panel.is_none() {
+                audit(&format!("dialog-{at}"));
+            }
+            let form = bench.form();
+            bench.update(form, None);
+            if let Some(title) = panel {
+                assert!(bench.probe.sees(&title, false), "{title} stays");
+            }
         }
         println!("scale {scale}");
     }
@@ -2062,17 +2136,19 @@ mod windows {
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.
-            let mut run = || {
+            let run = |bench: &mut Bench| {
                 probe::let_go_of_all();
-                catch_unwind(AssertUnwindSafe(|| case(&mut bench)))
+                catch_unwind(AssertUnwindSafe(|| case(bench)))
             };
-            let mut result = run();
+            // Only a window that comes during the case disturbs it.
+            bench.probe.newcomer();
+            let mut result = run(&mut bench);
             if uses == Uses::Hands
                 && result.is_err()
-                && let Some(other) = probe::stranger()
+                && let Some(other) = probe::stranger().or_else(|| bench.probe.newcomer())
             {
                 println!("AGAIN: {name}: \"{other}\" has taken the keyboard");
-                result = run();
+                result = run(&mut bench);
             }
             let result = match result {
                 Ok(()) => "ok",

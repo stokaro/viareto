@@ -14,7 +14,7 @@ use crate::form::Body;
 use crate::native::files::{self, Panel, Stop, Use};
 use crate::native::winui::*;
 use crate::shell::{act, change, on_main, press, report, with};
-use crate::ui::{Look, boxed, failed, handler, keep, label, resource, text, xaml};
+use crate::ui::{Look, boxed, failed, handler, keep, label, resource, text, text_scale, xaml};
 
 /// The place in front of a window. WinUI has room for one dialog there, and
 /// refuses another one while the last goes away.
@@ -55,6 +55,7 @@ impl Stage {
         };
         let show = || -> Result<()> {
             dialog.SetXamlRoot(&root.XamlRoot()?)?;
+            fit(&dialog, root.ActualWidth()?)?;
             let (this, root) = (self.clone(), root.clone());
             keep(dialog.Closed(handler(
                 move |_: &ContentDialog, _: &ContentDialogClosedEventArgs| this.go_on(&root),
@@ -156,9 +157,39 @@ fn set_enabled(dialog: &ContentDialog, placed: &Placed) -> Result<()> {
     }
 }
 
-/// The least and the greatest width of a sheet. An alert has those of
-/// Windows.
+/// The width of the rows of a sheet, and what the dialog has around them.
 const SHEET: f64 = 560.0;
+const AROUND: f64 = 48.0;
+/// The least and the greatest width that WinUI gives a dialog.
+const LEAST: f64 = 320.0;
+const MOST: f64 = 548.0;
+
+/// Gives a dialog the widths for the size of the texts, as far as the window
+/// has room.
+fn fit(dialog: &ContentDialog, window: f64) -> Result<()> {
+    let scale = text_scale();
+    let width = |width: f64| (width * scale).min(window - AROUND);
+    let sheet = dialog.Content()?.cast::<ScrollViewer>().ok();
+    // The names of three buttons need more room than the text above them.
+    let is_full = !dialog.SecondaryButtonText()?.is_empty() && scale > 1.0;
+    let least = width(if is_full { MOST } else { LEAST });
+    let most = width(if sheet.is_some() {
+        SHEET + AROUND
+    } else {
+        MOST
+    });
+    if let Some(sheet) = sheet {
+        sheet.SetWidth(most - AROUND)?;
+    }
+    let resources = dialog.Resources()?;
+    for (name, width) in [
+        ("ContentDialogMinWidth", least),
+        ("ContentDialogMaxWidth", most),
+    ] {
+        resources.Insert(&boxed(name)?, &PropertyValue::CreateDouble(width)?)?;
+    }
+    Ok(())
+}
 
 /// A dialog that closes only when the application says so.
 fn content(
@@ -214,10 +245,9 @@ fn content(
 fn body(surface: Surface, sections: &[Section], late: &mut Late) -> Result<(ScrollViewer, Body)> {
     let mut body = Body::new(surface, None)?;
     body.set(sections, late)?;
-    let scroll: ScrollViewer = xaml(&format!(
-        "<ScrollViewer Width='{SHEET}' HorizontalScrollMode='Disabled' Padding='0,0,16,0' \
-         Margin='0,0,-16,0'/>"
-    ))?;
+    let scroll: ScrollViewer = xaml(
+        "<ScrollViewer HorizontalScrollMode='Disabled' Padding='0,0,16,0' Margin='0,0,-16,0'/>",
+    )?;
     scroll.SetContent(&body.panel)?;
     Ok((scroll, body))
 }
@@ -325,10 +355,6 @@ impl Front {
             Dialog::Sheet(sheet) => {
                 let (placed, _) = places(&sheet.buttons);
                 let window = content(surface, &sheet.title, &placed, &is_over)?;
-                let room = PropertyValue::CreateDouble(SHEET + 48.0)?;
-                window
-                    .Resources()?
-                    .Insert(&boxed("ContentDialogMaxWidth")?, &room)?;
                 let (scroll, body) = body(surface, &sheet.sections, late)?;
                 window.SetContent(&scroll)?;
                 (

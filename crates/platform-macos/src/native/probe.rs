@@ -12,11 +12,13 @@ use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread as _, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _,
-    NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage,
-    NSImageView, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF,
-    NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView,
-    NSTextField, NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
+    NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _, NSBitmapImageFileType,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage, NSImageView, NSMenu,
+    NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF, NSPasteboardTypeString,
+    NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField,
+    NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
     NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
@@ -518,6 +520,19 @@ impl Probe {
         super::window::focused(&*self.front(surface)?)
     }
 
+    /// The object that has the keyboard. A control that was replaced by one
+    /// that looks the same is another one.
+    pub fn holder(&self, surface: Surface) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        let window = match surface {
+            Surface::Picker => with(|state| {
+                let panel = Retained::into_super(state.picker.as_ref()?.window.clone());
+                Some(Retained::into_super(panel))
+            })?,
+            _ => self.front(surface)?,
+        };
+        window.firstResponder()
+    }
+
     /// Types into the control that has the focus.
     pub fn write(&self, surface: Surface, typed: &str) {
         let first = self
@@ -953,13 +968,17 @@ impl Probe {
     }
 }
 
+/// With `VIARETO_TEST_CONTRAST` it is what the user gets who asks the system
+/// for more contrast.
 fn look(dark: bool) -> Option<Retained<NSAppearance>> {
-    // SAFETY: both names are constants of the system.
+    let has_contrast = std::env::var_os("VIARETO_TEST_CONTRAST").is_some();
+    // SAFETY: the names are constants of the system.
     let name = unsafe {
-        if dark {
-            NSAppearanceNameDarkAqua
-        } else {
-            NSAppearanceNameAqua
+        match (dark, has_contrast) {
+            (false, false) => NSAppearanceNameAqua,
+            (true, false) => NSAppearanceNameDarkAqua,
+            (false, true) => NSAppearanceNameAccessibilityHighContrastAqua,
+            (true, true) => NSAppearanceNameAccessibilityHighContrastDarkAqua,
         }
     };
     NSAppearance::appearanceNamed(name)
