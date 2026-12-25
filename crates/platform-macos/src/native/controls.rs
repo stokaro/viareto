@@ -455,18 +455,24 @@ pub fn control(
                 2.0,
                 mtm,
             );
+            let symbol = match tone {
+                Tone::Success => Symbol::Success,
+                Tone::Warning => Symbol::Warning,
+                Tone::Error => Symbol::Error,
+                Tone::Plain | Tone::Secondary | Tone::Info => Symbol::Info,
+            };
             let sign = NSImageView::new(mtm);
-            sign.setImage(
-                images::symbol(match tone {
-                    Tone::Success => Symbol::Success,
-                    Tone::Warning => Symbol::Warning,
-                    Tone::Error => Symbol::Error,
-                    Tone::Plain | Tone::Secondary | Tone::Info => Symbol::Info,
-                })
-                .as_deref(),
-            );
+            sign.setImage(images::spoken_symbol(symbol, tone.spoken().unwrap_or("")).as_deref());
             sign.setContentTintColor(Some(&images::color(*tone)));
+            // For a screen reader the picture is the cell and not the view.
+            if let Some(cell) = sign.cell() {
+                cell.setAccessibilityElement(tone.spoken().is_some());
+            }
             let line = row(&[&sign, &words], 8.0, mtm);
+            if !buttons.is_empty() {
+                // The buttons of several notes stand below each other.
+                fix_width(&words, WORDS);
+            }
             for description in buttons {
                 line.addArrangedSubview(&button(description, mtm));
             }

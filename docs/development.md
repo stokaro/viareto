@@ -247,11 +247,24 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `settings reset` | What was deleted | `deleted` |
 | `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
-| `features`, `doctor` | See below | `features` and `beyond`; the platform and the totals |
+| `features` | See below | `features` and `beyond` |
+| `doctor [--test-link]` | See below | `platform`, the totals in `features`, and `checks` |
 
 `open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.
 
-`features` prints the [feature ledger](parity.md). Its JSON has the records of the reference in `features`, each with the behavior of the `reference`, and what Viareto does [beyond it](parity.md#beyond-the-reference) in `beyond`, with a `behavior`. `doctor` reports the platform of the build and how many features of the reference are built, planned and not available on it.
+`features` prints the [feature ledger](parity.md). Its JSON has the records of the reference in `features`, each with the behavior of the `reference`, and what Viareto does [beyond it](parity.md#beyond-the-reference) in `beyond`, with a `behavior`.
+
+`doctor` looks at what a link needs on its way, with the same [checks](architecture.md#the-checks) as the page Diagnostics of the settings. The problems come first, each with what to do about it, then the other checks and how many features of the reference are built, planned and not available on the platform. It changes nothing and opens nothing. The exit status is 1 when a check failed. `--test-link` also sends a link through the system and waits until it comes back.
+
+Each entry of `checks` has these fields:
+
+| Field | Value |
+| --- | --- |
+| `id` | The name of the check, which stays the same between versions |
+| `name` | Its name for people |
+| `result` | `passed`, `failed`, `not-applicable` or `unknown` |
+| `text` | What was found. It can have the names of browsers and paths |
+| `fix` | `null`, or `id`, `advice` and the `command` that does it, which is `null` when there is none |
 
 ## The feature ledger
 

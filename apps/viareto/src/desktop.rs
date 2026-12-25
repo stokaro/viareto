@@ -26,7 +26,7 @@ use viareto_core::settings;
 use viareto_script::Scripts;
 use viareto_system::handover::{About, Click, Door, Resident};
 use viareto_system::store::FileStore;
-use viareto_system::{Disk, LoginItem, Registrar, System, Web};
+use viareto_system::{Disk, LoginItem, Registrar, Surroundings, System, Web};
 use viareto_ui_model::{self as ui, Shell, Signal};
 
 use crate::app::{App, Effect, KeysWish, Message, Said};
@@ -139,7 +139,8 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     inbox.listen(resident);
     thread::spawn(move || {
         serve(
-            App::new(store, Box::new(calendar()), platform),
+            App::new(store.clone(), Box::new(calendar()), platform),
+            &store,
             platform,
             &shell,
             &door,
@@ -179,6 +180,7 @@ fn calendar() -> impl Calendar {
 
 fn serve<S: Shell>(
     mut app: App<FileStore>,
+    store: &FileStore,
     platform: Platform,
     shell: &S,
     door: &Door,
@@ -233,10 +235,12 @@ fn serve<S: Shell>(
                 }
                 Effect::Hide(surface) => shell.hide(surface),
                 Effect::Prepare(picker) => shell.prepare(&picker),
-                Effect::Do(job) => start_job(job, token.take(), platform, sender.clone()),
+                Effect::Do(job) => {
+                    start_job(job, token.take(), platform, store.clone(), sender.clone());
+                }
                 Effect::Claim => {
                     if !shell.claim_links() {
-                        start_job(Job::Register, None, platform, sender.clone());
+                        start_job(Job::Register, None, platform, store.clone(), sender.clone());
                     }
                 }
                 Effect::Wake => {
@@ -411,26 +415,41 @@ impl Listener for Reports {
     }
 }
 
-fn start_job(job: Job, token: Option<String>, platform: Platform, sender: Sender<Message>) {
+fn start_job(
+    job: Job,
+    token: Option<String>,
+    platform: Platform,
+    store: FileStore,
+    sender: Sender<Message>,
+) {
     thread::spawn(move || {
         let reports = Reports(sender.clone());
         // The application counts the answers, so a job that breaks has one
         // as well.
         let system = click::system(token.clone());
-        let outcome = catch_unwind(AssertUnwindSafe(|| run(job, &system, platform, &reports)))
-            .unwrap_or_else(|_| {
-                Outcome::Done(Err(
-                    "Viareto made a mistake. The link may not be open.".to_owned()
-                ))
-            });
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            run(job, &system, &store, platform, &reports)
+        }))
+        .unwrap_or_else(|_| {
+            Outcome::Done(Err(
+                "Viareto made a mistake. The link may not be open.".to_owned()
+            ))
+        });
         // The picker needs the token when the answer is a question.
         let _ = sender.send(with_token(token, Message::Done(outcome)));
     });
 }
 
-fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outcome {
+fn run(
+    job: Job,
+    system: &System,
+    store: &FileStore,
+    platform: Platform,
+    reports: &Reports,
+) -> Outcome {
     let program = crate::program().to_owned();
     let login_item = LoginItem::new(program.clone());
+    let surroundings = Surroundings::standard();
     let desk = Desk {
         ports: Ports {
             catalog: system,
@@ -447,6 +466,9 @@ fn run(job: Job, system: &System, platform: Platform, reports: &Reports) -> Outc
         startup: &login_item,
         keys: system,
         source_apps: system,
+        store,
+        surroundings: &surroundings,
+        trials: &surroundings,
         platform,
         listener: reports,
     };

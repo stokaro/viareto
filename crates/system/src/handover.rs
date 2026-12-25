@@ -27,7 +27,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use viareto_core::ports::{Availability, PortError};
+use viareto_core::ports::{Availability, PortError, Reach};
 use viareto_core::request::{Channel, Force, Key, Keys, Source};
 
 #[cfg(unix)]
@@ -36,6 +36,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use uds_windows::{UnixListener, UnixStream};
 
 use crate::store::create_folder;
+use crate::surroundings::tests_in;
 
 /// The version of the messages. A resident of another version does not take a
 /// click, and the sender opens it.
@@ -231,7 +232,44 @@ pub fn send(folder: &Path, click: &Click) -> Sent {
     }
 }
 
+/// Goes the way of a click up to the last step. Nothing moves before it, so
+/// the application takes nothing.
+pub fn look(folder: &Path) -> Reach {
+    let socket = folder.join(SOCKET);
+    if fs::symlink_metadata(&socket).is_err() {
+        return Reach::NotRunning;
+    }
+    let click = Click::from_command(Vec::new(), Force::default());
+    let ready = UnixStream::connect(socket).and_then(|stream| ask(&stream, &click));
+    match ready {
+        Ok(_) => Reach::Answers,
+        Err(error) => match error.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => Reach::NotRunning,
+            // Nothing else ends without an answer.
+            io::ErrorKind::UnexpectedEof => {
+                Reach::Silent("it is of another version than this program".to_owned())
+            }
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                Reach::Silent("it does not answer".to_owned())
+            }
+            _ => Reach::Silent(error.to_string()),
+        },
+    }
+}
+
 fn offer(stream: &UnixStream, click: &Click) -> io::Result<()> {
+    let process = ask(stream, click)?;
+    let_come_forward(process);
+    // From here on the click belongs to the resident. One write has it or
+    // not, there is no half of it.
+    write(stream, &format!("{YOURS}\n"))?;
+    let _ = stream.shutdown(Shutdown::Write);
+    Ok(())
+}
+
+/// Describes the click and waits until the resident is ready for it. Returns
+/// the number of its process.
+fn ask(stream: &UnixStream, click: &Click) -> io::Result<u32> {
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_write_timeout(Some(PATIENCE))?;
     let mut message = serde_json::to_string(click)?;
@@ -244,16 +282,10 @@ fn offer(stream: &UnixStream, click: &Click) -> io::Result<()> {
     if answer == CLOSED {
         return Err(io::ErrorKind::NotFound.into());
     }
-    let process: u32 = answer
+    answer
         .strip_prefix(READY)
         .and_then(|number| number.parse().ok())
-        .ok_or_else(|| io::Error::other("the running application did not answer"))?;
-    let_come_forward(process);
-    // From here on the click belongs to the resident. One write has it or
-    // not, there is no half of it.
-    write(stream, &format!("{YOURS}\n"))?;
-    let _ = stream.shutdown(Shutdown::Write);
-    Ok(())
+        .ok_or_else(|| io::Error::other("the running application did not answer"))
 }
 
 /// The system started this program for the click, so it may put a window in
@@ -420,6 +452,11 @@ impl Door {
 
 fn clear(folder: &Path) -> Result<Vec<String>, PortError> {
     let mut removed = Vec::new();
+    for path in tests_in(folder) {
+        if fs::remove_file(&path).is_ok() {
+            removed.push(path.display().to_string());
+        }
+    }
     // The lock goes last: until then no other program becomes the resident.
     for path in [folder.join(SOCKET), folder.join(LOCK)] {
         match fs::remove_file(&path) {
@@ -566,6 +603,29 @@ mod tests {
         assert_eq!(send(folder.path(), &sent), Sent::Taken);
         let got = clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
         assert_eq!(got.keys(), Availability::unavailable("Wayland"));
+    }
+
+    #[test]
+    fn a_look_takes_nothing_and_leaves_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(look(folder.path()), Reach::NotRunning);
+        // The file of one that has crashed.
+        drop(UnixListener::bind(folder.path().join(SOCKET)).unwrap());
+        assert_eq!(look(folder.path()), Reach::NotRunning);
+        let clicks = resident(folder.path());
+        assert_eq!(look(folder.path()), Reach::Answers);
+        let sent = click("https://a.example/");
+        assert_eq!(send(folder.path(), &sent), Sent::Taken);
+        assert_eq!(clicks.recv_timeout(RESIDENT_PATIENCE).unwrap(), sent);
+        assert!(clicks.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_resident_that_hangs_is_noticed() {
+        let folder = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(folder.path().join(SOCKET)).unwrap();
+        assert!(matches!(look(folder.path()), Reach::Silent(_)));
+        drop(listener);
     }
 
     #[test]

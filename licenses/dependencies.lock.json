@@ -1,7 +1,7 @@
 {
   "files": {
-    "Cargo.lock": "5585dc748d300f87fc884b72fcd6879e28c0a65530268c03c78c0d3523ee830f",
-    "Cargo.toml": "4fe03e451a6de961252d00d3df94c6f3eef88a00f6c2a56b15e77c6540d8084c",
+    "Cargo.lock": "260e396c17e41e5c6ff24266a3e87700bd1286a5d414f7d54c23d39b068c8a54",
+    "Cargo.toml": "6ae11c22d4b22aa582c09aecd88312d588f25d3ff44fafb10e8aadb1c37fcb67",
     "about.toml": "73aa010acf94be3bf0c1e829fe9e7f5752db789a2d435a8bbc456a33bca84fd1",
     "apps/viareto-cli/Cargo.toml": "84b65b886db9cfc90a9fe02991da6cc42a9dae36b6d271c7830d65b21a256bfe",
     "apps/viareto/Cargo.toml": "7e98d69d09320be9be5cfcfe25c8f35918050707e3393d4b7b971e3d41845346",
@@ -10,7 +10,7 @@
     "crates/platform-macos/Cargo.toml": "f8ba26317ec5e722767f65e5d3837bb2a500db2cf5e0236a4b53c8d86408e0c6",
     "crates/platform-windows/Cargo.toml": "592eee664747a51fa6dfc4137ea735ae17f3c914289fd646e612802646846125",
     "crates/script/Cargo.toml": "faaa4df9b5616d9148ea16903cd72e7fd9d2d32125c0dc152eefb534c16a3f22",
-    "crates/system/Cargo.toml": "3d6bf8e8931764c47fd35f44f94b9b245d4f940880b043567c69132686801460",
+    "crates/system/Cargo.toml": "a209e5bd79b85c145b2c35aef2f75ed07f4e8ff5c4d3ad960242af60f6793b99",
     "crates/ui-model/Cargo.toml": "bd4c9ef1a65212f93faacbb4e989bfc02927b0619617da706a9c5802022e4d0e",
     "licenses/dependencies.md": "fb29aed3c4fda52ee90868b4bf995ebfe212c64b484426969ca367dfe6ad5561",
     "licenses/upstream.json": "4b5a5281cd86a7eff372810982c40d43ddf446b14a6731363a11539e059724e7",

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use viareto_core::catalog::is_built;
+use viareto_core::checks::Fix;
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
 use viareto_core::feature::Platform;
 use viareto_core::links::expand::ShortHost;
@@ -24,6 +25,7 @@ use viareto_ui_model::{
     Tone,
 };
 
+use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
 use super::place;
 use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES};
@@ -37,8 +39,16 @@ const PICKER: &str = "picker";
 const LINKS: &str = "links";
 const SHORTCUTS: &str = "shortcuts";
 const ADVANCED: &str = "advanced";
-const PAGES: [&str; 8] = [
-    GENERAL, BROWSERS, PICKER, LINKS, APPS, RULES, SHORTCUTS, ADVANCED,
+const PAGES: [&str; 9] = [
+    GENERAL,
+    BROWSERS,
+    PICKER,
+    LINKS,
+    APPS,
+    RULES,
+    SHORTCUTS,
+    DIAGNOSTICS,
+    ADVANCED,
 ];
 
 const PRIMARY: &str = "primary";
@@ -293,6 +303,9 @@ pub enum Wish {
     Record(Command, Shortcut),
     /// Opens the dialog of a desktop that assigns the keys.
     ChooseKeys,
+    /// Examines everything that a link needs.
+    Examine,
+    SendTestLink,
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -330,6 +343,7 @@ pub struct Window {
     /// The service whose app the user has just chosen.
     naming: Option<&'static Service>,
     open: Option<Open>,
+    pub diagnostics: Diagnostics,
 }
 
 impl Window {
@@ -345,6 +359,7 @@ impl Window {
             refused: Vec::new(),
             naming: None,
             open: None,
+            diagnostics: Diagnostics::default(),
         }
     }
 
@@ -452,6 +467,11 @@ impl Window {
                             "Shortcuts",
                             Symbol::Keyboard,
                             shortcuts.describe(&settings.shortcuts, platform),
+                        ),
+                        DIAGNOSTICS => (
+                            "Diagnostics",
+                            Symbol::Diagnostics,
+                            self.diagnostics.describe(attempt, platform),
                         ),
                         _ => ("Advanced", Symbol::Advanced, advanced(settings, platform)),
                     };
@@ -801,9 +821,15 @@ impl Window {
 
     fn pressed(&mut self, key: &str, settings: &Settings) -> Wish {
         if PAGES.contains(&key) {
-            self.page = key.into();
-            self.refused.clear();
-            return Wish::Nothing;
+            return self.turn_to(key);
+        }
+        match self.diagnostics.fix(key) {
+            Some(Fix::MakeDefault) => return Wish::BecomeDefault,
+            Some(Fix::StartAtLogin) => return Wish::StartAtLogin(true),
+            Some(Fix::OpenPermissions) => return Wish::OpenPermissions,
+            Some(Fix::ChooseBrowser) => return self.turn_to(BROWSERS),
+            Some(Fix::ClipboardOptions) => return self.turn_to(LINKS),
+            None => {}
         }
         match key {
             BECOME_DEFAULT => return Wish::BecomeDefault,
@@ -811,6 +837,11 @@ impl Window {
             FEEDBACK => return Wish::Feedback,
             OPEN_PERMISSIONS => return Wish::OpenPermissions,
             WELCOME => return Wish::Welcome,
+            CHECK_AGAIN => {
+                self.diagnostics.wait();
+                return Wish::Examine;
+            }
+            SEND_TEST_LINK if self.diagnostics.begin_test() => return Wish::SendTestLink,
             DELETE_DATA => self.open = Some(Open::DeleteAll),
             ADD_HOST => {
                 self.open = Some(Open::Host {
@@ -859,6 +890,17 @@ impl Window {
             _ => {}
         }
         Wish::Nothing
+    }
+
+    fn turn_to(&mut self, page: &str) -> Wish {
+        let is_new = self.page.as_str() != page;
+        self.page = page.into();
+        self.refused.clear();
+        if is_new && page == DIAGNOSTICS {
+            Wish::Examine
+        } else {
+            Wish::Nothing
+        }
     }
 
     fn add_host(&mut self, settings: &Settings) -> Wish {

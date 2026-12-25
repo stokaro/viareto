@@ -2725,6 +2725,7 @@ name = "viareto-system"
 version = "0.1.0-dev"
 dependencies = [
  "ciborium",
+ "getrandom 0.3.4",
  "objc2",
  "objc2-application-services",
  "objc2-core-foundation",
@@ -2741,6 +2742,7 @@ dependencies = [
  "uds_windows",
  "ureq",
  "viareto-core",
+ "wayland-client",
  "windows",
  "windows-registry",
  "wl-clipboard-rs",

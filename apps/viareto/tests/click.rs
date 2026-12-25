@@ -215,6 +215,31 @@ mod with_a_fake_browser {
         }
     }
 
+    /// The one who waits for it is another process.
+    #[test]
+    fn a_test_link_is_noted_and_opens_nowhere() {
+        use viareto_core::ports::Trials as _;
+
+        let desk = Desk::new(SETTINGS);
+        let sender = viareto_system::Surroundings::at(&desk.at("run"));
+        let mut resident = None;
+        for count in 1..=2 {
+            let trial = sender.begin().unwrap();
+            let output = desk
+                .command(&["--open-link", trial.link().as_str(), "https://a.example/"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(sender.wait(&trial, Duration::from_secs(20)).is_some());
+            sender.end(&trial);
+            let mut links = desk.wait_for(count * 2);
+            links.retain(|line| line != "token=");
+            assert_eq!(links, vec!["https://a.example/"; count]);
+            // Then the same with the running application.
+            resident.get_or_insert_with(|| stay(&desk));
+        }
+    }
+
     /// Nobody could look at the rules first, and a browser would show their
     /// text.
     #[test]

@@ -524,7 +524,8 @@ mod linux {
                     text: "This is wrong.".into(),
                     buttons: Vec::new(),
                 },
-            ),
+            )
+            .problem("It was refused."),
             text("one", "abcd"),
             text("two", "y"),
         ];
@@ -533,6 +534,8 @@ mod linux {
             bench.probe.focused(EDITOR),
             Some(("one".to_owned(), Some(4)))
         );
+        let note = "This is wrong.\nIt was refused.".to_owned();
+        assert!(bench.lines().contains(&note), "{:?}", bench.lines());
         // Without the focus the field has the text of the description.
         assert!(bench.probe.focus(EDITOR, "two"));
         bench.update(form(vec![text("one", "new"), text("two", "y")]), None);

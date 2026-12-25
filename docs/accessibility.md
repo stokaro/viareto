@@ -6,7 +6,8 @@ What each window does with the keyboard alone, with a screen reader, in the cont
 
 - The picker has the site in its title: "Choose a browser for example.com". NVDA and Orca say the title when the window opens, and not the link above the entries. The title does not have the site when the user hides the link, because others can see a title too.
 - An entry of the picker is a button with the name of the browser. Its key is the access key on Windows, the help on macOS and the description on Linux.
-- The help below an option, and the problem that takes its place, belong to the control: as its accessibility help on macOS, as its full description on Windows and as the subtitle of its row on Linux. In a row with several buttons the first one has it.
+- The help below an option, and the problem that takes its place, belong to the control: as its accessibility help on macOS, as its full description on Windows and as the subtitle of its row on Linux. In a row with several buttons the first one has it. The first button of a note has the title and the words of the note, because the note itself cannot have the keyboard.
+- The sign of a note has a word: "OK", "Warning" or "Problem". A sign that only marks a note as information has none.
 - A button that shows only a sign has a name that says what it belongs to, such as "Clear: Menu".
 - Another page of the settings must not take the keyboard away. On macOS the first control of the new page gets it, as when a window opens, unless the user is in the toolbar. On Linux Tab goes from the list of the pages into the page, and the arrow keys go through the pages.
 - A window that nobody sees needs a title too when it can have the keyboard, such as the one behind the menu on Windows.

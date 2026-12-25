@@ -15,10 +15,11 @@ use plist::{Dictionary, Value};
 use viareto_core::automation::{Context, DEADLINE};
 use viareto_core::browsers::{self, Known, WEB_APP, WEB_APP_PAGE};
 use viareto_core::feature::Platform;
-use viareto_core::link::Link;
+use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
     App, Automations, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher,
-    NextStep, NotOpened, Place, PortError, Registration, Session, SourceApps,
+    NextStep, NotOpened, PickerPlace, Place, PortError, Registered, Registration, Session,
+    SourceApps,
 };
 use viareto_core::request::{Key, Keys, Source};
 use viareto_core::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId};
@@ -543,6 +544,24 @@ impl Registration for Registrar {
         Ok(Availability::Available(System::default().default_browser()))
     }
 
+    fn registered(&self) -> Result<Availability<Registered>, PortError> {
+        let bundles = ffi::apps_for(WEB_LINK);
+        let mut apps = bundles.iter().filter_map(|bundle| describe(bundle));
+        let is_listed = apps.any(|app| browsers::is_own(&app.id));
+        Ok(Availability::Available(if is_listed {
+            Registered::Yes
+        } else {
+            Registered::No
+        }))
+    }
+
+    fn takes_own_links(&self) -> Result<Availability<bool>, PortError> {
+        let app = ffi::default_app(OWN_SCHEME).map(AppId::new);
+        Ok(Availability::Available(
+            app.is_some_and(|app| browsers::is_own(&app)),
+        ))
+    }
+
     fn request(&self) -> Result<NextStep, PortError> {
         Err(PortError::new(
             "macOS asks for this only in the name of the application: use its menu",
@@ -602,6 +621,15 @@ impl Calendar for System {
 
     fn time(&self, at: SystemTime, with_seconds: bool) -> String {
         ffi::time(at, with_seconds).unwrap_or_default()
+    }
+}
+
+/// The picker is a panel at the pointer. A program without a window session, as
+/// over SSH, cannot tell.
+pub fn picker_place() -> Availability<PickerPlace> {
+    match System::default().is_locked() {
+        Availability::Available(_) => Availability::Available(PickerPlace::AtPointer),
+        Availability::Unavailable(why) => Availability::Unavailable(why),
     }
 }
 
