@@ -515,7 +515,7 @@ impl Window {
                 let title = self.navigation.is_some().then_some(page.label.as_str());
                 let mut body = Body::new(surface, title)?;
                 body.set(&page.sections, late)?;
-                body.panel.SetMaxWidth(1000.0)?;
+                body.panel.SetMaxWidth(1000.0 * text_scale())?;
                 body.panel.SetPadding(match self.navigation {
                     Some(_) => Thickness {
                         Left: 36.0,

@@ -25,6 +25,7 @@ public static class Screen2 {
 New-Item pics -ItemType Directory -Force | Out-Null
 (New-Object -ComObject Shell.Application).MinimizeAll()
 function Take($name) { Remove-Item target\gui-capture -Recurse -ErrorAction SilentlyContinue; cargo xtask gui-capture 2>&1 | ForEach-Object { "$_" } | Out-File pics\$name.txt; "taken $name $LASTEXITCODE"; Get-Content pics\$name.txt | Select-String 'Axe|error|panicked' | Select-Object -First 12; Copy-Item target\gui-capture pics\$name -Recurse }
+cargo test -p viareto-platform-windows --all-features --test shell 2>&1 | ForEach-Object { "$_" } | Select-String 'ok:|FAILED|AGAIN|panicked'
 Take "plain"
 "resize " + [Screen2]::Resize(1920, 1080); Start-Sleep 6
 function Text($percent) { New-Item HKCU:\Software\Microsoft\Accessibility -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Accessibility TextScaleFactor $percent -Type DWord; Start-Sleep 2 }

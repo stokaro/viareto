@@ -95,7 +95,14 @@ impl Small {
             Kinds::Text(field) if field.kind == TextKind::Search => {
                 Small::Search(Search::new(surface, key)?)
             }
-            Kinds::Text(field) => Small::Entry(Entry::new(surface, key, field.kind)?),
+            Kinds::Text(field) => {
+                let entry = Entry::new(surface, key, field.kind)?;
+                if field.kind == TextKind::Line {
+                    // With large text the name of the line needs the room.
+                    entry.field.SetWidth(field::LINE)?;
+                }
+                Small::Entry(entry)
+            }
             Kinds::Buttons(_) => Small::Buttons(Buttons::new(surface)?),
             _ => Small::Text(label("", Look::Body, Tone::Secondary)?),
         })

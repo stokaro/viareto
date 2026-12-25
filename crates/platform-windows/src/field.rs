@@ -25,7 +25,7 @@ use crate::{images, keys, shortcuts};
 pub type Late = Vec<(Key, String)>;
 
 /// The width of a field for one line.
-const LINE: f64 = 260.0;
+pub const LINE: f64 = 260.0;
 const CHOICE: f64 = 220.0;
 
 /// What the space around the name of a button takes, in characters.

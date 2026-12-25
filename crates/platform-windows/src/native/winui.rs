@@ -4855,6 +4855,14 @@ impl ColumnDefinitionCollection {
             .ok()
         }
     }
+    pub fn RemoveAtEnd(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).RemoveAtEnd)(windows_core::Interface::as_raw(
+                self,
+            ))
+            .ok()
+        }
+    }
     pub fn Clear(&self) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).Clear)(windows_core::Interface::as_raw(self))
@@ -20581,6 +20589,17 @@ impl ItemCollection {
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
             )
+            .ok()
+        }
+    }
+    pub fn RemoveAtEnd(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<
+            windows_collections::IVector<windows_core::IInspectable>,
+        >(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).RemoveAtEnd)(windows_core::Interface::as_raw(
+                this,
+            ))
             .ok()
         }
     }
@@ -38009,6 +38028,14 @@ impl UIElementCollection {
                 windows_core::Interface::as_raw(self),
                 value.param().abi(),
             )
+            .ok()
+        }
+    }
+    pub fn RemoveAtEnd(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).RemoveAtEnd)(windows_core::Interface::as_raw(
+                self,
+            ))
             .ok()
         }
     }

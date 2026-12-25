@@ -47,6 +47,13 @@ impl Probe {
         });
     }
 
+    /// The size of the texts that the user has set for the whole desktop.
+    pub fn text_scale(&self, scale: f64) {
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_xft_dpi((96.0 * 1024.0 * scale) as i32);
+        }
+    }
+
     /// How many pixels a point of the screen has.
     pub fn scale(&self) -> i32 {
         let monitors = gtk::gdk::Display::default().map(|display| display.monitors());

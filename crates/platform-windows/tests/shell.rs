@@ -2036,6 +2036,10 @@ mod windows {
             if is_own {
                 audit(&format!("dialog-{at}"));
             }
+            // A panel for files takes a moment to go away.
+            let form = bench.form();
+            bench.update(form, None);
+            bench.probe.wait(Duration::from_millis(700));
         }
         println!("scale {scale}");
     }
