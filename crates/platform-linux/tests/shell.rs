@@ -1251,6 +1251,72 @@ mod linux {
         LinuxShell.hide(LOG);
     }
 
+    /// Nobody has asked for the window, and the user may be typing.
+    fn a_quiet_picker_leaves_the_keyboard(bench: &mut Bench) {
+        let hand = Hand::new();
+        let mut quiet = sample_picker();
+        let words = "Click here to use the keys".to_owned();
+        quiet.quiet = Some(words.clone());
+        let first = quiet.entries[0].key.to_string();
+        let long = Duration::from_millis(400);
+        let other = Screen::new(LOG, samples::content(LOG)).expect("the content fits");
+        let only_picker = |bench: &mut Bench| {
+            bench.settle();
+            let is_other =
+                |signal: &Signal| matches!(signal, Signal::Used(event) if event.surface == LOG);
+            bench
+                .signals
+                .borrow_mut()
+                .retain(|signal| !is_other(signal));
+            bench.changes()
+        };
+        let open = |bench: &mut Bench, picker: &Picker| {
+            bench.open(PICKER, Content::Picker(sample_picker()));
+            LinuxShell.hide(PICKER);
+            LinuxShell.show(other.frame());
+            bench.probe.wait(long);
+            let screen = Screen::new(PICKER, Content::Picker(picker.clone()));
+            let screen = screen.expect("the content fits");
+            LinuxShell.show(screen.frame());
+            bench.screen = Some(screen);
+            bench.probe.wait(long);
+            bench.signals.borrow_mut().clear();
+        };
+        open(bench, &quiet);
+        assert!(bench.lines().contains(&words));
+        hand.keys(&[DIGIT_1]);
+        hand.keys(&[RETURN]);
+        assert_eq!(only_picker(bench), []);
+        // A click beside the browsers is enough.
+        let [left, top, _, _] = bench.probe.area(PICKER).expect("the picker");
+        let small = |number: i32| i16::try_from(number + 5).expect("a place on the screen");
+        hand.click((small(left), small(top)), 1);
+        bench.probe.wait(long);
+        assert!(!bench.lines().contains(&words));
+        hand.keys(&[DIGIT_1]);
+        assert_eq!(only_picker(bench), [pressed(&first)]);
+        LinuxShell.hide(PICKER);
+
+        // One on a browser opens the link at once.
+        open(bench, &quiet);
+        hand.click(bench.middle(PICKER, &first), 1);
+        assert_eq!(only_picker(bench), [pressed(&first)]);
+        LinuxShell.hide(PICKER);
+
+        // The user has clicked the next link.
+        open(bench, &quiet);
+        let content = Content::Picker(sample_picker());
+        let frame = bench.screen().update(content, None).cloned();
+        let frame = frame.expect("a change");
+        LinuxShell.show(&frame);
+        LinuxShell.show(&frame);
+        bench.probe.wait(long);
+        assert!(!bench.lines().contains(&words));
+        hand.keys(&[DIGIT_1]);
+        assert_eq!(only_picker(bench), [pressed(&first)]);
+        LinuxShell.hide(LOG);
+    }
+
     fn the_picker_is_at_the_pointer(bench: &mut Bench) {
         let hand = Hand::new();
         // Without a window manager the window begins at the corner.
@@ -1939,7 +2005,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 34] = [
+        let tests: [(&str, Test); 35] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
@@ -1988,6 +2054,10 @@ mod linux {
             (
                 "the_next_question_keeps_the_keyboard",
                 the_next_question_keeps_the_keyboard,
+            ),
+            (
+                "a_quiet_picker_leaves_the_keyboard",
+                a_quiet_picker_leaves_the_keyboard,
             ),
             (
                 "every_question_starts_at_its_own_entry",

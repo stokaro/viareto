@@ -23,8 +23,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: probe
+          cache-on-failure: true
+      - run: cargo xtask windows-runtime
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/right.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/typing.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

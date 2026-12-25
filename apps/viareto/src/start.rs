@@ -305,7 +305,8 @@ mod service {
         let click = match signal {
             Signal::Arrived(arrived) => {
                 let keys = System::default().held();
-                Click::new(arrived.links, &keys, source(arrived.sender), token)
+                let click = Click::new(arrived.links, &keys, source(arrived.sender), token);
+                click.awaited(arrived.clicked)
             }
             Signal::Reopened => Click::from_start(token),
             _ => return,

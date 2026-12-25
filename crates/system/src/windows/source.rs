@@ -68,6 +68,22 @@ impl SourceApps for System {
             )
     }
 
+    /// The process that asked for the link can have ended by now. An app with
+    /// a window has not, so it was a command that some program ran.
+    fn is_awaited(&self, process: Option<u32>, _: &Source) -> bool {
+        let Some(start) = process.or_else(ffi::parent_of_this) else {
+            return false;
+        };
+        if let Some(is_in_front) = ffi::has_console_in_front(start) {
+            return is_in_front;
+        }
+        // Nobody types on the desktop.
+        let Some(front) = ffi::program_in_front(&programs::is_desktop) else {
+            return true;
+        };
+        programs::is_from(&front.path, start, &ffi::process).unwrap_or(true)
+    }
+
     fn source_at(&self, path: &Path) -> Option<App> {
         let item = ffi::app_item(path)?;
         let id = item.id.map(AppId::new);

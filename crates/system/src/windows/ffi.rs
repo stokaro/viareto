@@ -35,6 +35,7 @@ use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
+use windows::Win32::System::Console::{AttachConsole, FreeConsole, GetConsoleWindow};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -59,9 +60,9 @@ use windows::Win32::UI::Shell::{
     SHLoadIndirectString, SIGDN_NORMALDISPLAY, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GW_OWNER, GetClassNameW,
-    GetForegroundWindow, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindowAsync,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GA_ROOTOWNER, GW_OWNER, GetAncestor,
+    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindowAsync,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
 
@@ -552,6 +553,22 @@ pub fn program_in_front(is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
         GetWindowThreadProcessId(window, Some(&raw mut owner));
     }
     process(owner)
+}
+
+/// Whether the console that a process writes to is in front. An agent hides
+/// the one of a command that it runs. `None` for a process without a console.
+pub fn has_console_in_front(process: u32) -> Option<bool> {
+    // SAFETY: the calls take any process number and any handle. This program
+    // has no console of its own, and gives the other one back at once.
+    unsafe {
+        AttachConsole(process).ok()?;
+        let console = GetConsoleWindow();
+        let _ = FreeConsole();
+        // Behind a terminal of today the window of the console is not shown,
+        // and belongs to that of the terminal.
+        let window = GetAncestor(console, GA_ROOTOWNER);
+        Some(!window.is_invalid() && window == GetForegroundWindow())
+    }
 }
 
 /// What a program calls itself, in the first language that it has.

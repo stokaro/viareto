@@ -14,9 +14,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSPasteboard, NSRunningApplication, NSUserActivityRestoring, NSWorkspace,
-    NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
+    NSApplication, NSApplicationActivationOptions, NSApplicationDelegate,
+    NSApplicationTerminateReply, NSMenu, NSMenuDelegate, NSMenuItem, NSPasteboard,
+    NSRunningApplication, NSUserActivityRestoring, NSWorkspace, NSWorkspaceApplicationKey,
+    NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSBundle, NSError, NSNotification,
@@ -25,7 +26,7 @@ use objc2_foundation::{
 };
 use viareto_ui_model::{Arrived, Origin, Selected, Sender, Signal, Surface};
 
-use super::{menu, on_main, report, selection, text, with};
+use super::{menu, on_main, report, selection, terminal, text, with};
 
 /// Four letters as the number that Apple events use.
 const fn code(letters: &[u8; 4]) -> u32 {
@@ -56,6 +57,8 @@ pub struct Front {
     other: Option<Retained<NSRunningApplication>>,
     /// Since when Viareto itself is in front.
     own: Option<Instant>,
+    /// When a link came that the user does not wait for.
+    unasked: Option<Instant>,
 }
 
 define_class!(
@@ -255,11 +258,30 @@ impl Delegate {
         let mut front = self.ivars().borrow_mut();
         if app == NSRunningApplication::currentApplication() {
             front.own.get_or_insert_with(Instant::now);
+            let is_for_link = front.unasked.is_some_and(|since| since.elapsed() < COMING);
+            drop(front);
+            if is_for_link {
+                self.give_back();
+            }
         } else {
             *front = Front {
                 other: Some(app),
-                own: None,
+                ..Front::default()
             };
+        }
+    }
+
+    /// The system brings Viareto to the front for every link, and the keyboard
+    /// comes with it. The user of another app goes on typing there, so that app
+    /// gets it back, unless a window of Viareto had it already.
+    fn give_back(&self) {
+        let app = NSApplication::sharedApplication(self.mtm());
+        if !app.isActive() || app.keyWindow().is_some() {
+            return;
+        }
+        let other = self.ivars().borrow().other.clone();
+        if let Some(other) = other {
+            other.activateWithOptions(NSApplicationActivationOptions::empty());
         }
     }
 
@@ -280,24 +302,44 @@ impl Delegate {
             path.ancestors()
                 .any(|folder| folder.ends_with(crate::share::BUNDLE))
         });
+        let clicked = is_shared || process.is_some_and(|process| self.is_awaited(process));
+        let sender = if is_shared {
+            self.in_front()
+        } else {
+            self.sender(process)
+        };
+        if !clicked {
+            self.ivars().borrow_mut().unasked = Some(Instant::now());
+            self.give_back();
+        }
         Arrived {
-            sender: if is_shared {
-                self.in_front()
-            } else {
-                self.sender(process)
-            },
-            clicked: is_shared || process.is_some_and(|process| self.is_in_front(process)),
+            sender,
+            clicked,
             ..Arrived::default()
         }
     }
 
-    /// Whether the user is at work in the app of this process. A command that
-    /// a program runs is not that app, even in the terminal in front.
-    fn is_in_front(&self, process: i32) -> bool {
+    /// Whether the user waits for what this process opens. It is the app in
+    /// front then, a helper from its bundle, a command that this app runs
+    /// itself, or one that they typed in a terminal. A command that another
+    /// program runs is none of these, even when that program runs in the
+    /// terminal in front.
+    fn is_awaited(&self, process: i32) -> bool {
         let front = self.ivars().borrow();
         let is_coming = front.own.is_none_or(|since| since.elapsed() < COMING);
-        let other = front.other.as_ref().filter(|_| is_coming);
-        other.is_some_and(|app| app.processIdentifier() == process)
+        let Some(front) = front.other.as_ref().filter(|_| is_coming) else {
+            return false;
+        };
+        let app = front.processIdentifier();
+        if app == process || terminal::parent(process) == Some(app) {
+            return true;
+        }
+        let bundle = front.bundleURL().and_then(|url| url.path());
+        let is_inside = |bundle: &str| program(process).is_some_and(|it| it.starts_with(bundle));
+        if bundle.is_some_and(|bundle| is_inside(&bundle.to_string())) {
+            return true;
+        }
+        terminal::is_typed(process, app)
     }
 
     /// The user has chosen a service of Viareto in another app.

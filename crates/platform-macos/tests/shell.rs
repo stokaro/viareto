@@ -306,6 +306,20 @@ mod mac {
         assert_eq!(discard, pressed("discard", &command));
     }
 
+    /// The panel of a test never has the keyboard.
+    fn a_quiet_picker_says_so(bench: &mut Bench) {
+        let words = "Click here to use the keys";
+        bench.picker(|picker| picker.quiet = Some(words.into()));
+        assert_eq!(bench.probe.line().0, words);
+        // The user has clicked the next link.
+        let Content::Picker(sample) = samples::content(Surface::Picker) else {
+            unreachable!("the sample of the picker is a picker");
+        };
+        let (_, note) = sample.note.expect("the sample has a note");
+        bench.redraw(|picker| picker.quiet = None);
+        assert_eq!(bench.probe.line().0, note);
+    }
+
     fn a_further_link_replaces_no_control(bench: &mut Bench) {
         // The first one has no list below it.
         bench.picker(|_| {});
@@ -1411,6 +1425,7 @@ mod mac {
                 the_picker_closes_and_an_update_keeps_the_focus,
             ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
+            ("a_quiet_picker_says_so", a_quiet_picker_says_so),
             (
                 "a_further_link_replaces_no_control",
                 a_further_link_replaces_no_control,

@@ -18,7 +18,7 @@
 //! permissions of the folder keep other users out.
 
 use std::fs::{self, File, TryLockError};
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, IsTerminal as _, Read as _, Write as _};
 use std::net::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,7 +39,7 @@ use crate::store::create_folder;
 
 /// The version of the messages. A resident of another version does not take a
 /// click, and the sender opens it.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const SOCKET: &str = "links.sock";
 const LOCK: &str = "links.lock";
 /// The resident's answer, with its process number behind it.
@@ -86,6 +86,9 @@ pub struct Click {
     keys: Result<Vec<Key>, String>,
     /// What lets the browser come to the front on Wayland.
     pub activation_token: Option<String>,
+    /// The user waits for the links, as far as anybody can tell. Programs also
+    /// open links on their own.
+    pub is_awaited: bool,
 }
 
 impl Click {
@@ -107,15 +110,23 @@ impl Click {
                 Availability::Unavailable(why) => Err(why.to_string()),
             },
             activation_token,
+            is_awaited: true,
         }
     }
 
-    /// Links that a command brings. Nobody held a key for them.
+    #[must_use]
+    pub fn awaited(self, is_awaited: bool) -> Click {
+        Click { is_awaited, ..self }
+    }
+
+    /// Links that a command brings. Nobody held a key for them. A person who
+    /// gave the command has a terminal, and a program reads what it says.
     pub fn from_command(links: Vec<String>, force: Force) -> Click {
         let nobody = Source::Unknown("a command sent the link".to_owned());
         Click {
             channel: Channel::CommandLine,
             force,
+            is_awaited: io::stdout().is_terminal() || io::stderr().is_terminal(),
             ..Click::new(links, &Availability::Available(Keys::NONE), nobody, None)
         }
     }
@@ -125,6 +136,7 @@ impl Click {
         Click {
             about: About::Start,
             activation_token,
+            is_awaited: true,
             ..Click::from_command(Vec::new(), Force::default())
         }
     }

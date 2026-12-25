@@ -37,6 +37,8 @@ const SHARED: &[&str] = &["flatpak", "snap", "env"];
 #[derive(Clone, Debug, Default)]
 pub struct Process {
     pub parent: u32,
+    /// The terminal that it belongs to, and whether it has the keyboard there.
+    pub terminal: Option<bool>,
     /// The arguments, with the name that the program was started by.
     pub arguments: Vec<String>,
     pub file: Option<PathBuf>,
@@ -65,6 +67,7 @@ impl Process {
         let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
         Some(Process {
             parent: parent(&status).unwrap_or_default(),
+            terminal: terminal(&status),
             arguments: arguments
                 .split(|byte| *byte == 0)
                 .map(|argument| String::from_utf8_lossy(argument).into_owned())
@@ -158,6 +161,39 @@ fn file_name(path: &Path) -> Option<&str> {
 fn parent(status: &str) -> Option<u32> {
     let (_, rest) = status.rsplit_once(')')?;
     rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// The fifth field is the group of the process, the seventh its terminal, and
+/// the eighth the group that has the keyboard there.
+fn terminal(status: &str) -> Option<bool> {
+    let (_, rest) = status.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace().skip(2);
+    let (group, _, terminal, front) = (
+        fields.next()?,
+        fields.next()?,
+        fields.next()?,
+        fields.next()?,
+    );
+    (terminal != "0").then_some(group == front)
+}
+
+/// Whether the user gave the command that this process is part of in a
+/// terminal. `None` when no terminal had to do with it. What an agent or a
+/// service runs has no terminal, and an agent has one itself.
+fn is_typed(start: u32, process: &dyn Fn(u32) -> Option<Process>) -> Option<bool> {
+    let first = process(start)?;
+    if first.terminal.is_some() {
+        return first.terminal;
+    }
+    let mut at = first.parent;
+    for _ in 0..STEPS {
+        let above = (at > 1).then(|| process(at)).flatten()?;
+        if above.terminal.is_some() {
+            return Some(false);
+        }
+        at = above.parent;
+    }
+    None
 }
 
 fn last_group(groups: &str) -> String {
@@ -343,6 +379,29 @@ impl SourceApps for System {
         }
     }
 
+    /// An app that passes a token on needs no answer from here. On Wayland
+    /// only KWin says which app is in front.
+    fn is_awaited(&self, process: Option<u32>, source: &Source) -> bool {
+        let start = process.unwrap_or_else(std::process::id);
+        if let Some(is_typed) = is_typed(start, &Process::read) {
+            return is_typed;
+        }
+        let Source::Known(app) = source else {
+            return false;
+        };
+        if app.confidence != Confidence::Certain {
+            return false;
+        }
+        let apps = self.apps();
+        // A command of an agent can have lost everybody but the group of the
+        // terminal that the agent runs in.
+        let is_terminal = apps.iter().any(|one| {
+            let kinds = &one.entry.categories;
+            one.id == app.id.as_str() && kinds.iter().any(|kind| kind == "TerminalEmulator")
+        });
+        !is_terminal && self.in_front(&apps).is_some_and(|front| front.id == app.id)
+    }
+
     fn source_at(&self, path: &Path) -> Option<App> {
         self.app_at(path)
     }
@@ -392,8 +451,31 @@ mod tests {
             parent,
             arguments: arguments.split(' ').map(str::to_owned).collect(),
             file: Some(file.into()),
-            group: String::new(),
+            ..Process::default()
         }
+    }
+
+    #[test]
+    fn a_command_in_a_terminal_was_typed() {
+        // The number, the name, the state, the parent, the group, the session,
+        // the terminal, and the group with the keyboard.
+        assert_eq!(terminal("9 (a) b) S 5 9 5 34816 9 0"), Some(true));
+        assert_eq!(terminal("9 (sh) S 5 9 5 34816 7 0"), Some(false));
+        assert_eq!(terminal("9 (sh) S 5 9 9 0 -1 0"), None);
+        assert_eq!(terminal(""), None);
+
+        // The terminal, a shell, an agent, and what the agent runs.
+        let terminals = [None, Some(false), Some(true), None, None];
+        let process = |id: u32| {
+            Some(Process {
+                parent: id - 1,
+                terminal: *terminals.get(usize::try_from(id).ok()?.checked_sub(10)?)?,
+                ..Process::default()
+            })
+        };
+        let typed = [10, 11, 12, 13, 14, 15].map(|id| is_typed(id, &process));
+        let no = Some(false);
+        assert_eq!(typed, [None, no, Some(true), no, no, None]);
     }
 
     fn sender(start: u32, group: &str, processes: Vec<(u32, Process)>) -> Sender {
