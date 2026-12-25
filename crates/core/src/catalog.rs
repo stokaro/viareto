@@ -44,9 +44,16 @@ pub const BEYOND: &[Feature] = &[
             ),
             built("A window that is shown without activation"),
             built(
-                "A window with no user time on X11. On Wayland every new window gets the keyboard, so the picker takes no key until nobody has typed for a second, and that text is lost",
+                "A window with no user time on X11, a surface without a keyboard on Wayland. GNOME gives every new window the keyboard, so the picker takes no key there until nobody has typed for a second, and that text is lost",
             ),
         ],
+    },
+    Feature {
+        key: "settings.diagnostics",
+        area: Area::Settings,
+        title: "Find out why links do not arrive",
+        reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
+        platforms: everywhere(shared(55)),
     },
 ];
 
@@ -78,7 +85,7 @@ pub const FEATURES: &[Feature] = &[
             18,
             "Key state of the session when the link arrives, because the event of a link carries no keys; Fn by default",
             "Key state when the link arrives; Windows reports no Fn key, so another key is the default",
-            "Key state from X11. No Wayland compositor tells a program without a window, so the link takes the usual way there",
+            "Key state from X11. A Wayland compositor tells it only to the window that has the keyboard, so the link takes the usual way there",
         )),
     },
     Feature {
@@ -122,7 +129,7 @@ pub const FEATURES: &[Feature] = &[
             15,
             "Floating panel at the pointer",
             "Topmost popup window at the pointer",
-            "Window at the pointer on X11; on Wayland the compositor chooses the place, and the window takes the whole screen where it would stay hidden behind a fullscreen one",
+            "Window at the pointer on X11; a layer-shell surface at the pointer on Wayland, or in the middle where the compositor does not tell the place; on GNOME a normal window in the middle",
         )),
     },
     Feature {

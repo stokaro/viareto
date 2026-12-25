@@ -74,7 +74,7 @@ pub fn is_wayland() -> bool {
     is_set("WAYLAND_DISPLAY")
 }
 
-fn has_x11() -> bool {
+pub fn has_x11() -> bool {
     is_set("DISPLAY")
 }
 

@@ -15,6 +15,7 @@ use crate::automation::Context;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target};
+use crate::trial::{Receipt, Trial};
 
 #[cfg(any(test, feature = "fakes"))]
 pub mod fake;
@@ -287,9 +288,25 @@ pub const BUS_SWITCH: &str = "--dbus-service";
 /// follows says where the links are.
 pub const SHARE_SWITCH: &str = "--kde-share";
 
+/// Whether the system can start Viareto for a link at all.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Registered {
+    Yes,
+    No,
+    /// The system lists it and cannot start it, for this reason.
+    Broken(String),
+}
+
 /// Registration as the default browser.
 pub trait Registration {
     fn status(&self) -> Result<Availability<DefaultBrowser>, PortError>;
+
+    /// Whether the system lists Viareto among the browsers.
+    fn registered(&self) -> Result<Availability<Registered>, PortError>;
+
+    /// Whether Viareto gets the links of its own scheme, which the browser
+    /// extension and other programs send.
+    fn takes_own_links(&self) -> Result<Availability<bool>, PortError>;
 
     /// Asks the system to make Viareto the default browser.
     fn request(&self) -> Result<NextStep, PortError>;
@@ -602,6 +619,49 @@ impl Record {
             Record::Waiting => "waiting.json",
         }
     }
+}
+
+/// Whether the application takes a click that another program hands it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Reach {
+    Answers,
+    NotRunning,
+    /// It runs and does not take the click.
+    Silent(String),
+}
+
+/// Where the picker appears.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PickerPlace {
+    /// Above every window, at the pointer, or in the middle when nobody tells
+    /// where that is.
+    AtPointer,
+    /// It is a normal window, and the desktop decides.
+    ByDesktop,
+}
+
+/// What only the self-check asks, see [`crate::checks`].
+pub trait Surroundings {
+    /// Takes the way of a click up to the point where the application would
+    /// get it. Nothing opens.
+    fn resident(&self) -> Reach;
+
+    fn picker(&self) -> Availability<PickerPlace>;
+}
+
+/// The test links, see [`crate::trial`].
+pub trait Trials {
+    /// Starts to wait for a new link.
+    fn begin(&self) -> Result<Trial, PortError>;
+
+    /// Notes that the link has arrived. `false` when it belongs to no test.
+    fn arrived(&self, trial: &Trial, receipt: &Receipt) -> bool;
+
+    /// What was noted, or `None` when the link has not come after this time.
+    fn wait(&self, trial: &Trial, patience: Duration) -> Option<Receipt>;
+
+    /// Forgets the test. Its link is an ordinary one from now on.
+    fn end(&self, trial: &Trial);
 }
 
 /// Changes whenever the file does. Two equal stamps mean the same content.

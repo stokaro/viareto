@@ -1,8 +1,8 @@
-//! `features` and `doctor`: what this build can do.
+//! `features`: what Viareto does on each platform.
 
 use serde_json::{Value, json};
+use viareto_core::catalog;
 use viareto_core::feature::{self, Feature, Platform};
-use viareto_core::{PRODUCT_NAME, VERSION, catalog};
 
 use crate::args::{Failure, Outcome, Parsed};
 use crate::{SCHEMA_VERSION, pretty};
@@ -19,14 +19,6 @@ pub fn features(arguments: &Parsed) -> Outcome {
         }
         (false, false) => Ok(features_text()),
     }
-}
-
-pub fn doctor(arguments: &Parsed) -> Outcome {
-    Ok(if arguments.has("--json") {
-        pretty(&doctor_json())
-    } else {
-        doctor_text()
-    })
 }
 
 fn features_json() -> Value {
@@ -85,38 +77,6 @@ fn features_text() -> String {
     lines.push("\nBeyond the reference:".to_owned());
     lines.extend(catalog::BEYOND.iter().map(line));
     lines.join("\n")
-}
-
-fn doctor_json() -> Value {
-    let host = viareto_system::host();
-    let totals = host.map(|host| feature::totals(catalog::FEATURES, host));
-    json!({
-        "schema_version": SCHEMA_VERSION,
-        "product": PRODUCT_NAME,
-        "version": VERSION,
-        "platform": host.map(Platform::key),
-        "features": totals.map(|totals| json!({
-            "implemented": totals.implemented,
-            "planned": totals.planned,
-            "unavailable": totals.unavailable,
-        })),
-    })
-}
-
-fn doctor_text() -> String {
-    match viareto_system::host() {
-        Some(host) => {
-            let totals = feature::totals(catalog::FEATURES, host);
-            format!(
-                "{PRODUCT_NAME} {VERSION} on {}\n{} features built, {} planned, {} not available on this platform",
-                host.name(),
-                totals.implemented,
-                totals.planned,
-                totals.unavailable
-            )
-        }
-        None => format!("{PRODUCT_NAME} {VERSION} on a system without desktop support"),
-    }
 }
 
 #[cfg(test)]

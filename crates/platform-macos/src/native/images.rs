@@ -43,6 +43,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::History => "clock",
         Symbol::Log => "list.bullet.rectangle",
         Symbol::Settings => "gearshape",
+        Symbol::Diagnostics => "stethoscope",
         Symbol::Advanced => "slider.horizontal.3",
         Symbol::Info => "info.circle",
         Symbol::Success => "checkmark.circle",

@@ -74,6 +74,7 @@ pub enum Symbol {
     History,
     Log,
     Settings,
+    Diagnostics,
     Advanced,
     Info,
     Success,

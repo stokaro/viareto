@@ -20,7 +20,7 @@ fn failed(error: impl std::fmt::Display) -> Failure {
 }
 
 /// The desktop program, which is installed beside this one.
-fn program() -> Result<PathBuf, Failure> {
+pub fn program() -> Result<PathBuf, Failure> {
     let own = std::env::current_exe().map_err(failed)?;
     Ok(own.with_file_name(format!("viareto{}", std::env::consts::EXE_SUFFIX)))
 }

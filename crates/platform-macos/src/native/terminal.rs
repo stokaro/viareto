@@ -119,10 +119,13 @@ impl Terminal {
 }
 
 /// Whether the terminal itself started the process, and no other command did.
+/// Some terminals start `login`, which starts the shell. Others start the shell
+/// right away, and what it starts is a command.
 fn is_shell(process: i32) -> bool {
     // SAFETY: the call takes any number.
     let leader = unsafe { libc::getsid(process) };
-    leader == process || parent(process) == Some(leader)
+    // Nobody but root learns more about `login`.
+    leader == process || (parent(process) == Some(leader) && about(leader).is_none())
 }
 
 /// Whether this app started the process. `tmux` has a process of its own that
@@ -164,7 +167,32 @@ fn ask<T>(process: i32, flavor: i32) -> Option<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead as _, BufReader};
+    use std::process::{Command, Stdio};
+
     use super::*;
+
+    #[test]
+    fn a_command_is_not_the_shell() {
+        // It gives the shell a terminal, without `login`.
+        let mut script = Command::new("/usr/bin/script")
+            .args(["-q", "/dev/null", "/bin/sh", "-c"])
+            .arg("echo $$; /bin/sleep 20 & echo $!; wait")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let lines = BufReader::new(script.stdout.take().unwrap()).lines();
+        let numbers = lines.map_while(Result::ok).filter_map(|line| {
+            let digits = line.chars().filter(char::is_ascii_digit);
+            digits.collect::<String>().parse().ok()
+        });
+        let numbers: Vec<i32> = numbers.take(2).collect();
+        let found: Vec<bool> = numbers.iter().map(|it| is_shell(*it)).collect();
+        script.kill().unwrap();
+        script.wait().unwrap();
+        assert_eq!(found, [true, false], "{numbers:?}");
+    }
 
     #[test]
     fn the_way_up_goes_through_every_process() {

@@ -139,6 +139,9 @@ mod mac {
     fn held_keys_explain_themselves(bench: &mut Bench) {
         bench.picker(|_| {});
         assert_eq!(bench.probe.line(), ("2 links".to_owned(), false));
+        let is_in_the_middle = |bench: &Bench| bench.probe.line_offset().abs() <= 1.0;
+        assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
+        let (_, size) = bench.probe.layout();
         bench.probe.hold(&[Modifier::Command]);
         assert_eq!(bench.probe.line().0, "Opens in the background");
         bench.probe.hold(&[Modifier::Alt]);
@@ -146,8 +149,15 @@ mod mac {
             bench.probe.line(),
             ("Copy or share the link".to_owned(), true)
         );
+        bench.wait();
+        // The buttons are beside it, in a panel of the same size.
+        assert!(bench.probe.line_offset() < -10.0);
+        assert_eq!(bench.probe.layout().1, size);
         bench.probe.hold(&[]);
         assert_eq!(bench.probe.line(), ("2 links".to_owned(), false));
+        bench.wait();
+        assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
+        assert_eq!(bench.probe.layout().1, size);
     }
 
     fn the_mouse_and_the_context_menu_choose(bench: &mut Bench) {
@@ -833,6 +843,7 @@ mod mac {
             "picker",
             "links",
             "shortcuts",
+            "diagnostics",
             "advanced",
         ] {
             bench.settings(page, |_| {});

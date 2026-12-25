@@ -12,7 +12,7 @@ cargo xtask windows-runtime       # once, and again when its version changes
 
 The command downloads 170 MB from nuget.org, compares the checksum and leaves 60 MB in `target/windows-runtime`. The next build puts them beside the program. Without them everything compiles, and the windows do not start.
 
-The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
+The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without. The shell also compiles [gtk4-layer-shell](decisions/layer-shell.md), with `wayland-scanner` and `wayland-protocols`, which come with `libgtk-4-dev`. On Fedora they are the packages `wayland-devel` and `wayland-protocols-devel`.
 
 ## Shared build interface
 
@@ -84,7 +84,7 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" cargo test -p viareto-platform-linux --all-features
 ```
 
-The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes.
+The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes. One of these tests starts a `sway` without a screen for the [picker on Wayland](decisions/layer-shell.md), and does nothing where Sway is not installed. CI has it.
 
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER linux-gnome` writes a picture of every page and dialog; the last word only goes into the names. With `VIARETO_TEST_CAMERA` a program of yours takes the pictures: it gets the name of the file and has to photograph the screen. `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 
@@ -121,6 +121,7 @@ The rules about focus, tokens and the tray belong to the desktop, and a virtual 
 
 - **GNOME.** `gnome-shell --headless --virtual-monitor 1400x1000 --unsafe-mode` with `LIBGL_ALWAYS_SOFTWARE=1`. It wants a login service on the system bus; `python3 -m dbusmock --system --template logind` on a private bus is enough. With `--unsafe-mode` the method `org.gnome.Shell.Eval` runs JavaScript in the shell, which can press keys and click through a virtual device, and `org.gnome.Shell.Screenshot` takes pictures. Leave XWayland on: the clipboard needs it there.
 - **Plasma.** `kwin_wayland` and `plasmashell` in a window of a Sway that runs with `WLR_BACKENDS=headless`. `grim` takes pictures of Sway. KWin needs `KWIN_COMPOSE=Q`, and version 6.8 can no longer draw this way: its window never appears, although links open. Ubuntu 26.04 has 6.6. GTK programs get the icons and the fonts of KDE only with `kde-config-gtk-style` and `xdg-desktop-portal-gtk`.
+- **Sway, niri, labwc, COSMIC.** Sway and labwc run alone with `WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman`, niri and `cosmic-comp` in a window of such a Sway. `wtype` types and `grim` takes pictures. `WLR_HEADLESS_OUTPUTS=2` gives labwc two outputs, and `wlr-randr` switches them off and on. `WAYLAND_DEBUG=1` prints every request of Viareto.
 - **X11.** `openbox` and `xfce4-panel` in Xvfb, with `xdotool` for the keys and the pointer.
 
 `xtask/src/package/session.sh` starts the first two, or Xvfb, runs a command in them and takes pictures. `desktop.sh` beside it installs what they need in a container. `verify-package` and `gui-capture` use both.
@@ -246,11 +247,24 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `settings reset` | What was deleted | `deleted` |
 | `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
-| `features`, `doctor` | See below | `features` and `beyond`; the platform and the totals |
+| `features` | See below | `features` and `beyond` |
+| `doctor [--test-link]` | See below | `platform`, the totals in `features`, and `checks` |
 
 `open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.
 
-`features` prints the [feature ledger](parity.md). Its JSON has the records of the reference in `features`, each with the behavior of the `reference`, and what Viareto does [beyond it](parity.md#beyond-the-reference) in `beyond`, with a `behavior`. `doctor` reports the platform of the build and how many features of the reference are built, planned and not available on it.
+`features` prints the [feature ledger](parity.md). Its JSON has the records of the reference in `features`, each with the behavior of the `reference`, and what Viareto does [beyond it](parity.md#beyond-the-reference) in `beyond`, with a `behavior`.
+
+`doctor` looks at what a link needs on its way, with the same [checks](architecture.md#the-checks) as the page Diagnostics of the settings. The problems come first, each with what to do about it, then the other checks and how many features of the reference are built, planned and not available on the platform. It changes nothing and opens nothing. The exit status is 1 when a check failed. `--test-link` also sends a link through the system and waits until it comes back.
+
+Each entry of `checks` has these fields:
+
+| Field | Value |
+| --- | --- |
+| `id` | The name of the check, which stays the same between versions |
+| `name` | Its name for people |
+| `result` | `passed`, `failed`, `not-applicable` or `unknown` |
+| `text` | What was found. It can have the names of browsers and paths |
+| `fix` | `null`, or `id`, `advice` and the `command` that does it, which is `null` when there is none |
 
 ## The feature ledger
 

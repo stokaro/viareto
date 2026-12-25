@@ -30,6 +30,7 @@ mod programs;
 #[cfg(any(test, windows))]
 mod registered;
 pub mod store;
+mod surroundings;
 #[cfg(any(test, windows, target_os = "macos"))]
 mod web_app;
 #[cfg(windows)]
@@ -51,6 +52,7 @@ pub use windows::{LoginItem, Registrar, System, copies};
 
 pub use files::Disk;
 pub use network::Web;
+pub use surroundings::Surroundings;
 
 /// The right to bring a window to the front that came with the click. Only a
 /// Linux desktop hands it over with the start of the program.

@@ -13,6 +13,7 @@ use viareto_ui_model::{
 use crate::work::{self, Desk};
 
 mod clipboard;
+mod diagnostics;
 mod history;
 mod log;
 mod rules;
@@ -251,6 +252,9 @@ impl Bench {
             startup: &self.system,
             keys: &self.system,
             source_apps: &self.system,
+            store: self.app.file.store(),
+            surroundings: &self.system,
+            trials: &self.system,
             platform: self.app.platform,
             listener: &events,
         };

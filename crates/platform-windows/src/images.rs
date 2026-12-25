@@ -39,6 +39,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::History => "\u{E81C}",
         Symbol::Log => "\u{E9F9}",
         Symbol::Settings => "\u{E713}",
+        Symbol::Diagnostics => "\u{E9D9}",
         Symbol::Advanced => "\u{E9E9}",
         Symbol::Info => "\u{E946}",
         Symbol::Success => "\u{E930}",

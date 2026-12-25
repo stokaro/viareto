@@ -7,7 +7,8 @@ use gtk::gdk;
 use gtk::prelude::*;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
-    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, KeyButMask,
+    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus, KeyButMask,
+    StackMode,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -27,7 +28,8 @@ pub struct Area {
 /// Where the user is.
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
-    pointer: (i32, i32),
+    /// `None` where nobody knows it.
+    pointer: Option<(i32, i32)>,
     /// The part of the monitor with the pointer that windows may use.
     area: Area,
     /// The pixels of the server in one of GTK.
@@ -35,6 +37,34 @@ pub struct Spot {
 }
 
 impl Spot {
+    /// A place on a monitor, counted from its corner. For Wayland, which
+    /// knows no other place, and has the pixels of GTK.
+    pub fn on(monitor: &gdk::Monitor, pointer: Option<(i32, i32)>) -> Spot {
+        let area = monitor.geometry();
+        Spot {
+            pointer,
+            area: Area {
+                x: 0,
+                y: 0,
+                width: area.width(),
+                height: area.height(),
+            },
+            scale: 1,
+        }
+    }
+
+    /// The upper left corner for a window of this size: at the pointer, or
+    /// in the middle. An open window keeps its upper edge, which is `top`.
+    pub fn corner(&self, size: (i32, i32), top: Option<i32>) -> (i32, i32) {
+        let (x, y) = match self.pointer {
+            Some(pointer) => corner(pointer, size, self.area),
+            None => middle(size, self.area),
+        };
+        let last = self.area.y + self.area.height - size.1;
+        let kept = top.map(|top| top.min(last).max(self.area.y));
+        (x, kept.unwrap_or(y))
+    }
+
     /// The width of the monitor in the pixels of GTK.
     pub const fn width(&self) -> i32 {
         self.area.width / self.scale
@@ -94,7 +124,7 @@ impl Server {
             .find(|(area, _, _)| area.has(pointer));
         let (_, monitor, scale) = found?;
         Some(Spot {
-            pointer,
+            pointer: Some(pointer),
             area: area(monitor.workarea(), scale),
             scale,
         })
@@ -134,17 +164,16 @@ impl Server {
         // says something about it.
         surface.display().sync();
         let size = (window.width() * spot.scale, window.height() * spot.scale);
-        let (x, mut y) = corner(spot.pointer, size, spot.area);
-        if let Some(top) = top {
-            let last = spot.area.y + spot.area.height - size.1;
-            y = top.min(last).max(spot.area.y);
-        }
+        let (x, y) = spot.corner(size, top);
         // The shadow around a window belongs to its surface.
         let (left, above) = window.surface_transform();
         let inside = |distance: f64| distance.round() as i32 * spot.scale;
+        // Without a window manager a window that does not take the keyboard
+        // stays below the others.
         let position = ConfigureWindowAux::new()
             .x(x - inside(left))
-            .y(y - inside(above));
+            .y(y - inside(above))
+            .stack_mode(StackMode::ABOVE);
         const ADD: u32 = 1;
         const FROM_AN_APP: u32 = 1;
         let above =
@@ -158,6 +187,19 @@ impl Server {
         let _ = self.connection.configure_window(id, &position).map(drop);
         let _ = self.connection.flush();
         Some(y)
+    }
+
+    /// Gives the keyboard to a window that the user has clicked, at the time
+    /// of the click. GTK would take the time from its own notes, and they can
+    /// be wrong.
+    pub fn focus(&self, window: &impl IsA<gtk::Window>, time: u32) {
+        let surface = window.as_ref().surface().and_downcast::<X11Surface>();
+        let id = surface.and_then(|surface| u32::try_from(surface.xid()).ok());
+        if let Some(id) = id {
+            let parent = InputFocus::PARENT;
+            let _ = self.connection.set_input_focus(parent, id, time).map(drop);
+            let _ = self.connection.flush();
+        }
     }
 }
 
@@ -235,6 +277,14 @@ fn corner(pointer: (i32, i32), size: (i32, i32), area: Area) -> (i32, i32) {
     )
 }
 
+/// The upper left corner of a window in the middle of the area.
+fn middle(size: (i32, i32), area: Area) -> (i32, i32) {
+    (
+        area.x + (area.width - size.0).max(0) / 2,
+        area.y + (area.height - size.1).max(0) / 2,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +314,20 @@ mod tests {
         }
         // A window that is larger than the area begins at its corner.
         assert_eq!(corner((2000, 500), (3000, 2000), AREA), (1000, 30));
+    }
+
+    #[test]
+    fn without_a_pointer_the_window_is_in_the_middle() {
+        let spot = Spot {
+            pointer: None,
+            area: AREA,
+            scale: 1,
+        };
+        assert_eq!(spot.corner((400, 200), None), (1760, 455));
+        assert_eq!(spot.corner((3000, 2000), None), (1000, 30));
+        // It grows downward, and moves up only when it has to.
+        assert_eq!(spot.corner((400, 500), Some(455)), (1760, 455));
+        assert_eq!(spot.corner((400, 800), Some(455)), (1760, 280));
     }
 
     #[test]
