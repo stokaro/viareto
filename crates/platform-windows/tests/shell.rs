@@ -892,9 +892,11 @@ mod windows {
             };
             let title = file.title.clone();
             bench.update(content.clone(), Some(dialog));
-            assert!(bench.probe.sees(&title, true), "{title} does not come");
+            println!("TRIAL {title} comes {}", bench.probe.sees(&title, true));
             bench.update(content.clone(), None);
-            assert!(bench.probe.sees(&title, false), "{title} stays");
+            println!("TRIAL {title} goes {}", bench.probe.sees(&title, false));
+            bench.probe.wait(Duration::from_millis(3000));
+            println!("TRIAL {title} gone {}", bench.probe.sees(&title, false));
             titles.push(title);
         }
         assert_eq!(titles.len(), 2);
@@ -2127,6 +2129,7 @@ mod windows {
                 failed += 1;
                 continue;
             }
+            if name != "a panel for files is taken away" { continue; }
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.

@@ -67,7 +67,20 @@ unsafe extern "system" fn look(_: HWND, _: u32, _: usize, _: u32) {
     if let Some(panel) = panel {
         // SAFETY: the timer runs on the thread of the panel, while the panel
         // is open.
-        let _ = unsafe { panel.Close(E_ABORT) };
+        static TICKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let tick = TICKS.fetch_add(1, Ordering::Relaxed);
+        unsafe {
+            use windows::Win32::System::Ole::IOleWindow;
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            use windows_core::Interface;
+            let window = panel.cast::<IOleWindow>().and_then(|w| w.GetWindow());
+            let seen = window.clone().map(|w| (IsWindowVisible(w).as_bool(), GetForegroundWindow() == w));
+            if tick % 40 == 25 {
+                println!("TRIAL {tick}: post close {:?}", window.map(|w| PostMessageW(Some(w), WM_CLOSE, Default::default(), Default::default())));
+            } else {
+                println!("TRIAL {tick}: window {seen:?} close {:?}", panel.Close(E_ABORT));
+            }
+        }
     }
 }
 
@@ -136,6 +149,7 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
         let timer = SetTimer(None, 0, LOOK, Some(look));
         let shown = dialog.Show(Some(HWND(owner as usize as *mut _)));
         let _ = KillTimer(None, timer);
+        println!("TRIAL shown -> {shown:?}");
         OPEN.set(None);
         match shown {
             Ok(()) => {}
