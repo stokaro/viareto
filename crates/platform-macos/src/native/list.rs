@@ -24,6 +24,8 @@ use super::controls::{self, Late, button, column, control, find, fix_width, labe
 use super::{act, form, images, menu, modifiers, text, window, with};
 
 pub const WIDTH: f64 = 540.0;
+/// The most that a field in a line takes.
+const FIELD: f64 = 236.0;
 /// The lines that are visible without scrolling, at most.
 const LINES: usize = 7;
 /// The height of a line with small controls, and the room between two.
@@ -449,6 +451,12 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
         .partition(|row| matches!(row.control, Control::Switch(_)));
     let part = |row: &viareto_ui_model::Row| {
         let view = control(&row.key, &row.label, "", &row.control, mtm);
+        if matches!(row.control, Control::Text(_)) {
+            // Room for a scroll bar that is always there.
+            view.widthAnchor()
+                .constraintLessThanOrEqualToConstant(FIELD)
+                .setActive(true);
+        }
         let view = column(&[&view, &form::problem(&row.key, mtm)], 2.0, mtm);
         // It is as wide as the control. The free room is in the middle.
         view.setHuggingPriority_forOrientation(

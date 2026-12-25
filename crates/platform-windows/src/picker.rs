@@ -23,7 +23,7 @@ use crate::native::winui::*;
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
     Look, arrange, failed, handler, has_focus, keep, label, mark, name, resource, set_look, text,
-    tooltip, xaml,
+    text_scale, tooltip, xaml,
 };
 use crate::waiting::{self, Links};
 use crate::{images, keys, menu};
@@ -183,8 +183,10 @@ impl Panel {
             Size::Medium => 48.0,
             Size::Large => 64.0,
         };
-        let width = size + 44.0;
+        let text_scale = text_scale();
+        let width = (size + 44.0) * text_scale;
         let space = f64::from(self.area.right - self.area.left) / self.area.scale * 0.9;
+        let within = |width: f64| (width * text_scale).min(space - 2.0 * MARGIN);
         let fitting = ((space - 2.0 * MARGIN) / (width + SPACE)) as usize;
         self.in_row = fitting.clamp(1, picker.entries.len().max(1));
 
@@ -195,7 +197,7 @@ impl Panel {
             let block = label(link, Look::Caption, Tone::Secondary)?;
             block.SetTextWrapping(TextWrapping::NoWrap)?;
             block.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
-            block.SetMaxWidth(340.0)?;
+            block.SetMaxWidth(within(340.0))?;
             block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
             tooltip(&block, link)?;
             children.Append(&block)?;
@@ -215,10 +217,9 @@ impl Panel {
         let mut parts = vec![content.cast()?];
         match &picker.waiting {
             Some(waiting) => {
-                let width = LIST.min(space - 2.0 * MARGIN);
                 let links = match &mut self.links {
                     Some(links) => links,
-                    none => none.insert(Links::new(SURFACE, turned, width)?),
+                    none => none.insert(Links::new(SURFACE, turned, within(LIST))?),
                 };
                 links.update(waiting, turned)?;
                 parts.push(links.view.cast()?);
@@ -253,7 +254,7 @@ impl Panel {
             let block = label(content, Look::Caption, Tone::Secondary)?;
             block.SetTextWrapping(TextWrapping::NoWrap)?;
             block.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
-            block.SetMaxWidth(280.0)?;
+            block.SetMaxWidth(280.0 * text_scale())?;
             block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
             block.SetVerticalAlignment(VerticalAlignment::Center)?;
             Grid::SetColumn(&block, 1)?;
@@ -310,6 +311,10 @@ impl Panel {
             })?;
             self.root.DesiredSize()
         };
+        if let Some(links) = &self.links {
+            measure()?;
+            links.shrink(0.0)?;
+        }
         let mut size = measure()?;
         // The entries stay where they are, and the list gets what is left.
         let room = f64::from(bottom - self.top.unwrap_or(top)) / scale - 2.0;

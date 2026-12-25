@@ -15839,6 +15839,16 @@ pub struct ISelectorItem_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    ISolidColorBrush,
+    ISolidColorBrush_Vtbl,
+    0xb3865c31_37c8_55c1_8a72_d41c67642e2a,
+    b"Microsoft.UI.Xaml.Media.ISolidColorBrush"
+);
+#[repr(C)]
+pub struct ISolidColorBrush_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
     IStackPanel,
     IStackPanel_Vtbl,
     0x493ab00b_3a6a_5e4a_9452_407cd5197406,
@@ -16697,6 +16707,18 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IUISettings_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IUISettings2,
+    IUISettings2_Vtbl,
+    0xbad82401_2721_44f9_bb91_2bb228be442f,
+    b"Windows.UI.ViewManagement.IUISettings2"
+);
+#[repr(C)]
+pub struct IUISettings2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub TextScaleFactor:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IUISettings3,
@@ -31524,6 +31546,52 @@ impl windows_core::RuntimeType for SizeInt32 {
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SolidColorBrush(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    SolidColorBrush,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(SolidColorBrush, Brush, DependencyObject);
+impl SolidColorBrush {
+    pub fn SetOpacity(&self, value: f64) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IBrush>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetOpacity)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeType for SolidColorBrush {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ISolidColorBrush>();
+}
+unsafe impl windows_core::Interface for SolidColorBrush {
+    type Vtable = <ISolidColorBrush as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ISolidColorBrush as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for SolidColorBrush {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.SolidColorBrush";
+}
+unsafe impl Send for SolidColorBrush {}
+unsafe impl Sync for SolidColorBrush {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StackPanel(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     StackPanel,
@@ -37977,6 +38045,17 @@ impl UISettings {
             windows_core::imp::IGenericFactory,
         > = windows_core::imp::FactoryCache::new();
         SHARED.call(callback)
+    }
+    pub fn TextScaleFactor(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUISettings2>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TextScaleFactor)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn GetColorValue(&self, desiredcolor: UIColorType) -> windows_core::Result<Color> {
         let this = &windows_core::Interface::cast::<IUISettings3>(self)?;

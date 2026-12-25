@@ -17,7 +17,7 @@ use crate::native::winui::*;
 use crate::shell::{change, press};
 use crate::ui::{
     CODE_FONTS, Look, boxed, describe, handler, has_focus, keep, label, mark, name, resource,
-    set_look, set_visible_text, show, text, tooltip, xaml,
+    set_look, set_visible_text, show, text, text_scale, tooltip, xaml,
 };
 use crate::{images, keys, shortcuts};
 
@@ -263,7 +263,15 @@ impl Switch {
     pub fn new(surface: Surface, key: &Key) -> Result<Switch> {
         let switch: ToggleSwitch = xaml(
             // The control leaves room for the words, also when there are none.
-            "<ToggleSwitch OnContent='' OffContent='' MinWidth='0' Margin='0,0,-12,0'/>",
+            // In a contrast theme it has the color of a selected line when it
+            // is on. The edge has the other color of that pair.
+            "<ToggleSwitch OnContent='' OffContent='' MinWidth='0' Margin='0,0,-12,0'>\
+             <ToggleSwitch.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>\
+             <ResourceDictionary x:Key='HighContrast'>\
+             <SolidColorBrush x:Key='ToggleSwitchStrokeOn' \
+             Color='{ThemeResource SystemColorHighlightTextColor}'/>\
+             </ResourceDictionary></ResourceDictionary.ThemeDictionaries></ResourceDictionary>\
+             </ToggleSwitch.Resources></ToggleSwitch>",
         )?;
         mark(&switch, key)?;
         let is_on: Rc<Cell<bool>> = Rc::default();
@@ -310,18 +318,19 @@ impl Entry {
         match kind {
             TextKind::Letter => {
                 field.SetMaxLength(1)?;
-                field.SetWidth(40.0)?;
+                field.SetWidth(40.0 * text_scale())?;
                 field.SetTextAlignment(TextAlignment::Center)?;
             }
-            TextKind::Line | TextKind::Search => field.SetWidth(LINE)?,
+            TextKind::Line | TextKind::Search => field.SetWidth(LINE * text_scale())?,
             TextKind::Lines(size) | TextKind::Code(size) => {
                 field.SetAcceptsReturn(true)?;
                 field.SetTextWrapping(TextWrapping::Wrap)?;
-                field.SetHeight(match size {
+                let height = match size {
                     Height::Small => 72.0,
                     Height::Medium => 140.0,
                     Height::Large => 240.0,
-                })?;
+                };
+                field.SetHeight(height * text_scale())?;
             }
         }
         if matches!(kind, TextKind::Code(_)) {
@@ -511,7 +520,10 @@ impl Recorder {
         write(&self.button, description, self.waits.get())?;
         show(&self.clear, description.shortcut.is_some())?;
         tooltip(&self.clear, &description.clear)?;
-        name(&self.clear, &description.clear)?;
+        name(
+            &self.clear,
+            &format!("{}: {}", description.clear, row.label),
+        )?;
         name(
             &self.button,
             &format!("{}: {}", row.label, written(description)),
@@ -650,7 +662,7 @@ impl Field {
             Kinds::Choice { .. } => {
                 let options = Options::new(surface, key)?;
                 options.list.SetMinWidth(CHOICE)?;
-                options.list.SetMaxWidth(CHOICE * 1.5)?;
+                options.list.SetMaxWidth(CHOICE * 1.5 * text_scale())?;
                 Input::Choice(Card::new(&options.list.cast()?, false)?, options)
             }
             Kinds::Text(field) => {

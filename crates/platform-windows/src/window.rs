@@ -19,11 +19,16 @@ use crate::native::winui::*;
 use crate::search::Finder;
 use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
-use crate::ui::{boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, xaml};
+use crate::ui::{
+    boxed, failed, handler, keep, key_of, mark, name, show as show_part, text, text_scale, xaml,
+};
 
 pub const PROGRAM: &str = "Viareto";
-/// The width below which the navigation opens over the page.
-const NARROW: f64 = 760.0;
+/// The width of the navigation, and the most that it takes with large text.
+const PANE: (f64, f64) = (240.0, 400.0);
+/// The width that a page needs next to the navigation. With less the
+/// navigation opens over the page.
+const PAGE: f64 = 520.0;
 /// The sizes of a window without and with a navigation: the least one, and
 /// the one it opens with. An editor is as high as its rows.
 const EDITOR: (f64, f64) = (500.0, 720.0);
@@ -250,6 +255,20 @@ fn place(frame: &AppWindow, area: win32::Area, (width, height): (f64, f64)) -> R
     })
 }
 
+/// The bar of WinUI has a fixed height, which is too low for large text.
+fn title_bar() -> Result<TitleBar> {
+    let bar = TitleBar::new()?;
+    let resources = bar.Resources()?;
+    for (name, height) in [
+        ("TitleBarCompactHeight", 32.0),
+        ("TitleBarExpandedHeight", 48.0),
+    ] {
+        let height = PropertyValue::CreateDouble(height * text_scale())?;
+        resources.Insert(&boxed(name)?, &height)?;
+    }
+    Ok(bar)
+}
+
 impl Window {
     fn new(frame: &Frame) -> Result<Window> {
         let surface = frame.surface;
@@ -261,7 +280,7 @@ impl Window {
             "<Grid><Grid.RowDefinitions><RowDefinition Height='Auto'/><RowDefinition Height='*'/>\
              <RowDefinition Height='Auto'/></Grid.RowDefinitions></Grid>",
         )?;
-        let bar = TitleBar::new()?;
+        let bar = title_bar()?;
         root.Children()?.Append(&bar)?;
         let scroll: ScrollViewer = xaml(
             "<ScrollViewer HorizontalScrollMode='Disabled' \
@@ -406,8 +425,12 @@ impl Window {
             Some(_) => table::SIZE,
             None => (width, HEIGHT),
         };
+        // Large text needs a larger window, as far as the screen has room.
+        let text_scale = text_scale();
+        let least = points(least * text_scale, area.scale).min(area.right - area.left);
+        let (width, height) = (width * text_scale, height * text_scale);
         let presenter: OverlappedPresenter = frame.Presenter()?.cast()?;
-        presenter.SetPreferredMinimumWidth(Some(points(least, area.scale)))?;
+        presenter.SetPreferredMinimumWidth(Some(least))?;
         presenter.SetPreferredMinimumHeight(Some(points(LEAST_HEIGHT, area.scale)))?;
         let known = with(|state| state.sizes.iter().find(|(of, _)| *of == surface).copied());
         if let Some((_, extent)) = known {
@@ -556,9 +579,11 @@ impl Navigation {
         view.SetIsPaneToggleButtonVisible(false)?;
         view.SetPaneDisplayMode(NavigationViewPaneDisplayMode::Auto)?;
         // Either the names are beside the page, or they open over it.
-        view.SetCompactModeThresholdWidth(NARROW)?;
-        view.SetExpandedModeThresholdWidth(NARROW)?;
-        view.SetOpenPaneLength(240.0)?;
+        let pane = (PANE.0 * text_scale()).min(PANE.1);
+        let narrow = pane + PAGE * text_scale();
+        view.SetCompactModeThresholdWidth(narrow)?;
+        view.SetExpandedModeThresholdWidth(narrow)?;
+        view.SetOpenPaneLength(pane)?;
         view.SetContent(content)?;
         let finder = Finder::new(surface)?;
         view.SetAutoSuggestBox(&finder.field)?;

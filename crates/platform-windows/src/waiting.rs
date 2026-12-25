@@ -12,8 +12,6 @@ use crate::ui::{
     xaml,
 };
 
-/// The height of a line, which is the one of a check box.
-const LINE: f64 = 32.0;
 /// So many links show at once. The half says that there are more.
 const MOST: f64 = 6.5;
 /// So many always show, on the smallest screen too.
@@ -93,15 +91,16 @@ impl Links {
         mark(&self.all, &waiting.all.key)?;
         name(&self.all, &waiting.all.label)?;
         set(&self.all, waiting.all.on)?;
-        self.buttons.set(&waiting.buttons)?;
-        self.scroll.SetMaxHeight(MOST * LINE)
+        self.buttons.set(&waiting.buttons)
     }
 
-    /// Makes the list shorter by this much, as far as it can be.
+    /// Makes the list shorter by this much than it would be, as far as it can
+    /// be. The lines have a height only once the window has been measured.
     pub fn shrink(&self, by: f64) -> Result<()> {
-        let count = self.lines.len() as f64;
-        let height = count.min(MOST) * LINE;
-        self.scroll.SetMaxHeight((height - by).max(LEAST * LINE))
+        let count = self.lines.len().max(1) as f64;
+        let line = f64::from(self.rows.DesiredSize()?.Height) / count;
+        let height = count.min(MOST) * line;
+        self.scroll.SetMaxHeight((height - by).max(LEAST * line))
     }
 
     /// Where the keyboard is, if it is in the list.

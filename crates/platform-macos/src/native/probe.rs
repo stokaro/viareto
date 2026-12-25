@@ -12,11 +12,13 @@ use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread as _, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization as _,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _,
-    NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage,
-    NSImageView, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF,
-    NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView,
-    NSTextField, NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
+    NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _, NSBitmapImageFileType,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage, NSImageView, NSMenu,
+    NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF, NSPasteboardTypeString,
+    NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField,
+    NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
     NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
@@ -953,13 +955,17 @@ impl Probe {
     }
 }
 
+/// With `VIARETO_TEST_CONTRAST` it is what the user gets who asks the system
+/// for more contrast.
 fn look(dark: bool) -> Option<Retained<NSAppearance>> {
-    // SAFETY: both names are constants of the system.
+    let has_contrast = std::env::var_os("VIARETO_TEST_CONTRAST").is_some();
+    // SAFETY: the names are constants of the system.
     let name = unsafe {
-        if dark {
-            NSAppearanceNameDarkAqua
-        } else {
-            NSAppearanceNameAqua
+        match (dark, has_contrast) {
+            (false, false) => NSAppearanceNameAqua,
+            (true, false) => NSAppearanceNameDarkAqua,
+            (false, true) => NSAppearanceNameAccessibilityHighContrastAqua,
+            (true, true) => NSAppearanceNameAccessibilityHighContrastDarkAqua,
         }
     };
     NSAppearance::appearanceNamed(name)
