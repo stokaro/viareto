@@ -142,6 +142,11 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
 /// Windows says it on a thread of its own.
 fn pressed(notice: Key, button: &str) {
     let button = (!button.is_empty()).then(|| Key::new(button));
+    eprintln!("pressed, in front: {}", crate::native::win32::in_front());
+    if let Ok(wait) = std::env::var("VIARETO_WAIT") {
+        std::thread::sleep(std::time::Duration::from_millis(wait.parse().unwrap()));
+        eprintln!("  waited {wait} ms, in front: {}", crate::native::win32::in_front());
+    }
     on_main(move || {
         with(|state| state.notices.retain(|(shown, _)| *shown != notice));
         report(Signal::Noticed { notice, button });

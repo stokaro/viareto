@@ -121,7 +121,8 @@ function Click([string]$link, [string]$in = "First") {
 function Is-Registered {
     foreach ($value in (Get-Content $Registration -Raw | ConvertFrom-Json)) {
         $key, $name, $text = $value
-        Is (Value $key $name) $text.Replace("@PROGRAM@", $program) "$key, `"$name`""
+        $text = $text.Replace("@PROGRAM@", $program).Replace("@FOLDER@", $folder)
+        Is (Value $key $name) $text "$key, `"$name`""
     }
 }
 function Is-Installed([string]$version) {
@@ -134,7 +135,8 @@ function Is-Installed([string]$version) {
         @($listed[0].PSChildName, "ProductIcon"))
     $icon = [Environment]::ExpandEnvironmentVariables($icon)
     if (-not $icon -or -not (Test-Path $icon)) { throw "it has no icon at `"$icon`"" }
-    foreach ($file in $program, "$folder\viareto-cli.exe", "$folder\Microsoft.UI.Xaml.Controls.dll",
+    foreach ($file in $program, "$folder\viareto-cli.exe", "$folder\Viareto.ico",
+        "$folder\Microsoft.UI.Xaml.Controls.dll",
         "$folder\windows-app-sdk-license.txt", "$folder\About\LICENSE", "$folder\About\NOTICE",
         "$folder\About\licenses\PolyForm-Strict-1.0.0.txt", "$folder\About\licenses\dependencies.md",
         "$folder\About\BUILD-INFO.json", $entry) {
