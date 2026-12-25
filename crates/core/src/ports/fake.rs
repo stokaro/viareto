@@ -436,8 +436,8 @@ impl Registration for FakeSystem {
         Ok(NextStep::Consent)
     }
 
-    fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
-        *self.default_browser.borrow_mut() = Availability::Available(DefaultBrowser::default());
+    fn remove(&self, successors: &DefaultBrowser) -> Result<(), PortError> {
+        *self.default_browser.borrow_mut() = Availability::Available(successors.clone());
         Ok(())
     }
 }

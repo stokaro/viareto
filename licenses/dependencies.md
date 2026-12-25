@@ -2,7 +2,7 @@
 
 Written by `cargo xtask notices-sync` with cargo-about 0.9.3. Do not edit it, see [README.md](README.md).
 
-These 284 crates take part in a build or a test of Viareto for at least one of the targets in `release/targets.json`. A package contains only a part of them. "Offers" is what the manifest of the crate says, "Used" is what Viareto takes of it. The numbers lead to the texts that the crate carries, which can include the license that Viareto does not use and the licenses of code from others.
+These 285 crates take part in a build or a test of Viareto for at least one of the targets in `release/targets.json`. A package contains only a part of them. "Offers" is what the manifest of the crate says, "Used" is what Viareto takes of it. The numbers lead to the texts that the crate carries, which can include the license that Viareto does not use and the licenses of code from others.
 
 | Crate | Version | Offers | Used | Texts |
 | --- | --- | --- | --- | --- |
@@ -154,6 +154,7 @@ These 284 crates take part in a build or a test of Viareto for at least one of t
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
 | objc2-service-management | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
 | objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
+| objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
 | openssl | 0.10.83 | Apache-2.0 | Apache-2.0 | [40](#text-40), [73](#text-73) |
 | openssl-macros | 0.1.2 | MIT OR Apache-2.0 | MIT | [40](#text-40), [74](#text-74) |
@@ -1810,7 +1811,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## Text 19
 
-From block2 0.6.2, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-application-services 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-quartz-core 0.3.2, objc2-service-management 0.3.2, objc2-uniform-type-identifiers 0.3.2.
+From block2 0.6.2, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-application-services 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-quartz-core 0.3.2, objc2-service-management 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2.
 
 ````text
 # License
@@ -1851,7 +1852,7 @@ Xcode you have already agreed to the Xcode license).
 
 ## Text 20
 
-From block2 0.6.2, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-application-services 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-quartz-core 0.3.2, objc2-service-management 0.3.2, objc2-uniform-type-identifiers 0.3.2.
+From block2 0.6.2, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-application-services 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-quartz-core 0.3.2, objc2-service-management 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2.
 
 ````text
 MIT License

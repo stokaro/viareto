@@ -39,8 +39,11 @@ use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
 use viareto_core::history as kept;
 use viareto_core::memory::Memory;
-use viareto_core::ports::{AtLogin, Availability, Calendar, NextStep, PortError, Store};
+use viareto_core::ports::{
+    AtLogin, Availability, Calendar, DefaultBrowser, NextStep, PortError, Store,
+};
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
+use viareto_core::role;
 use viareto_core::route::{Opened, Question};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, put};
@@ -50,8 +53,8 @@ use viareto_core::target::{AppId, Target};
 use viareto_core::waiting::List;
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
-    Listened, Modifier, Origin, Picker, Piece, Screen, Selected, Sender, Serial, Shortcut, Signal,
-    Surface, Tone,
+    Listened, Modifier, Notice, Origin, Picker, Piece, Screen, Selected, Sender, Serial, Shortcut,
+    Signal, Surface, Tone,
 };
 
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
@@ -59,8 +62,8 @@ use each::Each;
 use editor::Editor;
 use history::History;
 use log::Log;
-use menu::Entered;
-use options::Window;
+use menu::{Entered, News};
+use options::{Desktop, Window};
 use registration::Attempt;
 use script::{Owner, ScriptEditor};
 use shortcuts::Shortcuts;
@@ -92,6 +95,8 @@ pub enum Message {
     Done(Outcome),
     /// The time of [`Effect::Wake`] is over.
     Woke,
+    /// Another app may be the default browser now.
+    RoleChanged,
     /// From a desktop that assigns the keys of the shortcuts.
     Keys(Said),
     /// See [`Signal::WithToken`]. A job gives the token back with its answer.
@@ -111,6 +116,16 @@ pub enum Effect {
     /// The shell asks the system for the default browser. If it cannot, the
     /// job [`Job::Register`] does.
     Claim,
+    /// Gives the links to these browsers. `path` is the one for https, for a
+    /// system that the shell has to ask.
+    GiveBack {
+        path: Option<PathBuf>,
+        successors: DefaultBrowser,
+    },
+    /// See [`viareto_ui_model::Shell::ask_for_notices`].
+    AskForNotices,
+    Notify(Notice),
+    Withdraw(Key),
     /// Sends [`Message::Woke`] after two seconds or so.
     Wake,
     /// From now on this happens to a link when the user copies it.
@@ -173,6 +188,16 @@ pub struct App<S> {
     /// Why Viareto could not become the default browser, for a message in the
     /// menu once it is certain that it is not.
     unclaimed: Option<String>,
+    /// The notice about a lost default browser may still be on the screen.
+    has_notice: bool,
+    /// Why the system does not show notices.
+    no_notices: Option<String>,
+    /// Viareto is giving the links back, so that they go is no loss.
+    gives_back: bool,
+    /// The user wants Viareto to be the default browser.
+    claims: bool,
+    /// Why the links may still be here.
+    not_given: Option<String>,
     /// [`Message::Woke`] is on its way.
     will_wake: bool,
     memory: Memory,
@@ -223,6 +248,11 @@ impl<S: Store> App<S> {
             welcome_failed: None,
             attempt: Attempt::None,
             unclaimed: None,
+            has_notice: false,
+            no_notices: None,
+            gives_back: false,
+            claims: false,
+            not_given: None,
             will_wake: false,
             memory,
             forgets: false,
@@ -275,6 +305,8 @@ impl<S: Store> App<S> {
                     self.start(Job::LookAtDefault);
                 }
             }
+            Message::RoleChanged if self.leaving => {}
+            Message::RoleChanged => self.start(Job::LookAtDefault),
         }
         if self.settings().clipboard != self.tidy {
             self.tidy = self.settings().clipboard.clone();
@@ -342,6 +374,10 @@ impl<S: Store> App<S> {
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
             Signal::Ending => self.leave(),
+            Signal::Claimed(result) if self.gives_back => {
+                self.not_given = result.err();
+                self.gave_back();
+            }
             Signal::Claimed(Ok(())) => {
                 self.attempt = Attempt::None;
                 self.start(Job::LookAtDefault);
@@ -360,6 +396,11 @@ impl<S: Store> App<S> {
                 self.remember(|memory| {
                     memory.windows.insert(surface.name().to_owned(), size);
                 });
+            }
+            Signal::Noticed { notice, button } => self.noticed(&notice, button.as_ref()),
+            Signal::Notices(result) => {
+                self.no_notices = result.err();
+                self.draw_options();
             }
             Signal::Failed(problem) => self.tell(problem),
             // `handle` has taken it apart.
@@ -381,6 +422,12 @@ impl<S: Store> App<S> {
             }
             Outcome::Default(standing) => self.stands(standing),
             Outcome::Registered(result) => self.registered(result),
+            Outcome::GaveBack(result) => {
+                if let Err(problem) = result {
+                    self.tell_not_given(problem);
+                }
+                self.gave_back();
+            }
             Outcome::Routed(routed) => self.routed(routed),
             Outcome::AtLogin(result) => self.login_changed(result),
             Outcome::Named { result, by } => {
@@ -513,10 +560,13 @@ impl<S: Store> App<S> {
         let content = Content::Tray(menu::describe(
             self.file.settings(),
             &self.seen,
-            self.messages.len(),
-            self.has_problem,
             &self.waiting,
-            self.reminds(),
+            News {
+                messages: self.messages.len(),
+                has_problem: self.has_problem,
+                reminds: self.reminds(),
+                is_lost: self.settings().default_browser.warn && self.memory.roles.are_lost(),
+            },
             self.platform,
         ));
         let dialog = self.shows_messages.then(|| {
@@ -790,8 +840,11 @@ impl<S: Store> App<S> {
                 &self.seen,
                 &self.attempt,
                 &self.shortcuts,
-                self.platform,
-                self.has_tray,
+                Desktop {
+                    platform: self.platform,
+                    has_tray: self.has_tray,
+                    no_notices: self.no_notices.as_deref(),
+                },
             );
             self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
         } else {
@@ -852,8 +905,11 @@ impl<S: Store> App<S> {
             &self.seen,
             &self.attempt,
             &self.shortcuts,
-            self.platform,
-            self.has_tray,
+            Desktop {
+                platform: self.platform,
+                has_tray: self.has_tray,
+                no_notices: self.no_notices.as_deref(),
+            },
         );
         match screen.update(content, dialog) {
             Some(frame) => {
@@ -902,6 +958,8 @@ impl<S: Store> App<S> {
             options::Wish::Change(edit) => {
                 if let Err(error) = self.file.update(edit) {
                     window.fail(error.to_string());
+                } else if key.as_str() == options::WARN && *change == Change::Switched(true) {
+                    self.effects.push(Effect::AskForNotices);
                 } else if key.as_str() == options::KEEP_HISTORY
                     && *change == Change::Switched(false)
                 {
@@ -924,6 +982,13 @@ impl<S: Store> App<S> {
                 Err(error) => window.fail(error.to_string()),
             },
             options::Wish::BecomeDefault => self.claim(),
+            options::Wish::AskToGiveBack => {
+                let names = role::names(&self.successors(), &self.seen.browsers);
+                if let Some((window, _)) = &mut self.options {
+                    window.ask_to_give_back(names);
+                }
+            }
+            options::Wish::GiveBack => self.give_back(),
             options::Wish::ChooseKeys => {
                 let wish = self.shortcuts.choose();
                 self.effects.extend(wish.map(Effect::AskDesktop));
@@ -1510,6 +1575,7 @@ impl<S: Store> App<S> {
 
     fn claim(&mut self) {
         self.attempt = Attempt::None;
+        self.claims = true;
         self.effects.push(Effect::Claim);
         self.draw_windows();
     }
@@ -1547,11 +1613,30 @@ impl<S: Store> App<S> {
     }
 
     fn stands(&mut self, standing: Standing) {
-        let current = standing.current.clone();
-        self.remember(|memory| memory.see_default(current.as_ref()));
+        if let Some(now) = &standing.default {
+            let is_lost = self.see_role(now);
+            if is_lost && self.settings().default_browser.warn {
+                self.has_notice = true;
+                let notice = registration::notice(&standing);
+                self.effects.push(Effect::Notify(notice));
+            } else if !self.memory.roles.are_lost() {
+                self.withdraw();
+            }
+        }
+        // As with a request, an error does not say who gets the links now.
+        if let Some(problem) = self.not_given.take()
+            && standing.has_links()
+        {
+            self.tell_not_given(problem);
+        }
         let unclaimed = self.unclaimed.take();
-        if standing.is_viareto == Some(true) {
+        if standing.is_viareto() == Some(true) {
             self.attempt = Attempt::None;
+            // The user is there and has just thought about the links, so a
+            // question of the system is no surprise.
+            if std::mem::take(&mut self.claims) && self.settings().default_browser.warn {
+                self.effects.push(Effect::AskForNotices);
+            }
         } else if let Some(problem) = unclaimed {
             self.tell(format!("Viareto is not the default browser: {problem}"));
         }
@@ -1565,6 +1650,92 @@ impl<S: Store> App<S> {
         self.watch();
     }
 
+    /// Returns whether another app has taken links from Viareto.
+    fn see_role(&mut self, now: &DefaultBrowser) -> bool {
+        // The user can give the links away with the command-line program, and
+        // that is no loss.
+        let saved = (!self.forgets).then(|| Memory::read(self.file.store()).roles);
+        let gives_back = self.gives_back;
+        let mut is_lost = false;
+        self.remember(|memory| {
+            if let Some(saved) = saved {
+                memory.roles = saved;
+            }
+            is_lost = memory.roles.see(now);
+            if gives_back {
+                memory.roles.give_up();
+            }
+        });
+        is_lost && !gives_back
+    }
+
+    fn withdraw(&mut self) {
+        if std::mem::take(&mut self.has_notice) {
+            self.effects
+                .push(Effect::Withdraw(registration::NOTICE.into()));
+        }
+    }
+
+    /// The user pressed a notice, or a button of it.
+    fn noticed(&mut self, notice: &Key, button: Option<&Key>) {
+        if notice.as_str() != registration::NOTICE {
+            return;
+        }
+        self.has_notice = false;
+        match button.map(Key::as_str) {
+            Some(registration::BECOME_DEFAULT) => self.claim(),
+            Some(registration::DO_NOT_WARN) => {
+                self.change(|settings| settings.default_browser.warn = false);
+                self.draw_tray();
+                self.draw_options();
+            }
+            _ => {
+                self.remember(|memory| memory.settings_page = Some(options::GENERAL.to_owned()));
+                if let Some((window, _)) = &mut self.options {
+                    window.turn_to(options::GENERAL);
+                }
+                self.open_options();
+            }
+        }
+    }
+
+    /// Who gets the links when Viareto gives them back.
+    fn successors(&self) -> DefaultBrowser {
+        let primary = self.settings().primary.as_ref();
+        let roles = &self.memory.roles;
+        roles.successors(primary, &self.seen.browsers)
+    }
+
+    /// The user wants to remove Viareto.
+    fn give_back(&mut self) {
+        let successors = self.successors();
+        let https = successors.https.as_ref();
+        let mut browsers = self.seen.browsers.iter();
+        let path = browsers
+            .find(|browser| Some(&browser.id) == https)
+            .map(|browser| browser.path.clone());
+        self.gives_back = true;
+        self.remember(|memory| memory.roles.give_up());
+        self.effects.push(Effect::GiveBack { path, successors });
+        if self.seen.at_login == Some(AtLogin::On) {
+            self.start_at_login(false);
+        }
+    }
+
+    fn tell_not_given(&mut self, problem: String) {
+        let title = "The links were not given back";
+        match &mut self.options {
+            Some((window, _)) => window.fail_with(title, problem),
+            None => self.tell(format!("{title}: {problem}")),
+        }
+    }
+
+    fn gave_back(&mut self) {
+        self.gives_back = false;
+        self.start(Job::LookAtDefault);
+        self.draw_windows();
+    }
+
     fn has_window(&self) -> bool {
         self.options.is_some() || self.welcome.is_some()
     }
@@ -1572,7 +1743,7 @@ impl<S: Store> App<S> {
     /// While a window says that Viareto is not the default browser, a change
     /// that the user makes elsewhere shows by itself.
     fn watches(&self) -> bool {
-        self.has_window() && self.seen.standing.is_viareto == Some(false)
+        self.has_window() && self.seen.standing.is_viareto() == Some(false)
     }
 
     fn watch(&mut self) {
@@ -1600,7 +1771,8 @@ impl<S: Store> App<S> {
     /// The first start. The browser that was the default one until now
     /// becomes the primary one.
     fn welcome(&mut self) {
-        let before = self.seen.standing.current.as_ref();
+        let default = self.seen.standing.default.as_ref();
+        let before = default.and_then(|default| default.https.as_ref());
         let before = self
             .seen
             .browsers

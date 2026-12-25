@@ -30,9 +30,9 @@ use objc2_foundation::{
     NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange,
     NSRect, NSRunLoop, NSSize, NSString, NSURL, NSUserActivity,
 };
-use viareto_ui_model::{Dialog, Icon, Key, Modifier, Shortcut, Signal, Surface, Taken};
+use viareto_ui_model::{Dialog, Icon, Key, Modifier, Notice, Shortcut, Signal, Surface, Taken};
 
-use super::{controls, flags, images, list, menu, table, text, with};
+use super::{controls, flags, images, list, menu, notices, table, text, with};
 
 /// The shell without a screen. It stays on the main thread.
 #[derive(Debug)]
@@ -673,6 +673,16 @@ impl Probe {
             rows.location + rows.length,
             table.numberOfRows().cast_unsigned(),
         ]
+    }
+
+    /// The notices that the user can see.
+    pub fn notices(&self) -> Vec<Notice> {
+        with(|state| state.notices.clone())
+    }
+
+    /// Presses a notice, or a button of it.
+    pub fn press_notice(&self, notice: &str, button: Option<&str>) -> bool {
+        notices::press(notice, button)
     }
 
     /// Gives the content of a window another size, as the user does with the

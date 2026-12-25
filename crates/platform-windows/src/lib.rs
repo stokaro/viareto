@@ -24,6 +24,7 @@ mod keys;
 mod list;
 mod menu;
 mod native;
+mod notices;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
@@ -40,7 +41,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
-use viareto_ui_model::{Alert, Extent, Frame, Key, Shell, Shortcut, Signal, Surface};
+use viareto_ui_model::{Alert, Extent, Frame, Key, Notice, Shell, Shortcut, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "WinUI 3";
@@ -67,6 +68,20 @@ impl Shell for WindowsShell {
     fn size(&self, sizes: &[(Surface, Extent)]) {
         let sizes = sizes.to_vec();
         shell::on_main(move || shell::with(|state| state.sizes = sizes));
+    }
+
+    fn ask_for_notices(&self) {
+        shell::on_main(notices::ask);
+    }
+
+    fn notify(&self, notice: &Notice) {
+        let notice = notice.clone();
+        shell::on_main(move || notices::show(&notice));
+    }
+
+    fn withdraw(&self, notice: &Key) {
+        let notice = notice.clone();
+        shell::on_main(move || notices::withdraw(&notice));
     }
 
     fn listen(&self, shortcuts: &[(Key, Shortcut)]) {

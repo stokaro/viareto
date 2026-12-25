@@ -40,25 +40,40 @@ fn asks(settings: &Settings) -> bool {
     settings.primary == Some(Target::Prompt)
 }
 
-/// `has_problem` brings a hidden icon back until the user has read why, and
-/// links that were put away do so until they are answered. `reminds` is
-/// whether links wait that the user may not see.
+/// What the user should know, beside what they chose. A hidden icon comes back
+/// for a problem and for lost links. It does so for links that were put away,
+/// too, until they are answered.
+#[derive(Clone, Copy, Debug)]
+pub struct News {
+    pub messages: usize,
+    /// The user has not read yet why something failed.
+    pub has_problem: bool,
+    /// Links wait that the user may not see.
+    pub reminds: bool,
+    /// Another app has taken links, and the user wants to know it.
+    pub is_lost: bool,
+}
+
 pub fn describe(
     settings: &Settings,
     seen: &Seen,
-    messages: usize,
-    has_problem: bool,
     waiting: &List,
-    reminds: bool,
+    news: News,
     platform: Platform,
 ) -> Tray {
+    let News {
+        messages,
+        has_problem,
+        reminds,
+        is_lost,
+    } = news;
     let choices = choice::shown(settings, &seen.browsers);
     let primary = place::primary(settings, &seen.browsers);
     let asks = asks(settings);
     let shortcut = |digit: char| Shortcut::new(&[command(platform)], KeyName::Character(digit));
 
     let mut entries: Vec<Entry> = Vec::new();
-    if seen.standing.is_viareto == Some(false) {
+    if seen.standing.is_viareto() == Some(false) {
         entries.push(
             Command::new(BECOME_DEFAULT, "Make Viareto the Default Browser…")
                 .icon(Icon::Symbol(Symbol::Warning))
@@ -172,14 +187,21 @@ pub fn describe(
         }
         (TrayIcon::Filled, _) => Icon::Viareto("tray-filled".into()),
     };
+    let mut label = "Viareto".to_owned();
+    if is_lost {
+        label.push_str(", not the default browser");
+    }
+    if shows_waiting {
+        label.push_str(&match waiting.len() {
+            1 => ", 1 link is waiting".to_owned(),
+            count => format!(", {count} links are waiting"),
+        });
+    }
     Tray {
         icon,
-        label: match waiting.len() {
-            _ if !shows_waiting => "Viareto".into(),
-            1 => "Viareto, 1 link is waiting".into(),
-            count => format!("Viareto, {count} links are waiting"),
-        },
-        visible: !settings.tray.hidden || has_problem || waiting.put_away() > 0,
+        is_marked: is_lost,
+        label,
+        visible: !settings.tray.hidden || has_problem || is_lost || waiting.put_away() > 0,
         entries,
     }
 }

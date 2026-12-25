@@ -32,6 +32,7 @@ mod images;
 mod keyboard;
 mod list;
 mod menu;
+mod notices;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
@@ -44,6 +45,7 @@ mod waiting;
 mod window;
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -54,7 +56,8 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSEve
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::NSString;
 use viareto_ui_model::{
-    Action, Change, Content, Event, Frame, Key, Modifier, Picker, Serial, Shortcut, Signal, Surface,
+    Action, Change, Content, Event, Frame, Key, Modifier, Notice, Picker, Serial, Shortcut, Signal,
+    Surface,
 };
 
 use events::Delegate;
@@ -73,6 +76,10 @@ struct State {
     hot_keys: hot_keys::HotKeys,
     /// Looks for shortcuts while the menu is open.
     menu_looks: Option<CFRetained<CFRunLoopTimer>>,
+    /// Hears what the user does with a notice.
+    listener: Option<Retained<notices::Listener>>,
+    /// The notices that the user may still see.
+    notices: Vec<Notice>,
     /// The keyboard goes to a control that records a shortcut.
     recording: Option<recorder::Recording>,
     /// The application has finished and agrees to end.
@@ -261,6 +268,7 @@ fn start(report: impl Fn(Signal) + 'static, mtm: MainThreadMarker) -> Retained<N
         // The panel is made now, so that the first link does not wait for it.
         state.picker = Some(picker::Panel::new(mtm));
     });
+    notices::listen(mtm);
     app
 }
 
@@ -270,4 +278,20 @@ pub fn run(report: impl Fn(Signal) + 'static, mtm: MainThreadMarker) {
 
 pub fn claim_links(mtm: MainThreadMarker) {
     events::claim_links(mtm);
+}
+
+pub fn give_links_to(app: &Path, mtm: MainThreadMarker) {
+    events::give_links_to(app, mtm);
+}
+
+pub fn ask_for_notices(mtm: MainThreadMarker) {
+    notices::ask(mtm);
+}
+
+pub fn notify(notice: Notice, mtm: MainThreadMarker) {
+    notices::show(notice, mtm);
+}
+
+pub fn withdraw(notice: &Key, mtm: MainThreadMarker) {
+    notices::withdraw(notice, mtm);
 }

@@ -44,6 +44,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
 };
+use windows::Win32::System::Registry::{
+    HKEY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, RegNotifyChangeKeyValue,
+};
 use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
@@ -272,6 +275,23 @@ fn about(item: &IShellItem2) -> Option<Item> {
         program: get(&PKEY_Link_TargetParsingPath).map(PathBuf::from),
         arguments: get(&PKEY_Link_Arguments).unwrap_or_default(),
     })
+}
+
+/// Waits until something below the key changes. What changed since the last
+/// call with the same key counts too.
+pub fn wait_for_change(key: &windows_registry::Key) -> windows::core::Result<()> {
+    // SAFETY: the key is open for reading, which includes this, and lives
+    // until the call returns.
+    let result = unsafe {
+        RegNotifyChangeKeyValue(
+            HKEY(key.as_raw()),
+            true,
+            REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+            None,
+            false,
+        )
+    };
+    result.ok()
 }
 
 /// The class that opens links with this scheme, by the user's choice.

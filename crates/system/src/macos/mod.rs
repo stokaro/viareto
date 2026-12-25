@@ -26,6 +26,7 @@ use viareto_core::target::{AppId, AutomationTarget, Browser, OpenOptions, Profil
 
 use crate::automation;
 use crate::found::{self, Found};
+use crate::role::{Poll, RoleChanges};
 use crate::web_app;
 
 pub use login::LoginItem;
@@ -568,9 +569,10 @@ impl Registration for Registrar {
         ))
     }
 
-    fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
+    fn remove(&self, _: &DefaultBrowser) -> Result<(), PortError> {
         Err(PortError::new(
-            "choose another default browser in System Settings, under Desktop & Dock",
+            "macOS lets only the application give the links back: open its settings, under \
+             Advanced, or choose another default browser in System Settings, under Desktop & Dock",
         ))
     }
 }
@@ -578,15 +580,21 @@ impl Registration for Registrar {
 impl System {
     /// Which app opens web links now.
     pub fn default_browser(&self) -> DefaultBrowser {
-        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
-        let http = ffi::default_app("http").map(AppId::new);
-        let https = ffi::default_app("https").map(AppId::new);
         DefaultBrowser {
-            http: is_viareto(&http),
-            https: is_viareto(&https),
-            current: https,
+            http: ffi::default_app("http").map(AppId::new),
+            https: ffi::default_app("https").map(AppId::new),
         }
     }
+}
+
+/// How often Viareto looks who the default browser is. macOS has no
+/// notification for it.
+const LOOK: Duration = Duration::from_secs(5);
+
+/// Tells when somebody may have changed the default browser.
+pub fn role_changes() -> Result<Box<dyn RoleChanges>, PortError> {
+    let look = || System::default().default_browser();
+    Ok(Box::new(Poll::new(LOOK, look)))
 }
 
 fn keys(flags: CGEventFlags, is_fn_down: bool) -> Keys {

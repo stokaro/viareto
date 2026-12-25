@@ -165,6 +165,8 @@ flowchart LR
 
 What the user copies has a thread as well, while an [option](interface.md#the-clipboard) needs it. Windows and Linux tell it about each change, so it sleeps until then. macOS has no message for this, and there the thread asks every 0.4 seconds, without reading the content.
 
+A third thread waits for a change of the default browser. The application then looks who has the links, two seconds after the last change, because a system changes http and https one after the other. `viareto_core::role` compares that with what `memory.json` has from the last time, and so a change while Viareto did not run is found at the start. When the user gives the links away with Viareto itself or with `viareto-cli`, the memory says so first, and it is no loss.
+
 On Wayland the desktop [assigns the shortcuts](interface.md#the-shortcuts). A thread waits for its messages, and each question to it has a thread too, because the user may take minutes for the dialog.
 
 The application counts the jobs, and it ends only when each has answered. When the user quits, the links that wait for an answer are [written down](settings.md#the-waiting-links), and the picker asks about them at the next start. Only when that fails do they open in the primary browser.
@@ -180,7 +182,8 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background). Any other app by its identity or by the file the user chose, and whether it was made from a web page. The apps that take links with a scheme of their own |
 | Launcher | Start a target with links and options; report a failure and how many links were open before it |
 | Automations | Run a shortcut or a program of the user as a rule's destination, stop it at its deadline, and list the shortcuts |
-| Default-browser registration | Whether Viareto is the default, how to become it, and the system's own default before Viareto |
+| Default-browser registration | Which app gets http links and which one https links, how to become it, and how to give both back to the browsers from before |
+| Changes of the default browser | Wait until the system may have another default browser. Windows reports a change of its registry and Linux one of the lists of default apps; macOS has no message for this, and Viareto asks every five seconds there |
 | Login item | Whether the system starts Viareto at login, how to change it, and whether the user switched it off in the system's own list |
 | Source app | The app a link came from, when the system can tell |
 | Keys | The modifier keys held at the click |
@@ -203,7 +206,7 @@ A port returns "not available on this system" as a value, not as an error, and t
 
 ## The checks
 
-`viareto_core::checks` looks at everything that a link needs on its way, for the page Diagnostics of the settings and for `viareto-cli doctor`. It uses the ports and nothing else, so it asks the system the same questions as a click. A port with a new way to fail needs a check: the test `every_port_has_a_check_or_a_reason` reads the names of the ports and wants each of them in the table `PORTS`, with its checks or with the reason why there is none. Notifications have no check, because Viareto sends none.
+`viareto_core::checks` looks at everything that a link needs on its way, for the page Diagnostics of the settings and for `viareto-cli doctor`. It uses the ports and nothing else, so it asks the system the same questions as a click. A port with a new way to fail needs a check: the test `every_port_has_a_check_or_a_reason` reads the names of the ports and wants each of them in the table `PORTS`, with its checks or with the reason why there is none. Notifications have no check, because only the application can ask for them: the row of the setting that needs them says when the system shows none.
 
 A finding has one of four verdicts: passed, failed, not applicable on this platform, and unknown when the system gave no answer. Only a failed one counts as a problem. The checks change nothing and open nothing. One of them connects to the running application the way a click does and stops before the step that hands the link over.
 

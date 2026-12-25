@@ -4,9 +4,9 @@
 //! list or a short link that is being followed never freezes a menu. Both
 //! directions are messages, and none of them waits for an answer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::{Event, Frame, Key, Picker, Shortcut, Surface};
+use crate::{Button, Event, Frame, Key, Picker, Shortcut, Surface};
 
 /// What a shell tells the application.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -44,11 +44,29 @@ pub enum Signal {
     /// The size of a window, when it closes or another one comes to the
     /// front. A shell whose platform remembers it does not tell.
     Sized(Surface, Extent),
+    /// The user pressed a notice, or one of its buttons.
+    Noticed { notice: Key, button: Option<Key> },
+    /// Whether the system shows the notices of Viareto, or why it does not.
+    /// The shell tells it only where the user decides that.
+    Notices(Result<(), String>),
     /// Something the application asked for did not work.
     Failed(String),
     /// This happened, and a Linux desktop gave out a token for it: the right
     /// to bring one window to the front, of this program or of another one.
     WithToken(String, Box<Signal>),
+}
+
+/// A message of the system beside the windows. The user sees it whatever they
+/// do, it never takes the keyboard, and it goes away by itself.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Notice {
+    /// A new notice takes the place of the one with the same key.
+    pub key: Key,
+    pub title: String,
+    pub text: String,
+    /// At most two. A press on the notice itself does something too, because
+    /// not every system shows the buttons at once.
+    pub buttons: Vec<Button>,
 }
 
 /// The size of a window in the points of the platform.
@@ -170,6 +188,24 @@ pub trait Shell {
     fn claim_links(&self) -> bool {
         false
     }
+
+    /// Asks the system to give the links to the app at this path instead of
+    /// Viareto, where only the application with the windows can ask. The
+    /// answer is [`Signal::Claimed`].
+    fn give_links_to(&self, _app: &Path) -> bool {
+        false
+    }
+
+    /// Asks the user whether the system may show notices, where it wants to
+    /// know that. The answer is [`Signal::Notices`]. The system asks only
+    /// once, so this belongs to something that the user has just done.
+    fn ask_for_notices(&self) {}
+
+    /// Shows a notice. A press on it is a [`Signal::Noticed`].
+    fn notify(&self, _notice: &Notice) {}
+
+    /// Takes a notice away, because its reason is gone.
+    fn withdraw(&self, _notice: &Key) {}
 
     /// From now on these shortcuts work in every app, and no others. Nothing
     /// changes for one that is there already. The answer is

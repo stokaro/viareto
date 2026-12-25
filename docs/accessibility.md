@@ -14,6 +14,7 @@ What each window does with the keyboard alone, with a screen reader, in the cont
 - What happens without a change of the focus has to be said: a further link that waits, and the new place of a line that the user has moved. The application sends the words with `Shell::say`. On macOS they come from the application and not from the window, as the documentation of the system wants it. On Linux every question has a window of its own, because Orca does not know one that was hidden and comes back. NVDA passes over what a program in the background says, so for a picker without the keyboard Windows shows a message of the system, and only while a screen reader runs.
 - A control that the user is on stays the same one when a link comes. A screen reader reads a new control again, and VoiceOver on macOS 15 then drops the words about the link.
 - A width or a height that has text in it follows the text size of the system: `ui::text_scale` on Windows and `field::scaled` on Linux. A window is never larger than the screen, and scrolls then.
+- The mark on the icon in the menu bar or the tray is in its name too: "Viareto, not the default browser". A notice of the system is read by the screen reader itself, and the page General says the same.
 - A color is never the only sign. An error has words, a switch has a position, and the entry with the focus has a frame. In a contrast theme only the colors of the theme are used.
 
 ## The audit

@@ -8,10 +8,10 @@ use objc2::runtime::Bool;
 use objc2_app_kit::{
     NSBezierPath, NSColor, NSCompositingOperation, NSFont, NSFontAttributeName,
     NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageResizingMode,
-    NSImageSymbolConfiguration, NSStringDrawing as _, NSWorkspace,
+    NSImageSymbolConfiguration, NSStringDrawing as _, NSWindingRule, NSWorkspace,
 };
 use objc2_foundation::{NSDictionary, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
-use viareto_ui_model::{Badge, Icon, Symbol, Tone};
+use viareto_ui_model::{Badge, Icon, MARK, Symbol, Tone};
 
 use super::text;
 
@@ -127,8 +127,42 @@ fn in_square(symbol: Retained<NSImage>, side: f64) -> Retained<NSImage> {
 }
 
 /// The picture in the menu bar.
-pub fn bar(icon: &Icon) -> Option<Retained<NSImage>> {
-    image(icon, BAR)
+pub fn bar(icon: &Icon, is_marked: bool) -> Option<Retained<NSImage>> {
+    let picture = image(icon, BAR)?;
+    Some(if is_marked { marked(picture) } else { picture })
+}
+
+/// The picture with a dot. The system gives both one color when the picture
+/// is a sign.
+fn marked(picture: Retained<NSImage>) -> Retained<NSImage> {
+    let size = picture.size();
+    let is_sign = picture.isTemplate();
+    let draw = RcBlock::new(move |area: NSRect| {
+        let side = area.size.width;
+        let (x, y) = (MARK.middle.0 * side, (1.0 - MARK.middle.1) * side);
+        let disc = |radius: f64| {
+            let radius = radius * side;
+            let corner = NSPoint::new(x - radius, y - radius);
+            NSRect::new(corner, NSSize::new(2.0 * radius, 2.0 * radius))
+        };
+        NSGraphicsContext::saveGraphicsState_class();
+        let around = NSBezierPath::bezierPathWithRect(area);
+        around.appendBezierPathWithOvalInRect(disc(MARK.free));
+        around.setWindingRule(NSWindingRule::EvenOdd);
+        around.addClip();
+        picture.drawInRect(area);
+        NSGraphicsContext::restoreGraphicsState_class();
+        if is_sign {
+            NSColor::blackColor().set();
+        } else {
+            color(Tone::Warning).set();
+        }
+        NSBezierPath::bezierPathWithOvalInRect(disc(MARK.radius)).fill();
+        Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    image.setTemplate(is_sign);
+    image
 }
 
 /// A line that splits in two. The system colors it for the menu bar.

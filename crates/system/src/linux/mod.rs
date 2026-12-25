@@ -11,6 +11,7 @@ mod picker;
 mod portal;
 mod purpose;
 mod registration;
+mod role;
 mod source;
 
 pub use clipboard::copies;
@@ -61,6 +62,7 @@ pub use login::LoginItem;
 pub(crate) use picker::picker_place;
 pub use purpose::{Shared, start_resident};
 pub use registration::Registrar;
+pub use role::role_changes;
 
 /// The right to bring a window to the front that came with the click.
 ///

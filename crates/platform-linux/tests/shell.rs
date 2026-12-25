@@ -18,6 +18,8 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod host;
+#[cfg(target_os = "linux")]
+mod service;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -31,9 +33,9 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
-        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Modifier, Page,
-        Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _, Shortcut,
-        Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, MARK, Modifier,
+        Notice, Page, Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _,
+        Shortcut, Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -45,6 +47,7 @@ mod linux {
     use x11rb::rust_connection::RustConnection;
 
     use super::host::Host;
+    use super::service::Service;
 
     type Test = fn(&mut Bench);
 
@@ -1629,6 +1632,108 @@ mod linux {
         host.stop();
     }
 
+    fn the_panel_gets_a_picture_when_the_icon_has_no_name(bench: &mut Bench) {
+        use gtk::prelude::TextureExt as _;
+        const SIDE: i32 = 64;
+        let folder = std::env::temp_dir().join(format!("viareto-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let (picture, app) = (folder.join("icon.png"), folder.join("browser.desktop"));
+        // A blue square.
+        let bytes = [0, 0, 255, 255].repeat((SIDE * SIDE) as usize);
+        let bytes = gtk::glib::Bytes::from_owned(bytes);
+        let format = gtk::gdk::MemoryFormat::R8g8b8a8;
+        let blue = gtk::gdk::MemoryTexture::new(SIDE, SIDE, format, &bytes, SIDE as usize * 4);
+        std::fs::write(&picture, blue.save_to_png_bytes()).expect("a picture");
+        let entry = "[Desktop Entry]\nType=Application\nName=Browser\nExec=/bin/true %u\nIcon=";
+        std::fs::write(&app, format!("{entry}{}\n", picture.display())).expect("an entry");
+
+        let mut host = Host::new();
+        host.start();
+        bench.settle();
+        let sample = |icon: &Icon, is_marked: bool| {
+            sample_tray(|tray| {
+                tray.icon = icon.clone();
+                tray.is_marked = is_marked;
+            })
+        };
+        let of_app = Icon::App {
+            id: "browser".to_owned(),
+            path: app,
+        };
+        bench.open(TRAY, sample(&of_app, false));
+        bench.until("the icon is there", || host.item().is_some());
+        type Pictures = Vec<(i32, i32, Vec<u8>)>;
+        let look = || {
+            let name = host.property("IconName").get::<String>().expect("a text");
+            let pictures = host.property("IconPixmap").get::<Pictures>();
+            (name, pictures.expect("a list of pictures"))
+        };
+        // The alpha, red, green and blue at a place of the largest picture, in
+        // parts of its side.
+        let at = |pictures: &Pictures, (x, y): (f64, f64)| {
+            let (width, _, bytes) = pictures.last().expect("a picture");
+            let pixel = |part: f64| (part * f64::from(*width)) as usize;
+            let start = (pixel(y) * *width as usize + pixel(x)) * 4;
+            bytes[start..start + 4].to_vec()
+        };
+        const BLUE: [u8; 4] = [255, 0, 0, 255];
+        let (name, pictures) = look();
+        assert_eq!(name, "");
+        let sides: Vec<_> = pictures.iter().map(|(x, y, _)| (*x, *y)).collect();
+        assert_eq!(sides, [(24, 24), (32, 32), (64, 64)]);
+        assert_eq!(at(&pictures, (0.1, 0.1)), BLUE);
+        assert_eq!(at(&pictures, MARK.middle), BLUE);
+
+        let mut show = |icon: &Icon, is_marked: bool| {
+            if let Some(frame) = bench.screen().update(sample(icon, is_marked), None) {
+                LinuxShell.show(&frame.clone());
+            }
+            bench.settle();
+        };
+        show(&of_app, true);
+        let (name, pictures) = look();
+        assert_eq!(name, "");
+        assert_eq!(at(&pictures, (0.1, 0.1)), BLUE);
+        let mark = at(&pictures, MARK.middle);
+        assert!(mark[0] == 255 && mark[1] > 200 && mark[3] < 50, "{mark:?}");
+        // The ring around the mark is free.
+        let ring = MARK.middle.0 - (MARK.radius + MARK.free) / 2.0;
+        assert_eq!(at(&pictures, (ring, MARK.middle.1))[0], 0);
+
+        // The signs of Viareto have a drawing with the mark.
+        for name in ["tray-outline", "tray-filled"] {
+            let own = Icon::Viareto(name.into());
+            show(&own, false);
+            let (plain, _) = look();
+            show(&own, true);
+            let (marked, pictures) = look();
+            assert_ne!(plain, marked);
+            assert!(pictures.is_empty());
+            let folder = host.property("IconThemePath").get::<String>();
+            let file = Path::new(&folder.expect("a text")).join(format!("{marked}.svg"));
+            assert!(file.is_file(), "{file:?}");
+        }
+        bench.add(TRAY, sample_tray(|tray| tray.visible = false));
+        bench.until("the icon is gone", || host.item().is_none());
+        host.stop();
+        std::fs::remove_dir_all(&folder).expect("the folder of the test");
+    }
+
+    /// The last one, because the application is over after it.
+    fn the_notices_go_with_the_application(bench: &mut Bench) {
+        let service = Service::start();
+        LinuxShell.notify(&Notice {
+            key: "a".into(),
+            title: "Another browser".to_owned(),
+            text: "Firefox".to_owned(),
+            buttons: Vec::new(),
+        });
+        bench.until("the notice comes", || !service.notices.borrow().is_empty());
+        bench.settle();
+        LinuxShell.quit();
+        bench.until("the notice goes", || *service.closed.borrow() == [1]);
+    }
+
     fn the_settings_have_the_menu_without_a_tray(bench: &mut Bench) {
         let has_button = |bench: &Bench| {
             let [button] = ["main-menu"].map(|key| bench.probe.is_visible(SETTINGS, key));
@@ -1963,6 +2068,85 @@ mod linux {
         }
     }
 
+    /// What the user did with the notices since the last call.
+    fn noticed(bench: &Bench) -> Vec<(String, Option<String>)> {
+        bench.settle();
+        let signals = std::mem::take(&mut *bench.signals.borrow_mut());
+        let noticed = signals.into_iter().filter_map(|signal| match signal {
+            Signal::Noticed { notice, button } => {
+                Some((notice.to_string(), button.map(|key| key.to_string())))
+            }
+            _ => None,
+        });
+        noticed.collect()
+    }
+
+    fn a_notice_is_shown_and_answered(bench: &mut Bench) {
+        let notice = |key: &str, text: &str| Notice {
+            key: key.into(),
+            title: "Another browser".to_owned(),
+            text: text.to_owned(),
+            buttons: vec![Button::new("back", "Get Them Back")],
+        };
+        bench.signals.borrow_mut().clear();
+        let service = Service::start();
+        let shown = |count: usize| {
+            bench.until("the notice comes", || {
+                service.notices.borrow().len() == count
+            });
+            service.notices.borrow().last().cloned().expect("a notice")
+        };
+        // Two at once are two, and one with the same key replaces the first.
+        LinuxShell.notify(&notice("a", "Firefox & <others>"));
+        LinuxShell.notify(&notice("b", "Second"));
+        LinuxShell.notify(&notice("a", "Third"));
+        let last = shown(3);
+        let first = service.notices.borrow()[0].clone();
+        assert_eq!(first.title, "Another browser");
+        assert_eq!(first.text, "Firefox &amp; &lt;others&gt;");
+        assert_eq!(first.actions, ["default", "Show", "back", "Get Them Back"]);
+        assert_eq!(first.entry.as_deref(), Some("com.stokaro.viareto"));
+        assert_eq!((first.old, last.old), (0, 1));
+        let answer = Signal::Notices(Ok(()));
+        bench.until("the shell says so", || {
+            let signals = bench.signals.borrow();
+            signals.iter().filter(|signal| **signal == answer).count() == 3
+        });
+
+        bench.tokens.borrow_mut().clear();
+        // The first one is of another program.
+        service.press(7, "back", Some("other"));
+        service.press(1, "back", Some("token"));
+        let pressed = |key: &str, button: Option<&str>| (key.to_owned(), button.map(str::to_owned));
+        assert_eq!(noticed(bench), [pressed("a", Some("back"))]);
+        assert_eq!(*bench.tokens.borrow(), ["token"]);
+        service.press(2, "default", None);
+        assert_eq!(noticed(bench), [pressed("b", None)]);
+
+        // A new one does not replace one that is gone.
+        LinuxShell.notify(&notice("a", "Fourth"));
+        assert_eq!(shown(4).old, 0);
+        LinuxShell.withdraw(&"a".into());
+        LinuxShell.withdraw(&"b".into());
+        bench.until("the notice goes", || !service.closed.borrow().is_empty());
+        bench.settle();
+        assert_eq!(*service.closed.borrow(), [3]);
+
+        let has_another = service.has_another();
+        drop(service);
+        bench.settle();
+        bench.signals.borrow_mut().clear();
+        LinuxShell.notify(&notice("a", "Fifth"));
+        if !has_another {
+            bench.until("the shell says so", || {
+                let signals = bench.signals.borrow();
+                signals
+                    .iter()
+                    .any(|signal| matches!(signal, Signal::Notices(Err(_))))
+            });
+        }
+    }
+
     pub fn main() {
         if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
             println!(
@@ -2013,7 +2197,11 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 35] = [
+        let tests: [(&str, Test); 38] = [
+            (
+                "a_notice_is_shown_and_answered",
+                a_notice_is_shown_and_answered,
+            ),
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
@@ -2084,12 +2272,20 @@ mod linux {
                 "the_panel_has_the_icon_and_its_menu",
                 the_panel_has_the_icon_and_its_menu,
             ),
+            (
+                "the_panel_gets_a_picture_when_the_icon_has_no_name",
+                the_panel_gets_a_picture_when_the_icon_has_no_name,
+            ),
             ("the_menu_opens_the_messages", the_menu_opens_the_messages),
             ("shortcuts_work_in_every_app", shortcuts_work_in_every_app),
             ("a_shortcut_opens_the_menu", a_shortcut_opens_the_menu),
             (
                 "the_settings_have_the_menu_without_a_tray",
                 the_settings_have_the_menu_without_a_tray,
+            ),
+            (
+                "the_notices_go_with_the_application",
+                the_notices_go_with_the_application,
             ),
         ];
         for (name, test) in tests {

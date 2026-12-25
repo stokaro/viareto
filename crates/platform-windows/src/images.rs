@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
 
-use viareto_ui_model::{Badge, Icon, Symbol};
+use viareto_ui_model::{Badge, Icon, MARK, Symbol};
 use windows_core::{Interface, Result};
 
 use crate::native::draw::{self, Drawing, Pixels, Sign, Source};
@@ -78,9 +78,48 @@ fn figures(outline: &str) -> Vec<Vec<[f32; 2]>> {
         .collect()
 }
 
-/// The icon for the task bar. A sign gets this color, and a picture keeps its
-/// own ones.
-pub fn on_bar(icon: &Icon, side: u32, ink: [u8; 3]) -> Result<Pixels> {
+/// The orange of Windows for something that needs attention.
+const WARNING: [u8; 3] = [0xF7, 0x63, 0x0C];
+
+/// The icon for the task bar with a dot, if it is marked. The dot of a sign
+/// has the color of the sign.
+pub fn on_bar(icon: &Icon, is_marked: bool, side: u32, ink: [u8; 3]) -> Result<Pixels> {
+    let mut pixels = drawn(icon, side, ink)?;
+    if is_marked {
+        let color = match icon {
+            Icon::App { .. } | Icon::File(_) => WARNING,
+            Icon::Viareto(_) | Icon::Symbol(_) => ink,
+        };
+        mark(&mut pixels, color);
+    }
+    Ok(pixels)
+}
+
+/// How much of a pixel is in a disc with this radius. The distance is the one
+/// between their middles.
+fn share(radius: f64, distance: f64) -> f64 {
+    (radius - distance + 0.5).clamp(0.0, 1.0)
+}
+
+fn mark(pixels: &mut Pixels, [red, green, blue]: [u8; 3]) {
+    let side = f64::from(pixels.side);
+    let (x, y) = (MARK.middle.0 * side, MARK.middle.1 * side);
+    let dot = [blue, green, red, 0xFF];
+    let lines = pixels.bytes.chunks_exact_mut(pixels.side as usize * 4);
+    for (down, line) in lines.enumerate() {
+        for (across, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let distance = (across as f64 + 0.5 - x).hypot(down as f64 + 0.5 - y);
+            let left = 1.0 - share(MARK.free * side, distance);
+            let new = share(MARK.radius * side, distance);
+            for (part, dot) in pixel.iter_mut().zip(dot) {
+                *part = (f64::from(*part) * left + f64::from(dot) * new).round() as u8;
+            }
+        }
+    }
+}
+
+/// A sign gets this color, and a picture keeps its own ones.
+fn drawn(icon: &Icon, side: u32, ink: [u8; 3]) -> Result<Pixels> {
     if let Some(from) = source(icon)
         && let Ok(pixels) = draw::draw(from, None, side, accent())
     {
@@ -224,6 +263,29 @@ pub fn icon(icon: &Icon, badge: Option<&Badge>, size: f64) -> Result<IconElement
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dot_stands_apart_from_the_picture() {
+        for side in [16_u32, 20, 32] {
+            let length = (side * side * 4) as usize;
+            let mut pixels = Pixels {
+                side,
+                bytes: vec![0xFF; length],
+            };
+            mark(&mut pixels, WARNING);
+            let at = |x: f64, y: f64| {
+                let place = |part: f64| (part * f64::from(side)) as usize;
+                let start = (place(y) * side as usize + place(x)) * 4;
+                pixels.bytes[start..start + 4].to_vec()
+            };
+            let (x, y) = MARK.middle;
+            assert_eq!(at(x, y), [0x0C, 0x63, 0xF7, 0xFF], "{side}");
+            assert_eq!(at(0.1, 0.1), [0xFF; 4], "{side}");
+            assert_eq!(at(0.5, y), [0xFF; 4], "{side}");
+            let ring = f64::midpoint(MARK.radius, MARK.free);
+            assert!(at(x - ring, y)[3] < 0xA0, "{side}: {:?}", at(x - ring, y));
+        }
+    }
 
     #[test]
     fn a_sign_has_its_figures_inside_the_square() {
