@@ -157,6 +157,10 @@ mod mac {
                         outcomes.push(run(job, desk));
                     }
                     Effect::Claim => self.claims += 1,
+                    Effect::GiveBack { path, .. } => self.given = path,
+                    Effect::AskForNotices => MacShell.ask_for_notices(),
+                    Effect::Notify(notice) => MacShell.notify(&notice),
+                    Effect::Withdraw(notice) => MacShell.withdraw(&notice),
                     // Nothing changes behind the back of these tests.
                     Effect::Wake | Effect::Tidy(_) | Effect::AskDesktop(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),

@@ -283,7 +283,7 @@ fn pixels(icon: &Icon, is_marked: bool, side: i32) -> Option<Vec<u8>> {
         // The orange of libadwaita for a warning.
         disc(MARK.radius, gdk::RGBA::new(0.9, 0.38, 0.0, 1.0));
     }
-    let texture = render(&snapshot, whole)?;
+    let texture = render(snapshot, whole)?;
     let mut loader = gdk::TextureDownloader::new(&texture);
     loader.set_format(gdk::MemoryFormat::A8r8g8b8);
     let (bytes, _) = loader.download_bytes();
@@ -291,7 +291,7 @@ fn pixels(icon: &Icon, is_marked: bool, side: i32) -> Option<Vec<u8>> {
 }
 
 /// Draws without a window.
-fn render(snapshot: &gtk::Snapshot, side: f32) -> Option<gdk::Texture> {
+fn render(snapshot: gtk::Snapshot, side: f32) -> Option<gdk::Texture> {
     let node = snapshot.to_node()?;
     let renderer = gtk::gsk::CairoRenderer::new();
     renderer.realize(None::<&gdk::Surface>).ok()?;
@@ -370,7 +370,7 @@ fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
         }
         snapshot.pop();
     }
-    Some(render(&snapshot, side)?.save_to_png_bytes().to_vec())
+    Some(render(snapshot, side)?.save_to_png_bytes().to_vec())
 }
 
 /// A picture of this size, or one that says what it stands for.

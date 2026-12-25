@@ -343,6 +343,16 @@ enum Open {
     },
 }
 
+/// What the desktop can show.
+#[derive(Clone, Copy, Debug)]
+pub struct Desktop<'a> {
+    pub platform: Platform,
+    /// Whether there is a place for the icon.
+    pub has_tray: bool,
+    /// Why there are no notices.
+    pub no_notices: Option<&'a str>,
+}
+
 /// What the window knows beside the settings.
 pub struct Window {
     page: Key,
@@ -444,10 +454,9 @@ impl Window {
         seen: &Seen,
         attempt: &Attempt,
         shortcuts: &Shortcuts,
-        platform: Platform,
-        has_tray: bool,
-        no_notices: Option<&str>,
+        desktop: Desktop<'_>,
     ) -> (Content, Option<Dialog>) {
+        let platform = desktop.platform;
         let form = Form {
             title: "Settings".to_owned(),
             page: self.page.clone(),
@@ -459,7 +468,7 @@ impl Window {
                         GENERAL => (
                             "General",
                             Symbol::Settings,
-                            general(settings, seen, attempt, platform, has_tray, no_notices),
+                            general(settings, seen, attempt, desktop),
                         ),
                         BROWSERS => (
                             "Browsers",
@@ -977,10 +986,13 @@ fn general(
     settings: &Settings,
     seen: &Seen,
     attempt: &Attempt,
-    platform: Platform,
-    has_tray: bool,
-    no_notices: Option<&str>,
+    desktop: Desktop<'_>,
 ) -> Vec<Section> {
+    let Desktop {
+        platform,
+        has_tray,
+        no_notices,
+    } = desktop;
     let mut rows = Vec::new();
     if let Some(state) = seen.at_login {
         rows.push(start_at_login(state, platform));
@@ -1709,9 +1721,11 @@ mod tests {
                 &seen,
                 &Attempt::None,
                 &Shortcuts::default(),
-                platform,
-                true,
-                None,
+                Desktop {
+                    platform,
+                    has_tray: true,
+                    no_notices: None,
+                },
             ) else {
                 panic!("the settings are a form");
             };

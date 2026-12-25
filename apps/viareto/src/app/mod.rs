@@ -62,8 +62,8 @@ use each::Each;
 use editor::Editor;
 use history::History;
 use log::Log;
-use menu::Entered;
-use options::Window;
+use menu::{Entered, News};
+use options::{Desktop, Window};
 use registration::Attempt;
 use script::{Owner, ScriptEditor};
 use shortcuts::Shortcuts;
@@ -559,11 +559,13 @@ impl<S: Store> App<S> {
         let content = Content::Tray(menu::describe(
             self.file.settings(),
             &self.seen,
-            self.messages.len(),
-            self.has_problem,
             &self.waiting,
-            self.reminds(),
-            self.settings().default_browser.warn && self.memory.roles.are_lost(),
+            News {
+                messages: self.messages.len(),
+                has_problem: self.has_problem,
+                reminds: self.reminds(),
+                is_lost: self.settings().default_browser.warn && self.memory.roles.are_lost(),
+            },
             self.platform,
         ));
         let dialog = self.shows_messages.then(|| {
@@ -837,9 +839,11 @@ impl<S: Store> App<S> {
                 &self.seen,
                 &self.attempt,
                 &self.shortcuts,
-                self.platform,
-                self.has_tray,
-                self.no_notices.as_deref(),
+                Desktop {
+                    platform: self.platform,
+                    has_tray: self.has_tray,
+                    no_notices: self.no_notices.as_deref(),
+                },
             );
             self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
         } else {
@@ -900,9 +904,11 @@ impl<S: Store> App<S> {
             &self.seen,
             &self.attempt,
             &self.shortcuts,
-            self.platform,
-            self.has_tray,
-            self.no_notices.as_deref(),
+            Desktop {
+                platform: self.platform,
+                has_tray: self.has_tray,
+                no_notices: self.no_notices.as_deref(),
+            },
         );
         match screen.update(content, dialog) {
             Some(frame) => {

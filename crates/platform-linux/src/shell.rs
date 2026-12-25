@@ -17,6 +17,7 @@ use crate::NoDisplay;
 use crate::bus;
 use crate::front;
 use crate::native;
+use crate::notices::Notices;
 use crate::picker::{self, Panel};
 use crate::shortcuts::Shortcuts;
 use crate::tray;
@@ -54,6 +55,7 @@ pub struct State {
     /// The widths of the columns in a window that was open before.
     pub widths: Vec<(Surface, Vec<i32>)>,
     pub shortcuts: Shortcuts,
+    pub notices: Notices,
 }
 
 thread_local! {

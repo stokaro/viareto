@@ -11,7 +11,6 @@ use viareto_core::browsers;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };
-use viareto_core::target::AppId;
 use windows_registry::{CURRENT_USER, Key};
 
 use super::{System, ffi};
@@ -27,7 +26,8 @@ const APPS: &str = r"Software\RegisteredApplications";
 ///
 /// Windows finds the program for `viareto:` by the class with the name of the
 /// scheme, and the one for a file with rules by its ending. Nothing else opens
-/// these two, so the user has no choice to make.
+/// these two, so the user has no choice to make. The class of the application
+/// gives its notices a name.
 const VALUES: &str = include_str!("../../windows/registration.json");
 /// The keys that are Viareto's alone.
 const OWN_KEYS: &[&str] = &[
@@ -36,6 +36,7 @@ const OWN_KEYS: &[&str] = &[
     r"Software\Classes\ViaretoRules",
     r"Software\Classes\viareto",
     r"Software\Classes\.viareto-rules",
+    r"Software\Classes\AppUserModelId\Stokaro.Viareto",
     CLIENT,
 ];
 

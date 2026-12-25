@@ -226,16 +226,16 @@ impl Registrar {
         }
     }
 
-    /// Names the browsers from before behind Viareto. A desktop takes the
-    /// first app of the list that is installed, so they are the default ones
-    /// again when somebody removes the package and nothing else.
-    fn keep_second(&self, before: &DefaultBrowser) -> Result<(), PortError> {
+    /// Names the apps from before behind Viareto. A desktop takes the first app
+    /// of the list that is installed, so they are the default ones again when
+    /// somebody removes the package and nothing else.
+    fn keep_second(&self, before: &[(&str, Option<String>)]) -> Result<(), PortError> {
         let list = self.own_list()?;
         let text = fs::read_to_string(&list).unwrap_or_default();
         let mut changed = text.clone();
-        for (app, kinds) in [(&before.http, &KINDS[..1]), (&before.https, &KINDS[1..])] {
-            if let Some(app) = app.as_ref().filter(|app| !browsers::is_own(app)) {
-                changed = mimeapps::with_second(&changed, kinds, ENTRY, &format!("{app}.desktop"));
+        for (kind, app) in before {
+            if let Some(app) = app.as_ref().filter(|app| *app != NAME) {
+                changed = mimeapps::with_second(&changed, kind, ENTRY, &format!("{app}.desktop"));
             }
         }
         if changed == text {
@@ -414,7 +414,10 @@ impl Registration for Registrar {
                 "xdg-settings set default-web-browser {ENTRY}"
             )));
         }
-        let before = self.current();
+        let before: Vec<_> = KINDS
+            .iter()
+            .map(|kind| (*kind, self.system.default_app(kind)))
+            .collect();
         let own = self.own_entry()?;
         if self.is_packaged() {
             // The entry of the package is in charge. One from before it would

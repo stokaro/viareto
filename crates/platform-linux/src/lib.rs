@@ -25,6 +25,7 @@ mod layer;
 mod list;
 mod menu;
 mod native;
+mod notices;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
@@ -40,7 +41,7 @@ mod x11;
 
 use std::fmt;
 
-use viareto_ui_model::{Extent, Frame, Key, Shell, Shortcut, Signal, Surface};
+use viareto_ui_model::{Extent, Frame, Key, Notice, Shell, Shortcut, Signal, Surface};
 
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "GTK 4 and libadwaita";
@@ -84,6 +85,20 @@ impl Shell for LinuxShell {
     fn pass(&self, token: &str) {
         let token = token.to_owned();
         shell::on_main(move || shell::pass(token));
+    }
+
+    fn ask_for_notices(&self) {
+        shell::on_main(notices::ask);
+    }
+
+    fn notify(&self, notice: &Notice) {
+        let notice = notice.clone();
+        shell::on_main(move || notices::show(notice));
+    }
+
+    fn withdraw(&self, notice: &Key) {
+        let notice = notice.clone();
+        shell::on_main(move || notices::withdraw(notice));
     }
 
     fn listen(&self, shortcuts: &[(Key, Shortcut)]) {

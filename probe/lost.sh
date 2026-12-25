@@ -29,11 +29,15 @@ swiftc -O -o t/ax t/ax.swift 2>&1 | grep error
 NC=com.apple.notificationcenterui
 consent() { sleep 5; osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-120; sleep 4; t/hand is; }
 item() { t/ax Viareto list | grep '^  item'; }
-run() { /usr/bin/open -g /Applications/Viareto.app; sleep 5; }
+run() { /usr/bin/open -g --stderr /tmp/viareto-err.txt /Applications/Viareto.app; sleep 5; }
 bar() { screencapture -x t/s.png; W1=$(sips -g pixelWidth t/s.png | awk '/pixelWidth/{print $2}'); cp t/s.png pics/$1.png; }
+echo "== the notifications of this machine"; U=gui/$(id -u); P=/System/Library/LaunchAgents/com.apple.notificationcenterui.plist
+ps -axo pid,args | grep -i "usernoted\|NotificationCenter" | grep -v grep | cut -c1-160; launchctl print-disabled $U | grep -i notif
+launchctl enable $U/com.apple.notificationcenterui.agent; launchctl enable $U/com.apple.notificationcenterui; launchctl bootstrap $U $P; sleep 3; launchctl load -w $P 2>&1 | head -3; sleep 5
+ps -axo pid,args | grep -i "usernoted\|NotificationCenter" | grep -v grep | cut -c1-160
 echo "== Test one is the default, then Viareto by its own button"
 (t/hand default "/Applications/Test one.app" &) ; consent
-/usr/bin/open /Applications/Viareto.app; sleep 6; /usr/bin/open /Applications/Viareto.app; sleep 5; bar settings
+/usr/bin/open --stderr /tmp/viareto-err.txt /Applications/Viareto.app; sleep 6; /usr/bin/open /Applications/Viareto.app; sleep 5; bar settings
 t/ax Viareto press "Make Default…"; consent; bar asks-notices
 echo "-- what the system asks"; t/ax $NC list | head -20
 t/ax $NC act Allow; sleep 1; t/ax $NC list | head -20; bar allowing; t/ax $NC act Allow; sleep 3; bar allowed; item
@@ -53,3 +57,5 @@ echo "== the links go back"; cat "$D/memory.json"; echo; /usr/bin/open /Applicat
 osascript -e 'tell application "System Events" to tell process "Viareto" to click (first button of toolbar 1 of window 1 whose name is "Advanced")' 2>&1 | cut -c1-80; sleep 2; bar advanced
 t/ax Viareto press "Give the Links Back…"; sleep 2; bar giveback; t/ax Viareto list | grep -i "links" | cut -c1-300 | head -5
 t/ax Viareto press "Give Back"; consent; sleep 6; item; t/ax $NC list | head -5; cat "$D/memory.json"; echo; bar given; $CLI default-browser; $CLI default-browser --json; $CLI default-browser remove
+
+echo "== what it said"; cat /tmp/viareto-err.txt; log show --last 12m --style compact --predicate 'process == "usernoted" OR subsystem == "com.apple.UserNotifications"' 2>/dev/null | grep -i "viareto" | cut -c1-260 | head -30
