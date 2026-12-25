@@ -230,6 +230,10 @@ pub fn open_menu(mtm: MainThreadMarker) {
     menu::open(mtm);
 }
 
+pub fn say(surface: Surface, words: &str, mtm: MainThreadMarker) {
+    window::say(surface, words, mtm);
+}
+
 pub fn quit(mtm: MainThreadMarker) {
     let was_asked = with(|state| {
         state.may_quit = true;

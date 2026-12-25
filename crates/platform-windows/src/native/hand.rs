@@ -367,19 +367,20 @@ pub fn click_right() {
     mouse(MOUSEEVENTF_RIGHTUP, (0, 0));
 }
 
-/// The title of the window of another program that has the keyboard.
-pub fn stranger() -> Option<String> {
+/// The window of another program that has the keyboard: its number and title.
+pub fn stranger() -> Option<(u64, String)> {
     let mut owner = 0;
     let mut title = [0; 200];
     // SAFETY: the system takes any handle, and the number and the text are ours
     // and live until the calls return.
-    let length = unsafe {
+    let (window, length) = unsafe {
         let window = GetForegroundWindow();
         GetWindowThreadProcessId(window, Some(&raw mut owner));
-        GetWindowTextW(window, &mut title)
+        (window, GetWindowTextW(window, &mut title))
     };
     let title = &title[..usize::try_from(length).unwrap_or_default()];
-    (owner != std::process::id()).then(|| String::from_utf16_lossy(title))
+    let number = window.0 as usize as u64;
+    (owner != std::process::id()).then(|| (number, String::from_utf16_lossy(title)))
 }
 
 /// The part of the screen that a window takes, without its shadow.

@@ -114,7 +114,6 @@ impl Panel {
         )))?;
         keep(window.Activated(handler(
             |_: &IInspectable, event: &WindowActivatedEventArgs| {
-                eprintln!("  T {:?} picker activation {:?}", crate::picker::t0(), event.WindowActivationState()?.0);
                 if event.WindowActivationState()? == WindowActivationState::Deactivated {
                     come_back();
                     Ok(())
@@ -426,7 +425,6 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
         let just = |at: Instant| at.elapsed() < Duration::from_secs(1);
         let follows = panel.closed.is_some_and(just);
         panel.keeps = follows.then(|| (Instant::now() + STARTS, WINDOWS));
-        eprintln!("  T {:?} draw follows {follows}", t0());
         panel.pointer = win32::pointer();
         panel.area = win32::area_at(panel.pointer);
         panel.top = None;
@@ -456,6 +454,11 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
 }
 
 impl Panel {
+    /// The content of the window.
+    pub fn root(&self) -> &Grid {
+        &self.root
+    }
+
     fn control(&self, spot: Spot) -> Result<Option<Control>> {
         match (spot, &self.links) {
             (Spot::Entry(at), _) => {
@@ -503,14 +506,8 @@ fn turn(key: &Key, wanted: Option<bool>) {
 /// link, so it may take the keyboard.
 fn present(window: &Window) -> Result<()> {
     window.Activate()?;
-    let done = win32::to_front(handle(window)?);
-    eprintln!("  T {:?} present picker {done} front {:?} own {:?}", t0(), win32::front(), handle(window)?);
+    win32::to_front(handle(window)?);
     Ok(())
-}
-
-pub fn t0() -> u128 {
-    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis()
 }
 
 pub fn hide() {
@@ -531,7 +528,6 @@ pub fn hide() {
 fn come_back() {
     let is_wanted = with(|state| {
         let panel = state.picker.as_mut()?;
-        eprintln!("  T {:?} come_back frame {} keeps {:?}", t0(), panel.frame.is_some(), panel.keeps.map(|it| it.1));
         panel.frame.as_ref()?;
         let (until, left) = panel.keeps.take()?;
         if until < Instant::now() {
@@ -567,8 +563,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
         block.SetHorizontalAlignment(HorizontalAlignment::Center)?;
         face.Children()?.Append(&block)?;
     }
-    let keys = entry.digit.into_iter().chain(entry.letter);
-    let keys: Vec<String> = keys.map(|key| key.to_uppercase().to_string()).collect();
+    let keys = entry.keys();
     let hint = label(&keys.join("  "), Look::Caption, Tone::Secondary)?;
     hint.SetHorizontalAlignment(HorizontalAlignment::Center)?;
     face.Children()?.Append(&hint)?;
@@ -583,8 +578,10 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: f64, width: f64) -> Result<B
     button.SetWidth(width)?;
     button.SetContent(&face)?;
     mark(&button, &entry.key)?;
-    // The screen reader does not need the keys in the name.
     name(&button, &entry.label)?;
+    // A screen reader says the keys after the name.
+    let spoken = text(&keys.join(", "));
+    AutomationProperties::SetAcceleratorKey(&button.cast::<DependencyObject>()?, &spoken)?;
     if entry.label != entry.name || !picker.show_names {
         tooltip(&button, &entry.label)?;
     }

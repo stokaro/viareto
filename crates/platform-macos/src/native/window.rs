@@ -10,13 +10,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSBackingStoreType, NSModalResponse, NSResponder, NSSavePanel,
-    NSSearchToolbarItem, NSTextField, NSTextView, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarItem, NSUserInterfaceItemIdentification as _, NSView, NSWindow,
-    NSWindowDelegate, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+    NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
+    NSAccessibilityPriorityLevel, NSAlert, NSApplication, NSBackingStoreType, NSModalResponse,
+    NSResponder, NSSavePanel, NSSearchToolbarItem, NSTextField, NSTextView, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem, NSUserInterfaceItemIdentification as _,
+    NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
+    NSArray, NSDictionary, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange,
+    NSRect, NSSize, NSString,
 };
 use viareto_ui_model::{
     Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, Signal,
@@ -197,6 +200,35 @@ fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
         let window = windows.find(|window| window.frame.surface == surface)?;
         Some(window.window.clone())
     })
+}
+
+/// Lets VoiceOver say something that has happened in the window.
+pub fn say(surface: Surface, words: &str, _: MainThreadMarker) {
+    let window = match surface {
+        Surface::Picker => with(|state| {
+            let panel = Retained::into_super(state.picker.as_ref()?.window.clone());
+            Some(Retained::into_super(panel))
+        }),
+        _ => window_of(surface),
+    };
+    let Some(window) = window else {
+        return;
+    };
+    let words = text(words);
+    let level = NSNumber::new_isize(NSAccessibilityPriorityLevel::High.0);
+    // SAFETY: the names are constants of the system. It documents the user
+    // info for this notification as a string and a number under these keys,
+    // and the window as the element that asks for it.
+    unsafe {
+        let keys = [NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey];
+        let values: [&AnyObject; 2] = [&words, &level];
+        let info = NSDictionary::from_slices(&keys, &values);
+        NSAccessibilityPostNotificationWithUserInfo(
+            &window,
+            NSAccessibilityAnnouncementRequestedNotification,
+            Some(&info),
+        );
+    }
 }
 
 /// The surface that a view belongs to.

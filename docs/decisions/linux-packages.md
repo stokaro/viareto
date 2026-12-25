@@ -10,7 +10,7 @@ Status: decided on 24 December 2026 for [#42](https://github.com/stokaro/viareto
 | --- | --- |
 | `viareto_VERSION_ARCH.deb` | Debian 13, Ubuntu 24.04 and later |
 | `viareto-VERSION-1.ARCH.rpm` | Fedora, openSUSE Tumbleweed |
-| `viareto-VERSION-TARGET.tar.gz` | Every other distribution with glibc 2.39, GTK 4.12 and libadwaita 1.5 |
+| `viareto-VERSION-TARGET.tar.gz` | Every other distribution with glibc 2.39, GTK 4.14 and libadwaita 1.5 |
 
 The archive is the portable format. It has the two programs and the licenses, and uses the libraries of the system. Viareto writes the files for the desktop itself when it becomes the default browser, and takes them away again.
 

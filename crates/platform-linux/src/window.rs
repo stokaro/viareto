@@ -114,6 +114,28 @@ fn cancel(surface: Surface) -> Option<Key> {
     })
 }
 
+/// Lets a screen reader say something that has happened in the window.
+pub fn say(surface: Surface, words: &str) {
+    let window = with(|state| {
+        if surface == Surface::Picker {
+            return Some(
+                state
+                    .picker
+                    .as_ref()?
+                    .window
+                    .clone()
+                    .upcast::<gtk::Widget>(),
+            );
+        }
+        let mut windows = state.windows.iter();
+        let window = windows.find(|window| window.frame.surface == surface)?;
+        Some(window.window.clone().upcast())
+    });
+    if let Some(window) = window {
+        window.announce(words, gtk::AccessibleAnnouncementPriority::Medium);
+    }
+}
+
 /// Takes a window out of the state. While it is out, its controls report
 /// nothing, so the shell can change them.
 fn take(surface: Surface) -> Option<Window> {
