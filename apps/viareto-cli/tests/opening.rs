@@ -440,12 +440,13 @@ fn the_default_browser_is_named() {
     assert!(status["current"].is_string(), "{status}");
     assert!(status["name"].is_string(), "{status}");
     assert!(status["before"].is_null(), "{status}");
+    assert!(status["holders"]["https"].is_string(), "{status}");
 
     if cfg!(target_os = "macos") {
         let said = desk.fails(1, &["default-browser", "set"]);
         assert!(said.contains("use its menu"), "{said}");
         let said = desk.fails(1, &["default-browser", "remove"]);
-        assert!(said.contains("System Settings"), "{said}");
+        assert!(said.contains("under Advanced"), "{said}");
         return;
     }
     // Nothing was registered, and there is no program that could be.
@@ -515,7 +516,12 @@ fn the_default_browser_is_set_and_given_back() {
         r#"{ "schema_version": 1, "primary": { "type": "prompt" } }"#,
     )
     .unwrap();
-    assert_eq!(run(&["default-browser", "remove"])["registered"], false);
+    let removed = run(&["default-browser", "remove"]);
+    assert_eq!(removed["registered"], false);
+    assert_eq!(removed["before"], json!({ "http": ID, "https": ID }));
+    // The application does not take it for a loss.
+    let memory: Value = serde_json::from_slice(&fs::read(at("memory.json")).unwrap()).unwrap();
+    assert_eq!(memory["roles"]["https"]["hold"], "none");
     let end = run(&["default-browser"]);
     assert_eq!(end["is_viareto"], false);
     assert_eq!(end["current"], ID);

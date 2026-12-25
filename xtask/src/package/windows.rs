@@ -356,8 +356,9 @@ mod tests {
         let list: Vec<(String, String, String)> = serde_json::from_str(values).unwrap();
         assert_eq!(count("<RegistryValue "), list.len());
         assert_eq!(count("KeyPath="), 1);
-        // The four classes, the ending of the files and the browser.
-        assert_eq!(count("<RegistryKey "), 6);
+        // The four classes, the ending of the files, the application and the
+        // browser.
+        assert_eq!(count("<RegistryKey "), 7);
         assert!(source.contains(
             r#"Value="&quot;[INSTALLFOLDER]viareto.exe&quot; --open-link &quot;%1&quot;""#
         ));

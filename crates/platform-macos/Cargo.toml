@@ -22,6 +22,7 @@ objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
 objc2-core-graphics = { workspace = true, features = ["CGEvent", "CGEventSource", "CGEventTypes", "CGImage", "CGRemoteOperation", "CGWindow", "CGWindowLevel"], optional = true }
 objc2-foundation.workspace = true
 objc2-uniform-type-identifiers.workspace = true
+objc2-user-notifications.workspace = true
 viareto-ui-model.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

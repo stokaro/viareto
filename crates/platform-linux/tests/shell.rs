@@ -18,6 +18,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod host;
+mod service;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -31,9 +32,9 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
-        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Modifier, Page,
-        Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _, Shortcut,
-        Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Modifier,
+        Notice, Page, Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _,
+        Shortcut, Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -45,6 +46,7 @@ mod linux {
     use x11rb::rust_connection::RustConnection;
 
     use super::host::Host;
+    use super::service::Service;
 
     type Test = fn(&mut Bench);
 
@@ -1963,6 +1965,85 @@ mod linux {
         }
     }
 
+    /// What the user did with the notices since the last call.
+    fn noticed(bench: &Bench) -> Vec<(String, Option<String>)> {
+        bench.settle();
+        let signals = std::mem::take(&mut *bench.signals.borrow_mut());
+        let noticed = signals.into_iter().filter_map(|signal| match signal {
+            Signal::Noticed { notice, button } => {
+                Some((notice.to_string(), button.map(|key| key.to_string())))
+            }
+            _ => None,
+        });
+        noticed.collect()
+    }
+
+    fn a_notice_is_shown_and_answered(bench: &mut Bench) {
+        let notice = |key: &str, text: &str| Notice {
+            key: key.into(),
+            title: "Another browser".to_owned(),
+            text: text.to_owned(),
+            buttons: vec![Button::new("back", "Get Them Back")],
+        };
+        bench.signals.borrow_mut().clear();
+        let service = Service::start();
+        let shown = |count: usize| {
+            bench.until("the notice comes", || {
+                service.notices.borrow().len() == count
+            });
+            service.notices.borrow().last().cloned().expect("a notice")
+        };
+        // Two at once are two, and one with the same key replaces the first.
+        LinuxShell.notify(&notice("a", "Firefox & <others>"));
+        LinuxShell.notify(&notice("b", "Second"));
+        LinuxShell.notify(&notice("a", "Third"));
+        let last = shown(3);
+        let first = service.notices.borrow()[0].clone();
+        assert_eq!(first.title, "Another browser");
+        assert_eq!(first.text, "Firefox &amp; &lt;others&gt;");
+        assert_eq!(first.actions, ["default", "Show", "back", "Get Them Back"]);
+        assert_eq!(first.entry.as_deref(), Some("com.stokaro.viareto"));
+        assert_eq!((first.old, last.old), (0, 1));
+        let answer = Signal::Notices(Ok(()));
+        bench.until("the shell says so", || {
+            let signals = bench.signals.borrow();
+            signals.iter().filter(|signal| **signal == answer).count() == 3
+        });
+
+        bench.tokens.borrow_mut().clear();
+        // The first one is of another program.
+        service.press(7, "back", Some("other"));
+        service.press(1, "back", Some("token"));
+        let pressed = |key: &str, button: Option<&str>| (key.to_owned(), button.map(str::to_owned));
+        assert_eq!(noticed(bench), [pressed("a", Some("back"))]);
+        assert_eq!(*bench.tokens.borrow(), ["token"]);
+        service.press(2, "default", None);
+        assert_eq!(noticed(bench), [pressed("b", None)]);
+
+        // A new one does not replace one that is gone.
+        LinuxShell.notify(&notice("a", "Fourth"));
+        assert_eq!(shown(4).old, 0);
+        LinuxShell.withdraw(&"a".into());
+        LinuxShell.withdraw(&"b".into());
+        bench.until("the notice goes", || !service.closed.borrow().is_empty());
+        bench.settle();
+        assert_eq!(*service.closed.borrow(), [3]);
+
+        let has_another = service.has_another();
+        drop(service);
+        bench.settle();
+        bench.signals.borrow_mut().clear();
+        LinuxShell.notify(&notice("a", "Fifth"));
+        if !has_another {
+            bench.until("the shell says so", || {
+                let signals = bench.signals.borrow();
+                signals
+                    .iter()
+                    .any(|signal| matches!(signal, Signal::Notices(Err(_))))
+            });
+        }
+    }
+
     pub fn main() {
         if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
             println!(
@@ -2013,7 +2094,11 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 35] = [
+        let tests: [(&str, Test); 36] = [
+            (
+                "a_notice_is_shown_and_answered",
+                a_notice_is_shown_and_answered,
+            ),
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),

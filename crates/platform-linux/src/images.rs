@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use adw::prelude::*;
 use gtk::{Align, gdk, gio, glib, pango};
-use viareto_ui_model::{Badge, Icon, Symbol, Tone};
+use viareto_ui_model::{Badge, Icon, MARK, Symbol, Tone};
 
 /// The size of a picture in a line of a list.
 pub const LINE: i32 = 32;
@@ -40,7 +40,7 @@ window.viareto-nothing { background: alpha(currentColor, 0.01); box-shadow: none
 ";
 
 /// The signs of Viareto for the panel, by their names.
-const SIGNS: [(&str, &str); 2] = [
+const SIGNS: [(&str, &str); 4] = [
     (
         "com.stokaro.viareto-outline-symbolic",
         include_str!("../icons/com.stokaro.viareto-outline-symbolic.svg"),
@@ -48,6 +48,14 @@ const SIGNS: [(&str, &str); 2] = [
     (
         "com.stokaro.viareto-filled-symbolic",
         include_str!("../icons/com.stokaro.viareto-filled-symbolic.svg"),
+    ),
+    (
+        "com.stokaro.viareto-outline-marked-symbolic",
+        include_str!("../icons/com.stokaro.viareto-outline-marked-symbolic.svg"),
+    ),
+    (
+        "com.stokaro.viareto-filled-marked-symbolic",
+        include_str!("../icons/com.stokaro.viareto-filled-marked-symbolic.svg"),
     ),
 ];
 
@@ -160,13 +168,14 @@ fn of_entry(path: &Path) -> Option<gtk::Image> {
 }
 
 /// The sign of Viareto that a name stands for.
-fn sign(name: &str) -> &'static str {
-    let [(outline, _), (filled, _)] = SIGNS;
-    if name.ends_with("filled") {
-        filled
-    } else {
-        outline
-    }
+fn sign(name: &str, is_marked: bool) -> &'static str {
+    let (name, _) = match (name.ends_with("filled"), is_marked) {
+        (false, false) => SIGNS[0],
+        (true, false) => SIGNS[1],
+        (false, true) => SIGNS[2],
+        (true, true) => SIGNS[3],
+    };
+    name
 }
 
 /// A picture for a panel or a menu that another program draws: the name of an
@@ -189,7 +198,7 @@ pub fn sent(icon: Option<&Icon>, badge: Option<&Badge>) -> Sent {
         Icon::App { path, .. } => of_theme(path).unwrap_or_default(),
         Icon::File(_) => String::new(),
         Icon::Symbol(meaning) => symbol(*meaning).to_owned(),
-        Icon::Viareto(name) => sign(name).to_owned(),
+        Icon::Viareto(name) => sign(name, false).to_owned(),
     };
     if badge.is_none() && !name.is_empty() {
         return Sent {
@@ -209,6 +218,89 @@ pub fn sent(icon: Option<&Icon>, badge: Option<&Badge>) -> Sent {
     }
 }
 
+/// The icon of the application for a panel, which another program draws.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Item {
+    /// A name in the theme or in [`folder`]. Empty when the pictures count.
+    pub name: String,
+    /// The sides, and four bytes for each pixel: the alpha, red, green and
+    /// blue.
+    pub pictures: Vec<(i32, Vec<u8>)>,
+}
+
+/// The sides of the pictures for a panel, which takes the closest one.
+const SIDES: [i32; 3] = [24, 32, 64];
+
+pub fn item(icon: &Icon, is_marked: bool) -> Item {
+    let named = |name: &str| Item {
+        name: name.to_owned(),
+        pictures: Vec::new(),
+    };
+    let known = match icon {
+        Icon::Viareto(name) => return named(sign(name, is_marked)),
+        Icon::App { path, .. } => of_theme(path),
+        Icon::Symbol(meaning) => Some(symbol(*meaning).to_owned()),
+        Icon::File(_) => None,
+    };
+    if let Some(name) = known.as_ref().filter(|_| !is_marked) {
+        return named(name);
+    }
+    let pictures = SIDES.map(|side| Some((side, pixels(icon, is_marked, side)?)));
+    let pictures: Vec<_> = pictures.into_iter().flatten().collect();
+    if pictures.is_empty() {
+        return named(known.as_deref().unwrap_or(symbol(Symbol::App)));
+    }
+    Item {
+        name: String::new(),
+        pictures,
+    }
+}
+
+fn pixels(icon: &Icon, is_marked: bool, side: i32) -> Option<Vec<u8>> {
+    use gtk::graphene::Rect;
+    use gtk::gsk::{MaskMode, RoundedRect};
+
+    let whole = side as f32;
+    let snapshot = gtk::Snapshot::new();
+    let picture = paintable(icon, side)?;
+    let disc = |radius: f64, color: gdk::RGBA| {
+        let part = |part: f64| (part * f64::from(side)) as f32;
+        let (x, y) = (part(MARK.middle.0), part(MARK.middle.1));
+        let radius = part(radius);
+        let place = Rect::new(x - radius, y - radius, 2.0 * radius, 2.0 * radius);
+        snapshot.push_rounded_clip(&RoundedRect::from_rect(place, radius));
+        snapshot.append_color(&color, &place);
+        snapshot.pop();
+    };
+    if is_marked {
+        snapshot.push_mask(MaskMode::InvertedAlpha);
+        disc(MARK.free, gdk::RGBA::BLACK);
+        snapshot.pop();
+    }
+    picture.snapshot(&snapshot, f64::from(side), f64::from(side));
+    if is_marked {
+        snapshot.pop();
+        // The orange of libadwaita for a warning.
+        disc(MARK.radius, gdk::RGBA::new(0.9, 0.38, 0.0, 1.0));
+    }
+    let texture = render(snapshot, whole)?;
+    let mut loader = gdk::TextureDownloader::new(&texture);
+    loader.set_format(gdk::MemoryFormat::A8r8g8b8);
+    let (bytes, _) = loader.download_bytes();
+    Some(bytes.to_vec())
+}
+
+/// Draws without a window.
+fn render(snapshot: gtk::Snapshot, side: f32) -> Option<gdk::Texture> {
+    let node = snapshot.to_node()?;
+    let renderer = gtk::gsk::CairoRenderer::new();
+    renderer.realize(None::<&gdk::Surface>).ok()?;
+    let place = gtk::graphene::Rect::new(0.0, 0.0, side, side);
+    let texture = renderer.render_texture(node, Some(&place));
+    renderer.unrealize();
+    Some(texture)
+}
+
 /// The name of an app's icon, if the theme has it.
 fn of_theme(entry: &Path) -> Option<String> {
     let icon = gio_unix::DesktopAppInfo::from_filename(entry)?.icon()?;
@@ -220,23 +312,23 @@ fn of_theme(entry: &Path) -> Option<String> {
         .map(ToString::to_string)
 }
 
-fn paintable(icon: &Icon) -> Option<gdk::Paintable> {
+fn paintable(icon: &Icon, side: i32) -> Option<gdk::Paintable> {
     let theme = gtk::IconTheme::for_display(&gdk::Display::default()?);
     let named = |name: &str| {
         let direction = gtk::TextDirection::None;
         let flags = gtk::IconLookupFlags::empty();
-        theme.lookup_icon(name, &[], SENT, 1, direction, flags)
+        theme.lookup_icon(name, &[], side, 1, direction, flags)
     };
     let found = match icon {
         Icon::App { path, .. } => {
             let icon = gio_unix::DesktopAppInfo::from_filename(path)?.icon()?;
             let direction = gtk::TextDirection::None;
             let flags = gtk::IconLookupFlags::empty();
-            theme.lookup_by_gicon(&icon, SENT, 1, direction, flags)
+            theme.lookup_by_gicon(&icon, side, 1, direction, flags)
         }
         Icon::File(file) => return Some(gdk::Texture::from_filename(file).ok()?.upcast()),
         Icon::Symbol(meaning) => named(symbol(*meaning)),
-        Icon::Viareto(name) => named(sign(name)),
+        Icon::Viareto(name) => named(sign(name, false)),
     };
     Some(found.upcast())
 }
@@ -248,7 +340,7 @@ fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
 
     let side = SENT as f32;
     let snapshot = gtk::Snapshot::new();
-    paintable(icon)?.snapshot(&snapshot, f64::from(side), f64::from(side));
+    paintable(icon, SENT)?.snapshot(&snapshot, f64::from(side), f64::from(side));
     if let Some(badge) = badge {
         let small = (side * 0.5).round();
         let corner = Rect::new(side - small, side - small, small, small);
@@ -256,7 +348,7 @@ fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
         match badge {
             Badge::Picture(face) => {
                 snapshot.translate(&Point::new(side - small, side - small));
-                if let Some(face) = paintable(face) {
+                if let Some(face) = paintable(face, SENT) {
                     face.snapshot(&snapshot, f64::from(small), f64::from(small));
                 }
             }
@@ -278,12 +370,7 @@ fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
         }
         snapshot.pop();
     }
-    let node = snapshot.to_node()?;
-    let renderer = gsk::CairoRenderer::new();
-    renderer.realize(None::<&gdk::Surface>).ok()?;
-    let texture = renderer.render_texture(node, Some(&Rect::new(0.0, 0.0, side, side)));
-    renderer.unrealize();
-    Some(texture.save_to_png_bytes().to_vec())
+    Some(render(snapshot, side)?.save_to_png_bytes().to_vec())
 }
 
 /// A picture of this size, or one that says what it stands for.
@@ -302,7 +389,7 @@ pub fn image(icon: &Icon, size: i32) -> gtk::Image {
             image.set_size_request(size, size);
             return image;
         }
-        Icon::Viareto(name) => gtk::Image::from_icon_name(sign(name)),
+        Icon::Viareto(name) => gtk::Image::from_icon_name(sign(name, false)),
     };
     image.set_pixel_size(size);
     image

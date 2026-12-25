@@ -9,6 +9,8 @@ use std::rc::Rc;
 
 use viareto_ui_model::{Action, Change, Content, Event, Extent, Frame, Key, Signal, Surface};
 
+use windows::UI::Notifications::ToastNotification;
+
 use crate::NoWindows;
 use crate::native::application;
 use crate::picker::{self, Panel};
@@ -16,7 +18,7 @@ use crate::shortcuts::{self, Shortcuts};
 use crate::table::Width;
 use crate::tray::{self, Host, Item};
 use crate::window::{self, Window};
-use crate::{keys, ui};
+use crate::{keys, notices, ui};
 
 type Report = Rc<dyn Fn(Signal)>;
 
@@ -36,6 +38,8 @@ pub struct State {
     pub sizes: Vec<(Surface, Extent)>,
     /// The widths of the columns in a window that was open before.
     pub widths: Vec<(Surface, Vec<Width>)>,
+    /// The notices that the user may still see.
+    pub notices: Vec<(Key, ToastNotification)>,
 }
 
 thread_local! {
@@ -111,6 +115,7 @@ pub fn hide(surface: Surface) {
 
 pub fn quit() {
     tray::hide();
+    notices::hide();
     shortcuts::pause();
     // The windows go while WinUI is still there.
     for window in with(|state| std::mem::take(&mut state.windows)) {

@@ -64,7 +64,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
             item
         });
         if let Some(button) = item.button(mtm) {
-            button.setImage(images::bar(&tray.icon).as_deref());
+            button.setImage(images::bar(&tray.icon, tray.is_marked).as_deref());
             button.setToolTip(Some(&text(&tray.label)));
             objc2_app_kit::NSAccessibility::setAccessibilityLabel(
                 &**button,

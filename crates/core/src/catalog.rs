@@ -27,6 +27,23 @@ pub fn is_built(key: &str, platform: Platform) -> bool {
 /// What Viareto does and the reference does not. It is no part of parity.
 pub const BEYOND: &[Feature] = &[
     Feature {
+        key: "routing.default-lost",
+        area: Area::Routing,
+        title: "Notice when another app becomes the default browser",
+        reference: "When another app takes the links, or only those of http or https, one notice says which app it is, and the icon has a mark until the links are back. The user can turn the warning off. Viareto never takes the links back by itself. Before the user removes Viareto, it gives the links back to the browser from before.",
+        platforms: [
+            built(
+                "Looks every five seconds, because the system does not tell it; a notification of the system; macOS asks before it gives the links back",
+            ),
+            built(
+                "Waits for a change of the user's choice in the registry; a notification of the system; Windows asks which browser gets the links",
+            ),
+            built(
+                "Waits for a change of the lists of default apps; a notification of the desktop; writes the browser from before back",
+            ),
+        ],
+    },
+    Feature {
         key: "picker.waiting-links",
         area: Area::Picker,
         title: "Answer all waiting links in one window",

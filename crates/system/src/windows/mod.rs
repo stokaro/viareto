@@ -41,7 +41,7 @@ const NO_WINDOW: u32 = 0x0800_0000;
 pub use clipboard::copies;
 pub(crate) use ffi::{Job, give_foreground};
 pub use login::LoginItem;
-pub use registration::Registrar;
+pub use registration::{Registrar, role_changes};
 
 /// The services of this Windows session.
 #[derive(Clone, Debug, Default)]
@@ -272,6 +272,10 @@ impl Catalog for System {
         }
     }
 
+    fn has_app(&self, id: &AppId) -> bool {
+        self.app(id).is_some() || ffi::installed_app(id.as_str()).is_some()
+    }
+
     fn app_at(&self, path: &Path) -> Option<App> {
         let item = ffi::app_item(path);
         let id = item
@@ -490,5 +494,11 @@ mod tests {
         assert_eq!(ffi::description(Path::new("C:\\no\\such.exe")), None);
         assert!(!ffi::bring_forward(Path::new("C:\\no\\such.exe")));
         assert_eq!(ffi::resource_text("@C:\\no\\such.dll,-1"), None);
+        // An app that takes no links from a page is installed as well.
+        let settings = "windows.immersivecontrolpanel_cw5n1h2txyewy!\
+                        microsoft.windows.immersivecontrolpanel";
+        assert!(system.has_app(&settings.into()));
+        assert_eq!(system.app(&settings.into()), None);
+        assert!(!system.has_app(&"Nobody.NoSuchApp_x!App".into()));
     }
 }

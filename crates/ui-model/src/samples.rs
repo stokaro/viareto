@@ -266,6 +266,7 @@ fn tray() -> Tray {
     ];
     Tray {
         icon: Icon::Viareto("tray-fork".into()),
+        is_marked: false,
         label: "Viareto".into(),
         visible: true,
         entries,
