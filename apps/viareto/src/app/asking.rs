@@ -1,0 +1,421 @@
+//! The links that wait for an answer, and the picker that asks about them.
+//!
+//! There is one picker for all of them, however they came. It shows a link
+//! that comes while it is open, and takes the keyboard for it again only when
+//! the user has clicked that link. Escape gives a single link up. Several
+//! links only go out of the way, and the menu brings them back.
+//!
+//! Links that belong in different browsers have a larger window, where each
+//! gets a destination of its own. It takes the place of the picker while it is
+//! open.
+
+use viareto_core::choice;
+use viareto_core::rules::{HostRule, add_for_host};
+use viareto_core::target::OpenOptions;
+use viareto_core::waiting::Waiting;
+
+use super::picker::{self, Checked, Wish};
+use super::*;
+
+/// The picker while it is open.
+pub struct Asked {
+    pub screen: Screen,
+    /// Since which frame the user can see a link.
+    shown: Vec<(u64, Serial)>,
+}
+
+impl Asked {
+    fn new(screen: Screen, list: &List) -> Asked {
+        let mut asked = Asked {
+            screen,
+            shown: Vec::new(),
+        };
+        asked.note(list);
+        asked
+    }
+
+    /// The user can see every link of the list from now on.
+    fn note(&mut self, list: &List) {
+        let serial = self.screen.frame().serial;
+        for link in list.asked() {
+            if !self.shown.iter().any(|(id, _)| *id == link.id) {
+                self.shown.push((link.id, serial));
+            }
+        }
+    }
+
+    /// Whether an answer from this frame counts for the link. One that came
+    /// at the moment of the answer is not meant.
+    fn counts(&self, link: &Waiting, answered: Serial) -> bool {
+        let mut shown = self.shown.iter();
+        link.checked && shown.any(|(id, since)| *id == link.id && *since <= answered)
+    }
+}
+
+/// What the file has: every link, how often it came, and whether the user has
+/// put it away.
+#[derive(Debug, Default, PartialEq)]
+pub struct Written(Vec<(u64, usize, bool)>);
+
+impl Written {
+    pub fn of(list: &List) -> Written {
+        let links = list.links().iter();
+        let links = links.map(|link| (link.id, link.times, link.put_away));
+        Written(links.collect())
+    }
+}
+
+impl<S: Store> App<S> {
+    /// `clicked` is whether the user has just clicked the links, as far as
+    /// anybody can tell.
+    pub(super) fn ask(&mut self, question: Question, clicked: bool) {
+        // Without a choice there is nothing to ask.
+        if question.choices.is_empty() || (self.leaving && self.forgets) {
+            self.answer(question, None);
+            return;
+        }
+        self.waiting.add(question, self.calendar.now());
+        if self.leaving {
+            return;
+        }
+        if self.each.is_none() && self.asked.is_none() {
+            self.open_picker();
+        } else {
+            self.draw_each();
+            self.draw_picker();
+            // The window can be behind another one. The same frame again brings
+            // it back, and the keyboard with it.
+            if clicked {
+                self.show_asking_again();
+            }
+        }
+        self.draw_tray();
+    }
+
+    /// Asks about the links that waited when Viareto ended. Now the browsers
+    /// are known.
+    pub(super) fn ask_again(&mut self) {
+        if std::mem::replace(&mut self.has_asked_again, true) {
+            return;
+        }
+        // A new link can have opened the picker by now, with these in it.
+        if self.waiting.asked().next().is_none() || self.asked.is_some() || self.leaving {
+            return;
+        }
+        if self.find_choices() {
+            self.open_picker();
+            self.draw_tray();
+        }
+    }
+
+    /// Brings the picker with the waiting links to the front.
+    pub(super) fn show_waiting(&mut self) {
+        if self.leaving || self.waiting.is_empty() {
+            return;
+        }
+        if !self.find_choices() {
+            return;
+        }
+        if self.waiting.put_away() > 0 {
+            self.waiting.bring_back();
+        }
+        if self.each.is_none() && self.asked.is_none() {
+            self.open_picker();
+        } else {
+            self.draw_each();
+            self.draw_picker();
+            self.show_asking_again();
+        }
+        self.draw_tray();
+    }
+
+    /// The browsers can be others than when the links came.
+    fn find_choices(&mut self) -> bool {
+        let choices = choice::shown(self.file.settings(), &self.seen.browsers);
+        if choices.is_empty() {
+            self.tell("The links still wait, because no browser was found.".to_owned());
+            return false;
+        }
+        self.waiting.set_choices(choices);
+        true
+    }
+
+    fn describe_picker(&self) -> Content {
+        Content::Picker(picker::describe(
+            &self.waiting.select(|link| link.checked && !link.put_away),
+            &self.waiting,
+            self.file.settings(),
+            &*self.calendar,
+            self.platform,
+        ))
+    }
+
+    fn open_picker(&mut self) {
+        match Screen::new(Surface::Picker, self.describe_picker()) {
+            Some(screen) => {
+                let frame = Box::new(screen.frame().clone());
+                self.effects.push(Effect::Show(frame));
+                self.has_prepared = true;
+                self.asked = Some(Asked::new(screen, &self.waiting));
+            }
+            None => {
+                let question = self.waiting.take(|_| true);
+                self.answer(question, None);
+            }
+        }
+    }
+
+    fn show_asking_again(&mut self) {
+        let each = self.each.as_ref().map(|(_, screen)| screen);
+        if let Some(screen) = each.or(self.asked.as_ref().map(|asked| &asked.screen)) {
+            let frame = Box::new(screen.frame().clone());
+            self.effects.push(Effect::Show(frame));
+        }
+    }
+
+    fn draw_picker(&mut self) {
+        let content = self.describe_picker();
+        let Some(asked) = &mut self.asked else {
+            return;
+        };
+        if let Some(frame) = asked.screen.update(content, None) {
+            self.effects.push(Effect::Show(Box::new(frame.clone())));
+        }
+        asked.note(&self.waiting);
+    }
+
+    /// The first picker of a program takes the longest. Once the browsers are
+    /// known the shell can do that work before there is a link.
+    pub(super) fn prepare_picker(&mut self) {
+        if std::mem::replace(&mut self.has_prepared, true) {
+            return;
+        }
+        let question = Question {
+            decisions: Vec::new(),
+            choices: choice::shown(self.file.settings(), &self.seen.browsers),
+        };
+        let settings = self.file.settings();
+        let picker = picker::describe(
+            &question,
+            &List::default(),
+            settings,
+            &*self.calendar,
+            self.platform,
+        );
+        self.effects.push(Effect::Prepare(Box::new(picker)));
+    }
+
+    fn answer(&mut self, question: Question, chosen: Option<(Target, OpenOptions)>) {
+        let settings = Box::new(self.settings().clone());
+        self.start(Job::Answer {
+            question,
+            chosen,
+            settings,
+            logged: self.log.is_some(),
+        });
+    }
+
+    /// Takes the picker off the screen, and asks about the links that are
+    /// left. The next question is a new window for the user: it appears at
+    /// the pointer and starts with its own focus.
+    fn go_on(&mut self) {
+        self.asked = None;
+        self.effects.push(Effect::Hide(Surface::Picker));
+        self.waiting.check_all(true);
+        if self.waiting.asked().next().is_some() {
+            self.open_picker();
+        }
+        self.draw_tray();
+    }
+
+    /// The user closed the picker without an answer.
+    pub(super) fn put_picker_away(&mut self) {
+        if self.asked.take().is_none() {
+            return;
+        }
+        self.effects.push(Effect::Hide(Surface::Picker));
+        if self.waiting.asked().count() > 1 {
+            self.waiting.put_all_away();
+        } else {
+            self.waiting.take(|link| !link.put_away);
+        }
+        self.draw_tray();
+    }
+
+    pub(super) fn check_waiting(&mut self, key: &Key, on: bool) {
+        match picker::checked(key) {
+            Some(Checked::All) => self.waiting.check_all(on),
+            Some(Checked::Link(id)) => self.waiting.check(id, on),
+            None => return,
+        }
+        self.draw_picker();
+    }
+
+    pub(super) fn picker_used(&mut self, key: &Key, held: &[Modifier], serial: Serial) {
+        let Some(asked) = &self.asked else { return };
+        let question = self.waiting.select(|link| asked.counts(link, serial));
+        let wish = picker::wish(&question, key, held, self.platform);
+        match wish {
+            Some(Wish::Each) => self.open_each(),
+            // The picker says that a link has to be checked first.
+            _ if question.decisions.is_empty() => {}
+            Some(Wish::Open {
+                target,
+                options,
+                always,
+            }) => {
+                if always {
+                    self.make_rule(&question, &target);
+                }
+                self.take_answered(serial);
+                self.go_on();
+                self.answer(question, Some((target, options)));
+            }
+            Some(Wish::Discard) => {
+                self.take_answered(serial);
+                self.go_on();
+            }
+            Some(Wish::Copy(text)) => {
+                self.start(Job::Copy(text));
+                // Several links stay until they are opened or discarded.
+                if self.waiting.asked().count() == 1 {
+                    self.take_answered(serial);
+                    self.go_on();
+                }
+            }
+            Some(Wish::Nothing) | None => {}
+        }
+    }
+
+    // The window with a destination for each link.
+
+    fn open_each(&mut self) {
+        let each = Each::default();
+        let content = each.describe(&self.waiting, &*self.calendar);
+        let Some(screen) = Screen::new(Surface::Waiting, content) else {
+            return;
+        };
+        if self.asked.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Picker));
+        }
+        let frame = Box::new(screen.frame().clone());
+        self.effects.push(Effect::Show(frame));
+        self.each = Some((each, screen));
+    }
+
+    fn draw_each(&mut self) {
+        let Some((each, screen)) = &mut self.each else {
+            return;
+        };
+        let content = each.describe(&self.waiting, &*self.calendar);
+        if let Some(frame) = screen.update(content, None) {
+            self.effects.push(Effect::Show(Box::new(frame.clone())));
+        }
+    }
+
+    /// The links without an answer go on waiting, and the menu has them.
+    pub(super) fn close_each(&mut self) {
+        if self.each.take().is_some() {
+            self.effects.push(Effect::Hide(Surface::Waiting));
+        }
+        self.waiting.put_all_away();
+        self.draw_tray();
+    }
+
+    pub(super) fn each_used(&mut self, key: &Key, change: &Change) {
+        let Some((each, _)) = &mut self.each else {
+            return;
+        };
+        match each.used(key, change, &self.waiting) {
+            each::Wish::Nothing => self.draw_each(),
+            each::Wish::Close => self.close_each(),
+            each::Wish::Send => {
+                let sent = each.sent(&self.waiting);
+                for (links, target) in sent {
+                    let question = self.waiting.take(|link| links.contains(&link.id));
+                    if let Some(target) = target {
+                        self.answer(question, Some((target, OpenOptions::default())));
+                    }
+                }
+                self.close_each();
+            }
+        }
+    }
+
+    fn take_answered(&mut self, serial: Serial) {
+        if let Some(asked) = &self.asked {
+            self.waiting.take(|link| asked.counts(link, serial));
+        }
+    }
+
+    /// Writes the links down as long as they could get lost: when there are
+    /// several, and when the program ends. One question on the screen leaves
+    /// no trace on the disk.
+    pub(super) fn keep_waiting(&mut self) {
+        let keeps = self.leaving || self.waiting.put_away() > 0 || self.waiting.len() > 1;
+        let list = if keeps {
+            self.waiting.clone()
+        } else {
+            List::default()
+        };
+        let written = Written::of(&list);
+        if written == self.written || (self.forgets && !self.leaving) {
+            return;
+        }
+        // The user has heard about it, and nothing has changed since. The end
+        // of the program is worth another try.
+        if !self.leaving && self.not_written.as_ref() == Some(&written) {
+            return;
+        }
+        let result = if self.forgets {
+            Err("everything was deleted".to_owned())
+        } else {
+            let result = list.write(self.file.store());
+            result.map_err(|error| error.to_string())
+        };
+        match result {
+            Ok(()) => {
+                self.written = written;
+                self.not_written = None;
+            }
+            // The last chance for them to open.
+            Err(_) if self.leaving => {
+                self.written = written;
+                let question = self.waiting.take(|_| true);
+                if !question.decisions.is_empty() {
+                    self.answer(question, None);
+                }
+            }
+            Err(error) => {
+                self.not_written = Some(written);
+                self.tell(format!("The waiting links were not written: {error}"));
+            }
+        }
+    }
+
+    fn make_rule(&mut self, question: &Question, target: &Target) {
+        let Some(host) = picker::host(question).map(str::to_owned) else {
+            return;
+        };
+        let matched = picker::asking_rule(question).map(str::to_owned);
+        let place = picker::name_of(question, target);
+        let mut result = HostRule::Exists;
+        let saved = self.file.update(|settings| {
+            result = add_for_host(
+                &mut settings.rules,
+                &host,
+                target.clone(),
+                matched.as_deref(),
+            );
+        });
+        match (saved, result) {
+            (Err(error), _) => self.tell(format!("The rule for {host} was not saved: {error}")),
+            (Ok(()), HostRule::Added) => {
+                self.inform(format!("A new rule opens links to {host} in {place}."));
+            }
+            (Ok(()), HostRule::Exists) => {
+                self.inform(format!("A rule opens links to {host} in {place} already."));
+            }
+        }
+    }
+}

@@ -32,7 +32,10 @@ fn change_for(accepts: Accepts<'_>) -> Option<Change> {
         Accepts::Press => Change::Pressed(vec![Modifier::Alt]),
         Accepts::Switch => Change::Switched(true),
         Accepts::Text => Change::Typed("text".into()),
-        Accepts::Choice(options) => Change::Chosen(options.first()?.key.clone()),
+        Accepts::Choice(options) => {
+            let option = options.iter().find(|option| option.enabled);
+            Change::Chosen(option?.key.clone())
+        }
         Accepts::Shortcut => Change::Recorded(None),
         Accepts::Items(items) => Change::Selected(vec![items.items.first()?.key.clone()]),
         Accepts::Records(table) => {
@@ -85,7 +88,7 @@ fn every_control_takes_its_event_until_the_surface_changes() {
         assert!(screen.update(new, None).is_some());
         // New lines come into the log all the time.
         let expected = match surface {
-            Surface::Log => Ok(()),
+            Surface::Log | Surface::Picker | Surface::Waiting => Ok(()),
             _ => Err(Refused::Late),
         };
         for event in &events {

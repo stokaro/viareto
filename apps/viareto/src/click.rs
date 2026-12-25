@@ -129,6 +129,7 @@ fn open(click: &Click) -> Outcome {
         keys: click.keys(),
         source: click.source.clone(),
         force: click.force.clone(),
+        clicked: true,
     };
     let mut routed = work::route(arrival, &settings, ports, platform, None);
     messages.append(&mut routed.messages);

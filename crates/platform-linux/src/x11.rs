@@ -39,6 +39,13 @@ impl Spot {
     pub const fn width(&self) -> i32 {
         self.area.width / self.scale
     }
+
+    /// How high a window can be whose upper edge is here, in the pixels of
+    /// GTK.
+    pub fn height(&self, top: Option<i32>) -> i32 {
+        let above = top.map_or(0, |top| top - self.area.y);
+        (self.area.height - above) / self.scale
+    }
 }
 
 pub struct Server {
@@ -110,28 +117,34 @@ impl Server {
 
     /// Asks the window manager to keep the window above the others, out of
     /// the task bar, and at the pointer. The window has to be mapped, because
-    /// a window manager chooses the first place itself.
-    pub fn place(&self, window: &impl IsA<gtk::Window>, spot: &Spot) {
+    /// a window manager chooses the first place itself. An open window keeps
+    /// its upper edge, which is `top`. Returns the edge.
+    pub fn place(
+        &self,
+        window: &impl IsA<gtk::Window>,
+        spot: &Spot,
+        top: Option<i32>,
+    ) -> Option<i32> {
         let window = window.as_ref();
-        let Some(surface) = window.surface().and_downcast::<X11Surface>() else {
-            return;
-        };
-        let Ok(id) = u32::try_from(surface.xid()) else {
-            return;
-        };
+        let surface = window.surface().and_downcast::<X11Surface>()?;
+        let id = u32::try_from(surface.xid()).ok()?;
         surface.set_skip_taskbar_hint(true);
         surface.set_skip_pager_hint(true);
         // The server has to know about the new window before this connection
         // says something about it.
         surface.display().sync();
         let size = (window.width() * spot.scale, window.height() * spot.scale);
-        let (x, y) = corner(spot.pointer, size, spot.area);
+        let (x, mut y) = corner(spot.pointer, size, spot.area);
+        if let Some(top) = top {
+            let last = spot.area.y + spot.area.height - size.1;
+            y = top.min(last).max(spot.area.y);
+        }
         // The shadow around a window belongs to its surface.
-        let (left, top) = window.surface_transform();
+        let (left, above) = window.surface_transform();
         let inside = |distance: f64| distance.round() as i32 * spot.scale;
         let position = ConfigureWindowAux::new()
             .x(x - inside(left))
-            .y(y - inside(top));
+            .y(y - inside(above));
         const ADD: u32 = 1;
         const FROM_AN_APP: u32 = 1;
         let above =
@@ -144,6 +157,7 @@ impl Server {
             .map(drop);
         let _ = self.connection.configure_window(id, &position).map(drop);
         let _ = self.connection.flush();
+        Some(y)
     }
 }
 

@@ -54,9 +54,12 @@ mod mac {
     const SCRIPT: Surface = Surface::ScriptEditor;
     const HISTORY: Surface = Surface::History;
     const LOG: Surface = Surface::Log;
+    /// The window with a destination for each link.
+    const EACH: Surface = Surface::Waiting;
     // The places of the keys.
     const RETURN: u16 = 36;
     const BACKSPACE: u16 = 51;
+    const ESCAPE: u16 = 53;
     const DAY: Duration = Duration::from_secs(86_400);
     const PAGES: [&str; 7] = [
         "general",
@@ -91,6 +94,8 @@ mod mac {
             MacShell.hide(EDITOR);
             MacShell.hide(HISTORY);
             MacShell.hide(LOG);
+            MacShell.hide(Surface::Picker);
+            MacShell.hide(EACH);
             self.probe.wait(Duration::from_millis(20));
             self.signals.borrow_mut().clear();
             let mut settings = Settings::default();
@@ -900,6 +905,105 @@ mod mac {
         assert_eq!(bench.app.settings().rules.len(), 4);
     }
 
+    /// What programs opened while nobody was there.
+    fn links_come(bench: &mut Bench) {
+        let agent = Some(("org.example.terminal", "Terminal"));
+        let chat = Some(("org.example.chat", "Chat"));
+        for (minutes, link, sender) in [
+            (0, "https://github.com/stokaro/viareto/pull/184", agent),
+            (4, "https://docs.example.com/handbook/onboarding", chat),
+            (7, "https://github.com/stokaro/viareto/actions", agent),
+            (2, "https://status.example.com/", agent),
+            (9, "https://status.example.com/", agent),
+            (6, "https://meet.example.com/abc-defg-hij", chat),
+        ] {
+            bench.calendar.pass(Duration::from_secs(minutes * 60));
+            bench.click(link, sender);
+        }
+    }
+
+    fn waiting_links_go_to_different_browsers(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::Prompt));
+        links_come(bench);
+        let checks = bench.probe.checks();
+        assert_eq!(checks.len(), 6);
+        assert_eq!(checks[0], ("5 links are waiting".to_owned(), Some(true)));
+        assert_eq!(bench.probe.details()[3], "Terminal, 10:22, 2 times");
+        // Escape loses none of them.
+        bench.probe.key(ESCAPE, "\u{1b}", &[], false);
+        bench.go();
+        assert!(!bench.probe.is_open());
+        assert!(bench.probe.choose("Show 5 Waiting Links…"));
+        bench.go();
+        assert!(bench.probe.is_open());
+
+        // A part opens at once, and the picker asks about the rest.
+        for link in [
+            "https://docs.example.com/handbook/onboarding",
+            "https://meet.example.com/abc-defg-hij",
+            "https://status.example.com/",
+        ] {
+            assert!(bench.probe.click_link(link), "{link}");
+            bench.go();
+        }
+        assert_eq!(bench.probe.checks()[0].1, None);
+        assert_eq!(bench.probe.line().0, "Opens 2 of 5 links");
+        assert!(bench.probe.click("Firefox"));
+        bench.go();
+        assert_eq!(bench.probe.checks()[0].0, "3 links are waiting");
+
+        // Each of them gets a browser of its own.
+        assert!(bench.probe.click_link("Choose for Each…"));
+        bench.go();
+        assert!(!bench.probe.is_open());
+        assert!(bench.probe.select(EACH, "all", "Safari"));
+        bench.go();
+        assert!(bench.probe.select(EACH, "link/4", "Later"));
+        bench.go();
+        assert!(bench.probe.select(EACH, "link/5", "Firefox"));
+        bench.go();
+        assert!(bench.probe.press(EACH, "open"));
+        bench.go();
+        let opened = bench.system.opened();
+        let places: Vec<(&str, usize)> = opened
+            .iter()
+            .map(|(place, links)| (place.as_str(), links.len()))
+            .collect();
+        assert_eq!(places, [("Firefox", 2), ("Safari", 1), ("Firefox", 1)]);
+        assert!(bench.probe.choose("Show 1 Waiting Link…"));
+        bench.go();
+        assert!(bench.probe.is_open() && bench.probe.checks().is_empty());
+        bench.probe.key(ESCAPE, "\u{1b}", &[], false);
+        bench.go();
+    }
+
+    fn pictures_of_waiting_links(bench: &mut Bench, folder: &Path) {
+        bench.restart(|settings| settings.primary = Some(Target::Prompt));
+        links_come(bench);
+        bench
+            .probe
+            .click_link("https://meet.example.com/abc-defg-hij");
+        bench.go();
+        for (look, dark) in [("light", false), ("dark", true)] {
+            let file = folder.join(format!("macos-list-{look}.png"));
+            bench
+                .probe
+                .picture(&file, dark)
+                .expect("the picture is written");
+            println!("{}", file.display());
+        }
+        bench.probe.click_link("Choose for Each…");
+        bench.go();
+        for (link, place) in [(1, "Firefox"), (2, "Chrome (Work)"), (3, "Firefox")] {
+            let key = format!("link/{link}");
+            assert!(bench.probe.select(EACH, &key, place), "{place}");
+            bench.go();
+        }
+        shoot(bench, EACH, folder, "each");
+        bench.probe.press(EACH, "cancel");
+        bench.go();
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
         for surface in [
             "settings",
@@ -908,9 +1012,11 @@ mod mac {
             "script-editor",
             "history",
             "log",
+            "picker",
         ] {
             std::fs::create_dir_all(folder.join(surface)).expect("the folder is there");
         }
+        pictures_of_waiting_links(bench, &folder.join("picker"));
         bench.start(false, |settings| {
             settings.primary = Some(Target::browser("safari"));
         });
@@ -1218,6 +1324,10 @@ mod mac {
             (
                 "a_click_in_the_window_changes_the_settings",
                 a_click_in_the_window_changes_the_settings as fn(&mut Bench),
+            ),
+            (
+                "waiting_links_go_to_different_browsers",
+                waiting_links_go_to_different_browsers,
             ),
             (
                 "letters_are_typed_and_refused",

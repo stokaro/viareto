@@ -167,7 +167,7 @@ What the user copies has a thread as well, while an [option](interface.md#the-cl
 
 On Wayland the desktop [assigns the shortcuts](interface.md#the-shortcuts). A thread waits for its messages, and each question to it has a thread too, because the user may take minutes for the dialog.
 
-The application counts the jobs, and it ends only when each has answered. When the user quits, the picker that is open closes like with Escape. Links that still wait behind it open in the primary browser.
+The application counts the jobs, and it ends only when each has answered. When the user quits, the links that wait for an answer are [written down](settings.md#the-waiting-links), and the picker asks about them at the next start. Only when that fails do they open in the primary browser.
 
 The resident application owns the tray icon, the picker and the settings window. Forwarding, single-instance behavior and what happens when the resident application is not running are part of the entry contract, not of a shell.
 
@@ -201,7 +201,7 @@ A port returns "not available on this system" as a value, not as an error, and t
 
 ## Native presentation boundary
 
-Viareto has no interface of its own design. Its surfaces are a menu, a picker, a settings window, two editors, two lists and a welcome window, and every one is drawn with the platform's controls. [The UI decision](decisions/ui-toolkit.md) has the comparison that led here.
+Viareto has no interface of its own design. Its surfaces are a menu, a picker, a settings window, two editors, two lists, a window for the waiting links and a welcome window, and every one is drawn with the platform's controls. [The UI decision](decisions/ui-toolkit.md) has the comparison that led here.
 
 The application describes a surface as data from `viareto-ui-model`: pages, rows, labeled controls, tables, menu items, the picker's entries. A shell draws it with AppKit, Windows controls, or GTK and libadwaita, and reports what the user did as an event. The application applies the event and answers with a new description. A window keeps no state of its own, so the three shells cannot drift apart in behavior, and a fourth shell (Qt for KDE Plasma) costs a renderer, not a second application. [interface.md](interface.md) has the contract.
 

@@ -203,6 +203,64 @@ impl Probe {
         })
     }
 
+    /// The check boxes of the waiting links, the one for all of them first:
+    /// the label, and whether it is checked. `None` stands for some.
+    pub fn checks(&self) -> Vec<(String, Option<bool>)> {
+        self.of_links(|links| {
+            let checks = links.checks().into_iter();
+            checks
+                .map(|check| {
+                    let state = check.state();
+                    let is_mixed = state == objc2_app_kit::NSControlStateValueMixed;
+                    let on = state == objc2_app_kit::NSControlStateValueOn;
+                    let on = (!is_mixed).then_some(on);
+                    (check.title().to_string(), on)
+                })
+                .collect()
+        })
+    }
+
+    /// What stands beside the links.
+    pub fn details(&self) -> Vec<String> {
+        self.of_links(super::waiting::Links::details)
+    }
+
+    /// The buttons below the links, and whether each can be pressed.
+    pub fn link_buttons(&self) -> Vec<(String, bool)> {
+        self.of_links(|links| {
+            let buttons = links.buttons().iter();
+            buttons
+                .map(|button| (button.title().to_string(), button.isEnabled()))
+                .collect()
+        })
+    }
+
+    /// Clicks a check box or a button of the waiting links.
+    pub fn click_link(&self, title: &str) -> bool {
+        let buttons = self.of_links(|links| {
+            let mut all = links.checks();
+            all.extend(links.buttons().iter().cloned());
+            all
+        });
+        let mut buttons = buttons.into_iter();
+        let Some(button) = buttons.find(|button| button.title().to_string() == title) else {
+            return false;
+        };
+        // SAFETY: no sender is passed.
+        unsafe { button.performClick(None) };
+        true
+    }
+
+    /// How far the links are scrolled, how much of them shows, and how long
+    /// the list is.
+    pub fn scrolled(&self) -> [f64; 3] {
+        self.of_links(super::waiting::Links::scrolled)
+    }
+
+    fn of_links<T: Default>(&self, read: impl FnOnce(&super::waiting::Links) -> T) -> T {
+        with(|state| Some(read(state.picker.as_ref()?.links()?))).unwrap_or_default()
+    }
+
     /// Where the entries are in the panel, as left, bottom, width and height,
     /// and the size of the panel.
     pub fn layout(&self) -> (Vec<[f64; 4]>, [f64; 2]) {

@@ -85,6 +85,9 @@ pub struct Arrived {
     pub files: Vec<PathBuf>,
     pub sender: Sender,
     pub origin: Origin,
+    /// The user has just asked for it, as far as the system can tell.
+    /// Programs also open links on their own.
+    pub clicked: bool,
 }
 
 /// How a link came to this computer, as far as the system says it.

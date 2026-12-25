@@ -39,6 +39,7 @@ mod recorder;
 mod selection;
 pub mod share;
 mod table;
+mod waiting;
 mod window;
 
 use std::cell::RefCell;

@@ -1,0 +1,353 @@
+//! The links that wait until the user chooses a browser for them.
+//!
+//! Links also come from programs that open them on their own, while nobody is
+//! at the computer. So there can be many, and one answer has to be enough for
+//! all of them. The same link that came again is no second question.
+//!
+//! The file keeps the list over a restart. An answer takes its links out of
+//! it.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::choice::Choice;
+use crate::link::Link;
+use crate::ports::{PortError, Record, Store};
+use crate::request::{Source, SourceApp};
+use crate::route::{Decision, Question};
+
+/// A link that waits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Waiting {
+    /// No other link of the list has or had it.
+    pub id: u64,
+    pub decision: Decision,
+    /// When it came last.
+    pub came: SystemTime,
+    /// How often it came.
+    pub times: usize,
+    /// The next answer counts for it.
+    pub checked: bool,
+    /// The user has seen it and wants to answer later, so no window asks about
+    /// it until the user wants to see it again.
+    pub put_away: bool,
+}
+
+/// The links that wait, the oldest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct List {
+    links: Vec<Waiting>,
+    /// The browsers to choose from, as the last question had them.
+    choices: Vec<Choice>,
+    last: u64,
+}
+
+impl List {
+    pub fn links(&self) -> &[Waiting] {
+        &self.links
+    }
+
+    pub fn len(&self) -> usize {
+        self.links.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.links.is_empty()
+    }
+
+    /// The links that a window asks about.
+    pub fn asked(&self) -> impl Iterator<Item = &Waiting> {
+        self.links.iter().filter(|link| !link.put_away)
+    }
+
+    pub fn put_away(&self) -> usize {
+        self.len() - self.asked().count()
+    }
+
+    /// Takes the links out of the way until later.
+    pub fn put_all_away(&mut self) {
+        for link in &mut self.links {
+            link.put_away = true;
+        }
+    }
+
+    /// Asks about every link again.
+    pub fn bring_back(&mut self) {
+        for link in &mut self.links {
+            link.put_away = false;
+            link.checked = true;
+        }
+    }
+
+    /// Adds the links of a question.
+    pub fn add(&mut self, question: Question, came: SystemTime) {
+        self.choices = question.choices;
+        for decision in question.decisions {
+            self.add_one(decision, came, 1);
+        }
+    }
+
+    fn add_one(&mut self, decision: Decision, came: SystemTime, times: usize) {
+        let mut links = self.links.iter_mut();
+        if let Some(same) = links.find(|other| other.decision.link == decision.link) {
+            same.times += times;
+            same.came = same.came.max(came);
+            // Somebody wants it now.
+            if std::mem::take(&mut same.put_away) {
+                same.checked = true;
+            }
+            return;
+        }
+        self.last += 1;
+        self.links.push(Waiting {
+            id: self.last,
+            decision,
+            came,
+            times,
+            checked: true,
+            put_away: false,
+        });
+    }
+
+    pub fn check(&mut self, id: u64, checked: bool) {
+        for link in self.links.iter_mut().filter(|link| link.id == id) {
+            link.checked = checked;
+        }
+    }
+
+    pub fn check_all(&mut self, checked: bool) {
+        for link in &mut self.links {
+            link.checked = checked;
+        }
+    }
+
+    /// The browsers to choose from.
+    pub fn choices(&self) -> &[Choice] {
+        &self.choices
+    }
+
+    pub fn set_choices(&mut self, choices: Vec<Choice>) {
+        self.choices = choices;
+    }
+
+    /// The question for a part of the links. The browsers are in it even when
+    /// that part is empty.
+    pub fn select(&self, wanted: impl Fn(&Waiting) -> bool) -> Question {
+        let wanted = self.links.iter().filter(|link| wanted(link));
+        Question {
+            decisions: wanted.map(|link| link.decision.clone()).collect(),
+            choices: self.choices.clone(),
+        }
+    }
+
+    /// Takes links out of the list.
+    pub fn take(&mut self, wanted: impl Fn(&Waiting) -> bool) -> Question {
+        let taken = self.links.extract_if(.., |link| wanted(link));
+        Question {
+            decisions: taken.map(|link| link.decision).collect(),
+            choices: self.choices.clone(),
+        }
+    }
+}
+
+/// A link in the file.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+struct Kept {
+    link: Link,
+    /// The link as it arrived, if that was another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrived: Option<Link>,
+    /// In milliseconds since 1970 began.
+    came: u64,
+    #[serde(default = "once")]
+    times: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<SourceApp>,
+    #[serde(default)]
+    put_away: bool,
+}
+
+const fn once() -> usize {
+    1
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct File {
+    links: Vec<serde_json::Value>,
+}
+
+impl Kept {
+    fn new(waiting: &Waiting) -> Kept {
+        let decision = &waiting.decision;
+        let came = waiting.came.duration_since(UNIX_EPOCH).unwrap_or_default();
+        Kept {
+            link: decision.link.clone(),
+            arrived: Some(&decision.arrived)
+                .filter(|arrived| **arrived != decision.link)
+                .cloned(),
+            came: u64::try_from(came.as_millis()).unwrap_or(u64::MAX),
+            times: waiting.times,
+            source: decision.source().app().cloned(),
+            put_away: waiting.put_away,
+        }
+    }
+}
+
+impl List {
+    /// The links that waited when Viareto ended. A file or a line that cannot
+    /// be read counts as empty.
+    pub fn read(store: &impl Store) -> List {
+        let content = store.read(Record::Waiting).ok().flatten();
+        let file: File = content
+            .and_then(|content| serde_json::from_slice(&content).ok())
+            .unwrap_or_default();
+        let mut list = List::default();
+        for line in file.links {
+            let Ok(kept) = serde_json::from_value::<Kept>(line) else {
+                continue;
+            };
+            let source = match kept.source {
+                Some(app) => Source::Known(app),
+                None => Source::Unknown("the link comes from an earlier time".to_owned()),
+            };
+            let arrived = kept.arrived.unwrap_or_else(|| kept.link.clone());
+            let came = UNIX_EPOCH.checked_add(Duration::from_millis(kept.came));
+            list.add_one(
+                Decision::asked_again(kept.link, arrived, source),
+                came.unwrap_or(UNIX_EPOCH),
+                kept.times.max(1),
+            );
+            if let Some(last) = list.links.last_mut() {
+                last.put_away = kept.put_away;
+            }
+        }
+        list
+    }
+
+    /// Writes the links for the next start.
+    pub fn write(&self, store: &impl Store) -> Result<(), PortError> {
+        let failed = |error: serde_json::Error| PortError::new(error.to_string());
+        let mut file = File::default();
+        for link in &self.links {
+            let line = serde_json::to_value(Kept::new(link)).map_err(failed)?;
+            file.links.push(line);
+        }
+        let content = serde_json::to_vec_pretty(&file).map_err(failed)?;
+        store.exclusive(&mut || store.replace(Record::Waiting, &content))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::fake::FakeStore;
+    use crate::request::Confidence;
+    use crate::target::AppId;
+
+    fn at(seconds: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(seconds)
+    }
+
+    fn question(links: &[&str]) -> Question {
+        let source = Source::Known(SourceApp {
+            id: AppId::new("chat"),
+            name: "Chat".to_owned(),
+            confidence: Confidence::Certain,
+        });
+        let decision = |link: &&str| {
+            let link = Link::parse(link).unwrap();
+            Decision::asked_again(link.clone(), link, source.clone())
+        };
+        Question {
+            decisions: links.iter().map(decision).collect(),
+            choices: Vec::new(),
+        }
+    }
+
+    fn links(question: &Question) -> Vec<&str> {
+        let decisions = question.decisions.iter();
+        decisions.map(|decision| decision.link.as_str()).collect()
+    }
+
+    #[test]
+    fn the_same_link_waits_once() {
+        let mut list = List::default();
+        list.add(
+            question(&["https://a.example/", "https://b.example/"]),
+            at(1),
+        );
+        list.check(1, false);
+        list.add(question(&["https://a.example/"]), at(5));
+        assert_eq!(list.len(), 2);
+        let first = &list.links()[0];
+        assert_eq!((first.times, first.came), (2, at(5)));
+        // The user has left it out, and it stays out.
+        assert!(!first.checked);
+        let checked = list.select(|link| link.checked);
+        assert_eq!(links(&checked), ["https://b.example/"]);
+    }
+
+    #[test]
+    fn a_link_that_was_put_away_comes_back_when_it_comes_again() {
+        let mut list = List::default();
+        list.add(
+            question(&["https://a.example/", "https://b.example/"]),
+            at(1),
+        );
+        list.check(1, false);
+        list.put_all_away();
+        list.add(question(&["https://a.example/"]), at(5));
+        let asked: Vec<_> = list.asked().map(|link| (link.id, link.checked)).collect();
+        assert_eq!(asked, [(1, true)]);
+        list.bring_back();
+        assert_eq!((list.asked().count(), list.put_away()), (2, 0));
+    }
+
+    #[test]
+    fn an_answer_takes_only_its_links() {
+        let mut list = List::default();
+        list.add(
+            question(&["https://a.example/", "https://b.example/"]),
+            at(1),
+        );
+        list.check_all(false);
+        list.check(2, true);
+        let taken = list.take(|link| link.checked);
+        assert_eq!(links(&taken), ["https://b.example/"]);
+        assert_eq!(list.len(), 1);
+        // A new link never gets the number of one that is gone.
+        list.add(question(&["https://c.example/"]), at(2));
+        assert_eq!(list.links()[1].id, 3);
+    }
+
+    #[test]
+    fn the_list_comes_back_after_a_restart() {
+        let store = FakeStore::default();
+        assert!(List::read(&store).is_empty());
+        let mut list = List::default();
+        list.add(
+            question(&["https://a.example/", "https://b.example/"]),
+            at(9),
+        );
+        list.add(question(&["https://a.example/"]), at(9));
+        list.put_all_away();
+        list.add(question(&["https://c.example/"]), at(10));
+        list.write(&store).unwrap();
+        let back = List::read(&store);
+        assert_eq!((back.len(), back.put_away()), (3, 2));
+        let first = &back.links()[0];
+        assert_eq!((first.times, first.came, first.checked), (2, at(9), true));
+        assert_eq!(first.decision.source().app().unwrap().name, "Chat");
+    }
+
+    #[test]
+    fn a_line_that_is_broken_does_not_take_the_others_with_it() {
+        let store = FakeStore::default();
+        let content = br#"{"links":[{"link":7},{"link":"https://a.example/","came":1}]}"#;
+        store.replace(Record::Waiting, content).unwrap();
+        assert_eq!(List::read(&store).len(), 1);
+        store.replace(Record::Waiting, b"{").unwrap();
+        assert!(List::read(&store).is_empty());
+    }
+}
