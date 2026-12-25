@@ -16,7 +16,7 @@ use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
-use viareto_core::settings::{IconSize, Settings, TrayIcon, Use, default_alternative_key};
+use viareto_core::settings::{IconSize, Level, Settings, TrayIcon, Use, default_alternative_key};
 use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::target::{AppId, Browser, ProfilesUnknown, Target};
 use viareto_ui_model::{
@@ -71,7 +71,8 @@ const CLEAR_HISTORY: &str = "clear-history";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
 const WELCOME: &str = "show-welcome";
-pub const WARN: &str = "warn-default";
+const WARN: &str = "warn-default";
+const LINK_NOTICES: &str = "link-notices";
 const GIVE_BACK: &str = "give-back";
 
 // The dialogs.
@@ -86,10 +87,12 @@ pub const CLOSE: &str = "close";
 
 /// The options for what the user copies, a section on the page [`LINKS`].
 const COPIED: &str = "copied";
+/// The options for the notices about links, a part of the page General.
+const NOTICES: &str = "notices";
 
 /// A setting that is on or off.
 struct Toggle {
-    /// The page, or [`COPIED`].
+    /// The page, [`COPIED`] or [`NOTICES`].
     page: &'static str,
     /// Its record in the feature ledger.
     feature: &'static str,
@@ -103,7 +106,19 @@ struct Toggle {
 
 const MUSIC: &str = "Links to songs and albums of Spotify, Apple Music, Tidal and Deezer, and to songs of YouTube Music, become links to song.link, a site of another company. Nothing is sent for this.";
 
-const TOGGLES: [Toggle; 16] = [
+const TOGGLES: [Toggle; 17] = [
+    Toggle {
+        page: NOTICES,
+        feature: "routing.notices",
+        key: "full-address",
+        label: "Show the whole address of a link",
+        help: Some(
+            "Otherwise a notice and the menu name only the site, because others may see the screen.",
+        ),
+        words: &["URL", "host", "privacy", "notification"],
+        get: |settings| settings.notices.full_address,
+        set: |settings, on| settings.notices.full_address = on,
+    },
     Toggle {
         page: GENERAL,
         feature: "tray.hide-icon",
@@ -1054,7 +1069,43 @@ fn general(
         row.problem = no_notices.filter(|_| warns).map(str::to_owned);
         default.push(row);
     }
-    vec![Section::new(default), Section::new(rows)]
+    let mut sections = vec![Section::new(default), Section::new(rows)];
+    if is_built("routing.notices", platform) {
+        sections.push(link_notices(settings, no_notices, platform));
+    }
+    sections
+}
+
+fn link_notices(settings: &Settings, no_notices: Option<&str>, platform: Platform) -> Section {
+    let level = settings.notices.links;
+    let mut row = Row::new(
+        LINK_NOTICES,
+        "Say where a link went",
+        Control::Choice {
+            options: LEVELS
+                .map(|level| Choice::new(level_key(level), level_name(level)))
+                .to_vec(),
+            chosen: Some(level_key(level).into()),
+        },
+    )
+    .help("Shows a notice after the link has opened. The menu has the last links in any case.")
+    .words(&["notification", "notice", "tell", "rule"]);
+    row.problem = no_notices
+        .filter(|_| level != Level::Never)
+        .map(str::to_owned);
+    let mut rows = vec![row];
+    rows.extend(toggles(NOTICES, settings, platform));
+    Section::new(rows)
+}
+
+/// Whether the user has just turned on something that the system shows as a
+/// notice, and that it may ask about.
+pub fn wants_notices(key: &Key, change: &Change) -> bool {
+    match (key.as_str(), change) {
+        (WARN, Change::Switched(on)) => *on,
+        (LINK_NOTICES, Change::Chosen(level)) => level.as_str() != level_key(Level::Never),
+        _ => false,
+    }
 }
 
 pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
@@ -1432,7 +1483,7 @@ fn alternative_key(settings: &Settings, platform: Platform) -> Row {
     .words(&["modifier", "hold", "shortcut"])
 }
 
-const fn key_name(key: HeldKey, platform: Platform) -> &'static str {
+pub const fn key_name(key: HeldKey, platform: Platform) -> &'static str {
     match (key, platform) {
         (HeldKey::Fn, _) => "Fn",
         (HeldKey::Shift, _) => "Shift",
@@ -1443,6 +1494,26 @@ const fn key_name(key: HeldKey, platform: Platform) -> &'static str {
         (HeldKey::Meta, Platform::Macos) => "Command",
         (HeldKey::Meta, Platform::Windows) => "Windows key",
         (HeldKey::Meta, Platform::Linux) => "Super",
+    }
+}
+
+const LEVELS: [Level; 4] = [Level::Never, Level::Failures, Level::Rules, Level::Every];
+
+const fn level_key(level: Level) -> &'static str {
+    match level {
+        Level::Never => "never",
+        Level::Failures => "failures",
+        Level::Rules => "rules",
+        Level::Every => "every",
+    }
+}
+
+const fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Never => "Never",
+        Level::Failures => "When something failed",
+        Level::Rules => "When a rule opened it",
+        Level::Every => "Every time",
     }
 }
 
@@ -1545,6 +1616,12 @@ fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
         .map_or(Wish::Nothing, |style| {
             change(move |settings| settings.tray.icon = style)
         }),
+        LINK_NOTICES => LEVELS
+            .into_iter()
+            .find(|level| level_key(*level) == chosen.as_str())
+            .map_or(Wish::Nothing, |level| {
+                change(move |settings| settings.notices.links = level)
+            }),
         ICON_SIZE => [IconSize::Small, IconSize::Medium, IconSize::Large]
             .into_iter()
             .find(|size| size_key(*size) == chosen.as_str())
@@ -1585,6 +1662,7 @@ mod tests {
             assert!(
                 viareto_core::catalog::FEATURES
                     .iter()
+                    .chain(viareto_core::catalog::BEYOND)
                     .any(|record| record.key == feature),
                 "{feature}"
             );

@@ -29,6 +29,7 @@ mod shortcuts;
 #[cfg(test)]
 mod tests;
 mod welcome;
+mod went;
 
 use std::path::PathBuf;
 
@@ -44,13 +45,14 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::role;
-use viareto_core::route::{Opened, Question};
+use viareto_core::route::{Lost, Opened, Question};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, put};
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
 use viareto_core::waiting::List;
+use viareto_core::went::{Kind, Trace};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
     Listened, Modifier, Notice, Origin, Picker, Piece, Screen, Selected, Sender, Serial, Shortcut,
@@ -95,6 +97,8 @@ pub enum Message {
     Done(Outcome),
     /// The time of [`Effect::Wake`] is over.
     Woke,
+    /// The time of [`Effect::Gather`] is over.
+    Gathered,
     /// Another app may be the default browser now.
     RoleChanged,
     /// From a desktop that assigns the keys of the shortcuts.
@@ -128,6 +132,8 @@ pub enum Effect {
     Withdraw(Key),
     /// Sends [`Message::Woke`] after two seconds or so.
     Wake,
+    /// Sends [`Message::Gathered`] after [`viareto_core::went::GATHER`].
+    Gather,
     /// From now on this happens to a link when the user copies it.
     Tidy(settings::Clipboard),
     /// From now on these keys work in every app.
@@ -212,7 +218,14 @@ pub struct App<S> {
     /// user has hidden it.
     has_problem: bool,
     /// The messages are in front of the user now.
-    shows_messages: bool,
+    /// What the user reads in front of everything.
+    front: Option<Front>,
+    /// Where the last links went.
+    trace: Trace,
+    /// [`Message::Gathered`] is on its way.
+    gathers: bool,
+    /// The notices about links that the user may still see.
+    told_of: Vec<Kind>,
     /// Jobs without an answer yet.
     jobs: usize,
     leaving: bool,
@@ -260,7 +273,10 @@ impl<S: Store> App<S> {
             shortcuts: Shortcuts::default(),
             messages: Vec::new(),
             has_problem: false,
-            shows_messages: false,
+            front: None,
+            trace: Trace::default(),
+            gathers: false,
+            told_of: Vec::new(),
             jobs: 0,
             leaving: false,
             effects: Vec::new(),
@@ -305,6 +321,7 @@ impl<S: Store> App<S> {
                     self.start(Job::LookAtDefault);
                 }
             }
+            Message::Gathered => self.gathered(),
             Message::RoleChanged if self.leaving => {}
             Message::RoleChanged => self.start(Job::LookAtDefault),
         }
@@ -561,6 +578,7 @@ impl<S: Store> App<S> {
             self.file.settings(),
             &self.seen,
             &self.waiting,
+            &self.trace,
             News {
                 messages: self.messages.len(),
                 has_problem: self.has_problem,
@@ -569,12 +587,17 @@ impl<S: Store> App<S> {
             },
             self.platform,
         ));
-        let dialog = self.shows_messages.then(|| {
-            Dialog::Alert(Alert {
-                title: "Messages from Viareto".to_owned(),
-                text: self.messages.join("\n\n"),
-                tone: Tone::Info,
-                buttons: vec![Button::new("close", "OK").role(ButtonRole::Default)],
+        let dialog = self.front.map(|front| {
+            Dialog::Alert(match front {
+                Front::Messages => Alert {
+                    title: "Messages from Viareto".to_owned(),
+                    text: self.messages.join("\n\n"),
+                    tone: Tone::Info,
+                    buttons: vec![Button::new(menu::CLOSE, "OK").role(ButtonRole::Default)],
+                },
+                Front::Links(kind) => {
+                    went::alert(kind, &self.trace, self.settings(), self.platform)
+                }
             })
         });
         if self.tray.is_none() {
@@ -631,6 +654,8 @@ impl<S: Store> App<S> {
         for message in routed.messages {
             self.tell(message);
         }
+        self.trace(routed.opened, routed.lost);
+        self.draw_tray();
         if let Some(question) = routed.question {
             self.ask(question, routed.clicked);
         }
@@ -655,7 +680,7 @@ impl<S: Store> App<S> {
             return;
         }
         match (event.surface, &event.action) {
-            (Surface::TrayMenu, Action::Dismissed) => self.close_messages(),
+            (Surface::TrayMenu, Action::Dismissed) => self.close_front(),
             (Surface::TrayMenu, Action::Used(key, Change::Pressed(held))) => {
                 self.menu_used(key, held, keys);
             }
@@ -777,24 +802,31 @@ impl<S: Store> App<S> {
         self.draw_options();
     }
 
-    fn close_messages(&mut self) {
-        if self.shows_messages {
-            self.shows_messages = false;
-            self.messages.clear();
-            self.has_problem = false;
-            self.draw_tray();
+    fn close_front(&mut self) {
+        match self.front.take() {
+            Some(Front::Messages) => {
+                self.messages.clear();
+                self.has_problem = false;
+            }
+            Some(Front::Links(kind)) => {
+                self.trace.answered(kind);
+            }
+            None => return,
         }
+        self.draw_tray();
     }
 
     fn menu_used(&mut self, key: &Key, held: &[Modifier], keys: Availability<Keys>) {
+        if self.recent_used(key) {
+            return;
+        }
         match key.as_str() {
             registration::BECOME_DEFAULT => self.claim(),
             menu::MESSAGES => {
-                self.shows_messages = true;
+                self.front = Some(Front::Messages);
                 self.draw_tray();
             }
-            // The only button of the messages.
-            "close" => self.close_messages(),
+            menu::CLOSE => self.close_front(),
             menu::WAITING => self.show_waiting(),
             menu::OPEN_COPIED => self.open_copied(keys),
             menu::HISTORY => self.open_history(),
@@ -802,6 +834,7 @@ impl<S: Store> App<S> {
             menu::SETTINGS => self.open_options(),
             menu::FEEDBACK => self.open_page(FEEDBACK_PAGE),
             menu::QUIT => self.leave(),
+            _ if let Some(Front::Links(kind)) = self.front => self.alert_used(kind, key),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
                 Some(Entered::Start(place)) => self.start(Job::Start(place)),
                 Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
@@ -824,6 +857,17 @@ impl<S: Store> App<S> {
     }
 
     // The settings window.
+
+    /// Opens the window with this page.
+    fn open_page_of_options(&mut self, page: &str) {
+        self.remember(|memory| memory.settings_page = Some(page.to_owned()));
+        if let Some((window, _)) = &mut self.options
+            && matches!(window.turn_to(page), options::Wish::Examine)
+        {
+            self.examine();
+        }
+        self.open_options();
+    }
 
     /// Opens the window, or brings the open one to the front.
     fn open_options(&mut self) {
@@ -958,7 +1002,7 @@ impl<S: Store> App<S> {
             options::Wish::Change(edit) => {
                 if let Err(error) = self.file.update(edit) {
                     window.fail(error.to_string());
-                } else if key.as_str() == options::WARN && *change == Change::Switched(true) {
+                } else if options::wants_notices(key, change) {
                     self.effects.push(Effect::AskForNotices);
                 } else if key.as_str() == options::KEEP_HISTORY
                     && *change == Change::Switched(false)
@@ -1634,7 +1678,9 @@ impl<S: Store> App<S> {
             self.attempt = Attempt::None;
             // The user is there and has just thought about the links, so a
             // question of the system is no surprise.
-            if std::mem::take(&mut self.claims) && self.settings().default_browser.warn {
+            let settings = self.file.settings();
+            let has_notices = settings.default_browser.warn || went::has_notices(settings);
+            if std::mem::take(&mut self.claims) && has_notices {
                 self.effects.push(Effect::AskForNotices);
             }
         } else if let Some(problem) = unclaimed {
@@ -1678,6 +1724,12 @@ impl<S: Store> App<S> {
 
     /// The user pressed a notice, or a button of it.
     fn noticed(&mut self, notice: &Key, button: Option<&Key>) {
+        if self.leaving {
+            return;
+        }
+        if let Some(kind) = went::kind_of(notice) {
+            return self.notice_used(kind, button);
+        }
         if notice.as_str() != registration::NOTICE {
             return;
         }
@@ -1689,13 +1741,7 @@ impl<S: Store> App<S> {
                 self.draw_tray();
                 self.draw_options();
             }
-            _ => {
-                self.remember(|memory| memory.settings_page = Some(options::GENERAL.to_owned()));
-                if let Some((window, _)) = &mut self.options {
-                    window.turn_to(options::GENERAL);
-                }
-                self.open_options();
-            }
+            _ => self.open_page_of_options(options::GENERAL),
         }
     }
 
@@ -1893,6 +1939,7 @@ impl<S: Store> App<S> {
     /// choice are asked about at the next start.
     fn leave(&mut self) {
         self.leaving = true;
+        self.withdraw_links();
         if self.asked.take().is_some() {
             self.effects.push(Effect::Hide(Surface::Picker));
         }
@@ -1912,6 +1959,15 @@ impl<S: Store> App<S> {
             self.effects.push(Effect::Hide(Surface::Welcome));
         }
     }
+}
+
+/// The alert in front of everything.
+#[derive(Clone, Copy, Debug)]
+enum Front {
+    /// The messages in the menu.
+    Messages,
+    /// The links of this notice.
+    Links(Kind),
 }
 
 /// Puts the token before everything that can bring a window to the front.
