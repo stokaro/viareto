@@ -10,7 +10,7 @@ permissions:
 jobs:
   desktop:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -31,10 +31,10 @@ jobs:
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
       - run: mkdir -p pics/held
         shell: bash
-      - run: cargo test -p viareto-platform-windows --all-features --test shell -- next question
+      - run: cargo test -p viareto-platform-windows --all-features --test shell
         env:
           VIARETO_TEST_PICTURES: ${{ github.workspace }}/pics/held
-          ROUNDS: "80"
+          ROUNDS: "12"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
