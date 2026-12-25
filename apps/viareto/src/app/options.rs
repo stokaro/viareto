@@ -1222,7 +1222,6 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
     }
 }
 
-/// The title of an alert when the settings could not be written.
 /// What happens to the links when Viareto gives them back.
 fn gives_back(names: &[String], platform: Platform) -> String {
     let who = names.join(" and ");
@@ -1250,6 +1249,7 @@ fn gives_back(names: &[String], platform: Platform) -> String {
     }
 }
 
+/// The title of an alert when the settings could not be written.
 pub const NOT_SAVED: &str = "The change was not saved";
 
 /// Says that something did not work.

@@ -103,14 +103,14 @@ flowchart LR
     L -->|Viareto, as before| N[nothing]
     L -->|another app now| O[one notice,<br/>and the mark on the icon]
     O -->|Make Default…| A[the same way as<br/>in the settings]
-    O -->|Do Not Warn| Q[the setting is off,<br/>no mark]
+    O -->|Do Not Warn Me| Q[the setting is off,<br/>no mark]
     L -->|Viareto again| W[the notice and<br/>the mark go]
 ```
 
-- **One notice for a loss.** It names the browser that has the links now, or both when http and https go to different ones. It has the buttons "Make Default…" and "Do Not Warn", and a press on the notice itself opens the settings. Another change while Viareto is not the default browser brings no other notice.
+- **One notice for a loss.** It names the browser that has the links now, or both when http and https go to different ones. It has the buttons "Make Default…" and "Do Not Warn Me", and a press on the notice itself opens the settings. Another change while Viareto is not the default browser brings no other notice.
 - **The mark.** After that a dot on the icon in the menu bar or the tray is all that is left, and the name of the icon says it in words. A hidden icon comes back for that time. The dot on the sign of Viareto has the color of the sign, because a menu bar or a panel gives a sign one color. On the icon of a browser it is orange.
 - **No change by itself.** Viareto never takes the links back without the user. "Warn when another app becomes the default browser" on the page General turns the notice and the mark off.
-- **What the system allows.** The notices are those of the platform: the Notification Center, a toast of Windows, and the service for `org.freedesktop.Notifications` on Linux. macOS asks the user once, right after Viareto has become the default browser. When the system does not show the notices, the row of the setting says so.
+- **What the system allows.** The notices are those of the platform: the Notification Center, a toast of Windows, and the service for `org.freedesktop.Notifications` on Linux. macOS asks the user once, right after Viareto has become the default browser. When the system does not show the notices, the row of the setting says so. "Do not disturb" and a focus are no such case: the system keeps the notice in its list.
 
 "Give the Links Back…" on the page Advanced is for the time before Viareto is removed. The browser from before gets each scheme back, and the primary browser when that one is gone. Linux changes it at once, macOS asks the user, and on Windows the dialog names the browser and says that Windows asks at the next link. The start at login goes off too.
 

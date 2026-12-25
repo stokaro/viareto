@@ -18,6 +18,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod host;
+#[cfg(target_os = "linux")]
 mod service;
 
 #[cfg(target_os = "linux")]
