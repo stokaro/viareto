@@ -15,6 +15,7 @@ use viareto_ui_model::{
     PickerEntry, Shortcut, Signal, Size, Spot, Step, Surface, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
+use windows_time::TimeSpan;
 
 use crate::field;
 use crate::native::share;
