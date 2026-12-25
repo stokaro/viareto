@@ -23,7 +23,7 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: bash probe/voice4.sh
+      - run: bash probe/voice5.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
