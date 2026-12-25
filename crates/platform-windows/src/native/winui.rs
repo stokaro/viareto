@@ -130,6 +130,15 @@ impl AppWindow {
             (windows_core::Interface::vtable(self).Show)(windows_core::Interface::as_raw(self)).ok()
         }
     }
+    pub fn ShowWithActivation(&self, activatewindow: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).ShowWithActivation)(
+                windows_core::Interface::as_raw(self),
+                activatewindow,
+            )
+            .ok()
+        }
+    }
     pub fn Closing<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(windows_core::Ref<Self>, windows_core::Ref<AppWindowClosingEventArgs>)
@@ -12782,7 +12791,8 @@ pub struct IAppWindow_Vtbl {
     SetPresenter: usize,
     SetPresenterByKind: usize,
     pub Show: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
-    ShowWithActivation: usize,
+    pub ShowWithActivation:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
     Changed: usize,
     RemoveChanged: usize,
     pub Closing: unsafe extern "system" fn(

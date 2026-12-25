@@ -82,47 +82,62 @@ echo '{"schema_version":1,"primary":{"type":"prompt"},"links":{"expand":false},"
 /usr/bin/open -g --stderr "$W/pics/said.txt" --env VIARETO_DATA_DIR="$W/d" /Applications/Viareto.app; sleep 6
 V=/Applications/Viareto.app; SAID=0
 said() { local n; n=$(wc -l < pics/said.txt); tail -n +$((SAID + 1)) pics/said.txt | sed 's/^/    /' | cut -c1-330; SAID=$n; }
-got() { sed 's/^/    got: /' $GOT; : > $GOT; }
-text() { osascript -e 'tell application "TextEdit" to get text of document 1'; }
-empty() { osascript -e 'tell application "TextEdit" to set text of document 1 to ""'; }
-ui() { osascript -e "tell application \"System Events\" to tell process \"Viareto\" to $1" 2>&1 | head -3; }
-spot() { osascript -e 'tell application "System Events" to tell process "Viareto" to get {position, size} of window 1' 2>&1; }
+got() { [ -s $GOT ] || echo "    got nothing"; sed 's/^/    got: /' $GOT; : > $GOT; }
+text() { osascript -e 'tell application "System Events" to tell process "TextEdit" to get value of text area 1 of scroll area 1 of window 1'; }
+empty() { osascript -e 'tell application "System Events" to tell process "TextEdit" to set value of text area 1 of scroll area 1 of window 1 to ""'; }
+spot() { osascript -e 'tell application "System Events" to tell process "Viareto" to get {position, size} of window 1' 2>&1 | tr -d ' '; }
 key() { osascript -e "tell application \"System Events\" to key code $1"; sleep "${2:-1}"; }
-front() { osascript -e "tell application \"$1\" to activate"; sleep 2; }
+front() { osascript -e "tell application \"System Events\" to set frontmost of process \"$1\" to true"; sleep 2; }
+at() { local p x y; p=$(spot); case $p in *error*) echo "    no window"; return;; esac; x=${p%%,*}; y=$(echo "$p" | cut -d, -f2); t/hand at $((x + $1)) $((y + $2)); sleep "${3:-2}"; }
 # An agent has no terminal. It ends before its command, like nohup in a script.
 agent() { python3 - "$@" <<'P'
 import subprocess, sys
 subprocess.Popen(["/bin/sh", "-c", 'sleep "$0"; exec /usr/bin/open -a "$1" "$2"', *sys.argv[1:]], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 P
 }
-printf '' > t/note.txt; /usr/bin/open -a TextEdit t/note.txt; sleep 4; front TextEdit; t/hand front
-echo "== a program opens a link while the user types"
-agent 1.5 $V "https://ask.example/one"; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890" 80; sleep 1
-said; t/hand front; echo "    typed 72, the text has $(text | tr -d '\n' | wc -c): $(text)"; screencapture -x pics/01-quiet.png; got; spot
-echo "== a click beside the browsers gives the keyboard, and 1 chooses"
-P=$(spot | tr -d ' '); X=$(echo $P | cut -d, -f1); Y=$(echo $P | cut -d, -f2); WI=$(echo $P | cut -d, -f3); H=$(echo $P | cut -d, -f4); echo "    $X $Y $WI $H"
-t/hand at $((X + WI / 2)) $((Y + H - 12)); screencapture -x pics/02-clicked.png; t/hand front; key 18 3; got; said; t/hand front
-echo "== a click on a browser chooses it at once"
-front TextEdit; empty; agent 0 $V "https://ask.example/two"; sleep 3; screencapture -x pics/03-quiet.png; P=$(spot | tr -d ' '); X=$(echo $P | cut -d, -f1); Y=$(echo $P | cut -d, -f2)
-osascript -e 'tell application "System Events" to tell process "Viareto" to get position of every button of entire contents of window 1' 2>&1 | head -2 | cut -c1-300
-t/hand at $((X + 60)) $((Y + 60)); sleep 2; got; said; spot
+LONG=abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890
+/usr/bin/open -a TextEdit; sleep 3; osascript -e 'tell application "System Events" to tell process "TextEdit" to keystroke "n" using command down'; sleep 2; front TextEdit; t/hand front
+compare() { python3 -c 'import sys,difflib
+a,b=sys.argv[1].lower(),sys.argv[2].lower().replace("\n","")
+print("    typed %d, arrived %d, missing %r" % (len(a), len(b), "".join(x[2] for x in difflib.ndiff(a,b) if x[0]=="-")))' "$1" "$(text)"; }
+for round in 1 2 3; do
+echo "== a program opens a link while the user types, round $round"
+front TextEdit; empty; agent 1.5 $V "https://ask.example/one"; t/hand type "$LONG" 80; sleep 1; said; t/hand front; compare "$LONG"; [ $round = 1 ] && screencapture -x pics/01-quiet.png; got; at 506 65; got
+done
+echo "== a click beside the browsers gives the keyboard, and 6 chooses"
+front TextEdit; empty; agent 0 $V "https://ask.example/two"; sleep 3; key 22 2; got; at 340 148 1; screencapture -x pics/02-clicked.png; t/hand front; key 22 2; got; said; t/hand front
 echo "== a rule opens the link of a program"
-front TextEdit; empty; agent 1.5 $V "https://rule.example/"; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890" 80; sleep 2; got; said; t/hand front; echo "    typed 36, the text has $(text | tr -d '\n' | wc -c)"
+front TextEdit; empty; agent 1.5 $V "https://rule.example/"; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890" 80; sleep 2; got; said; t/hand front; compare abcdefghijklmnopqrstuvwxyz1234567890
 echo "== the same in the background"
-front TextEdit; empty; agent 1.5 $V "https://behind.example/"; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890" 80; sleep 2; got; said; t/hand front; echo "    typed 36, the text has $(text | tr -d '\n' | wc -c)"
-echo "== a command that the user types in the terminal"
+front TextEdit; empty; agent 1.5 $V "https://behind.example/"; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890" 80; sleep 2; got; said; t/hand front; compare abcdefghijklmnopqrstuvwxyz1234567890
 /usr/bin/open -a Terminal; sleep 6; front Terminal
-t/hand type "/usr/bin/open -a $V https://ask.example/typed" 15; key 36 3; said; screencapture -x pics/04-typed.png; key 18 3; got; said
-front Terminal; for i in 1 2 3; do t/hand type "/usr/bin/open -a $V https://rule.example/$i" 15; key 36 3; front Terminal; done; said; got
-echo "== an agent in the terminal, while the user types there"
+for i in 1 2 3 4; do
+echo "== a command that the user types in the terminal, $i"
+front Terminal; t/hand type "/usr/bin/open -a $V https://ask.example/typed$i" 15; key 36 3; said; [ $i = 1 ] && screencapture -x pics/04-typed.png; key 22 2; got; done
+echo "== a command that takes two seconds"; front Terminal; t/hand type "sleep 2; /usr/bin/open -a $V https://ask.example/slow" 15; key 36 5; said; key 22 2; got
+printf '#!/bin/sh\nsleep 2; /usr/bin/open -a %s https://ask.example/script\nsleep 1\n' $V > t/script.sh; chmod +x t/script.sh
+echo "== a script that opens a link"; front Terminal; t/hand type "$W/t/script.sh" 15; key 36 5; said; key 22 2; got
 cat > t/agent.py <<'P'
 import subprocess, sys, time
-time.sleep(3)
+time.sleep(4)
 subprocess.Popen(["/bin/sh", "-c", "/usr/bin/open -a /Applications/Viareto.app " + sys.argv[1]], start_new_session=sys.argv[2] == "own", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
-time.sleep(6)
+end = time.time() + 5
+import select
+while time.time() < end:
+    if select.select([sys.stdin], [], [], 0.2)[0]: sys.stdin.readline()
 P
-front Terminal; t/hand type "clear; python3 $W/t/agent.py https://ask.example/agent own" 10; key 36 0.2; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890" 80; screencapture -x pics/05-agent.png; said; t/hand front; got; spot
-P=$(spot | tr -d ' '); X=$(echo $P | cut -d, -f1); Y=$(echo $P | cut -d, -f2); t/hand at $((X + 60)) $((Y + 60)); sleep 2; got; sleep 4
-front Terminal; key 36; t/hand type "clear; python3 $W/t/agent.py https://ask.example/same same" 10; key 36 5; screencapture -x pics/06-same.png; said; t/hand front; key 53 1; key 53 1
-osascript -e 'tell application "Terminal" to get contents of window 1' | tail -5 | cut -c1-200
-screencapture -x pics/end.png; ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -3; exit 0
+cat > t/reader.py <<'P'
+# Reads every key, as the window of an agent does.
+import os, subprocess, sys, termios, tty, select, time
+old = termios.tcgetattr(0); tty.setcbreak(0); start = time.time(); sent = False; text = ""
+while time.time() - start < 11:
+    if select.select([0], [], [], 0.1)[0]: text += os.read(0, 100).decode()
+    if not sent and time.time() - start > 4:
+        sent = True; subprocess.Popen(["/bin/sh", "-c", "/usr/bin/open -a /Applications/Viareto.app " + sys.argv[1]], start_new_session=sys.argv[2] == "own", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+termios.tcsetattr(0, termios.TCSADRAIN, old); open("/tmp/reader.txt", "w").write(text)
+P
+for how in own same; do for i in 1 2; do
+echo "== an agent in the terminal, session: $how, $i, while the user types there"
+front Terminal; t/hand type "clear; python3 $W/t/reader.py https://ask.example/agent$i $how" 10; key 36 1; t/hand type "$LONG" 80; screencapture -x pics/05-agent-$how.png; said; t/hand front; sleep 6; echo "    typed 72, the agent has $(wc -c < /tmp/reader.txt)"; got; at 506 65; got
+done; done
+t/hand front; screencapture -x pics/end.png; ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -3; exit 0
