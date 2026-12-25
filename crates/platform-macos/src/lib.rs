@@ -20,9 +20,10 @@ mod native;
 pub mod share;
 
 use std::fmt;
+use std::path::Path;
 
 use objc2::MainThreadMarker;
-use viareto_ui_model::{Frame, Key, Picker, Shell, Shortcut, Signal, Surface};
+use viareto_ui_model::{Frame, Key, Notice, Picker, Shell, Shortcut, Signal, Surface};
 
 /// Drives the shell without anything on the screen, for the tests.
 #[cfg(feature = "probe")]
@@ -58,6 +59,26 @@ impl Shell for MacShell {
     fn claim_links(&self) -> bool {
         native::on_main(native::claim_links);
         true
+    }
+
+    fn give_links_to(&self, app: &Path) -> bool {
+        let app = app.to_owned();
+        native::on_main(move |mtm| native::give_links_to(&app, mtm));
+        true
+    }
+
+    fn ask_for_notices(&self) {
+        native::on_main(native::ask_for_notices);
+    }
+
+    fn notify(&self, notice: &Notice) {
+        let notice = notice.clone();
+        native::on_main(move |mtm| native::notify(notice, mtm));
+    }
+
+    fn withdraw(&self, notice: &Key) {
+        let notice = notice.clone();
+        native::on_main(move |mtm| native::withdraw(&notice, mtm));
     }
 
     fn listen(&self, shortcuts: &[(Key, Shortcut)]) {

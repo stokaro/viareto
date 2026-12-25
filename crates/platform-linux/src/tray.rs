@@ -26,7 +26,7 @@ const SURFACE: Surface = Surface::TrayMenu;
 /// answers the panel.
 #[derive(Clone, Debug, PartialEq)]
 struct Look {
-    icon: Sent,
+    icon: images::Item,
     icons: String,
     label: String,
     lines: Vec<Line>,
@@ -173,6 +173,17 @@ impl ksni::Tray for Look {
         self.icon.name.clone()
     }
 
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        let pictures = self.icon.pictures.iter();
+        pictures
+            .map(|(side, data)| ksni::Icon {
+                width: *side,
+                height: *side,
+                data: data.clone(),
+            })
+            .collect()
+    }
+
     fn icon_theme_path(&self) -> String {
         self.icons.clone()
     }
@@ -286,7 +297,7 @@ pub fn show(frame: Frame, token: Option<String>) {
         return;
     };
     let look = tray.visible.then(|| Look {
-        icon: images::sent(Some(&tray.icon), None),
+        icon: images::item(&tray.icon, tray.is_marked),
         icons: images::folder().to_string_lossy().into_owned(),
         label: tray.label.clone(),
         lines: lines(&tray.entries),

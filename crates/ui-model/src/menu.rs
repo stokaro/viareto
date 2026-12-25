@@ -7,12 +7,32 @@ use crate::{Badge, Icon, Key, Modifier, Shortcut, Tone};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Tray {
     pub icon: Icon,
+    /// A small mark on the icon, because something is wrong. The menu says
+    /// what it is.
+    pub is_marked: bool,
     /// The tooltip, and the name for a screen reader.
     pub label: String,
     /// The user can hide the icon.
     pub visible: bool,
     pub entries: Vec<Entry>,
 }
+
+/// The dot on the icon of a [`Tray`] that is marked, in parts of the side of
+/// the picture. Around it the picture is empty, so that the dot stays apart in
+/// one color too.
+pub struct Mark {
+    /// The middle, from the left and from the top.
+    pub middle: (f64, f64),
+    pub radius: f64,
+    /// The radius of the empty part.
+    pub free: f64,
+}
+
+pub const MARK: Mark = Mark {
+    middle: (0.825, 0.7875),
+    radius: 0.1625,
+    free: 0.225,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Entry {

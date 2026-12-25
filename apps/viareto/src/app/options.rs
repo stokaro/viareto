@@ -71,6 +71,8 @@ const CLEAR_HISTORY: &str = "clear-history";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
 const WELCOME: &str = "show-welcome";
+pub const WARN: &str = "warn-default";
+const GIVE_BACK: &str = "give-back";
 
 // The dialogs.
 const APP_FILE: &str = "app-file";
@@ -79,6 +81,7 @@ const DELETE: &str = "delete";
 const HOST: &str = "host";
 const ADD: &str = "add";
 const REMOVE_RULES: &str = "remove-rules";
+const GIVE: &str = "give";
 pub const CLOSE: &str = "close";
 
 /// The options for what the user copies, a section on the page [`LINKS`].
@@ -282,6 +285,10 @@ pub enum Wish {
     Nothing,
     Change(Edit),
     BecomeDefault,
+    /// Asks the user before [`Wish::GiveBack`], with the names of the browsers.
+    AskToGiveBack,
+    /// Gives the links to the browsers from before, to remove Viareto.
+    GiveBack,
     StartAtLogin(bool),
     DeleteAll,
     ClearHistory,
@@ -314,6 +321,8 @@ fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
 
 enum Open {
     DeleteAll,
+    /// The names of the browsers that get the links back.
+    GiveBack(Vec<String>),
     /// The history is off now and still has this many links.
     History(usize),
     /// The app for the links of a service.
@@ -332,6 +341,16 @@ enum Open {
         title: &'static str,
         text: String,
     },
+}
+
+/// What the desktop can show.
+#[derive(Clone, Copy, Debug)]
+pub struct Desktop<'a> {
+    pub platform: Platform,
+    /// Whether there is a place for the icon.
+    pub has_tray: bool,
+    /// Why there are no notices.
+    pub no_notices: Option<&'a str>,
 }
 
 /// What the window knows beside the settings.
@@ -379,6 +398,11 @@ impl Window {
     /// The user has turned the history off, and it still has links.
     pub fn ask_about_history(&mut self, count: usize) {
         self.open = Some(Open::History(count));
+    }
+
+    /// Asks whether these browsers get the links back.
+    pub fn ask_to_give_back(&mut self, names: Vec<String>) {
+        self.open = Some(Open::GiveBack(names));
     }
 
     /// Shows the rules from a file on their page.
@@ -430,9 +454,9 @@ impl Window {
         seen: &Seen,
         attempt: &Attempt,
         shortcuts: &Shortcuts,
-        platform: Platform,
-        has_tray: bool,
+        desktop: Desktop<'_>,
     ) -> (Content, Option<Dialog>) {
+        let platform = desktop.platform;
         let form = Form {
             title: "Settings".to_owned(),
             page: self.page.clone(),
@@ -444,7 +468,7 @@ impl Window {
                         GENERAL => (
                             "General",
                             Symbol::Settings,
-                            general(settings, seen, attempt, platform, has_tray),
+                            general(settings, seen, attempt, desktop),
                         ),
                         BROWSERS => (
                             "Browsers",
@@ -704,6 +728,10 @@ impl Window {
             }
             Change::Pressed(_) => self.pressed(key.as_str(), settings),
             Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
+            Change::Switched(on) if key.as_str() == WARN => {
+                let on = *on;
+                self::change(move |settings| settings.default_browser.warn = on)
+            }
             Change::Switched(on) if key.as_str() == RUN_SCRIPT => {
                 let on = *on;
                 self::change(move |settings| settings.links.run_script = on)
@@ -843,6 +871,11 @@ impl Window {
             }
             SEND_TEST_LINK if self.diagnostics.begin_test() => return Wish::SendTestLink,
             DELETE_DATA => self.open = Some(Open::DeleteAll),
+            GIVE_BACK => return Wish::AskToGiveBack,
+            GIVE => {
+                self.open = None;
+                return Wish::GiveBack;
+            }
             ADD_HOST => {
                 self.open = Some(Open::Host {
                     typed: String::new(),
@@ -892,7 +925,7 @@ impl Window {
         Wish::Nothing
     }
 
-    fn turn_to(&mut self, page: &str) -> Wish {
+    pub fn turn_to(&mut self, page: &str) -> Wish {
         let is_new = self.page.as_str() != page;
         self.page = page.into();
         self.refused.clear();
@@ -953,9 +986,13 @@ fn general(
     settings: &Settings,
     seen: &Seen,
     attempt: &Attempt,
-    platform: Platform,
-    has_tray: bool,
+    desktop: Desktop<'_>,
 ) -> Vec<Section> {
+    let Desktop {
+        platform,
+        has_tray,
+        no_notices,
+    } = desktop;
     let mut rows = Vec::new();
     if let Some(state) = seen.at_login {
         rows.push(start_at_login(state, platform));
@@ -1004,10 +1041,20 @@ fn general(
     if has_tray {
         rows.extend(toggles(GENERAL, settings, platform));
     }
-    vec![
-        Section::new(registration::rows(seen, attempt, platform)),
-        Section::new(rows),
-    ]
+    let mut default = registration::rows(seen, attempt, platform);
+    if is_built("routing.default-lost", platform) {
+        let warns = settings.default_browser.warn;
+        let mut row = Row::new(
+            WARN,
+            "Warn when another app becomes the default browser",
+            Control::Switch(warns),
+        )
+        .help("Shows one notice and marks the icon. Viareto never changes the default browser by itself.")
+        .words(&["notification", "notice", "lost", "change"]);
+        row.problem = no_notices.filter(|_| warns).map(str::to_owned);
+        default.push(row);
+    }
+    vec![Section::new(default), Section::new(rows)]
 }
 
 pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
@@ -1057,6 +1104,13 @@ fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> 
 
 fn advanced(settings: &Settings, platform: Platform) -> Vec<Section> {
     let options = Section::new(toggles(ADVANCED, settings, platform));
+    let removal = Row::new(
+        "removal",
+        "Before you remove Viareto",
+        Control::Buttons(vec![Button::new(GIVE_BACK, "Give the Links Back…")]),
+    )
+    .help("The browser from before gets the links again, and Viareto does not start at login any more.")
+    .words(&["uninstall", "default", "browser", "delete"]);
     let data = Section::new(vec![
         Row::new(
             "data",
@@ -1076,7 +1130,7 @@ fn advanced(settings: &Settings, platform: Platform) -> Vec<Section> {
         )
         .words(&["help", "contact", "bug"]),
     ]);
-    vec![options, data]
+    vec![options, Section::new(vec![removal]), data]
 }
 
 fn edit_rules(edit: impl FnOnce(&mut Vec<Rule>) + 'static) -> Wish {
@@ -1093,6 +1147,15 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
             tone: Tone::Warning,
             buttons: vec![
                 Button::new(DELETE, "Delete Everything").role(ButtonRole::Destructive),
+                cancel(),
+            ],
+        }),
+        Open::GiveBack(names) => Dialog::Alert(Alert {
+            title: "Give the links back?".to_owned(),
+            text: gives_back(names, platform),
+            tone: Tone::Info,
+            buttons: vec![
+                Button::new(GIVE, "Give Back").role(ButtonRole::Default),
                 cancel(),
             ],
         }),
@@ -1156,6 +1219,33 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
             Dialog::Sheet(rules::preview(import, settings, seen, platform, cancel()))
         }
         Open::Failed { title, text } => failure(title, text),
+    }
+}
+
+/// What happens to the links when Viareto gives them back.
+fn gives_back(names: &[String], platform: Platform) -> String {
+    let who = names.join(" and ");
+    let then = "You can remove Viareto afterwards. Your rules and settings stay until you delete \
+                them.";
+    match platform {
+        _ if names.is_empty() && platform == Platform::Linux => {
+            format!("No other browser is known, so the desktop chooses the next one. {then}")
+        }
+        Platform::Linux => format!("The links go to {who}. {then}"),
+        Platform::Macos if names.is_empty() => {
+            format!("No other browser is known. macOS chooses one when Viareto is gone. {then}")
+        }
+        Platform::Macos => {
+            format!("The links go to {who}, and macOS asks you to confirm it. {then}")
+        }
+        Platform::Windows if names.is_empty() => format!(
+            "Viareto leaves the list of browsers, and Windows asks at the next link which one \
+             to use. {then}"
+        ),
+        Platform::Windows => format!(
+            "Viareto leaves the list of browsers, and Windows asks at the next link which one \
+             to use. Before Viareto it was {who}. {then}"
+        ),
     }
 }
 
@@ -1631,8 +1721,11 @@ mod tests {
                 &seen,
                 &Attempt::None,
                 &Shortcuts::default(),
-                platform,
-                true,
+                Desktop {
+                    platform,
+                    has_tray: true,
+                    no_notices: None,
+                },
             ) else {
                 panic!("the settings are a form");
             };

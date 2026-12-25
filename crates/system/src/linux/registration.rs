@@ -9,7 +9,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use viareto_core::browsers;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };
@@ -220,14 +219,28 @@ impl Registrar {
     }
 
     fn current(&self) -> DefaultBrowser {
-        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
-        let http = self.system.default_app(HTTP).map(AppId::new);
-        let https = self.system.default_app(HTTPS).map(AppId::new);
         DefaultBrowser {
-            http: is_viareto(&http),
-            https: is_viareto(&https),
-            current: https,
+            http: self.system.default_app(HTTP).map(AppId::new),
+            https: self.system.default_app(HTTPS).map(AppId::new),
         }
+    }
+
+    /// Names the apps from before behind Viareto. A desktop takes the first app
+    /// of the list that is installed, so they are the default ones again when
+    /// somebody removes the package and nothing else.
+    fn keep_second(&self, before: &[(&str, Option<String>)]) -> Result<(), PortError> {
+        let list = self.own_list()?;
+        let text = fs::read_to_string(&list).unwrap_or_default();
+        let mut changed = text.clone();
+        for (kind, app) in before {
+            if let Some(app) = app.as_ref().filter(|app| *app != NAME) {
+                changed = mimeapps::with_second(&changed, kind, ENTRY, &format!("{app}.desktop"));
+            }
+        }
+        if changed == text {
+            return Ok(());
+        }
+        replace(&list, &changed)
     }
 
     /// Lets the desktop's tool set the default, because Plasma keeps a
@@ -400,6 +413,10 @@ impl Registration for Registrar {
                 "xdg-settings set default-web-browser {ENTRY}"
             )));
         }
+        let before: Vec<_> = KINDS
+            .iter()
+            .map(|kind| (*kind, self.system.default_app(kind)))
+            .collect();
         let own = self.own_entry()?;
         if self.is_packaged() {
             // The entry of the package is in charge. One from before it would
@@ -439,6 +456,8 @@ impl Registration for Registrar {
                 replace(&list, &mimeapps::with_default(&text, kinds, ENTRY))?;
             }
         }
+        // Without it only the way back is less sure.
+        let _ = self.keep_second(&before);
         if self.current().is_viareto() {
             Ok(NextStep::Done)
         } else {
@@ -449,11 +468,8 @@ impl Registration for Registrar {
         }
     }
 
-    fn remove(&self, successor: Option<&AppId>) -> Result<(), PortError> {
-        let was_default = self
-            .system
-            .default_app(HTTPS)
-            .is_some_and(|app| ENTRY.strip_suffix(".desktop") == Some(app.as_str()));
+    fn remove(&self, successors: &DefaultBrowser) -> Result<(), PortError> {
+        let had = self.current();
         self.remove_own_files()?;
         for list in &self.system.lists {
             let Ok(text) = fs::read_to_string(list) else {
@@ -465,13 +481,24 @@ impl Registration for Registrar {
                 replace(list, &left)?;
             }
         }
-        if let Some(successor) = successor.filter(|_| was_default) {
-            let entry = format!("{successor}.desktop");
-            self.tell_desktop(&entry);
-            if self.system.default_app(HTTPS).as_deref() != Some(successor.as_str()) {
+        if had.is_viareto()
+            && successors.http == successors.https
+            && let Some(successor) = &successors.https
+        {
+            self.tell_desktop(&format!("{successor}.desktop"));
+        }
+        for (had, successor, kinds) in [
+            (had.has_http(), &successors.http, &KINDS[..1]),
+            (had.has_https(), &successors.https, &KINDS[1..]),
+        ] {
+            let Some(successor) = successor.as_ref().filter(|_| had) else {
+                continue;
+            };
+            if self.system.default_app(kinds[0]).as_deref() != Some(successor.as_str()) {
                 let list = self.own_list()?;
                 let text = fs::read_to_string(&list).unwrap_or_default();
-                replace(&list, &mimeapps::with_default(&text, KINDS, &entry))?;
+                let entry = format!("{successor}.desktop");
+                replace(&list, &mimeapps::with_default(&text, kinds, &entry))?;
             }
         }
         Ok(())
@@ -557,11 +584,18 @@ mod tests {
         let Desk { folder, registrar } = desk();
         let list = folder.path().join("home/.config/mimeapps.list");
         let before = fs::read_to_string(&list).unwrap();
-        assert_eq!(status(&registrar).current, Some("firefox".into()));
+        assert_eq!(status(&registrar).https, Some("firefox".into()));
 
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
         let now = status(&registrar);
         assert!(now.is_viareto(), "{now:?}");
+        // When only the entry goes, the browser from before is there again.
+        let own = registrar.own_entry().unwrap();
+        let away = own.with_extension("away");
+        fs::rename(&own, &away).unwrap();
+        assert_eq!(status(&registrar).http, Some("firefox".into()));
+        assert_eq!(status(&registrar).https, Some("firefox".into()));
+        fs::rename(&away, &own).unwrap();
         // The entry starts this program with one link after the switch.
         let entry = registrar
             .system
@@ -600,10 +634,10 @@ mod tests {
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
         assert_eq!(fs::read_to_string(&list).unwrap(), changed);
 
-        registrar.remove(None).unwrap();
+        registrar.remove(&DefaultBrowser::default()).unwrap();
         assert!(!types.exists());
         assert!(!icon.exists());
-        assert_eq!(status(&registrar).current, Some("firefox".into()));
+        assert_eq!(status(&registrar).https, Some("firefox".into()));
         assert_eq!(
             fs::read_to_string(&list)
                 .unwrap()
@@ -641,7 +675,7 @@ mod tests {
             panic!("{:?}", look());
         };
         assert!(why.ends_with("My Viareto/viareto is gone"), "{why}");
-        registrar.remove(None).unwrap();
+        registrar.remove(&DefaultBrowser::default()).unwrap();
         assert_eq!(look(), (Registered::No, false));
     }
 
@@ -723,7 +757,7 @@ mod tests {
         assert!(!entry.contains("DBusActivatable"), "{entry}");
 
         replace(&file, "old").unwrap();
-        registrar.remove(None).unwrap();
+        registrar.remove(&DefaultBrowser::default()).unwrap();
         assert!(!file.exists());
 
         registrar.program = "/opt/it's/viareto".into();
@@ -734,10 +768,16 @@ mod tests {
     fn the_browser_the_user_works_with_follows() {
         let Desk { folder, registrar } = desk();
         fs::remove_file(folder.path().join("home/.config/mimeapps.list")).unwrap();
-        assert_eq!(status(&registrar).current, None);
+        assert_eq!(status(&registrar).https, None);
         registrar.request().unwrap();
-        registrar.remove(Some(&"chromium".into())).unwrap();
-        assert_eq!(status(&registrar).current, Some("chromium".into()));
+        registrar
+            .remove(&DefaultBrowser {
+                http: Some("firefox".into()),
+                https: Some("chromium".into()),
+            })
+            .unwrap();
+        assert_eq!(status(&registrar).http, Some("firefox".into()));
+        assert_eq!(status(&registrar).https, Some("chromium".into()));
         // Another browser knows nothing about the commands.
         assert_eq!(registrar.system.default_app(OWN), None);
     }
@@ -782,7 +822,7 @@ mod tests {
         assert_eq!(mode & 0o777, 0o755);
         let text = fs::read_to_string(&program).unwrap();
         assert!(text.contains(&format!("exec '{}'", registrar.program.display())));
-        registrar.remove(None).unwrap();
+        registrar.remove(&DefaultBrowser::default()).unwrap();
         assert!(!menu.exists());
     }
 
@@ -815,7 +855,7 @@ mod tests {
         .unwrap();
         assert_eq!(registrar.request().unwrap(), NextStep::Done);
         assert!(!registrar.own_entry().unwrap().exists());
-        registrar.remove(None).unwrap();
+        registrar.remove(&DefaultBrowser::default()).unwrap();
         assert!(packaged.exists());
         assert!(!status(&registrar).is_viareto());
     }
@@ -828,7 +868,7 @@ mod tests {
             format!("[Default Applications]\n{HTTPS}=chromium.desktop\n"),
         )
         .unwrap();
-        assert_eq!(status(&registrar).current, Some("chromium".into()));
+        assert_eq!(status(&registrar).https, Some("chromium".into()));
         assert!(matches!(
             registrar.request().unwrap(),
             NextStep::Command(command) if command.contains(ENTRY)

@@ -31,6 +31,7 @@ const LOOK: TimeSpan = TimeSpan::from_millis(50);
 #[derive(Clone, Debug, PartialEq)]
 struct Drawn {
     icon: Icon,
+    is_marked: bool,
     label: String,
     side: u32,
     ink: [u8; 3],
@@ -402,11 +403,12 @@ fn watch_keys_of(menu: &MenuFlyout, presenter: &MenuFlyoutPresenter) -> Result<(
 
 /// Draws the icon again when the task bar has changed.
 fn redraw() -> Result<()> {
-    let (icon, label, is_visible, ear, drawn) = match with(|state| {
+    let (icon, is_marked, label, is_visible, ear, drawn) = match with(|state| {
         let item = state.tray.as_ref()?;
         let tray = tray_of(&item.frame)?;
         Some((
             tray.icon.clone(),
+            tray.is_marked,
             tray.label.clone(),
             tray.visible,
             item.ear,
@@ -419,6 +421,7 @@ fn redraw() -> Result<()> {
     let Some(ear) = ear else { return Ok(()) };
     let wanted = is_visible.then(|| Drawn {
         icon,
+        is_marked,
         label,
         side: bar::side(),
         ink: bar::ink(),
@@ -428,7 +431,7 @@ fn redraw() -> Result<()> {
     }
     match &wanted {
         Some(wanted) => {
-            let pixels = images::on_bar(&wanted.icon, wanted.side, wanted.ink)?;
+            let pixels = images::on_bar(&wanted.icon, wanted.is_marked, wanted.side, wanted.ink)?;
             bar::show(ear, &wanted.label, &pixels)?;
         }
         None => bar::hide(),

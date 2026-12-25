@@ -18,7 +18,7 @@ While the application runs, it listens for links in a folder of its own, with th
 
 `viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder. The files of an application that runs stay until it ends.
 
-`memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and the default browser from before Viareto. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
+`memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and for http and https whether Viareto had the links when it looked last and which browser had them before. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
 
 On macOS and Linux only the user can read the files.
 
@@ -47,6 +47,7 @@ Removing the application or its package leaves the settings, so that a later ins
     "open_copied_alternative": null
   },
   "history": { "keep": false },
+  "default_browser": { "warn": true },
   "rules": [
     {
       "id": "5f0c",
@@ -84,6 +85,8 @@ Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) 
 `shortcuts` has the keys that work [in every app](interface.md#the-shortcuts). `modifiers` are `shift`, `control`, `alt` and `meta`, where `meta` is Command on macOS. `key` is a place on the keyboard by its name in the W3C's list, <https://www.w3.org/TR/uievents-code/>, such as `KeyQ` for the key right of Tab in every layout. On Wayland the desktop has the keys, and Viareto does not read this part.
 
 `history.keep` turns the [history](#the-history) on. It is off by default.
+
+`default_browser.warn` shows [a notice](interface.md#when-another-app-takes-the-links) when another app becomes the default browser. It is on by default.
 
 The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time. A sandbox on Linux hides that list, so there Viareto keeps the last answer of the desktop, as an entry in the `autostart` folder of its own configuration.
 

@@ -23,6 +23,8 @@ probe = [
 viareto-ui-model.workspace = true
 windows = { workspace = true, features = [
     "ApplicationModel_DataTransfer",
+    "Data_Xml_Dom",
+    "UI_Notifications",
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dwm",

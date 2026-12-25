@@ -448,8 +448,32 @@ fn parent(process: i32) -> Option<i32> {
 /// Asks for http first and for https after the user agreed. A refusal would
 /// bring the question a second time otherwise.
 pub fn claim_links(_: MainThreadMarker) {
-    ask_for("http", || {
-        on_main(|_| ask_for("https", || on_main(|_| report(Signal::Claimed(Ok(()))))));
+    let bundle = NSBundle::mainBundle();
+    if bundle.bundleIdentifier().is_none() {
+        report(Signal::Claimed(Err(
+            "macOS makes only an app bundle the default browser. This program runs without one."
+                .to_owned(),
+        )));
+        return;
+    }
+    if let Some(path) = bundle.bundleURL().path() {
+        ask_for_both(PathBuf::from(path.to_string()));
+    }
+}
+
+/// Asks the same for another app.
+pub fn give_links_to(app: &Path, _: MainThreadMarker) {
+    ask_for_both(app.to_owned());
+}
+
+fn ask_for_both(app: PathBuf) {
+    ask_for(&app.clone(), "http", move || {
+        let app = app.clone();
+        on_main(move |_| {
+            ask_for(&app, "https", || {
+                on_main(|_| report(Signal::Claimed(Ok(()))));
+            });
+        });
     });
 }
 
@@ -470,15 +494,7 @@ fn answer(error: &NSError) -> Result<(), String> {
     }
 }
 
-fn ask_for(scheme: &str, then: fn()) {
-    let bundle = NSBundle::mainBundle();
-    if bundle.bundleIdentifier().is_none() {
-        report(Signal::Claimed(Err(
-            "macOS makes only an app bundle the default browser. This program runs without one."
-                .to_owned(),
-        )));
-        return;
-    }
+fn ask_for(app: &Path, scheme: &str, then: impl Fn() + 'static) {
     let done = RcBlock::new(move |error: *mut NSError| {
         // SAFETY: the system passes null or an error that lives for the call.
         match unsafe { error.as_ref() } {
@@ -492,7 +508,7 @@ fn ask_for(scheme: &str, then: fn()) {
     let scheme: Retained<NSString> = text(scheme);
     NSWorkspace::sharedWorkspace()
         .setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(
-            &bundle.bundleURL(),
+            &NSURL::fileURLWithPath(&text(&app.to_string_lossy())),
             &scheme,
             Some(&done),
         );

@@ -11,10 +11,10 @@ use viareto_core::browsers;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };
-use viareto_core::target::AppId;
-use windows_registry::CURRENT_USER;
+use windows_registry::{CURRENT_USER, Key};
 
 use super::{System, ffi};
+use crate::role::RoleChanges;
 
 /// The name of the registration, and Viareto's identity as a browser.
 const NAME: &str = "Viareto";
@@ -22,11 +22,14 @@ const CLIENT: &str = r"Software\Clients\StartMenuInternet\Viareto";
 const APPS: &str = r"Software\RegisteredApplications";
 /// Every value of the registration: the key, the name and the text. The
 /// installer writes the same ones, so they are in a file. In it `@PROGRAM@` is
-/// the path of the program. The last value makes the registration count.
+/// the path of the program, and `@FOLDER@` the folder with it. The last value
+/// makes the registration count.
 ///
 /// Windows finds the program for `viareto:` by the class with the name of the
 /// scheme, and the one for a file with rules by its ending. Nothing else opens
-/// these two, so the user has no choice to make.
+/// these two, so the user has no choice to make. The class of the application
+/// gives its notices a name and an icon, which Windows does not take from a
+/// program.
 const VALUES: &str = include_str!("../../windows/registration.json");
 /// The keys that are Viareto's alone.
 const OWN_KEYS: &[&str] = &[
@@ -35,6 +38,7 @@ const OWN_KEYS: &[&str] = &[
     r"Software\Classes\ViaretoRules",
     r"Software\Classes\viareto",
     r"Software\Classes\.viareto-rules",
+    r"Software\Classes\AppUserModelId\Stokaro.Viareto",
     CLIENT,
 ];
 
@@ -42,9 +46,13 @@ const SETTINGS: &str = "ms-settings:defaultapps?registeredAppUser=Viareto";
 
 /// The values for a program at this path.
 fn values(program: &str) -> Vec<(String, String, String)> {
+    let folder = program.rsplit_once('\\').map_or("", |(folder, _)| folder);
     let values: Vec<(String, String, String)> =
         serde_json::from_str(VALUES).expect("the file with the registration is a list");
-    let filled = |text: String| text.replace("@PROGRAM@", program);
+    let filled = |text: String| {
+        text.replace("@PROGRAM@", program)
+            .replace("@FOLDER@", folder)
+    };
     let values = values.into_iter();
     values
         .map(|(key, name, text)| (key, name, filled(text)))
@@ -146,13 +154,9 @@ impl Registration for Registrar {
                 })
                 .map(|app| app.found.id.clone())
         };
-        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
-        let http = app("http");
-        let https = app("https");
         Ok(Availability::Available(DefaultBrowser {
-            http: is_viareto(&http),
-            https: is_viareto(&https),
-            current: https,
+            http: app("http"),
+            https: app("https"),
         }))
     }
 
@@ -203,10 +207,27 @@ impl Registration for Registrar {
     }
 
     /// Windows asks the user for another browser at the next link.
-    fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
+    fn remove(&self, _: &DefaultBrowser) -> Result<(), PortError> {
         self.delete()?;
         ffi::associations_changed();
         Ok(())
+    }
+}
+
+/// Where Windows keeps the user's choice for each scheme. Windows 11 24H2 has
+/// two of them for one scheme, and both are below this key.
+const CHOICES: &str = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations";
+
+struct Watch(Key);
+
+/// Tells when somebody may have changed the default browser.
+pub fn role_changes() -> Result<Box<dyn RoleChanges>, PortError> {
+    Ok(Box::new(Watch(CURRENT_USER.open(CHOICES).map_err(failed)?)))
+}
+
+impl RoleChanges for Watch {
+    fn wait(&mut self) -> Result<(), PortError> {
+        ffi::wait_for_change(&self.0).map_err(failed)
     }
 }
 
@@ -220,7 +241,7 @@ mod tests {
 
     #[test]
     fn the_file_fits_the_program() {
-        let values = values("PROGRAM");
+        let values = values(r"FOLDER\PROGRAM");
         let text = |key: &str, name: &str| {
             let mut found = values
                 .iter()
@@ -229,13 +250,15 @@ mod tests {
             assert!(found.next().is_none(), "{key} {name}");
             value
         };
-        let open = format!(r#""PROGRAM" {OPEN_SWITCH} "%1""#);
+        let open = format!(r#""FOLDER\PROGRAM" {OPEN_SWITCH} "%1""#);
         for class in ["ViaretoURL", "ViaretoHTML", "ViaretoRules", OWN_SCHEME] {
             let command = format!(r"Software\Classes\{class}\shell\open\command");
             assert_eq!(text(&command, ""), Some(open.as_str()), "{class}");
         }
         let ending = format!(r"Software\Classes\.{EXTENSION}");
         assert_eq!(text(&ending, ""), Some("ViaretoRules"));
+        let app = r"Software\Classes\AppUserModelId\Stokaro.Viareto";
+        assert_eq!(text(app, "IconUri"), Some(r"FOLDER\Viareto.ico"));
         assert_eq!(
             text(APPS, NAME),
             Some(format!(r"{CLIENT}\Capabilities").as_str())

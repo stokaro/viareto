@@ -13,6 +13,7 @@ use viareto_ui_model::{
 use crate::work::{self, Desk};
 
 mod clipboard;
+mod default_browser;
 mod diagnostics;
 mod history;
 mod log;
@@ -38,10 +39,10 @@ fn find_row<'a>(form: &'a Form, key: &str) -> Option<&'a Row> {
 }
 
 fn stands(is_viareto: bool, current: Option<&str>) -> Availability<DefaultBrowser> {
+    let app = if is_viareto { Some("viareto") } else { current };
     Availability::Available(DefaultBrowser {
-        http: is_viareto,
-        https: is_viareto,
-        current: current.map(Into::into),
+        http: app.map(Into::into),
+        https: app.map(Into::into),
     })
 }
 
@@ -82,6 +83,12 @@ struct Bench {
     /// What the application wants of a desktop that assigns the keys.
     wishes: Vec<KeysWish>,
     claims: usize,
+    /// The notices that the user can see.
+    notices: Vec<Notice>,
+    /// How often the user was asked whether Viareto may show notices.
+    asked_for_notices: usize,
+    /// What the shell was asked to give the links to.
+    given: Vec<(Option<PathBuf>, DefaultBrowser)>,
     quits: usize,
     /// Keeps jobs instead of doing them.
     hold: bool,
@@ -152,6 +159,9 @@ impl Bench {
             menus: 0,
             wishes: Vec::new(),
             claims: 0,
+            notices: Vec::new(),
+            asked_for_notices: 0,
+            given: Vec::new(),
             quits: 0,
             hold: false,
             held: Vec::new(),
@@ -217,6 +227,17 @@ impl Bench {
                 Effect::Do(job) if self.hold => self.held.push(job),
                 Effect::Do(job) => jobs.push(job),
                 Effect::Claim => self.claims += 1,
+                Effect::AskForNotices => self.asked_for_notices += 1,
+                Effect::Notify(notice) => {
+                    assert!(notice.buttons.len() <= 2, "{notice:?}");
+                    self.notices.retain(|shown| shown.key != notice.key);
+                    self.notices.push(notice);
+                }
+                Effect::Withdraw(key) => self.notices.retain(|shown| shown.key != key),
+                Effect::GiveBack { path, successors } => match self.app.platform {
+                    Platform::Macos => self.given.push((path, successors)),
+                    _ => jobs.push(Job::GiveBack(successors)),
+                },
                 Effect::Wake => self.wakes += 1,
                 Effect::Tidy(options) => self.tidy = options,
                 Effect::Listen(shortcuts) => listened = Some(shortcuts),
@@ -950,11 +971,7 @@ fn a_browser_starts_from_a_menu_of_its_own_where_no_held_key_is_known() {
 fn the_menu_shows_what_is_installed_when_it_opens() {
     let mut bench = Bench::new(|_| {});
     bench.system.browsers.borrow_mut().remove(0);
-    *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
-        http: true,
-        https: true,
-        current: None,
-    });
+    bench.default_browser(true, None);
     bench.signal(Signal::Opening(Surface::TrayMenu));
     let (keys, checked) = bench.commands();
     assert!(!keys.iter().any(|key| key.contains("firefox")));
@@ -1625,7 +1642,7 @@ fn the_default_browser_from_before_stays_known() {
     bench.default_browser(true, Some("viareto"));
     bench.signal(Signal::Opening(Surface::TrayMenu));
     let memory = Memory::read(bench.app.file.store());
-    assert_eq!(memory.browser_before, Some(AppId::new("safari")));
+    assert_eq!(memory.roles.before(), Some(&AppId::new("safari")));
 }
 
 #[test]
