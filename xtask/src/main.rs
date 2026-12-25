@@ -39,7 +39,8 @@ Usage: cargo xtask <command> [options]
                Install, use and remove them: on Linux in containers (needs docker), on macOS
                and Windows on this machine, which nobody may use then
   gui-capture  Take pictures of the windows into target/gui-capture: on Linux on the desktops
-               of new containers (needs docker), on Windows on this screen, which nobody may use
+               of new containers (needs docker), on Windows on this screen, which nobody may
+               use, with a check of the windows by Axe.Windows
   winget       Fill the files for winget from the installers in target/package
   extension    Make the store packages of the browser extension in target/extension
   windows-runtime

@@ -99,6 +99,8 @@ cargo test -p viareto-platform-windows --all-features --test shell -- try settin
 cargo test -p viareto-platform-windows --all-features --test shell -- pictures C:\pictures light
 ```
 
+`cargo xtask gui-capture` takes the same pictures and looks for mistakes with Axe.Windows, see [screenshots/README.md](../screenshots/README.md). With `VIARETO_TEST_CONTRAST` set, the pictures are taken in the contrast theme that Windows has at that time.
+
 The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows.
 
 `cargo test -p viareto --test application` starts the program itself with settings of its own, sends it clicks and looks at what reaches the browser. The browser is a copy of the test, registered under your account for that time. It needs `VIARETO_TEST_SCREEN` too.

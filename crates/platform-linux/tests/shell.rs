@@ -1110,8 +1110,12 @@ mod linux {
         bench.open(PICKER, Content::Picker(picker));
         bench.probe.wait(Duration::from_millis(200));
         let before = place(bench, &entry);
+        let holder = bench.probe.holder(PICKER);
+        assert!(holder.is_some());
         redraw(bench, &|picker| many(picker, 3));
         assert_eq!(place(bench, &entry), before);
+        // A screen reader does not read the entry again.
+        assert_eq!(bench.probe.holder(PICKER), holder);
 
         // A long list scrolls, and it stays where the user has it.
         redraw(bench, &|picker| many(picker, 50));
@@ -1134,6 +1138,41 @@ mod linux {
         assert_eq!(place(bench, "waiting/29"), line);
         assert_eq!(focused(bench).as_deref(), Some("waiting/29"));
         hand.point(700, 300);
+    }
+
+    fn a_further_link_replaces_no_control(bench: &mut Bench) {
+        let mut waiting = sample_waiting();
+        let list = waiting.waiting.take();
+        waiting.link = Some("https://links.example/".into());
+        bench.open(PICKER, Content::Picker(waiting.clone()));
+        bench.probe.wait(Duration::from_millis(200));
+        let holder = bench.probe.holder(PICKER);
+        assert!(holder.is_some());
+        for (link, list) in [(None, list), (waiting.link.clone(), None)] {
+            let picker = Picker {
+                link,
+                waiting: list,
+                ..waiting.clone()
+            };
+            let frame = bench.screen().update(Content::Picker(picker), None);
+            LinuxShell.show(&frame.expect("something changed").clone());
+            bench.probe.wait(Duration::from_millis(200));
+            assert_eq!(bench.probe.holder(PICKER), holder);
+        }
+
+        // The larger window gets a row for each.
+        let surface = Surface::Waiting;
+        bench.open(surface, samples::content(surface));
+        assert!(bench.probe.focus(surface, "link/2"));
+        let holder = bench.probe.holder(surface);
+        let mut form = bench.form();
+        let rows = &mut form.pages[0].sections[1].rows;
+        let mut row = rows[0].clone();
+        row.key = "link/99".into();
+        rows.push(row);
+        bench.update(form, None);
+        assert_eq!(bench.probe.holder(surface), holder);
+        assert!(bench.probe.focus(surface, "link/99"));
     }
 
     /// Return must choose the same entry for every link.
@@ -1900,7 +1939,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 33] = [
+        let tests: [(&str, Test); 34] = [
             ("the_samples_are_drawn", the_samples_are_drawn),
             ("a_page_is_chosen", a_page_is_chosen),
             ("tab_leaves_the_list_of_pages", tab_leaves_the_list_of_pages),
@@ -1938,6 +1977,10 @@ mod linux {
             ),
             ("the_picker_takes_the_keys", the_picker_takes_the_keys),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
+            (
+                "a_further_link_replaces_no_control",
+                a_further_link_replaces_no_control,
+            ),
             (
                 "a_further_link_moves_no_entry",
                 a_further_link_moves_no_entry,

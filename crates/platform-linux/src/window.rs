@@ -399,8 +399,9 @@ impl Rows {
                 _ => None,
             };
             let is_same_page = was.as_ref() == Some(&form.page);
-            let shape = form::shape(&page.sections);
-            if !is_same_page || self.body.as_ref().is_none_or(|body| body.shape != shape) {
+            let sections = &page.sections;
+            let fits = |body: &mut Body| body.shape == form::shape(sections) || body.grow(sections);
+            if !is_same_page || !self.body.as_mut().is_some_and(fits) {
                 // The focus and the place stay when only a row came or went.
                 let focus = Focus::of(window).filter(|_| is_same_page);
                 let place = self.body.as_ref().filter(|_| is_same_page);

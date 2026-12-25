@@ -10,8 +10,8 @@ What each window does with the keyboard alone, with a screen reader, in the cont
 - A button that shows only a sign has a name that says what it belongs to, such as "Clear: Menu".
 - Another page of the settings must not take the keyboard away. On macOS the first control of the new page gets it, as when a window opens, unless the user is in the toolbar. On Linux Tab goes from the list of the pages into the page, and the arrow keys go through the pages.
 - A window that nobody sees needs a title too when it can have the keyboard, such as the one behind the menu on Windows.
-- What happens without a change of the focus has to be said: a further link that waits, and the new place of a line that the user has moved. The application sends the words with `Shell::say`. On macOS they come from the application and not from the window, because macOS 15 ignores a window there. On Linux every question has a window of its own, because Orca does not know one that was hidden and comes back.
-- A control that the user is on stays the same one when something beside it changes. A screen reader reads a new control again.
+- What happens without a change of the focus has to be said: a further link that waits, and the new place of a line that the user has moved. The application sends the words with `Shell::say`. On macOS they come from the application and not from the window, as the documentation of the system wants it. On Linux every question has a window of its own, because Orca does not know one that was hidden and comes back.
+- A control that the user is on stays the same one when a link comes. A screen reader reads a new control again, and VoiceOver on macOS 15 then drops the words about the link.
 - A width or a height that has text in it follows the text size of the system: `ui::text_scale` on Windows and `field::scaled` on Linux. A window is never larger than the screen, and scrolls then.
 - A color is never the only sign. An error has words, a switch has a position, and the entry with the focus has a frame. In a contrast theme only the colors of the theme are used.
 
@@ -21,7 +21,7 @@ The real application was tried from 23 to 25 December 2026, with the keys of the
 
 The columns:
 
-- **Keyboard.** Every control was reached and used with keys, and the focus was visible. The order is the one on the screen.
+- **Keyboard.** Every control was reached with keys, in the order on the screen, and the focus was visible.
 - **Reader.** The screen reader said the name, the state and the help of what has the focus.
 - **Contrast.** No text, border or state is lost.
 - **Large text.** No text is cut, and nothing lies over something else.

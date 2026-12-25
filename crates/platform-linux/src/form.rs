@@ -149,6 +149,35 @@ impl Body {
         }
     }
 
+    /// Adds the rows that are new at the end of the page, and says whether that
+    /// is all that differs. The widgets that are there stay: a screen reader
+    /// would read a new one with the focus once more.
+    pub fn grow(&mut self, sections: &[Section]) -> bool {
+        let new = shape(sections);
+        let parts = parts(sections);
+        let (Some((short, above)), Some((long, same))) =
+            (self.shape.split_last(), new.split_last())
+        else {
+            return false;
+        };
+        if above != same || !long.starts_with(short) {
+            return false;
+        }
+        let (Some((group, Content::Rows(fields))), Some(Block::Rows(rows))) =
+            (self.groups.last_mut(), parts.last().map(|part| &part.block))
+        else {
+            return false;
+        };
+        for row in &rows[short.len()..] {
+            if let Some(field) = Field::new(self.surface, row) {
+                group.add(field.widget());
+                fields.push(field);
+            }
+        }
+        self.shape = new;
+        true
+    }
+
     /// Brings a page of the same shape to the state of the description.
     pub fn set(&mut self, sections: &[Section], late: &mut Late) {
         for ((group, content), part) in self.groups.iter_mut().zip(parts(sections)) {

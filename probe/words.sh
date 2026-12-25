@@ -33,6 +33,6 @@ end if
 end try
 end repeat
 end tell' 2>&1 | head -2; sleep 3; shot each; 
-link "https://video.example/four" 0; burst four; tabs 2 each; link "https://video.example/five" 0; burst five
+sleep 9; link "https://video.example/four" 0; burst four; tabs 2 each; sleep 9; link "https://video.example/five" 0; burst five
 key 'key code 53'; screencapture -x pics/end.png; cat speed/err.txt
 exit 0

@@ -179,6 +179,12 @@ impl Probe {
         form::Focus::of(&self.window(surface)?).map(form::Focus::into_parts)
     }
 
+    /// The widget that has the focus. One that was replaced by one that looks
+    /// the same is another one.
+    pub fn holder(&self, surface: Surface) -> Option<gtk::Widget> {
+        RootExt::focus(&self.window(surface)?)
+    }
+
     /// Types at the cursor of the field with the focus.
     pub fn write(&self, surface: Surface, typed: &str) -> bool {
         let focus = self

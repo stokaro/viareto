@@ -14,6 +14,8 @@ The command writes to `target/gui-capture`, with the folders and names of this o
 - **Windows.** The windows are on the screen and take the keyboard, so it needs `VIARETO_TEST_SCREEN`, on a machine that nobody uses. They have the colors that the user chose for apps. Run it once with the light and once with the dark ones.
 - **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop.
 
+On Windows the command also lets [Axe.Windows](https://github.com/microsoft/axe-windows) look at each window and dialog that it photographs. It fails when there is a finding, after the pictures are written. The program is brought from its releases, with a fixed version and SHA-256, to `target/axe-windows`.
+
 In a pull request, the label `ci-screenshots` takes the pictures on every system. They are the artifacts `pictures-macOS`, `pictures-Windows` and `pictures-Linux` of the workflow Captures. Without the label a notice says when the interface has changed.
 
 Beside the pictures is a list for each system, such as `linux-kde.json`: the version of the system and of the desktop, the scale, the commit, whether the tree had other changes, and the size and SHA-256 of each file. It is not committed. Copy what matters from it into the pull request.
