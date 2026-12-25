@@ -20,7 +20,7 @@ use crate::native::{win32, winui::*};
 use crate::shell::{act, change, on_main, press, report, with};
 use crate::ui::{bare_handler, failed, handler, keep, key_of, text};
 use crate::window::PROGRAM;
-use crate::{images, keys, menu};
+use crate::{images, keys, menu, picker};
 
 const SURFACE: Surface = Surface::TrayMenu;
 
@@ -114,6 +114,7 @@ pub fn close_menu() -> bool {
 fn listen() -> Option<u64> {
     let heard = bar::listen(|notice| match notice {
         Notice::Used(place) => on_main(move || used(place)),
+        Notice::Read => on_main(|| failed(picker::come())),
         Notice::Changed => on_main(|| failed(redraw())),
         // Windows does not wait for what comes later.
         Notice::Ending => report(Signal::Ending),

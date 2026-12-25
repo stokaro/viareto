@@ -1338,14 +1338,21 @@ mod mac {
                 println!("{}", file.display());
             }
         }
-        bench.picker(six);
-        for (name, dark) in [("light", false), ("dark", true)] {
-            let file = folder.join(format!("picker/macos-{name}.png"));
-            bench
-                .probe
-                .picture(&file, dark)
-                .expect("the picture is written");
-            println!("{}", file.display());
+        for part in ["", "quiet-"] {
+            bench.picker(|picker| {
+                six(picker);
+                if !part.is_empty() {
+                    picker.quiet = Some("Click here to use the keys".into());
+                }
+            });
+            for (look, dark) in [("light", false), ("dark", true)] {
+                let file = folder.join(format!("picker/macos-{part}{look}.png"));
+                bench
+                    .probe
+                    .picture(&file, dark)
+                    .expect("the picture is written");
+                println!("{}", file.display());
+            }
         }
     }
 

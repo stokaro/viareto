@@ -88,10 +88,14 @@ $log = "$PWD\pics\nvda.log"; $window = Start-Process "$out\front.exe" -PassThru;
 Start-Process $nvda -ArgumentList "--minimal --config-path=`"$PWD\nv`" --log-file=`"$log`" --log-level=12"; Start-Sleep 12
 function Said($what) { "-- $what"; $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $reader = New-Object IO.StreamReader $stream; $now = $reader.ReadToEnd() -split "`r?`n"; $reader.Close(); for ($i = $script:seen; $i -lt $now.Count; $i++) { if ($now[$i] -match '^Speaking (.*)$') { "    " + ($Matches[1] -replace "LangChangeCommand \([^)]*\),? ?|CancellableSpeech \([^)]*\),? ?|EndUtteranceCommand\(\),? ?", '') } }; $script:seen = $now.Count }
 $script:seen = 0; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 2; Said "the window with the text"
-foreach ($at in 1..2) { Start-Process "$out\child.exe" -ArgumentList "reader$at", "800"; Start-Sleep 3; Shoot "05-link$at" 0 0 1024 768; Start-Sleep 4; "  in front: $(Front)"; Said "link $at" }
-function Focus { $f = $A::FocusedElement; "  the focus: '$($f.Current.Name)' $($f.Current.ClassName) $($f.Current.AutomationId)" }
-Shoot "06-reader" 0 0 1024 768; Click-Picker; Start-Sleep 2; Focus; Said "a click into the picker"; Keys "{RIGHT}" 1500; Focus; Said "Right"; Keys "{ESC}" 1500; Said "Escape"
-Start-Process "$out\child.exe" -ArgumentList "reader3", "800"; Start-Sleep 1; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 5; Said "link 3"; Shoot "07-reader" 0 0 1024 768; Keys "{ESC}" 500
+function Click-At($x, $y) { [void][Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 1500 }
+function Focus { $f = $A::FocusedElement; "  in front: $(Front), the focus: '$($f.Current.Name)' $($f.Current.ClassName) $($f.Current.AutomationId)" }
+function Again { $w = $window; $w.Refresh(); [void][Win]::SetForegroundWindow($w.MainWindowHandle); Start-Sleep 1 }
+Again; Start-Process "$out\child.exe" -ArgumentList "reader1", "800"; Start-Sleep 3; Said "link 1"; Shoot "05-link1" 0 0 1024 768; Focus
+Click-At 780 636; Focus; Said "a click on the message"; Shoot "06-clicked" 0 0 1024 768; Keys "{ESC}" 1500; Said "Escape"; Focus
+Again; Start-Process "$out\child.exe" -ArgumentList "reader2", "800"; Start-Sleep 3; Said "link 2"; Shoot "07-link2" 0 0 1024 768; Click-Picker; Start-Sleep 1; Focus; Said "a click beside the browsers"; Shoot "08-after" 0 0 1024 768; Keys "{ESC}" 1000
+WinN; Shoot "09-center" 0 0 1024 768; WinN
+Again; Start-Process "$out\child.exe" -ArgumentList "reader3", "800"; Start-Sleep 3; Said "link 3"; [K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x10,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x56,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x56,0,2,[UIntPtr]::Zero); [K]::keybd_event(0x10,0,2,[UIntPtr]::Zero); [K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero); Start-Sleep 2; Said "Windows+Shift+V"; Focus; Shoot "10-keys" 0 0 1024 768; Keys "{ENTER}" 1500; Said "Return"; Focus; Shoot "11-return" 0 0 1024 768; Keys "{ESC}" 500
 Get-Process nvda* | Stop-Process -Force; Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue
 "-- standard error"; Get-Content pics\said.txt
 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; exit 0

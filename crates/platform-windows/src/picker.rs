@@ -18,9 +18,9 @@ use windows_core::{IInspectable, Interface, Result};
 use windows_time::TimeSpan;
 
 use crate::field;
-use crate::native::share;
 use crate::native::win32::{self, Area};
 use crate::native::winui::*;
+use crate::native::{share, tray};
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
     Look, arrange, bare_handler, failed, handler, has_focus, keep, label, mark, name, resource,
@@ -139,6 +139,7 @@ impl Panel {
                     if let Some(timer) = timer {
                         timer.Start()?;
                     }
+                    tray::told();
                     failed(start_focus());
                 } else {
                     come_back();
@@ -602,6 +603,15 @@ fn start_focus() -> Result<()> {
     mark_home()
 }
 
+/// Gives the keyboard to a picker that opened without it.
+pub fn come() -> Result<()> {
+    let window = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.quiet().map(|_| panel.window.clone())
+    });
+    window.map_or(Ok(()), |window| present(&window))
+}
+
 /// Brings the window to the front, for a user who waits for it. So it may take
 /// the keyboard.
 fn present(window: &Window) -> Result<()> {
@@ -611,6 +621,7 @@ fn present(window: &Window) -> Result<()> {
 }
 
 pub fn hide() {
+    tray::told();
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         if panel.frame.take().is_some() {
