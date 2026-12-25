@@ -4,7 +4,6 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -20,7 +19,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSDictionary, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange,
-    NSRect, NSSize, NSString, NSTimer,
+    NSRect, NSSize, NSString,
 };
 use viareto_ui_model::{
     Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, Signal,
@@ -203,42 +202,21 @@ fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
     })
 }
 
-/// How long VoiceOver gets to read the control that has the focus after the
-/// window has drawn itself again. On macOS 15 it drops words that come before
-/// that.
-const PAUSE: f64 = 0.5;
-
-/// Lets VoiceOver say something that has happened in the window.
-pub fn say(surface: Surface, words: &str, _: MainThreadMarker) {
-    let words = words.to_owned();
-    let block = RcBlock::new(move |_: NonNull<NSTimer>| say_now(surface, &words));
-    // SAFETY: the timer belongs to the run loop of this thread, which is the
-    // main one, and what the block owns is `Send`.
-    unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(PAUSE, false, &block) };
-}
-
-fn say_now(surface: Surface, words: &str) {
-    let window = match surface {
-        Surface::Picker => with(|state| {
-            let panel = Retained::into_super(state.picker.as_ref()?.window.clone());
-            Some(Retained::into_super(panel))
-        }),
-        _ => window_of(surface),
-    };
-    let Some(window) = window else {
-        return;
-    };
+/// Lets VoiceOver say something that has happened. The application asks for it
+/// and not the window: from a window macOS 26 takes it, and macOS 15 says
+/// nothing.
+pub fn say(words: &str, mtm: MainThreadMarker) {
     let words = text(words);
     let level = NSNumber::new_isize(NSAccessibilityPriorityLevel::High.0);
     // SAFETY: the names are constants of the system. It documents the user
     // info for this notification as a string and a number under these keys,
-    // and the window as the element that asks for it.
+    // and the application as the element that asks for it.
     unsafe {
         let keys = [NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey];
         let values: [&AnyObject; 2] = [&words, &level];
         let info = NSDictionary::from_slices(&keys, &values);
         NSAccessibilityPostNotificationWithUserInfo(
-            &window,
+            &NSApplication::sharedApplication(mtm),
             NSAccessibilityAnnouncementRequestedNotification,
             Some(&info),
         );

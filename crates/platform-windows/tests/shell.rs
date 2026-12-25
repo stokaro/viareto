@@ -898,6 +898,12 @@ mod windows {
             titles.push(title);
         }
         assert_eq!(titles.len(), 2);
+        // One that is not wanted any more before it has come.
+        let (_, dialog) = samples::dialogs().remove(2);
+        bench.update(content.clone(), Some(dialog));
+        bench.update(content.clone(), None);
+        bench.probe.wait(Duration::from_millis(2000));
+        assert!(bench.probe.sees(&titles[0], false), "{} came", titles[0]);
         // Nobody has chosen a file.
         assert_eq!(bench.changes(), []);
     }
