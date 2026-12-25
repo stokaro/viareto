@@ -13,8 +13,8 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX,
-    MapVirtualKeyExW,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_MOUSE, MAPVK_VK_TO_CHAR,
+    MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, LWA_ALPHA, SetForegroundWindow,
@@ -119,6 +119,21 @@ fn handle(window: u64) -> HWND {
 pub fn to_front(window: u64) {
     // SAFETY: the function takes any handle.
     let _ = unsafe { SetForegroundWindow(handle(window)) };
+}
+
+/// Tells Windows that the user has just used this program, after a press on one
+/// of its notices. The press goes to the shell of Windows, and Windows Server
+/// 2025 then keeps the program from the front. Input that comes from the
+/// program itself counts, and this event has nothing in it: no movement and no
+/// button. PowerToys does the same.
+pub fn was_used() {
+    let nothing = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    // SAFETY: the event is ours, and its size is right. An error leaves the
+    // window behind the others, where the task bar shows it.
+    unsafe { SendInput(&[nothing], size_of::<INPUT>() as i32) };
 }
 
 /// Whether somebody can see the windows of this process. A service has a

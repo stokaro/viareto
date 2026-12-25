@@ -82,9 +82,15 @@ pub struct Decision {
     pub destination: Destination,
     pub options: OpenOptions,
     pub reason: Reason,
+    /// What chose the destination. It stays when the link falls back.
+    #[serde(skip)]
+    by: Reason,
     /// What the user has to know: a profile that is gone, a destination that
     /// could not be used.
     pub notices: Vec<String>,
+    /// The last thing that went wrong, without what happened instead.
+    #[serde(skip)]
+    problem: Option<String>,
     /// The last form of the link a browser can open. It differs from `link`
     /// when an app's own scheme or a script changed the scheme.
     #[serde(skip)]
@@ -102,9 +108,14 @@ pub struct Decision {
 }
 
 impl Decision {
-    /// A link that waited for an answer when Viareto ended. Everything that
-    /// changes a link has been done already.
-    pub(crate) fn asked_again(link: Link, arrived: Link, source: Source) -> Decision {
+    /// A link that waited for an answer when Viareto ended, or one that has
+    /// opened. Everything that changes a link has been done already.
+    pub(crate) fn asked_again(
+        link: Link,
+        arrived: Link,
+        source: Source,
+        reason: Reason,
+    ) -> Decision {
         Decision {
             request: RequestId::next(),
             index: 0,
@@ -113,8 +124,10 @@ impl Decision {
             link,
             destination: Destination::Prompt,
             options: OpenOptions::default(),
-            reason: Reason::Primary,
+            by: reason.clone(),
+            reason,
             notices: Vec::new(),
+            problem: None,
             fell_back: false,
             source,
             channel: Channel::Click,
@@ -169,12 +182,28 @@ pub struct Opened {
     /// The name of the place.
     pub name: String,
     pub source: Source,
+    /// What chose the place, or the one that could not be used.
+    pub by: Reason,
+    /// What went wrong on the way.
+    pub problem: Option<String>,
+}
+
+/// A link that has not opened anywhere.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lost {
+    /// As in [`Opened`].
+    pub arrived: Link,
+    pub link: Link,
+    pub source: Source,
+    pub by: Reason,
+    pub error: String,
 }
 
 /// What came of opening a request.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub opened: Vec<Opened>,
+    pub lost: Vec<Lost>,
     /// The picker to show.
     pub question: Option<Question>,
     /// Messages for the user, each once.
@@ -299,7 +328,9 @@ struct Choosing {
     link: Option<Link>,
     options: OpenOptions,
     reason: Reason,
+    by: Reason,
     notices: Vec<String>,
+    problem: Option<String>,
     fell_back: bool,
     script: Option<String>,
     by_rule: bool,
@@ -438,7 +469,9 @@ impl Router<'_> {
             destination: chosen.destination,
             options: chosen.options,
             reason: chosen.reason,
+            by: chosen.by,
             notices: chosen.notices,
+            problem: chosen.problem,
             for_browser,
             fell_back: chosen.fell_back,
             source: request.source.clone(),
@@ -752,6 +785,7 @@ impl Router<'_> {
                         option: "profile",
                         why: notice.clone(),
                     });
+                    chosen.problem = Some(notice.clone());
                     chosen.notices.push(notice);
                 }
                 return chosen;
@@ -767,7 +801,8 @@ impl Router<'_> {
             Some(place) => Destination::Place { place },
             None => nowhere(),
         };
-        let notice = failure(&name, &error, &destination);
+        let problem = failure(&name, &error);
+        let notice = and_instead(&problem, &destination);
         let mut chosen = Choosing::plain(
             destination,
             OpenOptions {
@@ -776,6 +811,8 @@ impl Router<'_> {
             },
             Reason::Fallback { from: name, error },
         );
+        chosen.by = reason;
+        chosen.problem = Some(problem);
         chosen.fell_back = true;
         chosen.notices.push(notice);
         chosen
@@ -797,11 +834,15 @@ impl Router<'_> {
             match self.ports.session.is_locked() {
                 Availability::Available(true) => {
                     if let Some(place) = self.fallback(browsers, &request.source, None) {
-                        let reason = Reason::Fallback {
+                        let instead = Reason::Fallback {
                             from: Destination::Prompt.name(),
                             error: "the screen is locked".to_owned(),
                         };
-                        return Choosing::plain(Destination::Place { place }, options, reason);
+                        let place = Destination::Place { place };
+                        // The user wants it like this, so nothing went wrong.
+                        let mut chosen = Choosing::plain(place, options, instead);
+                        chosen.by = reason;
+                        return chosen;
                     }
                 }
                 Availability::Available(false) => {}
@@ -970,6 +1011,7 @@ impl Router<'_> {
                     Ok(resolved) if resolved.destination != Destination::Prompt => {
                         decision.destination = resolved.destination.clone();
                         decision.reason = Reason::Chosen;
+                        decision.problem.clone_from(&resolved.notice);
                         decision.notices.extend(resolved.notice.clone());
                     }
                     // The browser went away while the picker was open.
@@ -981,9 +1023,9 @@ impl Router<'_> {
                         let destination = self
                             .fallback(&browsers, &decision.source, None)
                             .map_or_else(nowhere, |place| Destination::Place { place });
-                        decision
-                            .notices
-                            .push(failure(&chosen.label(), &error, &destination));
+                        let problem = failure(&chosen.label(), &error);
+                        decision.notices.push(and_instead(&problem, &destination));
+                        decision.problem = Some(problem);
                         decision.destination = destination;
                         decision.fell_back = true;
                         decision.reason = Reason::Fallback {
@@ -992,6 +1034,7 @@ impl Router<'_> {
                         };
                     }
                 }
+                decision.by = Reason::Chosen;
                 decision.options = options;
                 self.drop_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
@@ -1020,9 +1063,10 @@ impl Router<'_> {
                 decision.destination = self
                     .fallback(&browsers, &decision.source, None)
                     .map_or_else(nowhere, |place| Destination::Place { place });
-                decision
-                    .notices
-                    .push(failure(&picker, WHY, &decision.destination));
+                let problem = failure(&picker, WHY);
+                let notice = and_instead(&problem, &decision.destination);
+                decision.notices.push(notice);
+                decision.problem = Some(problem);
                 decision.reason = Reason::Fallback {
                     from: picker.clone(),
                     error: WHY.to_owned(),
@@ -1099,6 +1143,8 @@ impl Router<'_> {
                 link: decision.for_browser,
                 name: name.clone(),
                 source: decision.source,
+                by: decision.by,
+                problem: decision.problem,
             });
         }
         let (Some(first), Some(error)) = (group.first(), error) else {
@@ -1124,7 +1170,8 @@ impl Router<'_> {
         let destination = self
             .fallback(&browsers, &first.source, failed)
             .map_or_else(nowhere, |place| Destination::Place { place });
-        report.notice(failure(&name, &error, &destination));
+        let problem = failure(&name, &error);
+        report.notice(and_instead(&problem, &destination));
         let again = group
             .into_iter()
             .map(|mut decision| {
@@ -1135,6 +1182,7 @@ impl Router<'_> {
                     from: name.clone(),
                     error: error.clone(),
                 };
+                decision.problem = Some(problem.clone());
                 decision.fell_back = true;
                 let trail = self.trail(decision.request, decision.index);
                 self.drop_options(&decision.destination, &mut decision.options, trail);
@@ -1157,6 +1205,13 @@ impl Router<'_> {
                 .report(|| EventKind::NotOpened {
                     error: error.to_owned(),
                 });
+            report.lost.push(Lost {
+                arrived: decision.arrived.clone(),
+                link: decision.for_browser.clone(),
+                source: decision.source.clone(),
+                by: decision.by.clone(),
+                error: error.to_owned(),
+            });
         }
         let what = match group {
             [one] => one.for_browser.to_string(),
@@ -1172,8 +1227,10 @@ impl Choosing {
             destination,
             link: None,
             options,
+            by: reason.clone(),
             reason,
             notices: Vec::new(),
+            problem: None,
             fell_back: false,
             script: None,
             by_rule: false,
@@ -1187,15 +1244,16 @@ fn nowhere() -> Destination {
     }
 }
 
-fn failure(name: &str, error: &str, instead: &Destination) -> String {
+fn failure(name: &str, error: &str) -> String {
+    format!("{name} cannot be used: {error}.")
+}
+
+fn and_instead(problem: &str, instead: &Destination) -> String {
     match instead {
         Destination::Place { place } => {
-            format!(
-                "{name} cannot be used: {error}. The link opens in {} instead.",
-                place.name()
-            )
+            format!("{problem} The link opens in {} instead.", place.name())
         }
-        _ => format!("{name} cannot be used: {error}."),
+        _ => problem.to_owned(),
     }
 }
 

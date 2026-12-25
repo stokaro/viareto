@@ -60,6 +60,8 @@ A link from AirDrop, from Handoff or from the clipboard has no source app, so a 
 
 A browser, a browser profile, a private window, any app, the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
+The user can have [a notice](interface.md#where-a-link-went) for each link that a rule opened. "Say where its links went" takes a single rule out of that. The editor has it for every destination but the picker, because a link that asks has no such notice.
+
 Opening in the background is a request, and the browser has the last word. On macOS a browser of the Chromium family can come to the front anyway, and Firefox does when it gets the link as an argument, as for a private window. On Windows and Linux the browser and the window manager decide.
 
 When a destination cannot be used, because it was removed or does not start, the link opens in the primary browser and a message says why. If the primary browser fails, the first other browser in the list gets the link. There is one such step. After it the message says that the link did not open.
