@@ -224,7 +224,19 @@ fn a_refused_way_back_changes_nothing() {
     let mut bench = holding();
     asks_to_give_back(&mut bench);
     bench.set("give", Change::Pressed(Vec::new()));
-    bench.signal(Signal::Claimed(Err("The user said no.".to_owned())));
+    // This is how the user's own refusal comes.
+    bench.signal(Signal::Claimed(Ok(())));
+    assert!(bench.dialog().is_none());
+    assert!(!bench.tray().is_marked);
+
+    asks_to_give_back(&mut bench);
+    bench.set("give", Change::Pressed(Vec::new()));
+    bench.signal(Signal::Claimed(Err("Nobody answers.".to_owned())));
+    let Some(Dialog::Alert(alert)) = bench.dialog() else {
+        panic!("{:?}", bench.dialog());
+    };
+    assert_eq!(alert.title, "The links were not given back");
+    assert_eq!(alert.text, "Nobody answers.");
     assert!(!bench.tray().is_marked);
     // It is a loss as before when another app takes them later.
     lose(&mut bench, "chrome");

@@ -40,11 +40,11 @@ echo "== Test one is the default, then Viareto by its own button"
 /usr/bin/open --stderr /tmp/viareto-err.txt /Applications/Viareto.app; sleep 6; /usr/bin/open /Applications/Viareto.app; sleep 5; bar settings
 t/ax Viareto press "Make Default…"; consent; bar asks-notices
 echo "-- what the system asks"; t/ax $NC list | head -20
-t/ax $NC act Allow; sleep 1; t/ax $NC list | head -20; bar allowing; t/ax $NC act Allow; sleep 3; bar allowed; item
+t/ax $NC act "Name:Allow"; sleep 1; t/ax $NC list | head -20; bar allowing; t/ax $NC act "Name:Allow"; sleep 3; bar allowed; item
 t/ax Viareto list | grep -i "warn\|notice\|default" | cut -c1-260
 echo "== another app takes the links"; (t/hand default "/Applications/Test two.app" &) ; sleep 6
 osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-120
-for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do sleep 1; t/ax $NC list 2>/dev/null | grep -q Viareto && { echo "  the notice came after $n s"; break; }; done; bar notice; t/hand is
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do sleep 1; t/ax $NC list 2>/dev/null | grep -q 'no longer the default' && { echo "  the notice came after $n s"; break; }; done; bar notice; t/hand is
 t/ax $NC list | head -20; item; cat "$D/memory.json"; echo
 echo "== a press on the notice"; t/ax $NC act AXPress; sleep 4; bar pressed; t/ax Viareto list | grep -i "default" | cut -c1-260 | head -5
 echo "== the settings are closed, the links come back, and are lost again"; t/ax Viareto act AXCancel; 

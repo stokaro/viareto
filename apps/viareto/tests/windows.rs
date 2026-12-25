@@ -25,7 +25,7 @@ mod work;
 mod mac {
     use std::cell::RefCell;
     use std::collections::VecDeque;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
     use std::time::Duration;
 
@@ -80,6 +80,8 @@ mod mac {
         app: App<FakeStore>,
         /// How often the application asked to become the default browser.
         claims: usize,
+        /// The browsers that the links went back to.
+        given: Vec<Option<PathBuf>>,
     }
 
     impl Bench {
@@ -157,7 +159,7 @@ mod mac {
                         outcomes.push(run(job, desk));
                     }
                     Effect::Claim => self.claims += 1,
-                    Effect::GiveBack { path, .. } => self.given = path,
+                    Effect::GiveBack { path, .. } => self.given.push(path),
                     Effect::AskForNotices => MacShell.ask_for_notices(),
                     Effect::Notify(notice) => MacShell.notify(&notice),
                     Effect::Withdraw(notice) => MacShell.withdraw(&notice),
@@ -425,6 +427,64 @@ mod mac {
         assert!(bench.probe.press(WELCOME, "done"));
         bench.go();
         assert!(lines(bench).is_empty());
+    }
+
+    fn a_loss_is_told_and_the_links_go_back(bench: &mut Bench) {
+        let holds = |app: &str| {
+            Availability::Available(DefaultBrowser {
+                http: Some(app.into()),
+                https: Some(app.into()),
+            })
+        };
+        let turn = |bench: &mut Bench, app: &str| {
+            *bench.system.default_browser.borrow_mut() = holds(app);
+            bench.send(Message::RoleChanged);
+            bench.go();
+        };
+        bench.restart(|_| {});
+        turn(bench, "viareto");
+        assert!(bench.probe.notices().is_empty());
+
+        turn(bench, "safari");
+        let notices = bench.probe.notices();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].title, "Viareto is no longer the default browser");
+        // The notice goes when its reason does.
+        turn(bench, "viareto");
+        assert!(bench.probe.notices().is_empty());
+
+        turn(bench, "safari");
+        let notice = "default-browser";
+        assert!(!bench.probe.press_notice(notice, Some("no-such-button")));
+        let claims = bench.claims;
+        assert!(bench.probe.press_notice(notice, Some("become-default")));
+        bench.go();
+        assert_eq!(bench.claims, claims + 1);
+        assert!(!bench.probe.press_notice(notice, None));
+
+        turn(bench, "viareto");
+        turn(bench, "safari");
+        assert!(bench.probe.press_notice(notice, None));
+        bench.go();
+        let (title, lines) = bench.probe.read(SETTINGS);
+        assert_eq!(title, "General");
+        let has = |line: &str| lines.iter().any(|other| other == line);
+        assert!(has("Viareto is not the default browser"), "{lines:#?}");
+
+        turn(bench, "viareto");
+        bench.page("advanced");
+        bench.press("give-back");
+        assert!(bench.probe.answer(SETTINGS, 0));
+        bench.go();
+        let path = bench.given.pop().expect("the links go").expect("a browser");
+        assert!(path.ends_with("Safari.app"), "{path:?}");
+        turn(bench, "safari");
+        assert!(bench.probe.notices().is_empty());
+        bench
+            .signals
+            .borrow_mut()
+            .push_back(Signal::Claimed(Ok(())));
+        bench.go();
     }
 
     fn a_rule_is_written_and_changed_with_the_keyboard(bench: &mut Bench) {
@@ -1320,6 +1380,7 @@ mod mac {
             calendar: calendar(),
             app: App::new(FakeStore::default(), Box::new(calendar()), Platform::Macos),
             claims: 0,
+            given: Vec::new(),
         };
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         if arguments.first().is_some_and(|word| word == "pictures") {
@@ -1333,6 +1394,10 @@ mod mac {
             (
                 "a_click_in_the_window_changes_the_settings",
                 a_click_in_the_window_changes_the_settings as fn(&mut Bench),
+            ),
+            (
+                "a_loss_is_told_and_the_links_go_back",
+                a_loss_is_told_and_the_links_go_back,
             ),
             (
                 "waiting_links_go_to_different_browsers",

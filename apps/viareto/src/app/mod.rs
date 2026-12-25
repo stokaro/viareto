@@ -194,6 +194,8 @@ pub struct App<S> {
     no_notices: Option<String>,
     /// Viareto is giving the links back, so that they go is no loss.
     gives_back: bool,
+    /// Why the links may still be here.
+    not_given: Option<String>,
     /// [`Message::Woke`] is on its way.
     will_wake: bool,
     memory: Memory,
@@ -247,6 +249,7 @@ impl<S: Store> App<S> {
             has_notice: false,
             no_notices: None,
             gives_back: false,
+            not_given: None,
             will_wake: false,
             memory,
             forgets: false,
@@ -368,8 +371,10 @@ impl<S: Store> App<S> {
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
             Signal::Ending => self.leave(),
-            // Either answer shows in who gets the links.
-            Signal::Claimed(_) if self.gives_back => self.gave_back(),
+            Signal::Claimed(result) if self.gives_back => {
+                self.not_given = result.err();
+                self.gave_back();
+            }
             Signal::Claimed(Ok(())) => {
                 self.attempt = Attempt::None;
                 if self.settings().default_browser.warn {
@@ -419,11 +424,7 @@ impl<S: Store> App<S> {
             Outcome::Registered(result) => self.registered(result),
             Outcome::GaveBack(result) => {
                 if let Err(problem) = result {
-                    let title = "The links were not given back";
-                    match &mut self.options {
-                        Some((window, _)) => window.fail_with(title, problem),
-                        None => self.tell(format!("{title}: {problem}")),
-                    }
+                    self.tell_not_given(problem);
                 }
                 self.gave_back();
             }
@@ -1621,6 +1622,12 @@ impl<S: Store> App<S> {
                 self.withdraw();
             }
         }
+        // As with a request, an error does not say who gets the links now.
+        if let Some(problem) = self.not_given.take()
+            && standing.has_links()
+        {
+            self.tell_not_given(problem);
+        }
         let unclaimed = self.unclaimed.take();
         if standing.is_viareto() == Some(true) {
             self.attempt = Attempt::None;
@@ -1706,6 +1713,14 @@ impl<S: Store> App<S> {
         self.effects.push(Effect::GiveBack { path, successors });
         if self.seen.at_login == Some(AtLogin::On) {
             self.start_at_login(false);
+        }
+    }
+
+    fn tell_not_given(&mut self, problem: String) {
+        let title = "The links were not given back";
+        match &mut self.options {
+            Some((window, _)) => window.fail_with(title, problem),
+            None => self.tell(format!("{title}: {problem}")),
         }
     }
 

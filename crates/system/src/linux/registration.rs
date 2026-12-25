@@ -9,7 +9,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use viareto_core::browsers;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };

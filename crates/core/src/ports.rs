@@ -81,6 +81,11 @@ pub trait Catalog {
     /// The app with this identity, if it is installed.
     fn app(&self, id: &AppId) -> Option<App>;
 
+    /// Whether this app is installed, even if it takes no links.
+    fn has_app(&self, id: &AppId) -> bool {
+        self.app(id).is_some()
+    }
+
     /// The app that the user chose by its file: an application bundle, a
     /// program or a desktop entry. `None` when a link could not be sent there
     /// later, because the system does not know the app.

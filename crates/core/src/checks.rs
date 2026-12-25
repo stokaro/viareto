@@ -667,8 +667,9 @@ const OFFICE: &[(&str, &str)] = &[
 /// No app can read that choice, so this only says where it is.
 fn office_links(catalog: &dyn Catalog) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::OfficeLinks, verdict, text);
-    let is_there = |id: &str| catalog.app(&AppId::new(id)).is_some();
-    let found = OFFICE.iter().filter(|(id, _)| is_there(id));
+    let found = OFFICE
+        .iter()
+        .filter(|(id, _)| catalog.has_app(&AppId::new(*id)));
     let places: Vec<&str> = found.map(|(_, place)| *place).collect();
     if places.is_empty() {
         return finding(
