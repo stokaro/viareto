@@ -122,6 +122,21 @@ fn a_part_of_the_links_opens_and_the_rest_is_asked_about_again() {
 }
 
 #[test]
+fn a_screen_reader_says_that_a_further_link_waits() {
+    let mut bench = Bench::asking();
+    bench.arrive(&[A]);
+    assert_eq!(bench.said, []);
+    bench.arrive(&[B]);
+    // The same link again is no further one.
+    bench.arrive(&[B]);
+    let words = |count| format!("{count} links are waiting");
+    assert_eq!(bench.said, [(Surface::Picker, words(2))]);
+    bench.choose("each");
+    bench.arrive(&[C]);
+    assert_eq!(bench.said[1..], [(Surface::Waiting, words(3))]);
+}
+
+#[test]
 fn a_link_that_comes_at_the_moment_of_the_answer_stays() {
     let mut bench = Bench::asking();
     bench.arrive(&[A, B]);

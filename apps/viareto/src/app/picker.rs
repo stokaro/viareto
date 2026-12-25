@@ -145,6 +145,11 @@ pub fn links(count: usize) -> String {
     }
 }
 
+/// How many links wait, for more than one.
+pub fn count(all: usize) -> String {
+    format!("{all} links are waiting")
+}
+
 /// The list of the links, for more than one.
 fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<Waiting> {
     let all = list.asked().count();
@@ -174,7 +179,7 @@ fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<W
         links: lines.collect(),
         all: Check {
             key,
-            label: format!("{all} links are waiting"),
+            label: count(all),
             on: match checked {
                 0 => Some(false),
                 _ if checked == all => Some(true),

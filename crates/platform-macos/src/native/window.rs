@@ -204,7 +204,14 @@ fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
 
 /// Lets VoiceOver say something that has happened in the window.
 pub fn say(surface: Surface, words: &str, _: MainThreadMarker) {
-    let Some(window) = window_of(surface) else {
+    let window = match surface {
+        Surface::Picker => with(|state| {
+            let panel = Retained::into_super(state.picker.as_ref()?.window.clone());
+            Some(Retained::into_super(panel))
+        }),
+        _ => window_of(surface),
+    };
+    let Some(window) = window else {
         return;
     };
     let words = text(words);
