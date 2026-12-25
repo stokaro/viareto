@@ -17,7 +17,7 @@ What each window does with the keyboard alone, with a screen reader, in the cont
 
 ## The audit
 
-The real application was tried from 23 to 25 December 2026, with the keys of the system. Nobody used it by hand, and these trials are not part of CI. "Fixed" names the issue of what the audit found.
+The real application was tried from 23 to 25 December 2026, with the keys of the system. Nobody used it by hand, and these trials are not part of CI. "Fixed" names the issue of what the audit found. Some of the pictures with large text and more contrast are in `screenshots/accessibility`.
 
 The columns:
 
