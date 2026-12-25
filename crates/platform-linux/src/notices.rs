@@ -102,30 +102,19 @@ async fn work(task: Task) -> Result<(), glib::Error> {
             service
         }
     };
-    let number = |key: &Key| {
-        let shown = with(|state| state.notices.shown.clone());
-        let found = shown.into_iter().find(|(_, shown)| shown == key);
-        found.map(|(number, _)| number)
-    };
     match task {
         Task::Ask => {}
         Task::Show(notice) => {
-            let old = number(&notice.key).unwrap_or_default();
-            let answer = service.call("Notify", service.describe(&notice, old)).await;
+            // The service can replace a notice, but Plasma then keeps the new
+            // one in its list when the old one has left the screen.
+            service.close(&notice.key).await;
+            let answer = service.call("Notify", service.describe(&notice)).await;
             // Another service may have taken the place of the one from before.
             let answer = answer.inspect_err(|_| forget())?;
             let (new,): (u32,) = answer.get().unwrap_or_default();
-            with(|state| {
-                state.notices.shown.retain(|(_, key)| *key != notice.key);
-                state.notices.shown.push((new, notice.key));
-            });
+            with(|state| state.notices.shown.push((new, notice.key)));
         }
-        Task::Withdraw(key) => {
-            if let Some(number) = number(&key) {
-                gone(number);
-                let _ = service.call(CLOSE, (number,).to_variant()).await;
-            }
-        }
+        Task::Withdraw(key) => service.close(&key).await,
     }
     Ok(())
 }
@@ -221,9 +210,20 @@ impl Service {
             .await
     }
 
-    /// The arguments of `Notify`. `old` is the number of the notice that this
-    /// one replaces.
-    fn describe(&self, notice: &Notice, old: u32) -> glib::Variant {
+    /// Takes the notice away, if the user may still see it.
+    async fn close(&self, notice: &Key) {
+        let number = with(|state| {
+            let shown = &mut state.notices.shown;
+            let place = shown.iter().position(|(_, key)| key == notice)?;
+            Some(shown.remove(place).0)
+        });
+        if let Some(number) = number {
+            let _ = self.call(CLOSE, (number,).to_variant()).await;
+        }
+    }
+
+    /// The arguments of `Notify`.
+    fn describe(&self, notice: &Notice) -> glib::Variant {
         let text = match self.has_markup {
             true => glib::markup_escape_text(&notice.text).to_string(),
             false => notice.text.clone(),
@@ -238,10 +238,10 @@ impl Service {
         // The entry gives the name and the icon, and the user finds the notices
         // of Viareto under it in the settings of the desktop.
         let hints = HashMap::from([("desktop-entry", ID.to_variant())]);
-        let usual_time = -1;
+        let (replaced, usual_time) = (0_u32, -1);
         (
             "Viareto",
-            old,
+            replaced,
             ID,
             &notice.title,
             text,

@@ -14,6 +14,7 @@ use windows::UI::Notifications::{
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_core::{HSTRING, IInspectable, Interface as _, Ref, Result, h};
 
+use crate::native::win32;
 use crate::shell::{on_main, report, with};
 use crate::ui::failed;
 
@@ -144,6 +145,8 @@ fn pressed(notice: Key, button: &str) {
     let button = (!button.is_empty()).then(|| Key::new(button));
     on_main(move || {
         with(|state| state.notices.retain(|(shown, _)| *shown != notice));
+        // What the press opens comes to the front.
+        win32::was_used();
         report(Signal::Noticed { notice, button });
     });
 }
