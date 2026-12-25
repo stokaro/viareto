@@ -90,6 +90,11 @@ fn button(surface: Surface, role: ButtonRole) -> Option<Key> {
 /// is nothing that a reader knows.
 pub fn say(surface: Surface, words: &str) -> Result<()> {
     let Some(root) = with(|state| {
+        if surface == Surface::Picker {
+            let panel = state.picker.as_ref()?;
+            panel.frame.as_ref()?;
+            return Some(panel.root().clone());
+        }
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
         Some(window.root.clone())

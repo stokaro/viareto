@@ -74,6 +74,7 @@ impl<S: Store> App<S> {
             self.answer(question, None);
             return;
         }
+        let before = self.waiting.asked().count();
         self.waiting.add(question, self.calendar.now());
         if self.leaving {
             return;
@@ -88,8 +89,22 @@ impl<S: Store> App<S> {
             if clicked {
                 self.show_asking_again();
             }
+            self.say_count(before);
         }
         self.draw_tray();
+    }
+
+    /// The keyboard stays where it is when a further link comes, so a screen
+    /// reader has nothing to read.
+    fn say_count(&mut self, before: usize) {
+        let all = self.waiting.asked().count();
+        if all != before && all > 1 {
+            let surface = match self.each {
+                Some(_) => Surface::Waiting,
+                None => Surface::Picker,
+            };
+            self.effects.push(Effect::Say(surface, picker::count(all)));
+        }
     }
 
     /// Asks about the links that waited when Viareto ended. Now the browsers

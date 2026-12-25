@@ -454,6 +454,11 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
 }
 
 impl Panel {
+    /// The content of the window.
+    pub fn root(&self) -> &Grid {
+        &self.root
+    }
+
     fn control(&self, spot: Spot) -> Result<Option<Control>> {
         match (spot, &self.links) {
             (Spot::Entry(at), _) => {
