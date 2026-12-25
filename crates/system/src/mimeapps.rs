@@ -82,6 +82,34 @@ pub fn with_default(text: &str, kinds: &[&str], app: &str) -> String {
     joined(&lines)
 }
 
+/// Puts an app right behind the first one that is the default for these kinds.
+/// A kind with another default stays as it is.
+pub fn with_second(text: &str, kinds: &[&str], first: &str, second: &str) -> String {
+    let mut is_default = false;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            if line.trim_start().starts_with('[') {
+                is_default = line.trim() == DEFAULTS;
+            }
+            let Some((kind, value)) = line.split_once('=').filter(|_| is_default) else {
+                return line.to_owned();
+            };
+            let mut apps = entries(value);
+            let is_meant = kinds
+                .iter()
+                .any(|one| one.eq_ignore_ascii_case(kind.trim()));
+            if !is_meant || apps.next() != Some(first) {
+                return line.to_owned();
+            }
+            let others = apps.filter(|app| *app != second);
+            let others: String = others.map(|app| format!("{app};")).collect();
+            format!("{}={first};{second};{others}", kind.trim())
+        })
+        .collect();
+    joined(&lines)
+}
+
 /// Takes an app out of every part of a list.
 pub fn without(text: &str, app: &str) -> String {
     let lines: Vec<String> = text
@@ -157,6 +185,30 @@ mod tests {
         assert_eq!(
             with_default("", &kinds, "viareto.desktop"),
             "[Default Applications]\nx-scheme-handler/http=viareto.desktop;\nx-scheme-handler/https=viareto.desktop;\n"
+        );
+    }
+
+    #[test]
+    fn the_app_from_before_comes_second() {
+        let kinds = ["x-scheme-handler/http", "x-scheme-handler/https"];
+        let list = "[Added Associations]\nx-scheme-handler/http=v.desktop\n\
+                    [Default Applications]\nx-scheme-handler/http=v.desktop\n\
+                    x-scheme-handler/https=other.desktop\ntext/plain=v.desktop\n";
+        let changed = with_second(list, &kinds, "v.desktop", "b.desktop");
+        assert_eq!(
+            changed,
+            list.replace(
+                "http=v.desktop\nx-scheme-handler/https",
+                "http=v.desktop;b.desktop;\nx-scheme-handler/https"
+            )
+        );
+        assert_eq!(
+            with_second(&changed, &kinds, "v.desktop", "b.desktop"),
+            changed
+        );
+        assert!(
+            with_second(&changed, &kinds, "v.desktop", "c.desktop")
+                .contains("http=v.desktop;c.desktop;b.desktop;\n")
         );
     }
 

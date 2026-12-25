@@ -8,14 +8,14 @@ use serde::Serialize;
 
 use crate::feature::Platform;
 use crate::ports::{
-    AtLogin, Availability, Catalog, Clipboard, DefaultBrowser, Guesses, HeldKeys, Launcher,
-    PickerPlace, PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store,
-    Surroundings, Trials,
+    AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PickerPlace, PortError,
+    Reach, Record, Registered, Registration, SourceApps, Startup, Store, Surroundings, Trials,
 };
 use crate::request::{Confidence, Source};
+use crate::role;
 use crate::route::resolve;
 use crate::settings::{self, FileState, Settings};
-use crate::target::{Browser, ProfilesUnknown};
+use crate::target::{AppId, Browser, ProfilesUnknown};
 use crate::trial::PATIENCE;
 
 /// One link of the chain.
@@ -33,13 +33,16 @@ pub enum Check {
     Picker,
     OwnLinks,
     Clipboard,
+    /// Outlook and Teams have a setting of their own for the browser. Only on
+    /// Windows.
+    OfficeLinks,
     /// Only when the user asks for it, because it opens a link.
     TestLink,
 }
 
 impl Check {
     /// The checks that change nothing, in the order of a link's way.
-    pub const QUIET: [Check; 12] = [
+    pub const QUIET: [Check; 13] = [
         Check::Registration,
         Check::DefaultBrowser,
         Check::Application,
@@ -52,6 +55,7 @@ impl Check {
         Check::HeldKeys,
         Check::OwnLinks,
         Check::Clipboard,
+        Check::OfficeLinks,
     ];
 
     /// The identity for programs. It never changes.
@@ -69,6 +73,7 @@ impl Check {
             Check::Picker => "picker",
             Check::OwnLinks => "own-links",
             Check::Clipboard => "clipboard",
+            Check::OfficeLinks => "office-links",
             Check::TestLink => "test-link",
         }
     }
@@ -87,6 +92,7 @@ impl Check {
             Check::Picker => "Picker",
             Check::OwnLinks => "Browser extension and other programs",
             Check::Clipboard => "Copied links",
+            Check::OfficeLinks => "Links in Outlook and Teams",
             Check::TestLink => "Test link",
         }
     }
@@ -209,7 +215,10 @@ pub enum Covered {
 /// Every port of the core. A test compares the names with the source, so that
 /// a new port gets a check or a reason.
 pub const PORTS: &[(&str, Covered)] = &[
-    ("Catalog", Covered::By(&[Check::Browsers, Check::Profiles])),
+    (
+        "Catalog",
+        Covered::By(&[Check::Browsers, Check::Profiles, Check::OfficeLinks]),
+    ),
     (
         "Launcher",
         Covered::Not(
@@ -264,6 +273,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
     let browsers = patient.catalog.browsers();
     Check::QUIET
         .into_iter()
+        .filter(|check| *check != Check::OfficeLinks || patient.platform == Platform::Windows)
         .map(|check| match check {
             Check::Settings => settings_file(patient.store),
             Check::Registration => registration(patient),
@@ -276,6 +286,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
             Check::HeldKeys => held_keys(patient.keys),
             Check::Picker => picker(patient.surroundings),
             Check::OwnLinks => own_links(patient),
+            Check::OfficeLinks => office_links(patient.catalog),
             Check::Clipboard | Check::TestLink => clipboard(patient),
         })
         .collect()
@@ -358,7 +369,7 @@ fn no_answer(why: &dyn std::fmt::Display) -> String {
 fn default_browser(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::DefaultBrowser, verdict, text);
     match patient.registration.status() {
-        Ok(Availability::Available(status)) => match not_default(&status, patient.catalog) {
+        Ok(Availability::Available(status)) => match role::others(&status, patient.catalog) {
             None => finding(
                 Verdict::Passed,
                 "The links that you click in other apps come to Viareto.".to_owned(),
@@ -367,36 +378,6 @@ fn default_browser(patient: Patient<'_>) -> Finding {
         },
         Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
         Err(error) => finding(Verdict::Unknown, no_answer(&error)),
-    }
-}
-
-/// Why links do not come to Viareto. `None` when they do.
-fn not_default(status: &DefaultBrowser, catalog: &dyn Catalog) -> Option<String> {
-    let current = || {
-        let app = status.current.as_ref()?;
-        let browsers = catalog.browsers().unwrap_or_default();
-        let browser = browsers.into_iter().find(|browser| browser.id == *app);
-        let name = browser.map(|browser| browser.name);
-        name.or_else(|| Some(catalog.app(app)?.name))
-    };
-    match (status.http, status.https) {
-        (true, true) => None,
-        (true, false) => Some(
-            "Viareto gets the links with http, but not those with https, which are nearly all."
-                .to_owned(),
-        ),
-        (false, true) => {
-            Some("Viareto gets the links with https, but not those with http.".to_owned())
-        }
-        (false, false) => Some(match current() {
-            Some(name) => format!(
-                "{name} is the default browser, so the links that you click do not come to \
-                 Viareto."
-            ),
-            None => "Viareto is not the default browser, so the links that you click do not come \
-                     to it."
-                .to_owned(),
-        }),
     }
 }
 
@@ -665,6 +646,51 @@ fn clipboard(patient: Patient<'_>) -> Finding {
     }
 }
 
+/// The apps from Microsoft that open links in Edge until the user chooses
+/// another browser in their own settings, and the place of that choice.
+/// <https://support.microsoft.com/outlook/web-links-from-outlook-emails-and-teams-chats-open-in-microsoft-edge>
+const OFFICE: &[(&str, &str)] = &[
+    (
+        "Microsoft.Office.OUTLOOK.EXE.15",
+        "In Outlook it is under File, Options, Advanced, File and browser preferences.",
+    ),
+    (
+        "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows",
+        "In the new Outlook it is in the settings, under General, Files and links.",
+    ),
+    (
+        "MSTeams_8wekyb3d8bbwe!MSTeams",
+        "In Teams it is in the settings, under Files and links.",
+    ),
+];
+
+/// No app can read that choice, so this only says where it is.
+fn office_links(catalog: &dyn Catalog) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::OfficeLinks, verdict, text);
+    let is_there = |id: &str| catalog.app(&AppId::new(id)).is_some();
+    let found = OFFICE.iter().filter(|(id, _)| is_there(id));
+    let places: Vec<&str> = found.map(|(_, place)| *place).collect();
+    if places.is_empty() {
+        return finding(
+            Verdict::NotApplicable,
+            "Neither Outlook nor Teams is installed.".to_owned(),
+        );
+    }
+    let shared = if places.len() > 1 {
+        " A choice in one of them counts for all."
+    } else {
+        ""
+    };
+    finding(
+        Verdict::Unknown,
+        format!(
+            "These apps have a setting of their own for the browser, and open links in Microsoft \
+             Edge until you change it. {}{shared}",
+            places.join(" ")
+        ),
+    )
+}
+
 /// Opens a link the way every other app does, and waits until it arrives. No
 /// browser opens: Viareto knows the link again.
 pub fn send_test_link(
@@ -675,9 +701,9 @@ pub fn send_test_link(
     let finding = |verdict, text: String| Finding::new(Check::TestLink, verdict, text);
     // Another browser would show an error page.
     if let Ok(Availability::Available(status)) = patient.registration.status()
-        && !status.https
+        && !status.has_https()
     {
-        let why = not_default(&status, patient.catalog).unwrap_or_default();
+        let why = role::others(&status, patient.catalog).unwrap_or_default();
         return finding(Verdict::Failed, format!("The link was not sent. {why}"))
             .fix(Fix::MakeDefault);
     }
@@ -722,6 +748,7 @@ pub fn send_test_link(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::DefaultBrowser;
     use crate::ports::fake::{FakeStore, FakeSystem, app, browser};
     use crate::request::SourceApp;
     use crate::target::{Family, Target};
@@ -738,9 +765,8 @@ mod tests {
         fn new() -> Bench {
             let system = FakeSystem::with_browsers();
             *system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
-                http: true,
-                https: true,
-                current: None,
+                http: Some("viareto".into()),
+                https: Some("viareto".into()),
             });
             *system.at_login.borrow_mut() = Availability::Available(AtLogin::On);
             Bench {
@@ -792,7 +818,7 @@ mod tests {
         for finding in findings {
             let expected = match finding.check {
                 // The options are off, unless the user wants them.
-                Check::Clipboard => Verdict::NotApplicable,
+                Check::Clipboard | Check::OfficeLinks => Verdict::NotApplicable,
                 _ => Verdict::Passed,
             };
             assert_eq!(finding.verdict, expected, "{finding:?}");
@@ -847,25 +873,39 @@ mod tests {
     #[test]
     fn the_default_browser_is_named() {
         let bench = Bench::new();
-        let status = |http, https, current: Option<&str>| {
+        for app in ["firefox", "gone"] {
             *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
-                http,
-                https,
-                current: current.map(Into::into),
+                http: Some("viareto".into()),
+                https: Some(app.into()),
             });
-            let finding = bench.find(Check::DefaultBrowser);
-            assert_eq!(finding.verdict, Verdict::Failed);
-            assert_eq!(finding.fix, Some(Fix::MakeDefault));
-            finding.text
-        };
-        assert!(status(false, false, Some("firefox")).starts_with("Firefox is the default"));
-        assert!(status(false, false, Some("gone")).starts_with("Viareto is not the default"));
-        assert!(status(true, false, None).contains("not those with https"));
-        assert!(status(false, true, None).contains("not those with http."));
+            assert_eq!(
+                bench.verdict(Check::DefaultBrowser),
+                (Verdict::Failed, Some(Fix::MakeDefault))
+            );
+        }
         *bench.system.default_browser.borrow_mut() = no();
         let finding = bench.find(Check::DefaultBrowser);
         assert_eq!(finding.verdict, Verdict::Unknown);
         assert_eq!(finding.text, "The system gave no answer: nobody knows.");
+    }
+
+    #[test]
+    fn outlook_and_teams_have_a_setting_of_their_own() {
+        let mut bench = Bench::new();
+        let check = Check::OfficeLinks;
+        assert_eq!(bench.verdict(check), (Verdict::NotApplicable, None));
+        let install = |id: &str| bench.system.apps.borrow_mut().push(app(id, id));
+        install("MSTeams_8wekyb3d8bbwe!MSTeams");
+        let finding = bench.find(check);
+        assert_eq!(finding.verdict, Verdict::Unknown);
+        assert!(finding.text.ends_with("under Files and links."));
+        install("Microsoft.Office.OUTLOOK.EXE.15");
+        let text = bench.find(check).text;
+        assert!(text.contains("In Outlook it is under File"), "{text}");
+        assert!(text.ends_with("counts for all."), "{text}");
+        bench.platform = Platform::Macos;
+        let findings = examine(bench.patient());
+        assert!(findings.iter().all(|finding| finding.check != check));
     }
 
     #[test]
@@ -1094,9 +1134,8 @@ mod tests {
     fn no_test_link_goes_to_another_browser() {
         let bench = Bench::new();
         *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
-            http: false,
-            https: false,
-            current: Some("firefox".into()),
+            http: Some("firefox".into()),
+            https: Some("firefox".into()),
         });
         let finding = bench.test_link();
         assert_eq!(finding.verdict, Verdict::Failed);

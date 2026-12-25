@@ -12,9 +12,10 @@ use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };
 use viareto_core::target::AppId;
-use windows_registry::CURRENT_USER;
+use windows_registry::{CURRENT_USER, Key};
 
 use super::{System, ffi};
+use crate::role::RoleChanges;
 
 /// The name of the registration, and Viareto's identity as a browser.
 const NAME: &str = "Viareto";
@@ -146,13 +147,9 @@ impl Registration for Registrar {
                 })
                 .map(|app| app.found.id.clone())
         };
-        let is_viareto = |app: &Option<AppId>| app.as_ref().is_some_and(browsers::is_own);
-        let http = app("http");
-        let https = app("https");
         Ok(Availability::Available(DefaultBrowser {
-            http: is_viareto(&http),
-            https: is_viareto(&https),
-            current: https,
+            http: app("http"),
+            https: app("https"),
         }))
     }
 
@@ -203,10 +200,27 @@ impl Registration for Registrar {
     }
 
     /// Windows asks the user for another browser at the next link.
-    fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
+    fn remove(&self, _: &DefaultBrowser) -> Result<(), PortError> {
         self.delete()?;
         ffi::associations_changed();
         Ok(())
+    }
+}
+
+/// Where Windows keeps the user's choice for each scheme. Windows 11 24H2 has
+/// two of them for one scheme, and both are below this key.
+const CHOICES: &str = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations";
+
+struct Watch(Key);
+
+/// Tells when somebody may have changed the default browser.
+pub fn role_changes() -> Result<Box<dyn RoleChanges>, PortError> {
+    Ok(Box::new(Watch(CURRENT_USER.open(CHOICES).map_err(failed)?)))
+}
+
+impl RoleChanges for Watch {
+    fn wait(&mut self) -> Result<(), PortError> {
+        ffi::wait_for_change(&self.0).map_err(failed)
     }
 }
 

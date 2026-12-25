@@ -154,6 +154,25 @@ pub struct Tray {
     pub extra: Extra,
 }
 
+/// What Viareto does when it is not the default browser any more.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct DefaultBrowser {
+    /// Show a notice once, and mark the icon until the links come back.
+    pub warn: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for DefaultBrowser {
+    fn default() -> DefaultBrowser {
+        DefaultBrowser {
+            warn: true,
+            extra: Extra::new(),
+        }
+    }
+}
+
 /// The list of links that opened, see [`crate::history`].
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -292,6 +311,7 @@ pub struct Settings {
     pub browsers: Vec<Shown>,
     pub picker: Picker,
     pub tray: Tray,
+    pub default_browser: DefaultBrowser,
     pub links: Links,
     pub clipboard: Clipboard,
     pub shortcuts: Shortcuts,
@@ -317,6 +337,7 @@ impl Default for Settings {
             browsers: Vec::new(),
             picker: Picker::default(),
             tray: Tray::default(),
+            default_browser: DefaultBrowser::default(),
             links: Links::default(),
             clipboard: Clipboard::default(),
             shortcuts: Shortcuts::default(),
@@ -503,6 +524,9 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(tray) = section(&mut fields, "tray", &mut problems) {
         settings.tray = tray;
+    }
+    if let Some(options) = section(&mut fields, "default_browser", &mut problems) {
+        settings.default_browser = options;
     }
     if let Some(links) = section(&mut fields, "links", &mut problems) {
         settings.links = links;

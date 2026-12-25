@@ -2,11 +2,15 @@
 //! and the welcome window show the same rows.
 
 use viareto_core::feature::Platform;
-use viareto_ui_model::{Button, Control, Row, Tone};
+use viareto_ui_model::{Button, Control, Notice, Row, Tone};
 
-use crate::work::Seen;
+use crate::work::{Seen, Standing};
 
 pub const BECOME_DEFAULT: &str = "become-default";
+
+/// The notice that another app has taken links, and its second button.
+pub const NOTICE: &str = "default-browser";
+pub const DO_NOT_WARN: &str = "do-not-warn";
 
 /// What came of the last time the user asked for it.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -21,7 +25,7 @@ pub enum Attempt {
 }
 
 pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
-    let row = match seen.standing.is_viareto {
+    let row = match seen.standing.is_viareto() {
         Some(true) => Row::new(
             "is-default",
             "Viareto is the default browser",
@@ -36,7 +40,14 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
             "Viareto is not the default browser",
             Control::Note {
                 tone: Tone::Warning,
-                text: explanation(attempt, platform).to_owned(),
+                text: [
+                    seen.standing.others.as_deref(),
+                    Some(explanation(attempt, platform)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
                 buttons: vec![Button::new(BECOME_DEFAULT, "Make Default…")],
             },
         ),
@@ -52,7 +63,7 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
     };
     let mut row = row.words(&["default", "links"]);
     let mut rows = Vec::new();
-    if seen.standing.is_viareto != Some(true) {
+    if seen.standing.is_viareto() != Some(true) {
         match attempt {
             Attempt::Failed(problem) => row.problem = Some(problem.clone()),
             Attempt::Command(command) => rows.push(
@@ -86,12 +97,27 @@ pub fn explanation(attempt: &Attempt, platform: Platform) -> &'static str {
             "On Windows 11, choose Set default at the top of the page that opened. On Windows 10, \
              choose Viareto under Web browser."
         }
-        (_, Platform::Macos) => {
-            "The links you click do not reach it. macOS asks you to confirm the change."
-        }
-        (_, Platform::Windows) => {
-            "The links you click do not reach it. Windows lets you choose it in Settings."
-        }
-        (_, Platform::Linux) => "The links you click do not reach it.",
+        (_, Platform::Macos) => "macOS asks you to confirm a change.",
+        (_, Platform::Windows) => "Windows lets you change it in Settings.",
+        (_, Platform::Linux) => "One press changes it.",
+    }
+}
+
+/// Says that another app has taken links. The way back is the same as in the
+/// settings, and only the user goes it.
+pub fn notice(standing: &Standing) -> Notice {
+    let title = if standing.has_links() {
+        "Some links do not come to Viareto any more"
+    } else {
+        "Viareto is no longer the default browser"
+    };
+    Notice {
+        key: NOTICE.into(),
+        title: title.to_owned(),
+        text: standing.others.clone().unwrap_or_default(),
+        buttons: vec![
+            Button::new(BECOME_DEFAULT, "Make Default…"),
+            Button::new(DO_NOT_WARN, "Do Not Warn Me"),
+        ],
     }
 }

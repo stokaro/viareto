@@ -41,7 +41,7 @@ const NO_WINDOW: u32 = 0x0800_0000;
 pub use clipboard::copies;
 pub(crate) use ffi::{Job, give_foreground};
 pub use login::LoginItem;
-pub use registration::Registrar;
+pub use registration::{Registrar, role_changes};
 
 /// The services of this Windows session.
 #[derive(Clone, Debug, Default)]

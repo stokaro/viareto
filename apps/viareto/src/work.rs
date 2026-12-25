@@ -9,10 +9,11 @@ use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
-    App, AtLogin, Availability, Clipboard, Files, Guesses, HeldKeys, NextStep, Place, Ports,
-    Registration, SourceApps, Startup, Store, Surroundings, Trials,
+    App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Guesses, HeldKeys, NextStep,
+    Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, Trials,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
+use viareto_core::role;
 use viareto_core::route::{Opened, Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
@@ -223,6 +224,9 @@ pub enum Job {
     OpenPermissions,
     /// Asks the system to make Viareto the default browser.
     Register,
+    /// Takes Viareto out of the system's list of browsers. These get the
+    /// links where an app can decide that.
+    GiveBack(DefaultBrowser),
     /// Asks the system to start Viareto at login, or not to.
     StartAtLogin(bool),
     /// Looks which app is at this path.
@@ -274,6 +278,7 @@ pub enum Outcome {
     Default(Standing),
     /// What is left to do to become the default browser.
     Registered(Result<NextStep, String>),
+    GaveBack(Result<(), String>),
     /// What the system says about the login item after a change.
     AtLogin(Result<AtLogin, String>),
     Named {
@@ -297,9 +302,23 @@ pub enum Outcome {
 /// Which app is the default browser.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Standing {
-    /// Whether it is Viareto. `None` when the system does not say.
-    pub is_viareto: Option<bool>,
-    pub current: Option<AppId>,
+    /// `None` when the system does not say it.
+    pub default: Option<DefaultBrowser>,
+    /// Who gets links instead of Viareto, in words for the user.
+    pub others: Option<String>,
+}
+
+impl Standing {
+    /// Whether all links come to Viareto, if the system says it.
+    pub fn is_viareto(&self) -> Option<bool> {
+        self.default.as_ref().map(DefaultBrowser::is_viareto)
+    }
+
+    /// Whether some links come to Viareto.
+    pub fn has_links(&self) -> bool {
+        let default = self.default.as_ref();
+        default.is_some_and(|now| now.has_http() || now.has_https())
+    }
 }
 
 /// What the menu and the settings show of the system.
@@ -464,6 +483,11 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .request()
                 .map_err(|error| error.to_string()),
         ),
+        Job::GiveBack(successors) => Outcome::GaveBack(
+            desk.registration
+                .remove(&successors)
+                .map_err(|error| error.to_string()),
+        ),
         Job::StartAtLogin(on) => Outcome::AtLogin(
             desk.startup
                 .start_at_login(on)
@@ -519,8 +543,8 @@ fn standing(desk: Desk<'_>) -> Standing {
     let status = desk.registration.status().ok();
     match status.and_then(Availability::available) {
         Some(status) => Standing {
-            is_viareto: Some(status.is_viareto()),
-            current: status.current,
+            others: role::others(&status, desk.ports.catalog),
+            default: Some(status),
         },
         None => Standing::default(),
     }

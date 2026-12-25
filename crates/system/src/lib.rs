@@ -29,6 +29,7 @@ mod profiles;
 mod programs;
 #[cfg(any(test, windows))]
 mod registered;
+mod role;
 pub mod store;
 mod surroundings;
 #[cfg(any(test, windows, target_os = "macos"))]
@@ -43,15 +44,16 @@ use viareto_core::ports::{DesktopKeys, KeyNews, PortError};
 #[cfg(target_os = "linux")]
 pub use linux::{
     LoginItem, Registrar, Shared, System, activation_token, copies, desktop_assigns_keys,
-    desktop_keys, only_display, start_resident,
+    desktop_keys, only_display, role_changes, start_resident,
 };
 #[cfg(target_os = "macos")]
-pub use macos::{LoginItem, Registrar, System, copies};
+pub use macos::{LoginItem, Registrar, System, copies, role_changes};
 #[cfg(windows)]
-pub use windows::{LoginItem, Registrar, System, copies};
+pub use windows::{LoginItem, Registrar, System, copies, role_changes};
 
 pub use files::Disk;
 pub use network::Web;
+pub use role::RoleChanges;
 pub use surroundings::Surroundings;
 
 /// The right to bring a window to the front that came with the click. Only a

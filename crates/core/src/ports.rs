@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 use serde::Serialize;
 
 use crate::automation::Context;
+use crate::browsers;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target};
@@ -234,20 +235,26 @@ impl Automations for NoAutomations {
     }
 }
 
-/// Which app opens web links on this system.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+/// Which apps open web links on this system, where it names them.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DefaultBrowser {
-    /// Viareto handles http links.
-    pub http: bool,
-    /// Viareto handles https links.
-    pub https: bool,
-    /// The app that handles https links now, if the system names one.
-    pub current: Option<AppId>,
+    /// The app for the links with http.
+    pub http: Option<AppId>,
+    pub https: Option<AppId>,
 }
 
 impl DefaultBrowser {
     pub fn is_viareto(&self) -> bool {
-        self.http && self.https
+        self.has_http() && self.has_https()
+    }
+
+    /// Viareto gets the links with http.
+    pub fn has_http(&self) -> bool {
+        self.http.as_ref().is_some_and(browsers::is_own)
+    }
+
+    pub fn has_https(&self) -> bool {
+        self.https.as_ref().is_some_and(browsers::is_own)
     }
 }
 
@@ -312,8 +319,8 @@ pub trait Registration {
     fn request(&self) -> Result<NextStep, PortError>;
 
     /// Removes every trace of the registration. Where the system lets an app
-    /// decide, `successor` becomes the default browser.
-    fn remove(&self, successor: Option<&AppId>) -> Result<(), PortError>;
+    /// decide, the successors get the links that came to Viareto.
+    fn remove(&self, successors: &DefaultBrowser) -> Result<(), PortError>;
 }
 
 /// Whether the system starts Viareto when the user logs in.

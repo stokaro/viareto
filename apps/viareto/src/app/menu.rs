@@ -42,7 +42,8 @@ fn asks(settings: &Settings) -> bool {
 
 /// `has_problem` brings a hidden icon back until the user has read why, and
 /// links that were put away do so until they are answered. `reminds` is
-/// whether links wait that the user may not see.
+/// whether links wait that the user may not see. `is_lost` is whether another
+/// app has taken links, and the user wants to know it.
 pub fn describe(
     settings: &Settings,
     seen: &Seen,
@@ -50,6 +51,7 @@ pub fn describe(
     has_problem: bool,
     waiting: &List,
     reminds: bool,
+    is_lost: bool,
     platform: Platform,
 ) -> Tray {
     let choices = choice::shown(settings, &seen.browsers);
@@ -58,7 +60,7 @@ pub fn describe(
     let shortcut = |digit: char| Shortcut::new(&[command(platform)], KeyName::Character(digit));
 
     let mut entries: Vec<Entry> = Vec::new();
-    if seen.standing.is_viareto == Some(false) {
+    if seen.standing.is_viareto() == Some(false) {
         entries.push(
             Command::new(BECOME_DEFAULT, "Make Viareto the Default Browser…")
                 .icon(Icon::Symbol(Symbol::Warning))
@@ -172,14 +174,21 @@ pub fn describe(
         }
         (TrayIcon::Filled, _) => Icon::Viareto("tray-filled".into()),
     };
+    let mut label = "Viareto".to_owned();
+    if is_lost {
+        label.push_str(", not the default browser");
+    }
+    if shows_waiting {
+        label.push_str(&match waiting.len() {
+            1 => ", 1 link is waiting".to_owned(),
+            count => format!(", {count} links are waiting"),
+        });
+    }
     Tray {
         icon,
-        label: match waiting.len() {
-            _ if !shows_waiting => "Viareto".into(),
-            1 => "Viareto, 1 link is waiting".into(),
-            count => format!("Viareto, {count} links are waiting"),
-        },
-        visible: !settings.tray.hidden || has_problem || waiting.put_away() > 0,
+        is_marked: is_lost,
+        label,
+        visible: !settings.tray.hidden || has_problem || is_lost || waiting.put_away() > 0,
         entries,
     }
 }

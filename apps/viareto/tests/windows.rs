@@ -402,9 +402,8 @@ mod mac {
         bench.go();
         assert!(has(bench, "The user said no."), "{:#?}", lines(bench));
         *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
-            http: true,
-            https: true,
-            current: None,
+            http: Some("viareto".into()),
+            https: Some("viareto".into()),
         });
         bench
             .signals

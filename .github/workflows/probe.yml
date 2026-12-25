@@ -24,7 +24,7 @@ jobs:
           key: probe
           cache-on-failure: true
       - run: cargo build -p viareto -p viareto-cli
-      - run: bash probe/doctor.sh
+      - run: bash probe/lost.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -39,6 +39,10 @@ const WAKE: Duration = Duration::from_secs(2);
 /// How long a click that was on its way may take when the application ends.
 const LAST: Duration = Duration::from_millis(100);
 
+/// How long a change of the default browser may take. A desktop and the user
+/// change http and https one after the other.
+const SETTLE: Duration = Duration::from_secs(2);
+
 const NO_KEYS: Availability<Keys> = Availability::Available(Keys::NONE);
 
 /// The way into the application's thread.
@@ -137,6 +141,7 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     let resident = resident.answering(crate::calls::answer);
     let door = resident.door();
     inbox.listen(resident);
+    watch_role(sender.clone());
     thread::spawn(move || {
         serve(
             App::new(store.clone(), Box::new(calendar()), platform),
@@ -149,6 +154,27 @@ pub fn start<S: Shell + Clone + Send + 'static>(
         )
     });
     inbox
+}
+
+/// Lets the application look when another app may have become the default
+/// browser.
+fn watch_role(sender: Sender<Message>) {
+    thread::spawn(move || {
+        let watch = || {
+            let mut changes = viareto_system::role_changes()?;
+            loop {
+                changes.wait()?;
+                thread::sleep(SETTLE);
+                if sender.send(Message::RoleChanged).is_err() {
+                    return Ok(());
+                }
+            }
+        };
+        let result: Result<(), PortError> = watch();
+        if let Err(why) = result {
+            eprintln!("viareto: a change of the default browser is seen later: {why}");
+        }
+    });
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -243,6 +269,15 @@ fn serve<S: Shell>(
                         start_job(Job::Register, None, platform, store.clone(), sender.clone());
                     }
                 }
+                Effect::GiveBack { path, successors } => {
+                    if !path.is_some_and(|path| shell.give_links_to(&path)) {
+                        let job = Job::GiveBack(successors);
+                        start_job(job, None, platform, store.clone(), sender.clone());
+                    }
+                }
+                Effect::AskForNotices => shell.ask_for_notices(),
+                Effect::Notify(notice) => shell.notify(&notice),
+                Effect::Withdraw(notice) => shell.withdraw(&notice),
                 Effect::Wake => {
                     let sender = sender.clone();
                     thread::spawn(move || {

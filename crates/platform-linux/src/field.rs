@@ -800,15 +800,8 @@ impl Field {
             (Input::Shortcut(_, recorder), Control::Shortcut(description)) => {
                 recorder.set(row, description);
             }
-            (
-                Input::Note(line, sign, now),
-                Control::Note {
-                    tone,
-                    text,
-                    buttons,
-                },
-            ) => {
-                line.set_subtitle(text);
+            (Input::Note(line, sign, now), Control::Note { tone, buttons, .. }) => {
+                line.set_subtitle(&row.note().unwrap_or_default());
                 let symbol = match tone {
                     Tone::Success => Symbol::Success,
                     Tone::Warning => Symbol::Warning,

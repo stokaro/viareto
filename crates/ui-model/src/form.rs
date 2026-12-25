@@ -321,6 +321,17 @@ impl Row {
         self.enabled = enabled;
         self
     }
+
+    /// The words of a note, with the problem on a line of its own below them.
+    /// `None` for any other row.
+    pub fn note(&self) -> Option<String> {
+        let Control::Note { text, .. } = &self.control else {
+            return None;
+        };
+        let problem = self.problem.iter().map(String::as_str);
+        let lines: Vec<&str> = [text.as_str()].into_iter().chain(problem).collect();
+        Some(lines.join("\n"))
+    }
 }
 
 impl Choice {
@@ -374,6 +385,21 @@ impl Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_keeps_its_words_when_something_is_wrong() {
+        let note = Control::Note {
+            tone: Tone::Warning,
+            text: "It is not the default.".into(),
+            buttons: Vec::new(),
+        };
+        let row = Row::new("note", "Note", note);
+        assert_eq!(row.note().as_deref(), Some("It is not the default."));
+        let row = row.problem("The system said no.");
+        let words = "It is not the default.\nThe system said no.";
+        assert_eq!(row.note().as_deref(), Some(words));
+        assert_eq!(Row::new("on", "On", Control::Switch(true)).note(), None);
+    }
 
     #[test]
     fn a_row_is_found_by_its_label_first_and_by_other_words() {
