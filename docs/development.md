@@ -12,7 +12,7 @@ cargo xtask windows-runtime       # once, and again when its version changes
 
 The command downloads 170 MB from nuget.org, compares the checksum and leaves 60 MB in `target/windows-runtime`. The next build puts them beside the program. Without them everything compiles, and the windows do not start.
 
-The Linux shell needs GTK 4.12 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
+The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without.
 
 ## Shared build interface
 
@@ -246,15 +246,15 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `settings reset` | What was deleted | `deleted` |
 | `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
-| `features`, `doctor` | See below | `features`; the platform and the totals |
+| `features`, `doctor` | See below | `features` and `beyond`; the platform and the totals |
 
 `open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.
 
-`features` prints the [feature ledger](parity.md). `doctor` reports the platform of the build and how many features are built, planned and not available on it.
+`features` prints the [feature ledger](parity.md). Its JSON has the records of the reference in `features`, each with the behavior of the `reference`, and what Viareto does [beyond it](parity.md#beyond-the-reference) in `beyond`, with a `behavior`. `doctor` reports the platform of the build and how many features of the reference are built, planned and not available on it.
 
 ## The feature ledger
 
-`crates/core/src/catalog.rs` has one record per behavior of the reference application: what it does, how each platform provides it, and the issue that owns the work. `docs/parity.md` is generated from the records, and `cargo xtask check` fails when the page is stale.
+`crates/core/src/catalog.rs` has one record per behavior of the reference application: what it does, how each platform provides it, and the issue that owns the work. What Viareto does and the reference does not has records of the same kind in the list `BEYOND`, which does not count for parity. `docs/parity.md` is generated from the records, and `cargo xtask check` fails when the page is stale.
 
 Change a record in the same PR that changes the behavior:
 

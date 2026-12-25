@@ -413,9 +413,18 @@ fn present(window: &adw::Window, token: Option<String>) {
         window.set_startup_id(&token);
     }
     window.present();
-    if server().is_none() {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP");
+    if server().is_none() && can_hide_a_new_window(&desktop.unwrap_or_default()) {
         wait_for_keyboard(window);
     }
+}
+
+/// GNOME and KDE put every new window in front, also of one that fills the
+/// screen. When the picker has no keyboard there, the machine is only slow.
+fn can_hide_a_new_window(desktop: &str) -> bool {
+    !desktop
+        .split(':')
+        .any(|name| name.eq_ignore_ascii_case("GNOME") || name.eq_ignore_ascii_case("KDE"))
 }
 
 fn stop_waiting() {
@@ -577,12 +586,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
             .build();
         face.append(&text);
     }
-    let keys: Vec<String> = entry
-        .digit
-        .into_iter()
-        .chain(entry.letter)
-        .map(|key| key.to_uppercase().to_string())
-        .collect();
+    let keys = entry.keys();
     let hint = gtk::Label::builder()
         .label(keys.join("  "))
         .css_classes(["caption", "dim-label"])
@@ -595,8 +599,10 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
         .tooltip_text(&entry.label)
         .build();
     name(&button, &entry.key);
-    // The screen reader does not need the keys in the name.
     label(&button, &entry.label);
+    // A screen reader says the keys after the name.
+    let spoken = keys.join(", ");
+    button.update_property(&[gtk::accessible::Property::Description(&spoken)]);
     let key = entry.key.clone();
     button.connect_clicked(move |_| press_with(SURFACE, &key, keys::held()));
     if !entry.menu.is_empty() {
@@ -871,6 +877,16 @@ mod tests {
         assert_eq!(of(&[Modifier::Control]), Some(Meaning::Action(0)));
         assert_eq!(of(&[Modifier::Control, Modifier::Alt]), None);
         assert_eq!(of(&[]), None);
+    }
+
+    #[test]
+    fn only_some_desktops_can_hide_a_new_window() {
+        for desktop in ["GNOME", "ubuntu:GNOME", "GNOME-Classic:GNOME", "KDE"] {
+            assert!(!can_hide_a_new_window(desktop), "{desktop}");
+        }
+        for desktop in ["sway", "niri", ""] {
+            assert!(can_hide_a_new_window(desktop), "{desktop}");
+        }
     }
 
     #[test]

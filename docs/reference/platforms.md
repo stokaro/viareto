@@ -427,7 +427,7 @@ GNOME had no program left that it waited for after the link had opened, so the p
 ### What Viareto does
 
 - The picker is a normal window everywhere, and the compositor chooses its place. Its request carries the token of the click.
-- Where the picker has no keyboard after half a second, it asks for the whole screen, with the entries in the middle. That is what Sway needs. It leaves the whole screen before the browser opens.
+- Where the picker has no keyboard after half a second, it asks for the whole screen, with the entries in the middle. That is what Sway needs. It leaves the whole screen before the browser opens. On GNOME and KDE it never does so: they put every new window in front, and a busy machine only takes longer to give it the keyboard.
 - On niri a link without a token, as from a terminal, does not cover a fullscreen window. The picker waits behind it. No way out was found for a normal window.
 - The key for the alternative browser does not exist on Wayland, because no compositor tells the keys in time.
 - No extension for GNOME Shell: the behavior there is good enough without one.

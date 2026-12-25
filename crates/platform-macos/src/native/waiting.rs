@@ -5,10 +5,12 @@
 
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
+#[cfg(feature = "probe")]
+use objc2_app_kit::NSScrollView;
 use objc2_app_kit::{
     NSAccessibility as _, NSBox, NSBoxType, NSButton, NSControlStateValueMixed,
     NSControlStateValueOff, NSControlStateValueOn, NSFont, NSLayoutAttribute, NSLayoutConstraint,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSScrollView, NSStackView, NSTextField,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSStackView, NSTextField,
     NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation,
 };
 use viareto_ui_model::{Button, Check, Key, Spot, Waiting, WaitingLink};
@@ -33,6 +35,7 @@ struct Line {
 pub struct Links {
     pub view: Retained<NSStackView>,
     all: Retained<NSButton>,
+    #[cfg(feature = "probe")]
     scroll: Retained<NSScrollView>,
     rows: Retained<NSStackView>,
     height: Retained<NSLayoutConstraint>,
@@ -80,6 +83,7 @@ impl Links {
         let mut links = Links {
             view,
             all,
+            #[cfg(feature = "probe")]
             scroll,
             rows,
             height,

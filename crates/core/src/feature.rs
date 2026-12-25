@@ -1,10 +1,13 @@
 //! The feature ledger: what Viareto does on each platform, and how far it is.
 //!
-//! One record per behavior a user can observe. A record says what the
+//! One record per behavior of the reference that a user can observe. A record says what the
 //! reference application does and, for each platform, how Viareto provides
 //! it and which issue owns the work. A platform that offers nothing to build
 //! a feature on says so with the reason, so "planned", "built" and "not
 //! possible here" stay apart.
+//!
+//! What Viareto does beyond the reference has a list of its own and does not
+//! count for parity.
 //!
 //! The records are in [`crate::catalog`]. The command-line program prints
 //! them, and `docs/parity.md` is the Markdown this module renders.
@@ -242,7 +245,8 @@ pub struct Feature {
     pub area: Area,
     /// What the user gets, in a few words.
     pub title: &'static str,
-    /// What the reference application does, as observed or documented.
+    /// What the reference application does, as observed or documented. In the
+    /// list of what goes beyond the reference, what Viareto does.
     pub reference: &'static str,
     /// The state on each platform, in the order of [`Platform::ALL`].
     pub platforms: [Support; 3],
@@ -338,15 +342,16 @@ pub fn problem(features: &[Feature]) -> Option<String> {
     None
 }
 
-/// `docs/parity.md`, from the records.
-pub fn markdown(features: &[Feature]) -> String {
+/// `docs/parity.md`, from the records and from those beyond the reference.
+pub fn markdown(features: &[Feature], beyond: &[Feature]) -> String {
     let mut page = String::from(
         "# Feature parity\n\n\
          Generated from `crates/core/src/catalog.rs` by `cargo xtask parity-sync`. Do not edit it by hand.\n\n\
          Each row is one behavior of the [reference application](reference/velja.md). \"Planned\" links the \
          issue that owns the work and names the platform mechanism; a cell without a mechanism is done by \
          the shared core. \"Built\" means it works on that platform. \"Not available\" means the platform \
-         offers nothing to build the feature on, with the reason.\n\n",
+         offers nothing to build the feature on, with the reason. What Viareto does \
+         [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.\n\n",
     );
     page.push_str("| Platform | Built | Planned | Not available |\n| --- | ---: | ---: | ---: |\n");
     for platform in Platform::ALL {
@@ -361,32 +366,40 @@ pub fn markdown(features: &[Feature]) -> String {
         );
     }
     for area in Area::ALL {
-        let mut rows = features
-            .iter()
-            .filter(|feature| feature.area == area)
-            .peekable();
-        if rows.peek().is_none() {
-            continue;
-        }
-        let _ = write!(
-            page,
-            "\n## {}\n\n| Feature | Reference behavior | macOS | Windows | Linux |\n| --- | --- | --- | --- | --- |\n",
-            area.title()
-        );
-        for feature in rows {
-            let _ = writeln!(
-                page,
-                "| {}<br>`{}` | {} | {} | {} | {} |",
-                escape_cell(feature.title),
-                feature.key,
-                escape_cell(feature.reference),
-                feature.support(Platform::Macos).cell(),
-                feature.support(Platform::Windows).cell(),
-                feature.support(Platform::Linux).cell(),
-            );
-        }
+        let rows = features.iter().filter(|feature| feature.area == area);
+        table(&mut page, area.title(), "Reference behavior", rows);
     }
+    table(&mut page, "Beyond the reference", "Behavior", beyond.iter());
     page
+}
+
+/// A part of the page. Without rows there is none.
+fn table<'a>(
+    page: &mut String,
+    title: &str,
+    behavior: &str,
+    rows: impl Iterator<Item = &'a Feature>,
+) {
+    let mut rows = rows.peekable();
+    if rows.peek().is_none() {
+        return;
+    }
+    let _ = write!(
+        page,
+        "\n## {title}\n\n| Feature | {behavior} | macOS | Windows | Linux |\n| --- | --- | --- | --- | --- |\n",
+    );
+    for feature in rows {
+        let _ = writeln!(
+            page,
+            "| {}<br>`{}` | {} | {} | {} | {} |",
+            escape_cell(feature.title),
+            feature.key,
+            escape_cell(feature.reference),
+            feature.support(Platform::Macos).cell(),
+            feature.support(Platform::Windows).cell(),
+            feature.support(Platform::Linux).cell(),
+        );
+    }
 }
 
 fn escape_cell(text: &str) -> String {
@@ -507,12 +520,26 @@ mod tests {
 
     #[test]
     fn markdown_has_one_row_per_feature_and_escapes_bars() {
-        let page = markdown(&[SAMPLE]);
+        let page = markdown(&[SAMPLE], &[]);
         assert!(page.contains("## Routing links"));
         assert!(page.contains(
             "| Sample<br>`routing.sample` | Does a \\| b | Built: Apple event | Planned ([#7](https://github.com/stokaro/viareto/issues/7)) | Not available: No such service |"
         ));
         assert!(!page.contains("## Rules"));
         assert!(page.contains("| macOS | 1 | 0 | 0 |"));
+        assert!(!page.contains("## Beyond the reference"));
+    }
+
+    #[test]
+    fn what_goes_beyond_the_reference_is_not_in_the_totals() {
+        let own = Feature {
+            key: "routing.own",
+            title: "Own",
+            ..SAMPLE
+        };
+        let page = markdown(&[SAMPLE], &[own]);
+        assert!(page.contains("| macOS | 1 | 0 | 0 |"));
+        let (_, beyond) = page.split_once("## Beyond the reference").unwrap();
+        assert!(beyond.contains("| Own<br>`routing.own` |"));
     }
 }

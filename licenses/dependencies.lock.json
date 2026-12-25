@@ -1,7 +1,7 @@
 {
   "files": {
     "Cargo.lock": "d76fb4d0c9f25b637a4f7fa5a102ce1db6752279da15549ebe85accd58920fc6",
-    "Cargo.toml": "d74424ac2f579582d31232fe9420109d27828b0f23dd3cbcc2d0073b0fe5e701",
+    "Cargo.toml": "07405a282a6f8350401f90e8822af0d54917a08199831f7a755ed6c62dd76f22",
     "about.toml": "73aa010acf94be3bf0c1e829fe9e7f5752db789a2d435a8bbc456a33bca84fd1",
     "apps/viareto-cli/Cargo.toml": "84b65b886db9cfc90a9fe02991da6cc42a9dae36b6d271c7830d65b21a256bfe",
     "apps/viareto/Cargo.toml": "7e98d69d09320be9be5cfcfe25c8f35918050707e3393d4b7b971e3d41845346",
