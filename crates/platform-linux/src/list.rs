@@ -115,6 +115,9 @@ struct Line {
     row: adw::ActionRow,
     picture: gtk::Box,
     small: Vec<Small>,
+    /// What is wrong with a text field, below the whole line. Next to the
+    /// field it would take the room that the text needs.
+    foot: Option<gtk::Label>,
     /// The holder of the menu button or of the button that removes the line.
     end: gtk::Box,
     menu: Option<Menu>,
@@ -144,6 +147,29 @@ fn looks(item: &Item) -> (bool, Vec<(Key, field::Kind)>) {
     let rows = item.rows.iter();
     let controls = rows.map(|row| (row.key.clone(), field::kind(&row.control)));
     (item.icon.is_some(), controls.collect())
+}
+
+/// Puts a label below everything that the row has. `field` is what the label
+/// speaks about.
+fn foot_of(row: &adw::ActionRow, field: &gtk::Widget) -> Option<gtk::Label> {
+    let line = row.child()?;
+    let foot = gtk::Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .visible(false)
+        .css_classes(["caption", "error", "viareto-foot"])
+        .build();
+    row.set_child(None::<&gtk::Widget>);
+    // libadwaita has the spacing for what is directly in a node of this name.
+    let both = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .css_name("row")
+        .build();
+    both.append(&line);
+    both.append(&foot);
+    row.set_child(Some(&both));
+    field.update_relation(&[gtk::accessible::Relation::DescribedBy(&[foot.upcast_ref()])]);
+    Some(foot)
 }
 
 /// Reports that an item goes one place up or down.
@@ -304,6 +330,12 @@ impl List {
         }
         let end = gtk::Box::builder().valign(Align::Center).build();
         row.add_suffix(&end);
+        let foot = small.iter().zip(&item.rows).find_map(|(small, row)| {
+            let is_line =
+                matches!(&row.control, Control::Text(text) if text.kind == TextKind::Line);
+            is_line.then(|| small.widget())
+        });
+        let foot = foot.and_then(|field| foot_of(&row, field));
         Line {
             item: Item {
                 // Nothing is drawn yet.
@@ -315,6 +347,7 @@ impl List {
             row,
             picture,
             small,
+            foot,
             end,
             menu: None,
         }
@@ -392,7 +425,11 @@ impl List {
     fn set_line(&self, line: &mut Line, item: &Item, abilities: &Abilities, late: &mut Late) {
         line.row.set_title(&item.label);
         // There is no room next to a small control for what is wrong with it.
-        let in_rows = item.rows.iter().find_map(|row| row.problem.as_ref());
+        let mut in_rows = item.rows.iter().find_map(|row| row.problem.as_ref());
+        if let Some(foot) = &line.foot {
+            foot.set_visible(in_rows.is_some());
+            foot.set_label(in_rows.take().map_or("", String::as_str));
+        }
         let problem = item.problem.as_ref().or(in_rows);
         let detail = problem.or(item.detail.as_ref());
         line.row.set_subtitle(detail.map_or("", String::as_str));

@@ -3,7 +3,7 @@
 use viareto_core::browsers::is_router;
 use viareto_core::choice::{self, Choice};
 use viareto_core::ports::{App, Place};
-use viareto_core::route::{Destination, resolve};
+use viareto_core::route::{Destination, resolve, unusable};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, AppTarget, Browser, Extra, Target};
 use viareto_ui_model::{Badge, Choice as Offered, FileDialog, FileUse, Icon, Key, Symbol};
@@ -161,12 +161,7 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
                 Target::App(app) => looked(&app.app).is_some(),
                 _ => seen.problem.is_none(),
             };
-            stored.problem = is_known.then(|| {
-                format!(
-                    "{} cannot be used: {why}. The link opens in the primary browser.",
-                    stored.name
-                )
-            });
+            stored.problem = is_known.then(|| unusable(target, &why));
         }
     }
     stored

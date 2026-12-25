@@ -26,6 +26,7 @@ const STYLE: &str = "
 .viareto-entry:focus-visible, .viareto-entry.viareto-home { background-color: alpha(currentColor, 0.1); }
 .viareto-face { border-radius: 99px; }
 row.viareto-problem .subtitle { color: @error_color; }
+.viareto-foot { margin: 0 12px 9px 12px; }
 row.viareto-before { box-shadow: inset 0 2px @accent_color; }
 row.viareto-after { box-shadow: inset 0 -2px @accent_color; }
 window.viareto-cover { background: alpha(black, 0.005); }

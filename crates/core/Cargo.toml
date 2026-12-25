@@ -16,6 +16,7 @@ base64.workspace = true
 idna.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true
+regex-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true

@@ -83,6 +83,14 @@ impl Bench {
         }
     }
 
+    /// The rules on the page of the settings.
+    fn lines_in_settings(&self) -> &[Item] {
+        match &self.row(LIST).control {
+            Control::Items(items) => &items.items,
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// The problem at the value of a condition.
     fn value_problem(&self, line: usize) -> Option<&str> {
         self.lines("matchers")[line].rows[1].problem.as_deref()
@@ -1167,4 +1175,177 @@ fn a_file_with_rules_can_arrive_the_way_of_a_link() {
         bench.act(Surface::Settings, Action::Dismissed);
     }
     assert_eq!(bench.stored(), []);
+}
+
+/// The words and the keys of the buttons of the question in the editor.
+fn asked(bench: &Bench) -> (String, String, Vec<&str>) {
+    let Some(Dialog::Alert(alert)) = bench.question() else {
+        panic!("{:?}", bench.question());
+    };
+    let keys = alert.buttons.iter().map(|button| button.key.as_str());
+    (alert.title.clone(), alert.text.clone(), keys.collect())
+}
+
+/// The label of a note in the editor and the key of its button.
+fn noted<'a>(bench: &'a Bench, key: &str) -> (&'a str, Option<&'a str>) {
+    let row = bench.field(key);
+    match &row.control {
+        Control::Note { buttons, .. } => {
+            let button = buttons.first().map(|button| button.key.as_str());
+            (row.label.as_str(), button)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_rule_that_never_matches_is_saved_only_after_a_question() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    bench.edit("name", typed("Code"));
+    bench.edit("matcher/0/kind", chosen("regex"));
+    bench.edit("matcher/0/value", typed(r"^https?://github\.com/"));
+    let problem = bench.value_problem(0).unwrap();
+    assert!(problem.starts_with("No link matches: "), "{problem}");
+    bench.edit("save", pressed());
+    let (title, text, buttons) = asked(&bench);
+    assert_eq!(title, "This rule will never match");
+    assert!(
+        text.ends_with(r"Viareto can use “^github\.com/” instead."),
+        "{text}"
+    );
+    assert_eq!(buttons, ["correct", "save-anyway", "dialog-cancel"]);
+    assert_eq!(bench.stored(), []);
+
+    bench.edit("dialog-cancel", pressed());
+    assert!(bench.question().is_none());
+    assert_eq!(bench.stored(), []);
+    bench.edit("save", pressed());
+    bench.edit("correct", pressed());
+    assert!(bench.editor.is_none());
+    assert_eq!(bench.stored()[0].matchers[0].values, [r"^github\.com/"]);
+}
+
+#[test]
+fn a_condition_that_takes_too_much_is_asked_about_once() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    bench.edit("name", typed("Short"));
+    bench.edit("matcher/0/kind", chosen("contains"));
+    bench.edit("matcher/0/value", typed("pr"));
+    // The user may not have finished the word.
+    assert_eq!(bench.value_problem(0), None);
+    bench.edit("save", pressed());
+    let (title, _, buttons) = asked(&bench);
+    assert_eq!(title, "Do you want to save this rule?");
+    assert_eq!(buttons, ["save-anyway", "dialog-cancel"]);
+    assert!(bench.value_problem(0).unwrap().contains("“pr” is short"));
+    bench.edit("save-anyway", pressed());
+    assert_eq!(bench.ids(), ["rule-1"]);
+    assert_eq!(bench.lines_in_settings()[0].problem, None);
+
+    // The user has said yes to this text already.
+    bench.set("rule:rule-1/edit", pressed());
+    bench.edit("name", typed("Requests"));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].name, "Requests");
+    bench.set("rule:rule-1/edit", pressed());
+    bench.edit("matcher/0/kind", chosen("domain"));
+    bench.edit("matcher/0/value", typed("example.org, co.uk"));
+    bench.edit("save", pressed());
+    let (_, text, _) = asked(&bench);
+    assert!(text.starts_with("“co.uk” looks like an ending"), "{text}");
+}
+
+#[test]
+fn a_hidden_rule_goes_above_the_other_one_when_the_user_wants_it() {
+    let primary = || Target::browser("firefox");
+    let broad = rule("broad", MatcherKind::Domain, &["example.com"], primary());
+    let mut other = rule("other", MatcherKind::Domain, &["example.org"], primary());
+    other.position = Position::AfterApps;
+    let mut bench = Bench::rules(vec![broad, other]);
+    bench.set("rule-add", pressed());
+    bench.edit("name", typed("Wiki"));
+    bench.edit("target", chosen("profile:chrome:Profile 1"));
+    assert!(!bench.has_field("hidden"));
+    bench.edit("matcher/0/value", typed("wiki.example.com"));
+    let hidden = ("“broad” comes first", Some("move-above"));
+    assert_eq!(noted(&bench, "hidden"), hidden);
+
+    // The order is the user's: saving alone changes nothing about it.
+    bench.edit("move-above", pressed());
+    assert!(!bench.has_field("hidden"));
+    let above = ("This rule goes above “broad”", Some("keep-place"));
+    assert_eq!(noted(&bench, "above"), above);
+    bench.edit("keep-place", pressed());
+    assert_eq!(noted(&bench, "hidden"), hidden);
+    assert!(!bench.has_field("above"));
+    bench.edit("save", pressed());
+    assert_eq!(bench.ids(), ["broad", "other", "rule-1"]);
+    let problem = bench.lines_in_settings()[2].problem.as_deref();
+    assert_eq!(
+        problem,
+        Some("The rule “broad” comes first and takes its links.")
+    );
+
+    bench.set("rule:rule-1/edit", pressed());
+    bench.edit("move-above", pressed());
+    bench.edit("save", pressed());
+    assert_eq!(bench.ids(), ["rule-1", "broad", "other"]);
+    assert_eq!(bench.lines_in_settings()[0].problem, None);
+}
+
+#[test]
+fn a_hidden_rule_takes_the_position_of_the_other_one() {
+    let mut first = rule(
+        "first",
+        MatcherKind::Domain,
+        &["example.com"],
+        Target::Prompt,
+    );
+    let mut second = rule(
+        "second",
+        MatcherKind::Hostname,
+        &["example.com"],
+        Target::Prompt,
+    );
+    second.background = true;
+    second.position = Position::AfterApps;
+    let mut bench = Bench::rules(vec![second.clone(), first.clone()]);
+    // The list has the second one first, and the position decides.
+    bench.set("rule:second/edit", pressed());
+    bench.edit("move-above", pressed());
+    bench.edit("keep-place", pressed());
+    bench.edit("move-above", pressed());
+    bench.edit("save", pressed());
+    assert_eq!(bench.ids(), ["second", "first"]);
+    assert_eq!(bench.stored()[0].position, Position::BeforeApps);
+
+    // The other rule is gone when the user saves.
+    first.position = Position::AfterApps;
+    second.position = Position::AfterApps;
+    let mut bench = Bench::rules(vec![first, second]);
+    bench.set("rule:second/edit", pressed());
+    bench.edit("move-above", pressed());
+    bench.set("rule-list", Change::Removed(vec!["rule:first".into()]));
+    bench.edit("save", pressed());
+    assert_eq!(bench.ids(), ["second"]);
+}
+
+#[test]
+fn an_equal_rule_is_not_needed() {
+    let first = rule(
+        "first",
+        MatcherKind::Domain,
+        &["example.com"],
+        Target::Prompt,
+    );
+    let mut second = first.clone();
+    second.id = "second".to_owned();
+    let mut bench = Bench::rules(vec![first, second]);
+    let problem = bench.lines_in_settings()[1].problem.clone();
+    assert!(problem.unwrap().contains("does the same"));
+    bench.set("rule:second/edit", pressed());
+    assert_eq!(noted(&bench, "equal"), ("“first” does the same", None));
+    assert!(!bench.has_field("hidden"));
 }

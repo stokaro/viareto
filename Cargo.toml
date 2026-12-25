@@ -45,6 +45,7 @@ percent-encoding = "2.3"
 pkg-config = "0.3"
 plist = { version = "1.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode"] }
 rquickjs = "0.15"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "param", "process"] }

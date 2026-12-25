@@ -871,6 +871,7 @@ impl Window {
             Some(Fix::StartAtLogin) => return Wish::StartAtLogin(true),
             Some(Fix::OpenPermissions) => return Wish::OpenPermissions,
             Some(Fix::ChooseBrowser) => return self.turn_to(BROWSERS),
+            Some(Fix::ShowRules) => return self.turn_to(RULES),
             Some(Fix::ClipboardOptions) => return self.turn_to(LINKS),
             None => {}
         }

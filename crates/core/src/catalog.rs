@@ -77,10 +77,17 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "rules.checks",
+        area: Area::Rules,
+        title: "Find rules that do not do what they should",
+        reference: "Viareto says when no link can match a rule, when an earlier rule takes its links or does the same, and when its browser, profile or app is gone. The editor shows it while the user types and offers the correction or the place above the other rule. It asks before it saves a rule that never matches, that covers an ending such as co.uk, or that looks for a very short text. The list of the rules, the diagnostics and viareto-cli rules check have the findings too. The order of the rules stays the user's.",
+        platforms: everywhere(shared(70)),
+    },
+    Feature {
         key: "settings.diagnostics",
         area: Area::Settings,
         title: "Find out why links do not arrive",
-        reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
+        reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the rules, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
         platforms: everywhere(shared(55)),
     },
 ];

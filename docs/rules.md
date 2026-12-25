@@ -1,6 +1,6 @@
 # Rules
 
-How Viareto decides where a link goes. `viareto-cli route LINK` shows the decision for one link, and `viareto-cli rules test LINK` shows which rule matches and why the ones before it do not.
+How Viareto decides where a link goes. `viareto-cli route LINK` shows the decision for one link, and `viareto-cli rules test LINK` shows which rule matches and why the ones before it do not. `viareto-cli rules check` finds [rules that do not do what they should](#rules-that-do-not-do-what-they-should).
 
 ## The order of a decision
 
@@ -89,9 +89,30 @@ To add a service, add an entry to the table with a source for every form, and it
 
 A link never goes back to the app it came from. A rule whose destination is the sender is passed over. When the sender is the primary browser, the picker asks. For a browser this only holds when the system is certain about the sender. Viareto and other link routers are never offered as a destination. A rule that names one anyway, because the user picked it as an app or edited the file, is refused like a destination that is not installed: the link opens in the primary browser with a message.
 
+## Rules that do not do what they should
+
+A rule can be valid and still get no link, or far more than the user meant. The checks in `viareto_core::rules::review` find that:
+
+| Check | Found when | Fix |
+| --- | --- | --- |
+| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, or the rule has an app and a way on which links have no app | The expression without its start |
+| `value-cannot-match` | The same for one value, and the rule has others | The same |
+| `only-inside` | A `contains` text begins with a scheme or `www.`, so it can only match an address inside another link | The text without it |
+| `hidden` | A rule that comes first matches every link of this one | A place above that rule |
+| `equal` | The same, and both open the links alike | |
+| `public-suffix` | A `domain` looks like an ending that many sites share, such as `com` or `co.uk` | |
+| `short-text` | A `contains` or `prefix` text has fewer than four characters. The start of a path does not count | |
+| `no-destination` | The browser, the profile or the app is gone, or the automation was not allowed to run | |
+
+A rule is hidden when an earlier one has no condition that this one lacks and each of its values is covered. That is decided for `domain`, `hostname` and `prefix`, also between them, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
+
+`public-suffix` knows the common endings and the usual second level of the country codes. The [Public Suffix List](https://publicsuffix.org) has all of them, but it is under the MPL 2.0, and this check does not justify a second license in the core.
+
+The rule editor shows the findings at the condition while the user types. For a rule that never matches and one that takes too much it asks before it saves, and it asks once: a text that the rule had before needs no second answer. A hidden rule can go above the other one with a button, and the order changes when the rule is saved. Viareto never changes the order by itself. The list marks the rules that get no link and those whose destination is gone. [Diagnostics](interface.md#the-diagnostics) counts the rules that never match and those without a destination. `viareto-cli rules check` prints everything.
+
 ## Speed
 
-`cargo bench -p viareto-core` measures a link against a thousand rules when none matches. The limit is one millisecond. On an Apple silicon Mac on 22 December 2026 the median was between 6 and 49 microseconds, depending on the type of matcher.
+`cargo bench -p viareto-core` measures a link against a thousand rules when none matches. The limit is one millisecond. On an Apple silicon Mac on 22 December 2026 the median was between 6 and 49 microseconds, depending on the type of matcher. It also measures the checks of a thousand rules, which the editor repeats after each key. Their limit is 50 milliseconds. In a Linux container on an Apple silicon Mac on 26 December 2026 the median was between 0.3 and 5 milliseconds.
 
 ## Rules made from a choice
 

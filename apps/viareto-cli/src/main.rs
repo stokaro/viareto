@@ -271,6 +271,15 @@ const COMMANDS: &[Command] = &[
         run: links::test_rules,
     },
     Command {
+        name: "rules check",
+        about: "Find rules that never match, that another one hides, or that cover too much",
+        details: "Rules that are switched off are left out. The exit status is 1 when no link can match\n\
+                  a rule. Nothing is changed.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: rules::check,
+    },
+    Command {
         name: "rules export",
         about: "Print the rules, or write them to a file",
         details: "The document is JSON with or without --json.",

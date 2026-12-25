@@ -4,6 +4,7 @@
 //! table of cases.
 
 pub mod file;
+pub mod review;
 
 use std::fmt;
 
@@ -270,6 +271,19 @@ pub fn move_before(rules: &mut Vec<Rule>, id: &str, before: Option<&str>) {
     rules.insert(to.unwrap_or(rules.len()), rule);
 }
 
+/// Puts a rule right above another one, or leaves it where it is when the other
+/// one is gone. The rules after the desktop apps come later wherever they are
+/// in the list, so the rule takes the other one's position too.
+pub fn move_above(rules: &mut Vec<Rule>, id: &str, other: &str) -> bool {
+    let find = |id: &str| rules.iter().position(|rule| rule.id == id);
+    let (Some(at), Some(there)) = (find(id), find(other)) else {
+        return false;
+    };
+    rules[at].position = rules[there].position;
+    move_before(rules, id, Some(other));
+    true
+}
+
 /// Stores what an editor made of a rule, and returns the rule's identity. A
 /// new rule has none yet and goes to the end, and so does one that was
 /// deleted in the meantime. The switch and the place in the list are not the
@@ -392,6 +406,20 @@ impl RuleProblem {
             self,
             RuleProblem::NoName | RuleProblem::UnknownTarget | RuleProblem::NoAutomation
         )
+    }
+}
+
+impl RuleProblem {
+    /// The matcher and the value that the problem is about, both counted from
+    /// zero.
+    pub const fn place(&self) -> Option<(usize, usize)> {
+        match self {
+            RuleProblem::BadValue { matcher, value, .. } => Some((*matcher, *value)),
+            RuleProblem::NoValue { matcher } | RuleProblem::UnknownMatcher { matcher, .. } => {
+                Some((*matcher, 0))
+            }
+            _ => None,
+        }
     }
 }
 

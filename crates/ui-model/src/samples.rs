@@ -108,6 +108,19 @@ pub fn dialogs() -> Vec<(Surface, Dialog)> {
                 ],
             }),
         ),
+        (
+            Surface::RuleEditor,
+            Dialog::Alert(Alert {
+                title: "This rule will never match".into(),
+                text: "No link matches: links are compared without https:// and www. at the start. Viareto can use “^wiki” instead.".into(),
+                tone: Tone::Warning,
+                buttons: vec![
+                    Button::new("correct", "Correct and Save").role(ButtonRole::Default),
+                    Button::new("save-anyway", "Save Anyway"),
+                    Button::new("dialog-cancel", "Cancel").role(ButtonRole::Cancel),
+                ],
+            }),
+        ),
     ]
 }
 
@@ -722,6 +735,11 @@ fn rules() -> Page {
         false,
     )];
     later.problem = Some("Confirm the shortcut in the editor first.".into());
+    let mut hidden = Item::new("rule/start", "Start page");
+    hidden.detail = Some("start.wiki.example → Firefox".into());
+    hidden.icon = Some(app("firefox"));
+    hidden.rows = vec![switch("rule/start/on", "Use the rule Start page", true)];
+    hidden.problem = Some("The rule “Work wiki” comes first and takes its links.".into());
     Page::new(
         "rules",
         "Rules",
@@ -730,7 +748,7 @@ fn rules() -> Page {
             "rule-list",
             "Rules",
             Control::Items(Items {
-                items: vec![wiki, later],
+                items: vec![wiki, later, hidden],
                 selected: vec!["rule/wiki".into()],
                 empty: "Links open in the primary browser. Add a rule for links that belong elsewhere.".into(),
                 remove: Some("Delete".into()),
@@ -983,18 +1001,34 @@ fn rule_editor() -> Form {
                 ),
                 switch("allow-automation", "Allow this rule to run it", false),
             ]),
-            Section::new(vec![Row::new(
-                "matchers",
-                "Conditions",
-                list(
-                    vec![
-                        matcher(0, "domain", "wiki.example, docs.example", None),
-                        matcher(1, "regex", "(", Some("The bracket is not closed.")),
-                    ],
-                    "Every link matches.",
-                    vec![Button::new("matcher-add", "Add Condition").icon(symbol(Symbol::Add))],
+            Section::new(vec![
+                Row::new(
+                    "matchers",
+                    "Conditions",
+                    list(
+                        vec![
+                            matcher(0, "domain", "wiki.example, docs.example", None),
+                            matcher(
+                            1,
+                            "regex",
+                            "^https://wiki",
+                            Some("No link matches: links are compared without https:// and www. at the start."),
+                        ),
+                        ],
+                        "Every link matches.",
+                        vec![Button::new("matcher-add", "Add Condition").icon(symbol(Symbol::Add))],
+                    ),
                 ),
-            )])
+                Row::new(
+                    "hidden",
+                    "“Documents” comes first",
+                    Control::Note {
+                        tone: Tone::Warning,
+                        text: "It matches the same links, so this rule does not get them.".into(),
+                        buttons: vec![Button::new("move-above", "Move Above It")],
+                    },
+                ),
+            ])
             .title("Links")
             .note("One of the conditions must match."),
             Section::new(vec![
