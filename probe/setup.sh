@@ -3,6 +3,8 @@
 echo "== macOS $(sw_vers -productVersion)"; mkdir -p pics t; W=$PWD; GOT=/tmp/viareto-got.txt; : > $GOT
 cargo xtask bundle > t/bundle.log 2>&1 || { tail t/bundle.log; exit 1; }
 sudo cp -R target/bundle/Viareto.app /Applications/
+if [ -n "$HARD" ]; then A=/Applications/Viareto.app; find $A/Contents -name '*.appex' > t/parts; echo $A/Contents/MacOS/viareto-cli >> t/parts; echo $A >> t/parts
+  while read -r part; do sudo codesign --force --options runtime --preserve-metadata=entitlements,identifier -s - "$part" 2>&1; codesign -dv "$part" 2>&1 | grep flags; done < t/parts; codesign --verify --deep --strict --verbose=1 $A; fi
 cat > t/browser.swift <<'S'
 import AppKit
 // A browser that writes down what it gets.
