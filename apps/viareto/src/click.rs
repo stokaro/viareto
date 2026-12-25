@@ -30,7 +30,10 @@ pub fn seen(links: &[String]) -> Click {
     let system = System::default();
     // The keys come first: the user lets go of them soon.
     let keys = system.held();
-    Click::new(links.to_vec(), &keys, system.source(None), token)
+    let source = system.source(None);
+    // An app that the user has just clicked in passes a token on.
+    let is_awaited = token.is_some() || system.is_awaited(None, &source);
+    Click::new(links.to_vec(), &keys, source, token).awaited(is_awaited)
 }
 
 /// Offers a click to the application that runs.
@@ -129,7 +132,7 @@ fn open(click: &Click) -> Outcome {
         keys: click.keys(),
         source: click.source.clone(),
         force: click.force.clone(),
-        clicked: true,
+        clicked: click.is_awaited,
     };
     let mut routed = work::route(arrival, &settings, ports, platform, None);
     messages.append(&mut routed.messages);

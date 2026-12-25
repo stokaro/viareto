@@ -14,8 +14,9 @@ use crate::dialog::{Front, Opens, Stage};
 use crate::field::{Buttons, IN_BAR, Late};
 use crate::form::Body;
 use crate::images;
-use crate::native::win32;
 use crate::native::winui::*;
+use crate::native::{tray, win32};
+use crate::picker;
 use crate::search::Finder;
 use crate::shell::{act, press, report, with};
 use crate::table::{self, View};
@@ -92,8 +93,13 @@ fn button(surface: Surface, role: ButtonRole) -> Option<Key> {
 
 /// Lets a screen reader say something that has happened in the window. The
 /// words come from the control with the keyboard, because the window itself
-/// is nothing that a reader knows.
+/// is nothing that a reader knows. A reader passes over an app that is not in
+/// front, but reads the messages of the system.
 pub fn say(surface: Surface, words: &str) -> Result<()> {
+    if surface == Surface::Picker && picker::is_quiet() {
+        tray::tell_reader(words);
+        return Ok(());
+    }
     let Some(root) = with(|state| {
         if surface == Surface::Picker {
             let panel = state.picker.as_ref()?;

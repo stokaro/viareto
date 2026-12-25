@@ -2,6 +2,7 @@
 //! nothing, the window in front is a guess.
 
 use std::path::Path;
+use std::time::Duration;
 
 use viareto_core::browsers;
 use viareto_core::ports::{App, SourceApps};
@@ -10,6 +11,10 @@ use viareto_core::target::AppId;
 
 use super::{System, as_app, ffi, web_app};
 use crate::programs::{self, Program};
+
+/// How long ago somebody typed a command that they still wait for. An agent
+/// that has been running for longer opens links on its own.
+const JUST: Duration = Duration::from_secs(3);
 
 impl System {
     /// An app from a package has an identity, and one that is registered for
@@ -66,6 +71,24 @@ impl SourceApps for System {
                 || Source::Unknown("Windows does not say which app opened the link".to_owned()),
                 Source::Known,
             )
+    }
+
+    /// The process that asked for the link can have ended by now. An app with
+    /// a window has not, so it was a command that some program ran.
+    fn is_awaited(&self, process: Option<u32>, _: &Source) -> bool {
+        let Some(start) = process.or_else(ffi::parent_of_this) else {
+            return false;
+        };
+        if let Some(console) = ffi::console_of(start) {
+            let command = programs::command(start, &console.processes, &ffi::process);
+            let is_new = command.and_then(ffi::age).is_none_or(|age| age < JUST);
+            return console.is_in_front && is_new;
+        }
+        // Nobody types on the desktop.
+        let Some(front) = ffi::program_in_front(&programs::is_desktop) else {
+            return true;
+        };
+        programs::is_from(&front.path, start, &ffi::process).unwrap_or(true)
     }
 
     fn source_at(&self, path: &Path) -> Option<App> {

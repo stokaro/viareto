@@ -39,6 +39,7 @@ mod recorder;
 mod selection;
 pub mod share;
 mod table;
+mod terminal;
 mod waiting;
 mod window;
 

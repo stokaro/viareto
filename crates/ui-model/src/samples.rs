@@ -305,6 +305,7 @@ fn picker() -> Picker {
         link: Some(link.into()),
         waiting: None,
         note: Some((Tone::Plain, "2 links".into())),
+        quiet: None,
         entries: vec![firefox, work],
         focus: Some("firefox".into()),
         icon_size: Size::Medium,

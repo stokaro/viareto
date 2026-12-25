@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use gdk4_x11::X11Surface;
 use gtk::{Align, gdk, glib, pango};
 use viareto_ui_model::{
     Action, Content, Frame, Key, KeyName, Modifier, Picker, PickerAction, PickerEntry, Shortcut,
@@ -62,6 +63,8 @@ pub struct Panel {
     keeps: Option<(Instant, u8)>,
     /// Looks whether the picker got the keyboard at all.
     waits: Option<glib::SourceId>,
+    /// Runs while the user may still be typing for another window.
+    pause: Option<glib::SourceId>,
 }
 
 /// How long a browser may need to open its window after an answer.
@@ -72,6 +75,8 @@ const TOKEN_LASTS: Duration = Duration::from_millis(1500);
 const COMES: Duration = Duration::from_millis(500);
 /// How many windows it may open then: the ones from its last session too.
 const WINDOWS: u8 = 3;
+/// Somebody who types leaves less time than this between two keys.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// A window for one question. It is made while there is none, so that it is
 /// there at once.
@@ -102,16 +107,20 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
         }
         if window.is_active() {
             stop_waiting();
-            show_held(&keys::held());
+            // X11 gives the keyboard only to a window that the user clicks.
+            if server().is_none() {
+                wait_for_pause();
+            }
         } else {
             leave();
             come_back();
         }
+        show_keyboard();
     });
     // GTK takes the mark of the focus away after a few seconds, but here it
     // tells what Return chooses.
     window.connect_focus_visible_notify(|window| {
-        if !window.gets_focus_visible() {
+        if !window.gets_focus_visible() && !is_quiet() {
             window.set_focus_visible(true);
         }
     });
@@ -130,6 +139,13 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> adw::Window {
         });
     });
     window.add_controller(typing);
+    let press = gtk::GestureClick::new();
+    press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    press.connect_pressed(|_, _, _, _| {
+        end_pause();
+        show_keyboard();
+    });
+    window.add_controller(press);
     // The question does not wait for this.
     WidgetExt::realize(&window);
     window
@@ -169,7 +185,18 @@ impl Panel {
             leaves: None,
             keeps: None,
             waits: None,
+            pause: None,
         }
+    }
+
+    /// What the window says while no key chooses anything, because nobody has
+    /// asked for it.
+    fn quiet(&self) -> Option<&str> {
+        let Content::Picker(picker) = &self.frame.as_ref()?.content else {
+            return None;
+        };
+        let quiet = picker.quiet.as_deref()?;
+        (self.pause.is_some() || !self.window.is_active()).then_some(quiet)
     }
 
     /// Puts the content into a new window, and gives the old one back.
@@ -278,6 +305,7 @@ impl Panel {
         // keeps its size.
         let texts = picker.held.iter().map(|held| held.label.as_str());
         let texts = texts.chain(picker.note.as_ref().map(|(_, note)| note.as_str()));
+        let texts = texts.chain(picker.quiet.as_deref());
         let longest = texts.map(|text| text.chars().count()).max();
         let longest = i32::try_from(longest.unwrap_or_default()).unwrap_or(40);
         self.line.set_width_chars(longest.min(40));
@@ -359,7 +387,7 @@ pub fn show(frame: Frame, token: Option<String>) {
         }
         // The browser of the question before comes to the front about now.
         let just = |at: Instant| at.elapsed() < Duration::from_secs(1);
-        let follows = panel.closed.is_some_and(just);
+        let follows = panel.closed.is_some_and(just) && picker.quiet.is_none();
         panel.keeps = follows.then(|| (Instant::now() + STARTS, WINDOWS));
         if let Some(server) = server() {
             panel.spot = server.spot(&display);
@@ -388,16 +416,79 @@ pub fn show(frame: Frame, token: Option<String>) {
         spot => panel.control(spot),
     };
     let comes_forward = old.is_none_or(|old| old.serial == frame.serial);
+    let has_quiet = picker.quiet.is_some();
     panel.frame = Some(frame);
     with(|state| state.picker = Some(panel));
+    if !has_quiet {
+        end_pause();
+    }
     if let Some(control) = focus {
         control.grab_focus();
     }
     follow_focus();
-    show_held(&keys::held());
-    if comes_forward {
+    if comes_forward && has_quiet {
+        present_quietly();
+    } else if comes_forward {
         present(token);
     }
+    show_keyboard();
+}
+
+/// Opens the window for a user who may be typing in another one. Under X11 it
+/// leaves the keyboard there. Wayland has no way to say that, so the keys do
+/// nothing until there is a pause.
+fn present_quietly() {
+    let Some(window) = with(|state| Some(state.picker.as_ref()?.window.clone())) else {
+        return;
+    };
+    if let Some(surface) = window.surface().and_downcast::<X11Surface>() {
+        // A window manager takes this time for a window that nobody wants yet.
+        // https://specifications.freedesktop.org/wm-spec/latest/ar01s05.html
+        surface.set_user_time(0);
+    } else {
+        wait_for_pause();
+    }
+    window.set_visible(true);
+}
+
+fn is_quiet() -> bool {
+    with(|state| state.picker.as_ref()?.quiet().map(drop)).is_some()
+}
+
+/// From now on the keys count after a moment without any.
+fn wait_for_pause() {
+    end_pause();
+    with(|state| {
+        let panel = state.picker.as_mut()?;
+        let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
+            return None;
+        };
+        picker.quiet.as_ref()?;
+        panel.pause = Some(glib::timeout_add_local_once(PAUSE, || {
+            with(|state| state.picker.as_mut()?.pause.take());
+            show_keyboard();
+        }));
+        Some(())
+    });
+}
+
+fn end_pause() {
+    if let Some(pause) = with(|state| state.picker.as_mut()?.pause.take()) {
+        pause.remove();
+    }
+}
+
+/// Shows whether the keys choose something, and which entry Return chooses.
+fn show_keyboard() {
+    let window = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.frame.as_ref()?;
+        Some((panel.window.clone(), panel.quiet().is_none()))
+    });
+    if let Some((window, is_ready)) = window {
+        window.set_focus_visible(is_ready);
+    }
+    show_held(&keys::held());
 }
 
 /// Return chooses an entry also while the focus is in the list. Then that
@@ -431,8 +522,8 @@ fn follow_focus() {
     }
 }
 
-/// Brings the window to the front. It opens only after the user has clicked a
-/// link, so it may take the keyboard.
+/// Brings the window to the front, for a user who waits for it. So it may take
+/// the keyboard.
 fn present(token: Option<String>) {
     let Some(mut panel) = with(|state| state.picker.take()) else {
         return;
@@ -533,6 +624,7 @@ pub fn note_choice(key: &Key) {
 /// window stays for a moment, and nobody sees it.
 pub fn hide() {
     stop_waiting();
+    end_pause();
     let has_compositor = server().is_none();
     let is_seen = with(|state| {
         let panel = state.picker.as_mut()?;
@@ -688,10 +780,11 @@ fn show_held(held: &[Modifier]) {
             .held
             .iter()
             .find(|description| held.contains(&description.modifier));
-        let (tone, words) = match (active, &picker.note) {
-            (Some(active), _) => (Tone::Secondary, active.label.clone()),
-            (None, Some((tone, note))) => (*tone, note.clone()),
-            (None, None) => (Tone::Secondary, String::new()),
+        let (tone, words) = match (active, panel.quiet(), &picker.note) {
+            (Some(active), _, _) => (Tone::Secondary, active.label.clone()),
+            (None, Some(quiet), _) => (Tone::Secondary, quiet.to_owned()),
+            (None, None, Some((tone, note))) => (*tone, note.clone()),
+            (None, None, None) => (Tone::Secondary, String::new()),
         };
         // Without a key that shows the buttons they are always there.
         let always = !picker.held.iter().any(|held| held.shows_actions);
@@ -811,6 +904,11 @@ fn same(held: &[Modifier], wanted: &[Modifier]) -> bool {
 
 /// A key was pressed.
 fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> glib::Propagation {
+    if with(|state| state.picker.as_ref()?.pause.as_ref().map(drop)).is_some() {
+        with(|state| Some(state.picker.as_mut()?.down.insert(code)));
+        wait_for_pause();
+        return glib::Propagation::Stop;
+    }
     show_held(&keys::modifiers(state | keys::modifier(key)));
     let held = keys::modifiers(state);
     let letters = keys::letters(key, code);

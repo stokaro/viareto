@@ -85,7 +85,10 @@ pub fn with_sender(signal: Signal) -> Signal {
     match signal {
         Signal::Arrived(mut arrived) => {
             if let ui::Sender::Process(process) = arrived.sender {
-                arrived.sender = match System::default().source(Some(process)) {
+                let system = System::default();
+                let source = system.source(Some(process));
+                arrived.clicked |= system.is_awaited(Some(process), &source);
+                arrived.sender = match source {
                     Source::Known(app) => ui::Sender::App {
                         id: app.id.to_string(),
                         name: app.name,
@@ -117,7 +120,7 @@ fn arrival(click: &Click) -> Arrival {
         keys: click.keys(),
         source: click.source.clone(),
         force: click.force.clone(),
-        clicked: true,
+        clicked: click.is_awaited,
     }
 }
 

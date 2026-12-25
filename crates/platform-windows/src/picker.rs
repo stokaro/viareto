@@ -15,15 +15,16 @@ use viareto_ui_model::{
     PickerEntry, Shortcut, Signal, Size, Spot, Step, Surface, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
+use windows_time::TimeSpan;
 
 use crate::field;
-use crate::native::share;
 use crate::native::win32::{self, Area};
 use crate::native::winui::*;
+use crate::native::{share, tray};
 use crate::shell::{act, on_main, press, report, with};
 use crate::ui::{
-    Look, arrange, failed, handler, has_focus, keep, label, mark, name, resource, set_look, text,
-    text_scale, tooltip, xaml,
+    Look, arrange, bare_handler, failed, handler, has_focus, keep, label, mark, name, resource,
+    set_look, text, text_scale, tooltip, xaml,
 };
 use crate::waiting::{self, Links};
 use crate::{images, keys, menu};
@@ -37,6 +38,10 @@ const LINE: i32 = 1;
 const ACTION: f64 = 32.0;
 /// The width of the list of the links.
 const LIST: f64 = 500.0;
+
+/// A click beside the controls brings the window to the front, and only then
+/// takes the focus from what has it. That is over by now.
+const CLICK: TimeSpan = TimeSpan::from_millis(100);
 
 pub struct Panel {
     pub window: Window,
@@ -63,6 +68,9 @@ pub struct Panel {
     closed: Option<Instant>,
     /// Until when the picker takes the keyboard back, and how many times.
     keeps: Option<(Instant, u8)>,
+    has_keyboard: bool,
+    /// Gives the focus back after a click, see [`CLICK`].
+    after_click: DispatcherQueueTimer,
 }
 
 /// Whether the window stays above the others.
@@ -116,18 +124,38 @@ impl Panel {
         )))?;
         keep(window.Activated(handler(
             |_: &IInspectable, event: &WindowActivatedEventArgs| {
-                if event.WindowActivationState()? == WindowActivationState::Deactivated {
-                    come_back();
-                    Ok(())
-                } else {
-                    let window = with(|state| Some(state.picker.as_ref()?.window.clone()));
+                let is_active =
+                    event.WindowActivationState()? != WindowActivationState::Deactivated;
+                let window = with(|state| {
+                    let panel = state.picker.as_mut()?;
+                    panel.has_keyboard = is_active;
+                    Some(panel.window.clone())
+                });
+                if is_active {
                     if let Some(window) = window {
                         set_above(&window, true)?;
                     }
-                    show_held(&keys::held_now())
+                    let timer = with(|state| Some(state.picker.as_ref()?.after_click.clone()));
+                    if let Some(timer) = timer {
+                        timer.Start()?;
+                    }
+                    tray::told();
+                    failed(start_focus());
+                } else {
+                    come_back();
                 }
+                show_held(&keys::held_now())
             },
         )))?;
+        let after_click = window.DispatcherQueue()?.CreateTimer()?;
+        after_click.SetInterval(CLICK)?;
+        keep(after_click.Tick(bare_handler(|| {
+            let timer = with(|state| Some(state.picker.as_ref()?.after_click.clone()));
+            if let Some(timer) = timer {
+                timer.Stop()?;
+            }
+            start_focus()
+        })))?;
         // Before a button takes Return or Space.
         keep(
             root.PreviewKeyDown(handler(|_: &IInspectable, event: &KeyRoutedEventArgs| {
@@ -156,7 +184,18 @@ impl Panel {
             area: Area::default(),
             closed: None,
             keeps: None,
+            has_keyboard: false,
+            after_click,
         })
+    }
+
+    /// What the window says while it has no keyboard and nobody has asked for
+    /// it.
+    fn quiet(&self) -> Option<&str> {
+        let Content::Picker(picker) = &self.frame.as_ref()?.content else {
+            return None;
+        };
+        picker.quiet.as_deref().filter(|_| !self.has_keyboard)
     }
 
     fn focused(&self) -> Option<Spot> {
@@ -291,6 +330,7 @@ impl Panel {
         // keeps its size.
         let texts = picker.held.iter().map(|held| held.label.as_str());
         let texts = texts.chain(picker.note.as_ref().map(|(_, note)| note.as_str()));
+        let texts = texts.chain(picker.quiet.as_deref());
         for words in texts {
             let room = block(words)?;
             room.SetOpacity(0.0)?;
@@ -427,10 +467,15 @@ fn open(frame: Frame) -> Result<bool> {
     let Some((focus, comes_forward)) = result? else {
         return Ok(false);
     };
-    if comes_forward {
+    let is_quiet = is_quiet();
+    if comes_forward && is_quiet {
+        window.AppWindow()?.ShowWithActivation(false)?;
+    } else if comes_forward {
         present(&window)?;
     }
     failed(show_held(&keys::held_now()));
+    // The focus comes with the keyboard, and shows what Return chooses.
+    let focus = focus.filter(|_| !is_quiet);
     if let Some(control) = focus {
         failed(control.Focus(FocusState::Keyboard).map(drop));
     }
@@ -455,7 +500,7 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
     if old.is_none() {
         // The browser of the question before comes to the front about now.
         let just = |at: Instant| at.elapsed() < Duration::from_secs(1);
-        let follows = panel.closed.is_some_and(just);
+        let follows = panel.closed.is_some_and(just) && picker.quiet.is_none();
         panel.keeps = follows.then(|| (Instant::now() + STARTS, WINDOWS));
         panel.pointer = win32::pointer();
         panel.area = win32::area_at(panel.pointer);
@@ -538,8 +583,37 @@ fn turn(key: &Key, wanted: Option<bool>) {
     }
 }
 
-/// Brings the window to the front. It opens only after the user has clicked a
-/// link, so it may take the keyboard.
+/// Whether the window is there without the keyboard, and nobody has asked for
+/// it.
+pub fn is_quiet() -> bool {
+    with(|state| state.picker.as_ref()?.quiet().map(drop)).is_some()
+}
+
+/// The window that opened without the keyboard has got it.
+fn start_focus() -> Result<()> {
+    let control = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.frame.as_ref()?;
+        let is_there = panel.focused().is_some();
+        (!is_there).then(|| panel.control(Spot::Entry(panel.home)))
+    });
+    if let Some(control) = control.transpose()?.flatten() {
+        control.Focus(FocusState::Keyboard)?;
+    }
+    mark_home()
+}
+
+/// Gives the keyboard to a picker that opened without it.
+pub fn come() -> Result<()> {
+    let window = with(|state| {
+        let panel = state.picker.as_ref()?;
+        panel.quiet().map(|_| panel.window.clone())
+    });
+    window.map_or(Ok(()), |window| present(&window))
+}
+
+/// Brings the window to the front, for a user who waits for it. So it may take
+/// the keyboard.
 fn present(window: &Window) -> Result<()> {
     window.Activate()?;
     win32::to_front(handle(window)?);
@@ -547,6 +621,7 @@ fn present(window: &Window) -> Result<()> {
 }
 
 pub fn hide() {
+    tray::told();
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         if panel.frame.take().is_some() {
@@ -683,10 +758,11 @@ fn show_held(held: &[Modifier]) -> Result<()> {
         };
         let mut all = picker.held.iter();
         let active = all.find(|description| held.contains(&description.modifier));
-        let (tone, words) = match (active, &picker.note) {
-            (Some(active), _) => (Tone::Secondary, active.label.clone()),
-            (None, Some((tone, note))) => (*tone, note.clone()),
-            (None, None) => (Tone::Secondary, String::new()),
+        let (tone, words) = match (active, panel.quiet(), &picker.note) {
+            (Some(active), _, _) => (Tone::Secondary, active.label.clone()),
+            (None, Some(quiet), _) => (Tone::Secondary, quiet.to_owned()),
+            (None, None, Some((tone, note))) => (*tone, note.clone()),
+            (None, None, None) => (Tone::Secondary, String::new()),
         };
         // Without a key that shows the buttons they are always there.
         let always = !picker.held.iter().any(|held| held.shows_actions);

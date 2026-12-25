@@ -10,7 +10,7 @@ What each window does with the keyboard alone, with a screen reader, in the cont
 - A button that shows only a sign has a name that says what it belongs to, such as "Clear: Menu".
 - Another page of the settings must not take the keyboard away. On macOS the first control of the new page gets it, as when a window opens, unless the user is in the toolbar. On Linux Tab goes from the list of the pages into the page, and the arrow keys go through the pages.
 - A window that nobody sees needs a title too when it can have the keyboard, such as the one behind the menu on Windows.
-- What happens without a change of the focus has to be said: a further link that waits, and the new place of a line that the user has moved. The application sends the words with `Shell::say`. On macOS they come from the application and not from the window, as the documentation of the system wants it. On Linux every question has a window of its own, because Orca does not know one that was hidden and comes back.
+- What happens without a change of the focus has to be said: a further link that waits, and the new place of a line that the user has moved. The application sends the words with `Shell::say`. On macOS they come from the application and not from the window, as the documentation of the system wants it. On Linux every question has a window of its own, because Orca does not know one that was hidden and comes back. NVDA passes over what a program in the background says, so for a picker without the keyboard Windows shows a message of the system, and only while a screen reader runs.
 - A control that the user is on stays the same one when a link comes. A screen reader reads a new control again, and VoiceOver on macOS 15 then drops the words about the link.
 - A width or a height that has text in it follows the text size of the system: `ui::text_scale` on Windows and `field::scaled` on Linux. A window is never larger than the screen, and scrolls then.
 - A color is never the only sign. An error has words, a switch has a position, and the entry with the focus has a frame. In a contrast theme only the colors of the theme are used.
@@ -96,6 +96,7 @@ Viareto has no animations of its own. What moves belongs to the toolkits, such a
 | --- | --- | --- | --- |
 | Picker | The question with the site, the link, and each browser on the arrow keys | The question with the site, and each browser with its key on the arrow keys | As NVDA |
 | A further link | "2 links are waiting" | As VoiceOver | As VoiceOver |
+| [A link that nobody clicked](interface.md#a-link-that-nobody-clicked) | The question with the site, the link and the first browser, while the keyboard stays in the other window | "New notification from Viareto, A link is waiting". Windows+Shift+V and Return lead to the picker | "A link is waiting", then as for the picker |
 | Menu | The number of entries, each entry with its key and its state | The name of the program, and the entry with its place | Each entry with its state |
 | Settings | The page, and each control with its state and, after a pause, its help | Each control with its state and its help, and the warning about the default browser | As NVDA, without the warning before the user reaches it |
 | Rules | A rule with its condition, its destination and its switch, then the buttons | A rule with its place in the list, its switch, then the buttons | As VoiceOver |
@@ -112,6 +113,7 @@ The Tab key types a tab in the field for the code. Control+Tab leaves it.
 ## Not tried
 
 - Narrator, a braille display, and dragging with VoiceOver.
+- Orca on X11 with a picker that has no keyboard. The trial was on Wayland, where the picker gets it.
 - Plasma with a screen reader, large text or a contrast scheme.
 - The panels for files and apps, which belong to the system.
 - Windows 10, and macOS 27 with VoiceOver.

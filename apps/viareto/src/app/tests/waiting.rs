@@ -125,15 +125,65 @@ fn a_part_of_the_links_opens_and_the_rest_is_asked_about_again() {
 fn a_screen_reader_says_that_a_further_link_waits() {
     let mut bench = Bench::asking();
     bench.arrive(&[A]);
-    assert_eq!(bench.said, []);
+    // The picker has no keyboard, so it does not speak for itself.
+    let first = (Surface::Picker, "A link is waiting".to_owned());
+    assert_eq!(bench.said, [first]);
     bench.arrive(&[B]);
     // The same link again is no further one.
     bench.arrive(&[B]);
     let words = |count| format!("{count} links are waiting");
-    assert_eq!(bench.said, [(Surface::Picker, words(2))]);
+    assert_eq!(bench.said[1..], [(Surface::Picker, words(2))]);
     bench.choose("each");
     bench.arrive(&[C]);
-    assert_eq!(bench.said[1..], [(Surface::Waiting, words(3))]);
+    assert_eq!(bench.said[2..], [(Surface::Waiting, words(3))]);
+}
+
+#[test]
+fn the_picker_is_quiet_until_the_user_wants_it() {
+    let mut bench = Bench::asking();
+    let click = |link: &str| {
+        Signal::Arrived(Arrived {
+            links: vec![link.to_owned()],
+            clicked: true,
+            ..Arrived::default()
+        })
+    };
+    let is_quiet = |bench: &Bench| bench.picker().quiet.is_some();
+    bench.arrive(&[A]);
+    bench.arrive(&[B]);
+    assert!(is_quiet(&bench));
+    // A check mark does not change who asked for the window.
+    bench.check(A, false);
+    assert!(is_quiet(&bench));
+    bench.signal(click(C));
+    assert!(!is_quiet(&bench));
+    bench.arrive(&["https://fourth.example/"]);
+    assert!(!is_quiet(&bench), "the user is in the window already");
+    bench.escape();
+
+    bench.arrive(&[A]);
+    assert!(is_quiet(&bench));
+    bench.press(Surface::TrayMenu, "waiting", &[]);
+    assert!(!is_quiet(&bench));
+    bench.escape();
+
+    // The keys can reach a single one through the menu.
+    let mut bench = Bench::asking();
+    bench.arrive(&[A]);
+    assert_eq!(bench.reminder().as_deref(), Some("Show 1 Waiting Link…"));
+    bench.press(Surface::TrayMenu, "waiting", &[]);
+    assert!(!is_quiet(&bench));
+    assert_eq!(bench.reminder(), None);
+    bench.arrive(&[B]);
+    bench.check(A, false);
+    bench.choose("browser:firefox");
+    assert!(!is_quiet(&bench), "the rest of what the user answers");
+    bench.choose("browser:firefox");
+
+    let said = bench.said.len();
+    bench.signal(click(A));
+    assert!(!is_quiet(&bench));
+    assert_eq!(bench.said.len(), said, "the window speaks for itself");
 }
 
 #[test]

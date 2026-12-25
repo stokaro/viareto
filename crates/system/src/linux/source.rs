@@ -11,7 +11,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use rustix::param::clock_ticks_per_second;
 use viareto_core::browsers;
 use viareto_core::ports::{App, Catalog as _, Guesses, SourceApps};
 use viareto_core::request::{Confidence, Source, SourceApp};
@@ -23,6 +25,9 @@ use crate::desktop::Entry;
 
 /// More steps than any real way from an app to its helper has.
 const STEPS: usize = 16;
+
+/// How long ago somebody typed a command that they still wait for.
+const JUST: Duration = Duration::from_secs(3);
 
 /// They ask the desktop for programs in a sandbox and say nothing about them.
 const PORTALS: &[&str] = &["xdg-desktop-portal", "flatpak-portal"];
@@ -37,11 +42,25 @@ const SHARED: &[&str] = &["flatpak", "snap", "env"];
 #[derive(Clone, Debug, Default)]
 pub struct Process {
     pub parent: u32,
+    pub job: Job,
+    /// How long it runs.
+    pub age: Duration,
     /// The arguments, with the name that the program was started by.
     pub arguments: Vec<String>,
     pub file: Option<PathBuf>,
     /// The last part of its control group, which desktops name after the app.
     pub group: String,
+}
+
+/// What a process has to do with a terminal.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Job {
+    #[default]
+    Without,
+    /// Another job has the keyboard there.
+    Behind,
+    /// It is part of the job with the keyboard, which began with this process.
+    InFront(u32),
 }
 
 /// What the way of a link says about the app.
@@ -63,8 +82,11 @@ impl Process {
         let arguments = fs::read(folder.join("cmdline")).ok()?;
         let status = fs::read_to_string(folder.join("stat")).unwrap_or_default();
         let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
+        let uptime = fs::read_to_string("/proc/uptime").unwrap_or_default();
         Some(Process {
             parent: parent(&status).unwrap_or_default(),
+            job: job(&status).unwrap_or_default(),
+            age: age(&status, &uptime).unwrap_or_default(),
             arguments: arguments
                 .split(|byte| *byte == 0)
                 .map(|argument| String::from_utf8_lossy(argument).into_owned())
@@ -158,6 +180,59 @@ fn file_name(path: &Path) -> Option<&str> {
 fn parent(status: &str) -> Option<u32> {
     let (_, rest) = status.rsplit_once(')')?;
     rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// The fifth field is the group of the process, the seventh its terminal, and
+/// the eighth the group that has the keyboard there.
+fn job(status: &str) -> Option<Job> {
+    let (_, rest) = status.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace().skip(2);
+    let (group, _, terminal, front) = (
+        fields.next()?,
+        fields.next()?,
+        fields.next()?,
+        fields.next()?,
+    );
+    Some(match terminal {
+        "0" => Job::Without,
+        _ if group == front => Job::InFront(front.parse().ok()?),
+        _ => Job::Behind,
+    })
+}
+
+/// The twenty-second field is when the process started. It counts from the
+/// start of the system, as `uptime` does.
+fn age(status: &str, uptime: &str) -> Option<Duration> {
+    let (_, rest) = status.rsplit_once(')')?;
+    let started: f64 = rest.split_whitespace().nth(19)?.parse().ok()?;
+    let now: f64 = uptime.split_whitespace().next()?.parse().ok()?;
+    let started = started / clock_ticks_per_second() as f64;
+    Duration::try_from_secs_f64((now - started).max(0.0)).ok()
+}
+
+/// Whether the user has just given the command that this process is part of in
+/// a terminal. `None` when no terminal had to do with it. What an agent or a
+/// service runs has no terminal, and an agent has one itself. An agent that
+/// lets its commands use the terminal has been there for longer.
+fn is_typed(start: u32, process: &dyn Fn(u32) -> Option<Process>) -> Option<bool> {
+    let first = process(start)?;
+    match first.job {
+        Job::Without => {}
+        Job::Behind => return Some(false),
+        Job::InFront(command) => {
+            let age = process(command).map_or(first.age, |command| command.age);
+            return Some(age < JUST);
+        }
+    }
+    let mut at = first.parent;
+    for _ in 0..STEPS {
+        let above = (at > 1).then(|| process(at)).flatten()?;
+        if above.job != Job::Without {
+            return Some(false);
+        }
+        at = above.parent;
+    }
+    None
 }
 
 fn last_group(groups: &str) -> String {
@@ -343,6 +418,29 @@ impl SourceApps for System {
         }
     }
 
+    /// An app that passes a token on needs no answer from here. On Wayland
+    /// only KWin says which app is in front.
+    fn is_awaited(&self, process: Option<u32>, source: &Source) -> bool {
+        let start = process.unwrap_or_else(std::process::id);
+        if let Some(is_typed) = is_typed(start, &Process::read) {
+            return is_typed;
+        }
+        let Source::Known(app) = source else {
+            return false;
+        };
+        if app.confidence != Confidence::Certain {
+            return false;
+        }
+        let apps = self.apps();
+        // A command of an agent can have lost everybody but the group of the
+        // terminal that the agent runs in.
+        let is_terminal = apps.iter().any(|one| {
+            let kinds = &one.entry.categories;
+            one.id == app.id.as_str() && kinds.iter().any(|kind| kind == "TerminalEmulator")
+        });
+        !is_terminal && self.in_front(&apps).is_some_and(|front| front.id == app.id)
+    }
+
     fn source_at(&self, path: &Path) -> Option<App> {
         self.app_at(path)
     }
@@ -392,8 +490,43 @@ mod tests {
             parent,
             arguments: arguments.split(' ').map(str::to_owned).collect(),
             file: Some(file.into()),
-            group: String::new(),
+            ..Process::default()
         }
+    }
+
+    #[test]
+    fn a_command_in_a_terminal_was_typed() {
+        // The number, the name, the state, the parent, the group, the session,
+        // the terminal, and the group with the keyboard.
+        assert_eq!(job("9 (a) b) S 5 9 5 34816 9 0"), Some(Job::InFront(9)));
+        assert_eq!(job("9 (sh) S 5 9 5 34816 7 0"), Some(Job::Behind));
+        assert_eq!(job("9 (sh) S 5 9 9 0 -1 0"), Some(Job::Without));
+        assert_eq!(job(""), None);
+        let status = "9 (a) b) S 5 9 5 34816 9 0 0 0 0 0 0 0 0 0 20 0 1 0 1250 9";
+        assert_eq!(age(status, "15.00 99.0"), Some(Duration::from_millis(2500)));
+        assert_eq!(age("", "15.00 99.0"), None);
+
+        // The terminal, a shell, an agent, and what the agent runs.
+        let agent = Job::InFront(12);
+        let typed = |jobs: [Job; 5], seconds| {
+            let process = |id: u32| {
+                let at = usize::try_from(id).ok()?.checked_sub(10)?;
+                Some(Process {
+                    parent: id - 1,
+                    job: *jobs.get(at)?,
+                    age: Duration::from_secs(if id == 12 { seconds } else { 0 }),
+                    ..Process::default()
+                })
+            };
+            [10, 11, 12, 13, 14, 15].map(|id| is_typed(id, &process))
+        };
+        let (yes, no) = (Some(true), Some(false));
+        let own = [Job::Without, Job::Behind, agent, Job::Without, Job::Without];
+        assert_eq!(typed(own, 1), [None, no, yes, no, no, None]);
+        // The commands of this one use the terminal.
+        let same = [Job::Without, Job::Behind, agent, agent, agent];
+        assert_eq!(typed(same, 1), [None, no, yes, yes, yes, None]);
+        assert_eq!(typed(same, 60), [None, no, no, no, no, None]);
     }
 
     fn sender(start: u32, group: &str, processes: Vec<(u32, Process)>) -> Sender {

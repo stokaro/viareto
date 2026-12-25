@@ -86,7 +86,8 @@ pub struct Arrived {
     pub sender: Sender,
     pub origin: Origin,
     /// The user has just asked for it, as far as the system can tell.
-    /// Programs also open links on their own.
+    /// Programs also open links on their own. A picker takes the keyboard only
+    /// from a user who waits for it.
     pub clicked: bool,
 }
 

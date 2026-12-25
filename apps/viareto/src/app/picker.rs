@@ -145,9 +145,12 @@ pub fn links(count: usize) -> String {
     }
 }
 
-/// How many links wait, for more than one.
+/// How many links wait.
 pub fn count(all: usize) -> String {
-    format!("{all} links are waiting")
+    match all {
+        1 => "A link is waiting".to_owned(),
+        all => format!("{all} links are waiting"),
+    }
 }
 
 /// The list of the links, for more than one.
@@ -209,11 +212,16 @@ pub fn checked(key: &Key) -> Option<Checked> {
     }
 }
 
+/// What the picker says while the keyboard is in another window.
+const QUIET: &str = "Click here to use the keys";
+
 /// Describes the picker for the links that an answer now counts for. All that
-/// are asked about are in the list.
+/// are asked about are in the list. `is_awaited` is whether the user has asked
+/// for the window.
 pub fn describe(
     question: &Question,
     list: &List,
+    is_awaited: bool,
     settings: &Settings,
     calendar: &dyn Calendar,
     platform: Platform,
@@ -290,6 +298,7 @@ pub fn describe(
             .flatten(),
         waiting,
         note: note.map(|text| (Tone::Secondary, text)),
+        quiet: (!is_awaited).then(|| QUIET.to_owned()),
         entries,
         focus,
         icon_size: match settings.picker.icon_size {

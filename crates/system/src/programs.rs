@@ -6,7 +6,7 @@
 //! module follows that way through a function, so its tests run on every
 //! system.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// More steps than any real way from an app to its helper has.
 const STEPS: usize = 8;
@@ -84,6 +84,51 @@ pub fn sender(start: Option<u32>, program: &dyn Fn(u32) -> Option<Program>) -> O
     Some(first).filter(|first| !first.is_one_of(HELPERS))
 }
 
+/// The command that the user typed in a console, on the way from the program
+/// that asked for a link. `console` has the processes there, and the topmost
+/// one is the shell. `None` when the shell itself asked.
+pub fn command(
+    start: u32,
+    console: &[u32],
+    program: &dyn Fn(u32) -> Option<Program>,
+) -> Option<u32> {
+    let (mut command, mut at) = (None, start);
+    for _ in 0..STEPS {
+        let above = program(at).and_then(|it| it.parent);
+        let Some(above) = above.filter(|above| console.contains(above)) else {
+            break;
+        };
+        command = Some(at);
+        at = above;
+    }
+    command
+}
+
+/// Whether the user waits for a link, as far as the way from the program that
+/// asked for it says that. `front` is the file of the program in front.
+///
+/// `None` for a part of Windows, which does not say whom it works for.
+pub fn is_from(front: &Path, start: u32, program: &dyn Fn(u32) -> Option<Program>) -> Option<bool> {
+    let mut at = program(start)?;
+    if at.is_one_of(BROKERS) || at.file() == EXPLORER {
+        return None;
+    }
+    for _ in 0..STEPS {
+        if at.path.as_os_str().eq_ignore_ascii_case(front.as_os_str()) {
+            return Some(true);
+        }
+        let Some(above) = at.parent.and_then(program) else {
+            break;
+        };
+        // They started the app itself.
+        if above.is_one_of(BROKERS) || above.file() == EXPLORER {
+            break;
+        }
+        at = above;
+    }
+    Some(false)
+}
+
 /// What the task bar and the desktop are made of. They are in front when no
 /// app is.
 pub fn is_desktop(class: &str) -> bool {
@@ -113,10 +158,10 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    /// Finds the sender for a way that is written from the program that
-    /// started the handler to the first one that is known.
-    fn from(way: &[&str]) -> Option<String> {
-        let programs: HashMap<u32, Program> = (1..)
+    /// A way that is written from the program that started the handler to the
+    /// first one that is known.
+    fn programs(way: &[&str]) -> HashMap<u32, Program> {
+        (1..)
             .zip(way)
             .map(|(id, name)| {
                 let program = Program {
@@ -126,7 +171,12 @@ mod tests {
                 };
                 (id, program)
             })
-            .collect();
+            .collect()
+    }
+
+    /// Finds the sender for such a way.
+    fn from(way: &[&str]) -> Option<String> {
+        let programs = programs(way);
         sender(Some(1), &|id| programs.get(&id).cloned()).map(|program| program.file())
     }
 
@@ -179,6 +229,36 @@ mod tests {
         // The start menu started it, or nobody who is there still.
         assert_eq!(from(&["cmd.exe", "explorer.exe"]), is("cmd.exe"));
         assert_eq!(from(&["powershell.exe"]), is("powershell.exe"));
+    }
+
+    #[test]
+    fn a_command_is_below_the_shell() {
+        let programs = programs(&["node.exe", "agent.exe", "pwsh.exe", "WindowsTerminal.exe"]);
+        let command = |start, console: &[u32]| {
+            super::command(start, console, &|id| programs.get(&id).cloned())
+        };
+        assert_eq!(command(1, &[1, 2, 3]), Some(2));
+        assert_eq!(command(2, &[2, 3, 9]), Some(2));
+        assert_eq!(command(3, &[3]), None);
+        assert_eq!(command(8, &[]), None);
+    }
+
+    #[test]
+    fn the_user_waits_for_the_app_in_front() {
+        let waits = |front: &str, way: &[&str]| {
+            let programs = programs(way);
+            let front = format!(r"c:\apps\{front}");
+            is_from(Path::new(&front), 1, &|id| programs.get(&id).cloned())
+        };
+        let teams = &["msedgewebview2.exe", "ms-teams.exe", "explorer.exe"];
+        assert_eq!(waits("ms-teams.exe", teams), Some(true));
+        assert_eq!(waits("winword.exe", teams), Some(false));
+        assert_eq!(waits("winword.exe", &["node.exe"]), Some(false));
+        // The start menu starts every app.
+        assert_eq!(waits("explorer.exe", teams), Some(false));
+        assert_eq!(waits("winword.exe", &["RuntimeBroker.exe"]), None);
+        assert_eq!(waits("winword.exe", &["explorer.exe"]), None);
+        assert_eq!(waits("winword.exe", &[]), None);
     }
 
     #[test]

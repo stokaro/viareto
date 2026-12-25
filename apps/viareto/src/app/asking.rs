@@ -1,9 +1,10 @@
 //! The links that wait for an answer, and the picker that asks about them.
 //!
 //! There is one picker for all of them, however they came. It shows a link
-//! that comes while it is open, and takes the keyboard for it again only when
-//! the user has clicked that link. Escape gives a single link up. Several
-//! links only go out of the way, and the menu brings them back.
+//! that comes while it is open. It takes the keyboard only when the user has
+//! clicked the link: a program can open one while the user is typing. Escape
+//! gives a single link up. Several links only go out of the way, and the menu
+//! brings them back.
 //!
 //! Links that belong in different browsers have a larger window, where each
 //! gets a destination of its own. It takes the place of the picker while it is
@@ -20,14 +21,17 @@ use super::*;
 /// The picker while it is open.
 pub struct Asked {
     pub screen: Screen,
+    /// Whether the user has asked for it, and not only a program.
+    is_awaited: bool,
     /// Since which frame the user can see a link.
     shown: Vec<(u64, Serial)>,
 }
 
 impl Asked {
-    fn new(screen: Screen, list: &List) -> Asked {
+    fn new(screen: Screen, is_awaited: bool, list: &List) -> Asked {
         let mut asked = Asked {
             screen,
+            is_awaited,
             shown: Vec::new(),
         };
         asked.note(list);
@@ -80,8 +84,14 @@ impl<S: Store> App<S> {
             return;
         }
         if self.each.is_none() && self.asked.is_none() {
-            self.open_picker();
+            self.open_picker(clicked);
+            // Nothing else tells somebody who does not see the window.
+            if !clicked {
+                let words = picker::count(self.waiting.asked().count());
+                self.effects.push(Effect::Say(Surface::Picker, words));
+            }
         } else {
+            self.expect(clicked);
             self.draw_each();
             self.draw_picker();
             // The window can be behind another one. The same frame again brings
@@ -92,6 +102,14 @@ impl<S: Store> App<S> {
             self.say_count(before);
         }
         self.draw_tray();
+    }
+
+    /// From now on the user waits for the picker, and does not only find it on
+    /// the screen.
+    fn expect(&mut self, is_awaited: bool) {
+        if let Some(asked) = &mut self.asked {
+            asked.is_awaited |= is_awaited;
+        }
     }
 
     /// The keyboard stays where it is when a further link comes, so a screen
@@ -118,9 +136,16 @@ impl<S: Store> App<S> {
             return;
         }
         if self.find_choices() {
-            self.open_picker();
+            self.open_picker(false);
             self.draw_tray();
         }
+    }
+
+    /// Whether links wait that the user may not see: they have put them away,
+    /// or the picker has opened by itself, perhaps behind another window.
+    pub(super) fn reminds(&self) -> bool {
+        let is_unasked = self.asked.as_ref().is_some_and(|asked| !asked.is_awaited);
+        is_unasked || self.waiting.put_away() > 0
     }
 
     /// Brings the picker with the waiting links to the front.
@@ -135,8 +160,9 @@ impl<S: Store> App<S> {
             self.waiting.bring_back();
         }
         if self.each.is_none() && self.asked.is_none() {
-            self.open_picker();
+            self.open_picker(true);
         } else {
+            self.expect(true);
             self.draw_each();
             self.draw_picker();
             self.show_asking_again();
@@ -155,23 +181,24 @@ impl<S: Store> App<S> {
         true
     }
 
-    fn describe_picker(&self) -> Content {
+    fn describe_picker(&self, is_awaited: bool) -> Content {
         Content::Picker(picker::describe(
             &self.waiting.select(|link| link.checked && !link.put_away),
             &self.waiting,
+            is_awaited,
             self.file.settings(),
             &*self.calendar,
             self.platform,
         ))
     }
 
-    fn open_picker(&mut self) {
-        match Screen::new(Surface::Picker, self.describe_picker()) {
+    fn open_picker(&mut self, is_awaited: bool) {
+        match Screen::new(Surface::Picker, self.describe_picker(is_awaited)) {
             Some(screen) => {
                 let frame = Box::new(screen.frame().clone());
                 self.effects.push(Effect::Show(frame));
                 self.has_prepared = true;
-                self.asked = Some(Asked::new(screen, &self.waiting));
+                self.asked = Some(Asked::new(screen, is_awaited, &self.waiting));
             }
             None => {
                 let question = self.waiting.take(|_| true);
@@ -189,10 +216,9 @@ impl<S: Store> App<S> {
     }
 
     fn draw_picker(&mut self) {
-        let content = self.describe_picker();
-        let Some(asked) = &mut self.asked else {
-            return;
-        };
+        let Some(asked) = &self.asked else { return };
+        let content = self.describe_picker(asked.is_awaited);
+        let Some(asked) = &mut self.asked else { return };
         if let Some(frame) = asked.screen.update(content, None) {
             self.effects.push(Effect::Show(Box::new(frame.clone())));
         }
@@ -213,6 +239,7 @@ impl<S: Store> App<S> {
         let picker = picker::describe(
             &question,
             &List::default(),
+            true,
             settings,
             &*self.calendar,
             self.platform,
@@ -238,7 +265,7 @@ impl<S: Store> App<S> {
         self.effects.push(Effect::Hide(Surface::Picker));
         self.waiting.check_all(true);
         if self.waiting.asked().next().is_some() {
-            self.open_picker();
+            self.open_picker(true);
         }
         self.draw_tray();
     }
