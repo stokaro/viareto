@@ -306,6 +306,69 @@ mod mac {
         assert_eq!(discard, pressed("discard", &command));
     }
 
+    fn a_further_link_replaces_no_control(bench: &mut Bench) {
+        // The first one has no list below it.
+        bench.picker(|_| {});
+        bench.key(RIGHT, "\u{f703}", &[]);
+        let focus = bench.focus();
+        let holder = bench.probe.holder(Surface::Picker);
+        assert!(holder.is_some());
+        let Content::Picker(waiting) = samples::content(Surface::Picker) else {
+            unreachable!("the sample of the picker is a picker");
+        };
+        let list = samples::waiting().waiting;
+        bench.redraw(|picker| {
+            picker.link = None;
+            picker.waiting = list;
+        });
+        assert_eq!(bench.probe.checks().len(), 5);
+        assert_eq!(bench.focus(), focus);
+        assert_eq!(bench.probe.holder(Surface::Picker), holder);
+        let (_, [_, tall]) = bench.probe.layout();
+        // The others are answered.
+        bench.redraw(|picker| {
+            picker.link = waiting.link;
+            picker.waiting = None;
+        });
+        assert_eq!(bench.probe.checks(), []);
+        assert_eq!(bench.probe.holder(Surface::Picker), holder);
+        let (_, [_, low]) = bench.probe.layout();
+        assert!(low < tall, "{low} and {tall}");
+        // Other entries are drawn anew.
+        bench.redraw(|picker| picker.entries[0].label = "Another".into());
+        assert_eq!(bench.probe.labels().0[0], "Another");
+        assert_eq!(bench.focus(), focus);
+        assert_ne!(bench.probe.holder(Surface::Picker), holder);
+        MacShell.hide(Surface::Picker);
+        bench.wait();
+
+        // The larger window gets a row for each.
+        let surface = Surface::Waiting;
+        bench.show(surface, samples::content(surface));
+        let first = bench.probe.read(surface).1.len();
+        let holder = |bench: &Bench| {
+            assert!(bench.probe.focus(surface, "link/2"));
+            bench.probe.holder(surface)
+        };
+        let before = holder(bench);
+        bench.update(
+            |form| {
+                let rows = &mut form.pages[0].sections[1].rows;
+                let mut row = rows[0].clone();
+                row.key = "link/99".into();
+                row.label = "https://links.example/one-with-a-much-longer-name".into();
+                rows.push(row);
+            },
+            None,
+        );
+        assert!(bench.probe.read(surface).1.len() > first);
+        assert_eq!(holder(bench), before);
+        assert!(bench.probe.focus(surface, "link/99"));
+        MacShell.hide(surface);
+        bench.wait();
+        bench.changes();
+    }
+
     fn a_further_link_moves_no_entry(bench: &mut Bench) {
         bench.waiting(|picker| many(picker, 2));
         let (entries, [_, before]) = bench.probe.layout();
@@ -1348,6 +1411,10 @@ mod mac {
                 the_picker_closes_and_an_update_keeps_the_focus,
             ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
+            (
+                "a_further_link_replaces_no_control",
+                a_further_link_replaces_no_control,
+            ),
             (
                 "a_further_link_moves_no_entry",
                 a_further_link_moves_no_entry,

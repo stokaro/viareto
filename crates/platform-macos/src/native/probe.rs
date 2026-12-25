@@ -520,6 +520,19 @@ impl Probe {
         super::window::focused(&*self.front(surface)?)
     }
 
+    /// The object that has the keyboard. A control that was replaced by one
+    /// that looks the same is another one.
+    pub fn holder(&self, surface: Surface) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        let window = match surface {
+            Surface::Picker => with(|state| {
+                let panel = Retained::into_super(state.picker.as_ref()?.window.clone());
+                Some(Retained::into_super(panel))
+            })?,
+            _ => self.front(surface)?,
+        };
+        window.firstResponder()
+    }
+
     /// Types into the control that has the focus.
     pub fn write(&self, surface: Surface, typed: &str) {
         let first = self

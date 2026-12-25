@@ -28,4 +28,10 @@ function Tour($name, $key, $count) { Said "$name opens"; foreach ($i in 1..$coun
 Start-Process $program -ArgumentList "--open-link"; Start-Sleep 5; Said "the settings open"
 $window = Wait-Window $app.Id "Settings*"; [void][Win]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle); Start-Sleep 1; Press-Key $window "rules"; Start-Sleep 2; Press "{TAB}"; Press "{TAB}"; Said "the rules"
 Press "%{DOWN}" 2500; Said "Alt+Down"; Press "%{UP}" 2500; Said "Alt+Up"; Press "{TAB}"; Said "Tab"; Shoot "nvda-order" 0 0 1024 768
+function Link($link, $wait = 1500) { Start-Process $program -ArgumentList "--open-link", $link; Start-Sleep -Milliseconds $wait }
+Stop-Process -Id $app.Id -Force; Start-Sleep 2
+$app = Start-Process $program -ArgumentList "--resident" -PassThru; Start-Sleep 6; Said "again"
+Link "https://video.example/one"; Link "https://video.example/two"; Link "https://video.example/three" 4000; Said "three links wait"
+Press "{TAB}"; Said "Tab"; Press "{TAB}"; Said "Tab"; Press " " 3000; Said "the larger window"
+Link "https://video.example/four" 4000; Said "a further link"; Press "{TAB}"; Said "Tab"; Press "{TAB}"; Said "Tab"; Link "https://video.example/five" 4000; Said "one more"; Shoot "nvda-each" 0 0 1024 768
 Stop-Process -Id $app.Id -Force; Get-Process nvda* | Stop-Process -Force; exit 0
