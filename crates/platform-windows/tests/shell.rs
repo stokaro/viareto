@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 35] = [
+    const CASES: [(&str, Uses, Case); 36] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -86,6 +86,11 @@ mod windows {
             a_combination_is_recorded,
         ),
         ("dialogs are answered", Uses::Hands, dialogs_are_answered),
+        (
+            "a panel for files is taken away",
+            Uses::Reader,
+            a_panel_for_files_is_taken_away,
+        ),
         (
             "the window closes only when told",
             Uses::Hands,
@@ -875,6 +880,32 @@ mod windows {
         assert_eq!(bench.changes(), std::slice::from_ref(&nothing));
         assert!(bench.probe.press(SETTINGS, "keys/clear"));
         assert_eq!(bench.changes(), [nothing]);
+    }
+
+    fn a_panel_for_files_is_taken_away(bench: &mut Bench) {
+        let content = form(vec![text("one", "ab")]);
+        bench.open(EDITOR, Content::Form(content.clone()));
+        let mut titles = Vec::new();
+        for (_, dialog) in samples::dialogs() {
+            let Dialog::File(file) = &dialog else {
+                continue;
+            };
+            let title = file.title.clone();
+            bench.update(content.clone(), Some(dialog));
+            assert!(bench.probe.sees(&title, true), "{title} does not come");
+            bench.update(content.clone(), None);
+            assert!(bench.probe.sees(&title, false), "{title} stays");
+            titles.push(title);
+        }
+        assert_eq!(titles.len(), 2);
+        // One that is not wanted any more before it has come.
+        let (_, dialog) = samples::dialogs().remove(2);
+        bench.update(content.clone(), Some(dialog));
+        bench.update(content.clone(), None);
+        bench.probe.wait(Duration::from_millis(2000));
+        assert!(bench.probe.sees(&titles[0], false), "{} came", titles[0]);
+        // Nobody has chosen a file.
+        assert_eq!(bench.changes(), []);
     }
 
     fn dialogs_are_answered(bench: &mut Bench) {
@@ -1922,12 +1953,13 @@ mod windows {
     }
 
     /// Lets Axe.Windows look at the windows that are open now, if the tests
-    /// know where it is. The number of its findings.
-    fn audit(name: &str) -> usize {
+    /// know where it is, and says what it found. `cargo xtask gui-capture`
+    /// looks for these lines.
+    fn audit(name: &str) {
         let Some(axe) = std::env::var_os("VIARETO_AXE") else {
-            return 0;
+            return;
         };
-        let folder = Path::new(&axe).parent().expect("a folder").join("found");
+        let folder = Path::new(&axe).with_file_name("found");
         let output = Command::new(&axe)
             .args(["--processid", &std::process::id().to_string()])
             .args(["--scanid", name, "--verbosity", "verbose"])
@@ -1935,9 +1967,15 @@ mod windows {
             .arg(&folder)
             .output()
             .expect("Axe.Windows starts");
-        let said = String::from_utf8_lossy(&output.stdout);
-        println!("audit of {name}: {}\n{said}", output.status);
-        usize::from(!output.status.success())
+        if output.status.success() {
+            return;
+        }
+        println!("Axe.Windows, {name}: {}", output.status);
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            if !line.trim().is_empty() {
+                println!("Axe.Windows, {name}: {line}");
+            }
+        }
     }
 
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
@@ -2019,12 +2057,24 @@ mod windows {
             }
             bench.open(surface, samples::content(surface));
             let form = bench.form();
+            // The panels for files belong to Windows.
+            let panel = match &dialog {
+                Dialog::File(file) => Some(file.title.clone()),
+                _ => None,
+            };
             bench.update(form, Some(dialog));
             bench.probe.wait(Duration::from_millis(700));
             let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
             println!("{}", file.display());
             bench.probe.picture(surface, &file);
-            audit(&format!("dialog-{at}"));
+            if panel.is_none() {
+                audit(&format!("dialog-{at}"));
+            }
+            let form = bench.form();
+            bench.update(form, None);
+            if let Some(title) = panel {
+                assert!(bench.probe.sees(&title, false), "{title} stays");
+            }
         }
         println!("scale {scale}");
     }

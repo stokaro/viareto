@@ -46,6 +46,28 @@ const LONGEST: usize = 40;
 /// The class of the holder.
 const BUTTONS: &str = "viareto-buttons";
 
+/// A length that grows with the size of the texts that the user has set.
+pub fn scaled(length: i32) -> i32 {
+    let settings = gtk::Settings::default();
+    adw::LengthUnit::Sp.to_px(f64::from(length), settings.as_ref()) as i32
+}
+
+/// The same for the width or the height of a window, up to what the smallest
+/// monitor has. The compositor does not say which one it will be.
+pub fn on_screen(length: i32, side: impl Fn(&gdk::Rectangle) -> i32) -> i32 {
+    let most = smallest(side).unwrap_or(i32::MAX);
+    scaled(length).min(most)
+}
+
+/// The least width or height of all monitors.
+pub fn smallest(side: impl Fn(&gdk::Rectangle) -> i32) -> Option<i32> {
+    let monitors = gdk::Display::default()?.monitors();
+    (0..monitors.n_items())
+        .filter_map(|at| monitors.item(at).and_downcast::<gdk::Monitor>())
+        .map(|monitor| side(&monitor.geometry()))
+        .min()
+}
+
 fn stack(holder: &gtk::Box, is_stacked: bool) {
     let (orientation, margin) = match is_stacked {
         true => (gtk::Orientation::Vertical, 9),
@@ -468,7 +490,10 @@ impl Recorder {
         write(&self.button, description, self.waits.get());
         self.clear.set_visible(description.shortcut.is_some());
         self.clear.set_tooltip_text(Some(&description.clear));
-        label(&self.clear, &description.clear);
+        label(
+            &self.clear,
+            &format!("{}: {}", description.clear, row.label),
+        );
         let text = self.button.label().unwrap_or_default();
         label(&self.button, &format!("{}: {text}", row.label));
     }
@@ -605,7 +630,7 @@ fn editor(surface: Surface, key: &Key, size: Size, is_code: bool) -> (gtk::Frame
     });
     let scrolls = gtk::ScrolledWindow::builder()
         .child(&view)
-        .min_content_height(lines(size))
+        .min_content_height(scaled(lines(size)))
         .build();
     let frame = gtk::Frame::builder().child(&scrolls).build();
     (frame, view)

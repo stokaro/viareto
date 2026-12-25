@@ -47,6 +47,13 @@ impl Probe {
         });
     }
 
+    /// The size of the texts that the user has set for the whole desktop.
+    pub fn text_scale(&self, scale: f64) {
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_xft_dpi((96.0 * 1024.0 * scale) as i32);
+        }
+    }
+
     /// How many pixels a point of the screen has.
     pub fn scale(&self) -> i32 {
         let monitors = gtk::gdk::Display::default().map(|display| display.monitors());
@@ -170,6 +177,12 @@ impl Probe {
     /// The key of the control with the focus, and the cursor in its text.
     pub fn focused(&self, surface: Surface) -> Option<(String, Option<i32>)> {
         form::Focus::of(&self.window(surface)?).map(form::Focus::into_parts)
+    }
+
+    /// The widget that has the focus. One that was replaced by one that looks
+    /// the same is another one.
+    pub fn holder(&self, surface: Surface) -> Option<gtk::Widget> {
+        RootExt::focus(&self.window(surface)?)
     }
 
     /// Types at the cursor of the field with the focus.

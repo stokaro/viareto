@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows::Win32::Foundation::{E_ABORT, ERROR_CANCELLED, HWND};
+use windows::Win32::Foundation::{ERROR_CANCELLED, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize,
 };
+use windows::Win32::System::Ole::IOleWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOLDERID_AppsFolder, FOS_ALLNONSTORAGEITEMS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
@@ -18,8 +20,8 @@ use windows::Win32::UI::Shell::{
     IFileDialog, IShellItem, KF_FLAG_DONT_VERIFY, SHGetKnownFolderItem, SIGDN, SIGDN_FILESYSPATH,
     SIGDN_PARENTRELATIVEPARSING,
 };
-use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
-use windows_core::{Error, HSTRING, PCWSTR, Result};
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer, WM_CLOSE};
+use windows_core::{Error, HSTRING, Interface as _, PCWSTR, Result};
 
 /// What the panel is for.
 #[derive(Clone, Debug)]
@@ -65,10 +67,24 @@ unsafe extern "system" fn look(_: HWND, _: u32, _: usize, _: u32) {
         stop.0.load(Ordering::Acquire).then(|| panel.clone())
     });
     if let Some(panel) = panel {
-        // SAFETY: the timer runs on the thread of the panel, while the panel
-        // is open.
-        let _ = unsafe { panel.Close(E_ABORT) };
+        let _ = close(&panel);
     }
+}
+
+/// Closes the panel as the user does. Its own method `Close` says that it has
+/// worked, but outside an event of the panel nothing happens.
+fn close(panel: &IFileDialog) -> Result<()> {
+    // SAFETY: the timer runs on the thread of the panel, while the panel is
+    // open, and the message has nothing in it.
+    unsafe {
+        let window = panel.cast::<IOleWindow>()?.GetWindow()?;
+        // A question in front of the panel, such as whether to replace a file,
+        // comes first.
+        if IsWindowEnabled(window).as_bool() {
+            PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0))?;
+        }
+    }
+    Ok(())
 }
 
 fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
@@ -165,7 +181,7 @@ fn name(item: &IShellItem, kind: SIGDN) -> Result<PathBuf> {
 }
 
 fn is_canceled(error: &Error) -> bool {
-    [E_ABORT, ERROR_CANCELLED.to_hresult()].contains(&error.code())
+    error.code() == ERROR_CANCELLED.to_hresult()
 }
 
 /// Shows the panel over the window `owner`. `answer` gets the file on another

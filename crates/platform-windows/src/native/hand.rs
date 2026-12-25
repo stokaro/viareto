@@ -25,8 +25,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId, SM_CXSCREEN,
-    SM_CYSCREEN,
+    FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
 };
 use windows_core::{BSTR, HSTRING, Interface, Result};
 
@@ -381,6 +381,14 @@ pub fn stranger() -> Option<(u64, String)> {
     let title = &title[..usize::try_from(length).unwrap_or_default()];
     let number = window.0 as usize as u64;
     (owner != std::process::id()).then(|| (number, String::from_utf16_lossy(title)))
+}
+
+/// Whether a window with this title is on the screen, also one of the system.
+pub fn is_shown(title: &str) -> bool {
+    let title = HSTRING::from(title);
+    // SAFETY: the text lives until the call returns, and the system takes a
+    // handle of a window that has gone.
+    unsafe { FindWindowW(None, &title).is_ok_and(|window| IsWindowVisible(window).as_bool()) }
 }
 
 /// The part of the screen that a window takes, without its shadow.

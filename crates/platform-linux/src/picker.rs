@@ -19,7 +19,7 @@ use viareto_ui_model::{
     Size, Spot, Step, Surface, Tone,
 };
 
-use crate::field::{label, name};
+use crate::field::{self, label, name};
 use crate::menu::{self, Menu};
 use crate::shell::{act, press_with, server, with};
 use crate::waiting::Links;
@@ -36,6 +36,8 @@ pub struct Panel {
     /// What is above the list, and the list.
     parts: gtk::Box,
     content: Option<gtk::Box>,
+    /// What is above and below the entries. It changes with every link.
+    around: Vec<gtk::Widget>,
     links: Option<Links>,
     cells: Vec<gtk::Button>,
     /// The entry that Return chooses while the focus is in the list.
@@ -152,6 +154,7 @@ impl Panel {
             frame: None,
             parts,
             content: None,
+            around: Vec::new(),
             links: None,
             cells: Vec::new(),
             home: 0,
@@ -183,25 +186,16 @@ impl Panel {
 
     /// The width that the entries may take.
     fn space(&self) -> i32 {
-        let widest = || self.smallest(gdk::Rectangle::width);
+        let widest = || field::smallest(gdk::Rectangle::width);
         let width = self.spot.map(|spot| spot.width()).or_else(widest);
         width.unwrap_or(1280) * 9 / 10
     }
 
     /// The height that the window may take.
     fn room(&self) -> i32 {
-        let highest = || Some(self.smallest(gdk::Rectangle::height)? * 8 / 10);
+        let highest = || Some(field::smallest(gdk::Rectangle::height)? * 8 / 10);
         let height = self.spot.map(|spot| spot.height(self.top)).or_else(highest);
         height.unwrap_or(640)
-    }
-
-    /// The compositor does not say which monitor it will be.
-    fn smallest(&self, side: impl Fn(&gdk::Rectangle) -> i32) -> Option<i32> {
-        let monitors = WidgetExt::display(&self.window).monitors();
-        (0..monitors.n_items())
-            .filter_map(|at| monitors.item(at).and_downcast::<gdk::Monitor>())
-            .map(|monitor| side(&monitor.geometry()))
-            .min()
     }
 
     fn focused(&self) -> Option<Spot> {
@@ -222,21 +216,48 @@ impl Panel {
     }
 
     /// Puts new content into the window.
-    fn fill(&mut self, picker: &Picker) {
+    fn fill(&mut self, picker: &Picker, old: Option<&Picker>) {
         let size = match picker.icon_size {
             Size::Small => 32,
             Size::Medium => 48,
             Size::Large => 64,
         };
-        let width = size + 44;
+        let width = field::scaled(size + 44);
         let fitting = (self.space() - 2 * MARGIN) / (width + SPACE);
         let entries = picker.entries.len().max(1);
-        self.in_row = usize::try_from(fitting).unwrap_or(1).clamp(1, entries);
-
-        let content = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .build();
+        let in_row = usize::try_from(fitting).unwrap_or(1).clamp(1, entries);
+        // A screen reader would read a new entry with the focus once more.
+        let look = |picker: &Picker| (picker.icon_size, picker.show_names);
+        let stays =
+            old.is_some_and(|old| old.entries == picker.entries && look(old) == look(picker));
+        let old_content = self.content.take_if(|_| !stays || self.in_row != in_row);
+        self.in_row = in_row;
+        let has_entries = self.content.is_some();
+        let content = self.content.get_or_insert_with(|| {
+            gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(8)
+                .build()
+        });
+        let content = content.clone();
+        for widget in self.around.drain(..).filter(|_| has_entries) {
+            content.remove(&widget);
+        }
+        if !has_entries {
+            self.cells.clear();
+            for entries in picker.entries.chunks(in_row) {
+                let row = gtk::Box::builder()
+                    .spacing(SPACE)
+                    .halign(Align::Center)
+                    .build();
+                for entry in entries {
+                    let cell = cell(entry, picker, size, width);
+                    row.append(&cell);
+                    self.cells.push(cell);
+                }
+                content.append(&row);
+            }
+        }
         if let Some(link) = &picker.link {
             let text = gtk::Label::builder()
                 .label(link)
@@ -245,20 +266,8 @@ impl Panel {
                 .max_width_chars(50)
                 .css_classes(["caption", "dim-label"])
                 .build();
-            content.append(&text);
-        }
-        self.cells.clear();
-        for entries in picker.entries.chunks(self.in_row) {
-            let row = gtk::Box::builder()
-                .spacing(SPACE)
-                .halign(Align::Center)
-                .build();
-            for entry in entries {
-                let cell = cell(entry, picker, size, width);
-                row.append(&cell);
-                self.cells.push(cell);
-            }
-            content.append(&row);
+            content.prepend(&text);
+            self.around.push(text.upcast());
         }
 
         self.line = gtk::Label::builder()
@@ -283,22 +292,22 @@ impl Panel {
             .end_widget(&actions)
             .build();
         content.append(&foot);
+        self.around.push(foot.upcast());
         // The screen reader says the title when the window gets the focus.
         self.window.set_title(Some(&picker.label));
-        // GTK gives the focus of a removed control to the one after it. In a
-        // hidden window it does so after the next picture, whatever has got
-        // the focus since.
-        if !self
-            .links
-            .as_ref()
-            .is_some_and(|links| links.focused().is_some())
-        {
-            GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+        if !has_entries {
+            // GTK gives the focus of a removed control to the one after it. In
+            // a hidden window it does so after the next picture, whatever has
+            // got the focus since.
+            let links = self.links.as_ref();
+            if links.is_none_or(|links| links.focused().is_none()) {
+                GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+            }
+            if let Some(old) = old_content {
+                self.parts.remove(&old);
+            }
+            self.parts.prepend(&content);
         }
-        if let Some(old) = self.content.replace(content.clone()) {
-            self.parts.remove(&old);
-        }
-        self.parts.prepend(&content);
         let Some(waiting) = &picker.waiting else {
             if let Some(links) = self.links.take() {
                 self.parts.remove(&links.view);
@@ -358,7 +367,11 @@ pub fn show(frame: Frame, token: Option<String>) {
             panel.down.extend(server.down());
         }
     }
-    panel.fill(picker);
+    let before = old.as_ref().and_then(|old| match &old.content {
+        Content::Picker(old) => Some(old),
+        _ => None,
+    });
+    panel.fill(picker, before);
     // An update of the open picker keeps the focus where the user put it.
     let entry = |key: &Key| match picker.find(key) {
         Some(Spot::Entry(at)) => Some(at),
@@ -658,7 +671,7 @@ fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::But
 }
 
 fn action(description: &PickerAction) -> gtk::Button {
-    let button = crate::field::button(SURFACE, &description.button);
+    let button = field::button(SURFACE, &description.button);
     // Its keys work anywhere in the window. Tab stays with the entries.
     button.set_focusable(false);
     button

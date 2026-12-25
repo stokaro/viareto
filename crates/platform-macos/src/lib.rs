@@ -69,9 +69,9 @@ impl Shell for MacShell {
         native::on_main(native::open_menu);
     }
 
-    fn say(&self, surface: Surface, words: &str) {
+    fn say(&self, _: Surface, words: &str) {
         let words = words.to_owned();
-        native::on_main(move |mtm| native::say(surface, &words, mtm));
+        native::on_main(move |mtm| native::say(&words, mtm));
     }
 
     fn quit(&self) {

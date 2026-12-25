@@ -82,18 +82,7 @@ pub fn view(
     grid.setRowAlignment(NSGridRowAlignment::FirstBaseline);
     grid.columnAtIndex(0)
         .setXPlacement(NSGridCellPlacement::Trailing);
-    // A list or a text across both columns can be wider than the two of them.
-    // Without a width of its own the first column then takes any part of that,
-    // and not the same one each time.
-    let labels = sections.iter().filter(|section| has_labels(section));
-    let widest = labels
-        .flat_map(|section| &section.rows)
-        .filter(|row| has_label(&row.control))
-        .map(|row| name_of(row, mtm).fittingSize().width)
-        .fold(0.0, f64::max);
-    if widest > 0.0 {
-        grid.columnAtIndex(0).setWidth(widest.ceil());
-    }
+    fit_names(&grid, sections, mtm);
     for (index, section) in sections.iter().enumerate() {
         if index > 0 {
             let line = NSBox::new(mtm);
@@ -165,6 +154,57 @@ pub fn view(
             .setActive(true);
     }
     page
+}
+
+/// A list or a text across both columns can be wider than the two of them.
+/// Without a width of its own the first column then takes any part of that, and
+/// not the same one each time.
+fn fit_names(grid: &NSGridView, sections: &[Section], mtm: MainThreadMarker) {
+    let labels = sections.iter().filter(|section| has_labels(section));
+    let widest = labels
+        .flat_map(|section| &section.rows)
+        .filter(|row| has_label(&row.control))
+        .map(|row| name_of(row, mtm).fittingSize().width)
+        .fold(0.0, f64::max);
+    if widest > 0.0 {
+        grid.columnAtIndex(0).setWidth(widest.ceil());
+    }
+}
+
+/// Adds the rows that are new at the end of a page, and says whether that is
+/// all that differs. The controls that are there stay: VoiceOver reads a new
+/// one with the focus again, and on macOS 15 says nothing else then.
+pub fn grow(root: &NSView, old: &[Section], new: &[Section], mtm: MainThreadMarker) -> bool {
+    let (old, new) = (shape(old), shape(new));
+    let (Some((short, above)), Some((long, same))) = (old.split_last(), new.split_last()) else {
+        return false;
+    };
+    let count = short.rows.len();
+    if above != same || long.note.is_some() || long.rows.len() <= count {
+        return false;
+    }
+    let mut start = long.clone();
+    let added = start.rows.split_off(count);
+    if start != *short || has_labels(short) != has_labels(long) {
+        return false;
+    }
+    let Some(grid) = grid_of(root) else {
+        return false;
+    };
+    for row in &added {
+        add(&grid, row, has_labels(long), mtm);
+    }
+    fit_names(&grid, &new, mtm);
+    true
+}
+
+fn grid_of(root: &NSView) -> Option<Retained<NSGridView>> {
+    let page = rows_of(root)?.documentView()?;
+    let content = page.subviews().firstObject()?;
+    let parts = content.subviews();
+    parts
+        .iter()
+        .find_map(|view| view.downcast::<NSGridView>().ok())
 }
 
 define_class!(

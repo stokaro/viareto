@@ -19,11 +19,11 @@ use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_
 use objc2_app_kit::{
     NSAccessibility as _, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
     NSCellImagePosition, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFocusRingType,
-    NSFont, NSLayoutAttribute, NSLineBreakMode, NSMenu, NSPanel, NSPopUpMenuWindowLevel, NSScreen,
-    NSSharingServicePicker, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
-    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
-    NSWindowStyleMask,
+    NSFont, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSMenu, NSPanel,
+    NSPopUpMenuWindowLevel, NSScreen, NSSharingServicePicker, NSStackView, NSTextAlignment,
+    NSTextField, NSTitlePosition, NSUserInterfaceItemIdentification as _,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -160,8 +160,12 @@ pub struct Panel {
     /// The entry that Return chooses while the focus is in the list.
     home: usize,
     in_row: usize,
+    /// What is in the panel: the part above the list, and the list.
+    whole: Option<Whole>,
     /// Everything above the list.
     top: Option<Retained<NSStackView>>,
+    /// What is above and below the entries. It changes with every link.
+    around: Vec<Retained<NSView>>,
     links: Option<Links>,
     /// The line below the entries.
     line: Option<Retained<NSTextField>>,
@@ -198,7 +202,9 @@ impl Panel {
             focus: Spot::Entry(0),
             home: 0,
             in_row: 1,
+            whole: None,
             top: None,
+            around: Vec::new(),
             links: None,
             line: None,
             actions: Vec::new(),
@@ -326,6 +332,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     with(|state| {
         if let Some(panel) = &mut state.picker {
             panel.cells = filled.cells;
+            panel.around = filled.around;
             panel.in_row = filled.in_row;
             panel.line = Some(filled.line);
             panel.actions = filled.actions;
@@ -434,6 +441,7 @@ fn stay(old: NSRect, size: NSSize, screen: NSRect) -> NSPoint {
 
 struct Filled {
     cells: Vec<Cell>,
+    around: Vec<Retained<NSView>>,
     in_row: usize,
     line: Retained<NSTextField>,
     actions: Vec<Retained<NSButton>>,
@@ -486,8 +494,29 @@ pub fn pin(inside: &NSView, around: &NSView) {
     }
 }
 
+/// The entries of the open panel, if the new ones look the same.
+fn same_entries(picker: &Picker, in_row: usize) -> Option<(Retained<NSStackView>, Vec<Cell>)> {
+    with(|state| {
+        let panel = state.picker.as_mut()?;
+        let Content::Picker(old) = &panel.frame.as_ref()?.content else {
+            return None;
+        };
+        let look = |picker: &Picker| (picker.icon_size, picker.show_names);
+        if old.entries != picker.entries || look(old) != look(picker) || panel.in_row != in_row {
+            return None;
+        }
+        let top = panel.top.clone()?;
+        for view in panel.around.drain(..) {
+            view.removeFromSuperview();
+        }
+        Some((top, std::mem::take(&mut panel.cells)))
+    })
+}
+
 /// Puts new content into the panel. `old` is where the panel is, if it is
-/// open. Then the list of the links stays the one it was.
+/// open. Then the list of the links stays the one it was, and so do the
+/// entries, if they can: VoiceOver reads a new one with the focus again, and on
+/// macOS 15 does not say then that a further link waits.
 fn fill(
     window: &KeyPanel,
     picker: &Picker,
@@ -507,9 +536,24 @@ fn fill(
     let fitting = ((space * 0.9 - 32.0) / (cell_width + 4.0)).floor();
     let in_row = (fitting.max(1.0) as usize).min(picker.entries.len().max(1));
 
-    let content = stack(COLUMN, 8.0, mtm);
-    content.setAlignment(NSLayoutAttribute::CenterX);
     let width = (in_row as f64 * (cell_width + 4.0)).max(240.0);
+    let kept = old.and_then(|_| same_entries(picker, in_row));
+    let (content, cells) = kept.unwrap_or_else(|| {
+        let content = stack(COLUMN, 8.0, mtm);
+        content.setAlignment(NSLayoutAttribute::CenterX);
+        let mut cells = Vec::with_capacity(picker.entries.len());
+        for entries in picker.entries.chunks(in_row) {
+            let row = stack(ROW, 4.0, mtm);
+            for entry in entries {
+                let cell = cell(window, entry, picker, icon, cell_width, mtm);
+                row.addArrangedSubview(&cell.around);
+                cells.push(cell);
+            }
+            content.addArrangedSubview(&row);
+        }
+        (content, cells)
+    });
+    let mut around: Vec<Retained<NSView>> = Vec::with_capacity(2);
     if let Some(link) = &picker.link {
         let view = small(link, mtm);
         view.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
@@ -517,17 +561,8 @@ fn fill(
         view.widthAnchor()
             .constraintLessThanOrEqualToConstant(width.max(320.0))
             .setActive(true);
-        content.addArrangedSubview(&view);
-    }
-    let mut cells = Vec::with_capacity(picker.entries.len());
-    for entries in picker.entries.chunks(in_row) {
-        let row = stack(ROW, 4.0, mtm);
-        for entry in entries {
-            let cell = cell(window, entry, picker, icon, cell_width, mtm);
-            row.addArrangedSubview(&cell.around);
-            cells.push(cell);
-        }
-        content.addArrangedSubview(&row);
+        content.insertArrangedSubview_atIndex(&view, 0);
+        around.push(view.into_super().into_super());
     }
 
     let foot = stack(ROW, 6.0, mtm);
@@ -557,9 +592,11 @@ fn fill(
         .fold(0.0, f64::max);
     fix_width(&line, (longest + 4.0).min(width.max(320.0)));
     content.addArrangedSubview(&foot);
+    around.push(foot.into_super());
     show_parts(window, picker, &content, width, old, screen, mtm);
     Filled {
         cells,
+        around,
         in_row,
         line,
         actions,
@@ -579,9 +616,9 @@ fn show_parts(
     let kept = with(|state| {
         let panel = state.picker.as_mut()?;
         let above = panel.top.replace(top.clone());
-        Some((above, panel.links.take()))
+        Some((panel.whole.take(), above, panel.links.take()))
     });
-    let (above, links) = kept.unwrap_or_default();
+    let (whole, above, links) = kept.unwrap_or_default();
     let width = if picker.waiting.is_some() {
         width.max(LIST.min(screen.size.width * 0.9))
     } else {
@@ -590,21 +627,31 @@ fn show_parts(
     window.setTitle(&text(&picker.label));
     window.setAccessibilityLabel(Some(&text(&picker.label)));
 
-    let links = match (&picker.waiting, links) {
-        (Some(waiting), Some(mut links)) if old.is_some() => {
+    let whole = whole.filter(|_| old.is_some());
+    let whole = whole.unwrap_or_else(|| Whole::new(window, mtm));
+    if above.as_ref() != Some(top) {
+        if let Some(above) = above {
+            above.removeFromSuperview();
+        }
+        whole.view.insertArrangedSubview_atIndex(top, 0);
+    }
+    let links = match (&picker.waiting, links.filter(|_| old.is_some())) {
+        (Some(waiting), Some(mut links)) => {
             links.update(window, waiting, mtm);
-            if let (Some(above), Some(content)) = (above, whole(&links)) {
-                above.removeFromSuperview();
-                content.insertArrangedSubview_atIndex(top, 0);
-            }
             Some(links)
         }
-        (waiting, _) => {
-            let links = waiting
-                .as_ref()
-                .map(|waiting| Links::new(window, waiting, width, mtm));
-            show_new(window, top, links.as_ref(), width, mtm);
-            links
+        (Some(waiting), None) => {
+            let links = Links::new(window, waiting, width, mtm);
+            whole.view.addArrangedSubview(&links.view);
+            whole.fit(width, true);
+            Some(links)
+        }
+        (None, links) => {
+            if let Some(links) = links {
+                links.view.removeFromSuperview();
+            }
+            whole.fit(width, false);
+            None
         }
     };
     let mut size = window
@@ -627,52 +674,50 @@ fn show_parts(
     window.setContentSize(size);
     with(|state| {
         if let Some(panel) = &mut state.picker {
+            panel.whole = Some(whole);
             panel.links = links;
         }
     });
 }
 
-/// The stack around a list.
-fn whole(links: &Links) -> Option<Retained<NSStackView>> {
-    // SAFETY: the view above another one is a view.
-    let around = unsafe { links.view.superview() }?;
-    around.downcast::<NSStackView>().ok()
+/// The stack with everything in the panel.
+struct Whole {
+    view: Retained<NSStackView>,
+    width: Retained<NSLayoutConstraint>,
 }
 
-fn show_new(
-    window: &KeyPanel,
-    top: &NSStackView,
-    links: Option<&Links>,
-    width: f64,
-    mtm: MainThreadMarker,
-) {
-    let content = stack(NSUserInterfaceLayoutOrientation::Vertical, 8.0, mtm);
-    content.setAlignment(NSLayoutAttribute::CenterX);
-    // Centered rows ignore the insets at the sides.
-    content
-        .widthAnchor()
-        .constraintGreaterThanOrEqualToConstant(width + 32.0)
-        .setActive(true);
-    content.addArrangedSubview(top);
-    if let Some(links) = links {
-        content.addArrangedSubview(&links.view);
-    }
-    content.setEdgeInsets(NSEdgeInsets {
-        top: 14.0,
-        left: 16.0,
-        bottom: if links.is_some() { 14.0 } else { 10.0 },
-        right: 16.0,
-    });
+impl Whole {
+    /// Takes the place of what is in the panel.
+    fn new(window: &KeyPanel, mtm: MainThreadMarker) -> Whole {
+        let view = stack(NSUserInterfaceLayoutOrientation::Vertical, 8.0, mtm);
+        view.setAlignment(NSLayoutAttribute::CenterX);
+        let width = view
+            .widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(0.0);
+        width.setActive(true);
 
-    let back = NSVisualEffectView::new(mtm);
-    back.setMaterial(NSVisualEffectMaterial::Popover);
-    back.setState(NSVisualEffectState::Active);
-    // The shadow of the window takes this shape too. It stays a rectangle when
-    // only a layer is round.
-    back.setMaskImage(Some(&images::round(14.0)));
-    back.addSubview(&content);
-    pin(&content, &back);
-    window.setContentView(Some(&back));
+        let back = NSVisualEffectView::new(mtm);
+        back.setMaterial(NSVisualEffectMaterial::Popover);
+        back.setState(NSVisualEffectState::Active);
+        // The shadow of the window takes this shape too. It stays a rectangle
+        // when only a layer is round.
+        back.setMaskImage(Some(&images::round(14.0)));
+        back.addSubview(&view);
+        pin(&view, &back);
+        window.setContentView(Some(&back));
+        Whole { view, width }
+    }
+
+    fn fit(&self, width: f64, has_links: bool) {
+        // Centered rows ignore the insets at the sides.
+        self.width.setConstant(width + 32.0);
+        self.view.setEdgeInsets(NSEdgeInsets {
+            top: 14.0,
+            left: 16.0,
+            bottom: if has_links { 14.0 } else { 10.0 },
+            right: 16.0,
+        });
+    }
 }
 
 fn cell(

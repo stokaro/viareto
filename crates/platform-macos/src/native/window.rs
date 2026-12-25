@@ -202,29 +202,21 @@ fn window_of(surface: Surface) -> Option<Retained<NSWindow>> {
     })
 }
 
-/// Lets VoiceOver say something that has happened in the window.
-pub fn say(surface: Surface, words: &str, _: MainThreadMarker) {
-    let window = match surface {
-        Surface::Picker => with(|state| {
-            let panel = Retained::into_super(state.picker.as_ref()?.window.clone());
-            Some(Retained::into_super(panel))
-        }),
-        _ => window_of(surface),
-    };
-    let Some(window) = window else {
-        return;
-    };
+/// Lets VoiceOver say something that has happened. The application asks for it
+/// and not the window: from a window macOS 26 takes it, and macOS 15 says
+/// nothing.
+pub fn say(words: &str, mtm: MainThreadMarker) {
     let words = text(words);
     let level = NSNumber::new_isize(NSAccessibilityPriorityLevel::High.0);
     // SAFETY: the names are constants of the system. It documents the user
     // info for this notification as a string and a number under these keys,
-    // and the window as the element that asks for it.
+    // and the application as the element that asks for it.
     unsafe {
         let keys = [NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey];
         let values: [&AnyObject; 2] = [&words, &level];
         let info = NSDictionary::from_slices(&keys, &values);
         NSAccessibilityPostNotificationWithUserInfo(
-            &window,
+            &NSApplication::sharedApplication(mtm),
             NSAccessibilityAnnouncementRequestedNotification,
             Some(&info),
         );
@@ -502,8 +494,13 @@ impl Window {
         };
         let focus = Focus::of(&self.window);
         let old_root = self.window.contentView();
-        let scrolled = old_root.and_then(|root| form::scrolled(&root));
-        let is_new = old.is_none_or(|old| shape(old) != shape(form));
+        let scrolled = old_root.as_ref().and_then(|root| form::scrolled(root));
+        let grows = |old: &Form| {
+            let is_same = old.page == form.page && old.buttons == form.buttons;
+            let root = old_root.as_ref().filter(|_| is_same);
+            root.is_some_and(|root| form::grow(root, sections(old), sections(form), mtm))
+        };
+        let is_new = old.is_none_or(|old| shape(old) != shape(form) && !grows(old));
         if is_new {
             let view = form::view(None, sections(form), &form.buttons, mtm);
             fill(&self.window, &view);
