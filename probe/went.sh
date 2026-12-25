@@ -14,7 +14,7 @@ nc() { t/ax $NC list 2>/dev/null; }
 clear_all() { for n in 1 2 3 4 5 6; do nc | grep -q "Name:Close" || break; t/ax $NC act "Name:Close" > /dev/null; sleep 1.2; done; }
 now() { perl -MTime::HiRes=time -e 'printf "%d", time*1000'; }
 link() { local a=$(now) g=$(wc -l < $GOT); for l in "$@"; do /usr/bin/open -g -a /Applications/Viareto.app "$l"; done; for i in $(seq 100); do [ $(wc -l < $GOT) -ge $((g + $#)) ] && { echo "    the browser after $(($(now) - a)) ms"; break; }; sleep 0.05; done; }
-seen() { local a=$(now); for i in $(seq 1 30); do nc | grep -q "$1" && { echo "    '$1' is there after $(($(now) - a)) ms more"; break; }; sleep 0.2; done; nc | grep "AXGroup.*Viareto" | cut -c1-420; }
+seen() { local a=$(now); for i in $(seq 1 30); do nc | grep -q "$1" && { echo "    '$1' is there after $(($(now) - a)) ms more"; break; }; [ $((i % 6)) = 0 ] && nc | grep "AXGroup.*Viareto" | cut -c1-300; sleep 0.2; done; nc | grep "AXGroup.*Viareto" | cut -c1-420; }
 front() { osascript -e 'tell application "System Events" to get name of first process whose frontmost is true'; }
 /usr/bin/open -g --stderr /tmp/viareto-err.txt /Applications/Viareto.app; sleep 6; echo "    in front: $(front)"
 echo "== the first link of a rule brings the question of macOS"; link "https://www.work.example/a?secret=1"
@@ -23,12 +23,12 @@ if [ "$ANSWER" = no ]; then t/ax $NC act "Name:Options" ; sleep 1; bar options; 
 else t/ax $NC act "Name:Allow"; sleep 1; bar allowing; t/ax $NC act "Name:Allow"; sleep 2; fi
 echo "== the notice of a rule"; sleep 3; bar first; clear_all; link "https://www.work.example/a?secret=1"; seen "Opened in Test two"; bar rule; echo "    in front: $(front)"
 if [ "$ANSWER" != no ]; then
-echo "== open elsewhere"; t/ax $NC act "Name:Open Elsewhere"; sleep 3; bar elsewhere; t/ax Viareto list | head -20 | cut -c1-200; echo "    in front: $(front)"; key 'keystroke "1"'; sleep 2; bar elsewhere-after; cat $GOT
+echo "== open elsewhere"; t/ax $NC act "Name:Open Elsewhere"; sleep 3; bar elsewhere; t/ax Viareto list | head -20 | cut -c1-200; echo "    in front: $(front)"; key 'keystroke "6"'; sleep 2; bar elsewhere-after; cat $GOT
 echo "== escape"; link "https://work.example/esc"; seen "Opened in Test two"; t/ax $NC act "Name:Open Elsewhere"; sleep 3; key 'key code 53'; sleep 1; bar escaped; t/hand windows Viareto; tail -2 $GOT
 echo "== edit the rule"; sleep 3; link "https://work.example/b"; seen "Opened in Test two"; t/ax $NC act "Name:Edit Rule"; sleep 3; bar edit; echo "    in front: $(front)"; t/ax Viareto list | grep "AXWindow\|AXTextField" | head -5 | cut -c1-200; key 'key code 53'; sleep 2; t/hand windows Viareto
 echo "== a browser that is gone"; clear_all; link "https://old.example/c"; seen "instead"; bar gone
-echo "== five at once"; sleep 4; clear_all; link https://work.example/1 https://work.example/2 https://work.example/3 https://old.example/4 https://work.example/5; seen "links opened"; bar many
-echo "== the notice itself"; sleep 4; clear_all; link "https://work.example/d"; seen "Opened in Test two"; N=$(nc | grep -o "Viareto, Opened in Test two, [^']*" | head -1); t/ax $NC press "$N"; sleep 3; bar alert; echo "    in front: $(front)"; t/ax Viareto list | grep "AXButton\|AXStaticText" | head | cut -c1-240; t/ax Viareto press "Open Elsewhere…"; sleep 2; bar alert-elsewhere; key 'keystroke "1"'; sleep 2; tail -2 $GOT
+echo "== five at once"; sleep 4; clear_all; link https://work.example/1 https://work.example/2 https://work.example/3 https://old.example/4 https://work.example/5; seen "links opened"; bar many; sleep 1; bar many2
+echo "== the notice itself"; sleep 4; clear_all; link "https://work.example/d"; seen "Opened in Test two"; N=$(nc | grep -o "Viareto, Opened in Test two, [^']*" | head -1); t/ax $NC press "$N"; sleep 3; bar alert; echo "    in front: $(front)"; t/ax Viareto list | grep "AXButton\|AXStaticText" | head | cut -c1-240; t/ax Viareto press "Open Elsewhere…"; sleep 2; bar alert-elsewhere; key 'keystroke "6"'; sleep 2; tail -2 $GOT
 echo "== do not disturb"; sleep 3; clear_all
 osascript -e 'tell application "System Events" to tell process "ControlCenter" to get description of every menu bar item of menu bar 1' 2>&1 | cut -c1-300
 osascript -e 'tell application "System Events" to tell process "ControlCenter" to click (first menu bar item of menu bar 1 whose description contains "Control Center")' 2>&1 | cut -c1-200; sleep 2; bar center; t/ax com.apple.controlcenter list | cut -c1-200 | head -60
