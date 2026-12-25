@@ -22,6 +22,11 @@ ksni.workspace = true
 viareto-ui-model.workspace = true
 x11rb.workspace = true
 
+# For gtk4-layer-shell, which is compiled into the shell.
+[target.'cfg(target_os = "linux")'.build-dependencies]
+cc.workspace = true
+pkg-config.workspace = true
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gtk.workspace = true
 viareto-ui-model = { workspace = true, features = ["samples"] }
@@ -34,5 +39,11 @@ name = "shell"
 harness = false
 required-features = ["probe"]
 
-[lints]
-workspace = true
+# The private native module is this crate's only place for unsafe code.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

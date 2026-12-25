@@ -28,6 +28,14 @@ const STYLE: &str = "
 row.viareto-problem .subtitle { color: @error_color; }
 row.viareto-before { box-shadow: inset 0 2px @accent_color; }
 row.viareto-after { box-shadow: inset 0 -2px @accent_color; }
+window.viareto-cover { background: alpha(black, 0.005); }
+window.viareto-layer { background: none; }
+.viareto-panel {
+  margin: 24px;
+  border-radius: 15px;
+  background-color: @window_bg_color;
+  box-shadow: 0 0 0 1px alpha(black, 0.1), 0 2px 8px 2px alpha(black, 0.15), 0 4px 16px 4px alpha(black, 0.1);
+}
 window.viareto-nothing { background: alpha(currentColor, 0.01); box-shadow: none; }
 ";
 

@@ -14,6 +14,18 @@ The desktop program for Windows needs files of the Windows App SDK 2.7.2 beside 
 
 `crates/platform-windows/src/native/winui.rs` is generated from the metadata in the same package: the names, the numbers and the order of functions that a program needs to call WinUI.
 
+## gtk4-layer-shell
+
+The desktop program for Linux contains [gtk4-layer-shell](https://github.com/wmww/gtk4-layer-shell) 1.3.0, which [puts the picker above the other windows on Wayland](docs/decisions/layer-shell.md). `crates/platform-linux/vendor/gtk4-layer-shell` has the files that Viareto needs, without changes: the library without its part for lock screens and without the one for `LD_PRELOAD`.
+
+| Part | License |
+| --- | --- |
+| The library | [MIT](licenses/gtk4-layer-shell-MIT.txt) |
+| `stolen-from-libwayland.c` and `.h`, which the library took from [libwayland](https://gitlab.freedesktop.org/wayland/wayland) | [MIT](licenses/wayland-MIT.txt) |
+| `wlr-layer-shell-unstable-v1.xml`, the protocol | [HPND](licenses/wlr-layer-shell-HPND.txt) |
+
+The build also generates code from two protocols of [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), which the system has: `xdg-shell` and `ext-session-lock-v1` ([MIT](licenses/wayland-protocols-MIT.txt)).
+
 ## Source and data from other projects
 
 The catalog of services in `crates/core/src/services/table.rs` has the form of some app links from these projects. No code was copied. The patterns for the paths, the hosts that are left out and the tests are Viareto's own.

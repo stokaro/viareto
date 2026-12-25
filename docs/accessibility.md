@@ -113,7 +113,7 @@ The Tab key types a tab in the field for the code. Control+Tab leaves it.
 ## Not tried
 
 - Narrator, a braille display, and dragging with VoiceOver.
-- Orca on X11 with a picker that has no keyboard. The trial was on Wayland, where the picker gets it.
+- Orca on X11 with a picker that has no keyboard. The trials were on Wayland: on GNOME, where the picker gets it, and on labwc, where it does not.
 - Plasma with a screen reader, large text or a contrast scheme.
 - The panels for files and apps, which belong to the system.
 - Windows 10, and macOS 27 with VoiceOver.
