@@ -69,7 +69,7 @@ enum Application {
 
 private struct Call: Encodable {
     /// The version of the messages.
-    let version = 4
+    let version = 5
     let command: [String]
     let input: String
 }

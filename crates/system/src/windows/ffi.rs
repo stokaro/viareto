@@ -15,7 +15,7 @@ pub mod clipboard;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows::Win32::Foundation::{
@@ -35,7 +35,9 @@ use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
-use windows::Win32::System::Console::{AttachConsole, FreeConsole, GetConsoleWindow};
+use windows::Win32::System::Console::{
+    AttachConsole, FreeConsole, GetConsoleProcessList, GetConsoleWindow,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -555,20 +557,46 @@ pub fn program_in_front(is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
     process(owner)
 }
 
-/// Whether the console that a process writes to is in front. An agent hides
-/// the one of a command that it runs. `None` for a process without a console.
-pub fn has_console_in_front(process: u32) -> Option<bool> {
-    // SAFETY: the calls take any process number and any handle. This program
-    // has no console of its own, and gives the other one back at once.
-    unsafe {
+/// A window with text, or what stands for one in a terminal of today.
+pub struct Console {
+    pub is_in_front: bool,
+    pub processes: Vec<u32>,
+}
+
+/// The console that a process writes to. An agent hides the one of a command
+/// that it runs.
+pub fn console_of(process: u32) -> Option<Console> {
+    let mut processes = vec![0_u32; 64];
+    // SAFETY: the calls take any process number and any handle, and the list
+    // is ours. This program has no console of its own, and gives the other one
+    // back at once.
+    let (console, count) = unsafe {
         AttachConsole(process).ok()?;
-        let console = GetConsoleWindow();
+        let found = (GetConsoleWindow(), GetConsoleProcessList(&mut processes));
         let _ = FreeConsole();
-        // Behind a terminal of today the window of the console is not shown,
-        // and belongs to that of the terminal.
-        let window = GetAncestor(console, GA_ROOTOWNER);
-        Some(!window.is_invalid() && window == GetForegroundWindow())
-    }
+        found
+    };
+    // The count is larger than the list when that is too short.
+    let count = usize::try_from(count).unwrap_or(usize::MAX);
+    processes.truncate(if count > processes.len() { 0 } else { count });
+    // Behind a terminal of today the window of the console is not shown, and
+    // belongs to that of the terminal.
+    // SAFETY: the calls take any handle.
+    let (window, front) = unsafe { (GetAncestor(console, GA_ROOTOWNER), GetForegroundWindow()) };
+    Some(Console {
+        is_in_front: !window.is_invalid() && window == front,
+        processes,
+    })
+}
+
+/// How long a process runs.
+pub fn age(process: u32) -> Option<Duration> {
+    /// From the year in which the system starts to count to that of Rust.
+    const YEARS: Duration = Duration::from_secs(11_644_473_600);
+    let started = started(&open_process(process)?)?;
+    let started = Duration::from_micros(started / 10);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()? + YEARS;
+    now.checked_sub(started)
 }
 
 /// What a program calls itself, in the first language that it has.

@@ -41,13 +41,15 @@ fn asks(settings: &Settings) -> bool {
 }
 
 /// `has_problem` brings a hidden icon back until the user has read why, and
-/// links that were put away do so until they are answered.
+/// links that were put away do so until they are answered. `reminds` is
+/// whether links wait that the user may not see.
 pub fn describe(
     settings: &Settings,
     seen: &Seen,
     messages: usize,
     has_problem: bool,
     waiting: &List,
+    reminds: bool,
     platform: Platform,
 ) -> Tray {
     let choices = choice::shown(settings, &seen.browsers);
@@ -76,8 +78,8 @@ pub fn describe(
                 .into(),
         );
     }
-    // A single question is on the screen anyway.
-    let shows_waiting = waiting.len() > 1 || waiting.put_away() > 0;
+    // A single question that the user has asked for is on the screen anyway.
+    let shows_waiting = waiting.len() > 1 || reminds;
     if shows_waiting {
         let label = match waiting.len() {
             1 => "Show 1 Waiting Link…".to_owned(),

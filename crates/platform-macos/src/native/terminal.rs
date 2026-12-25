@@ -51,6 +51,7 @@ pub fn is_typed(process: i32, app: i32) -> bool {
         Some(about) => Terminal::all().find(|terminal| terminal.device == about.e_tdev),
         None => Terminal::all().max_by_key(|terminal| terminal.read),
     };
+    eprintln!("the process {:?}, the terminal {:?}", about(process).map(|it| (it.pbi_flags, it.e_tdev, it.e_tpgid, it.pbi_pgid)), terminal.as_ref().map(|it| (it.device, it.read.elapsed())));
     terminal.is_some_and(|terminal| terminal.is_waiting(app))
 }
 
@@ -90,6 +91,7 @@ impl Terminal {
         let processes = self.processes();
         let known = processes.iter().filter_map(|it| Some((*it, about(*it)?)));
         let known: Vec<_> = known.collect();
+        eprintln!("processes {processes:?}, known {:?}", known.iter().map(|(id, it)| (id, it.pbi_pgid, it.e_tpgid)).collect::<Vec<_>>());
         let Some((_, one)) = known.first() else {
             return false;
         };
@@ -97,8 +99,9 @@ impl Terminal {
             return false;
         }
         let front = known.iter().filter(|(_, it)| it.pbi_pgid == one.e_tpgid);
+        // The command ends in this moment, and the shell does not know yet.
         let Some((first, about)) = front.min_by_key(|(_, it)| started(it)) else {
-            return false;
+            return true;
         };
         eprintln!("terminal: shell {}, started {:?} ago, read {:?} ago", is_shell(*first), started(about).elapsed(), self.read.elapsed());
         is_shell(*first) || started(about) + STARTS >= self.read

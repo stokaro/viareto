@@ -141,6 +141,13 @@ impl<S: Store> App<S> {
         }
     }
 
+    /// Whether links wait that the user may not see: they have put them away,
+    /// or the picker has opened by itself, perhaps behind another window.
+    pub(super) fn reminds(&self) -> bool {
+        let is_unasked = self.asked.as_ref().is_some_and(|asked| !asked.is_awaited);
+        is_unasked || self.waiting.put_away() > 0
+    }
+
     /// Brings the picker with the waiting links to the front.
     pub(super) fn show_waiting(&mut self) {
         if self.leaving || self.waiting.is_empty() {

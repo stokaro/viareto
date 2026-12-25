@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 36] = [
+    const CASES: [(&str, Uses, Case); 37] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -131,6 +131,11 @@ mod windows {
             "the next question keeps the keyboard",
             Uses::Hands,
             the_next_question_keeps_the_keyboard,
+        ),
+        (
+            "a quiet picker leaves the keyboard",
+            Uses::Hands,
+            a_quiet_picker_leaves_the_keyboard,
         ),
         (
             "the picker is at the pointer",
@@ -1323,6 +1328,65 @@ mod windows {
         bench.signals();
         probe::keys(&[DIGIT_1]);
         assert_eq!(bench.changes().len(), 1, "after the application showed it");
+        WindowsShell.hide(EDITOR);
+    }
+
+    /// Nobody has asked for the window, and the user may be typing.
+    fn a_quiet_picker_leaves_the_keyboard(bench: &mut Bench) {
+        let other = Screen::new(EDITOR, samples::content(EDITOR)).expect("the content fits");
+        let mut quiet = sample_picker();
+        let words = "Click here to use the keys";
+        quiet.quiet = Some(words.to_owned());
+        let first = quiet.entries[0].key.to_string();
+        let long = Duration::from_millis(500);
+        let open = |bench: &mut Bench| {
+            WindowsShell.hide(PICKER);
+            WindowsShell.hide(EDITOR);
+            bench.settle();
+            WindowsShell.show(other.frame());
+            bench.probe.wait(long);
+            let screen = Screen::new(PICKER, Content::Picker(quiet.clone()));
+            let screen = screen.expect("the content fits");
+            WindowsShell.show(screen.frame());
+            bench.screen = Some(screen);
+            bench.probe.wait(long);
+            assert!(bench.probe.is_open(PICKER) && bench.says(words));
+            bench.signals();
+        };
+        // What the picker got from the keyboard.
+        let chosen = |bench: &mut Bench| {
+            probe::keys(&[DIGIT_1]);
+            bench.probe.wait(long);
+            let signals = bench.signals().into_iter();
+            let mine = signals.filter_map(|signal| match signal {
+                Signal::Used(event) if event.surface == PICKER => Some(event.action),
+                _ => None,
+            });
+            mine.collect::<Vec<_>>()
+        };
+        let choice = || Action::Used(first.as_str().into(), Change::Pressed(Vec::new()));
+        open(bench);
+        assert_eq!(chosen(bench), []);
+        assert!(bench.says(words));
+        // A click beside the browsers is enough.
+        let [left, top, _, _] = bench.probe.frame(PICKER).expect("the picker");
+        probe::point((left + 14, top + 8));
+        probe::press_pointer();
+        probe::release();
+        bench.probe.wait(long);
+        assert!(!bench.says(words), "after a click");
+        assert_eq!(chosen(bench), [choice()]);
+
+        // The user has clicked the next link.
+        open(bench);
+        let content = Content::Picker(sample_picker());
+        let frame = bench.screen().update(content, None).cloned();
+        let frame = frame.expect("a change");
+        WindowsShell.show(&frame);
+        WindowsShell.show(&frame);
+        bench.probe.wait(long);
+        assert!(!bench.says(words), "after a click on a link");
+        assert_eq!(chosen(bench), [choice()]);
         WindowsShell.hide(EDITOR);
     }
 

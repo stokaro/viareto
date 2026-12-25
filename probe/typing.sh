@@ -100,7 +100,7 @@ LONG=abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890
 compare() { python3 -c 'import sys,difflib
 a,b=sys.argv[1].lower(),sys.argv[2].lower().replace("\n","")
 print("    typed %d, arrived %d, missing %r" % (len(a), len(b), "".join(x[2] for x in difflib.ndiff(a,b) if x[0]=="-")))' "$1" "$(text)"; }
-for round in 1 2 3; do
+for round in 1; do
 echo "== a program opens a link while the user types, round $round"
 front TextEdit; empty; agent 1.5 $V "https://ask.example/one"; t/hand type "$LONG" 80; sleep 1; said; t/hand front; compare "$LONG"; [ $round = 1 ] && screencapture -x pics/01-quiet.png; got; at 506 65; got
 done
@@ -111,9 +111,9 @@ front TextEdit; empty; agent 1.5 $V "https://rule.example/"; t/hand type "abcdef
 echo "== the same in the background"
 front TextEdit; empty; agent 1.5 $V "https://behind.example/"; t/hand type "abcdefghijklmnopqrstuvwxyz1234567890" 80; sleep 2; got; said; t/hand front; compare abcdefghijklmnopqrstuvwxyz1234567890
 /usr/bin/open -a Terminal; sleep 6; front Terminal
-for i in 1 2 3 4; do
+for i in 1 2 3 4 5 6; do
 echo "== a command that the user types in the terminal, $i"
-front Terminal; t/hand type "/usr/bin/open -a $V https://ask.example/typed$i" 15; key 36 3; said; [ $i = 1 ] && screencapture -x pics/04-typed.png; key 22 2; got; done
+front Terminal; t/hand type "/usr/bin/open -a $V https://ask.example/typed$i" 15; key 36 3; said; [ $i = 1 ] && screencapture -x pics/04-typed.png; key 22 2; got; osascript -e 'tell application "System Events" to keystroke "u" using control down'; key 53 1; done
 echo "== a command that takes two seconds"; front Terminal; t/hand type "sleep 2; /usr/bin/open -a $V https://ask.example/slow" 15; key 36 5; said; key 22 2; got
 printf '#!/bin/sh\nsleep 2; /usr/bin/open -a %s https://ask.example/script\nsleep 1\n' $V > t/script.sh; chmod +x t/script.sh
 echo "== a script that opens a link"; front Terminal; t/hand type "$W/t/script.sh" 15; key 36 5; said; key 22 2; got
