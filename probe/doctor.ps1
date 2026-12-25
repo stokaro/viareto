@@ -37,9 +37,9 @@ Choice; Start-Process "ms-settings:defaultapps?registeredAppUser=Viareto"; Start
 "== a damaged file of settings"; Quit; Settings '{ "schema_version": 1, "primary": '; Doctor $cli @() $false
 "== a newer file"; Settings '{ "schema_version": 99 }'; Doctor $cli @() $false
 "== a browser that is gone, a rule for a profile that is gone"; Settings '{"schema_version":1,"primary":{"type":"browser","browser":"Gone"},"rules":[{"id":"a","name":"Work","matchers":[{"type":"domain","values":["a.example"]}],"target":{"type":"browser","browser":"Google Chrome","profile":"Profile 9"}}]}'; Doctor $cli @() $false
-"== the program's entry in the registry is gone"; Settings $good; reg query "HKCU\Software\RegisteredApplications"
+"== the program's entry in the registry is gone"; Settings $good; 
 reg export HKCU\Software\RegisteredApplications pics\registered.reg /y | Out-Null; Remove-ItemProperty HKCU:\Software\RegisteredApplications Viareto -ErrorAction SilentlyContinue; Doctor $cli @() $false; reg import pics\registered.reg 2>&1 | Out-Null
-"== the page in the settings"; [IO.File]::WriteAllText("$data\memory.json", '{"welcomed":true,"page":"diagnostics"}', $utf8); Quit; Start-Process "$folder\viareto.exe"; Start-Sleep 8
+"== the page in the settings"; [IO.File]::WriteAllText("$data\memory.json", '{"welcomed":true,"settings_page":"diagnostics"}', $utf8); Quit; Start-Process "$folder\viareto.exe"; Start-Sleep 8
 $process = Get-Process viareto | Select-Object -First 1; $w = Wait-Window $process.Id "*"; "  window '$($w.Current.Name)'"; Shoot-Window $w "page"
 function Texts($what) { foreach ($e in $w.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $c = $e.Current; if ($c.Name -and $c.Name -match $what -and $c.ControlType.ProgrammaticName -match "Text|Button|Group|Pane|ListItem") { "    $($c.ControlType.ProgrammaticName -replace 'ControlType.','') '$($c.Name)' $($c.AutomationId) $($c.FullDescription)" } } }
 Texts "."

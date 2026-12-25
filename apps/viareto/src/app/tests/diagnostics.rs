@@ -185,8 +185,14 @@ fn a_test_link_comes_back_and_opens_nothing() {
     let (tone, _, buttons) = bench.finding("test-link");
     assert_eq!(tone, Tone::Error);
     assert_eq!(buttons, ["Make Default…", "Send Test Link"]);
+    assert_eq!(bench.first_rows(), ["summary", "check/default-browser"]);
     bench.press(Surface::Settings, "fix/test-link", &[]);
     assert_eq!(bench.claims, 1);
+
+    // The answer is about the default browser of its time.
+    *bench.system.default_browser.borrow_mut() = stands(true, None);
+    bench.signal(Signal::Claimed(Ok(())));
+    assert_eq!(bench.finding("test-link").0, Tone::Plain);
 }
 
 #[test]

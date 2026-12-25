@@ -466,7 +466,14 @@ pub fn control(
                 .as_deref(),
             );
             sign.setContentTintColor(Some(&images::color(*tone)));
+            // The system would say the name of the symbol, such as "selected".
+            sign.setAccessibilityElement(tone.spoken().is_some());
+            sign.setAccessibilityLabel(tone.spoken().map(text).as_deref());
             let line = row(&[&sign, &words], 8.0, mtm);
+            if !buttons.is_empty() {
+                // The buttons of several notes stand below each other.
+                fix_width(&words, WORDS);
+            }
             for description in buttons {
                 line.addArrangedSubview(&button(description, mtm));
             }

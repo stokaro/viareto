@@ -111,6 +111,19 @@ pub enum Tone {
     Error,
 }
 
+impl Tone {
+    /// What a screen reader says for a sign in this tone. `None` when the text
+    /// beside it says everything.
+    pub const fn spoken(self) -> Option<&'static str> {
+        match self {
+            Tone::Plain | Tone::Secondary | Tone::Info => None,
+            Tone::Success => Some("OK"),
+            Tone::Warning => Some("Warning"),
+            Tone::Error => Some("Problem"),
+        }
+    }
+}
+
 /// A key that is held together with another one or with a click.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Modifier {

@@ -621,7 +621,11 @@ mod tests {
 
     #[test]
     fn a_broken_registration_is_noticed() {
-        let Desk { registrar, .. } = desk();
+        // The folder goes away with its name.
+        let Desk {
+            registrar,
+            folder: _folder,
+        } = desk();
         let look = || {
             let registered = registrar.registered().unwrap().available().unwrap();
             let own_links = registrar.takes_own_links().unwrap().available().unwrap();

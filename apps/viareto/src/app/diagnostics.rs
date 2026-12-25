@@ -51,6 +51,18 @@ impl Diagnostics {
         if number != self.number {
             return None;
         }
+        // Another default browser takes the meaning from the last test link.
+        let default = findings
+            .iter()
+            .find(|finding| finding.check == Check::DefaultBrowser);
+        let is_old = |test: &Finding| match default.map(|finding| finding.verdict) {
+            Some(Verdict::Passed) => test.fix == Some(Fix::MakeDefault),
+            Some(Verdict::Failed) => test.verdict == Verdict::Passed,
+            _ => false,
+        };
+        if matches!(&self.test, Test::Done(test) if is_old(test)) {
+            self.test = Test::None;
+        }
         self.findings = Some(findings);
         std::mem::take(&mut self.is_awaited).then(|| self.summary())
     }
