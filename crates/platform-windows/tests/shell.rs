@@ -1921,6 +1921,25 @@ mod windows {
         assert_eq!(bench.signals(), []);
     }
 
+    /// Lets Axe.Windows look at the windows that are open now, if the tests
+    /// know where it is. The number of its findings.
+    fn audit(name: &str) -> usize {
+        let Some(axe) = std::env::var_os("VIARETO_AXE") else {
+            return 0;
+        };
+        let folder = Path::new(&axe).parent().expect("a folder").join("found");
+        let output = Command::new(&axe)
+            .args(["--processid", &std::process::id().to_string()])
+            .args(["--scanid", name, "--verbosity", "verbose"])
+            .arg("--outputdirectory")
+            .arg(&folder)
+            .output()
+            .expect("Axe.Windows starts");
+        let said = String::from_utf8_lossy(&output.stdout);
+        println!("audit of {name}: {}\n{said}", output.status);
+        usize::from(!output.status.success())
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
         for topic in [
             "settings",
@@ -1954,6 +1973,7 @@ mod windows {
                     ""
                 };
                 bench.probe.picture(surface, &place(surface, part));
+                audit(&format!("{}-{part}", surface.name().replace(' ', "-")));
             }
         }
         bench.open(SETTINGS, samples::content(SETTINGS));
@@ -1965,6 +1985,7 @@ mod windows {
         for surface in [HISTORY, LOG] {
             bench.open(surface, samples::content(surface));
             bench.probe.picture(surface, &place(surface, ""));
+            audit(surface.name());
         }
         let (left, top, right, bottom, scale) = bench.probe.area();
         for size in [Size::Small, Size::Medium, Size::Large] {
@@ -1977,7 +1998,9 @@ mod windows {
         }
         ask(bench, sample_waiting());
         bench.probe.picture(PICKER, &place(PICKER, "list"));
+        audit("picker-list");
         ask(bench, sample_picker());
+        audit("picker");
         if bench.probe.press(PICKER, "share") {
             // The dialog of Windows is over the picker, not in it.
             bench.probe.wait(Duration::from_millis(3000));
@@ -2001,6 +2024,7 @@ mod windows {
             let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
             println!("{}", file.display());
             bench.probe.picture(surface, &file);
+            audit(&format!("dialog-{at}"));
         }
         println!("scale {scale}");
     }
@@ -2062,17 +2086,19 @@ mod windows {
             let start = Instant::now();
             // The message is there already, and the next case opens a window
             // of its own.
-            let mut run = || {
+            let run = |bench: &mut Bench| {
                 probe::let_go_of_all();
-                catch_unwind(AssertUnwindSafe(|| case(&mut bench)))
+                catch_unwind(AssertUnwindSafe(|| case(bench)))
             };
-            let mut result = run();
+            // Only a window that comes during the case disturbs it.
+            bench.probe.newcomer();
+            let mut result = run(&mut bench);
             if uses == Uses::Hands
                 && result.is_err()
-                && let Some(other) = probe::stranger()
+                && let Some(other) = probe::stranger().or_else(|| bench.probe.newcomer())
             {
                 println!("AGAIN: {name}: \"{other}\" has taken the keyboard");
-                result = run();
+                result = run(&mut bench);
             }
             let result = match result {
                 Ok(()) => "ok",
