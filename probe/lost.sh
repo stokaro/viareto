@@ -12,7 +12,7 @@ let app = NSWorkspace.shared.runningApplications.first { $0.localizedName == wor
 guard let app else { print("  \(words[0]) does not run"); exit(1) }
 var done = false
 func walk(_ e: AXUIElement, _ depth: Int) {
-  if done || depth > 14 { return }
+  if done || depth > 22 { return }
   let role = get(e, "AXRole") as? String ?? "", title = get(e, "AXTitle") as? String ?? "", said = get(e, "AXDescription") as? String ?? "", value = get(e, "AXValue").map { "\($0)" } ?? ""
   var names: CFArray?; AXUIElementCopyActionNames(e, &names); let actions = (names as? [String] ?? [])
   if words[1] == "list" { print(String(repeating: " ", count: depth) + "\(role) '\(title)' '\(said)' \(value.prefix(200)) \(actions.filter { $0 != "AXScrollToVisible" && $0 != "AXShowMenu" }.map { $0.replacingOccurrences(of: "\n", with: "|") })") }
@@ -42,20 +42,22 @@ t/ax Viareto press "Make Default…"; consent; for n in 1 2 3 4 5 6 7 8 9 10 11 
 echo "-- what the system asks"; t/ax $NC list | head -20
 t/ax $NC act "Name:Allow"; sleep 1; t/ax $NC list | head -20; bar allowing; t/ax $NC act "Name:Allow"; sleep 3; bar allowed; item
 t/ax Viareto list | grep -i "warn\|notice\|default" | cut -c1-260
-echo "== another app takes the links"; (t/hand default "/Applications/Test two.app" &) ; sleep 6
+clear_others() { for n in 1 2 3 4 5; do t/ax $NC list 2>/dev/null | grep -q "Name:Close" || break; t/ax $NC act "Name:Close"; sleep 1.5; done; }
+notice() { for n in $(seq 1 24); do t/ax $NC list 2>/dev/null | grep -q 'no longer the default' && { echo "  the notice came after about $n half seconds"; break; }; sleep 0.3; done; bar $1; t/ax $NC list 2>/dev/null | grep "Viareto" | cut -c1-420; }
+clear_others; echo "== another app takes the links"; (t/hand default "/Applications/Test two.app" &) ; sleep 6
 osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")' 2>&1 | cut -c1-120
-for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do sleep 1; t/ax $NC list 2>/dev/null | grep -q 'no longer the default' && { echo "  the notice came after $n s"; break; }; done; bar notice; t/hand is
+notice notice; t/hand is
 t/ax $NC list | head -20; item; cat "$D/memory.json"; echo
-echo "== a press on the notice"; t/ax $NC act AXPress; sleep 4; bar pressed; t/ax Viareto list | grep -i "default" | cut -c1-260 | head -5
+echo "== a press on the notice"; t/ax $NC press "Viareto, Viareto is no longer the default browser, Test two is the default browser, so the links that you click do not come to Viareto."; sleep 4; bar pressed; t/ax Viareto list | grep -i "default" | cut -c1-260 | head -5
 echo "== the settings are closed, the links come back, and are lost again"; t/ax Viareto act AXCancel; 
 t/ax Viareto press "Make Default…"; consent; sleep 6; item
-(t/hand default "/Applications/Test two.app" &) ; consent; sleep 8; bar notice2; t/ax $NC list | head -12
-t/ax $NC act "Do Not Warn"; sleep 3; item; cat "$D/settings.json"; echo; bar quiet
-echo "== a loss while Viareto does not run"; echo '{"schema_version":1,"links":{"expand":false}}' > "$D/settings.json"; sleep 2; t/ax Viareto press "Make Default…"; consent; sleep 3; pkill -f Viareto.app/Contents/MacOS/viareto; sleep 2; (t/hand default "/Applications/Test one.app" &) ; consent; run; sleep 3; bar start; t/ax $NC list | head -12; item
-t/ax $NC act "Make Default"; consent; sleep 6; item; t/ax $NC list | head
+(t/hand default "/Applications/Test two.app" &) ; consent; notice notice2
+t/ax $NC act "Name:Do Not Warn Me"; sleep 3; item; cat "$D/settings.json"; echo; bar quiet
+echo "== a loss while Viareto does not run"; echo '{"schema_version":1,"links":{"expand":false}}' > "$D/settings.json"; sleep 2; t/ax Viareto press "Make Default…"; consent; sleep 3; pkill -f Viareto.app/Contents/MacOS/viareto; sleep 2; (t/hand default "/Applications/Test one.app" &) ; consent; run; notice start; item
+t/ax $NC act "Name:Make Default"; consent; sleep 6; item; t/ax $NC list | head
 echo "== the links go back"; cat "$D/memory.json"; echo; /usr/bin/open /Applications/Viareto.app; sleep 5
 osascript -e 'tell application "System Events" to tell process "Viareto" to click (first button of toolbar 1 of window 1 whose name is "Advanced")' 2>&1 | cut -c1-80; sleep 2; bar advanced
 t/ax Viareto press "Give the Links Back…"; sleep 2; bar giveback; t/ax Viareto list | grep -i "links" | cut -c1-300 | head -5
 t/ax Viareto press "Give Back"; consent; sleep 6; item; t/ax $NC list | head -5; cat "$D/memory.json"; echo; bar given; $CLI default-browser; $CLI default-browser --json; $CLI default-browser remove
 
-echo "== what it said"; cat /tmp/viareto-err.txt; log show --last 12m --style compact --predicate 'process == "usernoted" OR subsystem == "com.apple.UserNotifications"' 2>/dev/null | grep -i "viareto" | cut -c1-260 | head -30
+echo "== what it said"; cat /tmp/viareto-err.txt; log show --last 12m --style compact --predicate 'process == "usernoted" OR subsystem == "com.apple.UserNotifications"' 2>/dev/null | grep "com.stokaro.viareto" | grep "Presenting\|Added\|Removing\|Removed\|Requested\|esponse\|rror" | cut -c12-300 | head -60
