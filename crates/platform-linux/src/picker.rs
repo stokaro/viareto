@@ -134,24 +134,26 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> (adw::Window, Option<Laye
         }
         glib::Propagation::Stop
     });
-    window.connect_realize(move |window| {
-        let Some(surface) = window.surface() else {
-            return;
-        };
+    window.connect_realize(|window| {
         // The size is known here, and only then the place.
-        surface.connect_layout(|_, _, _| place());
-        if is_layer {
-            let window = window.downgrade();
-            surface.connect_event(move |_, event| {
-                let focus = event.downcast_ref::<gdk::FocusEvent>();
-                if let (Some(focus), Some(window)) = (focus, window.upgrade()) {
-                    keyboard_moved(&window, focus.is_in());
-                }
-                false
-            });
+        if let Some(surface) = window.surface() {
+            surface.connect_layout(|_, _, _| place());
         }
     });
-    if !is_layer {
+    if is_layer {
+        // The menu of an entry has a surface too, and its events come here.
+        let events = gtk::EventControllerLegacy::new();
+        events.set_propagation_phase(gtk::PropagationPhase::Capture);
+        events.connect_event(|events, event| {
+            let window = events.widget().and_downcast::<adw::Window>();
+            let focus = event.downcast_ref::<gdk::FocusEvent>();
+            if let (Some(focus), Some(window)) = (focus, window) {
+                keyboard_moved(&window, focus.is_in());
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(events);
+    } else {
         window.connect_is_active_notify(|window| keyboard_moved(window, window.is_active()));
     }
     // GTK takes the mark of the focus away after a few seconds, but here it
