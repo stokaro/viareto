@@ -469,6 +469,7 @@ fn settings() -> Form {
             apps().icon(symbol(Symbol::App)),
             rules().icon(symbol(Symbol::Rule)),
             shortcuts().icon(symbol(Symbol::Keyboard)),
+            diagnostics().icon(symbol(Symbol::Diagnostics)),
             advanced().icon(symbol(Symbol::Advanced)),
         ],
         search: Some(Search::new("Find a setting", "No setting has these words")),
@@ -776,6 +777,68 @@ fn shortcuts() -> Page {
             )
             .problem("Another shortcut of Viareto uses these keys."),
         ])],
+    )
+}
+
+fn diagnostics() -> Page {
+    let row = |key: &str, label: &str, tone, text: &str, buttons| {
+        let text = text.into();
+        Row::new(
+            key,
+            label,
+            Control::Note {
+                tone,
+                text,
+                buttons,
+            },
+        )
+    };
+    Page::new(
+        "diagnostics",
+        "Diagnostics",
+        vec![
+            Section::new(vec![
+                row(
+                    "summary",
+                    "One problem was found",
+                    Tone::Warning,
+                    "This is what a link needs on its way.",
+                    vec![Button::new("check-again", "Check Again")],
+                ),
+                row(
+                    "check/profiles",
+                    "Browser profiles",
+                    Tone::Error,
+                    "The system does not let Viareto read which profiles these browsers have: \
+                     Chrome.",
+                    vec![Button::new("fix/profiles", "Open System Settings")],
+                ),
+            ]),
+            Section::new(vec![row(
+                "test-link",
+                "Test link",
+                Tone::Plain,
+                "Opens a link the way other apps do.",
+                vec![Button::new("send-test-link", "Send Test Link")],
+            )]),
+            Section::new(vec![
+                row(
+                    "check/application",
+                    "Running application",
+                    Tone::Success,
+                    "Viareto runs and takes links.",
+                    Vec::new(),
+                ),
+                row(
+                    "check/registration",
+                    "Known to the system",
+                    Tone::Info,
+                    "The system gave no answer.",
+                    Vec::new(),
+                ),
+            ])
+            .title("Other Checks"),
+        ],
     )
 }
 

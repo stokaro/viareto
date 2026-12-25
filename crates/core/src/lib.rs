@@ -13,6 +13,7 @@
 pub mod automation;
 pub mod browsers;
 pub mod catalog;
+pub mod checks;
 pub mod choice;
 pub mod copied;
 pub mod event;
@@ -33,6 +34,7 @@ pub mod services;
 pub mod settings;
 pub mod shortcuts;
 pub mod target;
+pub mod trial;
 pub mod waiting;
 
 /// The name users see.

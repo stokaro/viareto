@@ -61,13 +61,14 @@ mod mac {
     const BACKSPACE: u16 = 51;
     const ESCAPE: u16 = 53;
     const DAY: Duration = Duration::from_secs(86_400);
-    const PAGES: [&str; 7] = [
+    const PAGES: [&str; 8] = [
         "general",
         "browsers",
         "picker",
         "links",
         "apps",
         "shortcuts",
+        "diagnostics",
         "advanced",
     ];
 
@@ -138,6 +139,7 @@ mod mac {
                     Effect::Hide(surface) => MacShell.hide(surface),
                     Effect::Prepare(picker) => MacShell.prepare(&picker),
                     Effect::Do(job) => {
+                        let store = FakeStore::default();
                         let desk = Desk {
                             ports: self.system.ports(),
                             clipboard: &self.system,
@@ -146,6 +148,9 @@ mod mac {
                             startup: &self.system,
                             keys: &self.system,
                             source_apps: &self.system,
+                            store: &store,
+                            surroundings: &self.system,
+                            trials: &self.system,
                             platform: Platform::Macos,
                             listener: &events,
                         };

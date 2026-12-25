@@ -118,13 +118,22 @@ impl System {
     }
 
     fn registered(&self) -> Vec<Registered> {
+        self.read(registered::apps)
+    }
+
+    /// The program for the links of Viareto's own scheme.
+    fn own_program(&self) -> Option<PathBuf> {
+        self.read(registered::own_program)
+    }
+
+    fn read<T>(&self, read: impl Fn(&[&dyn Tree]) -> T) -> T {
         let hive = |key, base: &str| Hive {
             key,
             base: base.to_owned(),
         };
         match &self.root {
-            Some(root) => registered::apps(&[&hive(CURRENT_USER, &format!("{root}\\"))]),
-            None => registered::apps(&[&hive(CURRENT_USER, ""), &hive(LOCAL_MACHINE, "")]),
+            Some(root) => read(&[&hive(CURRENT_USER, &format!("{root}\\"))]),
+            None => read(&[&hive(CURRENT_USER, ""), &hive(LOCAL_MACHINE, "")]),
         }
     }
 

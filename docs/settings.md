@@ -14,7 +14,7 @@ Viareto keeps the settings and the rules in one JSON file, `settings.json`. The 
 
 Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below.
 
-While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
+While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
 `viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder. The files of an application that runs stay until it ends.
 

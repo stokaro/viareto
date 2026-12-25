@@ -10,8 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::{
     Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock, Copies,
     DefaultBrowser, Files, Guesses, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened,
-    Place, PortError, Ports, Record, Registration, ScriptEngine, ScriptError, ScriptInput,
-    ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
+    PickerPlace, Place, PortError, Ports, Reach, Record, Registered, Registration, ScriptEngine,
+    ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
+    Surroundings, Trials,
 };
 use crate::automation::Context;
 use crate::link::Link;
@@ -19,6 +20,7 @@ use crate::request::{Keys, Source};
 use crate::target::{
     AppId, AutomationTarget, Browser, Capabilities, Family, OpenOptions, Profile, ProfileId,
 };
+use crate::trial::{Receipt, Trial};
 
 /// A browser of this family with everything the family can do.
 pub fn browser(id: &str, name: &str, family: Family) -> Browser {
@@ -111,6 +113,14 @@ pub struct FakeSystem {
     pub at_login: RefCell<Availability<AtLogin>>,
     /// What a change of `at_login` ends with instead of what was asked.
     pub refuses_login: RefCell<Option<Result<AtLogin, PortError>>>,
+    pub registered: RefCell<Availability<Registered>>,
+    pub takes_own_links: RefCell<Availability<bool>>,
+    pub reach: RefCell<Reach>,
+    pub picker: RefCell<Availability<PickerPlace>>,
+    /// The tests that somebody waits for, with what has arrived.
+    pub trials: RefCell<Vec<(Trial, Option<Receipt>)>>,
+    /// A test link that opens arrives, from the app in `source`.
+    pub delivers: Cell<bool>,
 }
 
 impl Default for FakeSystem {
@@ -144,6 +154,12 @@ impl Default for FakeSystem {
             default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
             at_login: RefCell::new(Availability::Available(AtLogin::Off)),
             refuses_login: RefCell::default(),
+            registered: RefCell::new(Availability::Available(Registered::Yes)),
+            takes_own_links: RefCell::new(Availability::Available(true)),
+            reach: RefCell::new(Reach::Answers),
+            picker: RefCell::new(Availability::Available(PickerPlace::AtPointer)),
+            trials: RefCell::default(),
+            delivers: Cell::new(true),
         }
     }
 }
@@ -251,6 +267,12 @@ impl Launcher for FakeSystem {
 
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
         self.handed_over.borrow_mut().push(link.to_string());
+        if self.delivers.get()
+            && let Some(trial) = Trial::of(link.as_str())
+        {
+            let source = self.source.borrow().clone();
+            self.arrived(&trial, &Receipt { source });
+        }
         Ok(())
     }
 }
@@ -402,6 +424,14 @@ impl Registration for FakeSystem {
         Ok(self.default_browser.borrow().clone())
     }
 
+    fn registered(&self) -> Result<Availability<Registered>, PortError> {
+        Ok(self.registered.borrow().clone())
+    }
+
+    fn takes_own_links(&self) -> Result<Availability<bool>, PortError> {
+        Ok(self.takes_own_links.borrow().clone())
+    }
+
     fn request(&self) -> Result<NextStep, PortError> {
         Ok(NextStep::Consent)
     }
@@ -409,6 +439,44 @@ impl Registration for FakeSystem {
     fn remove(&self, _: Option<&AppId>) -> Result<(), PortError> {
         *self.default_browser.borrow_mut() = Availability::Available(DefaultBrowser::default());
         Ok(())
+    }
+}
+
+impl Surroundings for FakeSystem {
+    fn resident(&self) -> Reach {
+        self.reach.borrow().clone()
+    }
+
+    fn picker(&self) -> Availability<PickerPlace> {
+        self.picker.borrow().clone()
+    }
+}
+
+impl Trials for FakeSystem {
+    fn begin(&self) -> Result<Trial, PortError> {
+        let trial = Trial::new([self.trials.borrow().len().to_le_bytes()[0]; 16]);
+        self.trials.borrow_mut().push((trial.clone(), None));
+        Ok(trial)
+    }
+
+    fn arrived(&self, trial: &Trial, receipt: &Receipt) -> bool {
+        let mut trials = self.trials.borrow_mut();
+        let waiting = trials.iter_mut().find(|(waiting, _)| waiting == trial);
+        waiting
+            .map(|(_, arrived)| *arrived = Some(receipt.clone()))
+            .is_some()
+    }
+
+    fn wait(&self, trial: &Trial, _: Duration) -> Option<Receipt> {
+        let trials = self.trials.borrow();
+        let (_, arrived) = trials.iter().find(|(waiting, _)| waiting == trial)?;
+        arrived.clone()
+    }
+
+    fn end(&self, trial: &Trial) {
+        self.trials
+            .borrow_mut()
+            .retain(|(waiting, _)| waiting != trial);
     }
 }
 

@@ -498,14 +498,18 @@ pub fn set(root: &NSView, sections: &[Section], late: &mut Late) {
 }
 
 /// Gives a screen reader the text below the control. A row of buttons has it
-/// at the first one.
+/// at the first one, and so has a note, which cannot have the keyboard.
 fn describe(root: &NSView, row: &Row) {
     let key = match &row.control {
-        Control::Buttons(buttons) => buttons.first().map(|button| &button.key),
+        Control::Buttons(buttons) | Control::Note { buttons, .. } => {
+            buttons.first().map(|button| &button.key)
+        }
         _ => Some(&row.key),
     };
     if let Some(view) = key.and_then(|key| find(root, key.as_str())) {
-        let words = row.problem.as_deref().or(row.help.as_deref());
+        let note = row.note().map(|note| format!("{}: {note}", row.label));
+        let words = note.as_deref().or(row.problem.as_deref());
+        let words = words.or(row.help.as_deref());
         view.setAccessibilityHelp(words.map(text).as_deref());
     }
 }

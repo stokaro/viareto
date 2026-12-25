@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 
+use viareto_core::link::OWN_SCHEME;
 use viareto_core::target::AppId;
 
 use crate::found::Found;
@@ -168,6 +169,14 @@ fn opens_pages(tree: &dyn Tree, capabilities: &str) -> bool {
             .any(|ending| text(tree, &files, ending).is_some())
 }
 
+/// The program that Windows starts for the links of Viareto's own scheme. The
+/// class with the name of the scheme says it, and nobody else has one.
+pub fn own_program(trees: &[&dyn Tree]) -> Option<PathBuf> {
+    let key = format!(r"{CLASSES}\{OWN_SCHEME}\shell\open\command");
+    let command = trees.iter().find_map(|tree| text(*tree, &key, ""))?;
+    program(&command)
+}
+
 /// The program a command starts. Old installers write a path with spaces
 /// without quotes.
 pub fn program(command: &str) -> Option<PathBuf> {
@@ -322,6 +331,20 @@ mod tests {
         fn text(&self, path: &str, name: &str) -> Option<String> {
             self.0.get(path)?.get(name).cloned()
         }
+    }
+
+    #[test]
+    fn the_program_for_the_own_scheme_is_found() {
+        let mine = Export::new(
+            r#"
+            [Software\Classes\viareto\shell\open\command]
+            @="C:\Apps\Viareto\viareto.exe" --open-link "%1"
+            "#,
+        );
+        let nobody = Export::default();
+        let program = own_program(&[&nobody, &mine]);
+        assert_eq!(program, Some(r"C:\Apps\Viareto\viareto.exe".into()));
+        assert_eq!(own_program(&[&nobody]), None);
     }
 
     const MACHINE: &str = r#"

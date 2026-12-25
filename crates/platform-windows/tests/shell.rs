@@ -650,6 +650,20 @@ mod windows {
         row.problem = Some("It is wrong".into());
         bench.update(form(vec![row]), None);
         assert_eq!(described(bench).as_deref(), Some("It is wrong"));
+
+        // A note keeps its words, and its button has all of them.
+        let note = Control::Note {
+            tone: Tone::Warning,
+            text: "Do it now.".into(),
+            buttons: vec![Button::new("do", "Do It")],
+        };
+        let row = Row::new("note", "Note", note).problem("It was refused.");
+        bench.update(form(vec![row]), None);
+        let described = bench.probe.description(SETTINGS, "do");
+        let words = "Note: Do it now.\nIt was refused.";
+        assert_eq!(described.as_deref(), Some(words));
+        let is_shown = |line: &String| line.contains("refused");
+        assert!(bench.lines().iter().any(is_shown), "{:?}", bench.lines());
     }
 
     fn a_field_keeps_what_the_user_types(bench: &mut Bench) {

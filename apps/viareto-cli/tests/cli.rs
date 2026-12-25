@@ -46,8 +46,12 @@ fn the_markdown_ledger_is_the_parity_page() {
 
 #[test]
 fn doctor_reports_this_platform() {
-    let output = run(&["doctor", "--json"]);
-    assert!(output.status.success());
+    let folder = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
+        .args(["doctor", "--json"])
+        .env("VIARETO_DATA_DIR", folder.path())
+        .output()
+        .expect("the program starts");
     let document: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
     assert_eq!(document["product"], "Viareto");
     let expected = match std::env::consts::OS {
@@ -55,6 +59,23 @@ fn doctor_reports_this_platform() {
         _ => serde_json::Value::Null,
     };
     assert_eq!(document["platform"], expected);
+    // Nobody knows how the computer of a test is set up, but the status and
+    // the document agree.
+    let checks = document["checks"].as_array().expect("a list of checks");
+    let results =
+        |wanted: &'static str| checks.iter().filter(move |check| check["result"] == wanted);
+    let failed = results("failed").count();
+    assert_eq!(output.status.code(), Some(i32::from(failed > 0)));
+    let known = ["passed", "failed", "not-applicable", "unknown"];
+    let known: usize = known.map(|result| results(result).count()).iter().sum();
+    assert_eq!(known, checks.len());
+    let find = |id: &str| checks.iter().find(|check| check["id"] == id);
+    assert_eq!(find("settings").unwrap()["result"], "passed");
+    let application = find("application").unwrap();
+    assert_eq!(application["result"], "passed", "{application}");
+    assert!(find("test-link").is_none(), "it opens a link");
+    // It has looked and left nothing.
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
 }
 
 #[test]

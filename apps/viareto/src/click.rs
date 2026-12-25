@@ -10,10 +10,11 @@ use viareto_core::history;
 use viareto_core::ports::{HeldKeys as _, Ports, ProcessClock, SourceApps as _};
 use viareto_core::rules::file;
 use viareto_core::settings::{Settings, SettingsFile};
+use viareto_core::trial;
 use viareto_script::Scripts;
 use viareto_system::handover::{self, About, Click, Resident, Sent};
 use viareto_system::store::FileStore;
-use viareto_system::{System, Web};
+use viareto_system::{Surroundings, System, Web};
 
 use crate::work::{self, Arrival};
 
@@ -116,7 +117,7 @@ fn open(click: &Click) -> Outcome {
     };
     // Whoever opens such a file wants to see what is in it first, and that
     // takes a window.
-    let (rules, texts): (Vec<String>, Vec<String>) = click
+    let (rules, mut texts): (Vec<String>, Vec<String>) = click
         .links
         .iter()
         .cloned()
@@ -126,6 +127,7 @@ fn open(click: &Click) -> Outcome {
             "no window can show the rules in {file}; add them with viareto-cli rules import"
         ));
     }
+    trial::take(&mut texts, &click.source, &Surroundings::standard());
     let arrival = Arrival {
         texts,
         channel: click.channel,

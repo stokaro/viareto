@@ -43,6 +43,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::History => "clock",
         Symbol::Log => "list.bullet.rectangle",
         Symbol::Settings => "gearshape",
+        Symbol::Diagnostics => "stethoscope",
         Symbol::Advanced => "slider.horizontal.3",
         Symbol::Info => "info.circle",
         Symbol::Success => "checkmark.circle",
@@ -53,6 +54,15 @@ const fn name(symbol: Symbol) -> &'static str {
 
 pub fn symbol(symbol: Symbol) -> Option<Retained<NSImage>> {
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(name(symbol)), None)
+}
+
+/// A symbol with words for a screen reader. Without them it says the name of
+/// the symbol, such as "selected" for a check mark.
+pub fn spoken_symbol(symbol: Symbol, words: &str) -> Option<Retained<NSImage>> {
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &text(name(symbol)),
+        Some(&text(words)),
+    )
 }
 
 pub fn color(tone: Tone) -> Retained<NSColor> {

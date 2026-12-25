@@ -1,0 +1,1128 @@
+//! The self-check: what has to be right on this computer, so that a link
+//! reaches Viareto and opens where the user wants it.
+//!
+//! A check asks and changes nothing, and it starts no browser. Every port of
+//! the core has a check here, or [`PORTS`] says why it has none.
+
+use serde::Serialize;
+
+use crate::feature::Platform;
+use crate::ports::{
+    AtLogin, Availability, Catalog, Clipboard, DefaultBrowser, Guesses, HeldKeys, Launcher,
+    PickerPlace, PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store,
+    Surroundings, Trials,
+};
+use crate::request::{Confidence, Source};
+use crate::route::resolve;
+use crate::settings::{self, FileState, Settings};
+use crate::target::{Browser, ProfilesUnknown};
+use crate::trial::PATIENCE;
+
+/// One link of the chain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Check {
+    Settings,
+    Registration,
+    DefaultBrowser,
+    Application,
+    Login,
+    Browsers,
+    Profiles,
+    SourceApp,
+    HeldKeys,
+    Picker,
+    OwnLinks,
+    Clipboard,
+    /// Only when the user asks for it, because it opens a link.
+    TestLink,
+}
+
+impl Check {
+    /// The checks that change nothing, in the order of a link's way.
+    pub const QUIET: [Check; 12] = [
+        Check::Registration,
+        Check::DefaultBrowser,
+        Check::Application,
+        Check::Login,
+        Check::Settings,
+        Check::Browsers,
+        Check::Profiles,
+        Check::Picker,
+        Check::SourceApp,
+        Check::HeldKeys,
+        Check::OwnLinks,
+        Check::Clipboard,
+    ];
+
+    /// The identity for programs. It never changes.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Check::Settings => "settings",
+            Check::Registration => "registration",
+            Check::DefaultBrowser => "default-browser",
+            Check::Application => "application",
+            Check::Login => "login",
+            Check::Browsers => "browsers",
+            Check::Profiles => "profiles",
+            Check::SourceApp => "source-app",
+            Check::HeldKeys => "held-keys",
+            Check::Picker => "picker",
+            Check::OwnLinks => "own-links",
+            Check::Clipboard => "clipboard",
+            Check::TestLink => "test-link",
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Check::Settings => "Settings file",
+            Check::Registration => "Known to the system",
+            Check::DefaultBrowser => "Default browser",
+            Check::Application => "Running application",
+            Check::Login => "Start at login",
+            Check::Browsers => "Browsers",
+            Check::Profiles => "Browser profiles",
+            Check::SourceApp => "App that a link comes from",
+            Check::HeldKeys => "Held keys",
+            Check::Picker => "Picker",
+            Check::OwnLinks => "Browser extension and other programs",
+            Check::Clipboard => "Copied links",
+            Check::TestLink => "Test link",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    Passed,
+    Failed,
+    /// The system has no such thing, or the user does not use it.
+    NotApplicable,
+    /// The system gave no answer.
+    Unknown,
+}
+
+/// What puts a failed check right. The user does it, Viareto never does it on
+/// its own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Fix {
+    MakeDefault,
+    StartAtLogin,
+    /// The system's settings, where the user lets Viareto read the data of the
+    /// browsers.
+    OpenPermissions,
+    /// The page of the settings with the browsers.
+    ChooseBrowser,
+    /// The options for what the user copies.
+    ClipboardOptions,
+}
+
+impl Fix {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Fix::MakeDefault => "make-default",
+            Fix::StartAtLogin => "start-at-login",
+            Fix::OpenPermissions => "open-permissions",
+            Fix::ChooseBrowser => "choose-browser",
+            Fix::ClipboardOptions => "clipboard-options",
+        }
+    }
+
+    /// The same for somebody in a terminal.
+    pub const fn advice(self, platform: Platform) -> &'static str {
+        match (self, platform) {
+            (Fix::MakeDefault, Platform::Macos) => {
+                "Open Viareto and choose “Make Default…” in its settings."
+            }
+            (Fix::MakeDefault, _) => "Run: viareto-cli default-browser set",
+            (Fix::StartAtLogin, _) => {
+                "Open Viareto and switch on “Start at login” in its settings."
+            }
+            (Fix::OpenPermissions, _) => {
+                "Allow it in System Settings, under Privacy & Security and Full Disk Access, and \
+                 start Viareto again."
+            }
+            (Fix::ChooseBrowser, _) => "Open Viareto and choose another browser in its settings.",
+            (Fix::ClipboardOptions, _) => {
+                "Open Viareto and switch off the options for copied links in its settings."
+            }
+        }
+    }
+
+    /// The command that does it, where there is one.
+    pub fn command(self, platform: Platform) -> Option<&'static str> {
+        (self == Fix::MakeDefault && platform != Platform::Macos)
+            .then_some("viareto-cli default-browser set")
+    }
+}
+
+/// What one check found.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Finding {
+    pub check: Check,
+    pub verdict: Verdict,
+    /// One or two sentences for a person who knows nothing about any of this.
+    pub text: String,
+    pub fix: Option<Fix>,
+}
+
+impl Finding {
+    fn new(check: Check, verdict: Verdict, text: impl Into<String>) -> Finding {
+        Finding {
+            check,
+            verdict,
+            text: text.into(),
+            fix: None,
+        }
+    }
+
+    fn fix(self, fix: Fix) -> Finding {
+        Finding {
+            fix: Some(fix),
+            ..self
+        }
+    }
+}
+
+/// What the checks ask.
+#[derive(Clone, Copy)]
+pub struct Patient<'a> {
+    pub settings: &'a Settings,
+    pub store: &'a dyn Store,
+    pub catalog: &'a dyn Catalog,
+    pub registration: &'a dyn Registration,
+    pub startup: &'a dyn Startup,
+    pub sources: &'a dyn SourceApps,
+    pub keys: &'a dyn HeldKeys,
+    pub clipboard: &'a dyn Clipboard,
+    pub surroundings: &'a dyn Surroundings,
+    pub platform: Platform,
+}
+
+/// Why a port has no check of its own.
+pub enum Covered {
+    By(&'static [Check]),
+    Not(&'static str),
+}
+
+/// Every port of the core. A test compares the names with the source, so that
+/// a new port gets a check or a reason.
+pub const PORTS: &[(&str, Covered)] = &[
+    ("Catalog", Covered::By(&[Check::Browsers, Check::Profiles])),
+    (
+        "Launcher",
+        Covered::Not(
+            "a check starts no browser; the list of the browsers has only those that are there",
+        ),
+    ),
+    (
+        "Automations",
+        Covered::Not("they are programs of the user, and a check runs none"),
+    ),
+    (
+        "Registration",
+        Covered::By(&[Check::Registration, Check::DefaultBrowser, Check::OwnLinks]),
+    ),
+    ("Startup", Covered::By(&[Check::Login])),
+    ("SourceApps", Covered::By(&[Check::SourceApp])),
+    ("HeldKeys", Covered::By(&[Check::HeldKeys])),
+    (
+        "Session",
+        Covered::Not("a locked screen or a browser that does not run is no fault"),
+    ),
+    ("Clipboard", Covered::By(&[Check::Clipboard])),
+    ("Copies", Covered::By(&[Check::Clipboard])),
+    (
+        "DesktopKeys",
+        Covered::Not("the page with the shortcuts shows what the desktop has given"),
+    ),
+    (
+        "Files",
+        Covered::Not("only files that the user names are read, and an error appears there"),
+    ),
+    (
+        "Network",
+        Covered::Not("a check would send a request, and a link that is not expanded still opens"),
+    ),
+    (
+        "ScriptEngine",
+        Covered::Not("it is a part of the program, and the editor tries a script"),
+    ),
+    ("Clock", Covered::Not("it cannot fail")),
+    ("Calendar", Covered::Not("it cannot fail")),
+    ("Store", Covered::By(&[Check::Settings])),
+    (
+        "Surroundings",
+        Covered::By(&[Check::Application, Check::Picker]),
+    ),
+    ("Trials", Covered::By(&[Check::TestLink])),
+];
+
+/// Does every check that changes nothing.
+pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
+    let browsers = patient.catalog.browsers();
+    Check::QUIET
+        .into_iter()
+        .map(|check| match check {
+            Check::Settings => settings_file(patient.store),
+            Check::Registration => registration(patient),
+            Check::DefaultBrowser => default_browser(patient),
+            Check::Application => application(patient.surroundings),
+            Check::Login => login(patient),
+            Check::Browsers => found_browsers(patient, &browsers),
+            Check::Profiles => profiles(&browsers, patient.platform),
+            Check::SourceApp => source_app(patient),
+            Check::HeldKeys => held_keys(patient.keys),
+            Check::Picker => picker(patient.surroundings),
+            Check::OwnLinks => own_links(patient),
+            Check::Clipboard | Check::TestLink => clipboard(patient),
+        })
+        .collect()
+}
+
+fn settings_file(store: &dyn Store) -> Finding {
+    let finding = |verdict, text: &str| Finding::new(Check::Settings, verdict, text);
+    let content = match store.read(Record::Settings) {
+        Ok(content) => content,
+        Err(error) => {
+            return finding(
+                Verdict::Failed,
+                &format!("The settings cannot be read, so your rules do not work: {error}."),
+            );
+        }
+    };
+    let state = content.map_or(FileState::Missing, |content| settings::read(&content).state);
+    match state {
+        FileState::Missing => finding(
+            Verdict::Passed,
+            "You have not changed any setting yet. The usual ones apply.",
+        ),
+        FileState::Current | FileState::Migrated { .. } => {
+            finding(Verdict::Passed, "Your settings and rules can be read.")
+        }
+        FileState::Newer { .. } => finding(
+            Verdict::Failed,
+            "A newer version of Viareto wrote the settings. This one uses what it understands and \
+             changes nothing. Update Viareto.",
+        ),
+        FileState::Damaged { problems } => finding(
+            Verdict::Failed,
+            &format!(
+                "A part of the settings cannot be read and uses its defaults: {}.",
+                problems.join("; ")
+            ),
+        ),
+    }
+}
+
+fn registration(patient: Patient<'_>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Registration, verdict, text);
+    match patient.registration.registered() {
+        Ok(Availability::Available(Registered::Yes)) => finding(
+            Verdict::Passed,
+            "The system knows that Viareto opens links.".to_owned(),
+        ),
+        Ok(Availability::Available(Registered::Broken(why))) => finding(
+            Verdict::Failed,
+            format!("The system knows Viareto, but a link may not start it: {why}."),
+        )
+        .fix(Fix::MakeDefault),
+        Ok(Availability::Available(Registered::No)) => {
+            let text = "The system does not know that Viareto opens links.";
+            not_known(patient.platform, finding(Verdict::Failed, text.to_owned()))
+        }
+        Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
+        Err(error) => finding(Verdict::Unknown, no_answer(&error)),
+    }
+}
+
+/// How the system gets to know Viareto. macOS reads it from the application.
+fn not_known(platform: Platform, finding: Finding) -> Finding {
+    match platform {
+        Platform::Macos => Finding {
+            text: format!(
+                "{} Put Viareto into the Applications folder and open it there.",
+                finding.text
+            ),
+            ..finding
+        },
+        Platform::Windows | Platform::Linux => finding.fix(Fix::MakeDefault),
+    }
+}
+
+fn no_answer(why: &dyn std::fmt::Display) -> String {
+    format!("The system gave no answer: {why}.")
+}
+
+fn default_browser(patient: Patient<'_>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::DefaultBrowser, verdict, text);
+    match patient.registration.status() {
+        Ok(Availability::Available(status)) => match not_default(&status, patient.catalog) {
+            None => finding(
+                Verdict::Passed,
+                "The links that you click in other apps come to Viareto.".to_owned(),
+            ),
+            Some(text) => finding(Verdict::Failed, text).fix(Fix::MakeDefault),
+        },
+        Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
+        Err(error) => finding(Verdict::Unknown, no_answer(&error)),
+    }
+}
+
+/// Why links do not come to Viareto. `None` when they do.
+fn not_default(status: &DefaultBrowser, catalog: &dyn Catalog) -> Option<String> {
+    let current = || {
+        let app = status.current.as_ref()?;
+        let browsers = catalog.browsers().unwrap_or_default();
+        let browser = browsers.into_iter().find(|browser| browser.id == *app);
+        let name = browser.map(|browser| browser.name);
+        name.or_else(|| Some(catalog.app(app)?.name))
+    };
+    match (status.http, status.https) {
+        (true, true) => None,
+        (true, false) => Some(
+            "Viareto gets the links with http, but not those with https, which are nearly all."
+                .to_owned(),
+        ),
+        (false, true) => {
+            Some("Viareto gets the links with https, but not those with http.".to_owned())
+        }
+        (false, false) => Some(match current() {
+            Some(name) => format!(
+                "{name} is the default browser, so the links that you click do not come to \
+                 Viareto."
+            ),
+            None => "Viareto is not the default browser, so the links that you click do not come \
+                     to it."
+                .to_owned(),
+        }),
+    }
+}
+
+fn application(surroundings: &dyn Surroundings) -> Finding {
+    let (verdict, text) = match surroundings.resident() {
+        Reach::Answers => (Verdict::Passed, "Viareto runs and takes links.".to_owned()),
+        Reach::NotRunning => (
+            Verdict::Passed,
+            "Viareto does not run now. The next link starts it.".to_owned(),
+        ),
+        Reach::Silent(why) => (
+            Verdict::Failed,
+            format!(
+                "Viareto runs, but it does not take links: {why}. They open without it, and it \
+                 cannot ask you. Quit Viareto and start it again."
+            ),
+        ),
+    };
+    Finding::new(Check::Application, verdict, text)
+}
+
+fn login(patient: Patient<'_>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Login, verdict, text);
+    match patient.startup.at_login() {
+        Ok(Availability::Available(AtLogin::On)) => finding(
+            Verdict::Passed,
+            "Viareto starts when you log in, so the first link opens without a delay.".to_owned(),
+        ),
+        Ok(Availability::Available(AtLogin::Off)) => finding(
+            Verdict::NotApplicable,
+            "This is switched off. The first link after a login takes a moment longer.".to_owned(),
+        )
+        .fix(Fix::StartAtLogin),
+        Ok(Availability::Available(AtLogin::Refused)) => finding(
+            Verdict::Failed,
+            match patient.platform {
+                Platform::Macos => {
+                    "macOS does not start Viareto. It is switched off in System Settings, under \
+                     General, Login Items."
+                }
+                Platform::Windows => {
+                    "Windows does not start Viareto. It is switched off in Settings, under Apps, \
+                     Startup."
+                }
+                Platform::Linux => {
+                    "The desktop does not start Viareto. It is switched off in the settings of the \
+                     desktop."
+                }
+            }
+            .to_owned(),
+        )
+        .fix(Fix::StartAtLogin),
+        Ok(Availability::Unavailable(why)) => finding(
+            Verdict::NotApplicable,
+            format!("Viareto cannot start at login here: {why}."),
+        ),
+        Err(error) => finding(Verdict::Unknown, no_answer(&error)),
+    }
+}
+
+fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Browsers, verdict, text);
+    let browsers = match browsers {
+        Ok(browsers) => browsers,
+        Err(error) => {
+            return finding(
+                Verdict::Failed,
+                format!("The browsers cannot be listed: {error}."),
+            );
+        }
+    };
+    // Other apps that take links, such as a terminal, are in the list too.
+    let names: Vec<&str> = browsers
+        .iter()
+        .filter(|browser| browser.is_browser)
+        .map(|browser| browser.name.as_str())
+        .collect();
+    if names.is_empty() {
+        return finding(
+            Verdict::Failed,
+            "No browser was found on this computer, so no link can open.".to_owned(),
+        );
+    }
+    let roles = [
+        ("primary", patient.settings.primary.as_ref()),
+        ("alternative", Some(&patient.settings.alternative)),
+    ];
+    let mut gone = Vec::new();
+    let mut notices = Vec::new();
+    for (role, target) in roles {
+        let find = |target| resolve(target, browsers, |id| patient.catalog.app(id));
+        match target.map(find) {
+            Some(Ok(resolved)) => notices.extend(resolved.notice),
+            Some(Err(_)) => gone.push(role),
+            None => {}
+        }
+    }
+    if !gone.is_empty() {
+        let (noun, verb) = if gone.len() == 1 {
+            ("browser", "is")
+        } else {
+            ("browsers", "are")
+        };
+        return finding(
+            Verdict::Failed,
+            format!(
+                "Your {} {noun} {verb} not on this computer any more. The links open in another \
+                 one.",
+                gone.join(" and ")
+            ),
+        )
+        .fix(Fix::ChooseBrowser);
+    }
+    // A profile that is gone.
+    if !notices.is_empty() {
+        return finding(Verdict::Failed, notices.join(" ")).fix(Fix::ChooseBrowser);
+    }
+    finding(Verdict::Passed, format!("Found: {}.", names.join(", ")))
+}
+
+fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Profiles, verdict, text);
+    let Ok(browsers) = browsers else {
+        return finding(
+            Verdict::Unknown,
+            "The browsers cannot be listed, so nobody knows their profiles.".to_owned(),
+        );
+    };
+    let names = |why: Option<ProfilesUnknown>| -> Vec<&str> {
+        let browsers = browsers.iter().filter(|browser| browser.is_browser);
+        browsers
+            .filter(|browser| browser.capabilities.profiles && browser.profiles_unknown == why)
+            .map(|browser| browser.name.as_str())
+            .collect()
+    };
+    let refused = names(Some(ProfilesUnknown::NotPermitted));
+    if !refused.is_empty() {
+        let refused = finding(
+            Verdict::Failed,
+            format!(
+                "The system does not let Viareto read which profiles these browsers have: {}. \
+                 Links still open there, but you cannot choose the profile.",
+                refused.join(", ")
+            ),
+        );
+        return if platform == Platform::Macos {
+            refused.fix(Fix::OpenPermissions)
+        } else {
+            refused
+        };
+    }
+    let unreadable = names(Some(ProfilesUnknown::Unreadable));
+    if !unreadable.is_empty() {
+        return finding(
+            Verdict::Failed,
+            format!(
+                "The list of profiles of these browsers cannot be read: {}. Links still open \
+                 there, but you cannot choose the profile.",
+                unreadable.join(", ")
+            ),
+        );
+    }
+    if names(None).is_empty() {
+        return finding(
+            Verdict::NotApplicable,
+            "No browser here has profiles that Viareto can use.".to_owned(),
+        );
+    }
+    finding(
+        Verdict::Passed,
+        "Viareto can read which profiles your browsers have.".to_owned(),
+    )
+}
+
+fn source_app(patient: Patient<'_>) -> Finding {
+    let text = match patient.sources.guesses() {
+        Guesses::Sometimes => {
+            "Viareto sees from which app a link comes, so a rule can use it. Where the system does \
+             not say it, Viareto takes the app in front."
+        }
+        Guesses::Mostly => {
+            "This desktop hides from which app most links come. Viareto takes the app in front, so \
+             a rule for an app can be wrong when a program opens a link in the background."
+        }
+        Guesses::Never => {
+            "Viareto sees which app has started it for a link. For some apps this desktop does not \
+             tell it, and then no rule for an app applies."
+        }
+    };
+    Finding::new(Check::SourceApp, Verdict::Passed, text)
+}
+
+fn held_keys(keys: &dyn HeldKeys) -> Finding {
+    match keys.held() {
+        Availability::Available(_) => Finding::new(
+            Check::HeldKeys,
+            Verdict::Passed,
+            "Viareto sees which keys you hold during a click, so the key for the alternative \
+             browser works.",
+        ),
+        Availability::Unavailable(why) => Finding::new(
+            Check::HeldKeys,
+            Verdict::NotApplicable,
+            format!("The key for the alternative browser does not work here, because {why}."),
+        ),
+    }
+}
+
+fn picker(surroundings: &dyn Surroundings) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Picker, verdict, text);
+    match surroundings.picker() {
+        Availability::Available(PickerPlace::AtPointer) => finding(
+            Verdict::Passed,
+            "The picker appears above every window, at the pointer.".to_owned(),
+        ),
+        Availability::Available(PickerPlace::ByDesktop) => finding(
+            Verdict::Passed,
+            "The picker is a window like any other here: the desktop chooses its place and gives \
+             it the keyboard."
+                .to_owned(),
+        ),
+        Availability::Unavailable(why) => finding(
+            Verdict::NotApplicable,
+            format!("No picker can appear here, because {why}. Links open without a question."),
+        ),
+    }
+}
+
+fn own_links(patient: Patient<'_>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::OwnLinks, verdict, text);
+    match patient.registration.takes_own_links() {
+        Ok(Availability::Available(true)) => finding(
+            Verdict::Passed,
+            "What the browser extension and other programs send comes to Viareto.".to_owned(),
+        ),
+        Ok(Availability::Available(false)) => {
+            let text = "What the browser extension and other programs send does not come to \
+                        Viareto, because the system does not know the links that begin with \
+                        “viareto:”.";
+            not_known(patient.platform, finding(Verdict::Failed, text.to_owned()))
+        }
+        Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
+        Err(error) => finding(Verdict::Unknown, no_answer(&error)),
+    }
+}
+
+fn clipboard(patient: Patient<'_>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Clipboard, verdict, text);
+    if !patient.settings.clipboard.is_used() {
+        return finding(
+            Verdict::NotApplicable,
+            "Viareto does not look at what you copy. The options for that are switched off."
+                .to_owned(),
+        );
+    }
+    match patient.clipboard.shows_copies() {
+        Availability::Available(()) => finding(
+            Verdict::Passed,
+            "Viareto sees what you copy, as you have switched it on.".to_owned(),
+        ),
+        Availability::Unavailable(why) => finding(
+            Verdict::Failed,
+            format!("Copied links stay as they are, because {why}."),
+        )
+        .fix(Fix::ClipboardOptions),
+    }
+}
+
+/// Opens a link the way every other app does, and waits until it arrives. No
+/// browser opens: Viareto knows the link again.
+pub fn send_test_link(
+    patient: Patient<'_>,
+    launcher: &dyn Launcher,
+    trials: &dyn Trials,
+) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::TestLink, verdict, text);
+    // Another browser would show an error page.
+    if let Ok(Availability::Available(status)) = patient.registration.status()
+        && !status.https
+    {
+        let why = not_default(&status, patient.catalog).unwrap_or_default();
+        return finding(Verdict::Failed, format!("The link was not sent. {why}"))
+            .fix(Fix::MakeDefault);
+    }
+    let trial = match trials.begin() {
+        Ok(trial) => trial,
+        Err(error) => {
+            return finding(Verdict::Unknown, format!("The link was not sent: {error}."));
+        }
+    };
+    if let Err(error) = launcher.open_with_handler(&trial.link()) {
+        trials.end(&trial);
+        return finding(
+            Verdict::Failed,
+            format!("The system did not open the link: {error}."),
+        );
+    }
+    // One that comes later still belongs to a test, and no browser should open
+    // it. So the test ends only with an answer.
+    let Some(receipt) = trials.wait(&trial, PATIENCE) else {
+        return finding(
+            Verdict::Failed,
+            format!(
+                "The link was sent, but it did not come to Viareto within {} seconds.",
+                PATIENCE.as_secs()
+            ),
+        );
+    };
+    trials.end(&trial);
+    let from = match &receipt.source {
+        Source::Known(app) if app.confidence == Confidence::Certain => {
+            format!("The system said that it came from {}.", app.name)
+        }
+        Source::Known(app) => format!("Viareto took {} for the app that it came from.", app.name),
+        Source::Unknown(_) => "The system did not say from which app it came.".to_owned(),
+    };
+    finding(
+        Verdict::Passed,
+        format!("The link came to Viareto, as every link does. {from}"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::fake::{FakeStore, FakeSystem, app, browser};
+    use crate::request::SourceApp;
+    use crate::target::{Family, Target};
+
+    struct Bench {
+        system: FakeSystem,
+        store: FakeStore,
+        settings: Settings,
+        platform: Platform,
+    }
+
+    impl Bench {
+        /// Everything is right.
+        fn new() -> Bench {
+            let system = FakeSystem::with_browsers();
+            *system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
+                http: true,
+                https: true,
+                current: None,
+            });
+            *system.at_login.borrow_mut() = Availability::Available(AtLogin::On);
+            Bench {
+                system,
+                store: FakeStore::default(),
+                settings: Settings::default(),
+                platform: Platform::Windows,
+            }
+        }
+
+        fn patient(&self) -> Patient<'_> {
+            Patient {
+                settings: &self.settings,
+                store: &self.store,
+                catalog: &self.system,
+                registration: &self.system,
+                startup: &self.system,
+                sources: &self.system,
+                keys: &self.system,
+                clipboard: &self.system,
+                surroundings: &self.system,
+                platform: self.platform,
+            }
+        }
+
+        fn find(&self, check: Check) -> Finding {
+            let mut found = examine(self.patient()).into_iter();
+            found.find(|finding| finding.check == check).unwrap()
+        }
+
+        fn verdict(&self, check: Check) -> (Verdict, Option<Fix>) {
+            let finding = self.find(check);
+            (finding.verdict, finding.fix)
+        }
+
+        fn test_link(&self) -> Finding {
+            send_test_link(self.patient(), &self.system, &self.system)
+        }
+    }
+
+    fn no<T>() -> Availability<T> {
+        Availability::unavailable("nobody knows")
+    }
+
+    #[test]
+    fn a_computer_without_faults_passes() {
+        let findings = examine(Bench::new().patient());
+        assert_eq!(findings.len(), Check::QUIET.len());
+        for finding in findings {
+            let expected = match finding.check {
+                // The options are off, unless the user wants them.
+                Check::Clipboard => Verdict::NotApplicable,
+                _ => Verdict::Passed,
+            };
+            assert_eq!(finding.verdict, expected, "{finding:?}");
+            assert_eq!(finding.fix, None, "{finding:?}");
+        }
+    }
+
+    #[test]
+    fn a_check_starts_nothing_and_changes_nothing() {
+        let bench = Bench::new();
+        examine(bench.patient());
+        assert!(bench.system.launched.borrow().is_empty());
+        assert!(bench.system.handed_over.borrow().is_empty());
+        assert!(bench.system.asked.borrow().is_empty());
+        assert!(bench.system.trials.borrow().is_empty());
+    }
+
+    #[test]
+    fn every_port_has_a_check_or_a_reason() {
+        let source = include_str!("ports.rs");
+        let mut ports: Vec<&str> = source
+            .lines()
+            .filter_map(|line| line.strip_prefix("pub trait "))
+            .filter_map(|line| line.split([' ', ':']).next())
+            .collect();
+        let mut listed: Vec<&str> = PORTS.iter().map(|(port, _)| *port).collect();
+        ports.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(ports, listed);
+        let mut covered = Vec::new();
+        for (port, by) in PORTS {
+            match by {
+                Covered::By(checks) => covered.extend(checks.iter().copied()),
+                Covered::Not(why) => assert!(why.len() > 10, "{port}"),
+            }
+        }
+        for check in Check::QUIET.into_iter().chain([Check::TestLink]) {
+            assert!(covered.contains(&check), "{check:?}");
+        }
+    }
+
+    #[test]
+    fn the_keys_are_different() {
+        let mut keys: Vec<&str> = Check::QUIET.map(Check::key).to_vec();
+        keys.push(Check::TestLink.key());
+        let count = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), count);
+    }
+
+    #[test]
+    fn the_default_browser_is_named() {
+        let bench = Bench::new();
+        let status = |http, https, current: Option<&str>| {
+            *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
+                http,
+                https,
+                current: current.map(Into::into),
+            });
+            let finding = bench.find(Check::DefaultBrowser);
+            assert_eq!(finding.verdict, Verdict::Failed);
+            assert_eq!(finding.fix, Some(Fix::MakeDefault));
+            finding.text
+        };
+        assert!(status(false, false, Some("firefox")).starts_with("Firefox is the default"));
+        assert!(status(false, false, Some("gone")).starts_with("Viareto is not the default"));
+        assert!(status(true, false, None).contains("not those with https"));
+        assert!(status(false, true, None).contains("not those with http."));
+        *bench.system.default_browser.borrow_mut() = no();
+        let finding = bench.find(Check::DefaultBrowser);
+        assert_eq!(finding.verdict, Verdict::Unknown);
+        assert_eq!(finding.text, "The system gave no answer: nobody knows.");
+    }
+
+    #[test]
+    fn a_lost_registration_is_found() {
+        let mut bench = Bench::new();
+        let check = Check::Registration;
+        *bench.system.registered.borrow_mut() = Availability::Available(Registered::No);
+        assert_eq!(
+            bench.verdict(check),
+            (Verdict::Failed, Some(Fix::MakeDefault))
+        );
+        // The system registers an application there, not the application itself.
+        bench.platform = Platform::Macos;
+        assert_eq!(bench.verdict(check), (Verdict::Failed, None));
+        bench.platform = Platform::Linux;
+        *bench.system.registered.borrow_mut() =
+            Availability::Available(Registered::Broken("/old is gone".to_owned()));
+        let finding = bench.find(check);
+        assert_eq!(finding.verdict, Verdict::Failed);
+        assert!(finding.text.contains("/old is gone"), "{}", finding.text);
+        *bench.system.registered.borrow_mut() = no();
+        assert_eq!(bench.verdict(check), (Verdict::Unknown, None));
+
+        let check = Check::OwnLinks;
+        *bench.system.takes_own_links.borrow_mut() = Availability::Available(false);
+        assert_eq!(
+            bench.verdict(check),
+            (Verdict::Failed, Some(Fix::MakeDefault))
+        );
+        *bench.system.takes_own_links.borrow_mut() = no();
+        assert_eq!(bench.verdict(check), (Verdict::Unknown, None));
+    }
+
+    #[test]
+    fn an_application_that_does_not_run_is_no_fault() {
+        let bench = Bench::new();
+        *bench.system.reach.borrow_mut() = Reach::NotRunning;
+        assert_eq!(bench.verdict(Check::Application), (Verdict::Passed, None));
+        *bench.system.reach.borrow_mut() = Reach::Silent("no answer".to_owned());
+        assert_eq!(bench.verdict(Check::Application), (Verdict::Failed, None));
+    }
+
+    #[test]
+    fn a_start_at_login_that_the_user_does_not_want_is_no_fault() {
+        let bench = Bench::new();
+        for (state, expected) in [
+            (
+                Availability::Available(AtLogin::Off),
+                (Verdict::NotApplicable, Some(Fix::StartAtLogin)),
+            ),
+            (
+                Availability::Available(AtLogin::Refused),
+                (Verdict::Failed, Some(Fix::StartAtLogin)),
+            ),
+            (no(), (Verdict::NotApplicable, None)),
+        ] {
+            *bench.system.at_login.borrow_mut() = state;
+            assert_eq!(bench.verdict(Check::Login), expected);
+        }
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_found_and_stay() {
+        let bench = Bench::new();
+        let check = Check::Settings;
+        for (content, expected) in [
+            (settings::write(&Settings::default()), Verdict::Passed),
+            (b"{ no".to_vec(), Verdict::Failed),
+            (br#"{ "schema_version": 9999 }"#.to_vec(), Verdict::Failed),
+        ] {
+            bench.store.replace(Record::Settings, &content).unwrap();
+            assert_eq!(bench.verdict(check), (expected, None));
+            let kept = bench.store.read(Record::Settings).unwrap();
+            assert_eq!(kept, Some(content));
+        }
+    }
+
+    #[test]
+    fn a_browser_that_is_gone_is_found() {
+        let mut bench = Bench::new();
+        let gone = (Verdict::Failed, Some(Fix::ChooseBrowser));
+        bench.settings.primary = Some(Target::browser("opera"));
+        assert_eq!(bench.verdict(Check::Browsers), gone);
+        assert!(
+            bench
+                .find(Check::Browsers)
+                .text
+                .starts_with("Your primary browser is not")
+        );
+        bench.settings.alternative = Target::private("opera");
+        let text = bench.find(Check::Browsers).text;
+        assert!(
+            text.starts_with("Your primary and alternative browsers are"),
+            "{text}"
+        );
+
+        bench.settings.alternative = Target::Prompt;
+        bench.settings.primary = Some(Target::profile("chrome", "Profile 9"));
+        assert_eq!(bench.verdict(Check::Browsers), gone);
+        bench.settings.primary = Some(Target::app("mail"));
+        assert_eq!(bench.verdict(Check::Browsers), gone);
+        bench.system.apps.borrow_mut().push(app("mail", "Mail"));
+        assert_eq!(bench.verdict(Check::Browsers), (Verdict::Passed, None));
+
+        let mut terminal = browser("term", "Terminal", Family::Other);
+        terminal.is_browser = false;
+        bench.system.browsers.borrow_mut().push(terminal.clone());
+        let text = bench.find(Check::Browsers).text;
+        assert_eq!(text, "Found: Firefox, Chrome, Safari.");
+        *bench.system.browsers.borrow_mut() = vec![terminal];
+        assert_eq!(bench.verdict(Check::Browsers), (Verdict::Failed, None));
+        assert_eq!(
+            bench.verdict(Check::Profiles),
+            (Verdict::NotApplicable, None)
+        );
+    }
+
+    #[test]
+    fn profiles_that_nobody_may_read_are_found() {
+        let mut bench = Bench::new();
+        let unknown = |why| {
+            for browser in bench.system.browsers.borrow_mut().iter_mut() {
+                browser.profiles_unknown = Some(why);
+            }
+        };
+        unknown(ProfilesUnknown::NotPermitted);
+        let finding = bench.find(Check::Profiles);
+        assert_eq!((finding.verdict, finding.fix), (Verdict::Failed, None));
+        // Safari has no profiles that a link could go to.
+        assert!(
+            finding.text.contains(": Firefox, Chrome."),
+            "{}",
+            finding.text
+        );
+        unknown(ProfilesUnknown::Unreadable);
+        assert_eq!(bench.verdict(Check::Profiles), (Verdict::Failed, None));
+        unknown(ProfilesUnknown::NotPermitted);
+        bench.platform = Platform::Macos;
+        assert_eq!(
+            bench.verdict(Check::Profiles),
+            (Verdict::Failed, Some(Fix::OpenPermissions))
+        );
+        *bench.system.browsers.borrow_mut() = vec![browser("safari", "Safari", Family::Safari)];
+        assert_eq!(
+            bench.verdict(Check::Profiles),
+            (Verdict::NotApplicable, None)
+        );
+    }
+
+    #[test]
+    fn what_the_desktop_does_not_have_is_no_fault() {
+        let bench = Bench::new();
+        *bench.system.keys.borrow_mut() = no();
+        assert_eq!(
+            bench.verdict(Check::HeldKeys),
+            (Verdict::NotApplicable, None)
+        );
+        *bench.system.picker.borrow_mut() = Availability::Available(PickerPlace::ByDesktop);
+        assert_eq!(bench.verdict(Check::Picker), (Verdict::Passed, None));
+        *bench.system.picker.borrow_mut() = no();
+        assert_eq!(bench.verdict(Check::Picker), (Verdict::NotApplicable, None));
+        let mut texts = Vec::new();
+        for guesses in [Guesses::Never, Guesses::Sometimes, Guesses::Mostly] {
+            bench.system.guesses.set(guesses);
+            let finding = bench.find(Check::SourceApp);
+            assert_eq!(finding.verdict, Verdict::Passed);
+            texts.push(finding.text);
+        }
+        texts.dedup();
+        assert_eq!(texts.len(), 3);
+    }
+
+    #[test]
+    fn copied_links_count_only_when_the_user_wants_them() {
+        let mut bench = Bench::new();
+        bench.settings.clipboard.clean = true;
+        assert_eq!(bench.verdict(Check::Clipboard), (Verdict::Passed, None));
+        bench.system.copies_unseen.set(Some("nobody tells"));
+        assert_eq!(
+            bench.verdict(Check::Clipboard),
+            (Verdict::Failed, Some(Fix::ClipboardOptions))
+        );
+        bench.settings.clipboard.clean = false;
+        assert_eq!(
+            bench.verdict(Check::Clipboard),
+            (Verdict::NotApplicable, None)
+        );
+    }
+
+    #[test]
+    fn a_test_link_says_where_the_system_saw_it() {
+        let bench = Bench::new();
+        let from = |confidence| {
+            *bench.system.source.borrow_mut() = Source::Known(SourceApp {
+                id: "terminal".into(),
+                name: "Terminal".to_owned(),
+                confidence,
+            });
+            bench.test_link()
+        };
+        let certain = from(Confidence::Certain);
+        assert_eq!(certain.verdict, Verdict::Passed);
+        assert!(certain.text.ends_with("it came from Terminal."));
+        let likely = from(Confidence::Likely);
+        assert_eq!(likely.verdict, Verdict::Passed);
+        assert!(likely.text.contains("took Terminal for the app"));
+        assert!(bench.system.trials.borrow().is_empty());
+        assert!(bench.system.launched.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_test_link_that_does_not_arrive_is_a_fault() {
+        let bench = Bench::new();
+        bench.system.delivers.set(false);
+        assert_eq!(bench.test_link().verdict, Verdict::Failed);
+        let links = bench.system.handed_over.borrow().clone();
+        assert_eq!(links.len(), 1);
+        // It can still come, and then it is no link for a browser.
+        let mut late = vec![links[0].to_string()];
+        let source = bench.system.source.borrow().clone();
+        crate::trial::take(&mut late, &source, &bench.system);
+        assert!(late.is_empty());
+    }
+
+    #[test]
+    fn no_test_link_goes_to_another_browser() {
+        let bench = Bench::new();
+        *bench.system.default_browser.borrow_mut() = Availability::Available(DefaultBrowser {
+            http: false,
+            https: false,
+            current: Some("firefox".into()),
+        });
+        let finding = bench.test_link();
+        assert_eq!(finding.verdict, Verdict::Failed);
+        assert_eq!(finding.fix, Some(Fix::MakeDefault));
+        assert!(
+            finding.text.starts_with("The link was not sent. Firefox"),
+            "{}",
+            finding.text
+        );
+        assert!(bench.system.handed_over.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_fix_says_what_to_do_in_a_terminal() {
+        for platform in Platform::ALL {
+            for fix in [
+                Fix::MakeDefault,
+                Fix::StartAtLogin,
+                Fix::OpenPermissions,
+                Fix::ChooseBrowser,
+                Fix::ClipboardOptions,
+            ] {
+                assert!(fix.advice(platform).ends_with(['.', 't']));
+            }
+        }
+        assert_eq!(Fix::MakeDefault.command(Platform::Macos), None);
+        assert!(Fix::MakeDefault.command(Platform::Linux).is_some());
+    }
+}

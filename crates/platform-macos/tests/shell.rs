@@ -676,6 +676,13 @@ mod mac {
         }
         // Changes that come from the application are not the user's.
         assert_eq!(bench.changes(), []);
+
+        // The button of a note says why it is there.
+        bench.settings("general", |form| {
+            row(form, "not-default").problem = Some("It was refused.".into());
+        });
+        let words = bench.probe.help(SETTINGS, "become-default").unwrap();
+        assert!(words.ends_with("\nIt was refused."), "{words}");
     }
 
     fn a_field_keeps_what_the_user_types(bench: &mut Bench) {
@@ -843,6 +850,7 @@ mod mac {
             "picker",
             "links",
             "shortcuts",
+            "diagnostics",
             "advanced",
         ] {
             bench.settings(page, |_| {});
