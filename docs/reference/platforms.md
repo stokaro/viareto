@@ -411,6 +411,7 @@ When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSE
 - `ToastNotifier.Setting` fails with `0x80070490` until the first notice was shown. Later it says whether the user or an administrator has turned the notices off. <https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotifier.setting>
 - While "Do not disturb" is on, `Setting` still says `Enabled`, no notice appears, and it waits in the notification center. On Windows Server 2025 it was on again after it had been turned off in Settings.
 - `Activated` reaches the program that showed the notice while it runs, with the `arguments` of the button. A press on the notice itself has the text of `launch`.
+- The press goes to `ShellExperienceHost`. On Windows Server 2025 `SetForegroundWindow` then failed each time in the program that showed the notice, and on Windows 11 (arm64) it worked. An `INotificationActivationCallback` in place of the event changed nothing, and neither did `SPI_SETFOREGROUNDLOCKTIMEOUT`. After an empty event of the mouse from `SendInput` it worked each time. Observed on 25 December 2026. PowerToys sends such an event too. <https://github.com/microsoft/PowerToys/blob/main/src/modules/fancyzones/FancyZonesLib/WindowUtils.cpp>
 
 ### Linux
 

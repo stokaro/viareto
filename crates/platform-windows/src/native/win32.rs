@@ -13,8 +13,8 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX,
-    MapVirtualKeyExW,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_MOUSE, MAPVK_VK_TO_CHAR,
+    MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, LWA_ALPHA, SetForegroundWindow,
@@ -118,31 +118,22 @@ fn handle(window: u64) -> HWND {
 /// it to a program that the user has just used.
 pub fn to_front(window: u64) {
     // SAFETY: the function takes any handle.
-    let before = in_front();
-    let done = unsafe { SetForegroundWindow(handle(window)) }.as_bool();
-    eprintln!("  to front: {done}, before: {before}, after: {}", in_front());
-    std::thread::spawn(move || {
-        let start = std::time::Instant::now();
-        let mut last = String::new();
-        while start.elapsed().as_millis() < 600 {
-            let now = in_front();
-            if now != last {
-                eprintln!("    {} ms: {now}", start.elapsed().as_millis());
-                last = now;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(3));
-        }
-    });
+    let _ = unsafe { SetForegroundWindow(handle(window)) };
 }
 
-pub fn in_front() -> String {
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId};
-    let mut name = [0; 200];
-    let mut process = 0;
-    let window = unsafe { GetForegroundWindow() };
-    let length = unsafe { GetClassNameW(window, &mut name) };
-    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
-    format!("{:?} {} of {process}", window.0, String::from_utf16_lossy(&name[..length as usize]))
+/// Tells Windows that the user has just used this program, after a press on one
+/// of its notices. The press goes to the shell of Windows, and Windows Server
+/// 2025 then keeps the program from the front. Input that comes from the
+/// program itself counts, and this event has nothing in it: no movement and no
+/// button. PowerToys does the same.
+pub fn was_used() {
+    let nothing = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    // SAFETY: the event is ours, and its size is right. An error leaves the
+    // window behind the others, where the task bar shows it.
+    unsafe { SendInput(&[nothing], size_of::<INPUT>() as i32) };
 }
 
 /// Whether somebody can see the windows of this process. A service has a
@@ -229,11 +220,4 @@ pub fn typed(code: u16) -> Option<char> {
     };
     // The highest bit marks a key that waits for a letter, such as an accent.
     char::from_u32(sign & 0x7FFF_FFFF).filter(|sign| !sign.is_control())
-}
-
-pub fn touch() {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
-    let nothing = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
-    let sent = unsafe { SendInput(&[nothing], size_of::<INPUT>() as i32) };
-    eprintln!("  sent an empty event: {sent}");
 }

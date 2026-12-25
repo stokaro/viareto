@@ -14,6 +14,7 @@ use windows::UI::Notifications::{
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_core::{HSTRING, IInspectable, Interface as _, Ref, Result, h};
 
+use crate::native::win32;
 use crate::shell::{on_main, report, with};
 use crate::ui::failed;
 
@@ -106,15 +107,6 @@ pub fn show(notice: &Notice) {
 }
 
 fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
-    if std::env::var_os("VIARETO_ACTIVATOR").is_some() {
-        let registered = crate::native::activator::register(|arguments| {
-            eprintln!("activator: '{arguments}', in front: {}", crate::native::win32::in_front());
-            let button = (!arguments.is_empty()).then(|| Key::new(arguments));
-            on_main(move || report(Signal::Noticed { notice: "links".into(), button }));
-        });
-        eprintln!("registered: {registered:?}");
-        std::mem::forget(registered);
-    }
     let notifier = match notifier()? {
         Ok(notifier) => notifier,
         Err(why) => return Ok(Err(why)),
@@ -128,10 +120,6 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
     toast.Activated(&TypedEventHandler::new(
         move |_: Ref<'_, ToastNotification>, event: Ref<'_, IInspectable>| {
             let event: ToastActivatedEventArgs = event.ok()?.cast()?;
-            if std::env::var_os("VIARETO_ACTIVATOR").is_some() {
-                eprintln!("event: '{}'", event.Arguments()?.to_string_lossy());
-                return Ok(());
-            }
             pressed(key.clone(), &event.Arguments()?.to_string_lossy());
             Ok(())
         },
@@ -155,16 +143,10 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
 /// Windows says it on a thread of its own.
 fn pressed(notice: Key, button: &str) {
     let button = (!button.is_empty()).then(|| Key::new(button));
-    eprintln!("pressed, in front: {}", crate::native::win32::in_front());
-    if let Ok(wait) = std::env::var("VIARETO_WAIT") {
-        std::thread::sleep(std::time::Duration::from_millis(wait.parse().unwrap()));
-        eprintln!("  waited {wait} ms, in front: {}", crate::native::win32::in_front());
-    }
     on_main(move || {
-        if std::env::var_os("VIARETO_INPUT").is_some() {
-            crate::native::win32::touch();
-        }
         with(|state| state.notices.retain(|(shown, _)| *shown != notice));
+        // What the press opens comes to the front.
+        win32::was_used();
         report(Signal::Noticed { notice, button });
     });
 }
