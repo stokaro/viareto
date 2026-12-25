@@ -15,8 +15,8 @@ use super::*;
 
 const OPENED: &str = "links";
 const PROBLEMS: &str = "link-problems";
-const ELSEWHERE: &str = "elsewhere";
-const ORIGIN: &str = "origin";
+pub const ELSEWHERE: &str = "elsewhere";
+pub const ORIGIN: &str = "origin";
 /// The entries of the menu for the last links.
 const RECENT: &str = "recent";
 
@@ -133,12 +133,16 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
             }
         }
         _ => {
-            let problems = counted(links.iter().filter_map(|link| link.problem.as_deref()));
+            let failed: Vec<&str> = links
+                .iter()
+                .filter_map(|link| link.problem.as_deref())
+                .collect();
+            let problems = counted(failed.iter().copied());
             sentences.extend(problems.iter().map(|(problem, _)| with_end(problem)));
             let places = counted(links.iter().filter_map(|link| link.place.as_deref()));
             match (places.as_slice(), problems.as_slice()) {
                 ([(place, count)], []) => format!("{count} links opened in {place}"),
-                (places, problems) => {
+                (places, _) => {
                     let places = places
                         .iter()
                         .map(|(place, count)| format!("{count} in {place}"));
@@ -146,9 +150,15 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
                     if !places.is_empty() {
                         sentences.push(format!("Opened: {}.", places.join(", ")));
                     }
-                    match problems {
-                        [] => format!("{} links opened", links.len()),
-                        _ => format!("{} links did not go where they should", links.len()),
+                    match (failed.len(), links.len()) {
+                        (0, all) => format!("{all} links opened"),
+                        (1, all) => format!("1 of {all} links did not go where it should"),
+                        (failed, all) if failed == all => {
+                            format!("{all} links did not go where they should")
+                        }
+                        (failed, all) => {
+                            format!("{failed} of {all} links did not go where they should")
+                        }
                     }
                 }
             }
@@ -178,15 +188,14 @@ fn notice(kind: Kind, links: &[Went], settings: &Settings, platform: Platform) -
 
 /// The same with buttons for a user who has pressed the notice itself. Not
 /// every desktop shows the buttons of a notice.
-pub fn alert(kind: Kind, trace: &Trace, settings: &Settings, platform: Platform) -> Alert {
-    let links = trace.told(kind);
+pub fn alert(links: &[Went], settings: &Settings, platform: Platform) -> Alert {
     let (title, text) = words(links, settings, platform);
     let mut buttons = buttons(links, settings);
     buttons.push(Button::new(menu::CLOSE, "Close").role(ButtonRole::Cancel));
     Alert {
         title,
         text,
-        tone: match kind {
+        tone: match Kind::of(links) {
             Kind::Opened => Tone::Info,
             Kind::Problem => Tone::Warning,
         },
@@ -267,10 +276,21 @@ impl<S: Store> App<S> {
         if self.leaving {
             return;
         }
-        let settings = self.file.settings();
-        for kind in self.trace.gathered(self.calendar.now()) {
-            let notice = notice(kind, self.trace.told(kind), settings, self.platform);
-            self.effects.push(Effect::Notify(notice));
+        let Some(kind) = self.trace.gathered(self.calendar.now()) else {
+            return;
+        };
+        let (trace, settings) = (&self.trace, self.file.settings());
+        let notice = notice(kind, trace.told(kind), settings, self.platform);
+        // The new notice has the links of one that says nothing any more.
+        self.told_of.retain(|kind| {
+            let is_empty = trace.told(*kind).is_empty();
+            if is_empty {
+                self.effects.push(Effect::Withdraw(notice_key(*kind)));
+            }
+            !is_empty
+        });
+        self.effects.push(Effect::Notify(notice));
+        if !self.told_of.contains(&kind) {
             self.told_of.push(kind);
         }
     }
@@ -279,26 +299,24 @@ impl<S: Store> App<S> {
     pub(super) fn notice_used(&mut self, kind: Kind, button: Option<&Key>) {
         // Viareto has been started again since, and the links are only in the
         // history, if at all.
-        if self.trace.told(kind).is_empty() {
+        let links = self.trace.answered(kind);
+        if links.is_empty() {
             return self.open_history();
         }
         match button {
-            Some(button) => {
-                let links = self.trace.answered(kind);
-                self.link_used(button.as_str(), &links);
-            }
+            Some(button) => self.link_used(button.as_str(), &links),
             None => {
-                self.front = Some(Front::Links(kind));
+                self.front = Some(Front::Links(links));
                 self.draw_tray();
             }
         }
     }
 
-    /// A button of the alert about these links.
-    pub(super) fn alert_used(&mut self, kind: Kind, key: &Key) {
-        self.front = None;
-        let links = self.trace.answered(kind);
-        self.link_used(key.as_str(), &links);
+    /// A button of the alert about some links.
+    pub(super) fn alert_used(&mut self, key: &Key) {
+        if let Some(Front::Links(links)) = self.front.take() {
+            self.link_used(key.as_str(), &links);
+        }
         self.draw_tray();
     }
 

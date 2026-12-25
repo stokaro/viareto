@@ -52,7 +52,7 @@ use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
 use viareto_core::waiting::List;
-use viareto_core::went::{Kind, Trace};
+use viareto_core::went::{Kind, Trace, Went};
 use viareto_ui_model::{
     Action, Alert, Button, ButtonRole, Change, Content, Dialog, Event, Extent, Frame, Key,
     Listened, Modifier, Notice, Origin, Picker, Piece, Screen, Selected, Sender, Serial, Shortcut,
@@ -587,7 +587,7 @@ impl<S: Store> App<S> {
             },
             self.platform,
         ));
-        let dialog = self.front.map(|front| {
+        let dialog = self.front.as_ref().map(|front| {
             Dialog::Alert(match front {
                 Front::Messages => Alert {
                     title: "Messages from Viareto".to_owned(),
@@ -595,9 +595,7 @@ impl<S: Store> App<S> {
                     tone: Tone::Info,
                     buttons: vec![Button::new(menu::CLOSE, "OK").role(ButtonRole::Default)],
                 },
-                Front::Links(kind) => {
-                    went::alert(kind, &self.trace, self.settings(), self.platform)
-                }
+                Front::Links(links) => went::alert(links, self.settings(), self.platform),
             })
         });
         if self.tray.is_none() {
@@ -808,9 +806,7 @@ impl<S: Store> App<S> {
                 self.messages.clear();
                 self.has_problem = false;
             }
-            Some(Front::Links(kind)) => {
-                self.trace.answered(kind);
-            }
+            Some(Front::Links(_)) => {}
             None => return,
         }
         self.draw_tray();
@@ -834,7 +830,7 @@ impl<S: Store> App<S> {
             menu::SETTINGS => self.open_options(),
             menu::FEEDBACK => self.open_page(FEEDBACK_PAGE),
             menu::QUIT => self.leave(),
-            _ if let Some(Front::Links(kind)) = self.front => self.alert_used(kind, key),
+            went::ELSEWHERE | went::ORIGIN => self.alert_used(key),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
                 Some(Entered::Start(place)) => self.start(Job::Start(place)),
                 Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
@@ -1962,12 +1958,12 @@ impl<S: Store> App<S> {
 }
 
 /// The alert in front of everything.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum Front {
     /// The messages in the menu.
     Messages,
-    /// The links of this notice.
-    Links(Kind),
+    /// The links of a notice that the user has pressed.
+    Links(Vec<Went>),
 }
 
 /// Puts the token before everything that can bring a window to the front.

@@ -40,17 +40,25 @@ pub struct Went {
     pub is_private: bool,
 }
 
-/// The two notices. They do not take each other's place.
+/// The two notices. They do not take each other's place, so a link that opens
+/// well does not hide an earlier failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     /// The links went where they should.
     Opened,
-    /// Something failed on the way.
+    /// Something failed on the way of at least one link.
     Problem,
 }
 
 impl Kind {
     pub const ALL: [Kind; 2] = [Kind::Problem, Kind::Opened];
+
+    pub fn of(links: &[Went]) -> Kind {
+        match links.iter().any(|link| link.problem.is_some()) {
+            true => Kind::Problem,
+            false => Kind::Opened,
+        }
+    }
 }
 
 impl Went {
@@ -77,13 +85,6 @@ impl Went {
             place: None,
             problem: Some(lost.error),
             is_private: false,
-        }
-    }
-
-    pub fn kind(&self) -> Kind {
-        match self.problem {
-            Some(_) => Kind::Problem,
-            None => Kind::Opened,
         }
     }
 
@@ -117,15 +118,15 @@ impl Went {
             self.rule()
                 .is_some_and(|(id, _)| rules.any(|rule| rule.id == id && rule.quiet))
         };
-        match (settings.notices.links, self.kind()) {
+        match (settings.notices.links, &self.problem) {
             (Level::Never, _) => false,
-            (_, Kind::Problem) => true,
-            (Level::Failures, Kind::Opened) => false,
-            (Level::Rules, Kind::Opened) => {
+            (_, Some(_)) => true,
+            (Level::Failures, None) => false,
+            (Level::Rules, None) => {
                 let by_rule = matches!(self.by, Reason::Rule { .. } | Reason::Service { .. });
                 by_rule && !is_quiet()
             }
-            (Level::Every, Kind::Opened) => !is_quiet(),
+            (Level::Every, None) => !is_quiet(),
         }
     }
 
@@ -140,14 +141,18 @@ impl Went {
     }
 }
 
-/// The links of one notice.
+/// The links that share a notice, also when only some of them failed: macOS
+/// shows only the last one of two notices, and Windows shows the second one
+/// late.
 #[derive(Debug, Default)]
-struct Heap {
+struct Moment {
     links: Vec<Went>,
     /// When something happened to it.
     last: Option<SystemTime>,
     /// The notice comes when the time to gather is over.
     is_due: bool,
+    /// The notice that some of the links have already.
+    shown: Option<Kind>,
 }
 
 /// The links that went somewhere lately.
@@ -155,13 +160,15 @@ struct Heap {
 pub struct Trace {
     /// The newest first.
     recent: Vec<Went>,
-    opened: Heap,
-    problems: Heap,
+    moment: Moment,
+    /// The links of the last notice of each kind, until the user answers it.
+    opened: Vec<Went>,
+    problems: Vec<Went>,
     last: u64,
 }
 
 impl Trace {
-    fn heap(&mut self, kind: Kind) -> &mut Heap {
+    fn told_mut(&mut self, kind: Kind) -> &mut Vec<Went> {
         match kind {
             Kind::Opened => &mut self.opened,
             Kind::Problem => &mut self.problems,
@@ -187,46 +194,58 @@ impl Trace {
         if !went.is_wanted(settings) {
             return;
         }
-        let heap = self.heap(went.kind());
+        let moment = &mut self.moment;
         // The clock can go back, and then nobody knows how long it was.
-        let since = heap.last.and_then(|last| now.duration_since(last).ok());
-        if !heap.is_due && since.is_none_or(|since| since > MOMENT) {
-            heap.links.clear();
+        let since = moment.last.and_then(|last| now.duration_since(last).ok());
+        if !moment.is_due && since.is_none_or(|since| since > MOMENT) {
+            *moment = Moment::default();
         }
-        heap.links.push(went);
-        heap.last = Some(now);
-        heap.is_due = true;
+        moment.links.push(went);
+        moment.last = Some(now);
+        moment.is_due = true;
     }
 
     /// Whether [`GATHER`] has to be waited for.
     pub fn is_due(&self) -> bool {
-        self.opened.is_due || self.problems.is_due
+        self.moment.is_due
     }
 
-    /// The time to gather is over. Returns the notices that are to be shown.
-    pub fn gathered(&mut self, now: SystemTime) -> Vec<Kind> {
-        let mut kinds = Kind::ALL.to_vec();
-        kinds.retain(|kind| {
-            let heap = self.heap(*kind);
-            if heap.is_due {
-                heap.last = Some(now);
-            }
-            std::mem::take(&mut heap.is_due)
-        });
-        kinds
+    /// The time to gather is over. Returns the notice that is to be shown.
+    pub fn gathered(&mut self, now: SystemTime) -> Option<Kind> {
+        let moment = &mut self.moment;
+        if !std::mem::take(&mut moment.is_due) {
+            return None;
+        }
+        moment.last = Some(now);
+        let (links, kind) = (moment.links.clone(), Kind::of(&moment.links));
+        // A failure came after the notice, and the new one has all the links.
+        let before = moment.shown.replace(kind).filter(|before| *before != kind);
+        if let Some(before) = before {
+            self.told_mut(before).clear();
+        }
+        *self.told_mut(kind) = links;
+        Some(kind)
     }
 
-    /// The links of the last notice of this kind.
+    /// The links of the last notice of this kind. Without any the notice has
+    /// nothing to say any more.
     pub fn told(&self, kind: Kind) -> &[Went] {
         match kind {
-            Kind::Opened => &self.opened.links,
-            Kind::Problem => &self.problems.links,
+            Kind::Opened => &self.opened,
+            Kind::Problem => &self.problems,
         }
     }
 
     /// The user has answered the notice, so the next link starts a new one.
     pub fn answered(&mut self, kind: Kind) -> Vec<Went> {
-        std::mem::take(self.heap(kind)).links
+        let links = std::mem::take(self.told_mut(kind));
+        let moment = &mut self.moment;
+        if moment.shown == Some(kind) {
+            moment.shown = None;
+            let is_answered = |link: &Went| links.iter().any(|other| other.id == link.id);
+            moment.links.retain(|link| !is_answered(link));
+        }
+        links
     }
 
     /// The last links, the newest first.
@@ -264,6 +283,10 @@ mod tests {
             by,
             problem: problem.map(str::to_owned),
         }
+    }
+
+    fn hosts(links: &[Went]) -> Vec<String> {
+        links.iter().map(|link| link.address(false)).collect()
     }
 
     fn settings(links: Level) -> Settings {
@@ -321,60 +344,73 @@ mod tests {
         let link = |number| opened(&format!("https://{number}.example/"), Reason::Primary, None);
         trace.opened(link(1), &settings, at(0));
         trace.opened(link(2), &settings, at(900));
-        assert_eq!(trace.gathered(at(1000)), [Kind::Opened]);
+        assert_eq!(trace.gathered(at(1000)), Some(Kind::Opened));
         assert_eq!(trace.told(Kind::Opened).len(), 2);
         assert!(!trace.is_due());
-        assert_eq!(trace.gathered(at(1000)), []);
+        assert_eq!(trace.gathered(at(1000)), None);
 
         // Soon after, so the same notice comes again and has all three.
         trace.opened(link(3), &settings, at(3900));
-        assert_eq!(trace.gathered(at(4900)), [Kind::Opened]);
+        assert_eq!(trace.gathered(at(4900)), Some(Kind::Opened));
         assert_eq!(trace.told(Kind::Opened).len(), 3);
 
         trace.opened(link(4), &settings, at(8000));
-        assert_eq!(trace.gathered(at(9000)), [Kind::Opened]);
+        assert_eq!(trace.gathered(at(9000)), Some(Kind::Opened));
         assert_eq!(trace.told(Kind::Opened).len(), 1);
 
-        // The user has answered, or the clock went back.
-        assert_eq!(trace.answered(Kind::Opened).len(), 1);
-        trace.opened(link(5), &settings, at(9100));
-        assert_eq!(trace.told(Kind::Opened).len(), 1);
-        trace.gathered(at(10_100));
-        trace.opened(link(6), &settings, at(5000));
-        assert_eq!(trace.told(Kind::Opened).len(), 1);
+        // The clock went back.
+        trace.opened(link(5), &settings, at(5000));
+        trace.gathered(at(6000));
+        assert_eq!(hosts(trace.told(Kind::Opened)), ["5.example"]);
     }
 
     #[test]
-    fn a_problem_has_a_notice_of_its_own() {
+    fn an_answer_is_about_the_links_that_the_notice_had() {
+        let settings = settings(Level::Every);
+        let mut trace = Trace::default();
+        let link = |number| opened(&format!("https://{number}.example/"), Reason::Primary, None);
+        trace.opened(link(1), &settings, at(0));
+        trace.gathered(at(1000));
+        // The next one is already there, but the notice does not have it yet.
+        trace.opened(link(2), &settings, at(1500));
+        assert_eq!(hosts(&trace.answered(Kind::Opened)), ["1.example"]);
+        assert!(trace.told(Kind::Opened).is_empty());
+        assert_eq!(trace.gathered(at(2500)), Some(Kind::Opened));
+        assert_eq!(hosts(trace.told(Kind::Opened)), ["2.example"]);
+    }
+
+    #[test]
+    fn a_failure_makes_the_notice_of_its_moment_one_about_a_problem() {
         let settings = settings(Level::Rules);
         let mut trace = Trace::default();
-        trace.opened(
-            opened("https://a.example/", by("work"), None),
-            &settings,
-            at(0),
-        );
-        trace.opened(
-            opened("https://b.example/", by("work"), Some("gone")),
-            &settings,
-            at(0),
-        );
-        let link = Link::parse("https://c.example/").unwrap();
+        let link = |name, problem| opened(&format!("https://{name}.example/"), by("work"), problem);
+        trace.opened(link("a", None), &settings, at(0));
+        assert_eq!(trace.gathered(at(1000)), Some(Kind::Opened));
+        // The notice from before would say again what this one says.
+        trace.opened(link("b", Some("gone")), &settings, at(2000));
+        let third = Link::parse("https://c.example/").unwrap();
         let lost = Lost {
-            arrived: link.clone(),
-            link,
+            arrived: third.clone(),
+            link: third,
             source: Source::Unknown("nobody said".to_owned()),
             by: Reason::Primary,
             error: "no browser is installed".to_owned(),
         };
-        trace.lost(lost, &settings, at(0));
-        assert_eq!(trace.gathered(at(1000)), [Kind::Problem, Kind::Opened]);
-        assert_eq!(trace.told(Kind::Opened).len(), 1);
+        trace.lost(lost, &settings, at(2000));
+        assert_eq!(trace.gathered(at(3000)), Some(Kind::Problem));
+        assert!(trace.told(Kind::Opened).is_empty());
         let places: Vec<_> = trace
             .told(Kind::Problem)
             .iter()
             .map(|link| link.place.as_deref())
             .collect();
-        assert_eq!(places, [Some("Firefox"), None]);
+        assert_eq!(places, [Some("Firefox"), Some("Firefox"), None]);
+
+        // Later links that open do not take the failure away.
+        trace.opened(link("d", None), &settings, at(9000));
+        assert_eq!(trace.gathered(at(10_000)), Some(Kind::Opened));
+        assert_eq!(hosts(trace.told(Kind::Opened)), ["d.example"]);
+        assert_eq!(trace.told(Kind::Problem).len(), 3);
     }
 
     #[test]
@@ -388,13 +424,8 @@ mod tests {
         let mut private = opened("https://secret.example/", Reason::Primary, None);
         private.target = Some(Target::private("firefox"));
         trace.opened(private, &settings, at(0));
-        let hosts: Vec<String> = trace
-            .recent()
-            .iter()
-            .map(|link| link.address(false))
-            .collect();
         assert_eq!(
-            hosts,
+            hosts(trace.recent()),
             [
                 "3.example",
                 "6.example",

@@ -131,12 +131,13 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
             Ok(())
         },
     ))?;
+    // With the same tag the new notice would take the place of the old one. But
+    // when that is still on the screen, Windows takes it away and shows the new
+    // one seconds later, or never.
+    withdraw(&notice.key);
     notifier.Show(&toast)?;
     // The handlers go with the object.
-    with(|state| {
-        state.notices.retain(|(shown, _)| *shown != notice.key);
-        state.notices.push((notice.key.clone(), toast));
-    });
+    with(|state| state.notices.push((notice.key.clone(), toast)));
     Ok(Ok(()))
 }
 
