@@ -173,6 +173,31 @@ impl Default for DefaultBrowser {
     }
 }
 
+/// When a notice says where a link went, see [`crate::went`]. Each level
+/// includes the one before it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Level {
+    Never,
+    /// Something failed, so the link opened somewhere else or not at all.
+    #[default]
+    Failures,
+    /// A rule opened it without asking.
+    Rules,
+    Every,
+}
+
+/// The notices about links.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Notices {
+    pub links: Level,
+    /// Say the whole address of a link, and not only its host.
+    pub full_address: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// The list of links that opened, see [`crate::history`].
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -312,6 +337,7 @@ pub struct Settings {
     pub picker: Picker,
     pub tray: Tray,
     pub default_browser: DefaultBrowser,
+    pub notices: Notices,
     pub links: Links,
     pub clipboard: Clipboard,
     pub shortcuts: Shortcuts,
@@ -338,6 +364,7 @@ impl Default for Settings {
             picker: Picker::default(),
             tray: Tray::default(),
             default_browser: DefaultBrowser::default(),
+            notices: Notices::default(),
             links: Links::default(),
             clipboard: Clipboard::default(),
             shortcuts: Shortcuts::default(),
@@ -527,6 +554,9 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     }
     if let Some(options) = section(&mut fields, "default_browser", &mut problems) {
         settings.default_browser = options;
+    }
+    if let Some(options) = section(&mut fields, "notices", &mut problems) {
+        settings.notices = options;
     }
     if let Some(links) = section(&mut fields, "links", &mut problems) {
         settings.links = links;

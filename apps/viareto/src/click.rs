@@ -138,11 +138,11 @@ fn open(click: &Click) -> Outcome {
     };
     let mut routed = work::route(arrival, &settings, ports, platform, None);
     messages.append(&mut routed.messages);
-    let mut lost = routed.lost + rules.len();
+    let mut is_complete = routed.is_complete() && rules.is_empty();
     if let Some(question) = routed.question {
         let mut opened = work::answer(question, None, &settings, ports, platform, None);
         messages.append(&mut opened.messages);
-        lost += opened.lost;
+        is_complete &= opened.is_complete();
         routed.opened.append(&mut opened.opened);
     }
     if settings.history.keep && !routed.opened.is_empty() {
@@ -154,7 +154,7 @@ fn open(click: &Click) -> Outcome {
     }
     Outcome {
         messages,
-        is_complete: lost == 0,
+        is_complete,
     }
 }
 

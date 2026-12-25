@@ -51,6 +51,9 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
     for file in files(&winui)?.iter().filter(|file| *file != MARKER) {
         put(&stage.join(file), &fs::read(winui.join(file))?, false)?;
     }
+    // The notices of Windows show it.
+    let icon = root.join(ICON);
+    put(&stage.join(name_of(&icon)?), &fs::read(&icon)?, false)?;
     needs_nothing_else(&stage)?;
     let about = stage.join("About");
     notices(root, &about, belongs)?;
@@ -240,7 +243,10 @@ fn source(values: &str) -> Result<String> {
             "" => String::new(),
             name => format!(" Name=\"{}\"", escaped(name)),
         };
-        let text = escaped(text).replace("@PROGRAM@", "[INSTALLFOLDER]viareto.exe");
+        // The name of the folder has a backslash at its end.
+        let text = escaped(text)
+            .replace("@PROGRAM@", "[INSTALLFOLDER]viareto.exe")
+            .replace(r"@FOLDER@\", "[INSTALLFOLDER]");
         let is_first = if at == 0 { " KeyPath=\"yes\"" } else { "" };
         rows.push_str(&format!(
             "        <RegistryValue Root=\"HKCU\" Key=\"{}\"{name} Type=\"string\" \
@@ -362,7 +368,8 @@ mod tests {
         assert!(source.contains(
             r#"Value="&quot;[INSTALLFOLDER]viareto.exe&quot; --open-link &quot;%1&quot;""#
         ));
-        assert!(!source.contains("@PROGRAM@"));
+        assert!(!source.contains('@'));
+        assert!(source.contains(r#"Value="[INSTALLFOLDER]Viareto.ico""#));
         let shared = r#"<RegistryKey Root="HKCU" Key="Software\RegisteredApplications""#;
         assert!(!source.contains(shared));
     }

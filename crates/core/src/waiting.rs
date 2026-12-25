@@ -12,10 +12,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::choice::Choice;
+use crate::event::Reason;
 use crate::link::Link;
 use crate::ports::{PortError, Record, Store};
 use crate::request::{Source, SourceApp};
 use crate::route::{Decision, Question};
+use crate::went::Went;
 
 /// A link that waits.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +34,9 @@ pub struct Waiting {
     /// The user has seen it and wants to answer later, so no window asks about
     /// it until the user wants to see it again.
     pub put_away: bool,
+    /// Where it is open already. The user wants it in another browser too, and
+    /// without an answer nothing is lost.
+    pub open_in: Option<String>,
 }
 
 /// The links that wait, the oldest first.
@@ -65,8 +70,10 @@ impl List {
         self.len() - self.asked().count()
     }
 
-    /// Takes the links out of the way until later.
+    /// Takes the links out of the way until later. One that is open already
+    /// does not come back.
     pub fn put_all_away(&mut self) {
+        self.links.retain(|link| link.open_in.is_none());
         for link in &mut self.links {
             link.put_away = true;
         }
@@ -84,14 +91,30 @@ impl List {
     pub fn add(&mut self, question: Question, came: SystemTime) {
         self.choices = question.choices;
         for decision in question.decisions {
-            self.add_one(decision, came, 1);
+            self.add_one(decision, came, 1, None);
         }
     }
 
-    fn add_one(&mut self, decision: Decision, came: SystemTime, times: usize) {
+    /// Adds links that went somewhere, for another browser.
+    pub fn add_again(&mut self, links: &[Went], now: SystemTime) {
+        for link in links {
+            self.add_one(link.decision(), now, 1, link.place.clone());
+        }
+    }
+
+    fn add_one(
+        &mut self,
+        decision: Decision,
+        came: SystemTime,
+        times: usize,
+        open_in: Option<String>,
+    ) {
         let mut links = self.links.iter_mut();
         if let Some(same) = links.find(|other| other.decision.link == decision.link) {
-            same.times += times;
+            if open_in.is_none() {
+                same.times += times;
+                same.open_in = None;
+            }
             same.came = same.came.max(came);
             // Somebody wants it now.
             if std::mem::take(&mut same.put_away) {
@@ -107,6 +130,7 @@ impl List {
             times,
             checked: true,
             put_away: false,
+            open_in,
         });
     }
 
@@ -214,9 +238,10 @@ impl List {
             let arrived = kept.arrived.unwrap_or_else(|| kept.link.clone());
             let came = UNIX_EPOCH.checked_add(Duration::from_millis(kept.came));
             list.add_one(
-                Decision::asked_again(kept.link, arrived, source),
+                Decision::asked_again(kept.link, arrived, source, Reason::Primary),
                 came.unwrap_or(UNIX_EPOCH),
                 kept.times.max(1),
+                None,
             );
             if let Some(last) = list.links.last_mut() {
                 last.put_away = kept.put_away;
@@ -229,7 +254,7 @@ impl List {
     pub fn write(&self, store: &impl Store) -> Result<(), PortError> {
         let failed = |error: serde_json::Error| PortError::new(error.to_string());
         let mut file = File::default();
-        for link in &self.links {
+        for link in self.links.iter().filter(|link| link.open_in.is_none()) {
             let line = serde_json::to_value(Kept::new(link)).map_err(failed)?;
             file.links.push(line);
         }
@@ -257,7 +282,7 @@ mod tests {
         });
         let decision = |link: &&str| {
             let link = Link::parse(link).unwrap();
-            Decision::asked_again(link.clone(), link, source.clone())
+            Decision::asked_again(link.clone(), link, source.clone(), Reason::Primary)
         };
         Question {
             decisions: links.iter().map(decision).collect(),
@@ -349,5 +374,44 @@ mod tests {
         assert_eq!(List::read(&store).len(), 1);
         store.replace(Record::Waiting, b"{").unwrap();
         assert!(List::read(&store).is_empty());
+    }
+
+    #[test]
+    fn a_link_that_is_open_already_is_forgotten_without_an_answer() {
+        let link = Link::parse("https://a.example/").unwrap();
+        let open = Went {
+            id: 1,
+            arrived: link.clone(),
+            link,
+            source: Source::Unknown("nobody said".to_owned()),
+            by: Reason::Primary,
+            place: Some("Firefox".to_owned()),
+            problem: None,
+            is_private: false,
+        };
+        let mut list = List::default();
+        list.add(question(&["https://b.example/"]), at(0));
+        list.add_again(std::slice::from_ref(&open), at(1));
+        assert_eq!(list.links()[1].open_in.as_deref(), Some("Firefox"));
+
+        // The file is for links that would get lost.
+        let store = FakeStore::default();
+        list.write(&store).unwrap();
+        assert_eq!(List::read(&store).len(), 1);
+
+        let mut later = list.clone();
+        later.put_all_away();
+        assert_eq!(later.len(), 1);
+        assert_eq!(later.put_away(), 1);
+
+        // Now somebody has clicked it again, and nobody has opened that.
+        list.add(question(&["https://a.example/"]), at(2));
+        assert_eq!(list.links()[1].open_in, None);
+        assert_eq!(list.len(), 2);
+
+        // A link that waits goes on waiting when it is asked for once more.
+        list.add_again(&[open], at(3));
+        assert_eq!(list.links()[1].open_in, None);
+        assert_eq!(list.links()[1].times, 2);
     }
 }

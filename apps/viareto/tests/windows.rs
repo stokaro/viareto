@@ -164,7 +164,7 @@ mod mac {
                     Effect::Notify(notice) => MacShell.notify(&notice),
                     Effect::Withdraw(notice) => MacShell.withdraw(&notice),
                     // Nothing changes behind the back of these tests.
-                    Effect::Wake | Effect::Tidy(_) | Effect::AskDesktop(_) => {}
+                    Effect::Wake | Effect::Gather | Effect::Tidy(_) | Effect::AskDesktop(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),

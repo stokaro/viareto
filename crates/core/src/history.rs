@@ -163,6 +163,7 @@ pub fn clear(store: &impl Store) -> Result<(), PortError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::Reason;
     use crate::ports::fake::FakeStore;
     use crate::request::{Confidence, Source};
 
@@ -176,6 +177,8 @@ mod tests {
             target: Some(Target::browser("firefox")),
             name: "Firefox".to_owned(),
             source: Source::Unknown("nobody said".to_owned()),
+            by: Reason::Primary,
+            problem: None,
         }
     }
 

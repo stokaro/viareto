@@ -134,6 +134,9 @@ pub fn origin(link: &Kept, calendar: &dyn Calendar) -> String {
     if link.times > 1 {
         words.push(format!("{} times", link.times));
     }
+    if let Some(place) = &link.open_in {
+        words.push(format!("open in {place}"));
+    }
     words.join(", ")
 }
 
@@ -182,7 +185,10 @@ fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<W
         links: lines.collect(),
         all: Check {
             key,
-            label: count(all),
+            label: match list.asked().any(|link| link.open_in.is_some()) {
+                true => links(all),
+                false => count(all),
+            },
             on: match checked {
                 0 => Some(false),
                 _ if checked == all => Some(true),
@@ -252,8 +258,11 @@ pub fn describe(
             Some(format!("Opens {count} of {} links", waiting.links.len()))
         }
         (Some(_), _, _) => Some(format!("Opens all {count} links")),
-        (None, _, 0) => None,
-        (None, _, more) => Some(format!("{} more in the menu", links(more))),
+        (None, _, more) => match list.asked().find_map(|link| link.open_in.as_ref()) {
+            Some(place) => Some(format!("It also stays open in {place}")),
+            None if more > 0 => Some(format!("{} more in the menu", links(more))),
+            None => None,
+        },
     };
     let mut held = vec![Held {
         modifier: main_modifier(platform),

@@ -14,7 +14,7 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
-use viareto_core::route::{Opened, Question, Report, Router};
+use viareto_core::route::{Lost, Opened, Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
 use viareto_core::scheme::{Command, Refusal};
@@ -43,8 +43,10 @@ pub struct Arrival {
 pub struct Routed {
     /// The links that opened.
     pub opened: Vec<Opened>,
-    /// How many texts and links did not open and do not wait in the question.
-    pub lost: usize,
+    /// The links that did not open, and do not wait in the question either.
+    pub lost: Vec<Lost>,
+    /// How many texts and commands did nothing.
+    pub refused: usize,
     pub question: Option<Question>,
     /// As in [`Arrival`].
     pub clicked: bool,
@@ -52,14 +54,14 @@ pub struct Routed {
 }
 
 impl Routed {
-    /// Adds what came of this many links.
-    fn add(&mut self, links: usize, mut report: Report) {
-        let waiting = report
-            .question
-            .as_ref()
-            .map_or(0, |question| question.decisions.len());
-        self.lost += links.saturating_sub(report.opened.len() + waiting);
+    /// Whether everything opened or waits.
+    pub fn is_complete(&self) -> bool {
+        self.lost.is_empty() && self.refused == 0
+    }
+
+    fn add(&mut self, mut report: Report) {
         self.opened.append(&mut report.opened);
+        self.lost.append(&mut report.lost);
         for notice in report.notices.drain(..) {
             if !self.messages.contains(&notice) {
                 self.messages.push(notice);
@@ -111,7 +113,7 @@ pub fn route(
             Ok(link) if link.is_file() => files.push(link),
             Ok(link) => links.push(link),
             Err(error) => {
-                routed.lost += 1;
+                routed.refused += 1;
                 routed.messages.push(format!("{text}: {error}"));
             }
         }
@@ -119,12 +121,11 @@ pub fn route(
     let rules = Rules::compile(&settings.rules);
     let router = router(settings, &rules, ports, platform, listener);
     let mut send = |channel, links: Vec<Link>, force| {
-        let count = links.len();
         let mut request = Request::new(channel, links);
         request.keys = arrival.keys.clone();
         request.source = arrival.source.clone();
         request.force = force;
-        routed.add(count, router.route(&request));
+        routed.add(router.route(&request));
     };
     for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
         if !links.is_empty() {
@@ -143,7 +144,7 @@ pub fn route(
         };
         problems.extend(done.err());
     }
-    routed.lost += problems.len();
+    routed.refused += problems.len();
     for problem in problems {
         if !routed.messages.contains(&problem) {
             routed.messages.push(problem);
@@ -168,13 +169,12 @@ pub fn answer(
 ) -> Routed {
     let rules = Rules::compile(&settings.rules);
     let router = router(settings, &rules, ports, platform, listener);
-    let count = question.decisions.len();
     let report = match chosen {
         Some((target, options)) => router.answer(question, target, options),
         None => router.open_without_picker(question),
     };
     let mut routed = Routed::default();
-    routed.add(count, report);
+    routed.add(report);
     routed
 }
 

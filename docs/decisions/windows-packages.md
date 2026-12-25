@@ -11,7 +11,7 @@ Status: decided on 24 December 2026 for [#41](https://github.com/stokaro/viareto
 | `viareto-VERSION-TARGET-unsigned.msi` | The installer |
 | `viareto-VERSION-TARGET-unsigned.zip` | The same files, to use without an installation |
 
-Both have the two programs, the files of WinUI, the licenses and the build information. Nothing else has to be on the computer.
+Both have the two programs, the icon for the notices, the files of WinUI, the licenses and the build information. Nothing else has to be on the computer.
 
 ## The installer
 
@@ -20,7 +20,7 @@ Both have the two programs, the files of WinUI, the licenses and the build infor
 - **The registration is the program's own.** The program and the installer read the same list, `crates/system/windows/registration.json`. Viareto is in Default apps before its first start.
 - **An update replaces everything in one transaction.** The old version goes first, and comes back if something fails. A build of the same version replaces the one before it; a lower version is refused.
 - **A running Viareto ends and comes back.** Without windows, Windows Installer does that through the Restart Manager. With windows it would ask the user to close Viareto, so the installer ends it before that (`viareto.exe --before-update`) and starts it again afterward. One that is still starting has no window that could hear this, so the command looks for the processes of the program and waits until there are none.
-- **Before a removal Viareto cleans up after itself.** The installer starts `viareto.exe --before-removal`. It ends the running application, takes its entry for the start at login away, and asks whether the settings may go. With `/qn` and `/passive` they stay without a question, unless `DELETESETTINGS=1` is on the command line.
+- **Before a removal Viareto cleans up after itself.** The installer starts `viareto.exe --before-removal`. It ends the running application, takes its entry for the start at login away, and asks whether the settings may go. The question also names the browser from before Viareto, because Windows asks for one at the next link. With `/qn` and `/passive` they stay without a question, unless `DELETESETTINGS=1` is on the command line.
 
 The installer does not put `viareto-cli` on the `PATH`.
 

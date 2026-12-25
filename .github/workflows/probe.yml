@@ -14,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
+        answer: ["yes", "no"]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,9 +25,9 @@ jobs:
           key: probe
           cache-on-failure: true
       - run: cargo build -p viareto -p viareto-cli
-      - run: bash probe/lost.sh
+      - run: ANSWER=${{ matrix.answer }} bash probe/went.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-${{ matrix.runner }}
+          name: mac-${{ matrix.runner }}-${{ matrix.answer }}
           path: pics

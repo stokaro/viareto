@@ -22,6 +22,7 @@ mod script;
 mod services;
 mod shortcuts;
 mod waiting;
+mod went;
 
 fn form(frame: &Frame) -> &Form {
     match &frame.content {
@@ -68,6 +69,8 @@ struct Bench {
     log: Option<Frame>,
     /// How often the application asked to be woken.
     wakes: usize,
+    /// How often it asked for the end of a moment.
+    gathers: usize,
     /// How often the settings window was shown or drawn again.
     drawn: usize,
     told: Vec<String>,
@@ -150,6 +153,7 @@ impl Bench {
             history: None,
             log: None,
             wakes: 0,
+            gathers: 0,
             drawn: 0,
             told: Vec::new(),
             tidy: settings::Clipboard::default(),
@@ -239,6 +243,7 @@ impl Bench {
                     _ => jobs.push(Job::GiveBack(successors)),
                 },
                 Effect::Wake => self.wakes += 1,
+                Effect::Gather => self.gathers += 1,
                 Effect::Tidy(options) => self.tidy = options,
                 Effect::Listen(shortcuts) => listened = Some(shortcuts),
                 Effect::OpenMenu => self.menus += 1,

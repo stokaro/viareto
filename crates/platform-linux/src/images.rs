@@ -40,22 +40,26 @@ window.viareto-nothing { background: alpha(currentColor, 0.01); box-shadow: none
 ";
 
 /// The signs of Viareto for the panel, by their names.
+///
+/// `-symbolic` is the only hyphen in a name. KDE looks into its theme first,
+/// and for a name that is not there it cuts the name at the last hyphen: from
+/// `viareto-filled-symbolic` it comes to the icon that the package installs.
 const SIGNS: [(&str, &str); 4] = [
     (
-        "com.stokaro.viareto-outline-symbolic",
-        include_str!("../icons/com.stokaro.viareto-outline-symbolic.svg"),
+        "com.stokaro.viareto.outline-symbolic",
+        include_str!("../icons/com.stokaro.viareto.outline-symbolic.svg"),
     ),
     (
-        "com.stokaro.viareto-filled-symbolic",
-        include_str!("../icons/com.stokaro.viareto-filled-symbolic.svg"),
+        "com.stokaro.viareto.filled-symbolic",
+        include_str!("../icons/com.stokaro.viareto.filled-symbolic.svg"),
     ),
     (
-        "com.stokaro.viareto-outline-marked-symbolic",
-        include_str!("../icons/com.stokaro.viareto-outline-marked-symbolic.svg"),
+        "com.stokaro.viareto.outline.marked-symbolic",
+        include_str!("../icons/com.stokaro.viareto.outline.marked-symbolic.svg"),
     ),
     (
-        "com.stokaro.viareto-filled-marked-symbolic",
-        include_str!("../icons/com.stokaro.viareto-filled-marked-symbolic.svg"),
+        "com.stokaro.viareto.filled.marked-symbolic",
+        include_str!("../icons/com.stokaro.viareto.filled.marked-symbolic.svg"),
     ),
 ];
 
@@ -429,4 +433,16 @@ pub fn picture(icon: &Icon, badge: Option<&Badge>, size: i32) -> gtk::Widget {
         .build();
     both.add_overlay(&sign);
     both.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kde_does_not_cut_the_name_of_a_sign() {
+        for (name, _) in SIGNS {
+            assert_eq!(name.trim_end_matches("-symbolic").find('-'), None, "{name}");
+        }
+    }
 }

@@ -8,12 +8,14 @@ use viareto_core::ports::Place;
 use viareto_core::settings::{Settings, TrayIcon};
 use viareto_core::target::Target;
 use viareto_core::waiting::List;
+use viareto_core::went::Trace;
 use viareto_ui_model::{
     Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Submenu, Symbol, Tone, Tray,
 };
 
 use super::place;
 use super::registration::BECOME_DEFAULT;
+use super::went;
 use crate::work::Seen;
 
 pub const MESSAGES: &str = "messages";
@@ -24,6 +26,8 @@ pub const LOG: &str = "log";
 pub const SETTINGS: &str = "settings";
 pub const FEEDBACK: &str = "feedback";
 pub const QUIT: &str = "quit";
+/// The button that closes an alert.
+pub const CLOSE: &str = "close";
 const PRIMARY: &str = "primary";
 const ASK: &str = "primary/prompt";
 const START: &str = "start";
@@ -58,6 +62,7 @@ pub fn describe(
     settings: &Settings,
     seen: &Seen,
     waiting: &List,
+    trace: &Trace,
     news: News,
     platform: Platform,
 ) -> Tray {
@@ -163,6 +168,9 @@ pub fn describe(
                 .shortcut(shortcut('v'))
                 .into(),
         );
+    }
+    if is_built("routing.notices", platform) {
+        entries.extend(went::recent(trace, settings, platform));
     }
     entries.push(Command::new(HISTORY, "History").into());
     entries.push(Command::new(LOG, "Log").into());

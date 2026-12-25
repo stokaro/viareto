@@ -17,6 +17,7 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - macOS asks one question for http and https together: whether to use Viareto or to keep the present browser. After "Keep" the old browser stays, and no second question comes. After "Use" Viareto is the default for both schemes. Observed on macOS 15.8.3 and 26.7.3 on 23 December 2026.
 - Two links that the command `open` sends at the same moment reach one application, each once. That is so while it runs, and also when the links start it. Observed with Viareto as the default browser on the same systems on 24 December 2026.
 - When the app that is the default browser is deleted, macOS opens links in Safari again, without a question. Observed on the same systems.
+- We found no documented notification for a new default browser. So Viareto asks `NSWorkspace` every five seconds who opens http and https.
 - Launch Services did not find an app by its identifier while the bundle was in `/private/tmp`, although `open -a` started it from there. Observed on macOS 27.3 on 22 December 2026.
 - Safari asks whether a page may open an app before it follows a link with that app's scheme. The user can allow it for good. Observed on macOS 15.8.3 and 26.7.3 on 23 December 2026.
 - Chrome, Edge and Firefox ask before an extension may open `viareto:`, and offer to remember the answer for that extension. macOS then names the browser as the app that sent the link. Observed with Chrome for Testing 159, Edge and Firefox on macOS 15.8.3 and 26.7.3 on 23 December 2026.
@@ -39,6 +40,8 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - The same press gives Viareto the files `.htm` and `.html`. `.xhtml` and `.xht` stay with Edge, and `.shtml` with no program, until the user gives them to Viareto one by one. Observed on 24 December 2026 on both systems. The Explorer passes the path of the file, and it is the parent of the program that it starts, so the source app is certain.
 - The stored choice is protected by a hash and, since February 2024, by a driver that blocks other programs from writing it. Do not try to write it. <https://kolbi.cz/blog/2024/04/03/userchoice-protection-driver-ucpd-sys/>
 - `IApplicationAssociationRegistration::QueryCurrentDefault` tells whether Viareto is the default. <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iapplicationassociationregistration-querycurrentdefault>
+- The choice of the user is below `HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations`, in a key for each scheme. A newer place beside it, `UserChoiceLatest`, had nothing in it on both systems. Viareto only waits for a change below that key with `RegNotifyChangeKeyValue` and then asks `QueryCurrentDefault`, so the layout does not matter to it. Observed on 25 December 2026. <https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regnotifychangekeyvalue>
+- Outlook and Teams on Windows have a setting of their own for the browser, and open links in Edge without it, whatever the default browser is. A choice in one of them counts for both. In the classic Outlook it is under File, Options, Advanced, "Open hyperlinks from Outlook in". In the new Outlook it is under Settings, General, Files and links, and in Teams under Settings, Files and links. An administrator can set it with a policy. On a Mac they use the default browser. <https://support.microsoft.com/outlook/web-links-from-outlook-emails-and-teams-chats-open-in-microsoft-edge>, <https://learn.microsoft.com/en-us/outlook/troubleshoot/message-body/view-emails-and-web-links-in-browser> Not tried: neither app was at hand with an account.
 - Windows starts the registered command with the link in place of `%1` for every click. Treat the argument as data, never as switches. <https://source.firefox.dev/docs/browser/CommandLineParameters.html>
 - A packaged application declares the protocols in its manifest and gets the link as an activation argument. <https://learn.microsoft.com/en-us/windows/apps/develop/launch/handle-uri-activation>
 
@@ -53,6 +56,8 @@ What each system offers a link router, and what other routers do. Checked on 17 
 - A type of file comes from an XML file in `mime/packages` of a data folder, and counts after `update-mime-database` has run there. A desktop entry then lists the type in `MimeType` like a scheme. <https://specifications.freedesktop.org/shared-mime-info/latest/>
 - The default is the first valid entry in the `mimeapps.list` files, in the order the specification gives. <https://specifications.freedesktop.org/mime-apps/latest/file.html>
 - `xdg-settings set default-web-browser` does different things per desktop; on KDE it also writes `kdeglobals`. <https://cgit.freedesktop.org/xdg/xdg-utils/plain/scripts/xdg-settings.in>
+- A line of `mimeapps.list` can name several apps, and the next one counts when the entry of the first is gone. So a list with Viareto and the browser from before leads back to that browser when the package is removed. GLib and `xdg-open` do so. Observed on GNOME 51.2 (Fedora 45) and Plasma 6.6.7 (Ubuntu 26.04) on 25 December 2026.
+- `xdg-settings` waits four seconds after a change on GNOME, so a change of http and https takes eight. The first change is in the file at once. Observed on the same day.
 - On a desktop that it does not know, `xdg-open` reads the command of the entry itself and takes its first word as the program. It does not remove quotes, so it passes over an entry whose program has a character in its path that needs them, such as a space or `~`, and opens the link in the next browser. `xdg-settings get default-web-browser` does not name such an entry either. GLib reads it correctly. Observed on Debian 13 on 22 December 2026 and on Ubuntu 24.04 on 24 December 2026.
 - The images of Ubuntu for containers leave the documentation of a package out, except its `copyright`. `/etc/dpkg/dpkg.cfg.d/excludes` says so.
 - GTK 4 loads `libGLESv2.so.2` when it draws, and the program ends with signal 6 when the library is missing. Fedora 45 installs GTK without it when weak dependencies are off. Observed on 24 December 2026.
@@ -381,6 +386,8 @@ Viareto ships its own list under MIT, built from public documentation of each pa
 
 An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. There is no title for a group, no word about the held keys, and no way for the program to open the menu, so Viareto opens one of its own for a shortcut. The panel can pass an activation token before it reports a click, with the method `ProvideXdgActivationToken`. xfce4-panel prints a shortcut next to the entry, and a press of these keys does nothing; observed on 23 December 2026. Other panels were not tried with shortcuts.
 
+Plasma looks for the icon of an item in its own theme first, and then in the folder of `IconThemePath`. For a name that the theme does not have, it cuts the name at the last hyphen and tries again, and keeps `-symbolic` at the end. `com.stokaro.viareto-filled-symbolic` became `com.stokaro.viareto-symbolic` in this way, which the package installs. So the names of the signs have no other hyphen. Observed with Plasma 6.6.7 and KIconThemes 6.24 on 25 December 2026. <https://invent.kde.org/plasma/plasma-workspace/-/blob/master/applets/systemtray/statusnotifieritemsource.cpp>, <https://invent.kde.org/frameworks/kiconthemes/-/blob/master/src/kiconloader.cpp>
+
 ## The notification area on Windows
 
 `Shell_NotifyIcon` puts an icon beside the clock and sends the clicks on it to a window of the program. With version 4 of its messages, a click, a right click and the keys each come as a message of their own, with the place of the icon. When the task bar starts again it sends the message `TaskbarCreated` to every window of the top level, and the program has to add its icon again. A window that only gets messages does not hear this, nor that the colors change or that the session ends. <https://learn.microsoft.com/en-us/windows/win32/shell/notification-area>, <https://learn.microsoft.com/en-us/windows/win32/shell/taskbar>
@@ -388,6 +395,27 @@ An entry has a label, an icon by name or as a PNG, a check mark and a shortcut. 
 The color of the task bar is a choice of its own, apart from the one for apps. There is no documented function for it. Programs read `SystemUsesLightTheme` below `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`.
 
 When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSESSION`. The program can be stopped as soon as it has answered the second one, and it has five seconds for that. <https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession>
+
+## Notices
+
+### macOS
+
+- An application needs the permission of the user for notices. The system asks once, in a notice of its own with "Allow" and "Don't Allow", and the application learns the answer later. <https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications>
+- The signature of a developer is not needed: an application with an ad-hoc signature is asked about, and its notices come with its icon and with buttons that work. Observed on macOS 15.8.3 and 26.7.3 on 25 December 2026.
+- `UNUserNotificationCenter` ends a program that is not in a bundle, so Viareto does not touch it then.
+- The Notification Center is turned off on the machines of GitHub Actions. `launchctl enable` and `launchctl bootstrap` with `com.apple.notificationcenterui.agent` start it.
+
+### Windows
+
+- A program without a package shows notices under a name (`AppUserModelID`) that it gives to `CreateToastNotifierWithId`. The name needs a key below `Software\Classes\AppUserModelId` with `DisplayName`, and `IconUri` for the icon. `IconUri` takes the path of an `.ico` or a `.png`. With the path of a program, also with `,0` after it, the place of the icon stays empty. The page that described this key is gone from the documentation of Microsoft. Observed on Windows 11 (arm64) on 25 December 2026.
+- `ToastNotifier.Setting` fails with `0x80070490` until the first notice was shown. Later it says whether the user or an administrator has turned the notices off. <https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotifier.setting>
+- While "Do not disturb" is on, `Setting` still says `Enabled`, no notice appears, and it waits in the notification center. On Windows Server 2025 it was on again after it had been turned off in Settings.
+- `Activated` reaches the program that showed the notice while it runs, with the `arguments` of the button. A press on the notice itself has the text of `launch`.
+
+### Linux
+
+- `org.freedesktop.Notifications` shows notices and reports the buttons with `ActionInvoked`. The service gives a token for the window to open just before, with `ActivationToken`. Without `actions` in its capabilities it has no buttons, and with `body-markup` the text needs its characters escaped. <https://specifications.freedesktop.org/notification/latest/>
+- GNOME shows the buttons when the pointer is on the notice. GNOME and Plasma forward the token, and the settings of Viareto then opened with the keyboard. Observed with GNOME 51.2 and Plasma 6.6.7 on 25 December 2026.
 
 ## Installing on Windows
 
