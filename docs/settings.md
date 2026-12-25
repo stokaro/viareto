@@ -48,6 +48,7 @@ Removing the application or its package leaves the settings, so that a later ins
   },
   "history": { "keep": false },
   "default_browser": { "warn": true },
+  "notices": { "links": "failures", "full_address": false },
   "rules": [
     {
       "id": "5f0c",
@@ -87,6 +88,8 @@ Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) 
 `history.keep` turns the [history](#the-history) on. It is off by default.
 
 `default_browser.warn` shows [a notice](interface.md#when-another-app-takes-the-links) when another app becomes the default browser. It is on by default.
+
+`notices.links` says when [a notice](interface.md#where-a-link-went) tells where a link went: `never`, `failures`, `rules` or `every`. Each one includes the one before it, and `failures` is the default. With `quiet` a rule is left out, except when something fails. `notices.full_address` shows the whole address of a link in the notice and in the menu, and not only its host.
 
 The start at login is not in this file. The system has the list of programs that it starts, and Viareto asks it each time. A sandbox on Linux hides that list, so there Viareto keeps the last answer of the desktop, as an entry in the `autostart` folder of its own configuration.
 

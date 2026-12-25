@@ -14,6 +14,7 @@ use viareto_core::choice;
 use viareto_core::rules::{HostRule, add_for_host};
 use viareto_core::target::OpenOptions;
 use viareto_core::waiting::Waiting;
+use viareto_core::went::Went;
 
 use super::picker::{self, Checked, Wish};
 use super::*;
@@ -64,6 +65,7 @@ pub struct Written(Vec<(u64, usize, bool)>);
 impl Written {
     pub fn of(list: &List) -> Written {
         let links = list.links().iter();
+        let links = links.filter(|link| link.open_in.is_none());
         let links = links.map(|link| (link.id, link.times, link.put_away));
         Written(links.collect())
     }
@@ -159,6 +161,21 @@ impl<S: Store> App<S> {
         if self.waiting.put_away() > 0 {
             self.waiting.bring_back();
         }
+        self.show_asking();
+    }
+
+    /// Asks for another browser for links that are open already, or that have
+    /// not opened anywhere.
+    pub(super) fn ask_elsewhere(&mut self, links: &[Went]) {
+        if self.leaving || links.is_empty() || !self.find_choices() {
+            return;
+        }
+        self.waiting.add_again(links, self.calendar.now());
+        self.show_asking();
+    }
+
+    /// Shows the links to a user who has asked for them.
+    fn show_asking(&mut self) {
         if self.each.is_none() && self.asked.is_none() {
             self.open_picker(true);
         } else {
@@ -174,7 +191,7 @@ impl<S: Store> App<S> {
     fn find_choices(&mut self) -> bool {
         let choices = choice::shown(self.file.settings(), &self.seen.browsers);
         if choices.is_empty() {
-            self.tell("The links still wait, because no browser was found.".to_owned());
+            self.tell("There is nothing to choose from, because no browser was found.".to_owned());
             return false;
         }
         self.waiting.set_choices(choices);
@@ -200,10 +217,16 @@ impl<S: Store> App<S> {
                 self.has_prepared = true;
                 self.asked = Some(Asked::new(screen, is_awaited, &self.waiting));
             }
-            None => {
-                let question = self.waiting.take(|_| true);
-                self.answer(question, None);
-            }
+            None => self.open_without_picker(),
+        }
+    }
+
+    /// Opens the links that are not open yet.
+    fn open_without_picker(&mut self) {
+        let question = self.waiting.take(|link| link.open_in.is_none());
+        self.waiting.take(|_| true);
+        if !question.decisions.is_empty() {
+            self.answer(question, None);
         }
     }
 
@@ -423,10 +446,7 @@ impl<S: Store> App<S> {
             // The last chance for them to open.
             Err(_) if self.leaving => {
                 self.written = written;
-                let question = self.waiting.take(|_| true);
-                if !question.decisions.is_empty() {
-                    self.answer(question, None);
-                }
+                self.open_without_picker();
             }
             Err(error) => {
                 self.not_written = Some(written);

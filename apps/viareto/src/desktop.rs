@@ -23,6 +23,7 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Confidence, Keys, Source};
 use viareto_core::settings;
+use viareto_core::went::GATHER;
 use viareto_script::Scripts;
 use viareto_system::handover::{About, Click, Door, Resident};
 use viareto_system::store::FileStore;
@@ -283,6 +284,13 @@ fn serve<S: Shell>(
                     thread::spawn(move || {
                         thread::sleep(WAKE);
                         let _ = sender.send(Message::Woke);
+                    });
+                }
+                Effect::Gather => {
+                    let sender = sender.clone();
+                    thread::spawn(move || {
+                        thread::sleep(GATHER);
+                        let _ = sender.send(Message::Gathered);
                     });
                 }
                 Effect::Tidy(options) => tidier.set(options),

@@ -114,6 +114,33 @@ flowchart LR
 
 "Give the Links Back…" on the page Advanced is for the time before Viareto is removed. The browser from before gets each scheme back, and the primary browser when that one is gone. Linux changes it at once, macOS asks the user, and on Windows the dialog names the browser and says that Windows asks at the next link. The start at login goes off too.
 
+## Where a link went
+
+A rule that opens a link without asking is not seen while it is right, and hard to find when it is wrong. A notice says where the link went and why, and has the way to change it.
+
+```mermaid
+flowchart LR
+    R[a link has opened,<br/>or could not] --> M[the last five<br/>in the menu]
+    R --> W{wanted by the level<br/>and by the rule?}
+    W -->|yes| G[one second,<br/>for links that<br/>come together]
+    G --> N[a notice]
+    N -->|Open Elsewhere…| P[the picker with<br/>the same link]
+    N -->|Edit Rule…| E[the editor]
+    M --> P
+    M --> E
+```
+
+- **When it comes.** "Say where a link went" on the page General has four levels. The default is "When something failed": a destination could not be used and the link opened somewhere else, a profile was gone, or the link did not open at all. The next level adds the links that a rule or the page Apps opened, and the last one every link, also those from the picker. GNOME and Microsoft ask apps not to send notices for things that went as expected, so the default is not a notice for every rule. A rule can be left out in its editor.
+- **What it says.** The title names the browser or the app. The text has the host of the link, the rule, and what failed. Other people may see a notice, so the whole address is a choice of the user. A link that opened in a private window is "A link", with every setting.
+- **Several links.** The notice comes one second after the first link and has every link of that time. A link that comes within three seconds after the last one belongs to it too, and a new notice then counts them all. When some of the links failed, the same notice says how many, and what failed. Two notices at once would not do: macOS shows only the last one, and Windows can show the second one 20 seconds late. A notice about a failure stays in the list of the system when later links open well.
+- **Open Elsewhere…** shows the picker with the same links. They stay open where they are, and both the notice and the picker say so. Escape changes nothing, so such a link does not go to the waiting links and is not written to the disk. A link that has not opened anywhere waits like any other.
+- **Edit Rule…** opens the rule. For links of different rules it is "Show Rules…", and for a link of a service "App Settings…". A link that no rule sent has only the first button.
+- **The notice itself.** A press on it opens an alert with the same text and the same commands. The three systems show buttons in a notice, but macOS and GNOME only when the pointer is on it. On a Linux desktop whose service has no buttons nothing can be pressed, and the menu has the commands.
+- **The menu** has the last five links under "Recent Links", each with its reason and both commands. It has them at every level, so it also helps where notices are off or silenced. The links are only in memory, whatever the history does, and a link from a private window is not among them.
+- **No delay.** The browser has started before the application thinks about a notice. The service that shows it may be slow or missing, and no link waits for it.
+
+The permission for notices is the same as for the default browser. macOS asks once: when Viareto becomes the default browser, when the user chooses a level, or with the first notice. When the system does not show them, the row of the setting says why.
+
 ## The menu
 
 The menu has the icon of a place next to its name, and the icon of a profile has the picture or the initials of that profile, the same as in the picker. Several profiles of one browser would look the same otherwise. A switch in the settings takes the badges of the profiles away in both places. On macOS these icons are 24 points wide instead of the usual 16, because a badge on a smaller one cannot be read.

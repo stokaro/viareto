@@ -242,10 +242,14 @@ impl Probe {
 
     /// Looks again until there is something, for five seconds at most.
     fn soon<T>(&self, look: impl Fn() -> Option<T>) -> Option<T> {
+        self.within(Duration::from_secs(5), look)
+    }
+
+    fn within<T>(&self, limit: Duration, look: impl Fn() -> Option<T>) -> Option<T> {
         let start = Instant::now();
         loop {
             let seen = look();
-            if seen.is_some() || start.elapsed() > Duration::from_secs(5) {
+            if seen.is_some() || start.elapsed() > limit {
                 return seen;
             }
             self.wait(Duration::from_millis(100));
@@ -260,10 +264,11 @@ impl Probe {
     }
 
     /// Waits until a window with this title is on the screen, or until it has
-    /// gone. Says whether that has happened.
+    /// gone. Says whether that has happened. The first panel for files of a
+    /// machine can take many seconds.
     pub fn sees(&self, title: &str, shown: bool) -> bool {
         let look = || (hand::is_shown(title) == shown).then_some(());
-        self.soon(look).is_some()
+        self.within(Duration::from_secs(20), look).is_some()
     }
 
     /// The names in the menu that is open.

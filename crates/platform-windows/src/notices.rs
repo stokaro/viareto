@@ -14,6 +14,7 @@ use windows::UI::Notifications::{
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_core::{HSTRING, IInspectable, Interface as _, Ref, Result, h};
 
+use crate::native::win32;
 use crate::shell::{on_main, report, with};
 use crate::ui::failed;
 
@@ -130,12 +131,13 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
             Ok(())
         },
     ))?;
+    // With the same tag the new notice would take the place of the old one. But
+    // when that is still on the screen, Windows takes it away and shows the new
+    // one seconds later, or never.
+    withdraw(&notice.key);
     notifier.Show(&toast)?;
     // The handlers go with the object.
-    with(|state| {
-        state.notices.retain(|(shown, _)| *shown != notice.key);
-        state.notices.push((notice.key.clone(), toast));
-    });
+    with(|state| state.notices.push((notice.key.clone(), toast)));
     Ok(Ok(()))
 }
 
@@ -144,6 +146,8 @@ fn pressed(notice: Key, button: &str) {
     let button = (!button.is_empty()).then(|| Key::new(button));
     on_main(move || {
         with(|state| state.notices.retain(|(shown, _)| *shown != notice));
+        // What the press opens comes to the front.
+        win32::was_used();
         report(Signal::Noticed { notice, button });
     });
 }

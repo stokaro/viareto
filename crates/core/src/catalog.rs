@@ -27,6 +27,17 @@ pub fn is_built(key: &str, platform: Platform) -> bool {
 /// What Viareto does and the reference does not. It is no part of parity.
 pub const BEYOND: &[Feature] = &[
     Feature {
+        key: "routing.notices",
+        area: Area::Routing,
+        title: "Say where a link went",
+        reference: "A notice says where a link went and why. The user chooses whether it comes never, when a link could not open where it should, for links that a rule opened, or for every link, and a rule can be left out. From the notice the user opens the link in another browser too, or edits the rule. The menu has the last links with the same two commands. Links of the same moment share a notice, and it names the host unless the user wants the whole address.",
+        platforms: [
+            built("A notification of the system"),
+            built("A notification of the system"),
+            built("A notification of the desktop"),
+        ],
+    },
+    Feature {
         key: "routing.default-lost",
         area: Area::Routing,
         title: "Notice when another app becomes the default browser",

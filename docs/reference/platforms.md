@@ -402,6 +402,7 @@ When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSE
 
 - An application needs the permission of the user for notices. The system asks once, in a notice of its own with "Allow" and "Don't Allow", and the application learns the answer later. <https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications>
 - The signature of a developer is not needed: an application with an ad-hoc signature is asked about, and its notices come with its icon and with buttons that work. Observed on macOS 15.8.3 and 26.7.3 on 25 December 2026.
+- Of two notices at once the user sees the last one. The first one was there for two seconds in one try of four, and otherwise it was only in the list. A notice with the identifier of one that is on the screen takes its place after about a second. Observed on macOS 15.8.3 and 26.7.3 on 25 December 2026.
 - `UNUserNotificationCenter` ends a program that is not in a bundle, so Viareto does not touch it then.
 - The Notification Center is turned off on the machines of GitHub Actions. `launchctl enable` and `launchctl bootstrap` with `com.apple.notificationcenterui.agent` start it.
 
@@ -411,11 +412,14 @@ When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSE
 - `ToastNotifier.Setting` fails with `0x80070490` until the first notice was shown. Later it says whether the user or an administrator has turned the notices off. <https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotifier.setting>
 - While "Do not disturb" is on, `Setting` still says `Enabled`, no notice appears, and it waits in the notification center. On Windows Server 2025 it was on again after it had been turned off in Settings.
 - `Activated` reaches the program that showed the notice while it runs, with the `arguments` of the button. A press on the notice itself has the text of `launch`.
+- A notice with the tag and the group of an older one replaces it. While the older one is on the screen, it goes away and the new one comes about 4 seconds later or, in some tries, not at all. After `ToastNotificationHistory.Remove` for the older one the new one came within half a second. Two notices at once come one after the other on Windows 11. On Windows Server 2025 the second one came after 20 seconds, or not within 25. Observed on 25 December 2026.
+- The press goes to `ShellExperienceHost`. On Windows Server 2025 `SetForegroundWindow` then failed each time in the program that showed the notice, and on Windows 11 (arm64) it worked. An `INotificationActivationCallback` in place of the event changed nothing, and neither did `SPI_SETFOREGROUNDLOCKTIMEOUT`. After an empty event of the mouse from `SendInput` it worked each time. Observed on 25 December 2026. PowerToys sends such an event too. <https://github.com/microsoft/PowerToys/blob/main/src/modules/fancyzones/FancyZonesLib/WindowUtils.cpp>
 
 ### Linux
 
 - `org.freedesktop.Notifications` shows notices and reports the buttons with `ActionInvoked`. The service gives a token for the window to open just before, with `ActivationToken`. Without `actions` in its capabilities it has no buttons, and with `body-markup` the text needs its characters escaped. <https://specifications.freedesktop.org/notification/latest/>
 - GNOME shows the buttons when the pointer is on the notice. GNOME and Plasma forward the token, and the settings of Viareto then opened with the keyboard. Observed with GNOME 51.2 and Plasma 6.6.7 on 25 December 2026.
+- A notice can name an older one in `replaces_id`. When the older one has left the screen and is only in the list, Plasma puts the new one into the list too and does not show it. GNOME shows it. Observed with Plasma 6.6.7 and GNOME 51.2 on 25 December 2026. Viareto closes the older one and sends a new one.
 
 ## Installing on Windows
 

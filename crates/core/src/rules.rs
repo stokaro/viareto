@@ -141,6 +141,9 @@ pub struct Rule {
     pub background: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub new_window: bool,
+    /// No notice says where its links went, unless something fails.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub quiet: bool,
     #[serde(default)]
     pub position: Position,
     /// Rewrites the link after the rule matched.
@@ -184,6 +187,7 @@ impl Rule {
             target,
             background: false,
             new_window: false,
+            quiet: false,
             position: Position::BeforeApps,
             script: None,
             extra: Extra::new(),

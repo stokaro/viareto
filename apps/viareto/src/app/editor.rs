@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
@@ -14,7 +15,7 @@ use viareto_core::rules::{
     Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
 };
 use viareto_core::senders;
-use viareto_core::settings::Settings;
+use viareto_core::settings::{Level, Settings};
 use viareto_core::target::{AppId, AutomationTarget, Extra, OpenOptions, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon, Item, Items,
@@ -40,6 +41,7 @@ const LIKELY: &str = "accept-likely-source";
 const AIRDROP: &str = "airdrop";
 const BACKGROUND: &str = "background";
 const NEW_WINDOW: &str = "new-window";
+const NOTICE: &str = "notice";
 const POSITION: &str = "position";
 const EDIT_SCRIPT: &str = "edit-script";
 const REMOVE_SCRIPT: &str = "remove-script";
@@ -148,6 +150,7 @@ struct Draft {
     channel: Option<Channel>,
     background: bool,
     new_window: bool,
+    quiet: bool,
     position: Position,
     script: Option<String>,
 }
@@ -218,6 +221,7 @@ impl Editor {
             channel: rule.channel,
             background: rule.background,
             new_window: rule.new_window,
+            quiet: rule.quiet,
             position: rule.position,
             script: rule.script.clone(),
             conditions,
@@ -393,6 +397,7 @@ impl Editor {
             channel: draft.channel,
             background: draft.background && takes.background,
             new_window: draft.new_window && takes.new_window,
+            quiet: draft.quiet,
             position: draft.position,
             script: draft.script.clone(),
             ..self.rule.clone()
@@ -412,7 +417,7 @@ impl Editor {
             self.what(settings, seen, &problems),
             self.links(&problems),
             self.apps_section(seen, platform),
-            self.options(seen),
+            self.options(settings, seen),
             self.test(),
         ];
         let page = Page::new("rule", "Rule", sections);
@@ -669,7 +674,7 @@ impl Editor {
         notes.collect()
     }
 
-    fn options(&self, seen: &Seen) -> Section {
+    fn options(&self, settings: &Settings, seen: &Seen) -> Section {
         let takes = takes(&self.draft.target, seen);
         let mut rows = Vec::new();
         // The draft keeps a choice that the destination has no use for. It
@@ -681,6 +686,18 @@ impl Editor {
         if takes.new_window {
             let control = Control::Switch(self.draft.new_window);
             rows.push(Row::new(NEW_WINDOW, "Open in a new window", control));
+        }
+        // The user knows where a link goes that asks.
+        if is_built("routing.notices", self.platform) && self.draft.target != Target::Prompt {
+            let control = Control::Switch(!self.draft.quiet);
+            let row = Row::new(NOTICE, "Say where its links went", control);
+            rows.push(match settings.notices.links {
+                Level::Rules | Level::Every => row,
+                Level::Never | Level::Failures => row.help(
+                    "This has no effect now. On the page General of the settings, choose “When a \
+                     rule opened it”.",
+                ),
+            });
         }
         rows.push(
             Row::new(
@@ -831,6 +848,7 @@ impl Editor {
                 BACKGROUND => self.draft.background = *on,
                 automation::ALLOW => self.run(|runs| runs.confirmed = *on),
                 NEW_WINDOW => self.draft.new_window = *on,
+                NOTICE => self.draft.quiet = !*on,
                 _ => {}
             },
             Change::Selected(keys) => match key.as_str() {

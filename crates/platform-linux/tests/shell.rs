@@ -2096,7 +2096,8 @@ mod linux {
             });
             service.notices.borrow().last().cloned().expect("a notice")
         };
-        // Two at once are two, and one with the same key replaces the first.
+        // Two at once are two, and one with the same key takes the place of the
+        // first. Plasma would not show it if it said that it replaces that one.
         LinuxShell.notify(&notice("a", "Firefox & <others>"));
         LinuxShell.notify(&notice("b", "Second"));
         LinuxShell.notify(&notice("a", "Third"));
@@ -2106,7 +2107,8 @@ mod linux {
         assert_eq!(first.text, "Firefox &amp; &lt;others&gt;");
         assert_eq!(first.actions, ["default", "Show", "back", "Get Them Back"]);
         assert_eq!(first.entry.as_deref(), Some("com.stokaro.viareto"));
-        assert_eq!((first.old, last.old), (0, 1));
+        assert_eq!((first.old, last.old), (0, 0));
+        assert_eq!(*service.closed.borrow(), [1]);
         let answer = Signal::Notices(Ok(()));
         bench.until("the shell says so", || {
             let signals = bench.signals.borrow();
@@ -2116,21 +2118,22 @@ mod linux {
         bench.tokens.borrow_mut().clear();
         // The first one is of another program.
         service.press(7, "back", Some("other"));
-        service.press(1, "back", Some("token"));
+        service.press(3, "back", Some("token"));
         let pressed = |key: &str, button: Option<&str>| (key.to_owned(), button.map(str::to_owned));
         assert_eq!(noticed(bench), [pressed("a", Some("back"))]);
         assert_eq!(*bench.tokens.borrow(), ["token"]);
         service.press(2, "default", None);
         assert_eq!(noticed(bench), [pressed("b", None)]);
 
-        // A new one does not replace one that is gone.
+        // One that is gone needs no closing.
         LinuxShell.notify(&notice("a", "Fourth"));
-        assert_eq!(shown(4).old, 0);
+        shown(4);
+        assert_eq!(*service.closed.borrow(), [1]);
         LinuxShell.withdraw(&"a".into());
         LinuxShell.withdraw(&"b".into());
-        bench.until("the notice goes", || !service.closed.borrow().is_empty());
+        bench.until("the notice goes", || service.closed.borrow().len() > 1);
         bench.settle();
-        assert_eq!(*service.closed.borrow(), [3]);
+        assert_eq!(*service.closed.borrow(), [1, 4]);
 
         let has_another = service.has_another();
         drop(service);
