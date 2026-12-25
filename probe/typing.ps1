@@ -82,7 +82,9 @@ Start-Process $nvda -ArgumentList "--minimal --config-path=`"$PWD\nv`" --log-fil
 function Said($what) { "-- $what"; $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $reader = New-Object IO.StreamReader $stream; $now = $reader.ReadToEnd() -split "`r?`n"; $reader.Close(); for ($i = $script:seen; $i -lt $now.Count; $i++) { if ($now[$i] -match '^Speaking (.*)$') { "    " + ($Matches[1] -replace "LangChangeCommand \([^)]*\),? ?|CancellableSpeech \([^)]*\),? ?|EndUtteranceCommand\(\),? ?", '') } }; $script:seen = $now.Count }
 $script:seen = 0; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 2; Said "the window with the text"
 foreach ($at in 1..2) { Start-Process "$out\child.exe" -ArgumentList "reader$at", "800"; Start-Sleep 5; "  in front: $(Front)"; Said "link $at" }
-Click-Picker; Start-Sleep 2; Said "a click into the picker"; Keys "{ESC}" 1500; Said "Escape"
+function Focus { $f = $A::FocusedElement; "  the focus: '$($f.Current.Name)' $($f.Current.ClassName) $($f.Current.AutomationId)" }
+Shoot "06-reader" 0 0 1024 768; Click-Picker; Start-Sleep 2; Focus; Said "a click into the picker"; Keys "{RIGHT}" 1500; Focus; Said "Right"; Keys "{ESC}" 1500; Said "Escape"
+Start-Process "$out\child.exe" -ArgumentList "reader3", "800"; Start-Sleep 1; [void][Win]::SetForegroundWindow($window.MainWindowHandle); Start-Sleep 5; Said "link 3"; Shoot "07-reader" 0 0 1024 768; Keys "{ESC}" 500
 Get-Process nvda* | Stop-Process -Force; Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue
 "-- standard error"; Get-Content pics\said.txt
 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; exit 0

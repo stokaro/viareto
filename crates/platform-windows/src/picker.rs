@@ -445,7 +445,7 @@ fn open(frame: Frame) -> Result<bool> {
     let Some((focus, comes_forward)) = result? else {
         return Ok(false);
     };
-    let is_quiet = with(|state| state.picker.as_ref()?.quiet().map(drop)).is_some();
+    let is_quiet = is_quiet();
     if comes_forward && is_quiet {
         window.AppWindow()?.ShowWithActivation(false)?;
     } else if comes_forward {
@@ -518,10 +518,6 @@ impl Panel {
         &self.root
     }
 
-    pub fn first(&self) -> Option<UIElement> {
-        self.cells.first()?.cast().ok()
-    }
-
     fn control(&self, spot: Spot) -> Result<Option<Control>> {
         match (spot, &self.links) {
             (Spot::Entry(at), _) => {
@@ -563,6 +559,12 @@ fn turn(key: &Key, wanted: Option<bool>) {
         act(SURFACE, Action::Used(key.clone(), Change::Switched(on)));
         failed(mark_home());
     }
+}
+
+/// Whether the window is there without the keyboard, and nobody has asked for
+/// it.
+pub fn is_quiet() -> bool {
+    with(|state| state.picker.as_ref()?.quiet().map(drop)).is_some()
 }
 
 /// The window that opened without the keyboard has got it.

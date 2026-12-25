@@ -19,18 +19,18 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
-    NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
-    Shell_NotifyIconGetRect, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_RESPECT_QUIET_TIME, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
+    NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, FindWindowW, HICON,
-    KillTimer, RegisterClassW, RegisterWindowMessageW, SPI_GETHIGHCONTRAST, SetTimer,
-    SystemParametersInfoW, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    KillTimer, RegisterClassW, RegisterWindowMessageW, SPI_GETHIGHCONTRAST, SPI_GETSCREENREADER,
+    SetTimer, SystemParametersInfoW, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows_core::{Error, HSTRING, PCWSTR, Result, w};
+use windows_core::{BOOL, Error, HSTRING, PCWSTR, Result, w};
 
 use super::draw::Pixels;
 
@@ -284,6 +284,31 @@ pub fn show(window: u64, label: &str, pixels: &Pixels) -> Result<()> {
         let _ = unsafe { DestroyIcon(old.picture) };
     }
     Ok(())
+}
+
+/// Shows a message of the system beside the icon, if a program reads the
+/// screen to the user. Nobody else needs it.
+pub fn tell_reader(words: &str) {
+    let mut has_reader = BOOL::default();
+    // SAFETY: the number is ours and has the size that this question has.
+    let answer = unsafe {
+        let to = (&raw mut has_reader).cast();
+        SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some(to), Default::default())
+    };
+    let Some(icon) = ICON.with_borrow(Clone::clone) else {
+        return;
+    };
+    if answer.is_err() || !has_reader.as_bool() {
+        return;
+    }
+    let mut data = data(&icon);
+    data.uFlags |= NIF_INFO;
+    data.dwInfoFlags = NIIF_RESPECT_QUIET_TIME;
+    let words: Vec<u16> = words.encode_utf16().take(255).collect();
+    data.szInfo[..words.len()].copy_from_slice(&words);
+    // SAFETY: the structure is filled in and says its size.
+    let done = unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
+    eprintln!("told the reader: {done:?}");
 }
 
 pub fn hide() {
