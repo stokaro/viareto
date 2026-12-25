@@ -20,7 +20,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/ui-model` | `viareto-ui-model` | MIT | Every window and menu as data, and what the user did as events. No dependencies |
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
-| `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals |
+| `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
@@ -209,7 +209,7 @@ What the platform draws, Viareto does not: menus, alerts, file panels, tables, s
 
 ## Unsafe code
 
-The workspace forbids unsafe code. The three shells and `viareto-system` will call Objective-C, Win32 and C libraries. Each keeps those calls in one private module per platform with a written safety contract, permits unsafe code only there, and denies it in the rest of the crate.
+The workspace forbids unsafe code. The three shells and `viareto-system` call Objective-C, Win32 and C libraries. Each keeps those calls in one private module per platform with a written safety contract, permits unsafe code only there, and denies it in the rest of the crate.
 
 ## Privacy
 
@@ -224,5 +224,6 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Licenses by component | [decisions/licensing.md](decisions/licensing.md) |
 | Native UI per platform | [decisions/ui-toolkit.md](decisions/ui-toolkit.md) |
 | Engine for the users' scripts | [decisions/script-engine.md](decisions/script-engine.md) |
+| The picker on Wayland | [decisions/layer-shell.md](decisions/layer-shell.md) |
 | Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
 | Packages for Windows | [decisions/windows-packages.md](decisions/windows-packages.md) |

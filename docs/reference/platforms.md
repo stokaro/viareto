@@ -427,7 +427,7 @@ Observed on 23 and 24 December 2026, each compositor without a monitor. A GTK 4 
 - With 6.8.4 the order of the windows comes from a script in KWin, because there were no pictures. A click with a token was tried with 6.3.6 only.
 - Sway keeps every new window behind one that fills the screen, whatever token it has. A window that asks for the whole screen itself comes to the front, and the other one is not on the whole screen any more. A running browser gets the keyboard on Sway only with `focus_on_window_activation smart` or `focus`. By default Sway marks it as urgent. Behind a fullscreen window it stays hidden in any case.
 - Hyprland ran on a virtual graphics card, with the settings it has without a configuration. It brings a running browser forward only with `misc:focus_on_activate`, which is off by default. That setting was not tried. <https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/values/ConfigValues.cpp>
-- A layer-shell surface was above the fullscreen window and had the keyboard without a token on KWin, Sway, niri, labwc, COSMIC and Hyprland. On KWin only the program's own record says so, because the pictures of the nested KWin did not change. A surface that covers the output learns the pointer's position from the `enter` event. It came at once on KWin, niri, labwc and Hyprland. On Sway and COSMIC it came only when the pointer moved. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>
+- A layer-shell surface was above the fullscreen window and had the keyboard without a token on KWin, Sway, niri, labwc, COSMIC and Hyprland. A surface that covers the output learns the pointer's position from the `enter` event. It came at once on KWin, niri, labwc and Hyprland. On Sway and COSMIC it came only when the pointer moved. <https://wayland.app/protocols/wlr-layer-shell-unstable-v1>
 - A window learns the held modifiers when it gets the keyboard, a normal one as well as a layer-shell surface. That was so on GNOME, KWin, Sway, niri, labwc, COSMIC and Hyprland. Before that no compositor tells them.
 - Mutter gives a useful token only to a window that has the keyboard, and takes the token only while that window still has it. A picker that closes at once leaves a running browser behind the other windows with the note that it demands attention. Viareto keeps the window, invisible, until the browser has the keyboard.
 - A window that is open and not active comes to the front with a token, or when the program closes and opens it again.
@@ -452,12 +452,30 @@ GNOME had no program left that it waited for after the link had opened, so the p
 
 ### What Viareto does
 
-- The picker is a normal window everywhere, and the compositor chooses its place. Its request carries the token of the click.
-- Where the picker has no keyboard after half a second, it asks for the whole screen, with the entries in the middle. That is what Sway needs. It leaves the whole screen before the browser opens. On GNOME and KDE it never does so: they put every new window in front, and a busy machine only takes longer to give it the keyboard.
-- On niri a link without a token, as from a terminal, does not cover a fullscreen window. The picker waits behind it. No way out was found for a normal window.
-- The key for the alternative browser does not exist on Wayland, because no compositor tells the keys in time.
-- No extension for GNOME Shell: the behavior there is good enough without one.
-- [#155](https://github.com/stokaro/viareto/issues/155) plans a layer-shell surface, which would solve the place, the fullscreen window and the held keys on every compositor in the table but Mutter.
+- Where the compositor has layer-shell, the picker is [a surface of it](../decisions/layer-shell.md). It opens at the pointer and above a window that fills the screen, with or without a token, and takes the keyboard only when it should.
+- On GNOME the picker is a normal window, and the compositor chooses its place. Its request carries the token of the click. No extension for GNOME Shell: the behavior there is good enough without one.
+- The key for the alternative browser does nothing on Wayland. Only the surface with the keyboard learns the held keys. A surface that takes the keyboard for a moment would learn them, but the user's window would lose the focus for that moment with each link, also when no question follows.
+
+### The picker as a surface of layer-shell
+
+Tried on 25 December 2026 with Viareto itself. The window with the link filled the screen, and a browser ran behind it.
+
+| | KWin 6.3.6, 6.6.7 | Sway 1.10, 1.12 | niri 26.04 | labwc 0.20.2 | COSMIC 1.12 | Hyprland 0.57.2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Place | at the pointer | middle | at the pointer | at the pointer | middle | at the pointer |
+| Above the fullscreen window, which stays so | yes | yes | yes | yes | yes | yes |
+| Has the keyboard after a click | yes | yes | yes | yes | yes | yes |
+| Leaves the keyboard for a link that nobody clicked | yes | yes | yes | yes | yes | yes |
+| Gets it with a click on the picker | yes | yes | yes | yes | yes | yes |
+| The browser comes to the front | yes | behind the fullscreen window | yes | yes | yes | a new window yes, one that ran before no |
+
+- Sway, niri, labwc and Hyprland take the keyboard from a surface at the moment when its mode changes from `exclusive` to `on-demand`, and give it to a window. KWin and COSMIC leave it there.
+- KWin gives the keyboard to a surface on the screen only when its mode changes from `none` to another one. From `on-demand` to `exclusive` nothing happens.
+- With 6.3.6, KWin in a window of Sway and without a graphics card, a surface above a fullscreen window was sometimes drawn only after the pointer had moved. The same happened with a surface of another program.
+- KWin 6.8 could not be tried: without a graphics card it ends as soon as somebody asks for a picture of the screen, also without Viareto.
+- GTK shows no window that has no color at all, so the surface that looks for the pointer has a color with an opacity of 0.5 percent. Without that, the pointer never enters it.
+- gtk4-layer-shell tells GTK that every surface is the active window. The keyboard has to be read from the events of the focus.
+- With two outputs, one with a scale of 2, the picker was on the one with the pointer. When its output was switched off, it moved to the other. With no output at all it waited, and came back with the first one.
 
 ## Other link routers
 

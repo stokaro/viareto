@@ -116,22 +116,22 @@ fn cancel(surface: Surface) -> Option<Key> {
 
 /// Lets a screen reader say something that has happened in the window.
 pub fn say(surface: Surface, words: &str) {
+    if surface == Surface::Picker {
+        crate::picker::say(words);
+        return;
+    }
     let window = with(|state| {
-        if surface == Surface::Picker {
-            return Some(
-                state
-                    .picker
-                    .as_ref()?
-                    .window
-                    .clone()
-                    .upcast::<gtk::Widget>(),
-            );
-        }
         let mut windows = state.windows.iter();
         let window = windows.find(|window| window.frame.surface == surface)?;
-        Some(window.window.clone().upcast())
+        Some(window.window.clone())
     });
-    if let Some(window) = window.filter(can_be_heard) {
+    if let Some(window) = window {
+        announce(window.upcast_ref(), words);
+    }
+}
+
+pub fn announce(window: &gtk::Widget, words: &str) {
+    if can_be_heard(window) {
         window.announce(words, gtk::AccessibleAnnouncementPriority::Medium);
     }
 }
