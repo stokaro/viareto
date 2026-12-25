@@ -1922,12 +1922,13 @@ mod windows {
     }
 
     /// Lets Axe.Windows look at the windows that are open now, if the tests
-    /// know where it is. The number of its findings.
-    fn audit(name: &str) -> usize {
+    /// know where it is, and says what it found. `cargo xtask gui-capture`
+    /// looks for these lines.
+    fn audit(name: &str) {
         let Some(axe) = std::env::var_os("VIARETO_AXE") else {
-            return 0;
+            return;
         };
-        let folder = Path::new(&axe).parent().expect("a folder").join("found");
+        let folder = Path::new(&axe).with_file_name("found");
         let output = Command::new(&axe)
             .args(["--processid", &std::process::id().to_string()])
             .args(["--scanid", name, "--verbosity", "verbose"])
@@ -1935,9 +1936,15 @@ mod windows {
             .arg(&folder)
             .output()
             .expect("Axe.Windows starts");
-        let said = String::from_utf8_lossy(&output.stdout);
-        println!("audit of {name}: {}\n{said}", output.status);
-        usize::from(!output.status.success())
+        if output.status.success() {
+            return;
+        }
+        println!("Axe.Windows, {name}: {}", output.status);
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            if !line.trim().is_empty() {
+                println!("Axe.Windows, {name}: {line}");
+            }
+        }
     }
 
     fn pictures(bench: &mut Bench, folder: &Path, look: &str) {
@@ -2019,12 +2026,16 @@ mod windows {
             }
             bench.open(surface, samples::content(surface));
             let form = bench.form();
+            // The panels for files belong to Windows.
+            let is_own = !matches!(dialog, Dialog::File(_));
             bench.update(form, Some(dialog));
             bench.probe.wait(Duration::from_millis(700));
             let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
             println!("{}", file.display());
             bench.probe.picture(surface, &file);
-            audit(&format!("dialog-{at}"));
+            if is_own {
+                audit(&format!("dialog-{at}"));
+            }
         }
         println!("scale {scale}");
     }

@@ -8,8 +8,8 @@ use windows_core::{IInspectable, Interface, Result};
 use crate::field::Buttons;
 use crate::native::winui::*;
 use crate::ui::{
-    Look, arrange, handler, has_focus, keep, label, mark, name, set_visible_text, text, tooltip,
-    xaml,
+    Look, arrange, handler, has_focus, keep, label, mark, name, set_visible_text, text, text_scale,
+    tooltip, xaml,
 };
 
 /// So many links show at once. The half says that there are more.
@@ -155,7 +155,7 @@ impl Line {
         let detail = label("", Look::Caption, Tone::Secondary)?;
         detail.SetTextWrapping(TextWrapping::NoWrap)?;
         detail.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
-        detail.SetMaxWidth(210.0)?;
+        detail.SetMaxWidth(210.0 * text_scale())?;
         detail.SetVerticalAlignment(VerticalAlignment::Center)?;
         // The check box says it.
         let hidden = AccessibilityView::Raw;

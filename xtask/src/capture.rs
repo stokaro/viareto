@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use crate::container::{self, Container, has_failed};
+use crate::runtime::{fetch, unpack};
 use crate::{Result, cargo_command, git, package, read, target_folder};
 
 /// The desktops for Linux, the name of each in a picture, and where it runs.
@@ -16,6 +17,13 @@ const DESKTOPS: [(&str, &str, &str); 2] = [
     ("plasma", "linux-kde", "ubuntu:26.04"),
 ];
 const SCRIPT: (&str, &str) = ("capture.sh", include_str!("package/capture.sh"));
+
+/// It looks at the windows on Windows as a program for people with
+/// disabilities does.
+const AXE: &str = "2.4.2";
+const AXE_SHA256: &str = "aeca43f41c89b3ffb1db84011539e609ecd7cb3badd6e78fada2ada327d10a64";
+/// The start of a line in what the tests say.
+const FOUND: &str = "Axe.Windows, ";
 
 /// The pictures of one system.
 struct Taken {
@@ -41,14 +49,20 @@ pub fn capture(root: &Path) -> Result<()> {
         "revision": git(root, &["rev-parse", "HEAD"])?,
         "dirty": !git(root, &["status", "--porcelain"])?.is_empty(),
     });
+    let mut found = Vec::new();
     for taken in taken {
+        let lines = taken.said.lines().filter(|line| line.starts_with(FOUND));
+        found.extend(lines.map(str::to_owned));
         let list = list(&taken, &origin, &folder)?;
         let count = list["pictures"].as_array().map_or(0, Vec::len);
         let file = folder.join(format!("{}.json", taken.name));
         fs::write(&file, serde_json::to_string_pretty(&list)? + "\n")?;
         println!("{}: {count} pictures, {}", taken.system, file.display());
     }
-    Ok(())
+    match found.is_empty() {
+        true => Ok(()),
+        false => Err(found.join("\n").into()),
+    }
 }
 
 fn is_for_tests() -> bool {
@@ -57,6 +71,10 @@ fn is_for_tests() -> bool {
 
 /// Runs the test of a shell that takes pictures, and returns what it prints.
 fn test(root: &Path, package: &str, name: &str, arguments: &[&str]) -> Result<String> {
+    read(&mut test_command(root, package, name, arguments))
+}
+
+fn test_command(root: &Path, package: &str, name: &str, arguments: &[&str]) -> Command {
     let mut command = cargo_command();
     command
         .current_dir(root)
@@ -64,7 +82,33 @@ fn test(root: &Path, package: &str, name: &str, arguments: &[&str]) -> Result<St
         .args(["--test", name, "--"])
         .args(arguments)
         .stderr(Stdio::inherit());
-    read(&mut command)
+    command
+}
+
+/// Brings Axe.Windows. Nothing of it goes into Viareto.
+fn axe(root: &Path) -> Result<PathBuf> {
+    let folder = target_folder(root).join("axe-windows").join(AXE);
+    let program = folder.join("AxeWindowsCLI.exe");
+    if program.is_file() {
+        return Ok(program);
+    }
+    // The name appears only when everything is there.
+    let work = folder.with_extension("new");
+    for old in [&work, &folder] {
+        if old.exists() {
+            fs::remove_dir_all(old)?;
+        }
+    }
+    fs::create_dir_all(&work)?;
+    let archive = work.join("axe.zip");
+    let link = format!(
+        "https://github.com/microsoft/axe-windows/releases/download/v{AXE}/AxeWindowsCLI-{AXE}.zip"
+    );
+    fetch(root, &link, AXE_SHA256, &archive)?;
+    unpack(root, &archive, &work, &[])?;
+    fs::remove_file(&archive)?;
+    fs::rename(&work, &folder)?;
+    Ok(program)
 }
 
 /// The windows are photographed where the user does not see them. Only the menu
@@ -104,13 +148,15 @@ fn on_windows(root: &Path, folder: &Path) -> Result<Taken> {
     let look = if is_dark { "dark" } else { "light" };
     let to = folder.display().to_string();
     let arguments = ["pictures", &to, look];
+    let mut command = test_command(root, "viareto-platform-windows", "shell", &arguments);
+    command.env("VIARETO_AXE", axe(root)?);
     Ok(Taken {
         name: format!("windows-{look}"),
         system: read(Command::new("cmd").args(["/c", "ver"]))?
             .trim()
             .to_owned(),
         desktop: None,
-        said: test(root, "viareto-platform-windows", "shell", &arguments)?,
+        said: read(&mut command)?,
     })
 }
 

@@ -530,7 +530,11 @@ impl Window {
                         Bottom: 24.0,
                     },
                 })?;
-                self.scroll.SetContent(&body.panel)?;
+                // Alone in the scrolling part it would be drawn too far to the
+                // right as soon as there is more room than it takes.
+                let whole = Grid::new()?;
+                whole.Children()?.Append(&body.panel)?;
+                self.scroll.SetContent(&whole)?;
                 self.scroll
                     .ChangeViewWithOptionalAnimation(None, Some(0.0), None, true)?;
                 self.body = Some(body);
