@@ -149,12 +149,12 @@ impl Diagnostics {
         let send = Button::new(SEND_TEST_LINK, "Send Test Link");
         let (tone, text, fix) = match &self.test {
             Test::None => (
-                Tone::Plain,
+                Tone::Secondary,
                 "Opens a link the way other apps do, and tells you whether it comes to Viareto. \
                  No browser opens.",
                 None,
             ),
-            Test::Running => (Tone::Plain, "The link is on its way…", None),
+            Test::Running => (Tone::Secondary, "The link is on its way…", None),
             Test::Done(finding) => (
                 tone(finding.verdict),
                 finding.text.as_str(),
@@ -213,7 +213,7 @@ const fn tone(verdict: Verdict) -> Tone {
     match verdict {
         Verdict::Passed => Tone::Success,
         Verdict::Failed => Tone::Error,
-        Verdict::NotApplicable => Tone::Plain,
+        Verdict::NotApplicable => Tone::Secondary,
         Verdict::Unknown => Tone::Info,
     }
 }

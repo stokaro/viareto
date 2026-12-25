@@ -44,7 +44,17 @@ $process = Get-Process viareto | Select-Object -First 1; $w = Wait-Window $proce
 function Texts($what) { foreach ($e in $w.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $c = $e.Current; if ($c.Name -and $c.Name -match $what -and $c.ControlType.ProgrammaticName -match "Text|Button|Group|Pane|ListItem") { "    $($c.ControlType.ProgrammaticName -replace 'ControlType.','') '$($c.Name)' $($c.AutomationId) $($c.FullDescription)" } } }
 Texts "."
 Press-Key $w "send-test-link"; Start-Sleep 6; Shoot-Window $w "tested"; Texts "test link|came from|The link"; Edges
-"== the application is not the default any more, the page has a button for it"; Start-Process "ms-settings:defaultapps"; Start-Sleep 5; Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+"== the page with a problem"
 Settings '{"schema_version":1,"primary":{"type":"browser","browser":"Gone"}}'; Start-Sleep 2; Press-Key $w "check-again"; Start-Sleep 4; Shoot-Window $w "problem"; Texts "problem|installed"
 Press-Key $w "fix/browsers"; Start-Sleep 3; Shoot-Window $w "browsers"
+"== a contrast theme"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Contrast {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct H { public int Size, Flags; public string Scheme; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SystemParametersInfo(uint what, uint size, ref H to, uint how);
+  public static bool On() { var h = new H(); h.Size = Marshal.SizeOf(typeof(H)); h.Flags = 1; h.Scheme = "High Contrast Black"; return SystemParametersInfo(0x43, (uint)h.Size, ref h, 2); }
+}
+"@
+Press-Key $w "diagnostics"; [Contrast]::On(); Start-Sleep 5; Shoot-Window $w "contrast"
 "== the program was moved away"; Quit; Move-Item $folder "$folder-moved"; Doctor "$folder-moved\viareto-cli.exe" @() $false

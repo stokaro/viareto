@@ -700,7 +700,7 @@ pub fn send_test_link(
         return finding(
             Verdict::Failed,
             format!(
-                "The system took the link, but it did not come to Viareto within {} seconds.",
+                "The link was sent, but it did not come to Viareto within {} seconds.",
                 PATIENCE.as_secs()
             ),
         );

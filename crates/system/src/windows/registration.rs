@@ -302,9 +302,14 @@ mod tests {
         // Without this value Windows does not offer Viareto to the user.
         registrar.write().unwrap();
         assert_eq!(look(&registrar), (Registered::Yes, true));
-        let apps = CURRENT_USER.options().read().write();
-        let apps = apps.open(format!(r"{root}\{APPS}")).unwrap();
-        apps.remove_value(NAME).unwrap();
+        CURRENT_USER
+            .options()
+            .read()
+            .write()
+            .open(format!(r"{root}\{APPS}"))
+            .unwrap()
+            .remove_value(NAME)
+            .unwrap();
         assert!(matches!(
             look(&registrar),
             (Registered::Broken(why), true) if why.contains("registry")
