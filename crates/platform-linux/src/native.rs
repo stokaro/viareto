@@ -35,6 +35,8 @@ pub enum Edge {
 /// one never does.
 #[derive(Clone, Copy)]
 pub enum Keyboard {
+    /// It gets no key.
+    Never = 0,
     /// At once, and nothing else has it as long as this lasts.
     Always = 1,
     /// As a window: a click elsewhere takes it away.

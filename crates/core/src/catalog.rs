@@ -48,6 +48,13 @@ pub const BEYOND: &[Feature] = &[
             ),
         ],
     },
+    Feature {
+        key: "settings.diagnostics",
+        area: Area::Settings,
+        title: "Find out why links do not arrive",
+        reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
+        platforms: everywhere(shared(55)),
+    },
 ];
 
 pub const FEATURES: &[Feature] = &[

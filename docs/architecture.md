@@ -20,7 +20,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/ui-model` | `viareto-ui-model` | MIT | Every window and menu as data, and what the user did as events. No dependencies |
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
-| `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals |
+| `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
@@ -190,6 +190,8 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Desktop keys | Ask a desktop that assigns the keys itself for shortcuts that work in every app, and hear of each press. Only Wayland needs it; elsewhere the shell takes the keys from the system |
 | Network | Follow a redirect of a shortened link, with a deadline |
 | Script engine | Run a transformation script with a deadline. `viareto-script` implements it on every platform; [scripts.md](scripts.md) says what a script gets |
+| Surroundings | Whether the running application takes links, and whether the desktop lets it place the picker at the pointer |
+| Trials | Announce a test link, notice its arrival in another process and wait for that |
 | Clock | The time for deadlines |
 | Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
@@ -198,6 +200,14 @@ The core asks the operating system through traits it defines, and `viareto-syste
 [rules.md](rules.md) has the order of a decision, the matchers and the fallback.
 
 A port returns "not available on this system" as a value, not as an error, and the ledger says the same. The CLI uses the ports directly; the desktop application uses them through the core.
+
+## The checks
+
+`viareto_core::checks` looks at everything that a link needs on its way, for the page Diagnostics of the settings and for `viareto-cli doctor`. It uses the ports and nothing else, so it asks the system the same questions as a click. A port with a new way to fail needs a check: the test `every_port_has_a_check_or_a_reason` reads the names of the ports and wants each of them in the table `PORTS`, with its checks or with the reason why there is none. Notifications have no check, because Viareto sends none.
+
+A finding has one of four verdicts: passed, failed, not applicable on this platform, and unknown when the system gave no answer. Only a failed one counts as a problem. The checks change nothing and open nothing. One of them connects to the running application the way a click does and stops before the step that hands the link over.
+
+The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761#section-6.4) keeps `.invalid` for names that never exist, so the link leads nowhere if a browser gets it all the same. The sender puts a file with the number into the folder of the hand-over, opens the link through the system and waits up to ten seconds. A link that takes longer still opens nowhere, because the file stays until the next test or the end of the application. The process that receives a click takes a link with an announced number out of it before the rules, writes the source app into the file and opens nothing. A link of this kind that nobody announced is an ordinary link.
 
 ## Native presentation boundary
 

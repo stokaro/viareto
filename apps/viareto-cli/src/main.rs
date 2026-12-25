@@ -9,6 +9,7 @@ mod completions;
 mod configuration;
 mod context;
 mod default_browser;
+mod doctor;
 mod ledger;
 mod links;
 mod opening;
@@ -360,11 +361,20 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         name: "doctor",
-        about: "What this build can do on this system",
-        details: "",
+        about: "Find out why links do not arrive or do not open as they should",
+        details: "Looks at everything that a link needs on its way, changes nothing and opens no browser.\n\
+                  The exit status is 1 when a check fails. With --test-link it also opens a link the way\n\
+                  other apps do. Viareto knows this link again, and no browser opens.",
         operands: Operands::None,
-        options: &[JSON],
-        run: ledger::doctor,
+        options: &[
+            Opt {
+                name: "--test-link",
+                value: None,
+                about: "Send a link through the system and wait until Viareto has it",
+            },
+            JSON,
+        ],
+        run: doctor::examine,
     },
 ];
 

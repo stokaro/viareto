@@ -122,6 +122,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::History => "document-open-recent-symbolic",
         Symbol::Log => "text-x-generic-symbolic",
         Symbol::Settings => "emblem-system-symbolic",
+        Symbol::Diagnostics => "help-contents-symbolic",
         Symbol::Advanced => "preferences-other-symbolic",
         Symbol::Info => "dialog-information-symbolic",
         Symbol::Success => "object-select-symbolic",

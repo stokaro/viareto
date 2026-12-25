@@ -10,7 +10,9 @@
 //! upper edge stays, so that a further link moves no entry away from under the
 //! pointer.
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
@@ -235,7 +237,7 @@ fn loosen(layer: &Layer) {
     }
 }
 
-/// Hyprland gives the keyboard to the window below the pointer as soon as the
+/// Sway, niri, labwc and Hyprland give the keyboard to a window as soon as the
 /// picker lets go of it. There the picker has it until the answer.
 fn holds(layer: &Layer) -> bool {
     let slipped = with(|state| {
@@ -272,6 +274,36 @@ fn closed() {
         Some(false) => act(SURFACE, Action::Dismissed),
         None => {}
     }
+}
+
+/// Asks for the keyboard after a click on a link. `KWin` gives it to a surface
+/// on the screen only when that wanted none in the frame before.
+fn ask(layer: &Layer, window: &adw::Window) {
+    let has_keyboard = with(|state| state.picker.as_ref().map(|panel| panel.has_keyboard));
+    let clock = window.frame_clock().filter(|_| window.is_visible());
+    let Some(clock) = clock.filter(|_| has_keyboard == Some(false)) else {
+        layer.set_keyboard(Keyboard::Always);
+        return;
+    };
+    layer.set_keyboard(Keyboard::Never);
+    window.queue_draw();
+    let drawn = Rc::new(Cell::new(None));
+    let handler = Rc::clone(&drawn);
+    let window = window.downgrade();
+    drawn.set(Some(clock.connect_after_paint(move |clock| {
+        if let Some(handler) = handler.take() {
+            clock.disconnect(handler);
+        }
+        let layer = with(|state| {
+            let panel = state.picker.as_ref()?;
+            panel.frame.as_ref()?;
+            let is_same = window.upgrade().is_some_and(|it| it == panel.window);
+            panel.layer.clone().filter(|_| is_same)
+        });
+        if let Some(layer) = layer {
+            layer.set_keyboard(Keyboard::Always);
+        }
+    })));
 }
 
 /// Asks for the keyboard for a surface of a layer that has none.
@@ -620,7 +652,7 @@ fn present_layer(wants_keyboard: bool) -> bool {
         return false;
     };
     if wants_keyboard {
-        layer.set_keyboard(Keyboard::Always);
+        ask(&layer, &window);
         window.set_focus_visible(true);
     }
     if !is_open {

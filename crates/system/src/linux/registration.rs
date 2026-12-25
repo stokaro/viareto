@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use viareto_core::browsers;
-use viareto_core::ports::{Availability, DefaultBrowser, NextStep, PortError, Registration};
+use viareto_core::ports::{
+    Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
+};
 use viareto_core::target::AppId;
 
 use super::System;
@@ -250,8 +252,13 @@ fn run(tool: &str, arguments: &[impl AsRef<OsStr>]) {
 /// Calls the session bus itself. `gdbus` belongs to the library through which
 /// the desktops open links.
 pub(super) fn ask_bus(method: &str, arguments: &[&str]) -> Option<String> {
+    ask_bus_for("3", method, arguments)
+}
+
+/// The same, and waits no more than this many seconds.
+fn ask_bus_for(seconds: &str, method: &str, arguments: &[&str]) -> Option<String> {
     let answer = Command::new("gdbus")
-        .args(["call", "--session", "--timeout", "3"])
+        .args(["call", "--session", "--timeout", seconds])
         .args(["--dest", "org.freedesktop.DBus"])
         .args(["--object-path", "/org/freedesktop/DBus"])
         .args(["--method", &format!("org.freedesktop.DBus.{method}")])
@@ -265,10 +272,22 @@ pub(super) fn ask_bus(method: &str, arguments: &[&str]) -> Option<String> {
 }
 
 fn bus_knows_viareto() -> bool {
-    ask_bus("ReloadConfig", &[]).is_some()
-        && ask_bus("ListActivatableNames", &[])
-            .is_some_and(|names| names.contains(&format!("'{NAME}'")))
+    ask_bus("ReloadConfig", &[]).is_some() && bus_starts_viareto() == Some(true)
 }
+
+/// Whether the bus can start Viareto, as it is set up now. `None` without an
+/// answer.
+fn bus_starts_viareto() -> Option<bool> {
+    let names = ask_bus_for("1", "ListActivatableNames", &[])?;
+    Some(names.contains(&format!("'{NAME}'")))
+}
+
+/// Inside a Flatpak nobody sees what the desktop knows.
+fn is_sandboxed() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
+
+const SANDBOX: &str = "the Flatpak sandbox hides it";
 
 /// Whether a program that the bus starts finds the display of this session.
 /// Nobody can ask the bus for its variables, so it starts a small program that
@@ -347,8 +366,36 @@ impl Registration for Registrar {
         Ok(Availability::Available(self.current()))
     }
 
+    fn registered(&self) -> Result<Availability<Registered>, PortError> {
+        if is_sandboxed() {
+            return Ok(Availability::unavailable(SANDBOX));
+        }
+        let entries = self.system.entries().into_iter();
+        let mut own = entries.filter(|(id, _, entry)| id == NAME && !entry.hidden);
+        let Some((_, _, entry)) = own.next() else {
+            return Ok(Availability::Available(Registered::No));
+        };
+        let program = entry.exec.first().map(String::as_str).unwrap_or_default();
+        let state = if self.system.program(program).is_none() {
+            Registered::Broken(format!("{program} is gone"))
+        } else if entry.is_on_the_bus && self.use_tools && bus_starts_viareto() == Some(false) {
+            Registered::Broken("the session bus does not know how to start it".to_owned())
+        } else {
+            Registered::Yes
+        };
+        Ok(Availability::Available(state))
+    }
+
+    fn takes_own_links(&self) -> Result<Availability<bool>, PortError> {
+        if is_sandboxed() {
+            return Ok(Availability::unavailable(SANDBOX));
+        }
+        let app = self.system.default_app(OWN);
+        Ok(Availability::Available(app.as_deref() == Some(NAME)))
+    }
+
     fn request(&self) -> Result<NextStep, PortError> {
-        if Path::new("/.flatpak-info").exists() {
+        if is_sandboxed() {
             return Ok(NextStep::Command(format!(
                 "xdg-settings set default-web-browser {ENTRY}"
             )));
@@ -570,6 +617,28 @@ mod tests {
                 .join(ENTRY)
                 .exists()
         );
+    }
+
+    #[test]
+    fn a_broken_registration_is_noticed() {
+        let Desk { registrar, .. } = desk();
+        let look = || {
+            let registered = registrar.registered().unwrap().available().unwrap();
+            let own_links = registrar.takes_own_links().unwrap().available().unwrap();
+            (registered, own_links)
+        };
+        assert_eq!(look(), (Registered::No, false));
+        fs::set_permissions(&registrar.program, PermissionsExt::from_mode(0o755)).unwrap();
+        registrar.request().unwrap();
+        assert_eq!(look(), (Registered::Yes, true));
+        // Somebody has moved the program away.
+        fs::remove_file(&registrar.program).unwrap();
+        let (Registered::Broken(why), _) = look() else {
+            panic!("{:?}", look());
+        };
+        assert!(why.ends_with("My Viareto/viareto is gone"), "{why}");
+        registrar.remove(None).unwrap();
+        assert_eq!(look(), (Registered::No, false));
     }
 
     #[test]

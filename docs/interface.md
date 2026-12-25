@@ -106,7 +106,7 @@ The user can hide the icon in the menu bar or the tray. Starting Viareto again t
 
 ## The settings window
 
-The window has the pages General, Browsers, Picker, Links, Apps, Rules, Shortcuts and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the size of each window where the system does not: a shell reports it when the window closes or another one comes to the front, and gets it back at the next start. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
+The window has the pages General, Browsers, Picker, Links, Apps, Rules, Shortcuts, Diagnostics and Advanced. A change applies at once; there is no button to save. The application remembers the page that was open last, and the size of each window where the system does not: a shell reports it when the window closes or another one comes to the front, and gets it back at the next start. A row is there only when the ledger says that the platform can have the feature, and a setting without a row fails a test in `options.rs` unless it is listed there with the issue that adds it.
 
 On Windows and Linux the window has a search, as the settings of these systems have one. It finds a row by the words of its label, of its section and of its page, and by other words that the description has for it. The text of the search stays in the shell: the application hears of nothing until the user chooses a row, which counts as the choice of its page. The shell then scrolls to the row and gives it the keyboard. A window with a toolbar of panes has no search on macOS, so there is none.
 
@@ -123,6 +123,16 @@ The order of a list changes by drag, with Option (Alt on Linux and Windows) and 
 Viareto has no place in the Dock and so no visible menu bar on macOS. It has a main menu all the same, because the shortcuts of a window come from there: without it, Command+V would not paste. The menu is never on the screen.
 
 A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top. After "Run" in the script editor, the answer can be below the edge of the window. The description then names the rows of the answer in `reveal`, and the shell scrolls as little as it takes to show them. The keyboard stays where it is.
+
+## The diagnostics
+
+The page answers why links do not arrive or profiles are missing. It has the same checks as `viareto-cli doctor`, and [architecture.md](architecture.md#the-checks) says what they look at. They run in the background each time the page opens, after a change of the default browser or of the start at login, and with "Check Again". An answer that is older than the last question is dropped.
+
+A problem stands at the top with a sentence that says what is wrong and, where Viareto can lead the user there, a button for the way out. Without a button the sentence names the step. What passed, what the platform does not have and what the system did not answer stand below, under "Other Checks". A setting that the user may want as it is, such as no start at login, has a button there and does not count as a problem.
+
+"Send Test Link" opens a link through the system, as another app does. It comes back to Viareto and opens nowhere, and the page then says which app the system named as its source. When Viareto is not the default browser, nothing is sent, because another browser would open the link.
+
+The result of a button is said to a screen reader. The checks that run by themselves are silent.
 
 ## The shortcuts
 

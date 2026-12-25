@@ -214,7 +214,24 @@ pub fn prepare(report: impl Fn(Signal) + 'static) -> Result<adw::Application, No
 }
 
 pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
-    let app = prepare(signals)?;
+    // Another thread takes links by now, and the signal must not end the program
+    // before they are open. The main loop reads it.
+    let ends = [SIGTERM, SIGINT].map(|signal| {
+        glib_unix::unix_signal_add_local(signal, || {
+            report(Signal::Ending);
+            glib::ControlFlow::Continue
+        })
+    });
+    let app = match prepare(signals) {
+        Ok(app) => app,
+        Err(error) => {
+            // There will be no main loop.
+            for end in ends {
+                end.remove();
+            }
+            return Err(error);
+        }
+    };
     app.connect_activate(|app| {
         let hold = app.hold();
         let panel = Panel::new(app);
@@ -227,12 +244,6 @@ pub fn run(signals: impl Fn(Signal) + 'static) -> Result<(), NoDisplay> {
         let name = bus::offer();
         with(|state| state.name = name);
     });
-    for signal in [SIGTERM, SIGINT] {
-        glib_unix::unix_signal_add_local(signal, || {
-            report(Signal::Ending);
-            glib::ControlFlow::Continue
-        });
-    }
     app.run_with_args::<&str>(&[]);
     // The windows go while GTK is still there.
     drop(with(|state| {

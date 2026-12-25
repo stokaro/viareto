@@ -215,6 +215,31 @@ mod with_a_fake_browser {
         }
     }
 
+    /// The one who waits for it is another process.
+    #[test]
+    fn a_test_link_is_noted_and_opens_nowhere() {
+        use viareto_core::ports::Trials as _;
+
+        let desk = Desk::new(SETTINGS);
+        let sender = viareto_system::Surroundings::at(&desk.at("run"));
+        let mut resident = None;
+        for count in 1..=2 {
+            let trial = sender.begin().unwrap();
+            let output = desk
+                .command(&["--open-link", trial.link().as_str(), "https://a.example/"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(sender.wait(&trial, Duration::from_secs(20)).is_some());
+            sender.end(&trial);
+            let mut links = desk.wait_for(count * 2);
+            links.retain(|line| line != "token=");
+            assert_eq!(links, vec!["https://a.example/"; count]);
+            // Then the same with the running application.
+            resident.get_or_insert_with(|| stay(&desk));
+        }
+    }
+
     /// Nobody could look at the rules first, and a browser would show their
     /// text.
     #[test]
@@ -361,8 +386,12 @@ mod with_a_fake_browser {
             let desk = Desk::new(SETTINGS);
             let mut resident = wait_for_resident(&desk, desk.command_on_screen(&["--resident"]));
             let link = |index| format!("https://a.example/{round}/{index}");
+            // This one is answered when the application has started. Before
+            // that the signal would end it at once.
+            let first = desk.command(&["--open-link", &link(0)]).output().unwrap();
+            assert!(first.status.success(), "{first:?}");
             let mut clicks = Vec::new();
-            for index in 0..30 {
+            for index in 1..30 {
                 let mut click = desk.command(&["--open-link", &link(index)]);
                 clicks.push(click.spawn().unwrap());
                 if index == 10 {
@@ -461,6 +490,9 @@ mod with_a_fake_browser {
             assert!(std::env::var_os("CI").is_none(), "CI needs Sway");
             return;
         };
+        // Some versions of Sway end when a normal window comes while there is no
+        // output, and the welcome window would be one.
+        fs::write(desk.at("memory.json"), r#"{ "welcomed": true }"#).unwrap();
         let mut command = desk.command_on_screen(&["--resident"]);
         command
             .env("XDG_RUNTIME_DIR", &compositor.runtime)

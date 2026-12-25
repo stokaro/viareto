@@ -34,7 +34,7 @@ Viareto asks the compositor at the start whether it has layer-shell. Where it do
 
 - The surface is in the layer `overlay`, above fullscreen windows. Its name is `viareto-picker`, for the rules of a compositor.
 - Nobody may ask Wayland where the pointer is. A surface learns it when the pointer enters it. So a surface called `viareto-pointer` covers every output until the compositor tells, but not longer than 40 ms after it has been drawn. It has no color that anybody could see.
-- After a click the picker asks for the keyboard with the mode `exclusive`, and changes to `on-demand` as soon as it has it, so that the user can leave it for another window. For a link that nobody clicked it asks for none.
+- After a click the picker asks for the keyboard with the mode `exclusive`, and changes to `on-demand` as soon as it has it, so that the user can leave it for another window. Sway, niri, labwc and Hyprland take the keyboard away at that moment. There the picker asks again and keeps it until the answer. For a link that nobody clicked it asks for none.
 - The surface closes when its output goes. The question then appears on another output, or waits until there is one.
 - A link that opens by a rule shows no surface. Viareto could learn the held keys from one that takes the keyboard for a moment. The window that the user works in would lose the focus for that moment with each link: menus close, and some apps save or hide. So the key for the alternative browser still does nothing on Wayland.
 

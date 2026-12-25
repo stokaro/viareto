@@ -843,6 +843,7 @@ mod mac {
             "picker",
             "links",
             "shortcuts",
+            "diagnostics",
             "advanced",
         ] {
             bench.settings(page, |_| {});

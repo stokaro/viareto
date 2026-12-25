@@ -460,15 +460,17 @@ GNOME had no program left that it waited for after the link had opened, so the p
 
 Tried on 25 December 2026 with Viareto itself. The window with the link filled the screen, and a browser ran behind it.
 
-| | KWin 6.3.6, 6.6.7 | Sway 1.10, 1.12 | niri 26.04 | labwc 0.20.2 | COSMIC 1.12 | Hyprland HYPRV |
+| | KWin 6.3.6, 6.6.7 | Sway 1.10, 1.12 | niri 26.04 | labwc 0.20.2 | COSMIC 1.12 | Hyprland 0.57.2 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Place | at the pointer | middle | at the pointer | at the pointer | middle | HYPRP |
-| Above the fullscreen window, which stays so | yes | yes | yes | yes | yes | HYPRA |
-| Has the keyboard after a click | yes | yes | yes | yes | yes | HYPRK |
-| Leaves the keyboard for a link that nobody clicked | yes | yes | yes | yes | yes | HYPRQ |
-| Gets it with a click on the picker | yes | yes | yes | yes | yes | HYPRC |
-| The browser comes to the front | yes | behind the fullscreen window | yes | yes | yes | HYPRB |
+| Place | at the pointer | middle | at the pointer | at the pointer | middle | at the pointer |
+| Above the fullscreen window, which stays so | yes | yes | yes | yes | yes | yes |
+| Has the keyboard after a click | yes | yes | yes | yes | yes | yes |
+| Leaves the keyboard for a link that nobody clicked | yes | yes | yes | yes | yes | yes |
+| Gets it with a click on the picker | yes | yes | yes | yes | yes | yes |
+| The browser comes to the front | yes | behind the fullscreen window | yes | yes | yes | a new window yes, one that ran before no |
 
+- Sway, niri, labwc and Hyprland take the keyboard from a surface at the moment when its mode changes from `exclusive` to `on-demand`, and give it to a window. KWin and COSMIC leave it there.
+- KWin gives the keyboard to a surface on the screen only when its mode changes from `none` to another one. From `on-demand` to `exclusive` nothing happens.
 - With 6.3.6, KWin in a window of Sway and without a graphics card, a surface above a fullscreen window was sometimes drawn only after the pointer had moved. The same happened with a surface of another program.
 - KWin 6.8 could not be tried: without a graphics card it ends as soon as somebody asks for a picture of the screen, also without Viareto.
 - GTK shows no window that has no color at all, so the surface that looks for the pointer has a color with an opacity of 0.5 percent. Without that, the pointer never enters it.

@@ -7,6 +7,7 @@ mod front;
 mod global_keys;
 mod kwin;
 mod login;
+mod picker;
 mod portal;
 mod purpose;
 mod registration;
@@ -57,6 +58,7 @@ const EARLY_FAILURE: Duration = Duration::from_millis(500);
 const EXPORTS: &[&str] = &["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"];
 
 pub use login::LoginItem;
+pub(crate) use picker::picker_place;
 pub use purpose::{Shared, start_resident};
 pub use registration::Registrar;
 

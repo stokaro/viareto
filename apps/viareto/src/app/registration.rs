@@ -74,7 +74,8 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
     rows
 }
 
-fn explanation(attempt: &Attempt, platform: Platform) -> &'static str {
+/// What the user has to do, after the last attempt.
+pub fn explanation(attempt: &Attempt, platform: Platform) -> &'static str {
     match (attempt, platform) {
         (Attempt::Command(_), _) => {
             "This desktop does not let an app change it. Run the command below in a terminal."

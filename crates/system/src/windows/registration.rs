@@ -8,7 +8,9 @@
 use std::path::PathBuf;
 
 use viareto_core::browsers;
-use viareto_core::ports::{Availability, DefaultBrowser, NextStep, PortError, Registration};
+use viareto_core::ports::{
+    Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
+};
 use viareto_core::target::AppId;
 use windows_registry::CURRENT_USER;
 
@@ -78,6 +80,14 @@ impl Registrar {
         }
     }
 
+    /// The system as Windows sees it, or the place of a test.
+    fn system(&self) -> System {
+        match self.root.strip_suffix('\\') {
+            Some(root) => System::in_key(root),
+            None => System::default(),
+        }
+    }
+
     fn set(&self, path: &str, name: &str, value: &str) -> Result<(), PortError> {
         CURRENT_USER
             .create(format!("{}{path}", self.root))
@@ -135,6 +145,23 @@ impl Registration for Registrar {
             https: is_viareto(&https),
             current: https,
         }))
+    }
+
+    fn registered(&self) -> Result<Availability<Registered>, PortError> {
+        let mut apps = self.system().registered().into_iter();
+        let own = apps.find(|app| browsers::is_own(&app.found.id));
+        Ok(Availability::Available(match own {
+            None => Registered::No,
+            Some(own) if own.found.path.is_file() => Registered::Yes,
+            Some(own) => Registered::Broken(format!("{} is gone", own.found.path.display())),
+        }))
+    }
+
+    fn takes_own_links(&self) -> Result<Availability<bool>, PortError> {
+        let program = self.system().own_program();
+        Ok(Availability::Available(
+            program.is_some_and(|program| program.is_file()),
+        ))
     }
 
     fn request(&self) -> Result<NextStep, PortError> {
@@ -247,9 +274,21 @@ mod tests {
         // Viareto never offers itself.
         assert!(system.browsers().unwrap().is_empty());
 
+        let look = |registrar: &Registrar| {
+            let registered = registrar.registered().unwrap().available().unwrap();
+            let own_links = registrar.takes_own_links().unwrap().available().unwrap();
+            (registered, own_links)
+        };
+        assert_eq!(look(&registrar), (Registered::Yes, true));
+        let gone = Registrar::in_key(r"C:\gone\viareto.exe".into(), &root);
+        gone.write().unwrap();
+        let why = r"C:\gone\viareto.exe is gone".to_owned();
+        assert_eq!(look(&registrar), (Registered::Broken(why), false));
+
         registrar.write().unwrap();
         registrar.delete().unwrap();
         assert!(system.registered().is_empty());
+        assert_eq!(look(&registrar), (Registered::No, false));
         for path in OWN_KEYS {
             assert!(
                 CURRENT_USER.open(format!(r"{root}\{path}")).is_err(),

@@ -27,6 +27,8 @@ pub struct Entry {
     pub categories: Vec<String>,
     /// The class of the app's windows under X11.
     pub window_class: Option<String>,
+    /// The desktop starts the app over the session bus, not with its command.
+    pub is_on_the_bus: bool,
 }
 
 impl Entry {
@@ -88,6 +90,7 @@ impl Entry {
             mime_types: list("MimeType"),
             categories: list("Categories"),
             window_class: text("StartupWMClass"),
+            is_on_the_bus: is_set("DBusActivatable"),
         })
     }
 

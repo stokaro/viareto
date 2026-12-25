@@ -12,6 +12,7 @@
 
 mod asking;
 mod automation;
+mod diagnostics;
 mod each;
 mod editor;
 mod history;
@@ -32,6 +33,7 @@ mod welcome;
 use std::path::PathBuf;
 
 use asking::Asked;
+use viareto_core::checks::Finding;
 use viareto_core::copied;
 use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
@@ -413,6 +415,8 @@ impl<S: Store> App<S> {
                 self.draw_script();
             }
             Outcome::RulesRead(result) => self.rules_read(result),
+            Outcome::Examined { findings, number } => self.examined(number, findings),
+            Outcome::Tested(finding) => self.tested(finding),
             Outcome::RulesWritten(Ok(())) => {}
             Outcome::RulesWritten(Err(problem)) => {
                 self.rules_failed("The rules were not exported", problem);
@@ -794,6 +798,41 @@ impl<S: Store> App<S> {
         }
         self.show_options_again();
         self.watch();
+        self.examine();
+    }
+
+    /// Examines everything that a link needs, while the page with the results
+    /// is open.
+    fn examine(&mut self) {
+        if self.leaving {
+            return;
+        }
+        if let Some((window, _)) = &mut self.options
+            && window.page() == diagnostics::DIAGNOSTICS
+        {
+            let number = window.diagnostics.begin();
+            let settings = Box::new(self.file.settings().clone());
+            self.start(Job::Examine { settings, number });
+        }
+    }
+
+    fn examined(&mut self, number: usize, findings: Vec<Finding>) {
+        let Some((window, _)) = &mut self.options else {
+            return;
+        };
+        let words = window.diagnostics.examined(number, findings);
+        self.draw_options();
+        self.effects
+            .extend(words.map(|words| Effect::Say(Surface::Settings, words)));
+    }
+
+    fn tested(&mut self, finding: Finding) {
+        let Some((window, _)) = &mut self.options else {
+            return;
+        };
+        let words = window.diagnostics.tested(finding);
+        self.draw_options();
+        self.effects.push(Effect::Say(Surface::Settings, words));
     }
 
     /// Draws the window if something in it has changed. Returns whether it
@@ -882,6 +921,14 @@ impl<S: Store> App<S> {
             options::Wish::ChooseKeys => {
                 let wish = self.shortcuts.choose();
                 self.effects.extend(wish.map(Effect::AskDesktop));
+            }
+            options::Wish::Examine => {
+                self.refresh();
+                self.examine();
+            }
+            options::Wish::SendTestLink => {
+                let settings = Box::new(self.settings().clone());
+                self.start(Job::SendTestLink(settings));
             }
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
@@ -1449,6 +1496,7 @@ impl<S: Store> App<S> {
                 self.look();
             }
         }
+        self.examine();
         self.draw_windows();
     }
 
@@ -1475,6 +1523,7 @@ impl<S: Store> App<S> {
             Err(problem) => self.not_claimed(problem),
         }
         self.start(Job::LookAtDefault);
+        self.examine();
         self.draw_windows();
     }
 
@@ -1500,7 +1549,11 @@ impl<S: Store> App<S> {
         } else if let Some(problem) = unclaimed {
             self.tell(format!("Viareto is not the default browser: {problem}"));
         }
+        let has_changed = self.seen.standing != standing;
         self.seen.standing = standing;
+        if has_changed {
+            self.examine();
+        }
         self.draw_tray();
         self.draw_windows();
         self.watch();

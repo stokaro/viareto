@@ -3,13 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
+use viareto_core::checks::{self, Finding, Patient};
 use viareto_core::copied;
 use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, Files, Guesses, HeldKeys, NextStep, Place, Ports,
-    Registration, SourceApps, Startup,
+    Registration, SourceApps, Startup, Store, Surroundings, Trials,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Opened, Question, Report, Router};
@@ -20,6 +21,7 @@ use viareto_core::script::{self, Ran};
 use viareto_core::services::{SERVICES, Service};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, OpenOptions, Target};
+use viareto_core::trial;
 
 /// Links on their way in, with what the system said about them.
 #[derive(Clone, Debug)]
@@ -236,6 +238,14 @@ pub enum Job {
         link: Link,
         source: Option<SourceApp>,
     },
+    /// Does the checks that change nothing.
+    Examine {
+        settings: Box<Settings>,
+        /// Comes back with the answer.
+        number: usize,
+    },
+    /// Opens a link the way other apps do, and waits until it comes back.
+    SendTestLink(Box<Settings>),
     /// Reads a file with rules.
     ReadRules(PathBuf),
     /// Writes the rules into a file.
@@ -272,6 +282,12 @@ pub enum Outcome {
     },
     Automations(Availability<Vec<String>>),
     Tried(Ran),
+    Examined {
+        findings: Vec<Finding>,
+        number: usize,
+    },
+    /// What became of the test link.
+    Tested(Finding),
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
     /// Nothing to report but a problem.
@@ -332,9 +348,29 @@ pub struct Desk<'a> {
     pub startup: &'a dyn Startup,
     pub keys: &'a dyn HeldKeys,
     pub source_apps: &'a dyn SourceApps,
+    pub store: &'a dyn Store,
+    pub surroundings: &'a dyn Surroundings,
+    pub trials: &'a dyn Trials,
     pub platform: Platform,
     /// Gets what happens to the links of a job that is logged.
     pub listener: &'a dyn Listener,
+}
+
+impl<'a> Desk<'a> {
+    fn patient(self, settings: &'a Settings) -> Patient<'a> {
+        Patient {
+            settings,
+            store: self.store,
+            catalog: self.ports.catalog,
+            registration: self.registration,
+            startup: self.startup,
+            sources: self.source_apps,
+            keys: self.keys,
+            clipboard: self.clipboard,
+            surroundings: self.surroundings,
+            platform: self.platform,
+        }
+    }
 }
 
 /// Does one job.
@@ -344,16 +380,19 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
         Job::Look { apps } => Outcome::Seen(look(apps, desk)),
         Job::LookAtDefault => Outcome::Default(standing(desk)),
         Job::Route {
-            arrival,
+            mut arrival,
             settings,
             logged,
-        } => Outcome::Routed(route(
-            arrival,
-            &settings,
-            desk.ports,
-            desk.platform,
-            listener(logged),
-        )),
+        } => {
+            trial::take(&mut arrival.texts, &arrival.source, desk.trials);
+            Outcome::Routed(route(
+                arrival,
+                &settings,
+                desk.ports,
+                desk.platform,
+                listener(logged),
+            ))
+        }
         Job::Answer {
             question,
             chosen,
@@ -450,6 +489,15 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             link,
             source,
         } => Outcome::Tried(script::run(desk.ports, &script, &link, source.as_ref())),
+        Job::Examine { settings, number } => Outcome::Examined {
+            findings: checks::examine(desk.patient(&settings)),
+            number,
+        },
+        Job::SendTestLink(settings) => Outcome::Tested(checks::send_test_link(
+            desk.patient(&settings),
+            desk.ports.launcher,
+            desk.trials,
+        )),
         Job::ReadRules(path) => Outcome::RulesRead(read_rules(&path, desk.files)),
         Job::WriteRules { path, rules } => Outcome::RulesWritten(
             desk.files
