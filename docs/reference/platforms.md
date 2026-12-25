@@ -417,6 +417,7 @@ When the session ends, every window gets `WM_QUERYENDSESSION` and then `WM_ENDSE
 
 - `org.freedesktop.Notifications` shows notices and reports the buttons with `ActionInvoked`. The service gives a token for the window to open just before, with `ActivationToken`. Without `actions` in its capabilities it has no buttons, and with `body-markup` the text needs its characters escaped. <https://specifications.freedesktop.org/notification/latest/>
 - GNOME shows the buttons when the pointer is on the notice. GNOME and Plasma forward the token, and the settings of Viareto then opened with the keyboard. Observed with GNOME 51.2 and Plasma 6.6.7 on 25 December 2026.
+- A notice can name an older one in `replaces_id`. When the older one has left the screen and is only in the list, Plasma puts the new one into the list too and does not show it. GNOME shows it. Observed with Plasma 6.6.7 and GNOME 51.2 on 25 December 2026. Viareto closes the older one and sends a new one.
 
 ## Installing on Windows
 

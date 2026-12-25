@@ -29,7 +29,7 @@ jobs:
           cache-on-failure: true
       - run: cargo xtask package
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/went.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/toasts.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
