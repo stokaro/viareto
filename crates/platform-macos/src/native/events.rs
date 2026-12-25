@@ -14,7 +14,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
+    NSApplication, NSApplicationActivationOptions, NSApplicationDelegate,
+    NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
     NSMenuItem, NSPasteboard, NSRunningApplication, NSUserActivityRestoring, NSWorkspace,
     NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
 };
@@ -56,6 +57,8 @@ pub struct Front {
     other: Option<Retained<NSRunningApplication>>,
     /// Since when Viareto itself is in front.
     own: Option<Instant>,
+    /// When a link came that the user does not wait for.
+    unasked: Option<Instant>,
 }
 
 define_class!(
@@ -255,11 +258,31 @@ impl Delegate {
         let mut front = self.ivars().borrow_mut();
         if app == NSRunningApplication::currentApplication() {
             front.own.get_or_insert_with(Instant::now);
+            let is_for_link = front.unasked.is_some_and(|since| since.elapsed() < COMING);
+            drop(front);
+            if is_for_link {
+                self.give_back();
+            }
         } else {
             *front = Front {
                 other: Some(app),
-                own: None,
+                ..Front::default()
             };
+        }
+    }
+
+    /// The system brings Viareto to the front for every link, and the keyboard
+    /// comes with it. The user of another app goes on typing there, so that app
+    /// gets it back, unless a window of Viareto had it already.
+    fn give_back(&self) {
+        let app = NSApplication::sharedApplication(self.mtm());
+        if !app.isActive() || app.keyWindow().is_some() {
+            return;
+        }
+        let other = self.ivars().borrow().other.clone();
+        if let Some(other) = other {
+            let done = other.activateWithOptions(NSApplicationActivationOptions::empty());
+            eprintln!("given back to {:?}: {done}", other.localizedName());
         }
     }
 
@@ -280,24 +303,53 @@ impl Delegate {
             path.ancestors()
                 .any(|folder| folder.ends_with(crate::share::BUNDLE))
         });
+        let clicked = is_shared || process.is_some_and(|process| self.is_awaited(process));
+        let sender = if is_shared {
+            self.in_front()
+        } else {
+            self.sender(process)
+        };
+        let about = process.and_then(about);
+        eprintln!(
+            "arrived from {process:?} {:?}, parent {:?}, terminal {:?}, front {:?} own {:?}, clicked {clicked}, active {}",
+            process.and_then(program),
+            about.map(|it| it.pbi_ppid),
+            about.map(|it| (it.e_tdev, it.e_tpgid, it.pbi_pgid)),
+            self.ivars().borrow().other.as_ref().and_then(|app| app.localizedName()),
+            self.ivars().borrow().own.map(|own| own.elapsed()),
+            NSApplication::sharedApplication(self.mtm()).isActive(),
+        );
+        if !clicked {
+            self.ivars().borrow_mut().unasked = Some(Instant::now());
+            self.give_back();
+        }
         Arrived {
-            sender: if is_shared {
-                self.in_front()
-            } else {
-                self.sender(process)
-            },
-            clicked: is_shared || process.is_some_and(|process| self.is_in_front(process)),
+            sender,
+            clicked,
             ..Arrived::default()
         }
     }
 
-    /// Whether the user is at work in the app of this process. A command that
-    /// a program runs is not that app, even in the terminal in front.
-    fn is_in_front(&self, process: i32) -> bool {
+    /// Whether the user waits for what this process opens. It is the app in
+    /// front then, a helper from its bundle, or a command that they gave in a
+    /// terminal. A command that another program runs is none of these, even
+    /// when that program runs in the terminal in front.
+    fn is_awaited(&self, process: i32) -> bool {
         let front = self.ivars().borrow();
         let is_coming = front.own.is_none_or(|since| since.elapsed() < COMING);
-        let other = front.other.as_ref().filter(|_| is_coming);
-        other.is_some_and(|app| app.processIdentifier() == process)
+        let Some(front) = front.other.as_ref().filter(|_| is_coming) else {
+            return false;
+        };
+        if front.processIdentifier() == process {
+            return true;
+        }
+        let bundle = front.bundleURL().and_then(|url| url.path());
+        let is_inside = |bundle: &str| program(process).is_some_and(|it| it.starts_with(bundle));
+        if bundle.is_some_and(|bundle| is_inside(&bundle.to_string())) {
+            return true;
+        }
+        about(process).is_some_and(|it| has_terminal(&it))
+            && is_below(process, front.processIdentifier())
     }
 
     /// The user has chosen a service of Viareto in another app.
@@ -390,8 +442,38 @@ fn named(app: &NSRunningApplication, is_certain: bool) -> Option<Sender> {
     })
 }
 
+/// Whether the user gave this command in a terminal and it still has the
+/// keyboard there. What an agent or a service runs has no terminal of its own.
+fn has_terminal(about: &libc::proc_bsdinfo) -> bool {
+    const NONE: u32 = u32::MAX;
+    about.e_tdev != NONE && about.e_tpgid == about.pbi_pgid
+}
+
+/// Whether this app started the process, or no app did: the windows of `tmux`
+/// belong to a process that nobody started.
+fn is_below(process: i32, app: i32) -> bool {
+    let mut at = Some(process);
+    for _ in 0..STEPS {
+        let Some(id) = at.filter(|id| *id > 1) else {
+            return true;
+        };
+        if id == app {
+            return true;
+        }
+        if NSRunningApplication::runningApplicationWithProcessIdentifier(id).is_some() {
+            return false;
+        }
+        at = parent(id);
+    }
+    false
+}
+
 /// The process that started this one, as long as this one runs.
 fn parent(process: i32) -> Option<i32> {
+    i32::try_from(about(process)?.pbi_ppid).ok()
+}
+
+fn about(process: i32) -> Option<libc::proc_bsdinfo> {
     let mut about = MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
     let to = about.as_mut_ptr().cast();
@@ -399,8 +481,7 @@ fn parent(process: i32) -> Option<i32> {
     let filled =
         unsafe { libc::proc_pidinfo(process, libc::PROC_PIDTBSDINFO, 0, to, size) } == size;
     // SAFETY: the call says that it filled the whole structure.
-    let about = filled.then(|| unsafe { about.assume_init() })?;
-    i32::try_from(about.pbi_ppid).ok()
+    filled.then(|| unsafe { about.assume_init() })
 }
 
 /// Asks for http first and for https after the user agreed. A refusal would

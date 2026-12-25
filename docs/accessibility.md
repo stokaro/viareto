@@ -17,7 +17,7 @@ What each window does with the keyboard alone, with a screen reader, in the cont
 
 ## The audit
 
-The real application was tried from 23 to 25 December 2026, with the keys of the system. Nobody used it by hand, and these trials are not part of CI. "Fixed" names the issue of what the audit found.
+The real application was tried from 23 to 25 December 2026, with the keys of the system. Nobody used it by hand, and these trials are not part of CI. "Fixed" names the issue of what the audit found. Some of the pictures with large text and more contrast are in `screenshots/accessibility`.
 
 The columns:
 
@@ -104,6 +104,8 @@ Viareto has no animations of its own. What moves belongs to the toolkits, such a
 | Script editor | The field for the code and the buttons | As VoiceOver | As VoiceOver |
 | History and log | A line as one sentence, then the buttons and the search | As VoiceOver, with the place in the list | As VoiceOver |
 | Welcome window | The title and the controls, but not the texts between them | As VoiceOver | The texts and the controls |
+
+A further link is said once, and the control with the focus is not read again. When it comes while VoiceOver still reads the window that has just opened, macOS 15 drops the words, and macOS 26 says them afterwards.
 
 The Tab key types a tab in the field for the code. Control+Tab leaves it.
 

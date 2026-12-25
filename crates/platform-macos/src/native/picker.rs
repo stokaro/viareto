@@ -62,6 +62,13 @@ define_class!(
             true
         }
 
+        #[unsafe(method(becomeKeyWindow))]
+        fn become_key(&self) {
+            // SAFETY: the method of the superclass takes nothing.
+            let () = unsafe { msg_send![super(self), becomeKeyWindow] };
+            show_keyboard();
+        }
+
         /// The app that shares a link closes a sheet right after the panel
         /// has opened, and its window takes the keyboard again. The user has
         /// not asked for that without a click.
@@ -69,6 +76,7 @@ define_class!(
         fn resign_key(&self) {
             // SAFETY: the method of the superclass takes nothing.
             let () = unsafe { msg_send![super(self), resignKeyWindow] };
+            show_keyboard();
             if newly_opened().is_some() && NSEvent::pressedMouseButtons() == 0 {
                 on_main(|mtm| {
                     let is_ours = NSApplication::sharedApplication(mtm).keyWindow().is_some();
@@ -212,6 +220,24 @@ impl Panel {
     }
 }
 
+impl Panel {
+    /// What the panel says while it has no keyboard and nobody has asked for
+    /// it.
+    fn quiet(&self) -> Option<&str> {
+        let Content::Picker(picker) = &self.frame.as_ref()?.content else {
+            return None;
+        };
+        let quiet = picker.quiet.as_deref()?;
+        (!self.window.isKeyWindow()).then_some(quiet)
+    }
+}
+
+/// The panel has got the keyboard or lost it.
+fn show_keyboard() {
+    mark_focus();
+    show_held(&held());
+}
+
 #[cfg(feature = "probe")]
 impl Panel {
     pub fn button(&self, name: &str) -> Option<Retained<NSButton>> {
@@ -304,6 +330,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         Some((frame.serial, keys))
     });
     let old = before.is_some().then(|| window.frame());
+    let is_quiet = picker.quiet.is_some();
     // The same frame again asks for the keyboard. A change does not: the user
     // can be at work in another window, and a program sent the link.
     let comes_forward = before
@@ -361,13 +388,15 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.displayIfNeeded();
         return;
     }
-    with(|state| {
-        if let Some(panel) = &mut state.picker {
-            panel.opened = Some(Instant::now());
-        }
-    });
     window.orderFrontRegardless();
-    window.makeKeyWindow();
+    if !is_quiet {
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.opened = Some(Instant::now());
+            }
+        });
+        window.makeKeyWindow();
+    }
     // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
 }
@@ -588,6 +617,7 @@ fn fill(
         .iter()
         .map(|held| held.label.as_str())
         .chain(picker.note.as_ref().map(|(_, note)| note.as_str()))
+        .chain(picker.quiet.as_deref())
         .map(|words| small(words, mtm).fittingSize().width)
         .fold(0.0, f64::max);
     fix_width(&line, (longest + 4.0).min(width.max(320.0)));
@@ -824,6 +854,7 @@ fn action_button(
 fn mark_focus() {
     let marked = with(|state| {
         let panel = state.picker.as_ref()?;
+        let is_quiet = panel.quiet().is_some();
         let cells: Vec<_> = panel
             .cells
             .iter()
@@ -834,15 +865,16 @@ fn mark_focus() {
             spot => panel.links.as_ref()?.control(spot).cloned(),
         };
         let window = panel.window.clone();
-        Some((window, cells, panel.focus, panel.home, control))
+        Some((window, cells, panel.focus, panel.home, control, is_quiet))
     });
-    let Some((window, cells, focus, home, control)) = marked else {
+    let Some((window, cells, focus, home, control, is_quiet)) = marked else {
         return;
     };
     for (index, (around, _)) in cells.iter().enumerate() {
-        let has_focus = focus == Spot::Entry(index);
+        let has_focus = focus == Spot::Entry(index) && !is_quiet;
         // Return chooses this one from the list too.
-        let is_next = has_focus || (home == index && matches!(focus, Spot::Check(_)));
+        let is_next = home == index && matches!(focus, Spot::Check(_)) && !is_quiet;
+        let is_next = has_focus || is_next;
         let border = if has_focus {
             NSColor::controlAccentColor()
         } else {
@@ -895,10 +927,11 @@ fn show_held(held: &[Modifier]) {
             .held
             .iter()
             .find(|description| held.contains(&description.modifier));
-        let (tone, words) = match (active, &picker.note) {
-            (Some(active), _) => (Tone::Secondary, active.label.clone()),
-            (None, Some((tone, note))) => (*tone, note.clone()),
-            (None, None) => (Tone::Secondary, " ".to_owned()),
+        let (tone, words) = match (active, panel.quiet(), &picker.note) {
+            (Some(active), _, _) => (Tone::Secondary, active.label.clone()),
+            (None, Some(quiet), _) => (Tone::Secondary, quiet.to_owned()),
+            (None, None, Some((tone, note))) => (*tone, note.clone()),
+            (None, None, None) => (Tone::Secondary, " ".to_owned()),
         };
         // Without a key that shows the buttons they are always there.
         let always = !picker.held.iter().any(|held| held.shows_actions);

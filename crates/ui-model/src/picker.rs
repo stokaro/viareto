@@ -17,6 +17,12 @@ pub struct Picker {
     pub waiting: Option<Waiting>,
     /// What else there is to say, such as the number of links.
     pub note: Option<(Tone, String)>,
+    /// Nobody asked for this window, and the user may be typing in another
+    /// one. So it opens without the keyboard, and says this in the place of
+    /// the note until the user goes into it. Where the system gives the
+    /// keyboard to every new window, no key chooses anything until the user
+    /// has stopped typing or has clicked in the window.
+    pub quiet: Option<String>,
     pub entries: Vec<PickerEntry>,
     /// The entry that has the focus first.
     pub focus: Option<Key>,
