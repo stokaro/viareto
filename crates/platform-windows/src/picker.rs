@@ -617,11 +617,27 @@ fn let_click() -> Result<()> {
     let ready = with(|state| {
         let panel = state.picker.as_ref()?;
         let is_waiting = panel.frame.is_some() && is_second_click(panel);
-        (!is_waiting).then(|| (panel.root.clone(), panel.lets_click.clone()))
+        if is_waiting {
+            return None;
+        }
+        // Windows reports the pointer again only when it moves on.
+        let (x, y) = point(win32::pointer());
+        let (line, scale) = (f64::from(LINE), panel.area.scale);
+        let below = panel.place.and_then(|place| {
+            let inside = (
+                (x - place.left - line) / scale,
+                (y - place.top - line) / scale,
+            );
+            panel.choices.at(inside, &panel.root)
+        });
+        Some((panel.root.clone(), panel.lets_click.clone(), below))
     });
-    if let Some((root, timer)) = ready {
+    if let Some((root, timer, below)) = ready {
         root.SetIsHitTestVisible(true)?;
         timer.Stop()?;
+        if let Some(key) = below {
+            pointed(&key);
+        }
     }
     Ok(())
 }

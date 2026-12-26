@@ -142,9 +142,9 @@ pub const BEYOND: &[Feature] = &[
         title: "Show the browsers as a list",
         reference: "The picker can have a list in the place of the row of icons: a line for each browser, profile and app with its icon, its name and its keys. A long list scrolls, and the keyboard scrolls with it. Everything that the row does works in the list.",
         platforms: [
-            built("A scroll view of the system with borderless buttons"),
-            built("A ScrollViewer with buttons in the style of a list"),
-            built("The list style of the desktop in a scrolled window"),
+            built("Buttons without a border in an NSScrollView"),
+            built("Subtle buttons in a ScrollViewer"),
+            built("Flat buttons in a GtkScrolledWindow"),
         ],
     },
     Feature {
@@ -153,9 +153,9 @@ pub const BEYOND: &[Feature] = &[
         title: "Find a browser by typing",
         reference: "Typing in the picker leaves the browsers, profiles and apps with these words in their name. Return opens the first one, and the digits belong to those that are left. A letter that the user gave to a browser opens it as long as nothing has been typed, and Control or Command with F goes into the field at once. A screen reader says how many are left.",
         platforms: [
-            built("The search field of the system"),
-            built("An AutoSuggestBox with the icon for finding"),
-            built("The search field of the desktop"),
+            built("NSSearchField"),
+            built("AutoSuggestBox"),
+            built("GtkSearchEntry"),
         ],
     },
     Feature {

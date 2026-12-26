@@ -125,7 +125,9 @@ impl Choices {
         let is_full = picker.entries.len() >= self.room;
         let (width, height) = if is_full { (0.0, 0.0) } else { self.full };
         self.view.SetMinWidth(width)?;
-        self.view.SetMinHeight(height)?;
+        // A list has its height from the number of the entries.
+        let is_list = self.list.is_some();
+        self.view.SetMinHeight(if is_list { 0.0 } else { height })?;
         self.shrink(0.0)
     }
 
@@ -215,6 +217,20 @@ impl Choices {
             scroll.ChangeViewWithOptionalAnimation(None, Some(to), None, true)?;
         }
         Ok(())
+    }
+
+    /// The entry at a point of the element around everything.
+    pub fn at(&self, (x, y): Point, root: &Grid) -> Option<Key> {
+        let has = |entry: &Entry| -> Result<bool> {
+            let corner = entry.button.TransformToVisual(root)?;
+            let corner = corner.TransformPoint(crate::native::winui::Point::default())?;
+            let (x, y) = (x - f64::from(corner.X), y - f64::from(corner.Y));
+            let (width, height) = (entry.button.ActualWidth()?, entry.button.ActualHeight()?);
+            Ok((0.0..width).contains(&x) && (0.0..height).contains(&y))
+        };
+        let mut entries = self.entries.iter();
+        let entry = entries.find(|entry| has(entry).unwrap_or_default())?;
+        crate::ui::key_of(&entry.button)
     }
 
     /// The middle of the icon of an entry, from the upper left corner of the
@@ -389,13 +405,13 @@ impl Entry {
             Look::Caption
         };
         if is_marked {
-            set_on_accent(&self.name, look, false)?;
+            set_on_accent(&self.name, look)?;
         } else {
             set_look(&self.name, look, Tone::Plain)?;
         }
         for remark in &self.remarks {
             if is_marked {
-                set_on_accent(remark, Look::Caption, true)?;
+                set_on_accent(remark, Look::Caption)?;
             } else {
                 set_look(remark, Look::Caption, Tone::Secondary)?;
             }

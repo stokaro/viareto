@@ -183,7 +183,14 @@ The rule editor shows the findings at the condition while the user types. For a 
 
 ## Rules made from a choice
 
-Shift with a choice in the picker, or the context menu of an entry, adds a rule that always opens the link's host there. The rule has one domain matcher with the host, without a leading `www.`, so it covers the subdomains as well. It goes to the end of the list. When a rule sent the link to the picker, the new rule goes before that one, because the first match wins. If a rule for the host and the browser exists, nothing is added.
+The check box "Always use my choice" in the picker, Shift with a choice, and the context menu of an entry add a rule that always opens the link's host there. The rule has one domain matcher with the host, without a leading `www.`, so it covers the subdomains as well. After that the next link of the host opens there without a question, in the mode of that moment:
+
+- When a rule sent the link to the picker, the new rule goes before that one, because the first match wins. Otherwise it goes to the end of the list.
+- A rule that is on, applies in this mode, takes every click and names the host counts as one that exists, but only when links get to it. One that stands behind the rule that asked does not.
+- When such a rule has another destination and was made the same way, with this host and nothing else, it gets the new destination. Any other rule stays as it is, and the new one goes before it.
+- When it opens the host there already, nothing is added, and Viareto says so.
+
+"Open in New Window" with the check box makes a rule for new windows. A plain choice of the same browser does not take that away again.
 
 ## Rules in a file
 

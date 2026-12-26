@@ -156,13 +156,8 @@ pub fn set_look(block: &TextBlock, look: Look, tone: Tone) -> Result<()> {
 }
 
 /// The same for a text on a button in the color of the user.
-pub fn set_on_accent(block: &TextBlock, look: Look, is_remark: bool) -> Result<()> {
-    let (number, brush) = if is_remark {
-        (6, "TextOnAccentFillColorSecondaryBrush")
-    } else {
-        (5, "TextOnAccentFillColorPrimaryBrush")
-    };
-    block.SetStyle(&colored(look, number, brush)?)
+pub fn set_on_accent(block: &TextBlock, look: Look) -> Result<()> {
+    block.SetStyle(&colored(look, 5, "TextOnAccentFillColorPrimaryBrush")?)
 }
 
 /// Shows a text, or hides the block when there is none.

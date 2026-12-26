@@ -46,11 +46,55 @@ When the system asks the application to end, the shell reports it and keeps runn
 
 No platform has a control for the picker, so each shell composes it.
 
-- **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` in an `NSBox` that marks the focus. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The panel appears below the pointer, or above it where there is no room, so that the second half of a double click hits nothing. The first panel of a program takes AppKit two to three times as long as the next ones. So the shell fills it once out of sight, as soon as the application knows the browsers.
-- **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The digits work by the place of the key there too. Under X11 the window appears below the pointer, or above it where there is no room, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland it is a surface of [layer-shell](decisions/layer-shell.md) with the same place and the same behavior, also above a window that fills the screen. Sway and COSMIC do not tell where the pointer is until it moves, and there the picker opens in the middle of the screen. The shell draws the round corners and the shadow itself, with the colors of the theme. When the screen with the picker is unplugged, the picker appears on another one. GNOME has no layer-shell. There the picker is a normal window: the compositor puts it in the middle of the screen, gives it the keyboard and shows it in the task switcher. GNOME lets a browser come to the front only while the window that the user clicked in has the keyboard. So the picker stays there after a choice, invisible, until the browser has the keyboard or 1.5 seconds have passed. [The page about the platforms](reference/platforms.md#picker-placement-on-wayland) has the behavior of each compositor. There is no button to share, because Linux has no share menu.
-- **Windows.** A window without a title bar, with the material of a flyout and a subtle `Button` for each entry. It stays above the other windows and is not in the task bar or in Alt+Tab, and it is where the one of macOS is. The shell makes it at the start and only hides it after an answer, so that a question is there at once. The digits work by the place of the key there too, and on the number pad, and a letter of a non-Latin layout also by the Latin letter of its key. The keys of an entry are below its name. The button to share opens the dialog of Windows, and the question stays until the user answers it.
+- **macOS.** A borderless `NSPanel` that takes the keyboard without making Viareto the active app, with the material of a popover. Each entry is an `NSButton` without a border, with the icon and the texts on it, in an `NSBox` that gives the marked one the color of a chosen line in a menu. The panel reads the keys itself, because macOS gives the focus of the keyboard to buttons only when the user switched that on for the whole system. The digits work by the place of the key too, for keyboards that type them with Shift only. The first panel of a program takes AppKit two to three times as long as the next ones. So the shell fills it once out of sight, as soon as the application knows the browsers.
+- **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The marked one has the accent color of the desktop. The digits work by the place of the key there too. Under X11 the window appears at the pointer, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland it is a surface of [layer-shell](decisions/layer-shell.md) with the same place and the same behavior, also above a window that fills the screen. Sway and COSMIC do not tell where the pointer is until it moves, and there the picker opens in the middle of the screen. The shell draws the round corners and the shadow itself, with the colors of the theme. When the screen with the picker is unplugged, the picker appears on another one. GNOME has no layer-shell. There the picker is a normal window: the compositor puts it in the middle of the screen, gives it the keyboard and shows it in the task switcher. GNOME lets a browser come to the front only while the window that the user clicked in has the keyboard. So the picker stays there after a choice, invisible, until the browser has the keyboard or 1.5 seconds have passed. [The page about the platforms](reference/platforms.md#picker-placement-on-wayland) has the behavior of each compositor. There is no button to share, because Linux has no share menu.
+- **Windows.** A window without a title bar, with the material of a flyout and a subtle `Button` for each entry. The marked one has the look of the default button of a dialog. It stays above the other windows and is not in the task bar or in Alt+Tab, and it is where the one of macOS is. The shell makes it at the start and only hides it after an answer, so that a question is there at once. The digits work by the place of the key there too, and on the number pad, and a letter of a non-Latin layout also by the Latin letter of its key. The button to share opens the dialog of Windows, and the question stays until the user answers it.
 
-Return and Space choose the entry with the focus. The arrow keys, Tab and Control+Tab move it. Escape closes the window and opens nothing. A key that is held down chooses once. When the browser of the first link takes the keyboard from the next question, the picker takes it back. On macOS an app that [shares a link](share-menu.md) takes the keyboard when its sheet closes. For two seconds after it has opened, the picker takes the keyboard back there, unless a mouse button is down.
+Below the entries stand the link, the buttons to copy and to share it, and the check box for [a rule](#a-rule-from-a-choice). The link has no `https://` there, and its tooltip has all of it. While a key such as Shift is held, this line says what the key does. An entry in the row has its keys above the icon and its name below. A name leaves out the maker, such as "Chrome" for "Google Chrome", and a screen reader and the tooltip have the whole one.
+
+Return and Space choose the marked entry. The arrow keys, Tab and Control+Tab move the mark. Escape closes the window and opens nothing. A key that is held down chooses once. When the browser of the first link takes the keyboard from the next question, the picker takes it back. On macOS an app that [shares a link](share-menu.md) takes the keyboard when its sheet closes. For two seconds after it has opened, the picker takes the keyboard back there, unless a mouse button is down.
+
+### Where it opens
+
+The window opens with the marked entry under the pointer, so the usual choice is a second click on the same place, and the others are a short way to the side. It stays inside the screen. This is the place under X11, on Wayland with layer-shell, on macOS and on Windows. Where the system does not say where the pointer is, the window is in the middle of the screen.
+
+- **The second click of a double click** on a link chooses nothing. The time and the distance are the ones of the system. macOS tells only the time, and the distance there is four points.
+- **The mark follows the pointer**, as in a menu, once the user has moved it. A window that appears under a pointer at rest marks the entry that it marks without one. The field and the check boxes keep the keyboard then, and Return opens the marked entry.
+- **An open window** keeps its upper edge and its middle when its content changes, so no entry moves away from under the pointer.
+- **A window that nobody asked for** opens beside the pointer: below it, above it, or to the side where the screen has no room for either. The user may be about to click something there.
+
+### A row or a list
+
+The page Browsers of the settings has the two layouts. The row is for a few browsers. The list has a line for each entry, with the icon, the name, the browser of a profile and the keys. It shows all entries as long as the screen has the room, which is more than fifteen on a common one, and scrolls beyond that. The three sizes of the icons count for both.
+
+No platform has a list whose lines have a click, a key and a menu of their own and whose choice ends the question. So the list is made of the same buttons as the row, below each other in the scroll view of the platform.
+
+### Finding a browser
+
+Typing leaves only the entries whose name has the typed words: the browser, the profile, or both. The first find is marked and Return opens it. The digits count the entries that are left. The line below says "2 of 18 found", and a screen reader says that and what Return opens. The window keeps its size.
+
+The field is the search field of the platform: `NSSearchField`, `AutoSuggestBox` and `GtkSearchEntry`. In the list it is always there. In the row it comes with the first letter, and goes when it is empty. Any key that types something goes into it from anywhere in the window. These keys mean something else:
+
+| Key | While nothing is typed | With a text, or in the field |
+| --- | --- | --- |
+| A letter that the user gave to a browser | opens that browser | is a part of the text |
+| A digit | opens the entry with that digit | the same |
+| Space | opens the marked entry, or turns the check box | is a part of the text in the field |
+| Left, Right | move the mark | move the mark in the row, and the cursor in the list |
+| Escape | closes the window | empties the field |
+| Control+F, or Command+F on macOS | goes into the field | the same |
+
+So a letter of the user keeps its meaning, and somebody who wants to type a word with that letter first goes into the field, or begins with another letter. On a keyboard whose digit keys type letters without Shift, such as the Czech one, these keys choose only while nothing is typed.
+
+The answer of the application takes a moment. Return in that moment waits for the entries of the new text and then opens the first one.
+
+### A rule from a choice
+
+"Always use my choice for example.com" makes a rule of the next choice. It says what a rule does with the site already, such as "A rule opens it in Firefox". Shift with a choice and the context menu of an entry do the same. [The page about the rules](rules.md#rules-made-from-a-choice) has what the rule is. Links to several sites have no such check box.
+
+### The last choice
+
+With "Mark the last choice for a site" on the page Browsers, the picker marks the entry that the user chose last time for the site, and says so when that is not the usual one. It never opens by itself. The option is off by default, and then nothing is written down. A choice of a private window is never written down. The choices go when the option is turned off and when the history is cleared.
 
 ### Several links
 
