@@ -554,6 +554,20 @@ pub(crate) fn folder_from(
         .ok_or_else(|| PortError::new(format!("the environment variable {name} is not set")))
 }
 
+/// Whether this is so in a moment. A program that another test starts now has a
+/// copy of every open file and socket until it runs, so what a test closes can
+/// be in use a little longer.
+#[cfg(test)]
+pub fn is_soon(mut check: impl FnMut() -> bool) -> bool {
+    (0..200).any(|_| {
+        let is_so = check();
+        if !is_so {
+            thread::sleep(Duration::from_millis(5));
+        }
+        is_so
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -611,7 +625,7 @@ mod tests {
         assert_eq!(look(folder.path()), Reach::NotRunning);
         // The file of one that has crashed.
         drop(UnixListener::bind(folder.path().join(SOCKET)).unwrap());
-        assert_eq!(look(folder.path()), Reach::NotRunning);
+        assert!(is_soon(|| look(folder.path()) == Reach::NotRunning));
         let clicks = resident(folder.path());
         assert_eq!(look(folder.path()), Reach::Answers);
         let sent = click("https://a.example/");
@@ -825,15 +839,11 @@ mod tests {
         // One that ended leaves its socket behind.
         drop(Resident::start(folder.path()).unwrap().unwrap());
         assert!(folder.path().join(SOCKET).exists());
-        // A program that another test starts in this moment holds the socket
-        // until it runs.
-        let is_gone = (0..20).any(|_| {
+        assert!(is_soon(|| {
             let sent = send(folder.path(), &click("https://a.example/"));
             assert_ne!(sent, Sent::Taken);
-            thread::sleep(Duration::from_millis(5));
             sent == Sent::NoResident
-        });
-        assert!(is_gone);
+        }));
         assert!(start.elapsed() < PATIENCE, "{:?}", start.elapsed());
         // And the next one can start.
         let clicks = resident(folder.path());
@@ -850,7 +860,9 @@ mod tests {
         let first = Resident::start(folder.path()).unwrap().unwrap();
         assert!(Resident::start(folder.path()).unwrap().is_none());
         drop(first);
-        assert!(Resident::start(folder.path()).unwrap().is_some());
+        assert!(is_soon(|| Resident::start(folder.path())
+            .unwrap()
+            .is_some()));
     }
 
     #[test]

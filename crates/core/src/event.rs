@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::link::Link;
 use crate::ports::Clock;
 use crate::request::{Channel, Key, RequestId, Source};
+use crate::route::Picked;
 use crate::target::{OpenOptions, Target};
 
 /// A step of the pipeline.
@@ -165,6 +166,14 @@ pub enum EventKind {
     OptionDropped {
         option: &'static str,
         why: String,
+    },
+    /// The destination names several browsers, and this one gets the link.
+    Picked {
+        /// What the user chose, such as the running browser.
+        from: String,
+        name: String,
+        #[serde(flatten)]
+        why: Picked,
     },
     /// Where the link goes. `link` is what the destination gets.
     Decided {

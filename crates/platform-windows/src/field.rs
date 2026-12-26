@@ -635,19 +635,22 @@ impl Card {
     fn set(&self, row: &Row) -> Result<()> {
         self.title.SetText(&text(&row.label))?;
         set_visible_text(&self.foot, foot(row))?;
-        let tone = match row.problem {
-            Some(_) => Tone::Error,
-            None => Tone::Secondary,
-        };
-        set_look(&self.foot, Look::Caption, tone)?;
+        set_look(&self.foot, Look::Caption, foot_tone(row))?;
         // The colors of a text have no state for this.
         self.title.SetOpacity(if row.enabled { 1.0 } else { 0.4 })
     }
 }
 
 /// The text below the label.
-fn foot(row: &Row) -> Option<&str> {
+pub fn foot(row: &Row) -> Option<&str> {
     row.problem.as_deref().or(row.help.as_deref())
+}
+
+pub const fn foot_tone(row: &Row) -> Tone {
+    match row.problem {
+        Some(_) => Tone::Error,
+        None => Tone::Secondary,
+    }
 }
 
 /// The control of a row.

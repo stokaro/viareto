@@ -90,6 +90,8 @@ pub struct FakeSystem {
     pub permissions: Cell<usize>,
     pub locked: RefCell<Availability<bool>>,
     pub running: RefCell<Availability<Vec<AppId>>>,
+    /// The last one first.
+    pub last_used: RefCell<Availability<Vec<AppId>>>,
     pub keys: RefCell<Availability<Keys>>,
     pub source: RefCell<Source>,
     pub guesses: Cell<Guesses>,
@@ -143,6 +145,7 @@ impl Default for FakeSystem {
             permissions: Cell::default(),
             locked: RefCell::new(Availability::Available(false)),
             running: RefCell::new(Availability::Available(Vec::new())),
+            last_used: RefCell::new(Availability::Available(Vec::new())),
             keys: RefCell::new(Availability::Available(Keys::NONE)),
             source: RefCell::new(Source::Unknown("a fake".to_owned())),
             guesses: Cell::default(),
@@ -301,22 +304,27 @@ impl Automations for FakeSystem {
     }
 }
 
+fn those_of(told: &Availability<Vec<AppId>>, apps: &[AppId]) -> Availability<Vec<AppId>> {
+    match told {
+        Availability::Available(told) => {
+            let told = told.iter().filter(|app| apps.contains(app));
+            Availability::Available(told.cloned().collect())
+        }
+        Availability::Unavailable(why) => Availability::Unavailable(why.clone()),
+    }
+}
+
 impl Session for FakeSystem {
     fn is_locked(&self) -> Availability<bool> {
         self.locked.borrow().clone()
     }
 
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
-        match &*self.running.borrow() {
-            Availability::Available(running) => Availability::Available(
-                running
-                    .iter()
-                    .filter(|app| apps.contains(app))
-                    .cloned()
-                    .collect(),
-            ),
-            Availability::Unavailable(why) => Availability::Unavailable(why.clone()),
-        }
+        those_of(&self.running.borrow(), apps)
+    }
+
+    fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        those_of(&self.last_used.borrow(), apps)
     }
 }
 

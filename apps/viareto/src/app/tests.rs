@@ -20,6 +20,7 @@ mod log;
 mod rules;
 mod script;
 mod services;
+mod several;
 mod shortcuts;
 mod waiting;
 mod went;

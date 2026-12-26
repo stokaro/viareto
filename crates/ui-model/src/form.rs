@@ -281,6 +281,17 @@ impl Section {
         self.note = Some(note.into());
         self
     }
+
+    /// Whether the label of this row has to stand above it. A list has no
+    /// other place for it. The title of the section or of the page says what
+    /// a list is that comes first, and no title is there twice.
+    pub fn has_label_above(&self, at: usize) -> bool {
+        self.rows.get(at).is_some_and(|row| {
+            at > 0
+                && matches!(row.control, Control::Items(_))
+                && self.title.as_ref() != Some(&row.label)
+        })
+    }
 }
 
 impl Row {

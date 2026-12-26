@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 38] = [
+    const CASES: [(&str, Uses, Case); 39] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -65,6 +65,11 @@ mod windows {
             "a switch goes back when nothing changed",
             Uses::Reader,
             a_switch_goes_back_when_nothing_changed,
+        ),
+        (
+            "a list says what it is and what is wrong",
+            Uses::Reader,
+            a_list_says_what_it_is_and_what_is_wrong,
         ),
         (
             "a reason leaves the field its room",
@@ -669,6 +674,33 @@ mod windows {
         assert_eq!(described.as_deref(), Some(words));
         let is_shown = |line: &String| line.contains("refused");
         assert!(bench.lines().iter().any(is_shown), "{:?}", bench.lines());
+    }
+
+    fn a_list_says_what_it_is_and_what_is_wrong(bench: &mut Bench) {
+        let items = Items {
+            items: vec![Item::new("line", "A line")],
+            empty: "Nothing".into(),
+            ..Items::default()
+        };
+        let list =
+            Row::new("lines", "Some lines", Control::Items(items)).help("They have an order.");
+        let count = |bench: &mut Bench, words: &str| {
+            let lines = bench.lines();
+            lines.iter().filter(|line| line.contains(words)).count()
+        };
+        // The title of the page speaks for a list that comes first.
+        bench.open(EDITOR, Content::Form(form(vec![list.clone()])));
+        let before = count(bench, "Some lines");
+        assert_eq!(count(bench, "They have an order."), 1);
+        let switch = Row::new("switch", "Switch", Control::Switch(true));
+        bench.update(form(vec![switch.clone(), list.clone()]), None);
+        assert_eq!(count(bench, "Some lines"), before + 1);
+        let wrong = list.problem("There is one too many.");
+        bench.update(form(vec![switch, wrong]), None);
+        assert_eq!(count(bench, "They have an order."), 0);
+        assert_eq!(count(bench, "There is one too many."), 1);
+        let described = bench.probe.description(EDITOR, "lines");
+        assert_eq!(described.as_deref(), Some("There is one too many."));
     }
 
     /// The user has to see the text that is wrong while they correct it.

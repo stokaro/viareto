@@ -26,6 +26,7 @@ use viareto_core::target::{AppId, AutomationTarget, Browser, OpenOptions, Profil
 
 use crate::automation;
 use crate::found::{self, Found};
+use crate::fronts::Fronts;
 use crate::role::{Poll, RoleChanges};
 use crate::web_app;
 
@@ -696,10 +697,17 @@ impl Session for System {
         )
     }
 
+    /// An app goes on running after its last window has closed, and then the
+    /// user has no browser open. The system cannot tell every such app: since
+    /// macOS 26 a closed window can stay in its list.
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
-        let Some(processes) = processes() else {
+        let Some(mut processes) = processes() else {
             return Availability::unavailable("the list of processes cannot be read");
         };
+        if let Some(mut windows) = ffi::windows::all() {
+            windows.retain(ffi::windows::Window::is_of_user);
+            processes.retain(|process| windows.iter().any(|one| one.owner == process.id));
+        }
         let runs = |id: &AppId| {
             let bundles = ffi::apps_with_id(id.as_str());
             let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));
@@ -707,6 +715,29 @@ impl Session for System {
         };
         Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
     }
+
+    fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        match FRONTS.get() {
+            Availability::Available(mut seen) => {
+                seen.retain(|id| apps.contains(id));
+                Availability::Available(seen)
+            }
+            Availability::Unavailable(why) => Availability::Unavailable(why),
+        }
+    }
+}
+
+static FRONTS: Fronts<AppId> = Fronts::new();
+
+/// Remembers from now on which app is in front. The class of the system that
+/// tells it is in AppKit, so the shell passes it on, see [`came_forward`].
+pub fn watch_front() {
+    FRONTS.begin();
+}
+
+/// This app has come to the front.
+pub fn came_forward(id: &str) {
+    FRONTS.note(AppId::new(id));
 }
 
 #[cfg(test)]

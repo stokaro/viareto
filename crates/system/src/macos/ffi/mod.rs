@@ -24,6 +24,7 @@
 pub mod launch;
 pub mod pasteboard;
 pub mod window;
+pub mod windows;
 
 use std::path::PathBuf;
 use std::ptr;

@@ -16,6 +16,7 @@ mod files;
 #[cfg(any(test, windows, target_os = "linux"))]
 mod forms;
 mod found;
+mod fronts;
 pub mod handover;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -44,12 +45,12 @@ use viareto_core::ports::{DesktopKeys, KeyNews, PortError};
 #[cfg(target_os = "linux")]
 pub use linux::{
     LoginItem, Registrar, Shared, System, activation_token, copies, desktop_assigns_keys,
-    desktop_keys, only_display, role_changes, start_resident,
+    desktop_keys, end_watch, only_display, role_changes, start_resident, watch_front,
 };
 #[cfg(target_os = "macos")]
-pub use macos::{LoginItem, Registrar, System, copies, role_changes};
+pub use macos::{LoginItem, Registrar, System, came_forward, copies, role_changes, watch_front};
 #[cfg(windows)]
-pub use windows::{LoginItem, Registrar, System, copies, role_changes};
+pub use windows::{LoginItem, Registrar, System, copies, role_changes, watch_front};
 
 pub use files::Disk;
 pub use network::Web;
@@ -69,6 +70,11 @@ pub fn activation_token() -> Option<String> {
 pub const fn desktop_assigns_keys() -> bool {
     false
 }
+
+/// Leaves nothing of [`watch_front`] in the system. Only a Linux desktop runs
+/// something for it.
+#[cfg(not(target_os = "linux"))]
+pub const fn end_watch() {}
 
 /// The way to such a desktop.
 #[cfg(not(target_os = "linux"))]

@@ -14,7 +14,7 @@ use crate::ports::{
 };
 use crate::request::{Confidence, Source};
 use crate::role;
-use crate::route::resolve;
+use crate::route::usable;
 use crate::rules::review::{self, Local};
 use crate::rules::{About, Rules};
 use crate::settings::{self, FileState, Settings};
@@ -505,9 +505,9 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
     let mut gone = Vec::new();
     let mut notices = Vec::new();
     for (role, target) in roles {
-        let find = |target| resolve(target, browsers, |id| patient.catalog.app(id));
+        let find = |target| usable(target, browsers, |id| patient.catalog.app(id));
         match target.map(find) {
-            Some(Ok(resolved)) => notices.extend(resolved.notice),
+            Some(Ok(notice)) => notices.extend(notice),
             Some(Err(_)) => gone.push(role),
             None => {}
         }

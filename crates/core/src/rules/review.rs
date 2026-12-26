@@ -17,7 +17,7 @@ use super::{About, Matcher, MatcherKind, Position, Rule, RuleProblem, SourceMatc
 use crate::link::{HostPattern, TextPattern, without_start};
 use crate::ports::App;
 use crate::request::{Channel, Key, Keys};
-use crate::route::{resolve, unusable};
+use crate::route::{unusable, usable};
 use crate::target::{AppId, Browser, Target};
 
 /// A shorter text is in many links that have nothing in common.
@@ -252,8 +252,8 @@ pub fn destinations<'a>(
             let found = looked.entry(id.clone()).or_insert_with(|| app(id));
             found.clone()
         };
-        match resolve(&rule.target, browsers, app) {
-            Ok(found) => found.notice,
+        match usable(&rule.target, browsers, app) {
+            Ok(notice) => notice,
             Err(why) => Some(unusable(&rule.target, &why)),
         }
     }
@@ -477,6 +477,15 @@ fn goes_back(earlier: &Rule, rule: &Rule) -> bool {
     let app = match &earlier.target {
         Target::Browser(target) => &target.browser,
         Target::Private(target) | Target::App(target) => &target.app,
+        // The sender does not count among them, but it can stand in for them.
+        Target::Running(several) | Target::LastUsed(several) | Target::Shortlist(several) => {
+            match several.otherwise.as_deref().map(Target::app_id) {
+                Some(Some(app)) => app,
+                Some(None) => return false,
+                // The primary browser can be any app.
+                None => return !rule.sources.is_empty(),
+            }
+        }
         Target::Prompt | Target::Automation(_) | Target::Unknown(_) => return false,
     };
     rule.sources.iter().any(|source| source.app == *app)

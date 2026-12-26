@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use crate::event::Reason;
 use crate::link::Link;
 use crate::request::Source;
-use crate::route::{Decision, Lost, Opened};
+use crate::route::{Decision, Lost, Opened, Picked};
 use crate::rules::host_for_rule;
 use crate::settings::{Level, Settings};
 use crate::target::Target;
@@ -33,6 +33,8 @@ pub struct Went {
     pub link: Link,
     pub source: Source,
     pub by: Reason,
+    /// Why it was this one of several browsers.
+    pub picked: Option<Picked>,
     /// The name of the place. `None` when the link has not opened.
     pub place: Option<String>,
     pub problem: Option<String>,
@@ -69,6 +71,7 @@ impl Went {
             link: opened.link,
             source: opened.source,
             by: opened.by,
+            picked: opened.picked,
             place: Some(opened.name),
             problem: opened.problem,
             is_private: matches!(opened.target, Some(Target::Private(_))),
@@ -82,6 +85,7 @@ impl Went {
             link: lost.link,
             source: lost.source,
             by: lost.by,
+            picked: None,
             place: None,
             problem: Some(lost.error),
             is_private: false,
@@ -281,6 +285,7 @@ mod tests {
             name: "Firefox".to_owned(),
             source: Source::Unknown("nobody said".to_owned()),
             by,
+            picked: None,
             problem: problem.map(str::to_owned),
         }
     }

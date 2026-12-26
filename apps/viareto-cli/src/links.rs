@@ -189,7 +189,7 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
             text,
             "\n  opens in {}{options}, because {}",
             destination.name(),
-            decision.reason
+            decision.because()
         ),
     };
     for notice in &decision.notices {
