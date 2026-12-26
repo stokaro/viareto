@@ -9,29 +9,27 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
           - part: a
-            casks: google-chrome@beta google-chrome@dev google-chrome@canary ungoogled-chromium microsoft-edge@beta microsoft-edge@dev microsoft-edge@canary brave-browser@beta brave-browser@nightly brave-origin vivaldi@snapshot
+            ids: com.google.Chrome com.google.ChromeDev com.brave.Browser com.microsoft.Edge com.microsoft.EdgeDev com.vivaldi.Vivaldi com.opera.Opera com.opera.opera-gx org.chromium.Chromium
           - part: b
-            casks: opera opera-gx opera@beta opera@developer arc thebrowsercompany-dia comet chatgpt-atlas helium-browser naver-whale yandex wavebox sidekick
+            ids: io.github.ungoogled_software.ungoogled_chromium org.mozilla.firefox io.gitlab.librewolf-community net.waterfox.waterfox app.zen_browser.zen one.ablaze.floorp net.mullvad.MullvadBrowser org.garudalinux.firedragon
           - part: c
-            casks: firefox@developer-edition firefox@nightly firefox@beta firefox@esr librewolf waterfox zen floorp tor-browser mullvad-browser basilisk-browser pale-moon zen@twilight
+            ids: ru.yandex.Browser com.ulaa.Ulaa org.ecosia.Browser com.flow_browser.flow org.gnome.Epiphany org.kde.falkon snap:chromium snap:brave snap:opera snap:opera-beta snap:opera-developer snap:vivaldi snap:firefox
           - part: d
-            casks: orion duckduckgo min sigmaos avast-secure-browser aloha-browser coccoc iridium slimjet ulaa thorium cromite ladybird ghost-browser epic maxthon qutebrowser cent-browser kagi-orion browseros
+            debs: "yes"
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash probe/regmac.sh
+      - if: matrix.ids
+        run: bash probe/reglin.sh
         env:
-          CASKS: ${{ matrix.casks }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mac-${{ matrix.part }}
-          path: pics
+          IDS: ${{ matrix.ids }}
+      - if: matrix.debs
+        run: bash probe/regdeb.sh
