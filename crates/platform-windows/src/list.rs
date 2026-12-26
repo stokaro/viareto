@@ -427,9 +427,14 @@ impl List {
         }
         let controls = field::line(12.0)?;
         let mut small = Vec::new();
-        for description in &item.rows {
+        for (index, description) in item.rows.iter().enumerate() {
             let control = Small::new(self.surface, description)?;
             let element = control.element()?;
+            if index > 0 && matches!(control, Small::Choice(_)) {
+                // The value of one line can be a text and the one of the next
+                // a choice. They stand below each other.
+                element.SetWidth(field::LINE)?;
+            }
             element.SetVerticalAlignment(VerticalAlignment::Center)?;
             controls.Children()?.Append(&element)?;
             small.push(control);

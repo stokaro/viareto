@@ -1278,6 +1278,7 @@ mod mac {
             .probe
             .write(EDITOR, "https://tracker.example/issues/7");
         bench.go();
+        bench.probe.scroll(EDITOR, 10_000.0);
         shoot(bench, EDITOR, &folder, "exceptions");
 
         let file = Path::new("/Users/me/Rules.viareto-rules");
