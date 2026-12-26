@@ -229,6 +229,7 @@ A link can come from a click, from a command that somebody typed, or from a prog
 - Zen and Floorp register on Windows under the name of Firefox: `Firefox-F0DC299D809B9700` with `zen.exe`, `Firefox-22EB8429C9C8096C` with `floorp.exe`. The number comes from the folder of the installation. LibreWolf, Waterfox and Mullvad Browser have names of their own. So the program decides which browser it is. Zen and its test edition Twilight share one folder. Observed on the same day with Zen 1.28b and 1.29t and Floorp 12.21.6.
 - Ungoogled-chromium uses the folder of Chromium on all three systems, and its name on Windows. The Snapshot edition of Vivaldi shares both with Vivaldi on Windows, and has its own folder on Linux. Observed on the same day.
 - LibreWolf 162 for macOS has the identity `net.librewolf.librewolf`, and its folder is `librewolf` in small letters. Zen's folder is `zen`. The difference counts on a disk that tells small and capital letters apart.
+- Pale Moon 35.1.1 on Windows gives a link to the Pale Moon that runs, and its second process ends with the status 1. The link opens in the profile that is open, also when the command names another one. On macOS a second copy starts with the other profile. Observed on Windows Server 2025 and macOS 15.8.3 on 26 December 2026.
 - Two profiles in each browser, and links for both, with the browser closed and running, on GitHub runners on 24 December 2026. The history of each profile had its own links, and none had the link of the private window:
 
   | Browser | macOS 15.8.3 and 26.7.3 | Windows Server 2025 | Ubuntu 24.04 |
@@ -240,7 +241,20 @@ A link can come from a click, from a command that somebody typed, or from a prog
   | Chromium 159 | not tried | yes | Snap, Flatpak |
   | Firefox 162 | yes | yes | package, Snap, Flatpak |
 
-  The beta and nightly channels, and the browsers made from Firefox, were not tried.
+  The same with the browsers made from these two, on 26 December 2026. The ones on Ubuntu were Flatpaks:
+
+  | Browser | macOS 15.8.3 | Windows Server 2025 | Ubuntu 24.04 |
+  | --- | --- | --- | --- |
+  | Firefox Developer Edition 163 | yes | yes | not tried |
+  | Zen, Floorp, LibreWolf 162, Waterfox | yes | yes | yes |
+  | FireDragon 13 | does not exist | does not exist | yes |
+  | Helium 0.23 | yes | yes | not tried |
+  | Ulaa 159 | yes | @ULAA@ | yes |
+  | Yandex Browser 26 | not tried | @YANDEX@ | yes |
+  | Thorium 159, Cốc Cốc 120 | not tried | yes | not tried |
+  | Ungoogled-chromium 159, Ecosia Browser 156 | not tried | not tried | yes |
+
+  Comet, Whale, Aloha and Brave Origin showed a welcome or a page for their purchase, and no link opened in a profile before that. Their profiles are in the list. The other test editions were installed, to see their names and folders, and not tried with links.
 - A new Chrome, Edge or Vivaldi shows its own welcome first, and a link did not open while the welcome was there. Observed on all three systems on 24 December 2026. Nobody tried whether the link opens after it.
 - Vivaldi can change the name of a profile back by itself. The folder stays, so the profile is found under both names.
 - Opera 143 writes profiles into its `Local State` when it starts with `--profile-directory`. Viareto shows none, as the reference does.

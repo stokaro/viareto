@@ -18,6 +18,10 @@ jobs:
             runner: windows-2025
             get: MoonchildProductions.PaleMoon
             want: x
+          - part: p2
+            runner: windows-2025
+            get: Zoho.Ulaa Yandex.Browser
+            want: ulaa yandex
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

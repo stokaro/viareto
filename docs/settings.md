@@ -204,6 +204,7 @@ Every browser opens links. For profiles, private windows and new windows Viareto
 | `family` | `chromium` or `firefox`. `safari` and `other` have no profiles and no private window |
 | `macos`, `windows`, `linux` | The identities of the browser on each system, as `viareto-cli browsers` prints them. On Windows leave out the part that an installation adds, such as `-F0DC299D809B9700` |
 | `programs` | Only for Windows, and only when two browsers register under one name: the file names of the program, such as `zen.exe` |
+| `second-start` | Only for Windows: the exit status with which the program ends when the browser runs already and got the link from it. Leave it out when that is 0. Without it, a link for a browser that says 1 there opens a second time in the default browser |
 | `data` | The folder with `Local State` (Chromium) or `profiles.ini` (Firefox), relative to `~/Library/Application Support` on macOS, and to the folder for configuration on Linux, or to the home folder when it begins with `~/`. On Windows it is relative to `%LOCALAPPDATA%` for Chromium and to `%APPDATA%` for Firefox. The first folder that has the file counts |
 | `profiles`, `private-window` | `false` when the browser does not have them |
 | `private` | The switch for a private window of a Chromium browser that has its own, such as `--inprivate` |

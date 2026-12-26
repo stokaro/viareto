@@ -73,6 +73,7 @@ def plain(title, page, *words):
     else: code = "-"
     time.sleep(10); print(f"  by itself, {title} {words}: exit {code}; the page came {hits.count('/' + page)} time(s); history: {[os.path.basename(f) for f in visited(page)]}")
 start(b, "about:blank"); time.sleep(16); end(b); start(b, "-CreateProfile", "Work"); time.sleep(8); end(b)
-say("closed", [], "p1"); say("running", [], "p2"); say("running, a new window", ["--new-window"], "p3"); say("running again", [], "p4")
-for n, words in enumerate(([], ["-new-tab"], ["-new-window"], ["-private"], ["-private-window"], ["-P", "Work"])): plain("running", f"q{n}", *words); shot(f"pale-{n}")
+say("closed", [], "p1"); say("running", [], "p2"); say("running again", [], "p4")
+code, said = run(CLI, "start", "--app", b["id"]); print("  started without a link:", code, said)
+print("  capabilities:", next(x["capabilities"] for x in browsers() if x["id"] == b["id"]))
 end(b); print("== the end")

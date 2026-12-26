@@ -52,6 +52,10 @@ pub struct Known {
     /// apart.
     #[serde(default)]
     programs: Vec<String>,
+    /// The exit status on Windows of a second start that gave the link to the
+    /// browser that runs, when it is not the one for success.
+    #[serde(default, rename = "second-start")]
+    second_start: Option<i32>,
     #[serde(default)]
     data: DataFolders,
     /// The project that an entry was taken from, see `THIRD_PARTY_NOTICES.md`.
@@ -290,6 +294,11 @@ impl Known {
     /// The programs on Windows, when the name of the browser is not enough.
     pub fn programs(&self) -> &[String] {
         &self.programs
+    }
+
+    /// The exit status that means "the browser that runs has the link".
+    pub fn second_start(&self) -> Option<i32> {
+        self.second_start
     }
 
     /// The folders the browser may keep its data in.
