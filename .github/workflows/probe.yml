@@ -9,21 +9,23 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: ubuntu-24.04
+    runs-on: macos-26
     strategy:
       fail-fast: false
       matrix:
         include:
-          - part: d
-            debs: "yes"
+          - part: e
+            casks: yandex vivaldi@snapshot avast-secure-browser thebrowsercompany-dia zen@twilight orion
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.ids
-        run: bash probe/reglin.sh
+      - run: bash probe/regmac2.sh
         env:
-          IDS: ${{ matrix.ids }}
-      - if: matrix.debs
-        run: bash probe/regdeb2.sh
+          CASKS: ${{ matrix.casks }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-${{ matrix.part }}
+          path: pics

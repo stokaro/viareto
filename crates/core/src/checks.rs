@@ -1286,7 +1286,7 @@ mod tests {
     #[test]
     fn the_file_with_browsers_says_what_it_changes() {
         let bench = Bench::new();
-        let mut say = |content: &str| {
+        let say = |content: &str| {
             let content = content.as_bytes();
             bench.store.replace(Record::Browsers, content).unwrap();
             let found = bench.find(Check::BrowserFile);
