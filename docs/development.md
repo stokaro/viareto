@@ -81,10 +81,10 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 `cargo test -p viareto-platform-linux --all-features` draws the samples with GTK and uses them. The windows are on the screen meanwhile and take the keyboard, so it does so only with `VIARETO_TEST_SCREEN` set. A virtual screen keeps them away from yours:
 
 ```sh
-VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" cargo test -p viareto-platform-linux --all-features
+VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" sh -c "openbox & sleep 1; cargo test -p viareto-platform-linux --all-features"
 ```
 
-The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes. One of these tests starts a `sway` without a screen for the [picker on Wayland](decisions/layer-shell.md), and does nothing where Sway is not installed. CI has it.
+The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes. The window manager is there because every desktop has one: without it GTK 4.14 closes a menu that changes its size. One of these tests starts a `sway` without a screen for the [picker on Wayland](decisions/layer-shell.md), and does nothing where Sway is not installed. CI has it.
 
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER linux-gnome` writes a picture of every page and dialog; the last word only goes into the names. With `VIARETO_TEST_CAMERA` a program of yours takes the pictures: it gets the name of the file and has to photograph the screen. `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 

@@ -15,6 +15,7 @@
 
 mod bus;
 mod calendar;
+mod choices;
 mod dialog;
 mod field;
 mod form;

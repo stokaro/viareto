@@ -36,7 +36,7 @@ Removing the application or its package leaves the settings, so that a later ins
     { "target": { "type": "browser", "browser": "org.mozilla.firefox" }, "shown": true, "letter": "f" },
     { "target": { "type": "private", "app": "com.google.Chrome" }, "shown": true }
   ],
-  "picker": { "icon_size": "large", "running_only": false },
+  "picker": { "icon_size": "large", "layout": "row", "running_only": false },
   "tray": { "icon": "primary-browser", "hidden": false },
   "apps": { "zoom": "off", "google-meet": { "type": "browser", "browser": "com.google.Chrome" } },
   "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
@@ -89,6 +89,10 @@ Every field but `schema_version` can be left out. [rules.md](rules.md#conditions
 | `running`, `last-used`, `shortlist` | `among`, a list of destinations, and `otherwise`, a destination. [Rules](rules.md#one-of-several-browsers) has their meaning. Both can be left out, but a `shortlist` needs an entry in `among` |
 
 `picker.for_extension` shows the picker for every link of the [browser extension](browser-extension.md#asking-for-every-link-of-the-extension). It is off by default.
+
+`picker.layout` is `row`, the icons side by side, or `list`, a line for each browser. [The page about the interface](interface.md#a-row-or-a-list) has both.
+
+`picker.last_choice` marks the browser that the user chose the last time for a site. It is off by default. While it is on, `memory.json` has the choices in `chosen`: the host and the destination, for the 300 hosts with the latest ones. They are not part of an export, and they go when the option is turned off or the history is cleared.
 
 `picker.running_only` leaves out the browsers without a window. Where the desktop does not tell the windows, a browser counts while its program runs.
 

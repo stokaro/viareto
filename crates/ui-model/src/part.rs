@@ -44,7 +44,14 @@ impl Frame {
         match &self.content {
             Content::Tray(tray) => walk.menu(&tray.entries, true),
             Content::Picker(picker) => {
+                if let Some(filter) = &picker.filter {
+                    walk.add(&filter.key, &filter.label, true, Accepts::Text);
+                }
                 picker.entries.iter().for_each(|entry| walk.entry(entry));
+                if let Some(always) = &picker.always {
+                    let check = &always.check;
+                    walk.add(&check.key, &check.label, true, Accepts::Switch);
+                }
                 if let Some(waiting) = &picker.waiting {
                     let links = waiting.links.iter().map(|link| &link.check);
                     for check in std::iter::once(&waiting.all).chain(links) {

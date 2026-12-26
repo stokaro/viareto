@@ -33,9 +33,10 @@ mod linux {
     use viareto_platform_linux::probe::Probe;
     use viareto_ui_model::{
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
-        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, MARK, Modifier,
-        Notice, Page, Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _,
-        Shortcut, Signal, Surface, Table, Taken, TextField, TextKind, Time, Tone, Tray, samples,
+        Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Layout, MARK,
+        Modifier, Notice, Page, Picker, PickerEntry, Record, Recorder, Reorder, Reveal, Row,
+        Screen, Section, Shell as _, Shortcut, Signal, Surface, Table, Taken, TextField, TextKind,
+        Time, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -973,12 +974,14 @@ mod linux {
     const SPACE_BAR: u32 = 57;
     const LETTER_A: u32 = 30;
     const RIGHT: u32 = 106;
+    const LEFT: u32 = 105;
     const DOWN: u32 = 108;
     const UP: u32 = 103;
     const DELETE: u32 = 111;
     const F10: u32 = 68;
     const LETTER_W: u32 = 17;
     const LETTER_Q: u32 = 16;
+    const LETTER_O: u32 = 24;
     const ALT: u32 = 56;
     const CAPS_LOCK: u32 = 58;
     const NUM_LOCK: u32 = 69;
@@ -1002,10 +1005,12 @@ mod linux {
 
     fn the_picker_takes_the_keys(bench: &mut Bench) {
         let hand = Hand::new();
-        let picker = sample_picker();
+        let mut picker = sample_picker();
+        // Tab stays with the entries when there is nothing else.
+        picker.always = None;
         let key = |at: usize| picker.entries[at].key.to_string();
         let open = |bench: &mut Bench| {
-            bench.open(PICKER, Content::Picker(sample_picker()));
+            bench.open(PICKER, Content::Picker(picker.clone()));
             bench.probe.wait(Duration::from_millis(100));
             bench.signals.borrow_mut().clear();
         };
@@ -1155,18 +1160,183 @@ mod linux {
         assert_eq!(bench.changes(), [("discard".to_owned(), control)]);
     }
 
+    /// The application changes the open picker.
+    fn redraw(bench: &mut Bench, change: &dyn Fn(&mut Picker)) {
+        let Content::Picker(mut picker) = bench.screen().frame().content.clone() else {
+            unreachable!("the picker is open");
+        };
+        change(&mut picker);
+        if let Some(frame) = bench.screen().update(Content::Picker(picker), None) {
+            LinuxShell.show(&frame.clone());
+        }
+        bench.probe.wait(Duration::from_millis(200));
+    }
+
+    /// What the application does when the user types: only the entries with
+    /// this text are left.
+    fn find(bench: &mut Bench, all: &Picker, text: &str) {
+        redraw(bench, &|picker| {
+            let found = all.entries.iter();
+            let found = found.filter(|entry| entry.label.to_lowercase().contains(text));
+            picker.entries = found.cloned().collect();
+            for (at, entry) in picker.entries.iter_mut().enumerate() {
+                entry.digit = char::from_digit(at as u32 + 1, 10);
+            }
+            picker.focus = picker.entries.first().map(|entry| entry.key.clone());
+            if let Some(filter) = &mut picker.filter {
+                text.clone_into(&mut filter.text);
+            }
+        });
+    }
+
+    fn typed(text: &str) -> (String, Change) {
+        ("filter".into(), Change::Typed(text.into()))
+    }
+
+    fn a_browser_is_found_by_typing(bench: &mut Bench) {
+        let hand = Hand::new();
+        for (all, stays) in [(sample_picker(), false), (samples::list(), true)] {
+            let focused = |bench: &Bench| bench.probe.focused(PICKER).map(|focus| focus.0);
+            let first = all.focus.as_ref().expect("an entry").to_string();
+            bench.open(PICKER, Content::Picker(all.clone()));
+            bench.probe.wait(Duration::from_millis(200));
+            assert_eq!(bench.probe.is_visible(PICKER, "filter"), stays);
+            let before = bench.probe.area(PICKER).expect("the picker");
+            bench.signals.borrow_mut().clear();
+            // The letter goes into the field, and so does the next one.
+            hand.keys(&[LETTER_W]);
+            assert_eq!(bench.changes(), [typed("w")]);
+            assert_eq!(focused(bench).as_deref(), Some("filter"));
+            find(bench, &all, "w");
+            hand.keys(&[LETTER_O]);
+            assert_eq!(bench.changes(), [typed("wo")]);
+            // Return waits for the entries that belong to the text.
+            hand.keys(&[RETURN]);
+            assert_eq!(bench.changes(), []);
+            find(bench, &all, "wo");
+            assert_eq!(bench.changes(), [pressed("chrome:work")]);
+            // The window keeps the room for the others.
+            let after = bench.probe.area(PICKER).expect("the picker");
+            let grown = after[3] - before[3];
+            assert!((0..60).contains(&grown), "{before:?} {after:?}");
+            assert_eq!(after[2], before[2]);
+            hand.keys(&[DIGIT_1]);
+            assert_eq!(bench.changes(), [pressed("chrome:work")]);
+            // Shift belongs to the text, and Control to the choice.
+            hand.keys(&[SHIFT, LETTER_W]);
+            assert_eq!(bench.changes(), [typed("woW")]);
+            find(bench, &all, "nothing has this name");
+            assert_eq!(
+                bench.probe.written(PICKER, "filter").as_deref(),
+                Some("woW")
+            );
+            find(bench, &all, "woW");
+            hand.keys(&[RETURN]);
+            assert_eq!(bench.changes(), []);
+            // Escape goes back to all of them first, and closes after that.
+            hand.keys(&[ESCAPE]);
+            assert_eq!(bench.changes(), [typed("")]);
+            find(bench, &all, "");
+            assert_eq!(focused(bench), Some(first));
+            assert_eq!(bench.probe.is_visible(PICKER, "filter"), stays);
+            assert_eq!(bench.probe.area(PICKER), Some(before));
+            hand.keys(&[ESCAPE]);
+            bench.settle();
+            let events = bench.events();
+            let actions: Vec<_> = events.into_iter().map(|event| event.action).collect();
+            assert_eq!(actions, [Action::Dismissed]);
+        }
+    }
+
+    fn a_letter_of_the_user_opens_until_something_is_typed(bench: &mut Bench) {
+        let hand = Hand::new();
+        let mut all = sample_picker();
+        all.entries[0].letter = Some('q');
+        let first = all.entries[0].key.to_string();
+        bench.open(PICKER, Content::Picker(all.clone()));
+        bench.probe.wait(Duration::from_millis(200));
+        bench.signals.borrow_mut().clear();
+        hand.keys(&[LETTER_Q]);
+        assert_eq!(bench.changes(), [pressed(&first)]);
+        hand.keys(&[LETTER_W]);
+        hand.keys(&[LETTER_Q]);
+        assert_eq!(bench.changes(), [typed("w"), typed("wq")]);
+        // The arrows go on from the entry that Return opens, and typing goes
+        // on from there.
+        find(bench, &all, "w");
+        hand.keys(&[DOWN]);
+        bench.settle();
+        let focused = bench.probe.focused(PICKER).map(|focus| focus.0);
+        assert_ne!(focused.as_deref(), Some("filter"));
+        hand.keys(&[LETTER_Q]);
+        assert_eq!(bench.changes(), [typed("wqq")]);
+    }
+
+    fn the_check_box_makes_a_rule_of_the_choice(bench: &mut Bench) {
+        let hand = Hand::new();
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry").to_string();
+        bench.open(PICKER, Content::Picker(picker));
+        bench.probe.wait(Duration::from_millis(200));
+        bench.signals.borrow_mut().clear();
+        hand.keys(&[DOWN]);
+        bench.settle();
+        let focused = |bench: &Bench| bench.probe.focused(PICKER).map(|focus| focus.0);
+        assert_eq!(focused(bench).as_deref(), Some("always"));
+        hand.keys(&[SPACE_BAR]);
+        assert_eq!(bench.changes(), [("always".into(), Change::Switched(true))]);
+        redraw(bench, &|picker| {
+            let always = picker.always.as_mut().expect("the check box");
+            always.check.on = Some(true);
+            always.detail = Some("A rule opens it in Firefox".into());
+        });
+        // The answer of the application is no answer of the user, and the
+        // keyboard stays. Return opens the marked entry.
+        assert_eq!(bench.changes(), []);
+        assert_eq!(focused(bench).as_deref(), Some("always"));
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(&first)]);
+        hand.keys(&[UP]);
+        bench.settle();
+        assert_eq!(focused(bench), Some(first));
+    }
+
+    fn a_long_list_of_browsers_scrolls(bench: &mut Bench) {
+        let hand = Hand::new();
+        let mut picker = samples::list();
+        hand.point(700, 500);
+        bench.open(PICKER, Content::Picker(picker.clone()));
+        bench.probe.wait(Duration::from_millis(200));
+        // Fifteen fit on a common display, and here are more.
+        let line = bench.probe.bounds(PICKER, "firefox").expect("an entry");
+        assert!(picker.entries.len() >= 15);
+        assert!(line[3] * 15 <= 800, "{line:?}");
+        let last = picker.entries.last().expect("an entry").clone();
+        for at in 100..140 {
+            let key = format!("chrome:{at}").as_str().into();
+            picker.entries.push(PickerEntry {
+                key,
+                ..last.clone()
+            });
+        }
+        LinuxShell.hide(PICKER);
+        bench.open(PICKER, Content::Picker(picker));
+        bench.probe.wait(Duration::from_millis(200));
+        let [_, top, _, height] = bench.probe.area(PICKER).expect("the picker");
+        assert!(top >= 0 && top + height <= 1000, "{top} and {height}");
+        for (keys, expected) in [(&[UP][..], "firefox"), (&[LEFT], "chrome:139")] {
+            hand.keys(keys);
+            bench.probe.wait(Duration::from_millis(400));
+            let focused = bench.probe.focused(PICKER).map(|focus| focus.0);
+            assert_eq!(focused.as_deref(), Some(expected));
+            let line = bench.probe.bounds(PICKER, expected).expect("the entry");
+            assert!(line[1] >= 0 && line[1] + line[3] <= height, "{line:?}");
+        }
+        hand.point(700, 300);
+    }
+
     fn a_further_link_moves_no_entry(bench: &mut Bench) {
         let hand = Hand::new();
-        let redraw = |bench: &mut Bench, change: &dyn Fn(&mut Picker)| {
-            let Content::Picker(mut picker) = bench.screen().frame().content.clone() else {
-                unreachable!("the picker is open");
-            };
-            change(&mut picker);
-            if let Some(frame) = bench.screen().update(Content::Picker(picker), None) {
-                LinuxShell.show(&frame.clone());
-            }
-            bench.probe.wait(Duration::from_millis(200));
-        };
         let mut picker = sample_waiting();
         many(&mut picker, 2);
         let entry = picker.entries[0].key.to_string();
@@ -1388,10 +1558,12 @@ mod linux {
 
     fn the_picker_is_at_the_pointer(bench: &mut Bench) {
         let hand = Hand::new();
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry").to_string();
         // Without a window manager the window begins at the corner.
         for (x, y) in [(700, 300), (5, 300), (1395, 990)] {
             hand.point(x, y);
-            bench.open(PICKER, Content::Picker(sample_picker()));
+            bench.open(PICKER, Content::Picker(picker.clone()));
             bench.probe.wait(Duration::from_millis(200));
             let [left, top, width, height] = bench.probe.area(PICKER).expect("the picker");
             let (x, y) = (i32::from(x), i32::from(y));
@@ -1403,13 +1575,95 @@ mod linux {
                 top >= 0 && top + height <= 1000,
                 "{top} and {height} at {y}"
             );
+            let [from, above, wide, high] = bench.probe.bounds(PICKER, &first).expect("the entry");
+            let middle = (left + from + wide / 2, top + above + high / 2);
+            let is_at_edge = left == 0 || left + width == 1400;
+            assert!(is_at_edge || (middle.0 - x).abs() <= 2, "{middle:?} at {x}");
+            let is_at_edge = top + height == 1000;
             assert!(
-                (left..=left + width).contains(&x),
-                "{left} and {width} at {x}"
+                is_at_edge || (middle.1 - y).abs() <= 12,
+                "{middle:?} at {y}"
             );
-            let distance = (top - y).max(y - top - height);
-            assert_eq!(distance, 12, "{top} and {height} at {y}");
         }
+        // One that nobody asked for stays out of the way of a click.
+        hand.point(700, 300);
+        let quiet = Picker {
+            quiet: Some("Click here to use the keys".into()),
+            ..picker
+        };
+        LinuxShell.hide(PICKER);
+        bench.open(PICKER, Content::Picker(quiet));
+        bench.probe.wait(Duration::from_millis(200));
+        assert_eq!(bench.probe.marked(PICKER), None);
+        let [left, top, width, _] = bench.probe.area(PICKER).expect("the picker");
+        assert_eq!(top, 312);
+        assert!((left + width / 2 - 700).abs() <= 1, "{left} and {width}");
+    }
+
+    fn a_double_click_on_a_link_chooses_nothing(bench: &mut Bench) {
+        let hand = Hand::new();
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry").to_string();
+        for layout in [Layout::Row, Layout::List] {
+            let picker = Picker {
+                layout,
+                ..picker.clone()
+            };
+            hand.point(700, 300);
+            LinuxShell.hide(PICKER);
+            bench.open(PICKER, Content::Picker(picker));
+            bench.probe.wait(Duration::from_millis(100));
+            // The second half of a double click.
+            hand.click((700, 300), 1);
+            assert_eq!(bench.changes(), [], "{layout:?}");
+            // GTK waits for 400 milliseconds.
+            bench.probe.wait(Duration::from_millis(500));
+            hand.click((700, 300), 1);
+            assert_eq!(bench.changes(), [pressed(&first)], "{layout:?}");
+        }
+        // One at another place is not half of anything.
+        let last = sample_picker().entries[1].key.to_string();
+        LinuxShell.hide(PICKER);
+        bench.open(PICKER, Content::Picker(sample_picker()));
+        bench.probe.wait(Duration::from_millis(100));
+        hand.click(bench.middle(PICKER, &last), 1);
+        assert_eq!(bench.changes(), [pressed(&last)]);
+        hand.point(700, 300);
+    }
+
+    fn the_pointer_marks_an_entry(bench: &mut Bench) {
+        let hand = Hand::new();
+        let picker = sample_picker();
+        let keys: Vec<String> = picker.entries.iter().map(|it| it.key.to_string()).collect();
+        // The window opens under a pointer that is at rest over the first one.
+        hand.point(700, 300);
+        let other = Picker {
+            focus: Some(picker.entries[1].key.clone()),
+            ..picker
+        };
+        bench.open(PICKER, Content::Picker(other));
+        bench.probe.wait(Duration::from_millis(200));
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&keys[1]));
+        let middle = bench.middle(PICKER, &keys[0]);
+        hand.point(middle.0, middle.1);
+        bench.settle();
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&keys[0]));
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(&keys[0])]);
+        // The keys go on from there, and the pointer at rest changes nothing.
+        hand.keys(&[RIGHT]);
+        bench.settle();
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&keys[1]));
+        redraw(bench, &|picker| picker.note = None);
+        bench.probe.wait(Duration::from_millis(100));
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&keys[1]));
+        // A check box keeps the keyboard.
+        bench.probe.focus(PICKER, "always");
+        hand.point(middle.0 + 4, middle.1);
+        bench.settle();
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&keys[0]));
+        let focused = bench.probe.focused(PICKER).map(|focus| focus.0);
+        assert_eq!(focused.as_deref(), Some("always"));
         hand.point(700, 300);
     }
 
@@ -2086,6 +2340,12 @@ mod linux {
             bench.open(PICKER, Content::Picker(sample_waiting()));
             bench.probe.wait(Duration::from_millis(300));
             shoot(bench, PICKER, &place(PICKER, "list"));
+            for (part, picker) in [("names", samples::list()), ("found", samples::filtered())] {
+                LinuxShell.hide(PICKER);
+                bench.open(PICKER, Content::Picker(picker));
+                bench.probe.wait(Duration::from_millis(300));
+                shoot(bench, PICKER, &place(PICKER, part));
+            }
             let mut quiet = sample_picker();
             quiet.quiet = Some("Click here to use the keys".into());
             LinuxShell.hide(PICKER);
@@ -2264,7 +2524,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 40] = [
+        let tests: [(&str, Test); 46] = [
             ("a_time_is_typed", a_time_is_typed),
             (
                 "a_notice_is_shown_and_answered",
@@ -2310,6 +2570,19 @@ mod linux {
                 large_text_gets_larger_windows,
             ),
             ("the_picker_takes_the_keys", the_picker_takes_the_keys),
+            ("a_browser_is_found_by_typing", a_browser_is_found_by_typing),
+            (
+                "a_letter_of_the_user_opens_until_something_is_typed",
+                a_letter_of_the_user_opens_until_something_is_typed,
+            ),
+            (
+                "the_check_box_makes_a_rule_of_the_choice",
+                the_check_box_makes_a_rule_of_the_choice,
+            ),
+            (
+                "a_long_list_of_browsers_scrolls",
+                a_long_list_of_browsers_scrolls,
+            ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
             (
                 "a_further_link_replaces_no_control",
@@ -2336,6 +2609,11 @@ mod linux {
                 a_key_that_stays_down_chooses_once,
             ),
             ("the_picker_is_at_the_pointer", the_picker_is_at_the_pointer),
+            (
+                "a_double_click_on_a_link_chooses_nothing",
+                a_double_click_on_a_link_chooses_nothing,
+            ),
+            ("the_pointer_marks_an_entry", the_pointer_marks_an_entry),
             ("the_held_keys_are_explained", the_held_keys_are_explained),
             ("the_lists_are_drawn", the_lists_are_drawn),
             ("a_list_to_read_is_used", a_list_to_read_is_used),

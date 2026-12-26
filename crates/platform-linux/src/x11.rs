@@ -5,6 +5,7 @@
 use gdk4_x11::{X11Display, X11Monitor, X11Surface};
 use gtk::gdk;
 use gtk::prelude::*;
+use viareto_ui_model::{self as model, Opening, Point};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
     ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus, KeyButMask,
@@ -12,12 +13,8 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-/// The distance between the pointer and the window. Nothing of the window is
-/// below the pointer, so the second half of a double click chooses nothing.
-const GAP: i32 = 12;
-
 /// A part of the screen, in the pixels of the server.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Area {
     pub x: i32,
     pub y: i32,
@@ -25,15 +22,36 @@ pub struct Area {
     pub height: i32,
 }
 
+impl From<Area> for model::Area {
+    fn from(area: Area) -> model::Area {
+        model::Area {
+            left: f64::from(area.x),
+            top: f64::from(area.y),
+            width: f64::from(area.width),
+            height: f64::from(area.height),
+        }
+    }
+}
+
 /// Where the user is.
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
-    /// `None` where nobody knows it.
-    pointer: Option<(i32, i32)>,
+    /// `None` where nobody knows the pointer.
+    pointer: Option<Opening>,
     /// The part of the monitor with the pointer that windows may use.
     area: Area,
     /// The pixels of the server in one of GTK.
     scale: i32,
+}
+
+/// What decides where a window goes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Place {
+    /// The point of the window that goes under the pointer, in the pixels of
+    /// GTK. Without one the window opens beside it.
+    pub under: Option<Point>,
+    /// Where the window is already.
+    pub old: Option<Area>,
 }
 
 impl Spot {
@@ -41,28 +59,45 @@ impl Spot {
     /// knows no other place, and has the pixels of GTK.
     pub fn on(monitor: &gdk::Monitor, pointer: Option<(i32, i32)>) -> Spot {
         let area = monitor.geometry();
+        let area = Area {
+            x: 0,
+            y: 0,
+            width: area.width(),
+            height: area.height(),
+        };
+        Spot::new(pointer, area, 1)
+    }
+
+    fn new(pointer: Option<(i32, i32)>, area: Area, scale: i32) -> Spot {
+        let point = |(x, y)| (f64::from(x), f64::from(y));
+        let opening = |pointer| Opening::new(point(pointer), area.into(), f64::from(scale));
         Spot {
-            pointer,
-            area: Area {
-                x: 0,
-                y: 0,
-                width: area.width(),
-                height: area.height(),
-            },
-            scale: 1,
+            pointer: pointer.map(opening),
+            area,
+            scale,
         }
     }
 
     /// The upper left corner for a window of this size: at the pointer, or
-    /// in the middle. An open window keeps its upper edge, which is `top`.
-    pub fn corner(&self, size: (i32, i32), top: Option<i32>) -> (i32, i32) {
-        let (x, y) = match self.pointer {
-            Some(pointer) => corner(pointer, size, self.area),
-            None => middle(size, self.area),
-        };
+    /// in the middle.
+    pub fn corner(&self, size: (i32, i32), place: Place) -> (i32, i32) {
+        if let Some(opening) = &self.pointer {
+            let scale = f64::from(self.scale);
+            let under = place.under.map(|(x, y)| (x * scale, y * scale));
+            let old = place.old.map(Into::into);
+            let size = (f64::from(size.0), f64::from(size.1));
+            let (x, y) = opening.corner(size, under, old);
+            return (x.round() as i32, y.round() as i32);
+        }
+        let (x, y) = middle(size, self.area);
         let last = self.area.y + self.area.height - size.1;
-        let kept = top.map(|top| top.min(last).max(self.area.y));
+        let kept = place.old.map(|old| old.y.min(last).max(self.area.y));
         (x, kept.unwrap_or(y))
+    }
+
+    /// The pointer when the window opened.
+    pub const fn opening(&self) -> Option<Opening> {
+        self.pointer
     }
 
     /// The width of the monitor in the pixels of GTK.
@@ -109,11 +144,20 @@ impl Server {
         })
     }
 
-    /// The pointer with the monitor it is on.
-    pub fn spot(&self, display: &gdk::Display) -> Option<Spot> {
+    fn pointer(&self) -> Option<(i32, i32)> {
         let reply = self.connection.query_pointer(self.root).ok()?;
         let reply = reply.reply().ok()?;
-        let pointer = (i32::from(reply.root_x), i32::from(reply.root_y));
+        Some((i32::from(reply.root_x), i32::from(reply.root_y)))
+    }
+
+    /// Where the pointer is in the coordinates of [`Spot::opening`].
+    pub fn point(&self) -> Option<Point> {
+        self.pointer().map(|(x, y)| (f64::from(x), f64::from(y)))
+    }
+
+    /// The pointer with the monitor it is on.
+    pub fn spot(&self, display: &gdk::Display) -> Option<Spot> {
+        let pointer = self.pointer()?;
         let monitors = display.monitors();
         let found = (0..monitors.n_items())
             .filter_map(|at| monitors.item(at).and_downcast::<X11Monitor>())
@@ -123,11 +167,11 @@ impl Server {
             })
             .find(|(area, _, _)| area.has(pointer));
         let (_, monitor, scale) = found?;
-        Some(Spot {
-            pointer: Some(pointer),
-            area: area(monitor.workarea(), scale),
+        Some(Spot::new(
+            Some(pointer),
+            area(monitor.workarea(), scale),
             scale,
-        })
+        ))
     }
 
     /// The numbers of the keys that are down.
@@ -147,14 +191,9 @@ impl Server {
 
     /// Asks the window manager to keep the window above the others, out of
     /// the task bar, and at the pointer. The window has to be mapped, because
-    /// a window manager chooses the first place itself. An open window keeps
-    /// its upper edge, which is `top`. Returns the edge.
-    pub fn place(
-        &self,
-        window: &impl IsA<gtk::Window>,
-        spot: &Spot,
-        top: Option<i32>,
-    ) -> Option<i32> {
+    /// a window manager chooses the first place itself. Returns where it is
+    /// now.
+    pub fn place(&self, window: &impl IsA<gtk::Window>, spot: &Spot, place: Place) -> Option<Area> {
         let window = window.as_ref();
         let surface = window.surface().and_downcast::<X11Surface>()?;
         let id = u32::try_from(surface.xid()).ok()?;
@@ -164,7 +203,7 @@ impl Server {
         // says something about it.
         surface.display().sync();
         let size = (window.width() * spot.scale, window.height() * spot.scale);
-        let (x, y) = spot.corner(size, top);
+        let (x, y) = spot.corner(size, place);
         // The shadow around a window belongs to its surface.
         let (left, above) = window.surface_transform();
         let inside = |distance: f64| distance.round() as i32 * spot.scale;
@@ -186,7 +225,12 @@ impl Server {
             .map(drop);
         let _ = self.connection.configure_window(id, &position).map(drop);
         let _ = self.connection.flush();
-        Some(y)
+        Some(Area {
+            x,
+            y,
+            width: size.0,
+            height: size.1,
+        })
     }
 
     /// Gives the keyboard to a window that the user has clicked, at the time
@@ -260,23 +304,6 @@ fn held(mask: KeyButMask) -> gdk::ModifierType {
     .fold(gdk::ModifierType::empty(), |all, (_, held)| all | held)
 }
 
-/// The upper left corner of a window: below the pointer, or above it where
-/// there is no room, and inside the area.
-fn corner(pointer: (i32, i32), size: (i32, i32), area: Area) -> (i32, i32) {
-    let right = area.x + area.width - size.0;
-    let bottom = area.y + area.height - size.1;
-    let below = pointer.1 + GAP;
-    let y = if below <= bottom {
-        below
-    } else {
-        pointer.1 - GAP - size.1
-    };
-    (
-        (pointer.0 - size.0 / 2).min(right).max(area.x),
-        y.min(bottom).max(area.y),
-    )
-}
-
 /// The upper left corner of a window in the middle of the area.
 fn middle(size: (i32, i32), area: Area) -> (i32, i32) {
     (
@@ -297,37 +324,32 @@ mod tests {
     };
 
     #[test]
-    fn the_window_is_next_to_the_pointer_and_on_its_monitor() {
-        let size = (400, 200);
-        for (pointer, wanted) in [
-            // Below, in the middle.
-            ((2000, 500), (1800, 512)),
-            // No room at the sides.
-            ((1010, 500), (1000, 512)),
-            ((2910, 500), (2520, 512)),
-            // No room below.
-            ((2000, 1000), (1800, 788)),
-            // In the bar at the top.
-            ((2000, 5), (1800, 30)),
-        ] {
-            assert_eq!(corner(pointer, size, AREA), wanted, "{pointer:?}");
-        }
-        // A window that is larger than the area begins at its corner.
-        assert_eq!(corner((2000, 500), (3000, 2000), AREA), (1000, 30));
+    fn without_a_pointer_the_window_is_in_the_middle() {
+        let spot = Spot::new(None, AREA, 1);
+        let new = Place::default();
+        assert_eq!(spot.corner((400, 200), new), (1760, 455));
+        assert_eq!(spot.corner((3000, 2000), new), (1000, 30));
+        // It grows downward, and moves up only when it has to.
+        let old = Area {
+            y: 455,
+            ..Area::default()
+        };
+        let open = Place {
+            under: None,
+            old: Some(old),
+        };
+        assert_eq!(spot.corner((400, 500), open), (1760, 455));
+        assert_eq!(spot.corner((400, 800), open), (1760, 280));
     }
 
     #[test]
-    fn without_a_pointer_the_window_is_in_the_middle() {
-        let spot = Spot {
-            pointer: None,
-            area: AREA,
-            scale: 1,
+    fn a_window_has_its_place_in_the_pixels_of_the_server() {
+        let spot = Spot::new(Some((2000, 500)), AREA, 2);
+        let place = Place {
+            under: Some((60.0, 50.0)),
+            old: None,
         };
-        assert_eq!(spot.corner((400, 200), None), (1760, 455));
-        assert_eq!(spot.corner((3000, 2000), None), (1000, 30));
-        // It grows downward, and moves up only when it has to.
-        assert_eq!(spot.corner((400, 500), Some(455)), (1760, 455));
-        assert_eq!(spot.corner((400, 800), Some(455)), (1760, 280));
+        assert_eq!(spot.corner((400, 200), place), (1880, 400));
     }
 
     #[test]

@@ -6,9 +6,15 @@
 //! layer, which can do that too. Where the compositor has no layers, it
 //! chooses the place of the window.
 //!
+//! Where the window can choose its place, it opens with the usual choice under
+//! the pointer. The second click of a double click on a link chooses nothing.
+//!
 //! Several links are a list below the entries. While the window is open its
 //! upper edge stays, so that a further link moves no entry away from under the
 //! pointer.
+//!
+//! The field that finds an entry is the one of GTK. A key that belongs to
+//! nothing else goes into it, wherever the focus is.
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -19,21 +25,20 @@ use adw::prelude::*;
 use gdk4_x11::X11Surface;
 use gtk::{Align, gdk, glib, pango};
 use viareto_ui_model::{
-    Action, Content, Frame, Key, KeyName, Modifier, Picker, PickerAction, PickerEntry, Shortcut,
-    Size, Spot, Step, Surface, Tone,
+    Action, Area, Change, Content, Frame, Key, KeyName, Layout, Modifier, Opening, Picker,
+    PickerAction, PickerEntry, Point, Shortcut, Spot, Step, Surface,
 };
 
-use crate::field::{self, label, name};
+use crate::choices::Choices;
+use crate::field::{self, has_focus, label, name};
 use crate::layer::{self, Found, Search};
-use crate::menu::{self, Menu};
 use crate::native::{Keyboard, Layer};
-use crate::shell::{act, press_with, server, with};
-use crate::waiting::Links;
+use crate::shell::{act, change, press_with, server, with};
+use crate::waiting::{Links, check_box, set};
 use crate::{front, images, keys, x11};
 
 const SURFACE: Surface = Surface::Picker;
 const MARGIN: i32 = 16;
-const SPACE: i32 = 4;
 /// The room for the shadow around a surface of a layer, as in the style.
 const SHADOW: i32 = 24;
 
@@ -43,19 +48,23 @@ pub struct Panel {
     layer: Option<Layer>,
     app: adw::Application,
     pub frame: Option<Frame>,
-    /// What is above the list, and the list.
+    /// Everything in the window. What the user can be in stays the same
+    /// control while the question changes.
     parts: gtk::Box,
-    content: Option<gtk::Box>,
-    /// What is above and below the entries. It changes with every link.
-    around: Vec<gtk::Widget>,
-    links: Option<Links>,
-    cells: Vec<gtk::Button>,
-    /// The entry that Return chooses while the focus is in the list.
-    home: usize,
-    in_row: usize,
-    /// The line below the entries.
+    search_field: SearchField,
+    choices: Choices,
+    always: Always,
+    /// The link below the entries, when the line says something else.
+    link: gtk::Label,
+    /// The line below the entries, and the buttons beside it.
     line: gtk::Label,
+    side: gtk::Box,
     actions: Vec<gtk::Button>,
+    links: Option<Links>,
+    /// The entry that Return chooses while the focus is somewhere else.
+    home: usize,
+    /// Return was pressed before the entries for the text came.
+    waits: Option<Vec<Modifier>>,
     /// The keys that are down, to tell a new press from a repetition.
     down: HashSet<u32>,
     /// Where the user was when the picker opened.
@@ -75,8 +84,9 @@ pub struct Panel {
     placed: Option<Placed>,
     /// The output that it is on.
     output: Option<gdk::Monitor>,
-    /// The upper edge while it is open.
-    top: Option<i32>,
+    /// Where it is while it is open.
+    area: Option<x11::Area>,
+    pointer: Pointer,
     /// When the last question went away.
     closed: Option<Instant>,
     /// The user has chosen a place, and a browser may be about to open.
@@ -87,6 +97,17 @@ pub struct Panel {
     keeps: Option<(Instant, u8)>,
     /// Runs while the user may still be typing for another window.
     pause: Option<glib::SourceId>,
+}
+
+/// The pointer. Its places are those of the screen under X11, because the
+/// window comes there somewhere else and then goes to the pointer. Wayland
+/// tells only the place in the window.
+#[derive(Default)]
+struct Pointer {
+    /// Where it was when the window came.
+    rests: Option<Opening>,
+    last: Option<Point>,
+    has_moved: bool,
 }
 
 /// A user who leaves the picker for another window needs longer than this.
@@ -169,7 +190,16 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> (adw::Window, Option<Laye
     let typing = gtk::EventControllerKey::new();
     // Before a button takes Return or Space.
     typing.set_propagation_phase(gtk::PropagationPhase::Capture);
-    typing.connect_key_pressed(|_, key, code, held| typed(key, code, held));
+    typing.connect_key_pressed(|typing, key, code, held| {
+        if typed(key, code, held) {
+            return glib::Propagation::Stop;
+        }
+        match find(key, held) {
+            // The field gets the key that the user has pressed for it.
+            Some(field) => typing.forward(&field).into(),
+            None => glib::Propagation::Proceed,
+        }
+    });
     typing.connect_key_released(|_, key, code, held| {
         // An event has the modifiers from before it.
         show_held(&keys::modifiers(held - keys::modifier(key)));
@@ -180,9 +210,18 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> (adw::Window, Option<Laye
         });
     });
     window.add_controller(typing);
+    let moves = gtk::EventControllerMotion::new();
+    moves.set_propagation_phase(gtk::PropagationPhase::Capture);
+    moves.connect_enter(|_, x, y| pointed((x, y)));
+    moves.connect_motion(|_, x, y| pointed((x, y)));
+    window.add_controller(moves);
     let press = gtk::GestureClick::new();
     press.set_propagation_phase(gtk::PropagationPhase::Capture);
-    press.connect_pressed(|press, _, _, _| {
+    press.connect_pressed(|press, _, x, y| {
+        if is_second_click((x, y)) {
+            press.set_state(gtk::EventSequenceState::Claimed);
+            return;
+        }
         end_pause();
         // Under X11 the window manager gives the keyboard to a window that is
         // clicked. There may be none.
@@ -198,6 +237,61 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> (adw::Window, Option<Laye
     // The question does not wait for this.
     WidgetExt::realize(&window);
     (window, layer)
+}
+
+/// The pointer is here. As in a menu, the entry below it becomes the one that
+/// Return opens, but only when the user has moved it there. GTK also reports
+/// it when the window comes, and when an entry moves below it.
+fn pointed(point: Point) {
+    let now = on_screen(point);
+    let has_server = server().is_some();
+    let entry = with(|state| {
+        let panel = state.picker.as_mut()?;
+        panel.frame.as_ref()?;
+        let spot = panel.spot.filter(|_| has_server);
+        let opening = spot.and_then(|spot| spot.opening());
+        let pointer = &mut panel.pointer;
+        let rests = pointer.rests.get_or_insert_with(|| {
+            opening.unwrap_or_else(|| Opening::new(now, Area::default(), 1.0))
+        });
+        pointer.has_moved |= !rests.is_at_rest(now);
+        let is_same = pointer.last.replace(now) == Some(now);
+        if is_same || !pointer.has_moved || panel.quiet().is_some() {
+            return None;
+        }
+        let at = panel.choices.at(point, &panel.window)?;
+        let is_same = at == panel.home;
+        panel.home = at;
+        // A field and a check box keep the keyboard.
+        let has_focus = matches!(panel.focused(), Some(Spot::Entry(_)) | None);
+        let cell = panel.choices.cells().get(at).cloned();
+        (!is_same).then_some(cell.filter(|_| has_focus))
+    });
+    if let Some(cell) = entry {
+        if let Some(cell) = cell {
+            cell.grab_focus();
+        }
+        follow_focus();
+    }
+}
+
+/// A place in the window as one of [`Pointer`].
+fn on_screen(point: Point) -> Point {
+    server().and_then(|server| server.point()).unwrap_or(point)
+}
+
+/// Whether this click is the second one of a double click on the link.
+fn is_second_click(point: Point) -> bool {
+    let point = on_screen(point);
+    with(|state| {
+        let panel = state.picker.as_ref()?;
+        let settings = panel.window.settings();
+        let time = u64::try_from(settings.gtk_double_click_time()).ok()?;
+        let distance = f64::from(settings.gtk_double_click_distance());
+        let rests = panel.pointer.rests.as_ref()?;
+        Some(rests.is_second_click(point, Duration::from_millis(time), distance))
+    })
+    .unwrap_or_default()
 }
 
 /// The picker got the keyboard, or lost it.
@@ -317,6 +411,97 @@ fn take_keyboard() {
     }
 }
 
+/// The field that finds an entry.
+struct SearchField {
+    entry: gtk::SearchEntry,
+    /// An input method is composing a character, and every key is for it.
+    composes: Rc<Cell<bool>>,
+}
+
+impl SearchField {
+    fn new() -> SearchField {
+        let entry = gtk::SearchEntry::new();
+        entry.set_visible(false);
+        entry.connect_changed(|entry| {
+            let key = Key::from(entry.widget_name().as_str());
+            let typed = entry.text().into();
+            change(SURFACE, &key, Change::Typed(typed));
+        });
+        let composes = Rc::new(Cell::new(false));
+        if let Some(text) = entry.delegate().and_downcast::<gtk::Text>() {
+            let composes = Rc::clone(&composes);
+            text.connect_preedit_changed(move |_, text| composes.set(!text.is_empty()));
+        }
+        SearchField { entry, composes }
+    }
+
+    fn typed(&self) -> String {
+        self.entry.text().into()
+    }
+
+    /// The field of a list is always there. The one of a row comes with the
+    /// first letter and goes when it is empty and the user has left it.
+    fn is_shown(&self, picker: &Picker) -> bool {
+        let filter = picker.filter.as_ref();
+        filter.is_some_and(|filter| {
+            filter.stays || has_focus(&self.entry) || !self.entry.text().is_empty()
+        })
+    }
+}
+
+/// The check box that makes a rule of the choice.
+struct Always {
+    check: gtk::CheckButton,
+    title: gtk::Label,
+    detail: gtk::Label,
+}
+
+impl Always {
+    fn new() -> Always {
+        let title = gtk::Label::builder()
+            .ellipsize(pango::EllipsizeMode::Middle)
+            .max_width_chars(50)
+            .xalign(0.0)
+            .build();
+        let detail = gtk::Label::builder()
+            .ellipsize(pango::EllipsizeMode::End)
+            .max_width_chars(50)
+            .xalign(0.0)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        let both = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        both.append(&title);
+        both.append(&detail);
+        // It gets the name of its key with the question.
+        let check = check_box(SURFACE, &Key::from(""));
+        check.set_child(Some(&both));
+        check.set_visible(false);
+        Always {
+            check,
+            title,
+            detail,
+        }
+    }
+
+    fn show(&self, picker: &Picker) {
+        self.check.set_visible(picker.always.is_some());
+        let Some(always) = &picker.always else { return };
+        name(&self.check, &always.check.key);
+        self.title.set_label(&always.check.label);
+        label(&self.check, &always.check.label);
+        let detail = always.detail.as_deref();
+        self.detail.set_label(detail.unwrap_or_default());
+        self.detail.set_visible(detail.is_some());
+        let spoken = gtk::accessible::Property::Description(detail.unwrap_or_default());
+        self.check.update_property(&[spoken]);
+        self.check.set_halign(match picker.layout {
+            Layout::Row => Align::Center,
+            Layout::List => Align::Start,
+        });
+        set(&self.check, &always.check);
+    }
+}
+
 impl Panel {
     pub fn new(app: &adw::Application) -> Panel {
         let parts = gtk::Box::builder()
@@ -327,6 +512,29 @@ impl Panel {
             .margin_start(MARGIN)
             .margin_end(MARGIN)
             .build();
+        let link = gtk::Label::builder()
+            .ellipsize(pango::EllipsizeMode::Middle)
+            .max_width_chars(50)
+            .css_classes(["caption", "dim-label"])
+            .visible(false)
+            .build();
+        let line = gtk::Label::builder()
+            .ellipsize(pango::EllipsizeMode::End)
+            .css_classes(["caption"])
+            .build();
+        let side = gtk::Box::builder().spacing(6).build();
+        // The line stays in the middle, whether the buttons are there or not.
+        let foot = gtk::CenterBox::builder()
+            .center_widget(&line)
+            .end_widget(&side)
+            .build();
+        let (search_field, choices, always) = (SearchField::new(), Choices::new(), Always::new());
+        parts.append(&search_field.entry);
+        parts.append(&choices.view);
+        parts.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        parts.append(&link);
+        parts.append(&foot);
+        parts.append(&always.check);
         let (window, layer) = window(app, &parts);
         Panel {
             window,
@@ -334,14 +542,16 @@ impl Panel {
             app: app.clone(),
             frame: None,
             parts,
-            content: None,
-            around: Vec::new(),
-            links: None,
-            cells: Vec::new(),
-            home: 0,
-            in_row: 1,
-            line: gtk::Label::new(None),
+            search_field,
+            choices,
+            always,
+            link,
+            line,
+            side,
             actions: Vec::new(),
+            links: None,
+            home: 0,
+            waits: None,
             down: HashSet::new(),
             spot: None,
             search: None,
@@ -351,7 +561,8 @@ impl Panel {
             holds: false,
             placed: None,
             output: None,
-            top: None,
+            area: None,
+            pointer: Pointer::default(),
             closed: None,
             chosen: false,
             leaves: None,
@@ -423,140 +634,119 @@ impl Panel {
     /// The height that the window may take.
     fn room(&self) -> i32 {
         let highest = || Some(field::smallest(gdk::Rectangle::height)? * 8 / 10);
-        let height = self.spot.map(|spot| spot.height(self.top)).or_else(highest);
+        let top = self.area.map(|area| area.y);
+        let height = self.spot.map(|spot| spot.height(top)).or_else(highest);
         height.unwrap_or(640)
     }
 
     fn focused(&self) -> Option<Spot> {
-        let cell = self.cells.iter().position(WidgetExt::has_focus);
-        cell.map(Spot::Entry)
-            .or_else(|| self.links.as_ref()?.focused())
+        if has_focus(&self.search_field.entry) {
+            return Some(Spot::Filter);
+        }
+        if has_focus(&self.always.check) {
+            return Some(Spot::Always);
+        }
+        let cell = self.choices.focused().map(Spot::Entry);
+        cell.or_else(|| self.links.as_ref()?.focused())
     }
 
     fn control(&self, spot: Spot) -> Option<gtk::Widget> {
         match spot {
             Spot::Entry(at) => {
-                let cell = self.cells.get(at).or(self.cells.first());
-                cell.cloned().map(Cast::upcast)
+                let cells = self.choices.cells();
+                cells.get(at).or(cells.first()).cloned().map(Cast::upcast)
             }
+            Spot::Filter => Some(self.search_field.entry.clone().upcast()),
+            Spot::Always => Some(self.always.check.clone().upcast()),
             Spot::Check(at) => self.links.as_ref()?.check(at).map(Cast::upcast),
             Spot::Button(at) => self.links.as_ref()?.button(at).map(Cast::upcast),
         }
     }
 
-    /// Puts new content into the window.
-    fn fill(&mut self, picker: &Picker, old: Option<&Picker>) {
-        let size = match picker.icon_size {
-            Size::Small => 32,
-            Size::Medium => 48,
-            Size::Large => 64,
+    /// What decides where the window goes. A window that nobody asked for
+    /// stays beside the pointer.
+    fn place(&self, of: &impl IsA<gtk::Widget>) -> x11::Place {
+        let under = match self.area {
+            _ if self.quiet().is_some() => None,
+            // An open window stays, whatever is below the pointer by now.
+            Some(_) => Some(Point::default()),
+            None => self.choices.middle(self.home, of),
         };
-        let width = field::scaled(size + 44);
-        let fitting = (self.space() - 2 * MARGIN) / (width + SPACE);
-        let entries = picker.entries.len().max(1);
-        let in_row = usize::try_from(fitting).unwrap_or(1).clamp(1, entries);
-        // A screen reader would read a new entry with the focus once more.
-        let look = |picker: &Picker| (picker.icon_size, picker.show_names);
-        let stays =
-            old.is_some_and(|old| old.entries == picker.entries && look(old) == look(picker));
-        let old_content = self.content.take_if(|_| !stays || self.in_row != in_row);
-        self.in_row = in_row;
-        let has_entries = self.content.is_some();
-        let content = self.content.get_or_insert_with(|| {
-            gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(8)
-                .build()
-        });
-        let content = content.clone();
-        for widget in self.around.drain(..).filter(|_| has_entries) {
-            content.remove(&widget);
+        x11::Place {
+            under,
+            old: self.area,
         }
-        if !has_entries {
-            self.cells.clear();
-            for entries in picker.entries.chunks(in_row) {
-                let row = gtk::Box::builder()
-                    .spacing(SPACE)
-                    .halign(Align::Center)
-                    .build();
-                for entry in entries {
-                    let cell = cell(entry, picker, size, width);
-                    row.append(&cell);
-                    self.cells.push(cell);
-                }
-                content.append(&row);
+    }
+
+    /// The entry for a Return that came before the entries for the text.
+    fn chosen_late(&mut self, picker: &Picker) -> Option<(Key, Vec<Modifier>)> {
+        let is_ready = picker.has_found(&self.search_field.typed());
+        let held = self.waits.take_if(|_| is_ready)?;
+        let key = picker.key_at(Spot::Entry(self.home))?;
+        Some((key.clone(), held))
+    }
+
+    /// Puts new content into the window. Nothing hears of it, because there is
+    /// no question in this moment.
+    fn fill(&mut self, picker: &Picker, old: Option<&Picker>) {
+        // The screen reader says the title when the window gets the focus.
+        self.window.set_title(Some(&picker.label));
+        self.link.set_label(picker.link_text().unwrap_or_default());
+        self.link.set_tooltip_text(picker.link.as_deref());
+        self.link.set_visible(picker.has_link_line());
+        if let Some(filter) = &picker.filter {
+            let entry = &self.search_field.entry;
+            name(entry, &filter.key);
+            label(entry, &filter.label);
+            entry.set_placeholder_text(Some(&filter.label));
+            // The user may have typed on since then.
+            if old.is_none() && entry.text() != filter.text {
+                entry.set_text(&filter.text);
             }
         }
-        if let Some(link) = &picker.link {
-            let text = gtk::Label::builder()
-                .label(link)
-                .tooltip_text(link)
-                .ellipsize(pango::EllipsizeMode::Middle)
-                .max_width_chars(50)
-                .css_classes(["caption", "dim-label"])
-                .build();
-            content.prepend(&text);
-            self.around.push(text.upcast());
-        }
+        let is_shown = self.search_field.is_shown(picker);
+        self.search_field.entry.set_visible(is_shown);
+        let space = self.space() - 2 * MARGIN;
+        self.choices.fill(picker, old, space);
+        self.always.show(picker);
 
-        self.line = gtk::Label::builder()
-            .ellipsize(pango::EllipsizeMode::End)
-            .css_classes(["caption"])
-            .build();
         // Room for the longest text that can stand here, so that the window
         // keeps its size.
-        let texts = picker.held.iter().map(|held| held.label.as_str());
-        let texts = texts.chain(picker.note.as_ref().map(|(_, note)| note.as_str()));
-        let texts = texts.chain(picker.quiet.as_deref());
+        let texts = picker.lines().chain(picker.link_text());
         let longest = texts.map(|text| text.chars().count()).max();
         let longest = i32::try_from(longest.unwrap_or_default()).unwrap_or(40);
         self.line.set_width_chars(longest.min(40));
+        for button in self.actions.drain(..) {
+            self.side.remove(&button);
+        }
         self.actions = picker.actions.iter().map(action).collect();
-        let actions = gtk::Box::builder().spacing(6).build();
         for button in &self.actions {
-            actions.append(button);
+            self.side.append(button);
         }
-        // The line stays in the middle, whether the buttons are there or not.
-        let foot = gtk::CenterBox::builder()
-            .center_widget(&self.line)
-            .end_widget(&actions)
-            .build();
-        content.append(&foot);
-        self.around.push(foot.upcast());
-        // The screen reader says the title when the window gets the focus.
-        self.window.set_title(Some(&picker.label));
-        if !has_entries {
-            // GTK gives the focus of a removed control to the one after it. In
-            // a hidden window it does so after the next picture, whatever has
-            // got the focus since.
-            let links = self.links.as_ref();
-            if links.is_none_or(|links| links.focused().is_none()) {
-                GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
-            }
-            if let Some(old) = old_content {
-                self.parts.remove(&old);
-            }
-            self.parts.prepend(&content);
+        if let Some(waiting) = &picker.waiting {
+            let links = self.links.get_or_insert_with(|| {
+                let links = Links::new(SURFACE, &waiting.all.key, space);
+                self.parts.append(&links.view);
+                links
+            });
+            links.update(SURFACE, waiting);
+        } else if let Some(links) = self.links.take() {
+            self.parts.remove(&links.view);
         }
-        let Some(waiting) = &picker.waiting else {
-            if let Some(links) = self.links.take() {
-                self.parts.remove(&links.view);
-            }
-            return;
+        // The entries keep their room as long as they can, and the list of the
+        // links gets what is left.
+        self.choices.stretch(picker);
+        let over = |panel: &Panel| {
+            let height = panel.parts.measure(gtk::Orientation::Vertical, -1).1;
+            Some(height - panel.room()).filter(|over| *over > 0)
         };
-        let room = self.space() - 2 * MARGIN;
-        let links = self.links.get_or_insert_with(|| {
-            let links = Links::new(SURFACE, &waiting.all.key, room);
-            self.parts.append(&links.view);
-            links
-        });
-        links.update(SURFACE, waiting);
-        // The entries stay where they are, and the list gets what is left.
-        let height = self.parts.measure(gtk::Orientation::Vertical, -1).1;
-        let over = height - self.room();
-        if let Some(links) = self.links.as_ref().filter(|_| over > 0) {
-            links.shrink(over);
+        if let (Some(links), Some(by)) = (&self.links, over(self)) {
+            links.shrink(by);
         }
+        if let Some(by) = over(self) {
+            self.choices.shrink(by);
+        }
+        self.choices.note_size(picker);
     }
 }
 
@@ -568,21 +758,18 @@ pub fn show(frame: Frame, token: Option<String>) {
         return;
     };
     let old = panel.frame.take();
-    let key = |spot| match &old.as_ref()?.content {
-        Content::Picker(old) => old.key_at(spot).cloned(),
-        _ => None,
-    };
-    let had_focus = panel.focused().and_then(key);
-    let had_home = key(Spot::Entry(panel.home));
+    let had_focus = panel.focused();
     let display = WidgetExt::display(&panel.window);
     if old.is_none() {
         panel.down.clear();
         panel.chosen = false;
+        panel.waits = None;
         if let Some(leaves) = panel.leaves.take() {
             leaves.remove();
         }
         panel.window.set_opacity(1.0);
-        panel.top = None;
+        panel.area = None;
+        panel.pointer = Pointer::default();
         panel.spot = None;
         // A new list starts at its top.
         if let Some(links) = panel.links.take() {
@@ -603,16 +790,12 @@ pub fn show(frame: Frame, token: Option<String>) {
         _ => None,
     });
     panel.fill(picker, before);
-    // An update of the open picker keeps the focus where the user put it.
-    let entry = |key: &Key| match picker.find(key) {
-        Some(Spot::Entry(at)) => Some(at),
-        _ => None,
-    };
-    let home = had_home.as_ref().and_then(entry);
-    let home = home.or_else(|| entry(picker.focus.as_ref()?));
-    panel.home = home.unwrap_or_default();
-    let spot = had_focus.and_then(|key| picker.find(&key));
-    let spot = spot.unwrap_or(Spot::Entry(panel.home));
+    let start = picker.start();
+    let (spot, home) = before.map_or((Spot::Entry(start), start), |old| {
+        picker.after(old, had_focus, panel.home)
+    });
+    panel.home = home;
+    let chosen = panel.chosen_late(picker);
     // What is still in the list has the keyboard still.
     let focus = match spot {
         spot if panel.focused() == Some(spot) => None,
@@ -639,6 +822,9 @@ pub fn show(frame: Frame, token: Option<String>) {
         present(token);
     }
     show_keyboard();
+    if let Some((key, held)) = chosen {
+        press_with(SURFACE, &key, held);
+    }
 }
 
 /// Shows the surface of the layer. `false` if the compositor has no layers.
@@ -674,7 +860,7 @@ fn appear(found: Found) {
         panel.frame.as_ref()?;
         panel.spot = found.as_ref().map(|(_, spot)| *spot);
         panel.output = found.as_ref().map(|(monitor, _)| monitor.clone());
-        panel.top = None;
+        panel.area = None;
         let words = panel.words.take();
         Some((search, panel.layer.clone()?, panel.window.clone(), words))
     });
@@ -764,22 +950,35 @@ fn show_keyboard() {
     show_held(&keys::held());
 }
 
-/// Return chooses an entry also while the focus is in the list. Then that
-/// entry is marked. The line with the focus comes into view.
+/// Return chooses an entry also while the focus is in a field, a check box or
+/// the list. Then that entry is marked. What has the focus or the mark comes
+/// into view.
 fn follow_focus() {
+    let field = with(|state| {
+        let panel = state.picker.as_ref()?;
+        let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
+            return None;
+        };
+        let field = &panel.search_field;
+        Some((field.entry.clone(), field.is_shown(picker)))
+    });
+    if let Some((field, is_shown)) = field {
+        field.set_visible(is_shown);
+    }
     let found = with(|state| {
         let panel = state.picker.as_mut()?;
         let focus = panel.focused();
         if let Some(Spot::Entry(at)) = focus {
             panel.home = at;
         }
-        let is_away = matches!(focus, Some(Spot::Check(_)));
-        let home = is_away.then_some(panel.home);
+        let is_marked = panel.quiet().is_none()
+            && focus.is_none_or(|focus| picker_of(panel).is_some_and(|it| it.is_for_return(focus)));
+        let home = is_marked.then_some(panel.home);
         let place = match (focus, &panel.links) {
             (Some(Spot::Check(at)), Some(links)) if at > 0 => links.scrolls_to(at - 1),
-            _ => None,
+            _ => panel.choices.scrolls_to(panel.home),
         };
-        Some((panel.cells.clone(), home, place))
+        Some((panel.choices.cells().to_vec(), home, place))
     });
     if let Some((cells, home, place)) = found {
         if let Some((place, to)) = place {
@@ -940,13 +1139,14 @@ fn place() {
     let found = with(|state| {
         let panel = state.picker.as_ref()?;
         panel.frame.as_ref()?;
-        Some((panel.window.clone(), panel.spot?, panel.top))
+        let place = panel.place(&panel.window);
+        Some((panel.window.clone(), panel.spot?, place))
     });
-    if let (Some(server), Some((window, spot, top))) = (server(), found) {
-        let top = server.place(&window, &spot, top);
+    if let (Some(server), Some((window, spot, place))) = (server(), found) {
+        let area = server.place(&window, &spot, place);
         with(|state| {
             if let Some(panel) = &mut state.picker {
-                panel.top = top;
+                panel.area = area;
             }
         });
     }
@@ -966,8 +1166,17 @@ fn place_layer() {
         panel.spot = panel.output.as_ref().map(middle);
     }
     let shown = (size.0 - 2 * SHADOW, size.1 - 2 * SHADOW);
-    let corner = panel.spot.map(|spot| spot.corner(shown, panel.top));
-    panel.top = corner.map(|(_, top)| top);
+    let place = match panel.parts.parent() {
+        Some(around) => panel.place(&around),
+        None => panel.place(&panel.parts),
+    };
+    let corner = panel.spot.map(|spot| spot.corner(shown, place));
+    panel.area = corner.map(|(x, y)| x11::Area {
+        x,
+        y,
+        width: shown.0,
+        height: shown.1,
+    });
     // Every change makes the surface draw itself again, and that comes here.
     let is_new = surface.is_some() && panel.placed.replace((size, corner)) != Some((size, corner));
     if let Some(surface) = surface.filter(|_| is_new) {
@@ -982,52 +1191,6 @@ fn place_layer() {
     }
 }
 
-fn cell(entry: &PickerEntry, picker: &Picker, size: i32, width: i32) -> gtk::Button {
-    let face = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
-        .build();
-    let picture = images::picture(&entry.icon, entry.badge.as_ref(), size);
-    picture.set_halign(Align::Center);
-    face.append(&picture);
-    if picker.show_names {
-        let text = gtk::Label::builder()
-            .label(&entry.name)
-            .ellipsize(pango::EllipsizeMode::End)
-            // The button has the width, and not the name.
-            .width_chars(1)
-            .max_width_chars(1)
-            .hexpand(true)
-            .build();
-        face.append(&text);
-    }
-    let keys = entry.keys();
-    let hint = gtk::Label::builder()
-        .label(keys.join("  "))
-        .css_classes(["caption", "dim-label"])
-        .build();
-    face.append(&hint);
-    let button = gtk::Button::builder()
-        .child(&face)
-        .css_classes(["flat", "viareto-entry"])
-        .width_request(width)
-        .tooltip_text(&entry.label)
-        .build();
-    name(&button, &entry.key);
-    label(&button, &entry.label);
-    // A screen reader says the keys after the name.
-    let spoken = keys.join(", ");
-    button.update_property(&[gtk::accessible::Property::Description(&spoken)]);
-    let key = entry.key.clone();
-    button.connect_clicked(move |_| press_with(SURFACE, &key, keys::held()));
-    if !entry.menu.is_empty() {
-        let menu = Menu::new(SURFACE, &entry.menu, Vec::new());
-        menu.attach(&button);
-        menu::on_right_click(&button, &menu.model);
-    }
-    button
-}
-
 fn action(description: &PickerAction) -> gtk::Button {
     let button = field::button(SURFACE, &description.button);
     // Its keys work anywhere in the window. Tab stays with the entries.
@@ -1035,37 +1198,33 @@ fn action(description: &PickerAction) -> gtk::Button {
     button
 }
 
-/// Says what the held keys do, and shows the buttons that belong to them.
+/// The picker that is open.
+fn picker_of(panel: &Panel) -> Option<&Picker> {
+    match &panel.frame.as_ref()?.content {
+        Content::Picker(picker) => Some(picker),
+        _ => None,
+    }
+}
+
+/// Says what the held keys do.
 fn show_held(held: &[Modifier]) {
     let shown = with(|state| {
         let panel = state.picker.as_ref()?;
-        let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
-            return None;
-        };
-        let active = picker
-            .held
-            .iter()
-            .find(|description| held.contains(&description.modifier));
-        let (tone, words) = match (active, panel.quiet(), &picker.note) {
-            (Some(active), _, _) => (Tone::Secondary, active.label.clone()),
-            (None, Some(quiet), _) => (Tone::Secondary, quiet.to_owned()),
-            (None, None, Some((tone, note))) => (*tone, note.clone()),
-            (None, None, None) => (Tone::Secondary, String::new()),
-        };
-        // Without a key that shows the buttons they are always there.
-        let always = !picker.held.iter().any(|held| held.shows_actions);
-        let has_actions = always || active.is_some_and(|active| active.shows_actions);
-        let actions = panel.actions.clone();
-        Some((panel.line.clone(), tone, words, actions, has_actions))
+        let picker = picker_of(panel)?;
+        let (tone, words) = picker.line(held, panel.quiet().is_some());
+        // The end of a link says as much as its beginning.
+        let is_link = picker.link_text() == Some(words);
+        let whole = picker.link.clone().filter(|_| is_link);
+        Some((panel.line.clone(), tone, words.to_owned(), whole))
     });
-    if let Some((line, tone, words, actions, has_actions)) = shown {
+    if let Some((line, tone, words, link)) = shown {
+        line.set_ellipsize(match link {
+            Some(_) => pango::EllipsizeMode::Middle,
+            None => pango::EllipsizeMode::End,
+        });
         line.set_label(&words);
+        line.set_tooltip_text(link.as_deref());
         images::set_tone(&line, tone);
-        for button in actions {
-            // A button that is not visible keeps its room.
-            button.set_opacity(if has_actions { 1.0 } else { 0.0 });
-            button.set_can_target(has_actions);
-        }
     }
 }
 
@@ -1073,6 +1232,10 @@ fn show_held(held: &[Modifier]) {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Meaning {
     Close,
+    /// Takes the text out of the field.
+    Clear,
+    /// Goes into the field.
+    Find,
     Move(Step),
     /// Return.
     ChooseFocused,
@@ -1085,21 +1248,39 @@ enum Meaning {
     CheckAll,
 }
 
-/// `letters` is what the key types, in the layout of the user and in a Latin
-/// one. `place` is where it is on the keyboard.
-fn meaning(
+/// A key with everything that its meaning depends on.
+struct Pressed<'a> {
     key: gdk::Key,
-    letters: &[char],
-    place: Option<&str>,
-    held: &[Modifier],
-    picker: &Picker,
-) -> Option<Meaning> {
+    /// What the key types, in the layout of the user and in a Latin one.
+    letters: &'a [char],
+    /// Where it is on the keyboard.
+    place: Option<&'a str>,
+    held: &'a [Modifier],
+    focus: Spot,
+    /// The text in the field.
+    text: &'a str,
+}
+
+/// `None` for a key that belongs to the field or to nothing.
+fn meaning(pressed: &Pressed<'_>, picker: &Picker) -> Option<Meaning> {
+    let &Pressed {
+        key,
+        letters,
+        place,
+        held,
+        focus,
+        text,
+    } = pressed;
+    let in_field = focus == Spot::Filter;
+    let is_filtering = picker.is_filtering(focus, text);
     let back = held.contains(&Modifier::Shift) || key == gdk::Key::ISO_Left_Tab;
     match key {
+        gdk::Key::Escape if !text.is_empty() => return Some(Meaning::Clear),
         gdk::Key::Escape => return Some(Meaning::Close),
         gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => {
             return Some(Meaning::ChooseFocused);
         }
+        gdk::Key::space if in_field => return None,
         gdk::Key::space => return Some(Meaning::UseFocused),
         gdk::Key::Tab | gdk::Key::KP_Tab | gdk::Key::ISO_Left_Tab => {
             return Some(Meaning::Move(if back {
@@ -1107,6 +1288,12 @@ fn meaning(
             } else {
                 Step::Next
             }));
+        }
+        // These go through the text. Entries side by side need them more.
+        gdk::Key::Left | gdk::Key::KP_Left | gdk::Key::Right | gdk::Key::KP_Right
+            if in_field && (picker.layout == Layout::List || !held.is_empty()) =>
+        {
+            return None;
         }
         gdk::Key::Left | gdk::Key::KP_Left => return Some(Meaning::Move(Step::Left)),
         gdk::Key::Right | gdk::Key::KP_Right => return Some(Meaning::Move(Step::Right)),
@@ -1135,7 +1322,8 @@ fn meaning(
     if let Some(action) = action {
         return Some(Meaning::Action(action));
     }
-    if let Some(waiting) = &picker.waiting {
+    // In the field these keys change the text.
+    if let Some(waiting) = picker.waiting.as_ref().filter(|_| !in_field) {
         let button = waiting
             .buttons
             .iter()
@@ -1152,31 +1340,80 @@ fn meaning(
     }
     // A letter of the user goes before the place of a digit key. Some
     // keyboards, such as the Czech and the French one, type digits only
-    // together with Shift.
+    // together with Shift. What they type without it can be a letter for the
+    // field.
     let entry = |matches: &dyn Fn(&PickerEntry) -> bool| {
         picker.entries.iter().position(matches).map(Meaning::Choose)
     };
-    entry(&|entry| entry.letter.is_some_and(is))
+    let types_letter = letters.iter().any(|letter| letter.is_alphabetic());
+    entry(&|entry| !is_filtering && entry.letter.is_some_and(is))
         .or_else(|| entry(&|entry| entry.digit.is_some_and(is)))
         .or_else(|| {
+            let place = place.filter(|_| !is_filtering || !types_letter);
             let digit = place?.strip_prefix("Digit")?.chars().next();
             entry(&|entry| entry.digit.is_some() && entry.digit == digit)
         })
+        .or_else(|| {
+            let is_find = picker.filter.is_some()
+                && is_pressed(&Shortcut::new(
+                    &[Modifier::Control],
+                    KeyName::Character('f'),
+                ));
+            is_find.then_some(Meaning::Find)
+        })
+}
+
+/// Whether a key that has no other meaning goes into the field: one that types
+/// something, and the one that deletes.
+fn is_text(key: gdk::Key, held: &[Modifier], text: &str) -> bool {
+    if held.iter().any(|modifier| *modifier != Modifier::Shift) {
+        return false;
+    }
+    let types = |typed: char| !typed.is_control();
+    // One key of several for a character.
+    let begins = |name: glib::GString| name.starts_with("dead_") || name == "Multi_key";
+    key.to_unicode().is_some_and(types)
+        || key.name().is_some_and(begins)
+        || (key == gdk::Key::BackSpace && !text.is_empty())
+}
+
+/// The field, with the keyboard in it, for a key that belongs there.
+fn find(key: gdk::Key, state: gdk::ModifierType) -> Option<gtk::Text> {
+    let held = keys::modifiers(state);
+    let field = with(|state| {
+        let panel = state.picker.as_ref()?;
+        let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
+            return None;
+        };
+        let field = &panel.search_field;
+        let is_elsewhere = panel.focused() != Some(Spot::Filter);
+        let wants = is_elsewhere && picker.filter.is_some() && panel.pause.is_none();
+        (wants && is_text(key, &held, &field.typed())).then(|| field.entry.clone())
+    })?;
+    enter(&field);
+    field.delegate().and_downcast()
+}
+
+/// Puts the keyboard into the field, after its text.
+fn enter(field: &gtk::SearchEntry) {
+    field.set_visible(true);
+    field.grab_focus();
+    field.set_position(-1);
 }
 
 fn same(held: &[Modifier], wanted: &[Modifier]) -> bool {
     held.len() == wanted.len() && wanted.iter().all(|modifier| held.contains(modifier))
 }
 
-/// A key was pressed.
-fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> glib::Propagation {
+/// A key was pressed. `false` when it is not one of the picker.
+fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> bool {
     if with(|state| state.picker.as_ref()?.pause.as_ref().map(drop)).is_some() {
         with(|state| Some(state.picker.as_mut()?.down.insert(code)));
         wait_for_pause();
-        return glib::Propagation::Stop;
+        return true;
     }
     show_held(&keys::modifiers(state | keys::modifier(key)));
-    let held = keys::modifiers(state);
+    let mut held = keys::modifiers(state);
     let letters = keys::letters(key, code);
     let used = with(|state| {
         let panel = state.picker.as_mut()?;
@@ -1185,14 +1422,32 @@ fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> glib::Propagatio
         let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
             return None;
         };
-        let meaning = meaning(key, &letters, keys::place(code), &held, picker)?;
         let focus = panel.focused().unwrap_or(Spot::Entry(panel.home));
+        let field = &panel.search_field;
+        if focus == Spot::Filter && field.composes.get() {
+            return None;
+        }
+        let text = field.typed();
+        let pressed = Pressed {
+            key,
+            letters: &letters,
+            place: keys::place(code),
+            held: &held,
+            focus,
+            text: &text,
+        };
+        let meaning = meaning(&pressed, picker)?;
         let press = |spot| picker.key_at(spot).cloned().map(Doing::Press);
         let check = |at| panel.links.as_ref()?.check(at);
         let doing = match (meaning, focus) {
             (Meaning::Close, _) => Some(Doing::Close),
+            (Meaning::Clear, _) => {
+                let home = panel.control(Spot::Entry(panel.home));
+                Some(Doing::Clear(field.entry.clone(), home))
+            }
+            (Meaning::Find, _) => Some(Doing::Enter(field.entry.clone())),
             (Meaning::Move(step), focus) => {
-                let to = picker.step(focus, step, panel.in_row, panel.home);
+                let to = picker.step(focus, step, panel.choices.in_row(), panel.home);
                 panel.control(to).map(Doing::Go)
             }
             (Meaning::Choose(at), _) => press(Spot::Entry(at)),
@@ -1207,32 +1462,70 @@ fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> glib::Propagatio
                 let on = !check.is_active();
                 Doing::Turn(check, on)
             }),
+            (Meaning::UseFocused, Spot::Always) => {
+                let check = panel.always.check.clone();
+                let on = !check.is_active();
+                Some(Doing::Turn(check, on))
+            }
+            (Meaning::ChooseFocused, _) if !picker.has_found(&text) => Some(Doing::Wait),
             // The links are checked, and Return opens them.
-            (Meaning::ChooseFocused, Spot::Check(_)) => press(Spot::Entry(panel.home)),
+            (Meaning::ChooseFocused, Spot::Filter | Spot::Always | Spot::Check(_)) => {
+                press(Spot::Entry(panel.home))
+            }
             (Meaning::ChooseFocused | Meaning::UseFocused, spot) => press(spot),
         };
-        Some((doing, is_repeated))
+        // With the keyboard in the field, Shift is there to type the digit.
+        let types_digit = letters.first().is_some_and(char::is_ascii_digit);
+        let is_for_digit = focus == Spot::Filter && types_digit;
+        Some((doing, is_repeated, is_for_digit))
     });
-    let Some((doing, is_repeated)) = used else {
-        return glib::Propagation::Proceed;
+    let Some((doing, is_repeated, is_for_digit)) = used else {
+        return false;
     };
+    if is_for_digit {
+        held.retain(|modifier| *modifier != Modifier::Shift);
+    }
     match doing {
         Some(Doing::Go(control)) => {
             control.grab_focus();
         }
+        Some(Doing::Enter(field)) => enter(&field),
         _ if is_repeated => {}
+        Some(Doing::Clear(field, home)) => {
+            // Nothing may be left to go back to. Then the entry gets the focus
+            // when it comes.
+            match (home, field.root()) {
+                (Some(home), _) => _ = home.grab_focus(),
+                (None, Some(root)) => root.set_focus(None::<&gtk::Widget>),
+                (None, None) => {}
+            }
+            field.set_text("");
+            follow_focus();
+        }
+        Some(Doing::Wait) => {
+            with(|state| {
+                if let Some(panel) = &mut state.picker {
+                    panel.waits = Some(held);
+                }
+            });
+        }
         Some(Doing::Close) => act(SURFACE, Action::Dismissed),
         Some(Doing::Press(key)) => press_with(SURFACE, &key, held),
         // It reports the change itself.
         Some(Doing::Turn(check, on)) => check.set_active(on),
         None => {}
     }
-    glib::Propagation::Stop
+    true
 }
 
 /// What the picker does for a key.
 enum Doing {
     Close,
+    /// Empties the field and goes back to the entry.
+    Clear(gtk::SearchEntry, Option<gtk::Widget>),
+    Enter(gtk::SearchEntry),
+    /// Chooses once the entries for the text are there.
+    Wait,
     Go(gtk::Widget),
     Press(Key),
     Turn(gtk::CheckButton, bool),
@@ -1257,33 +1550,103 @@ mod tests {
         }
     }
 
+    /// A key with the focus on the first entry and nothing in the field.
+    fn pressed<'a>(name: &str, letters: &'a [char], place: Option<&'a str>) -> Pressed<'a> {
+        Pressed {
+            key: gdk::Key::from_name(name).unwrap(),
+            letters,
+            place,
+            held: &[],
+            focus: Spot::Entry(0),
+            text: "",
+        }
+    }
+
     #[test]
     fn keys_choose_by_what_they_type_and_by_their_place() {
         let picker = picker();
-        let of = |key, letters: &[char], place, held: &[Modifier]| {
-            meaning(key, letters, place, held, &picker)
-        };
-        let key = gdk::Key::from_name;
-        assert_eq!(
-            of(key("2").unwrap(), &['2'], Some("Digit2"), &[]),
-            Some(Meaning::Choose(1))
-        );
+        let of = |name, letters: &[char], place| meaning(&pressed(name, letters, place), &picker);
+        assert_eq!(of("2", &['2'], Some("Digit2")), Some(Meaning::Choose(1)));
         // The Czech keyboard types a letter there.
         assert_eq!(
-            of(key("ecaron").unwrap(), &['ě'], Some("Digit2"), &[]),
+            of("ecaron", &['ě'], Some("Digit2")),
             Some(Meaning::Choose(1))
         );
-        assert_eq!(
-            of(key("f").unwrap(), &['f'], Some("KeyF"), &[]),
-            Some(Meaning::Choose(1))
-        );
+        assert_eq!(of("f", &['f'], Some("KeyF")), Some(Meaning::Choose(1)));
         // A Russian layout and the Latin one beside it.
         assert_eq!(
-            of(key("Cyrillic_a").unwrap(), &['а', 'f'], Some("KeyF"), &[]),
+            of("Cyrillic_a", &['а', 'f'], Some("KeyF")),
             Some(Meaning::Choose(1))
         );
-        assert_eq!(of(key("q").unwrap(), &['q'], Some("KeyQ"), &[]), None);
-        assert_eq!(of(key("0").unwrap(), &['0'], Some("Digit0"), &[]), None);
+        assert_eq!(of("q", &['q'], Some("KeyQ")), None);
+        assert_eq!(of("0", &['0'], Some("Digit0")), None);
+    }
+
+    #[test]
+    fn in_the_field_only_the_digits_choose() {
+        let mut picker = picker();
+        for (focus, text) in [(Spot::Filter, ""), (Spot::Entry(0), "ch")] {
+            let of = |name, letters: &[char], place| {
+                let pressed = Pressed {
+                    focus,
+                    text,
+                    ..pressed(name, letters, place)
+                };
+                meaning(&pressed, &picker)
+            };
+            assert_eq!(of("2", &['2'], Some("Digit2")), Some(Meaning::Choose(1)));
+            assert_eq!(
+                of("ampersand", &['&'], Some("Digit1")),
+                Some(Meaning::Choose(0))
+            );
+            assert_eq!(of("ecaron", &['ě'], Some("Digit2")), None);
+            assert_eq!(of("f", &['f'], Some("KeyF")), None);
+        }
+        let of = |name, held: &[Modifier], picker: &Picker| {
+            let pressed = Pressed {
+                held,
+                focus: Spot::Filter,
+                ..pressed(name, &[], None)
+            };
+            meaning(&pressed, picker)
+        };
+        let shift = [Modifier::Shift];
+        assert_eq!(of("space", &[], &picker), None);
+        assert_eq!(of("Left", &[], &picker), Some(Meaning::Move(Step::Left)));
+        assert_eq!(of("Left", &shift, &picker), None);
+        picker.layout = Layout::List;
+        assert_eq!(of("Left", &[], &picker), None);
+        assert_eq!(of("Down", &[], &picker), Some(Meaning::Move(Step::Down)));
+    }
+
+    #[test]
+    fn escape_empties_the_field_before_it_closes_the_window() {
+        let picker = picker();
+        let of = |text| {
+            let pressed = Pressed {
+                text,
+                ..pressed("Escape", &[], None)
+            };
+            meaning(&pressed, &picker)
+        };
+        assert_eq!(of("ch"), Some(Meaning::Clear));
+        assert_eq!(of(""), Some(Meaning::Close));
+    }
+
+    #[test]
+    fn what_types_something_goes_into_the_field() {
+        let of =
+            |name, held: &[Modifier], text| is_text(gdk::Key::from_name(name).unwrap(), held, text);
+        for name in ["q", "slash", "Cyrillic_a", "dead_acute"] {
+            assert!(of(name, &[], ""), "{name}");
+            assert!(of(name, &[Modifier::Shift], ""), "{name}");
+            assert!(!of(name, &[Modifier::Control], ""), "{name}");
+        }
+        for name in ["F5", "Home", "Shift_L", "Delete"] {
+            assert!(!of(name, &[], "ch"), "{name}");
+        }
+        assert!(of("BackSpace", &[], "ch"));
+        assert!(!of("BackSpace", &[], ""));
     }
 
     #[test]
@@ -1291,13 +1654,26 @@ mod tests {
         let mut picker = picker();
         picker.actions[0].button.shortcut =
             Some(Shortcut::new(&[Modifier::Control], KeyName::Character('c')));
-        let of = |held: &[Modifier]| {
-            let key = gdk::Key::from_name("c").unwrap();
-            meaning(key, &['c'], Some("KeyC"), held, &picker)
+        let of = |name, letter, held: &[Modifier]| {
+            let letters = [letter];
+            let pressed = Pressed {
+                held,
+                ..pressed(name, &letters, None)
+            };
+            meaning(&pressed, &picker)
         };
-        assert_eq!(of(&[Modifier::Control]), Some(Meaning::Action(0)));
-        assert_eq!(of(&[Modifier::Control, Modifier::Alt]), None);
-        assert_eq!(of(&[]), None);
+        let control = [Modifier::Control];
+        assert_eq!(of("c", 'c', &control), Some(Meaning::Action(0)));
+        assert_eq!(of("c", 'c', &[Modifier::Control, Modifier::Alt]), None);
+        assert_eq!(of("c", 'c', &[]), None);
+        // The letter of a browser opens it in the background.
+        assert_eq!(of("f", 'f', &control), Some(Meaning::Choose(1)));
+        picker.entries[1].letter = None;
+        let find = Pressed {
+            held: &control,
+            ..pressed("f", &['f'], None)
+        };
+        assert_eq!(meaning(&find, &picker), Some(Meaning::Find));
     }
 
     #[test]
@@ -1305,21 +1681,33 @@ mod tests {
         let mut picker = samples::waiting();
         let waiting = picker.waiting.as_mut().expect("links wait");
         waiting.buttons[1].shortcut = Some(Shortcut::new(&[Modifier::Control], KeyName::Delete));
-        let of = |name: &str, letters: &[char], held: &[Modifier]| {
-            let key = gdk::Key::from_name(name).unwrap();
-            meaning(key, letters, None, held, &picker)
+        let of = |name, letters: &[char], held: &[Modifier], focus| {
+            let pressed = Pressed {
+                held,
+                focus,
+                ..pressed(name, letters, None)
+            };
+            meaning(&pressed, &picker)
         };
         let control = [Modifier::Control];
-        assert_eq!(of("a", &['a'], &control), Some(Meaning::CheckAll));
-        assert_eq!(of("Delete", &[], &control), Some(Meaning::Button(1)));
-        assert_eq!(of("Delete", &[], &[]), None);
+        let list = Spot::Check(0);
+        assert_eq!(of("a", &['a'], &control, list), Some(Meaning::CheckAll));
+        assert_eq!(of("Delete", &[], &control, list), Some(Meaning::Button(1)));
+        assert_eq!(of("Delete", &[], &[], list), None);
+        // In the field they are for the text.
+        assert_eq!(of("a", &['a'], &control, Spot::Filter), None);
+        assert_eq!(of("Delete", &[], &control, Spot::Filter), None);
     }
 
     #[test]
     fn tab_and_the_arrows_move() {
         let picker = picker();
-        let of = |name: &str, held: &[Modifier]| {
-            meaning(gdk::Key::from_name(name).unwrap(), &[], None, held, &picker)
+        let of = |name, held: &[Modifier]| {
+            let pressed = Pressed {
+                held,
+                ..pressed(name, &[], None)
+            };
+            meaning(&pressed, &picker)
         };
         assert_eq!(of("Tab", &[]), Some(Meaning::Move(Step::Next)));
         assert_eq!(

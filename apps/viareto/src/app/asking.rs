@@ -11,28 +11,27 @@
 //! open.
 
 use viareto_core::choice;
-use viareto_core::rules::{HostRule, add_for_host};
+use viareto_core::rules::{HostRule, add_for_host, host_for_rule};
 use viareto_core::target::OpenOptions;
 use viareto_core::waiting::Waiting;
 use viareto_core::went::Went;
 
-use super::picker::{self, Checked, Wish};
+use super::picker::{self, Checked, Progress, Wish};
 use super::*;
 
 /// The picker while it is open.
 pub struct Asked {
     pub screen: Screen,
-    /// Whether the user has asked for it, and not only a program.
-    is_awaited: bool,
+    progress: Progress,
     /// Since which frame the user can see a link.
     shown: Vec<(u64, Serial)>,
 }
 
 impl Asked {
-    fn new(screen: Screen, is_awaited: bool, list: &List) -> Asked {
+    fn new(screen: Screen, progress: Progress, list: &List) -> Asked {
         let mut asked = Asked {
             screen,
-            is_awaited,
+            progress,
             shown: Vec::new(),
         };
         asked.note(list);
@@ -110,7 +109,7 @@ impl<S: Store> App<S> {
     /// the screen.
     fn expect(&mut self, is_awaited: bool) {
         if let Some(asked) = &mut self.asked {
-            asked.is_awaited |= is_awaited;
+            asked.progress.is_awaited |= is_awaited;
         }
     }
 
@@ -146,7 +145,8 @@ impl<S: Store> App<S> {
     /// Whether links wait that the user may not see: they have put them away,
     /// or the picker has opened by itself, perhaps behind another window.
     pub(super) fn reminds(&self) -> bool {
-        let is_unasked = self.asked.as_ref().is_some_and(|asked| !asked.is_awaited);
+        let asked = self.asked.as_ref();
+        let is_unasked = asked.is_some_and(|asked| !asked.progress.is_awaited);
         is_unasked || self.waiting.put_away() > 0
     }
 
@@ -198,24 +198,29 @@ impl<S: Store> App<S> {
         true
     }
 
-    fn describe_picker(&self, is_awaited: bool) -> Content {
+    fn describe_picker(&self, progress: &Progress) -> Content {
         Content::Picker(picker::describe(
             &self.waiting.select(|link| link.checked && !link.put_away),
             &self.waiting,
-            is_awaited,
+            progress,
             self.file.settings(),
+            &self.memory,
             self.moment(),
             self.platform,
         ))
     }
 
     fn open_picker(&mut self, is_awaited: bool) {
-        match Screen::new(Surface::Picker, self.describe_picker(is_awaited)) {
+        let progress = Progress {
+            is_awaited,
+            ..Progress::default()
+        };
+        match Screen::new(Surface::Picker, self.describe_picker(&progress)) {
             Some(screen) => {
                 let frame = Box::new(screen.frame().clone());
                 self.effects.push(Effect::Show(frame));
                 self.has_prepared = true;
-                self.asked = Some(Asked::new(screen, is_awaited, &self.waiting));
+                self.asked = Some(Asked::new(screen, progress, &self.waiting));
             }
             None => self.open_without_picker(),
         }
@@ -240,7 +245,7 @@ impl<S: Store> App<S> {
 
     fn draw_picker(&mut self) {
         let Some(asked) = &self.asked else { return };
-        let content = self.describe_picker(asked.is_awaited);
+        let content = self.describe_picker(&asked.progress);
         let Some(asked) = &mut self.asked else { return };
         if let Some(frame) = asked.screen.update(content, None) {
             self.effects.push(Effect::Show(Box::new(frame.clone())));
@@ -258,12 +263,16 @@ impl<S: Store> App<S> {
             decisions: Vec::new(),
             choices: choice::shown(self.file.settings(), &self.seen.browsers),
         };
-        let settings = self.file.settings();
+        let progress = Progress {
+            is_awaited: true,
+            ..Progress::default()
+        };
         let picker = picker::describe(
             &question,
             &List::default(),
-            true,
-            settings,
+            &progress,
+            self.file.settings(),
+            &self.memory,
             self.moment(),
             self.platform,
         );
@@ -307,7 +316,32 @@ impl<S: Store> App<S> {
         self.draw_tray();
     }
 
-    pub(super) fn check_waiting(&mut self, key: &Key, on: bool) {
+    /// The user looks for a browser by its name.
+    pub(super) fn find_choice(&mut self, text: &str) {
+        let Some(asked) = &mut self.asked else { return };
+        let had = std::mem::replace(&mut asked.progress.text, text.to_owned());
+        self.draw_picker();
+        if had.trim() == text.trim() {
+            return;
+        }
+        let content = self
+            .asked
+            .as_ref()
+            .map(|asked| &asked.screen.frame().content);
+        if let Some(Content::Picker(picker)) = content {
+            let words = picker::found_aloud(picker);
+            self.effects.push(Effect::Say(Surface::Picker, words));
+        }
+    }
+
+    pub(super) fn check_in_picker(&mut self, key: &Key, on: bool) {
+        if let Some(asked) = &mut self.asked
+            && key.as_str() == picker::ALWAYS
+        {
+            asked.progress.always = on;
+            self.draw_picker();
+            return;
+        }
         match picker::checked(key) {
             Some(Checked::All) => self.waiting.check_all(on),
             Some(Checked::Link(id)) => self.waiting.check(id, on),
@@ -329,9 +363,10 @@ impl<S: Store> App<S> {
                 options,
                 always,
             }) => {
-                if always {
-                    self.make_rule(&question, &target);
+                if always || asked.progress.always {
+                    self.make_rule(&question, &target, options.new_window);
                 }
+                self.note_choice(&question, &target);
                 self.take_answered(serial);
                 self.go_on();
                 self.answer(question, Some((target, options)));
@@ -399,6 +434,7 @@ impl<S: Store> App<S> {
                 for (links, target) in sent {
                     let question = self.waiting.take(|link| links.contains(&link.id));
                     if let Some(target) = target {
+                        self.note_choice(&question, &target);
                         self.answer(question, Some((target, OpenOptions::default())));
                     }
                 }
@@ -455,25 +491,43 @@ impl<S: Store> App<S> {
         }
     }
 
-    fn make_rule(&mut self, question: &Question, target: &Target) {
+    /// The next picker for these sites starts there.
+    fn note_choice(&mut self, question: &Question, target: &Target) {
+        if !self.settings().picker.last_choice {
+            return;
+        }
+        let decisions = question.decisions.iter();
+        let hosts = decisions.filter_map(|decision| host_for_rule(&decision.link));
+        self.remember(|memory| hosts.for_each(|host| memory.choose(host, target)));
+    }
+
+    fn make_rule(&mut self, question: &Question, target: &Target, new_window: bool) {
         let Some(host) = picker::host(question).map(str::to_owned) else {
             return;
         };
         let matched = picker::asking_rule(question).map(str::to_owned);
         let place = picker::name_of(question, target);
+        let mode = self.moment().in_force(self.file.settings()).mode.id;
         let mut result = HostRule::Exists;
         let saved = self.file.update(|settings| {
             result = add_for_host(
                 &mut settings.rules,
                 &host,
                 target.clone(),
+                new_window,
                 matched.as_deref(),
+                &mode,
             );
         });
         match (saved, result) {
             (Err(error), _) => self.tell(format!("The rule for {host} was not saved: {error}")),
             (Ok(()), HostRule::Added) => {
                 self.inform(format!("A new rule opens links to {host} in {place}."));
+            }
+            (Ok(()), HostRule::Changed) => {
+                self.inform(format!(
+                    "The rule for {host} opens its links in {place} now."
+                ));
             }
             (Ok(()), HostRule::Exists) => {
                 self.inform(format!("A rule opens links to {host} in {place} already."));

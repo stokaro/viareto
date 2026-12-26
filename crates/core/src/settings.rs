@@ -73,11 +73,24 @@ pub enum IconSize {
     Large,
 }
 
+/// How the entries of the picker stand.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layout {
+    /// Icons side by side.
+    #[default]
+    Row,
+    /// Names below each other.
+    List,
+}
+
 /// How the picker looks and when it appears.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Picker {
+    pub layout: Layout,
     pub icon_size: IconSize,
+    /// Show the names below the icons. A list has them in any case.
     pub names: bool,
     /// Show the link itself.
     pub link: bool,
@@ -89,6 +102,9 @@ pub struct Picker {
     pub skip_when_locked: bool,
     /// Ask for every link that the browser extension sends.
     pub for_extension: bool,
+    /// Remember what the user chose for each site, and start there the next
+    /// time.
+    pub last_choice: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -96,6 +112,7 @@ pub struct Picker {
 impl Default for Picker {
     fn default() -> Picker {
         Picker {
+            layout: Layout::default(),
             icon_size: IconSize::default(),
             names: true,
             link: true,
@@ -103,6 +120,7 @@ impl Default for Picker {
             running_only: false,
             skip_when_locked: true,
             for_extension: false,
+            last_choice: false,
             extra: Extra::new(),
         }
     }
