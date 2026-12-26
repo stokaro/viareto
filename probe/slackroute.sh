@@ -1,7 +1,7 @@
 #!/bin/bash
 # Viareto with a made-up list of workspaces in each edition of Slack.
 [ -n "$GITHUB_ACTIONS" ] || exit 1; mkdir -p pics t; lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-STATE=\'{"settings":{"token":"SECRET"},"workspaces":{"T06AGC46Q":{"domain":"acme","id":"T06AGC46Q","name":"Acme Inc.","order":0,"token":"SECRET"},"E1":{"domain":"acme-org","id":"E1","name":"Org"}}}'
+STATE='{"settings":{"token":"SECRET"},"workspaces":{"T06AGC46Q":{"domain":"acme","id":"T06AGC46Q","name":"Acme Inc.","order":0,"token":"SECRET"},"E1":{"domain":"acme-org","id":"E1","name":"Org"}}}'
 cargo build -q -p viareto-cli || exit 1; CLI=target/debug/viareto-cli; export VIARETO_DATA_DIR=$PWD/t/data; mkdir -p $VIARETO_DATA_DIR; echo '{"schema_version":2,"links":{"expand":false}}' > $VIARETO_DATA_DIR/settings.json
 ask() { for l in "https://acme.slack.com/archives/C07345NC8/p1794187000000100?thread_ts=1794186944.520669&cid=C07345NC8" "https://stranger.slack.com/archives/C07345NC8" "https://acme.enterprise.slack.com/archives/C1"; do $CLI route --offline "$l" 2>&1 | tail -3 | sed 's/^/    /'; done; $CLI doctor 2>/dev/null | grep -i -A2 workspaces | sed 's/^/    /'; $CLI doctor --json 2>/dev/null | grep -c "SECRET\|Acme"; }
 put() { mkdir -p "$1/storage"; echo "$STATE" > "$1/storage/root-state.json"; }
