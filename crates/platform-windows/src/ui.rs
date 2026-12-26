@@ -117,6 +117,11 @@ fn style(look: Look, tone: Tone) -> Result<Style> {
         Tone::Warning => (3, "SystemFillColorCautionBrush"),
         Tone::Error => (4, "SystemFillColorCriticalBrush"),
     };
+    colored(look, number, brush)
+}
+
+/// A look with a color, by the number of the color.
+fn colored(look: Look, number: u8, brush: &str) -> Result<Style> {
     if let Some(style) = STYLES.with_borrow(|styles| styles.get(&(look, number)).cloned()) {
         return Ok(style);
     }
@@ -148,6 +153,16 @@ pub fn label(content: &str, look: Look, tone: Tone) -> Result<TextBlock> {
 
 pub fn set_look(block: &TextBlock, look: Look, tone: Tone) -> Result<()> {
     block.SetStyle(&style(look, tone)?)
+}
+
+/// The same for a text on a button in the color of the user.
+pub fn set_on_accent(block: &TextBlock, look: Look, is_remark: bool) -> Result<()> {
+    let (number, brush) = if is_remark {
+        (6, "TextOnAccentFillColorSecondaryBrush")
+    } else {
+        (5, "TextOnAccentFillColorPrimaryBrush")
+    };
+    block.SetStyle(&colored(look, number, brush)?)
 }
 
 /// Shows a text, or hides the block when there is none.

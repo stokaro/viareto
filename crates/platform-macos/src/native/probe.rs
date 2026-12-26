@@ -15,10 +15,10 @@ use objc2_app_kit::{
     NSAppearanceNameAccessibilityHighContrastAqua,
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventType, NSImage, NSImageView, NSMenu,
-    NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF, NSPasteboardTypeString,
-    NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView, NSTextField,
-    NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType, NSImage,
+    NSImageView, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF,
+    NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView,
+    NSTextField, NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
     NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
@@ -184,7 +184,7 @@ impl Probe {
 
     /// Clicks the entry with this name in the picker.
     pub fn click(&self, name: &str) -> bool {
-        let button = with(|state| state.picker.as_ref()?.button(name));
+        let button = with(|state| state.picker.as_ref()?.choices().named(name));
         match button {
             Some(button) => {
                 // SAFETY: no sender is passed.
@@ -277,14 +277,94 @@ impl Probe {
         })
     }
 
-    /// The line below the entries, and whether the action buttons show.
-    pub fn line(&self) -> (String, bool) {
+    /// The line below the entries, and how many buttons are beside it.
+    pub fn line(&self) -> (String, usize) {
         with(|state| {
             state
                 .picker
                 .as_ref()
                 .map(super::picker::Panel::hint)
                 .unwrap_or_default()
+        })
+    }
+
+    /// The link below the entries, when that line says something else.
+    pub fn link(&self) -> Option<String> {
+        with(|state| state.picker.as_ref()?.link())
+    }
+
+    /// The label of the entry that the picker marks as the one for Return.
+    pub fn marked(&self) -> Option<String> {
+        with(|state| state.picker.as_ref()?.choices().marked())
+    }
+
+    /// The text in the search field. `None` while there is no field.
+    pub fn search(&self) -> Option<String> {
+        let field = with(|state| state.picker.as_ref()?.search())?;
+        Some(field.stringValue().to_string())
+    }
+
+    /// How far the entries are scrolled, how much of them shows, and how long
+    /// the list is.
+    pub fn choices_scrolled(&self) -> Option<[f64; 3]> {
+        with(|state| state.picker.as_ref()?.choices().scrolled())
+    }
+
+    /// The check box that makes a rule: its label, whether it is checked, and
+    /// what a rule does already.
+    pub fn always(&self) -> Option<(String, bool, String)> {
+        let (check, detail) = with(|state| state.picker.as_ref()?.always())?;
+        let is_on = check.state() == objc2_app_kit::NSControlStateValueOn;
+        Some((check.title().to_string(), is_on, detail))
+    }
+
+    /// Clicks that check box.
+    pub fn click_always(&self) {
+        if let Some((check, _)) = with(|state| state.picker.as_ref()?.always()) {
+            // SAFETY: no sender is passed.
+            unsafe { check.performClick(None) };
+        }
+    }
+
+    /// Moves the pointer to the middle of an entry, as far as the picker
+    /// knows.
+    pub fn point_at(&self, name: &str) {
+        let found = with(|state| {
+            let panel = state.picker.as_ref()?;
+            let button = panel.choices().named(name)?;
+            Some((panel.window.clone(), button))
+        });
+        let Some((window, button)) = found else {
+            return;
+        };
+        let area = button.convertRect_toView(button.bounds(), None);
+        let place = NSPoint::new(
+            area.origin.x + area.size.width / 2.0,
+            area.origin.y + area.size.height / 2.0,
+        );
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved,
+            place,
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            0,
+            0.0,
+        );
+        if let Some(event) = event {
+            window.mouseMoved(&event);
+        }
+    }
+
+    /// Whether a click that is this far from where the pointer was when the
+    /// picker opened would be the second one of a double click.
+    pub fn is_second_click(&self, distance: f64) -> bool {
+        let opening = with(|state| state.picker.as_ref()?.opening());
+        opening.is_some_and(|opening| {
+            let (x, y) = opening.pointer;
+            super::picker::is_second_click(NSPoint::new(x + distance, -y))
         })
     }
 
@@ -303,7 +383,7 @@ impl Probe {
 
     /// The context menu of an entry of the picker.
     pub fn context_menu(&self, name: &str) -> Vec<String> {
-        let button = with(|state| state.picker.as_ref()?.button(name));
+        let button = with(|state| state.picker.as_ref()?.choices().named(name));
         button
             .and_then(|button| button.menu())
             .map(|menu| lines(&menu))
@@ -316,7 +396,7 @@ impl Probe {
     }
 
     pub fn choose_in_context(&self, name: &str, title: &str) -> bool {
-        let button = with(|state| state.picker.as_ref()?.button(name));
+        let button = with(|state| state.picker.as_ref()?.choices().named(name));
         button
             .and_then(|button| button.menu())
             .is_some_and(|menu| choose(&menu, title))

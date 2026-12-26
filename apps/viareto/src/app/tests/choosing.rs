@@ -1,0 +1,257 @@
+use super::*;
+use viareto_core::ports::Record;
+use viareto_core::settings::Layout;
+use viareto_ui_model::Layout as Shown;
+
+const A: &str = "https://a.example/one";
+const B: &str = "https://b.example/";
+
+impl Bench {
+    fn find(&mut self, text: &str) {
+        let typed = Change::Typed(text.to_owned());
+        self.act(Surface::Picker, Action::Used("filter".into(), typed));
+    }
+
+    fn always(&mut self, on: bool) {
+        let change = Change::Switched(on);
+        self.act(Surface::Picker, Action::Used("always".into(), change));
+    }
+
+    /// The names of the entries, with their digits.
+    fn names(&self) -> Vec<(&str, Option<char>)> {
+        let entries = self.picker().entries.iter();
+        entries
+            .map(|entry| (entry.label.as_str(), entry.digit))
+            .collect()
+    }
+
+    /// The entry that Return opens.
+    fn for_return(&self) -> &str {
+        let picker = self.picker();
+        picker.entries[picker.start()].label.as_str()
+    }
+
+    fn note(&self) -> Option<&str> {
+        let note = self.picker().note.as_ref();
+        note.map(|(_, note)| note.as_str())
+    }
+
+    /// What the line below the entries says about the text.
+    fn found(&self) -> Option<&str> {
+        self.picker().filter.as_ref()?.found.as_deref()
+    }
+
+    fn rule_there(&self) -> Option<&str> {
+        self.picker().always.as_ref()?.detail.as_deref()
+    }
+
+    fn memory(&self) -> String {
+        let memory = Store::read(self.app.file.store(), Record::Memory).unwrap();
+        String::from_utf8(memory.unwrap_or_default()).unwrap()
+    }
+}
+
+#[test]
+fn a_part_of_a_name_leaves_the_browsers_with_it() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    let all = bench.picker().entries.len();
+    bench.find("saf");
+    assert_eq!(bench.names(), [("Safari", Some('1'))]);
+    assert_eq!(bench.for_return(), "Safari");
+    assert_eq!(bench.found(), Some(&*format!("1 of {all} found")));
+    let said = bench.said.last().expect("a screen reader hears it");
+    assert_eq!(said.1, format!("1 of {all} found, Return opens Safari"));
+
+    // Without a find nothing opens, and the way back is another text.
+    bench.find("opera");
+    assert!(bench.names().is_empty());
+    assert_eq!(bench.found(), Some("Nothing found"));
+    assert_eq!(bench.said.last().unwrap().1, "Nothing found");
+    bench.find("");
+    assert_eq!(bench.names().len(), all);
+    assert!(bench.opened().is_empty());
+
+    bench.find("saf");
+    bench.press(Surface::Picker, "browser:safari", &[]);
+    assert_eq!(bench.opened(), [to("Safari", &[A])]);
+    // The next question starts from the beginning.
+    bench.click(&[B]);
+    assert_eq!(bench.names().len(), all);
+}
+
+#[test]
+fn a_further_link_leaves_the_text_and_the_check_box_alone() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.find("saf");
+    bench.always(true);
+    bench.click(&["https://a.example/two"]);
+    assert_eq!(bench.names().len(), 1);
+    let on = |bench: &Bench| bench.picker().always.as_ref().map(|it| it.check.on);
+    assert_eq!(on(&bench), Some(Some(true)));
+    // The links have no site in common any more, so there is no rule to make.
+    bench.click(&[B]);
+    assert_eq!(on(&bench), None);
+    bench.press(Surface::Picker, "browser:safari", &[]);
+    assert_eq!(bench.opened().len(), 1);
+    assert!(bench.app.settings().rules.is_empty());
+}
+
+#[test]
+fn the_check_box_makes_a_rule_of_any_choice() {
+    let mut bench = Bench::asking();
+    for (key, expected) in [
+        ("browser:safari", ("Safari", false)),
+        ("browser:firefox/new-window", ("Firefox", true)),
+        (
+            "browser:firefox/private",
+            ("Firefox (private window)", false),
+        ),
+    ] {
+        bench.edit_file(|settings| settings.rules.clear());
+        bench.told.clear();
+        bench.click(&[A]);
+        assert_eq!(bench.rule_there(), None);
+        bench.always(true);
+        assert!(bench.opened().len() < 6);
+        bench.press(Surface::Picker, key, &[]);
+        let place = expected.0;
+        let told = format!("A new rule opens links to a.example in {place}.");
+        assert_eq!(bench.told, [told], "{key}");
+        let [rule] = &bench.app.settings().rules[..] else {
+            panic!("one rule for {key}");
+        };
+        assert_eq!(rule.new_window, expected.1, "{key}");
+        // The next link needs no question.
+        bench.click(&["https://a.example/two"]);
+        assert!(bench.picker.is_none(), "{key}");
+        assert_eq!(bench.opened().last().unwrap().0, place);
+    }
+}
+
+#[test]
+fn another_choice_changes_the_rule_that_the_picker_made() {
+    let mut bench = Bench::asking();
+    let ask = format!("viareto:open?url={A}&prompt");
+    bench.click(&[A]);
+    bench.press(Surface::Picker, "browser:firefox", &[Modifier::Shift]);
+    bench.told.clear();
+    bench.click(&[&ask]);
+    assert_eq!(bench.rule_there(), Some("A rule opens it in Firefox"));
+    bench.always(true);
+    bench.press(Surface::Picker, "browser:safari", &[]);
+    assert_eq!(
+        bench.told,
+        ["The rule for a.example opens its links in Safari now."]
+    );
+    assert_eq!(bench.app.settings().rules.len(), 1);
+    bench.click(&[A]);
+    assert!(bench.picker.is_none());
+    assert_eq!(bench.opened().last().unwrap().0, "Safari");
+}
+
+#[test]
+fn a_rule_from_a_choice_opens_the_next_link() {
+    // A rule that asks comes before the one for the site, which gets no link.
+    let mut bench = Bench::new(|settings| {
+        let mut ask = Rule::new("ask", "Ask", Target::Prompt);
+        ask.matchers = vec![Matcher::new(MatcherKind::Contains, &["a.example"])];
+        let mut late = Rule::new("late", "a.example", Target::browser("firefox"));
+        late.matchers = vec![Matcher::new(MatcherKind::Domain, &["a.example"])];
+        settings.rules = vec![ask, late];
+    });
+    bench.click(&[A]);
+    assert_eq!(bench.rule_there(), None);
+    bench.always(true);
+    bench.press(Surface::Picker, "browser:firefox", &[]);
+    bench.click(&[A]);
+    assert!(bench.picker.is_none());
+    assert_eq!(bench.opened().len(), 2);
+}
+
+#[test]
+fn the_last_choice_for_a_site_is_marked_and_never_opens_by_itself() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    let usual = bench.for_return().to_owned();
+    assert_ne!(usual, "Safari");
+    bench.press(Surface::Picker, "browser:safari", &[]);
+    // Nothing is stored until the user wants it.
+    assert!(!bench.memory().contains("a.example"));
+    bench.click(&[A]);
+    assert_eq!((bench.for_return(), bench.note()), (&*usual, None));
+
+    bench.edit_file(|settings| settings.picker.last_choice = true);
+    bench.send(Message::SettingsChanged);
+    bench.press(Surface::Picker, "browser:safari", &[]);
+    bench.click(&["https://www.a.example/two"]);
+    assert_eq!(bench.opened().len(), 2);
+    assert_eq!(bench.for_return(), "Safari");
+    assert_eq!(bench.note(), Some("You chose Safari here last time"));
+    // A private window leaves no trace.
+    bench.press(Surface::Picker, "browser:firefox/private", &[]);
+    bench.click(&[A]);
+    assert_eq!(bench.for_return(), "Safari");
+    // Two sites at once start as usual, and the choice counts for both.
+    bench.click(&[B]);
+    assert_eq!(bench.for_return(), usual);
+    bench.press(Surface::Picker, "browser:safari", &[]);
+    bench.click(&[B]);
+    assert_eq!(bench.for_return(), "Safari");
+    bench.act(Surface::Picker, Action::Dismissed);
+    // Another site starts as usual too.
+    bench.click(&["https://c.example/"]);
+    assert_eq!((bench.for_return(), bench.note()), (&*usual, None));
+}
+
+#[test]
+fn the_choices_are_forgotten_with_the_option_and_with_the_history() {
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::Prompt);
+        settings.picker.last_choice = true;
+        settings.history.keep = true;
+    });
+    let choose = |bench: &mut Bench| {
+        bench.click(&[A]);
+        bench.press(Surface::Picker, "browser:safari", &[]);
+        assert!(bench.memory().contains("a.example"));
+    };
+    choose(&mut bench);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("last-choice", Change::Switched(false));
+    assert!(!bench.memory().contains("a.example"));
+    bench.set("last-choice", Change::Switched(true));
+
+    choose(&mut bench);
+    bench.press(Surface::TrayMenu, "history", &[]);
+    bench.press(Surface::History, "clear", &[]);
+    bench.press(Surface::History, "clear-all", &[]);
+    assert!(!bench.memory().contains("a.example"));
+}
+
+#[test]
+fn the_list_has_a_line_for_each_browser() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    let layout = |bench: &Bench| {
+        let picker = bench.picker();
+        let stays = picker.filter.as_ref().is_some_and(|filter| filter.stays);
+        (picker.layout, stays)
+    };
+    assert_eq!(layout(&bench), (Shown::Row, false));
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert!(bench.row("names").enabled);
+    bench.set("layout", Change::Chosen("list".into()));
+    assert_eq!(bench.app.settings().picker.layout, Layout::List);
+    bench.act(Surface::Picker, Action::Dismissed);
+    bench.click(&[A]);
+    assert_eq!(layout(&bench), (Shown::List, true));
+    // A list is nothing but names.
+    assert!(!bench.row("names").enabled);
+    let entries = &bench.picker().entries;
+    let profile = entries.iter().find(|entry| entry.badge.is_some());
+    let profile = profile.expect("a profile of a browser");
+    let browser = profile.detail.as_deref().expect("its browser");
+    assert!(profile.label.starts_with(browser), "{profile:?}");
+}

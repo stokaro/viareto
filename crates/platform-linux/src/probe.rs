@@ -179,6 +179,24 @@ impl Probe {
         form::Focus::of(&self.window(surface)?).map(form::Focus::into_parts)
     }
 
+    /// The key of the entry that the picker marks as the one for Return.
+    pub fn marked(&self, surface: Surface) -> Option<String> {
+        fn marked(widget: &gtk::Widget) -> Option<String> {
+            if widget.has_css_class("viareto-home") {
+                return Some(widget.widget_name().into());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                if let Some(found) = marked(&widget) {
+                    return Some(found);
+                }
+                child = widget.next_sibling();
+            }
+            None
+        }
+        marked(self.window(surface)?.upcast_ref())
+    }
+
     /// The widget that has the focus. One that was replaced by one that looks
     /// the same is another one.
     pub fn holder(&self, surface: Surface) -> Option<gtk::Widget> {

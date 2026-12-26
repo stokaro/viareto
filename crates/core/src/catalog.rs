@@ -137,6 +137,42 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "picker.list-layout",
+        area: Area::Picker,
+        title: "Show the browsers as a list",
+        reference: "The picker can have a list in the place of the row of icons: a line for each browser, profile and app with its icon, its name and its keys. A long list scrolls, and the keyboard scrolls with it. Everything that the row does works in the list.",
+        platforms: [
+            built("A scroll view of the system with borderless buttons"),
+            built("A ScrollViewer with buttons in the style of a list"),
+            built("The list style of the desktop in a scrolled window"),
+        ],
+    },
+    Feature {
+        key: "picker.filter",
+        area: Area::Picker,
+        title: "Find a browser by typing",
+        reference: "Typing in the picker leaves the browsers, profiles and apps with these words in their name. Return opens the first one, and the digits belong to those that are left. A letter that the user gave to a browser opens it as long as nothing has been typed, and Control or Command with F goes into the field at once. A screen reader says how many are left.",
+        platforms: [
+            built("The search field of the system"),
+            built("An AutoSuggestBox with the icon for finding"),
+            built("The search field of the desktop"),
+        ],
+    },
+    Feature {
+        key: "picker.always-control",
+        area: Area::Picker,
+        title: "Make a rule with a check box",
+        reference: "A check box with the name of the site makes a rule of the choice, for those who do not know the key and the menu for it. When a rule for the site exists, the picker says where it opens the links, and another choice changes it.",
+        platforms: everywhere(shared(58)),
+    },
+    Feature {
+        key: "picker.last-choice",
+        area: Area::Picker,
+        title: "Mark the last choice for a site",
+        reference: "With the option on, the picker marks the browser that the user chose the last time for the site, and Return opens it. It never opens by itself. With the option off, nothing about the choices is stored.",
+        platforms: everywhere(shared(58)),
+    },
+    Feature {
         key: "rules.checks",
         area: Area::Rules,
         title: "Find rules that do not do what they should",

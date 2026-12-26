@@ -10,7 +10,7 @@ permissions:
 jobs:
   desktop:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -27,11 +27,22 @@ jobs:
         with:
           key: probe
           cache-on-failure: true
-      - run: cargo xtask package
+      - run: cargo xtask windows-runtime
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: cargo test -p viareto-platform-windows --all-features --test shell -- time
+      - run: cargo test -p viareto-platform-windows --all-features --test shell
         continue-on-error: true
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/modes.ps1
+      - run: cargo test -p viareto-platform-windows --all-features --lib
+        continue-on-error: true
+      - shell: pwsh
+        run: |
+          New-Item pics -ItemType Directory -Force | Out-Null
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          $colors = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          foreach ($light in 1, 0) {
+            Set-ItemProperty $colors AppsUseLightTheme $light -Type DWord
+            cargo xtask gui-capture
+          }
+          Copy-Item target/gui-capture/* pics -Recurse -Force
       - uses: actions/upload-artifact@v4
         if: always()
         with:

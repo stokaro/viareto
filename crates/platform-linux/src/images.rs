@@ -22,8 +22,11 @@ const STYLE: &str = "
   min-height: 14px;
 }
 .viareto-badge.viareto-large { font-size: 11px; min-width: 20px; min-height: 20px; }
-.viareto-entry { padding: 8px 4px 4px 4px; font-weight: normal; }
-.viareto-entry:focus-visible, .viareto-entry.viareto-home { background-color: alpha(currentColor, 0.1); }
+.viareto-entry { padding: 2px 4px 6px 4px; font-weight: normal; }
+.viareto-entry.viareto-line { padding: 5px 8px; }
+.viareto-entry.viareto-home { background-color: @accent_bg_color; color: @accent_fg_color; outline: none; }
+.viareto-entry.viareto-home .dim-label { opacity: 0.85; }
+.viareto-entry.viareto-home .viareto-badge { box-shadow: 0 0 0 1px @accent_fg_color; }
 .viareto-face { border-radius: 99px; }
 row.viareto-problem .subtitle { color: @error_color; }
 .viareto-foot { margin: 0 12px 9px 12px; }

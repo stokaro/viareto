@@ -205,6 +205,12 @@ impl Probe {
         Some(self.reader.focused()?.key)
     }
 
+    /// The key of the entry that the picker marks as the one for Return.
+    pub fn marked(&self) -> Option<String> {
+        let marked = ask(|| shell::with(|state| state.picker.as_ref()?.marked()));
+        marked.map(|key| key.to_string())
+    }
+
     /// The text in a field.
     pub fn written(&self, surface: Surface, key: &str) -> Option<String> {
         self.find(surface, key)?.value()
@@ -240,16 +246,6 @@ impl Probe {
     pub fn accept_time(&self) -> bool {
         let button = self.anywhere(|seen| seen.key == "AcceptButton");
         button.is_some_and(|button| Self::use_it(&button))
-    }
-
-    // TRIAL
-    pub fn tell(&self) {
-        let mut waiting = self.reader.windows().unwrap_or_default();
-        while let Some(seen) = waiting.pop() {
-            eprintln!("  {} '{}' '{}' {}", seen.kind.0, seen.name, seen.key, seen.is_enabled);
-            waiting.extend(self.reader.children(&seen));
-        }
-        eprintln!("  focus: {:?}", self.focused());
     }
 
     /// The first element of all windows for which this is so. A menu and a

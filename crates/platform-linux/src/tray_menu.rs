@@ -16,6 +16,7 @@ use viareto_ui_model::{Content, Entry, Key, Signal, Surface, Tray};
 
 use crate::menu::Menu;
 use crate::shell::{press, report, server, with};
+use crate::x11::Place;
 use crate::{front, keys, shortcuts};
 
 const SURFACE: Surface = Surface::TrayMenu;
@@ -240,7 +241,7 @@ impl Opened {
             if let (Some(spot), Some(surface)) = (spot, window.surface()) {
                 let window = window.clone();
                 surface.connect_layout(move |_, _, _| {
-                    server.place(&window, &spot, None);
+                    server.place(&window, &spot, Place::default());
                 });
             }
         }

@@ -380,6 +380,9 @@ impl<S: Store> App<S> {
         }
         self.keep_waiting();
         self.keep_time();
+        if !self.settings().picker.last_choice {
+            self.forget_choices();
+        }
         if self.leaving && self.jobs == 0 {
             self.effects.push(Effect::Quit);
         }
@@ -817,7 +820,12 @@ impl<S: Store> App<S> {
                 self.picker_used(key, held, event.serial);
             }
             (Surface::Picker, Action::Used(key, Change::Switched(on))) => {
-                self.check_waiting(key, *on);
+                self.check_in_picker(key, *on);
+            }
+            (Surface::Picker, Action::Used(key, Change::Typed(text))) => {
+                if key.as_str() == picker::FILTER {
+                    self.find_choice(text);
+                }
             }
             (Surface::Waiting, Action::Dismissed) => self.close_each(),
             (Surface::Waiting, Action::Used(key, change)) => self.each_used(key, change),
@@ -1164,6 +1172,7 @@ impl<S: Store> App<S> {
                 if let Err(error) = kept::clear(self.file.store()) {
                     window.fail_with(NOT_CLEARED, error.to_string());
                 }
+                self.forget_choices();
             }
             options::Wish::DeleteAll => match self.file.reset() {
                 Ok(_) => {
@@ -1656,7 +1665,10 @@ impl<S: Store> App<S> {
             history::Wish::Remove(ids) => {
                 result = kept::remove(store, &ids).map_err(not_removed);
             }
-            history::Wish::Clear => result = kept::clear(store).map_err(not_removed),
+            history::Wish::Clear => {
+                result = kept::clear(store).map_err(not_removed);
+                self.forget_choices();
+            }
             history::Wish::Keep => {
                 result = self
                     .file
@@ -2078,6 +2090,11 @@ impl<S: Store> App<S> {
         if self.memory != before && !self.forgets {
             let _ = self.memory.write(self.file.store());
         }
+    }
+
+    /// Nothing says any more what the user chose for which site.
+    fn forget_choices(&mut self) {
+        self.remember(|memory| memory.chosen.clear());
     }
 
     /// The sizes that the windows had last.

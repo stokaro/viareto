@@ -86,6 +86,28 @@ pub fn shown(settings: &Settings, browsers: &[Browser]) -> Vec<Choice> {
     list
 }
 
+/// The destinations that have every typed word in their name. Those where the
+/// words begin a word of the name come first, so "s" finds Safari before
+/// Microsoft Edge. Otherwise the order stays.
+pub fn matching(choices: &[Choice], text: &str) -> Vec<Choice> {
+    let text = text.to_lowercase();
+    let wanted: Vec<&str> = text.split_whitespace().collect();
+    let mut found: Vec<(bool, &Choice)> = Vec::new();
+    for choice in choices {
+        let name = choice.name.to_lowercase();
+        let mut words = name.split(|c: char| !c.is_alphanumeric());
+        if wanted.iter().all(|part| name.contains(part)) {
+            let begins = |part: &&str| words.any(|word| word.starts_with(part));
+            found.push((!wanted.iter().all(begins), choice));
+        }
+    }
+    found.sort_by_key(|(is_inside, _)| *is_inside);
+    found
+        .into_iter()
+        .map(|(_, choice)| choice.clone())
+        .collect()
+}
+
 /// The destinations of one browser and whether each is shown until the user
 /// decides: the browser itself, its profiles when it has several, and its
 /// private window, which is hidden at first.
@@ -483,6 +505,38 @@ mod tests {
         assert_eq!(read_letter(&settings, &browsers, &firefox, ""), Ok(None));
         set_letter(&mut settings, &browsers, &firefox, None);
         assert_eq!(read_letter(&settings, &browsers, &safari, "f"), Ok(letter));
+    }
+
+    #[test]
+    fn a_part_of_the_name_finds_it() {
+        let choice = |name: &str| Choice {
+            place: Place::Private {
+                browser: FakeSystem::with_browsers().browsers().unwrap().remove(0),
+            },
+            name: name.to_owned(),
+            letter: None,
+            shown: true,
+        };
+        let choices = [
+            "Microsoft Edge",
+            "Safari",
+            "Chrome (Work)",
+            "Chrome (Home)",
+            "Mein Büro",
+        ]
+        .map(choice);
+        let of = |text: &str| -> Vec<String> {
+            let found = matching(&choices, text).into_iter();
+            found.map(|choice| choice.name).collect()
+        };
+        // The beginning of a word goes before the middle of one.
+        assert_eq!(of("s"), ["Safari", "Microsoft Edge"]);
+        assert_eq!(of("work"), ["Chrome (Work)"]);
+        // The words can come in any order.
+        assert_eq!(of("ho chr"), ["Chrome (Home)"]);
+        assert_eq!(of("BÜ"), ["Mein Büro"]);
+        assert!(of("opera").is_empty());
+        assert_eq!(of(" ").len(), choices.len());
     }
 
     #[test]

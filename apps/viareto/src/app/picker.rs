@@ -1,17 +1,24 @@
 //! The picker for a question, and what the user's choice in it means.
+//!
+//! What the user types leaves only the entries with these words in their name.
+//! Return opens the first of them, and the digits belong to the entries that
+//! are left. A letter that the user gave to a browser opens it as long as
+//! nothing has been typed.
 
 use viareto_core::choice::{self, Choice};
 use viareto_core::event::Reason;
 use viareto_core::feature::Platform;
+use viareto_core::memory::Memory;
 use viareto_core::ports::{Calendar, Place};
 use viareto_core::route::Question;
-use viareto_core::rules::{host_for_rule, opens_host};
-use viareto_core::settings::{IconSize, Settings};
+use viareto_core::rules::{host_for_rule, opened_by_rule};
+use viareto_core::settings::{IconSize, Layout as Arrangement, Settings};
 use viareto_core::target::{OpenOptions, Target};
 use viareto_core::waiting::{List, Waiting as Kept};
 use viareto_ui_model::{
-    Button, ButtonLook, Check, Command, Entry, Held, Icon, Key, KeyName, Modifier, Picker,
-    PickerAction, PickerEntry, Shortcut, Size, Symbol, Tone, Waiting, WaitingLink,
+    Always, Button, ButtonLook, Check, Command, Entry, Filter, Held, Icon, Key, KeyName, Layout,
+    Modifier, Picker, PickerAction, PickerEntry, Shortcut, Size, Symbol, Tone, Waiting,
+    WaitingLink,
 };
 
 use super::modes::Moment;
@@ -26,6 +33,27 @@ const RULE: &str = "rule";
 const WAITING: &str = "waiting";
 const EACH: &str = "each";
 const DISCARD: &str = "discard";
+/// The field that finds a browser.
+pub const FILTER: &str = "filter";
+/// The check box that makes a rule of the choice.
+pub const ALWAYS: &str = "always";
+
+/// What the user has done in the open picker.
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    /// Whether they have asked for the window.
+    pub is_awaited: bool,
+    /// What they have typed to find a browser.
+    pub text: String,
+    /// Whether the choice becomes a rule.
+    pub always: bool,
+}
+
+impl Progress {
+    fn is_filtering(&self) -> bool {
+        !self.text.trim().is_empty()
+    }
+}
 
 /// The key that opens the link in the background, and the one for shortcuts.
 const fn main_modifier(platform: Platform) -> Modifier {
@@ -56,7 +84,27 @@ pub fn asking_rule(question: &Question) -> Option<&str> {
         })
 }
 
-fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settings) -> PickerEntry {
+/// The site of the links, and where a rule opens it already.
+#[derive(Clone, Copy)]
+struct Site<'a> {
+    host: &'a str,
+    opened_by_rule: Option<&'a Target>,
+}
+
+/// The name of a browser without the one of its maker, for the narrow place
+/// below an icon.
+fn short(name: &str) -> String {
+    let makers = ["Google ", "Microsoft ", "Mozilla "];
+    let rest = makers.iter().find_map(|maker| name.strip_prefix(maker));
+    rest.unwrap_or(name).to_owned()
+}
+
+fn entry(
+    choice: &Choice,
+    position: usize,
+    site: Option<Site<'_>>,
+    settings: &Settings,
+) -> PickerEntry {
     let key = Key::new(place::key(&choice.place));
     let name = match &choice.place {
         Place::Browser {
@@ -65,8 +113,17 @@ fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settin
         } => browser
             .profile(id)
             .map_or_else(|| choice.name.clone(), |profile| profile.name.clone()),
-        Place::Private { browser } => browser.name.clone(),
-        Place::Browser { .. } | Place::App { .. } => choice.name.clone(),
+        Place::Private { browser } => short(&browser.name),
+        Place::Browser { .. } => short(&choice.name),
+        Place::App { .. } => choice.name.clone(),
+    };
+    let detail = match &choice.place {
+        Place::Browser {
+            browser,
+            profile: Some(_),
+        } => Some(browser.name.clone()),
+        Place::Private { .. } => Some("Private window".to_owned()),
+        Place::Browser { .. } | Place::App { .. } => None,
     };
     let badge = place::chosen_badge(&choice.place, settings);
     let mut menu: Vec<Entry> = Vec::new();
@@ -86,11 +143,16 @@ fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settin
             );
         }
     }
-    if let Some(host) = host {
+    if let Some(Site {
+        host,
+        opened_by_rule,
+    }) = site
+    {
         if !menu.is_empty() {
             menu.push(Entry::Separator);
         }
-        let exists = opens_host(&settings.rules, host, &choice.place.target());
+        let target = choice.place.target();
+        let exists = opened_by_rule.is_some_and(|there| there.is_same(&target));
         let label = if exists {
             format!("A Rule Already Opens {host} Here")
         } else {
@@ -101,6 +163,7 @@ fn entry(choice: &Choice, position: usize, host: Option<&str>, settings: &Settin
     PickerEntry {
         key,
         name,
+        detail,
         label: choice.name.clone(),
         icon: place::icon(&choice.place),
         badge,
@@ -222,38 +285,89 @@ pub fn checked(key: &Key) -> Option<Checked> {
 /// What the picker says while the keyboard is in another window.
 const QUIET: &str = "Click here to use the keys";
 
+/// What the window says about the entries that are left.
+fn found(left: usize, all: usize) -> String {
+    match left {
+        0 => "Nothing found".to_owned(),
+        _ => format!("{left} of {all} found"),
+    }
+}
+
+/// The same for a screen reader: the keyboard stays in the field, so it does
+/// not read the entry that Return opens.
+pub fn found_aloud(picker: &Picker) -> String {
+    let (left, all) = (picker.entries.len(), picker.room());
+    match picker.entries.get(picker.start()) {
+        Some(first) if left < all => {
+            format!("{}, Return opens {}", found(left, all), first.label)
+        }
+        Some(first) => format!("{all} to choose from, Return opens {}", first.label),
+        None => found(left, all),
+    }
+}
+
+/// What a rule does with the site already.
+fn rule_in_words(question: &Question, target: &Target) -> String {
+    match target {
+        Target::Prompt => "A rule asks about it every time".to_owned(),
+        target => format!("A rule opens it in {}", name_of(question, target)),
+    }
+}
+
 /// Describes the picker for the links that an answer now counts for. All that
-/// are asked about are in the list. `is_awaited` is whether the user has asked
-/// for the window.
+/// are asked about are in the list.
 pub fn describe(
     question: &Question,
     list: &List,
-    is_awaited: bool,
+    progress: &Progress,
     settings: &Settings,
+    memory: &Memory,
     moment: Moment<'_>,
     platform: Platform,
 ) -> Picker {
     let calendar = moment.calendar;
     let waiting = waiting(list, calendar, platform);
     let host = host(question);
-    let entries: Vec<PickerEntry> = question
-        .choices
+    let in_force = moment.in_force(settings);
+    let site = host.map(|host| Site {
+        host,
+        opened_by_rule: opened_by_rule(
+            &settings.rules,
+            host,
+            asking_rule(question),
+            &in_force.mode.id,
+        ),
+    });
+    let is_filtering = progress.is_filtering();
+    let matching = is_filtering.then(|| choice::matching(&question.choices, &progress.text));
+    let left = matching.as_ref().unwrap_or(&question.choices);
+    let entries: Vec<PickerEntry> = left
         .iter()
         .enumerate()
-        .map(|(position, choice)| entry(choice, position, host, settings))
+        .map(|(position, choice)| entry(choice, position, site, settings))
         .collect();
-    let focus = moment
-        .in_force(settings)
+    let find = |target| choice::find(&question.choices, target);
+    let usual = in_force
         .primary
-        .and_then(|primary| choice::find(&question.choices, primary))
-        .map(|choice| Key::new(place::key(&choice.place)))
-        .or_else(|| Some(entries.first()?.key.clone()));
+        .and_then(find)
+        .or_else(|| question.choices.first());
+    let last = host
+        .filter(|_| settings.picker.last_choice)
+        .and_then(|host| find(memory.chosen_for(host)?));
+    let focus = if is_filtering {
+        left.first()
+    } else {
+        last.or(usual)
+    };
+    let focus = focus.map(|choice| Key::new(place::key(&choice.place)));
     let texts: Vec<String> = question
         .decisions
         .iter()
         .map(|decision| decision.link.to_string())
         .collect();
     let count = texts.len();
+    // Something else has the focus than usual, so the window says why.
+    let last = last.filter(|last| usual.is_some_and(|usual| usual.place != last.place));
     let note = match (&waiting, count, list.put_away()) {
         (Some(_), 0, _) => Some("Check the links to open".to_owned()),
         (Some(waiting), _, _) if count < waiting.links.len() => {
@@ -263,26 +377,19 @@ pub fn describe(
         (None, _, more) => match list.asked().find_map(|link| link.open_in.as_ref()) {
             Some(place) => Some(format!("It also stays open in {place}")),
             None if more > 0 => Some(format!("{} more in the menu", links(more))),
-            None => None,
+            None => last.map(|last| format!("You chose {} here last time", last.name)),
         },
     };
     let mut held = vec![Held {
         modifier: main_modifier(platform),
         label: "Opens in the background".into(),
-        shows_actions: false,
     }];
     if let Some(host) = host {
         held.push(Held {
             modifier: Modifier::Shift,
             label: format!("Always opens {host} there"),
-            shows_actions: false,
         });
     }
-    held.push(Held {
-        modifier: Modifier::Alt,
-        label: "Copy or share the link".into(),
-        shows_actions: true,
-    });
     let copy = Button::new(COPY, if count > 1 { "Copy Links" } else { "Copy Link" })
         .icon(Icon::Symbol(Symbol::Copy))
         .look(ButtonLook::Icon)
@@ -309,7 +416,19 @@ pub fn describe(
             .flatten(),
         waiting,
         note: note.map(|text| (Tone::Secondary, text)),
-        quiet: (!is_awaited).then(|| QUIET.to_owned()),
+        quiet: (!progress.is_awaited).then(|| QUIET.to_owned()),
+        layout: match settings.picker.layout {
+            Arrangement::Row => Layout::Row,
+            Arrangement::List => Layout::List,
+        },
+        filter: Some(Filter {
+            key: FILTER.into(),
+            label: "Find a browser".into(),
+            text: progress.text.clone(),
+            stays: settings.picker.layout == Arrangement::List,
+            all: question.choices.len(),
+            found: is_filtering.then(|| found(left.len(), question.choices.len())),
+        }),
         entries,
         focus,
         icon_size: match settings.picker.icon_size {
@@ -318,6 +437,16 @@ pub fn describe(
             IconSize::Large => Size::Large,
         },
         show_names: settings.picker.names,
+        always: site.map(|site| Always {
+            check: Check {
+                key: ALWAYS.into(),
+                label: format!("Always use my choice for {}", site.host),
+                on: Some(progress.always),
+            },
+            detail: site
+                .opened_by_rule
+                .map(|target| rule_in_words(question, target)),
+        }),
         held,
         actions,
     }
@@ -329,7 +458,7 @@ pub enum Wish {
     Open {
         target: Target,
         options: OpenOptions,
-        /// Also open the host there from now on.
+        /// Also open the host there from now on, whatever the check box says.
         always: bool,
     },
     Copy(String),
@@ -385,6 +514,20 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
 
 /// The name of a rule's destination for a message.
 pub fn name_of(question: &Question, target: &Target) -> String {
-    choice::find(&question.choices, target)
-        .map_or_else(|| target.label(), |choice| choice.name.clone())
+    if let Some(choice) = choice::find(&question.choices, target) {
+        return choice.name.clone();
+    }
+    // The menu of a browser offers a private window that has no entry.
+    if let Target::Private(private) = target
+        && let Some(name) = question
+            .choices
+            .iter()
+            .find_map(|choice| match &choice.place {
+                Place::Browser { browser, .. } if browser.id == private.app => Some(&browser.name),
+                _ => None,
+            })
+    {
+        return format!("{name} (private window)");
+    }
+    target.label()
 }
