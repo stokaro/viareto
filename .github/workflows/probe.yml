@@ -13,16 +13,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26, ubuntu-24.04, windows-2025, windows-11-arm]
+        runner: [macos-26, ubuntu-24.04, windows-2025, windows-11-arm]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - if: runner.os != 'Windows'
-        run: bash probe/slackstate.sh
+        run: bash probe/slackstate2.sh
       - if: runner.os == 'Windows'
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/slackstate.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/slackstate2.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
