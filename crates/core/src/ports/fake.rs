@@ -19,6 +19,7 @@ use crate::link::Link;
 use crate::request::{Keys, Source};
 use crate::target::{
     AppId, AutomationTarget, Browser, Capabilities, Family, OpenOptions, Profile, ProfileId,
+    Workspace, Workspaces,
 };
 use crate::trial::{Receipt, Trial};
 
@@ -49,6 +50,20 @@ pub fn app(id: &str, name: &str) -> App {
         name: name.to_owned(),
         path: PathBuf::from(format!("/Applications/{name}.app")),
         is_web_app: false,
+        workspaces: Workspaces::None,
+    }
+}
+
+/// The app of a service with workspaces.
+pub fn slack(workspaces: &[(&str, &str, &str)]) -> App {
+    let known = workspaces.iter().map(|(id, domain, name)| Workspace {
+        id: (*id).to_owned(),
+        domain: (*domain).to_owned(),
+        name: (*name).to_owned(),
+    });
+    App {
+        workspaces: Workspaces::Known(known.collect()),
+        ..app("slack", "Slack")
     }
 }
 

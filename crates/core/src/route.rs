@@ -20,9 +20,9 @@ use crate::ports::{App, Availability, NotOpened, Place, Ports};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source};
 use crate::rules::{About, Hit, Position, Rule, Rules, Subject};
 use crate::script;
-use crate::services::Service;
+use crate::services::{Refused, Service};
 use crate::settings::{Settings, Use};
-use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target};
+use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target, Workspaces};
 
 /// Where a decided link goes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -348,12 +348,22 @@ pub fn resolve(
             if is_router(&target.app) {
                 return Err("it is a link router, and the link would come back".to_owned());
             }
-            match app(&target.app) {
-                Some(app) => found(Destination::Place {
-                    place: Place::App { app },
-                }),
-                None => missing(),
-            }
+            let Some(app) = app(&target.app) else {
+                return missing();
+            };
+            let workspace = match (&target.workspace, &app.workspaces) {
+                (None, _) => None,
+                (Some(_), Workspaces::Unknown(why)) => {
+                    return Err(Refused::Unknown(*why).to_string());
+                }
+                (Some(id), known) => match known.find(id) {
+                    Some(workspace) => Some(workspace.clone()),
+                    None => return Err("it is not signed in to this workspace".to_owned()),
+                },
+            };
+            found(Destination::Place {
+                place: Place::App { app, workspace },
+            })
         }
         Target::Prompt => found(Destination::Prompt),
         Target::Automation(automation) if automation.run.trim().is_empty() => {
@@ -494,6 +504,14 @@ impl Router<'_> {
         }
 
         let mut chosen = self.choose(arrival, arrived, &link, protected, trail);
+        // The app of a service gets the link that it understands, whoever
+        // chose the app.
+        if chosen.link.is_none()
+            && !protected
+            && let Some(Ok(converted)) = self.for_app(&chosen.destination, &link)
+        {
+            chosen.link = Some(converted);
+        }
         // A link with an app's own scheme is of no use to a browser, so the
         // fallback gets the one before it.
         let mut before_app = None;
@@ -672,10 +690,11 @@ impl Router<'_> {
             return Choosing::plain(Destination::Prompt, options, Reason::Requested);
         }
         if let Some(target) = &request.force.target {
-            return self.settle(target, options, Reason::Requested, arrival, trail);
+            return self.settle(target, link, options, Reason::Requested, arrival, trail);
         }
         if request.force.prompt {
-            return self.settle(&Target::Prompt, options, Reason::Requested, arrival, trail);
+            let prompt = &Target::Prompt;
+            return self.settle(prompt, link, options, Reason::Requested, arrival, trail);
         }
         let key = self.settings.held_key(self.platform);
         let is_held = match &request.keys {
@@ -697,7 +716,7 @@ impl Router<'_> {
             is_held.then_some((self.now.alternative, Reason::Alternative { key }))
         };
         if let Some((target, reason)) = special {
-            return self.settle(target, options, reason, arrival, trail);
+            return self.settle(target, link, options, reason, arrival, trail);
         }
         let subject = Subject::new(link, &request.source, request.channel)
             .in_mode(&self.now.mode.id)
@@ -705,7 +724,7 @@ impl Router<'_> {
             .with_title(arrival.title.clone());
         for position in [Position::BeforeApps, Position::AfterApps] {
             for (rule, hit) in self.rules.matching(&subject, position) {
-                let resolved = self.resolve(&rule.target, arrival);
+                let resolved = self.resolve_with(&rule.target, link, arrival);
                 if let Ok(resolved) = &resolved
                     && returns(&resolved.destination, &request.source)
                 {
@@ -740,7 +759,7 @@ impl Router<'_> {
             }
         }
         match self.now.primary {
-            Some(primary) => self.settle(primary, options, Reason::Primary, arrival, trail),
+            Some(primary) => self.settle(primary, link, options, Reason::Primary, arrival, trail),
             None => match self.first_browser(&arrival.browsers, &request.source, None) {
                 Some(place) => {
                     Choosing::plain(Destination::Place { place }, options, Reason::Primary)
@@ -800,7 +819,7 @@ impl Router<'_> {
             }
             let mut converted = None;
             if let Some(Destination::Place {
-                place: Place::App { app },
+                place: Place::App { app, workspace },
             }) = &destination
             {
                 if protected {
@@ -809,10 +828,12 @@ impl Router<'_> {
                 }
                 // Any other app gets the web link.
                 if own.iter().any(|own| own.id == app.id) {
-                    converted = service.own_link(link);
-                    if converted.is_none() {
-                        skip("it cannot open such a link");
-                        continue;
+                    match service.own_link(link, &app.workspaces, workspace.as_ref()) {
+                        Ok(own) => converted = Some(own),
+                        Err(why) => {
+                            skip(&why.to_string());
+                            continue;
+                        }
                     }
                 }
             }
@@ -837,12 +858,13 @@ impl Router<'_> {
     fn settle(
         &self,
         target: &Target,
+        link: &Link,
         options: OpenOptions,
         reason: Reason,
         arrival: &Arrival<'_>,
         trail: Trail<'_>,
     ) -> Choosing {
-        let resolved = self.resolve(target, arrival);
+        let resolved = self.resolve_with(target, link, arrival);
         self.settle_as(target, resolved, options, reason, arrival, trail)
     }
 
@@ -977,6 +999,56 @@ impl Router<'_> {
             }
         }
         Choosing::plain(Destination::Prompt, options, reason)
+    }
+
+    /// The link that an app gets when it is the one of a service, or why it
+    /// takes none of its own. `None` for every other destination.
+    fn for_app(&self, destination: &Destination, link: &Link) -> Option<Result<Link, Refused>> {
+        let Destination::Place {
+            place: Place::App { app, workspace },
+        } = destination
+        else {
+            return None;
+        };
+        let is_own = |service: &&Service| {
+            let apps = service.apps(self.platform, self.ports.catalog);
+            apps.iter().any(|own| own.id == app.id)
+        };
+        let service = Service::of(link).find(is_own);
+        match (service, workspace) {
+            (Some(service), only) => Some(service.own_link(link, &app.workspaces, only.as_ref())),
+            (None, Some(_)) => Some(Err(Refused::OtherWorkspace)),
+            (None, None) => None,
+        }
+    }
+
+    /// Finds the target for a link. A workspace takes its own links only, and
+    /// everything else would be lost there.
+    fn resolve_with(
+        &self,
+        target: &Target,
+        link: &Link,
+        arrival: &Arrival<'_>,
+    ) -> Result<Resolved, String> {
+        let resolved = self.resolve(target, arrival)?;
+        self.fits(&resolved.destination, link)?;
+        Ok(resolved)
+    }
+
+    fn fits(&self, destination: &Destination, link: &Link) -> Result<(), String> {
+        let is_one = matches!(
+            destination,
+            Destination::Place {
+                place: Place::App {
+                    workspace: Some(_),
+                    ..
+                }
+            }
+        );
+        match self.for_app(destination, link) {
+            Some(Err(why)) if is_one => Err(why.to_string()),
+            _ => Ok(()),
+        }
     }
 
     /// Finds the target for these links.
@@ -1154,6 +1226,15 @@ impl Router<'_> {
             .map(|mut decision| {
                 let trail = self.trail(decision.request, decision.index);
                 options.background |= decision.options.background;
+                let resolved = resolved.clone().and_then(|resolved| {
+                    self.fits(&resolved.destination, &decision.link)?;
+                    Ok(resolved)
+                });
+                if let Ok(resolved) = &resolved
+                    && let Some(Ok(converted)) = self.for_app(&resolved.destination, &decision.link)
+                {
+                    decision.link = converted;
+                }
                 match &resolved {
                     Ok(resolved) if resolved.destination != Destination::Prompt => {
                         decision.redirect(resolved.destination.clone(), Reason::Chosen);

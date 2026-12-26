@@ -15,7 +15,9 @@ use crate::automation::Context;
 use crate::browsers;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
-use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target};
+use crate::target::{
+    AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target, Workspace, Workspaces,
+};
 use crate::trial::{Receipt, Trial};
 
 #[cfg(any(test, feature = "fakes"))]
@@ -70,6 +72,9 @@ pub struct App {
     /// A browser made it from a web page, so it takes links of that site only.
     #[serde(skip)]
     pub is_web_app: bool,
+    /// The workspaces that it is signed in to.
+    #[serde(skip)]
+    pub workspaces: Workspaces,
 }
 
 /// The installed browsers and apps.
@@ -118,14 +123,24 @@ pub enum Place {
     },
     App {
         app: App,
+        /// The only one whose links go there, when the user chose one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        workspace: Option<Workspace>,
     },
 }
 
 impl Place {
+    pub const fn app(app: App) -> Place {
+        Place::App {
+            app,
+            workspace: None,
+        }
+    }
+
     pub fn app_id(&self) -> &AppId {
         match self {
             Place::Browser { browser, .. } | Place::Private { browser } => &browser.id,
-            Place::App { app } => &app.id,
+            Place::App { app, .. } => &app.id,
         }
     }
 
@@ -143,7 +158,11 @@ impl Place {
             }
             Place::Browser { browser, .. } => browser.name.clone(),
             Place::Private { browser } => format!("{} (private window)", browser.name),
-            Place::App { app } => app.name.clone(),
+            Place::App {
+                app,
+                workspace: Some(workspace),
+            } => format!("{} ({})", app.name, workspace.name),
+            Place::App { app, .. } => app.name.clone(),
         }
     }
 
@@ -184,7 +203,11 @@ impl Place {
             } => Target::profile(browser.id.clone(), profile.as_str()),
             Place::Browser { browser, .. } => Target::browser(browser.id.clone()),
             Place::Private { browser } => Target::private(browser.id.clone()),
-            Place::App { app } => Target::app(app.id.clone()),
+            Place::App {
+                app,
+                workspace: Some(workspace),
+            } => Target::workspace(app.id.clone(), &*workspace.id),
+            Place::App { app, .. } => Target::app(app.id.clone()),
         }
     }
 }

@@ -8,6 +8,8 @@ mod table;
 #[cfg(test)]
 mod tests;
 
+use std::fmt;
+
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, percent_encode};
 use url::Url;
 
@@ -15,6 +17,7 @@ use crate::feature::Platform;
 use crate::link::Link;
 use crate::links::Hosts;
 use crate::ports::{App, Catalog};
+use crate::target::{ProfilesUnknown, Workspace, Workspaces};
 
 pub use table::SERVICES;
 
@@ -56,6 +59,35 @@ struct Shape {
     source: &'static str,
 }
 
+/// Why the service's own app does not get a link.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Refused {
+    /// It has no link for this page.
+    NoLink,
+    /// It is not signed in to the workspace of the link.
+    NotSignedIn,
+    /// The user wants the links of another workspace there.
+    OtherWorkspace,
+    /// Nobody can tell to which ones it is signed in.
+    Unknown(ProfilesUnknown),
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Refused::NoLink => "it cannot open such a link",
+            Refused::NotSignedIn => "it is not signed in to the workspace of the link",
+            Refused::OtherWorkspace => "the link is not of this workspace",
+            Refused::Unknown(ProfilesUnknown::NotPermitted) => {
+                "the system does not let Viareto read which workspaces it is signed in to"
+            }
+            Refused::Unknown(ProfilesUnknown::Unreadable) => {
+                "the list of its workspaces cannot be read"
+            }
+        })
+    }
+}
+
 /// What the service's own app gets for a link.
 #[derive(Clone, Copy, Debug)]
 enum Into {
@@ -63,8 +95,10 @@ enum Into {
     Scheme,
     /// A link of the app's own. `{name}` is a part of the path, `{?name}` a
     /// query parameter, `{query}` all of them, `{host}` the host and `{url}`
-    /// the whole web link. What stands in brackets goes when its value is
-    /// missing.
+    /// the whole web link. `{name.}` is a moment, with a point before its
+    /// last six digits. `{signed-in}` is the identity of the workspace that the
+    /// host names, see [`Workspaces`]. What stands in brackets goes when its
+    /// value is missing.
     Link(&'static str),
     /// Nothing: the app cannot open such a link. The user can still choose
     /// another place for the service.
@@ -113,10 +147,40 @@ impl Service {
         self.app.is_some() && shapes.any(|shape| matches!(shape.into, Into::Nothing))
     }
 
-    /// The link that the service's own app gets for a web link. `None` when
-    /// the app cannot open such a link.
-    pub fn own_link(&self, link: &Link) -> Option<Link> {
-        self.shape(link)?.fill(link, self.app?.scheme)
+    /// Whether a link needs the identity of a workspace, which only the app
+    /// knows.
+    pub fn has_workspaces(&self) -> bool {
+        let mut shapes = self.shapes.iter();
+        shapes.any(|shape| matches!(shape.into, Into::Link(link) if link.contains(WORKSPACE)))
+    }
+
+    /// The link that the service's own app gets for a web link. With `only`
+    /// the app takes the links of one workspace.
+    pub fn own_link(
+        &self,
+        link: &Link,
+        workspaces: &Workspaces,
+        only: Option<&Workspace>,
+    ) -> Result<Link, Refused> {
+        let shape = self.shape(link).ok_or(Refused::NoLink)?;
+        let app = self.app.ok_or(Refused::NoLink)?;
+        let named = || workspace_of(link, workspaces);
+        if let Some(only) = only
+            && !shape.is_of(link, only)
+        {
+            return Err(Refused::OtherWorkspace);
+        }
+        shape
+            .fill(link, app.scheme, named())
+            .ok_or(match (&shape.into, workspaces) {
+                (Into::Link(form), Workspaces::Unknown(why)) if form.contains(WORKSPACE) => {
+                    Refused::Unknown(*why)
+                }
+                (Into::Link(form), _) if form.contains(WORKSPACE) && named().is_none() => {
+                    Refused::NotSignedIn
+                }
+                _ => Refused::NoLink,
+            })
     }
 
     fn shape(&self, link: &Link) -> Option<&'static Shape> {
@@ -139,7 +203,32 @@ impl Service {
     }
 }
 
+/// Stands in the form of a link for the identity of the workspace.
+const WORKSPACE: &str = "{signed-in}";
+
+/// The workspace whose address begins the host of a link. An address with more
+/// parts, such as `acme.enterprise.slack.com`, belongs to an organization, and
+/// the app keeps those in another way.
+fn workspace_of<'a>(link: &Link, workspaces: &'a Workspaces) -> Option<&'a Workspace> {
+    let (domain, rest) = link.host()?.split_once('.')?;
+    let is_plain = rest.split('.').count() == 2;
+    let mut all = workspaces.all().iter();
+    all.find(|workspace| is_plain && workspace.domain.eq_ignore_ascii_case(domain))
+}
+
 impl Shape {
+    /// Whether a link belongs to this workspace. Some name it in the host, and
+    /// others have its identity in the path.
+    fn is_of(&self, link: &Link, only: &Workspace) -> bool {
+        let one = Workspaces::Known(vec![only.clone()]);
+        let parts = self.parts(link.url()).unwrap_or_default();
+        let named = parts.iter().find(|(name, _)| *name == "team");
+        match named {
+            Some((_, team)) => *team == only.id,
+            None => workspace_of(link, &one).is_some(),
+        }
+    }
+
     /// What the names of the path stand for in this link. `None` when the
     /// path is another one.
     fn parts<'a>(&self, url: &'a Url) -> Option<Vec<(&'static str, &'a str)>> {
@@ -162,7 +251,7 @@ impl Shape {
     }
 
     /// The link for the app.
-    fn fill(&self, link: &Link, scheme: &str) -> Option<Link> {
+    fn fill(&self, link: &Link, scheme: &str, workspace: Option<&Workspace>) -> Option<Link> {
         let url = link.url();
         let text = match self.into {
             Into::Nothing | Into::Other => return None,
@@ -179,7 +268,13 @@ impl Shape {
                             return query.map(Value::Query);
                         }
                         "host" => return link.host().map(Value::Path),
+                        "signed-in" => {
+                            return workspace.map(|workspace| Value::Escaped(&workspace.id));
+                        }
                         _ => {}
+                    }
+                    if let Some(name) = name.strip_suffix('.').filter(|name| !name.ends_with('.')) {
+                        return part(name).map(|(_, value)| Value::Moment(value));
                     }
                     if let Some(name) = name.strip_prefix('?') {
                         return parameter(url, name).map(Value::Query);
@@ -228,6 +323,8 @@ fn is_kind(kind: &str, part: &str) -> bool {
         // The identities of posts count the milliseconds since 1970 in their
         // upper bits.
         "post" => part.len() >= 15 && bytes.all(|byte| byte.is_ascii_digit()),
+        // Seconds since 1970 and six digits more.
+        "moment" => part.len() == 16 && bytes.all(|byte| byte.is_ascii_digit()),
         "word" => bytes.all(|byte| byte.is_ascii_alphanumeric()),
         "capitals" => bytes.all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()),
         "account" => {
@@ -271,6 +368,8 @@ enum Value<'a> {
     Escaped(&'a str),
     /// A link that becomes a value itself.
     Whole(&'a str),
+    /// Digits, the last six of them behind a point.
+    Moment(&'a str),
 }
 
 /// Puts the values into a template. A value cannot add a parameter: what has
@@ -298,6 +397,10 @@ fn fill_from<'a>(
         } else {
             match (value(inside)?, in_query) {
                 (Value::Query(value), true) | (Value::Path(value), false) => text.push_str(value),
+                (Value::Moment(digits), _) => {
+                    let (seconds, rest) = digits.split_at_checked(digits.len().checked_sub(6)?)?;
+                    text.extend([seconds, ".", rest]);
+                }
                 (Value::Whole(value), _) => {
                     text.extend(percent_encode(value.as_bytes(), ESCAPED));
                 }

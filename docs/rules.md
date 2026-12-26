@@ -106,7 +106,7 @@ What Viareto does not know counts as not fitting, in the conditions and in the e
 
 ## Destinations
 
-A browser, a browser profile, a private window, any app, the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
+A browser, a browser profile, a private window, any app, a [workspace of Slack](#workspaces-of-slack), the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
 The user can have [a notice](interface.md#where-a-link-went) for each link that a rule opened. "Say where its links went" takes a single rule out of that. The editor has it for every destination but the picker, because a link that asks has no such notice.
 
@@ -144,11 +144,31 @@ The user can choose something else for each service on the page Apps of the sett
 The link goes on to the next rule, unchanged, when
 
 - the app is not installed, or the user switched the service off,
-- the app has no link for that page, such as a single message in Slack,
+- the app has no link for that page, such as a huddle in Slack, or it is not signed in to the workspace of the link,
 - the link came from the same app,
 - the link has to open the way it came, through its redirect page, which only a browser can do.
 
 If the app does not start, the primary browser gets the web link.
+
+A rule or a command can send the links of a service to its app too. The app then gets the link that it understands. When it has none for the page, it gets the web link, because the user named the app.
+
+### Workspaces of Slack
+
+A link such as `https://acme.slack.com/archives/C0123` names the workspace, and the app wants its identity. Only the app knows both, so Viareto reads them from the list that the app keeps: the domain, the identity and the name of each workspace it is signed in to, and nothing else in that file. [platforms.md](reference/platforms.md#the-workspaces-of-slack) has the places.
+
+| Link of a workspace | In the app |
+| --- | --- |
+| `/archives/…` | The channel or the direct message |
+| `/archives/…/p…`, with `thread_ts` or without | The message in its channel or in its thread |
+| `/team/…` | The direct message with the person |
+| `/files/…` | The file |
+| `/docs/…` | The canvas |
+
+Slack documents the links for a channel, a person and a file. The ones for a message, a thread and a canvas are not documented. The app opens the channel when it does not understand the rest.
+
+A link of a workspace that the app is not signed in to opens like any other. So do the links of an organization, such as `acme.enterprise.slack.com`, and of Slack for governments, `slack-gov.com`: the app keeps those in another way, and nobody has verified how. While the list cannot be read, all links with the name of a workspace open in the browser, and the pages Apps and Diagnostics say why.
+
+The row of Slack on the page Apps names the workspaces, and one of them can take its links alone. A rule can have a workspace as its destination too. It takes the links of this workspace only, and any other link opens in the primary browser with a message, because the app would lose it.
 
 To add a service, add an entry to the table with a source for every form, and its links to `crates/core/src/services/tests.rs`. No other code changes. [platforms.md](reference/platforms.md#links-into-desktop-apps) lists the services that were looked at and left out.
 

@@ -7,7 +7,7 @@ use serde_json::json;
 use super::*;
 use crate::event::{Event, Recorder};
 use crate::modes::Mode;
-use crate::ports::fake::{FakeSystem, Launched, app};
+use crate::ports::fake::{FakeSystem, Launched, app, slack};
 use crate::ports::{ScriptError, ScriptInput, ScriptOutput, Utc};
 use crate::request::{Channel, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
@@ -1053,6 +1053,86 @@ fn a_service_does_not_get_its_own_link_back() {
     let request = from(click(&[MEETING]), "zoom.app", Confidence::Certain);
     bench.route(&request);
     assert_eq!(bench.system.opened(), [opened("Firefox", &[MEETING])]);
+}
+
+const CHANNEL: &str = "https://acme.slack.com/archives/C07345NC8";
+const IN_THE_APP: &str = "slack://channel?team=T06AGC46Q&id=C07345NC8";
+
+fn with_slack() -> Bench {
+    let bench = Bench::new();
+    let app = slack(&[
+        ("T06AGC46Q", "acme", "Acme"),
+        ("T01OTHER", "other", "Other"),
+    ]);
+    bench.system.apps.borrow_mut().push(app.clone());
+    let schemes = &bench.system.schemes;
+    schemes.borrow_mut().push(("slack".to_owned(), app.id));
+    bench
+}
+
+#[test]
+fn a_link_of_a_workspace_opens_in_the_app_that_is_signed_in_there() {
+    let bench = with_slack();
+    let stranger = "https://stranger.slack.com/archives/C07345NC8";
+    bench.route(&click(&[CHANNEL]));
+    bench.route(&click(&[stranger]));
+    assert_eq!(
+        bench.system.opened(),
+        [
+            opened("Slack", &[IN_THE_APP]),
+            opened("Firefox", &[stranger])
+        ]
+    );
+}
+
+#[test]
+fn a_workspace_is_a_destination_for_its_own_links() {
+    let mut bench = with_slack();
+    let elsewhere = "https://other.slack.com/archives/C07345NC8";
+    // The links of the others are links like any other.
+    let acme = Target::workspace("slack", "T06AGC46Q");
+    let chosen = Use::Target(acme.clone());
+    bench.settings.apps.insert("slack".to_owned(), chosen);
+    bench.route(&click(&[CHANNEL]));
+    bench.route(&click(&[elsewhere]));
+    let expected = [
+        opened("Slack (Acme)", &[IN_THE_APP]),
+        opened("Firefox", &[elsewhere]),
+    ];
+    assert_eq!(bench.system.opened(), expected);
+
+    // A rule can send something there that the app cannot open.
+    let mut rule = Rule::new("r", "All", acme.clone());
+    rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["example"])];
+    bench.settings.rules = vec![rule];
+    let report = bench.route(&click(&["https://docs.example/"]));
+    let last = bench.system.opened().pop().unwrap();
+    assert_eq!(last, opened("Firefox", &["https://docs.example/"]));
+    assert!(report.notices[0].contains("the link is not of this workspace"));
+
+    // The user signs out.
+    bench.system.apps.borrow_mut()[0].workspaces = Workspaces::Known(Vec::new());
+    bench.settings.rules.clear();
+    bench.settings.apps.clear();
+    bench.settings.primary = Some(acme);
+    let report = bench.route(&click(&["https://docs.example/"]));
+    assert!(report.notices[0].contains("it is not signed in to this workspace"));
+}
+
+#[test]
+fn a_rule_with_the_app_of_a_service_gives_it_the_link_of_the_app() {
+    let mut bench = with_slack();
+    let off = Use::Off;
+    bench.settings.apps.insert("slack".to_owned(), off);
+    let mut rule = Rule::new("r", "Slack", Target::app("slack"));
+    rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["slack.com"])];
+    bench.settings.rules = vec![rule];
+    bench.route(&click(&[CHANNEL]));
+    // The app has no link for this page, and the user wants it there.
+    let page = "https://acme.slack.com/huddle/T06AGC46Q/C07345NC8";
+    bench.route(&click(&[page]));
+    let expected = [opened("Slack", &[IN_THE_APP]), opened("Slack", &[page])];
+    assert_eq!(bench.system.opened(), expected);
 }
 
 #[test]

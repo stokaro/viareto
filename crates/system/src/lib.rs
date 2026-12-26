@@ -37,6 +37,7 @@ mod surroundings;
 mod web_app;
 #[cfg(windows)]
 mod windows;
+mod workspaces;
 mod zone;
 
 use viareto_core::feature::Platform;
