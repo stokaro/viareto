@@ -166,7 +166,7 @@ mod on {
         assert_eq!(system.app(&app.id).as_ref(), Some(app));
 
         let link = |text: &str| Link::parse(text).expect("a link");
-        let place = Place::App { app: app.clone() };
+        let place = Place::app(app.clone());
         for (sent, arrives) in [
             (
                 "//team/room/1?id=1&name=a%20b",
@@ -314,7 +314,7 @@ mod on {
         assert!(app.is_web_app);
         assert_eq!(system.app(&app.id).as_ref(), Some(&app));
 
-        let place = Place::App { app };
+        let place = Place::app(app);
         let link = |text: &str| Link::parse(text).expect("a link");
         let open = |links: &[Link], count| {
             let _ = fs::remove_file(&log);

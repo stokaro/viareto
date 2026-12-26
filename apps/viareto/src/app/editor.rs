@@ -1050,7 +1050,7 @@ impl Editor {
     // The changes. The application has checked that the control is there.
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
-        let list = places(settings, seen);
+        let list = choice::all(settings, &seen.browsers);
         match several::used(target_field(&self.draft.target), &list, key, change) {
             Some(several::Used::Selected(keys)) => {
                 self.selected_browsers = keys;
@@ -1280,7 +1280,7 @@ impl Editor {
                     self.draft.target = Target::Automation(automation::new(self.platform));
                 }
             } else {
-                let list = choice::all(settings, &seen.browsers);
+                let list = places(settings, seen);
                 let old = &self.draft.target;
                 if let Some(target) = several::chosen(&list, chosen, Some(old), false) {
                     self.draft.target = target;

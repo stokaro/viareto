@@ -98,7 +98,7 @@ fn workspaces_of(id: &AppId, bundle: &Path) -> Workspaces {
     } else {
         "Library/Application Support/Slack"
     };
-    workspaces::read(&home.join(below))
+    workspaces::newest(std::iter::once(home.join(below)))
 }
 
 /// Without the permission macOS refuses this file and asks nothing.

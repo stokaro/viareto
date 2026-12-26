@@ -30,7 +30,7 @@ pub fn newest(folders: impl Iterator<Item = PathBuf>) -> Workspaces {
 }
 
 /// Reads the list below a folder with the data of the app.
-pub fn read(folder: &Path) -> Workspaces {
+fn read(folder: &Path) -> Workspaces {
     let file = match File::open(folder.join("storage").join("root-state.json")) {
         Ok(file) => file,
         Err(error) => {

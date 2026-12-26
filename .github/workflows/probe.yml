@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26, ubuntu-24.04, windows-2025, windows-11-arm]
+        runner: [windows-2025]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,7 +22,7 @@ jobs:
       - if: runner.os != 'Windows'
         run: bash probe/slackroute.sh
       - if: runner.os == 'Windows'
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/slackroute.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/slackstore.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
