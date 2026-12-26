@@ -3,13 +3,15 @@
 //!
 //! The knowledge about single browsers is data, in `data/browsers.json`. A
 //! browser that is not there still opens links; it only has no profiles and
-//! no private window.
+//! no private window. The same goes for one that nobody has verified on this
+//! system. A file of the user can add browsers and replace entries, see
+//! [`add_local`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::feature::Platform;
@@ -22,6 +24,7 @@ use crate::target::{AppId, Capabilities, Family, OpenOptions, Profile, ProfileId
 pub const OWN_IDS: &[&str] = &["com.stokaro.viareto", "viareto"];
 
 const DATA: &str = include_str!("../data/browsers.json");
+const VERSION: u32 = 1;
 
 /// What is known about one browser.
 #[derive(Clone, Debug, Deserialize)]
@@ -44,14 +47,23 @@ pub struct Known {
     windows: Vec<String>,
     #[serde(default)]
     linux: Vec<String>,
+    /// The program on Windows, such as `zen.exe`. Browsers that are made from
+    /// Firefox can register under its name, and only the program tells them
+    /// apart.
+    #[serde(default)]
+    programs: Vec<String>,
+    /// The exit status on Windows of a second start that gave the link to the
+    /// browser that runs, when it is not the one for success.
+    #[serde(default, rename = "second-start")]
+    second_start: Option<i32>,
     #[serde(default)]
     data: DataFolders,
-    /// Where and when an identity was seen on an installation. An entry
-    /// without it was not checked against one yet; a wrong identity only
-    /// means that the browser is treated as one of an unknown family.
+    /// The project that an entry was taken from, see `THIRD_PARTY_NOTICES.md`.
     #[serde(default)]
-    #[expect(dead_code, reason = "evidence for a reader")]
-    checked: Option<String>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "a mark for a reader"))]
+    origin: Option<String>,
+    #[serde(default)]
+    verified: Evidence,
 }
 
 /// Where a browser keeps its data on each platform, relative to the folder
@@ -68,6 +80,17 @@ struct DataFolders {
     /// starts with `~/`.
     #[serde(default)]
     linux: Vec<String>,
+}
+
+/// How the identity and the folder were verified on each platform: the
+/// documentation of the vendor, or an installation with its version and the
+/// day. Without it the entry does not count there.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Evidence {
+    macos: Option<String>,
+    windows: Option<String>,
+    linux: Option<String>,
 }
 
 fn yes() -> bool {
@@ -87,22 +110,105 @@ struct Router {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Registry {
-    #[expect(dead_code, reason = "the only version so far")]
     schema_version: u32,
     browsers: Vec<Known>,
+    #[serde(default)]
     routers: Vec<Router>,
 }
 
 static REGISTRY: LazyLock<Registry> =
     LazyLock::new(|| serde_json::from_str(DATA).expect("a test reads the committed registry"));
 
-/// The entry for a browser.
-pub fn known(id: &AppId, platform: Platform) -> Option<&'static Known> {
-    REGISTRY.browsers.iter().find(|known| {
-        known
-            .ids(platform)
-            .iter()
-            .any(|listed| is_named(id.as_str(), listed, platform))
+/// The entries of the user, from the start of the program to its end.
+static LOCAL: OnceLock<Vec<Known>> = OnceLock::new();
+
+/// What a file of the user changes, by the names of the entries.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Local {
+    pub added: Vec<String>,
+    pub replaced: Vec<String>,
+}
+
+/// Reads a file with the form of `data/browsers.json`. An entry with the name
+/// of a known one replaces it.
+pub fn read_local(content: &[u8]) -> Result<(Vec<Known>, Local), String> {
+    let registry: Registry = serde_json::from_slice(content).map_err(|error| error.to_string())?;
+    if registry.schema_version != VERSION {
+        return Err(format!(
+            "it has the version {}, and this Viareto reads the version {VERSION}",
+            registry.schema_version
+        ));
+    }
+    let mut local = Local::default();
+    for known in &registry.browsers {
+        let is_there = REGISTRY.browsers.iter().any(|it| it.key == known.key);
+        let names = if is_there {
+            &mut local.replaced
+        } else {
+            &mut local.added
+        };
+        names.push(known.key.clone());
+    }
+    Ok((registry.browsers, local))
+}
+
+/// Uses the user's file. A program calls it once, before it looks for
+/// browsers. A file with a mistake changes nothing, and the diagnostics show
+/// the mistake.
+pub fn add_local(content: &[u8]) {
+    if let Ok((browsers, _)) = read_local(content) {
+        // A second call would come from a test.
+        let _ = LOCAL.set(browsers);
+    }
+}
+
+/// The entry that a browser was found by.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct EntryName {
+    pub key: String,
+    pub from: Origin,
+    /// Whether the entry counts on this platform.
+    pub verified: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Origin {
+    Viareto,
+    /// The file of the user, who answers for it.
+    User,
+}
+
+fn entry(id: &AppId, path: &Path, platform: Platform) -> Option<(&'static Known, Origin)> {
+    let local: &'static [Known] = LOCAL.get().map_or(&[], Vec::as_slice);
+    let is_replaced = |known: &Known| local.iter().any(|it| it.key == known.key);
+    let own = local.iter().map(|known| (known, Origin::User));
+    let listed = REGISTRY.browsers.iter();
+    let listed = listed.filter(|known| !is_replaced(known));
+    let mut all = own.chain(listed.map(|known| (known, Origin::Viareto)));
+    all.find(|(known, _)| known.is(id, path, platform))
+}
+
+/// The entries of Viareto that count on this platform.
+pub fn verified(platform: Platform) -> impl Iterator<Item = &'static Known> {
+    let mut all = REGISTRY.browsers.iter();
+    std::iter::from_fn(move || all.find(|known| known.is_verified(platform)))
+}
+
+/// The entry for a browser that counts on this platform. `path` is its
+/// program on Windows.
+pub fn known(id: &AppId, path: &Path, platform: Platform) -> Option<&'static Known> {
+    let (known, origin) = entry(id, path, platform)?;
+    (origin == Origin::User || known.is_verified(platform)).then_some(known)
+}
+
+/// The name of the entry for a browser, whether it counts or not.
+pub fn entry_name(id: &AppId, path: &Path, platform: Platform) -> Option<EntryName> {
+    let (known, from) = entry(id, path, platform)?;
+    Some(EntryName {
+        key: known.key.clone(),
+        from,
+        verified: from == Origin::User || known.is_verified(platform),
     })
 }
 
@@ -147,12 +253,52 @@ fn is_named(id: &str, listed: &str, platform: Platform) -> bool {
 }
 
 impl Known {
-    fn ids(&self, platform: Platform) -> &[String] {
+    /// Whether an app with this identity and this program is the browser.
+    fn is(&self, id: &AppId, path: &Path, platform: Platform) -> bool {
+        let mut ids = self.ids(platform).iter();
+        if !ids.any(|listed| is_named(id.as_str(), listed, platform)) {
+            return false;
+        }
+        let path = path.to_string_lossy();
+        let program = path.rsplit(['\\', '/']).next();
+        // An app from a package has an identity that nobody else has, and its
+        // path can be no program.
+        let program = program.filter(|name| {
+            let is_program = name.to_ascii_lowercase().ends_with(".exe");
+            platform == Platform::Windows && is_program && !id.as_str().contains('!')
+        });
+        program.is_none_or(|program| {
+            let mut programs = self.programs.iter();
+            self.programs.is_empty() || programs.any(|name| name.eq_ignore_ascii_case(program))
+        })
+    }
+
+    fn is_verified(&self, platform: Platform) -> bool {
+        let how = match platform {
+            Platform::Macos => &self.verified.macos,
+            Platform::Windows => &self.verified.windows,
+            Platform::Linux => &self.verified.linux,
+        };
+        how.is_some()
+    }
+
+    /// The names that the platform has for the browser.
+    pub fn ids(&self, platform: Platform) -> &[String] {
         match platform {
             Platform::Macos => &self.macos,
             Platform::Windows => &self.windows,
             Platform::Linux => &self.linux,
         }
+    }
+
+    /// The programs on Windows, when the name of the browser is not enough.
+    pub fn programs(&self) -> &[String] {
+        &self.programs
+    }
+
+    /// The exit status that means "the browser that runs has the link".
+    pub fn second_start(&self) -> Option<i32> {
+        self.second_start
     }
 
     /// The folders the browser may keep its data in.
@@ -200,7 +346,7 @@ pub fn arguments(
                 arguments.push(format!("--profile-directory={profile}"));
             }
             if private {
-                let switch = known(&browser.id, platform)
+                let switch = known(&browser.id, &browser.path, platform)
                     .and_then(|known| known.private.as_deref())
                     .unwrap_or("--incognito");
                 arguments.push(switch.to_owned());
@@ -441,17 +587,29 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
+    /// The name of the entry for an identity without a program.
+    fn key(id: &str, platform: Platform) -> Option<&'static str> {
+        super::known(&id.into(), Path::new(""), platform).map(|known| known.key.as_str())
+    }
+
     #[test]
     fn the_registry_is_readable_and_names_each_identity_once() {
+        assert_eq!(REGISTRY.schema_version, VERSION);
         for platform in Platform::ALL {
             let mut seen = BTreeSet::new();
             for known in &REGISTRY.browsers {
-                for id in known.ids(platform) {
-                    assert!(seen.insert(id.to_lowercase()), "{id} is listed twice");
-                    assert_eq!(
-                        super::known(&AppId::new(id), platform).unwrap().key,
-                        known.key
-                    );
+                let mut programs = known.programs.clone();
+                if programs.is_empty() || platform != Platform::Windows {
+                    programs = vec![String::new()];
+                }
+                for (id, program) in known.ids(platform).iter().flat_map(|id| {
+                    let programs = programs.iter().map(move |program| (id, program));
+                    programs.collect::<Vec<_>>()
+                }) {
+                    let place = format!("{id} {program}").to_lowercase();
+                    assert!(seen.insert(place), "{id} is listed twice");
+                    let found = entry(&AppId::new(id), Path::new(program), platform);
+                    assert_eq!(found.unwrap().0.key, known.key);
                 }
             }
         }
@@ -459,9 +617,109 @@ mod tests {
         assert_eq!(keys.len(), REGISTRY.browsers.len());
     }
 
+    /// Adding a browser changes the data and nothing else, so the data has to
+    /// say everything.
+    #[test]
+    fn every_entry_is_complete() {
+        for known in &REGISTRY.browsers {
+            let key = &known.key;
+            let mut is_somewhere = false;
+            for platform in Platform::ALL {
+                let has_ids = !known.ids(platform).is_empty();
+                is_somewhere |= has_ids;
+                assert!(
+                    has_ids || !known.is_verified(platform),
+                    "{key}: evidence for nothing"
+                );
+                assert!(
+                    has_ids || known.data(platform).is_empty(),
+                    "{key}: a folder for nothing"
+                );
+                let can = capabilities(Some(known), platform);
+                let needs = has_ids && can.profiles;
+                assert!(
+                    !needs || !known.data(platform).is_empty(),
+                    "{key} has no folder"
+                );
+                for folder in known.data(platform) {
+                    let below = folder.strip_prefix("~/").unwrap_or(folder);
+                    assert!(is_below(below), "{key}: {folder}");
+                }
+            }
+            assert!(is_somewhere, "{key} is nowhere");
+            for how in [
+                &known.verified.macos,
+                &known.verified.windows,
+                &known.verified.linux,
+            ] {
+                let says_when = |how: &String| how.contains(" 20") || how.contains("https://");
+                assert!(how.as_ref().is_none_or(says_when), "{key}: {how:?}");
+            }
+            assert!(
+                known.origin.as_deref().is_none_or(|it| it == "Browsers"),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_entry_that_nobody_has_verified_does_not_count() {
+        let mut known: Known = serde_json::from_str(
+            r#"{ "key": "new", "family": "chromium", "macos": ["com.example.new"], "linux": ["new"],
+                "verified": { "linux": "1.0, 26 December 2026" } }"#,
+        )
+        .unwrap();
+        assert!(known.is_verified(Platform::Linux) && !known.is_verified(Platform::Macos));
+        let is_it = |known: &Known, path: &str| {
+            known.is(
+                &"Firefox-F0DC299D809B9700".into(),
+                Path::new(path),
+                Platform::Windows,
+            )
+        };
+        known.windows = vec!["Firefox".to_owned()];
+        assert!(is_it(&known, r"C:\Program Files\New\new.exe"));
+        known.programs = vec!["new.exe".to_owned()];
+        assert!(is_it(&known, r"C:\Program Files\New\New.exe"));
+        assert!(!is_it(&known, r"C:\Program Files\Zen Browser\zen.exe"));
+        assert!(is_it(&known, ""));
+    }
+
+    #[test]
+    fn browsers_made_from_firefox_are_told_apart_by_their_program() {
+        let of = |program: &str| {
+            let id = "Firefox-F0DC299D809B9700".into();
+            entry_name(&id, Path::new(program), Platform::Windows).map(|entry| entry.key)
+        };
+        for (program, expected) in [
+            (
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                Some("firefox"),
+            ),
+            (r"C:\Program Files\Zen Browser\zen.exe", Some("zen")),
+            (r"C:\Program Files\Zen Twilight\zen.exe", Some("zen")),
+            (r"C:\Program Files\Ablaze Floorp\floorp.exe", Some("floorp")),
+            (r"C:\Program Files\Other\other.exe", None),
+        ] {
+            assert_eq!(of(program).as_deref(), expected, "{program}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_the_user_adds_and_replaces() {
+        let content = br#"{ "schema_version": 1, "browsers": [
+            { "key": "mine", "family": "firefox", "linux": ["mine"], "data": { "linux": ["~/.mine"] } },
+            { "key": "chrome", "family": "chromium", "linux": ["google-chrome"], "profiles": false }
+        ] }"#;
+        let (browsers, local) = read_local(content).unwrap();
+        assert_eq!(local.added, ["mine"]);
+        assert_eq!(local.replaced, ["chrome"]);
+        assert_eq!(browsers[0].data(Platform::Linux), ["~/.mine"]);
+        assert!(read_local(b"[]").is_err());
+    }
+
     #[test]
     fn channels_of_one_browser_are_browsers_of_their_own() {
-        let key = |id: &str, platform| known(&id.into(), platform).map(|known| known.key.as_str());
         assert_eq!(key("com.google.chrome", Platform::Macos), Some("chrome"));
         assert_eq!(
             key("com.google.Chrome.beta", Platform::Macos),
@@ -512,7 +770,8 @@ mod tests {
 
     #[test]
     fn capabilities_follow_the_family_and_the_entry() {
-        let of = |id: &str, platform| capabilities(known(&id.into(), platform), platform);
+        let of =
+            |id: &str, platform| capabilities(known(&id.into(), Path::new(""), platform), platform);
         let chrome = of("com.google.Chrome", Platform::Macos);
         assert!(chrome.profiles && chrome.private_window && chrome.new_window);
         assert!(!chrome.background);

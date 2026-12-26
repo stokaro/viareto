@@ -1,6 +1,6 @@
 # Settings file
 
-Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too.
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too. A file with [browsers of your own](#browsers-of-your-own) can be beside it.
 
 ## Locations
 
@@ -16,7 +16,7 @@ Beside the settings there can be `viareto.lock`, which keeps two programs from w
 
 While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
-`viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, and so does their folder. The files of an application that runs stay until it ends.
+`viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, `browsers.json` among them, and so does their folder. The files of an application that runs stay until it ends.
 
 `memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and for http and https whether Viareto had the links when it looked last and which browser had them before. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
 
@@ -173,6 +173,45 @@ The file is written only while `history.keep` is on, and only the user can read 
 `came` is the last time that the link came, in milliseconds since 1970, and `times` how often it did. `arrived` is there when the link was another one before Viareto cleaned it. `put_away` says that the user has closed the picker, so the link is only in the menu.
 
 The file has links only while they could get lost: when more than one waits, when the user has put them away, and when Viareto ends with a question on the screen. Otherwise its list is empty. It has nothing to do with the option for the history. A link goes out of the file as soon as it opens or is discarded. The file is not part of an export, and a line that cannot be read is left out. When it cannot be written, Viareto says so, and at its end it opens the links in the primary browser instead.
+
+## Browsers of your own
+
+Every browser opens links. For profiles, private windows and new windows Viareto has to know the family of a browser and where it keeps its data. It has a list of browsers for that, [`crates/core/data/browsers.json`](../crates/core/data/browsers.json). `browsers.json` in the folder of the settings adds to it, for a new browser or for one that is somewhere else on your computer:
+
+```json
+{
+  "schema_version": 1,
+  "browsers": [
+    {
+      "key": "example",
+      "family": "chromium",
+      "macos": ["com.example.browser"],
+      "windows": ["Example Browser"],
+      "linux": ["example-browser", "com.example.Browser"],
+      "data": {
+        "macos": ["Example/Browser"],
+        "windows": ["Example/Browser/User Data"],
+        "linux": ["example-browser"]
+      }
+    }
+  ]
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `key` | The name of the entry. An entry with the name of one in Viareto's list replaces it as a whole, on every system |
+| `family` | `chromium` or `firefox`. `safari` and `other` have no profiles and no private window |
+| `macos`, `windows`, `linux` | The identities of the browser on each system, as `viareto-cli browsers` prints them. On Windows leave out the part that an installation adds, such as `-F0DC299D809B9700` |
+| `programs` | Only for Windows, and only when two browsers register under one name: the file names of the program, such as `zen.exe` |
+| `second-start` | Only for Windows: the exit status with which the program ends when the browser runs already and got the link from it. Leave it out when that is 0. Without it, a link for a browser that says 1 there opens a second time in the default browser |
+| `data` | The folder with `Local State` (Chromium) or `profiles.ini` (Firefox), relative to `~/Library/Application Support` on macOS, and to the folder for configuration on Linux, or to the home folder when it begins with `~/`. On Windows it is relative to `%LOCALAPPDATA%` for Chromium and to `%APPDATA%` for Firefox. The first folder that has the file counts |
+| `profiles`, `private-window` | `false` when the browser does not have them |
+| `private` | The switch for a private window of a Chromium browser that has its own, such as `--inprivate` |
+
+A field that Viareto does not know is a mistake here, so that a typing error shows. With a mistake nothing in the file counts. The page Diagnostics and `viareto-cli doctor` say what the mistake is, and otherwise which entries the file adds and replaces. The application reads the file when it starts, so start it again after a change. Viareto never writes this file, and it is not part of an export.
+
+An entry in Viareto's own list also has `verified`: for each system, how its identity and its folder were checked. That is an installation with its version and the day, or the documentation of the vendor. Without it, the entry is off on that system, and the browser only opens links. `origin` names the project that an entry was taken from. An entry of yours needs neither. `viareto-cli browsers --json` says which entry an installed browser was found by. If it works, please send it as an issue, so that the next version has it.
 
 ## Guarantees
 

@@ -206,7 +206,7 @@ mod tests {
     }
 
     fn known(id: &str) -> &'static Known {
-        browsers::known(&id.into(), Platform::Macos).unwrap()
+        browsers::known(&id.into(), Path::new(""), Platform::Macos).unwrap()
     }
 
     fn names(profiles: &Profiles) -> Vec<(&str, &str)> {

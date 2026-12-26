@@ -687,9 +687,13 @@ pub enum Record {
     Memory,
     /// See [`crate::waiting`].
     Waiting,
+    /// Browsers that Viareto does not know, see
+    /// [`add_local`](crate::browsers::add_local). Only the user writes it.
+    Browsers,
 }
 
 impl Record {
+    /// The files that Viareto writes.
     pub const ALL: [Record; 4] = [
         Record::Settings,
         Record::History,
@@ -703,6 +707,7 @@ impl Record {
             Record::History => "history.json",
             Record::Memory => "memory.json",
             Record::Waiting => "waiting.json",
+            Record::Browsers => "browsers.json",
         }
     }
 }

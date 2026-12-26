@@ -88,6 +88,10 @@ fn main() {
             the_list_has_the_places_to_choose,
         ),
         (
+            "a_file_of_the_user_describes_a_browser",
+            a_file_of_the_user_describes_a_browser,
+        ),
+        (
             "nothing_is_written_while_the_history_is_off",
             nothing_is_written_while_the_history_is_off,
         ),
@@ -470,6 +474,55 @@ fn the_default_browser_is_named() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("viareto.exe does not exist"), "{said}");
+}
+
+fn a_file_of_the_user_describes_a_browser() {
+    let desk = Desk::new(&json!({}));
+    let link = "https://example.com/private";
+    let entry = || {
+        let document = desk.json(&["browsers"]);
+        let mut browsers = document["browsers"].as_array().unwrap().iter();
+        browsers.find(|browser| browser["id"] == ID).unwrap()["entry"].clone()
+    };
+    let check = || {
+        let output = desk.run(&["doctor", "--json"]);
+        let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut checks = document["checks"].as_array().unwrap().iter();
+        let check = checks.find(|check| check["id"] == "browser-file");
+        check.map(|check| check["result"].as_str().unwrap().to_owned())
+    };
+    let known = |from: &str| json!({ "key": "waterfox", "from": from, "verified": true });
+    let private = ["open", link, "--app", ID, "--private"];
+    assert_eq!(entry(), known("viareto"));
+    assert_eq!(check(), None);
+    desk.json(&private);
+    assert_eq!(desk.got(2), ["--private-window", link]);
+
+    let file = desk.folder.path().join("browsers.json");
+    let own = json!({
+        "schema_version": 1,
+        "browsers": [{
+            "key": "waterfox",
+            "family": "chromium",
+            "private": "--hidden",
+            "profiles": false,
+            "macos": [ID],
+            "windows": [ID],
+            "linux": [ID],
+        }],
+    });
+    fs::write(&file, own.to_string()).unwrap();
+    assert_eq!(entry(), known("user"));
+    assert_eq!(check().as_deref(), Some("passed"));
+    desk.json(&private);
+    assert_eq!(desk.got(2), ["--hidden", link]);
+
+    // With a mistake in the file, everything is as before.
+    fs::write(&file, "{").unwrap();
+    assert_eq!(entry(), known("viareto"));
+    assert_eq!(check().as_deref(), Some("failed"));
+    desk.json(&private);
+    assert_eq!(desk.got(2), ["--private-window", link]);
 }
 
 /// Only on Linux can a test have a default browser of its own.
