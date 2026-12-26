@@ -73,7 +73,7 @@ pub struct Here<'a> {
 }
 
 impl<'a> Here<'a> {
-    pub fn new(settings: &Settings, seen: &'a Seen, platform: Platform) -> Here<'a> {
+    pub fn new(settings: &'a Settings, seen: &'a Seen, platform: Platform) -> Here<'a> {
         Here {
             platform,
             seen,
@@ -84,6 +84,7 @@ impl<'a> Here<'a> {
                     TitleAccess::Never(why) => Some(why),
                     TitleAccess::Open | TitleAccess::Asks(_) => None,
                 },
+                modes: &settings.modes,
             },
         }
     }

@@ -68,6 +68,8 @@ pub enum Symbol {
     Browser,
     App,
     Rule,
+    /// A mode such as Work or Personal.
+    Mode,
     Script,
     Link,
     Keyboard,

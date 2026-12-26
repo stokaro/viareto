@@ -639,6 +639,10 @@ impl Session for System {
             Availability::Unavailable(why) => Availability::Unavailable(why),
         }
     }
+
+    fn focus_session(&self) -> Availability<bool> {
+        Availability::unavailable("the desktops have no focus sessions")
+    }
 }
 
 impl System {

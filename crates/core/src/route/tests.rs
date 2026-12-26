@@ -1,13 +1,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::json;
 
 use super::*;
 use crate::event::{Event, Recorder};
+use crate::modes::Mode;
 use crate::ports::fake::{FakeSystem, Launched, app};
-use crate::ports::{ScriptError, ScriptInput, ScriptOutput};
+use crate::ports::{ScriptError, ScriptInput, ScriptOutput, Utc};
 use crate::request::{Channel, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
 use crate::target::ProfilesUnknown;
@@ -33,8 +34,10 @@ impl Bench {
 
     fn with<R>(&self, work: impl FnOnce(Router<'_>) -> R) -> R {
         let rules = Rules::compile(&self.settings.rules);
+        let now = self.settings.in_force(UNIX_EPOCH, &Utc);
         work(Router {
             settings: &self.settings,
+            now: &now,
             rules: &rules,
             ports: self.system.ports(),
             platform: Platform::Macos,
@@ -858,8 +861,10 @@ fn nothing_listens_and_nothing_is_reported() {
         counter.set(counter.get() + 1);
         appending(input)
     });
+    let now = bench.settings.in_force(UNIX_EPOCH, &Utc);
     let router = Router {
         settings: &bench.settings,
+        now: &now,
         rules: &rules,
         ports: bench.system.ports(),
         platform: Platform::Linux,
@@ -1087,8 +1092,10 @@ fn the_browser_starts_without_a_link() {
     let mut bench = Bench::new();
     let start = |bench: &Bench| {
         let rules = Rules::compile(&bench.settings.rules);
+        let now = bench.settings.in_force(UNIX_EPOCH, &Utc);
         let router = Router {
             settings: &bench.settings,
+            now: &now,
             rules: &rules,
             ports: bench.system.ports(),
             platform: Platform::Macos,
@@ -1109,4 +1116,45 @@ fn the_browser_starts_without_a_link() {
     assert!(start(&bench).unwrap_err().contains("Firefox did not start"));
     bench.system.browsers.borrow_mut().clear();
     assert!(start(&bench).is_err());
+}
+
+#[test]
+fn the_mode_decides_about_the_browsers_and_the_rules() {
+    let mut bench = Bench::new();
+    bench.settings.modes = vec![Mode {
+        id: "work".to_owned(),
+        name: "Work".to_owned(),
+        primary: Some(Target::browser("chrome")),
+        ..Mode::default()
+    }];
+    let host = "wiki.example";
+    bench.rule("At work", host, Target::Prompt).modes = vec!["work".to_owned()];
+    bench.rule("Always", host, Target::private("firefox"));
+    let place = |bench: &Bench, link: &str| {
+        let decision = bench.decide(link);
+        decision.destination.name()
+    };
+    let wiki = "https://wiki.example/";
+    assert_eq!(place(&bench, "https://a.example/"), "Firefox");
+    assert_eq!(place(&bench, wiki), "Firefox (private window)");
+    let in_mode = |bench: &Bench| {
+        let mut events = bench.log.take().into_iter();
+        let event = events.find(|event| matches!(event.kind, EventKind::InMode { .. }));
+        serde_json::to_value(event).unwrap()
+    };
+    assert_eq!(in_mode(&bench)["name"], "Default");
+
+    bench.settings.switch_mode("work", UNIX_EPOCH, &Utc);
+    assert_eq!(place(&bench, "https://a.example/"), "Chrome");
+    assert_eq!(place(&bench, wiki), Destination::Prompt.name());
+    let event = in_mode(&bench);
+    assert_eq!(
+        (&event["name"], &event["why"]),
+        (&json!("Work"), &json!("chosen"))
+    );
+
+    // Nothing speaks of modes while there are none.
+    bench.settings.modes.clear();
+    bench.decide(wiki);
+    assert_eq!(in_mode(&bench), json!(null));
 }

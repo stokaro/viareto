@@ -87,6 +87,8 @@ pub enum Control {
         chosen: Option<Key>,
     },
     Text(TextField),
+    /// A time of day. The shell writes it the way the user does.
+    Time(Time),
     /// Text to read and copy.
     Value {
         text: String,
@@ -135,6 +137,14 @@ pub enum TextKind {
     /// Several lines in a font with fixed widths, without automatic changes
     /// such as curly quotes.
     Code(Size),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Time {
+    /// From 0 to 23.
+    pub hour: u8,
+    /// From 0 to 59.
+    pub minute: u8,
 }
 
 /// A field that takes the next combination of keys.

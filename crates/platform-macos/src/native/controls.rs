@@ -10,16 +10,17 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition, NSColor, NSControl,
-    NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSFont,
-    NSFontWeightRegular, NSImageView, NSLayoutAttribute, NSLayoutPriorityDefaultHigh, NSMenuItem,
-    NSPopUpButton, NSSearchField, NSStackView, NSStackViewDistribution, NSTextDelegate,
-    NSTextField, NSTextFieldDelegate, NSTextView, NSTextViewDelegate,
-    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
+    NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSDatePicker,
+    NSDatePickerElementFlags, NSDatePickerStyle, NSFont, NSFontWeightRegular, NSImageView,
+    NSLayoutAttribute, NSLayoutPriorityDefaultHigh, NSMenuItem, NSPopUpButton, NSSearchField,
+    NSStackView, NSStackViewDistribution, NSTextDelegate, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSTextViewDelegate, NSUserInterfaceItemIdentification as _,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{NSArray, NSNotification, NSObjectProtocol};
+use objc2_foundation::{NSArray, NSDate, NSNotification, NSObjectProtocol, NSTimeZone};
 use viareto_ui_model::{
     Action, Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, Size, Symbol, TextField,
-    TextKind, Tone,
+    TextKind, Time, Tone,
 };
 
 use super::recorder::{self, RecordButton};
@@ -120,6 +121,8 @@ fn acted(control: &NSControl) {
         if let Some(chosen) = chosen {
             report(control, Change::Chosen(Key::new(chosen.to_string())));
         }
+    } else if let Some(picker) = control.downcast_ref::<NSDatePicker>() {
+        report(control, Change::Timed(shown_time(picker)));
     } else if control.tag() == SWITCH {
         let is_on = control
             .downcast_ref::<NSButton>()
@@ -313,6 +316,43 @@ fn choose(popup: &NSPopUpButton, chosen: Option<&Key>) {
     popup.selectItem(item.as_deref());
 }
 
+/// A time of day, with the hours the way the system writes them.
+fn clock(key: &Key, name: &str, mtm: MainThreadMarker) -> Retained<NSDatePicker> {
+    let picker = NSDatePicker::new(mtm);
+    picker.setDatePickerStyle(NSDatePickerStyle::TextFieldAndStepper);
+    picker.setDatePickerElements(NSDatePickerElementFlags::HourMinute);
+    // It holds a moment. This zone makes the time of day in it plain.
+    picker.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
+    connect(&picker, key, name, mtm);
+    picker
+}
+
+fn show_time(picker: &NSDatePicker, time: Time) {
+    let seconds = (f64::from(time.hour) * 60.0 + f64::from(time.minute)) * 60.0;
+    picker.setDateValue(&NSDate::dateWithTimeIntervalSinceReferenceDate(seconds));
+}
+
+/// Changes the time the way the user does.
+#[cfg(feature = "probe")]
+pub fn pick_time(picker: &NSDatePicker, time: Time) -> bool {
+    show_time(picker, time);
+    // SAFETY: the action and its target are the ones of the control.
+    unsafe { picker.sendAction_to(picker.action(), picker.target().as_deref()) }
+}
+
+pub fn shown_time(picker: &NSDatePicker) -> Time {
+    // A day begins at zero, and the control changes nothing but the time.
+    let seconds = picker.dateValue().timeIntervalSinceReferenceDate();
+    let minutes = seconds.div_euclid(60.0).rem_euclid(24.0 * 60.0);
+    // Both parts are far below 256.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let part = |part: f64| part as u8;
+    Time {
+        hour: part(minutes.div_euclid(60.0)),
+        minute: part(minutes.rem_euclid(60.0)),
+    }
+}
+
 fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Retained<NSView> {
     // SAFETY of the delegates below: the target lives as long as the program.
     let target = Target::shared(mtm);
@@ -423,6 +463,7 @@ pub fn control(
             .into_super()
             .into_super(),
         Control::Text(value) => field(key, name, value, mtm),
+        Control::Time(_) => clock(key, name, mtm).into_super().into_super(),
         Control::Value { code, .. } => {
             let field = NSTextField::wrappingLabelWithString(&text(""), mtm);
             if *code {
@@ -537,6 +578,13 @@ pub fn set(root: &NSView, key: &Key, enabled: bool, control: &Control, late: &mu
             }
         }
         Control::Text(value) => set_text(&view, key, &value.text, late),
+        Control::Time(time) => {
+            if let Some(picker) = view.downcast_ref::<NSDatePicker>()
+                && shown_time(picker) != *time
+            {
+                show_time(picker, *time);
+            }
+        }
         Control::Value {
             text: value, tone, ..
         } => {

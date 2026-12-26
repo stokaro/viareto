@@ -13,6 +13,7 @@ use viareto_ui_model::{
     Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Submenu, Symbol, Tone, Tray,
 };
 
+use super::modes::{self, Moment};
 use super::registration::BECOME_DEFAULT;
 use super::{place, several, went};
 use crate::work::Seen;
@@ -50,10 +51,6 @@ const fn title(way: Way) -> &'static str {
     }
 }
 
-fn asks(settings: &Settings) -> bool {
-    settings.primary == Some(Target::Prompt)
-}
-
 /// What the user should know, beside what they chose. A hidden icon comes back
 /// for a problem and for lost links. It does so for links that were put away,
 /// too, until they are answered.
@@ -74,6 +71,7 @@ pub fn describe(
     waiting: &List,
     trace: &Trace,
     news: News,
+    moment: Moment<'_>,
     platform: Platform,
 ) -> Tray {
     let News {
@@ -83,10 +81,12 @@ pub fn describe(
         is_lost,
     } = news;
     let choices = choice::shown(settings, &seen.browsers);
-    let way = settings.primary.as_ref().and_then(Target::several);
+    let now = moment.in_force(settings);
+    let way = now.primary.and_then(Target::several);
     let way = way.map(|(way, _)| way);
-    let primary = place::primary(settings, &seen.browsers).filter(|_| way.is_none());
-    let asks = asks(settings);
+    let primary = place::primary(settings, now.primary, &seen.browsers);
+    let primary = primary.filter(|_| way.is_none());
+    let asks = now.primary == Some(&Target::Prompt);
     let shortcut = |digit: char| Shortcut::new(&[command(platform)], KeyName::Character(digit));
 
     let mut entries: Vec<Entry> = Vec::new();
@@ -159,6 +159,7 @@ pub fn describe(
             .shortcut(shortcut('0'))
             .into(),
     );
+    entries.extend(modes::entries(settings, seen, &now, &choices, moment));
     // Nobody can tell that a key is held, so the second meaning of the entries
     // needs a place of its own.
     if seen.keys_unknown.is_some() && !choices.is_empty() {
@@ -212,7 +213,7 @@ pub fn describe(
         }
         (TrayIcon::Filled, _) => Icon::Viareto("tray-filled".into()),
     };
-    let mut label = "Viareto".to_owned();
+    let mut label = format!("Viareto{}", modes::label(settings, seen, &now, moment));
     if is_lost {
         label.push_str(", not the default browser");
     }
@@ -236,6 +237,8 @@ pub enum Entered {
     Place(Place),
     Start(Place),
     Ask,
+    /// Something about the modes.
+    Mode(modes::Wish),
 }
 
 /// Finds the browser behind a menu entry.
@@ -243,13 +246,17 @@ pub fn entered(key: &Key, settings: &Settings, seen: &Seen) -> Option<Entered> {
     if key.as_str() == ASK {
         return Some(Entered::Ask);
     }
+    let shown = choice::shown(settings, &seen.browsers);
+    if let Some(wish) = modes::wish(key, &shown) {
+        return Some(Entered::Mode(wish));
+    }
     let (group, name) = key.as_str().split_once('/')?;
     let entered = match group {
         PRIMARY => Entered::Place,
         START => Entered::Start,
         _ => return None,
     };
-    choice::shown(settings, &seen.browsers)
+    shown
         .into_iter()
         .find(|choice| place::key(&choice.place) == name)
         .map(|choice| entered(choice.place))

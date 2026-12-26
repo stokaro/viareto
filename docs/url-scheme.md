@@ -43,7 +43,7 @@ Without `app` and `prompt` a link takes [the usual way](rules.md#the-order-of-a-
 
 ## What a command cannot do
 
-Any web page can send a command. Browsers usually ask first whether to open Viareto. A command can open links and nothing else: it changes no setting, runs no program and reads no file.
+Any web page can send a command. Browsers usually ask first whether to open Viareto. A command can open links and nothing else: it changes no setting, switches no [mode](modes.md), runs no program and reads no file.
 
 - `app` is compared with a list and never handed to the system. The list has the installed browsers, the installed apps of the [services](rules.md#desktop-apps) and the apps that the user has chosen in a rule or in the settings. A path, or any other app, is unknown.
 - A profile has to exist. While the list of a browser's profiles cannot be read, a command cannot name one.

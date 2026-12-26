@@ -449,6 +449,7 @@ impl Probe {
             Browser,
             App,
             Rule,
+            Mode,
             Script,
             Link,
             Keyboard,

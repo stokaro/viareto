@@ -725,6 +725,11 @@ impl Session for System {
             Availability::Unavailable(why) => Availability::Unavailable(why),
         }
     }
+
+    fn focus_session(&self) -> Availability<bool> {
+        // The filter of a Focus says it instead, see `docs/automation.md`.
+        Availability::unavailable("macOS has a filter for a Focus instead")
+    }
 }
 
 static FRONTS: Fronts<AppId> = Fronts::new();

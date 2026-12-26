@@ -15,6 +15,7 @@ use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
+use crate::modes::InForce;
 use crate::ports::{App, Availability, NotOpened, Place, Ports};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source};
 use crate::rules::{About, Hit, Position, Rule, Rules, Subject};
@@ -246,6 +247,8 @@ impl Report {
 #[derive(Clone, Copy)]
 pub struct Router<'a> {
     pub settings: &'a Settings,
+    /// What counts of the settings now, from [`Settings::in_force`].
+    pub now: &'a InForce<'a>,
     /// The compiled `settings.rules`.
     pub rules: &'a Rules,
     pub ports: Ports<'a>,
@@ -418,6 +421,12 @@ impl Router<'_> {
                     channel: request.channel,
                     source: request.source.clone(),
                 });
+                if !self.settings.modes.is_empty() {
+                    trail.report(|| EventKind::InMode {
+                        name: self.now.mode.name.clone(),
+                        why: self.now.mode.why,
+                    });
+                }
                 if let Some(error) = &error {
                     trail.report(|| EventKind::TargetFailed {
                         name: "the list of browsers".to_owned(),
@@ -685,12 +694,13 @@ impl Router<'_> {
             (is_held != self.settings.picker.for_extension)
                 .then_some((&Target::Prompt, Reason::Extension))
         } else {
-            is_held.then_some((&self.settings.alternative, Reason::Alternative { key }))
+            is_held.then_some((self.now.alternative, Reason::Alternative { key }))
         };
         if let Some((target, reason)) = special {
             return self.settle(target, options, reason, arrival, trail);
         }
         let subject = Subject::new(link, &request.source, request.channel)
+            .in_mode(&self.now.mode.id)
             .with_keys(request.keys.clone())
             .with_title(arrival.title.clone());
         for position in [Position::BeforeApps, Position::AfterApps] {
@@ -729,7 +739,7 @@ impl Router<'_> {
                 return chosen;
             }
         }
-        match &self.settings.primary {
+        match self.now.primary {
             Some(primary) => self.settle(primary, options, Reason::Primary, arrival, trail),
             None => match self.first_browser(&arrival.browsers, &request.source, None) {
                 Some(place) => {
@@ -994,9 +1004,8 @@ impl Router<'_> {
         failed: Option<&Place>,
     ) -> Option<Place> {
         let primary = self
-            .settings
+            .now
             .primary
-            .as_ref()
             .and_then(|primary| self.resolve_for(primary, browsers, Some(source)).ok());
         if let Some(Resolved {
             destination: Destination::Place { place },

@@ -14,6 +14,7 @@ use viareto_ui_model::{
     PickerAction, PickerEntry, Shortcut, Size, Symbol, Tone, Waiting, WaitingLink,
 };
 
+use super::modes::Moment;
 use super::place;
 
 const COPY: &str = "copy";
@@ -229,9 +230,10 @@ pub fn describe(
     list: &List,
     is_awaited: bool,
     settings: &Settings,
-    calendar: &dyn Calendar,
+    moment: Moment<'_>,
     platform: Platform,
 ) -> Picker {
+    let calendar = moment.calendar;
     let waiting = waiting(list, calendar, platform);
     let host = host(question);
     let entries: Vec<PickerEntry> = question
@@ -240,9 +242,9 @@ pub fn describe(
         .enumerate()
         .map(|(position, choice)| entry(choice, position, host, settings))
         .collect();
-    let focus = settings
+    let focus = moment
+        .in_force(settings)
         .primary
-        .as_ref()
         .and_then(|primary| choice::find(&question.choices, primary))
         .map(|choice| Key::new(place::key(&choice.place)))
         .or_else(|| Some(entries.first()?.key.clone()));

@@ -96,14 +96,16 @@ pub fn chosen_badge(place: &Place, settings: &Settings) -> Option<Badge> {
     badge(place).filter(|_| settings.picker.badges || !is_profile)
 }
 
-/// The place that links without a rule go to. Before the user chose one, or
-/// when the chosen one is gone, it is the first in the list, as the router
-/// does it. A primary browser that is hidden from the list is still the
-/// primary one.
-pub fn primary(settings: &Settings, browsers: &[Browser]) -> Option<Choice> {
-    settings
-        .primary
-        .as_ref()
+/// The place that links without a rule go to with this primary browser.
+/// Before the user chose one, or when the chosen one is gone, it is the first
+/// in the list, as the router does it. A primary browser that is hidden from
+/// the list is still the primary one.
+pub fn primary(
+    settings: &Settings,
+    target: Option<&Target>,
+    browsers: &[Browser],
+) -> Option<Choice> {
+    target
         .and_then(|target| choice::find(&choice::all(settings, browsers), target).cloned())
         .or_else(|| choice::shown(settings, browsers).into_iter().next())
 }

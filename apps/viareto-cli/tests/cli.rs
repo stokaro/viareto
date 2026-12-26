@@ -681,6 +681,102 @@ fn rules_travel_through_a_file() {
     assert_eq!(in_folder(&there, &import).status.code(), Some(1));
 }
 
+#[test]
+fn a_mode_decides_which_rules_apply() {
+    let settings = r#"{
+      "schema_version": 2, "picker": { "skip_when_locked": false },
+      "modes": [{ "id": "w", "name": "Work" }, { "id": "h", "name": "Home" }],
+      "rules": [{
+        "id": "r", "name": "Only at work", "modes": ["w"],
+        "matchers": [{ "type": "hostname", "values": ["a.example"] }],
+        "target": { "type": "prompt" } }]
+    }"#;
+    let test = ["rules", "test", "--json", "https://a.example/"];
+    let matches = |more: &[&str]| {
+        let document = json(settings, &[&test, more].concat());
+        document["tested"][0]["matches"].as_bool().unwrap()
+    };
+    assert!(!matches(&[]));
+    assert!(matches(&["--mode", "work"]));
+    assert!(!matches(&["--mode", "Home"]));
+    let output = with_settings(settings, &[&test[..], &["--mode", "Holiday"]].concat());
+    assert!(!output.status.success());
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(why.contains("the modes are: Default, Work, Home"), "{why}");
+
+    let link = ["route", "--offline", "--json", "https://a.example/"];
+    let document = json(settings, &[&link[..], &["--mode", "w"]].concat());
+    assert_eq!(document["decisions"][0]["to"], "prompt");
+    let events = document["events"].as_array().unwrap();
+    let mode = events.iter().find(|event| event["event"] == "in-mode");
+    assert_eq!(mode.expect("the mode is told")["name"], "Work");
+}
+
+#[test]
+fn a_mode_is_switched_and_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let list = stdout(&in_folder(folder, &["mode", "list"]));
+    assert_eq!(list, "Default (in force)\n");
+    std::fs::write(
+        folder.join("settings.json"),
+        r#"{ "schema_version": 2, "modes": [{ "id": "w", "name": "Work" }] }"#,
+    )
+    .unwrap();
+    let says = |args: &[&str], text: &str| {
+        let output = in_folder(folder, args);
+        assert_eq!(stdout(&output), format!("{text}\n"), "{args:?}: {output:?}");
+    };
+    says(&["mode"], "The mode is Default.");
+    let chosen = "The mode is Work, because you switched to it.";
+    says(&["mode", "set", "work"], chosen);
+    says(&["mode"], chosen);
+    says(&["mode", "list"], "Default\nWork (in force)");
+    says(&["mode", "next"], "The mode is Default.");
+    says(&["mode", "next"], chosen);
+    says(&["mode", "reset"], "The mode is Default.");
+    let output = in_folder(folder, &["mode", "set", "Holiday"]);
+    assert!(!output.status.success());
+}
+
+#[test]
+fn rules_bring_the_modes_that_they_need() {
+    let folder = tempfile::tempdir().unwrap();
+    let (here, there) = (folder.path().join("here"), folder.path().join("there"));
+    let file = folder.path().join("some.viareto-rules");
+    let file = file.to_str().unwrap();
+    for (folder, settings) in [
+        (
+            &here,
+            r#"{ "schema_version": 2,
+                "modes": [{ "id": "w", "name": "Work" }, { "id": "h", "name": "Home" }],
+                "rules": [{ "id": "r", "name": "Limited", "modes": ["w", "h"],
+                    "channel": "file", "target": { "type": "prompt" } }] }"#,
+        ),
+        (
+            &there,
+            r#"{ "schema_version": 2, "modes": [{ "id": "own", "name": "Work" }] }"#,
+        ),
+    ] {
+        std::fs::create_dir(folder).unwrap();
+        std::fs::write(folder.join("settings.json"), settings).unwrap();
+    }
+    assert!(
+        in_folder(&here, &["rules", "export", "--to", file])
+            .status
+            .success()
+    );
+    let output = in_folder(&there, &["rules", "import", "--json", file]);
+    let document: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(document["added_modes"], serde_json::json!(["Home"]));
+    let settings = std::fs::read_to_string(there.join("settings.json")).unwrap();
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
+    let modes = settings["rules"][0]["modes"].as_array().unwrap();
+    // The mode with the same name is the one of this computer.
+    assert!(modes.contains(&"own".into()), "{settings}");
+    assert_eq!(modes.len(), 2);
+}
+
 /// A server that sends every request to another place.
 fn redirecting_server(target: &'static str) -> u16 {
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

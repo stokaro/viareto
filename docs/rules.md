@@ -6,9 +6,9 @@ How Viareto decides where a link goes. `viareto-cli route LINK` shows the decisi
 
 1. A request that names its destination or asks for the picker gets it. Rules are not consulted.
 2. While the key for the alternative browser is held, the link goes to the alternative browser. This wins over every rule. For a link from the browser extension the key means [something else](browser-extension.md#asking-for-every-link-of-the-extension).
-3. Rules apply from the top. The first one that matches decides. A rule comes before the desktop apps of the services, unless its `position` is `after-apps`.
+3. Rules apply from the top. The first one that matches decides. A rule that is limited to other [modes](modes.md) than the one in force is passed over. A rule comes before the desktop apps of the services, unless its `position` is `after-apps`.
 4. A link of a known service, such as a meeting or a channel, opens in the service's desktop app or where the user sends that service. See [Desktop apps](#desktop-apps). The rules with the position `after-apps` come next.
-5. Every other link opens in the primary browser. Until one is chosen, that is the first browser in the list.
+5. Every other link opens in the primary browser of the [mode](modes.md) in force. A Focus or the user can put [another one in its place for a while](modes.md#a-browser-for-a-while). Until one is chosen, it is the first browser in the list.
 
 A destination can [name several browsers](#one-of-several-browsers). Which of them gets the link is decided last, when everything about the link is known.
 
@@ -162,7 +162,7 @@ A rule can be valid and still get no link, or far more than the user meant. The 
 
 | Check | Found when | Fix |
 | --- | --- | --- |
-| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sets of keys or two ways at once, it needs the key for the alternative browser, an exception leaves out everything it matches, or this computer does not tell what a condition is about | The expression without its start |
+| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sets of keys or two ways at once, its modes are gone, it needs the key for the alternative browser, an exception leaves out everything it matches, or this computer does not tell what a condition is about | The expression without its start |
 | `value-cannot-match` | The same for one value, and the rule has others | The same |
 | `only-inside` | A `contains` text begins with a scheme or `www.`, so it can only match an address inside another link | The text without it |
 | `hidden` | A rule that comes first matches every link of this one | A place above that rule |
@@ -171,7 +171,7 @@ A rule can be valid and still get no link, or far more than the user meant. The 
 | `short-text` | A `contains` or `prefix` text has fewer than four characters. The start of a path does not count | |
 | `no-destination` | The browser, the profile or the app is gone, or the automation was not allowed to run | |
 
-A rule is hidden when an earlier one matches whenever this one does. The earlier one has no exceptions then, or this one has the same. That is decided for `domain`, `hostname` and `prefix`, also between them, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
+A rule is hidden when an earlier one matches whenever this one does. The earlier one has no exceptions then, or this one has the same. That is decided for `domain`, `hostname` and `prefix`, also between them, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing, and a rule for some [modes](modes.md) hides only rules for the same modes. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
 
 `public-suffix` knows the common endings and the usual second level of the country codes. The [Public Suffix List](https://publicsuffix.org) has all of them, but it is under the MPL 2.0, and this check does not justify a second license in the core.
 
@@ -205,7 +205,7 @@ Shift with a choice in the picker, or the context menu of an entry, adds a rule 
 }
 ```
 
-A rule has the fields it has in the [settings file](settings.md#format). `platform` is `macos`, `windows` or `linux` and can be missing. Raise `VERSION` in `crates/core/src/rules/file.rs` when a field changes its meaning; a new field does not raise it.
+A rule has the fields it has in the [settings file](settings.md#format). `platform` is `macos`, `windows` or `linux` and can be missing. `modes` is there when a rule is limited to [modes](modes.md): a list with the `id` that the rules use and the `name`. Raise `VERSION` in `crates/core/src/rules/file.rs` when a field changes its meaning; a new field does not raise it.
 
 A file can come from anybody, so the import is careful:
 
@@ -213,6 +213,7 @@ A file can come from anybody, so the import is careful:
 - The user sees what the file would add before anything is added. New rules go to the end of the list, so the user's own rules decide first. No rule is replaced. A rule that is there already is left out and counted.
 - A rule that cannot be used stays out and is listed with the reason, such as an expression that is not valid.
 - A rule with a type of condition or a `match` that this version does not know is added switched off. It stays as it is for the version that knows it, and it never matches here.
+- A mode is found by its name. One that the user does not have is added without browsers of its own, and the preview names it. A rule with a mode that the file does not name stays out.
 - A rule that runs an automation is added switched off, and its automation is not confirmed. The editor shows what it runs and has a switch that allows it.
 - When the file comes from another platform, the preview says so, because browsers and apps have other identities there.
 

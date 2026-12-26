@@ -33,6 +33,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Browser => "\u{E774}",
         Symbol::App => "\u{ECAA}",
         Symbol::Rule => "\u{E8FD}",
+        Symbol::Mode => "\u{E821}",
         Symbol::Script => "\u{E943}",
         Symbol::Link => "\u{E71B}",
         Symbol::Keyboard => "\u{E765}",

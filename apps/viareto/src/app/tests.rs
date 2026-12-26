@@ -2,7 +2,7 @@ use super::*;
 use std::time::Duration;
 use viareto_core::event::Recorder;
 use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem};
-use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError};
+use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError, Utc};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
@@ -17,6 +17,7 @@ mod default_browser;
 mod diagnostics;
 mod history;
 mod log;
+mod modes;
 mod rules;
 mod script;
 mod services;
@@ -72,6 +73,8 @@ struct Bench {
     wakes: usize,
     /// How often it asked for the end of a moment.
     gathers: usize,
+    /// When it wants to look at the mode again.
+    ticks: Vec<(usize, Duration)>,
     /// How often the settings window was shown or drawn again.
     drawn: usize,
     told: Vec<String>,
@@ -140,7 +143,7 @@ impl Bench {
         calendar.pass(Duration::from_secs(20 * 86_400 + 10 * 3600));
         let mut bench = Bench {
             system,
-            app: App::new(store, Box::new(calendar.clone()), platform),
+            app: App::new(store, Box::new(calendar.clone()), Box::new(Utc), platform),
             calendar,
             tray: None,
             picker: None,
@@ -155,6 +158,7 @@ impl Bench {
             log: None,
             wakes: 0,
             gathers: 0,
+            ticks: Vec::new(),
             drawn: 0,
             told: Vec::new(),
             tidy: settings::Clipboard::default(),
@@ -245,6 +249,7 @@ impl Bench {
                 },
                 Effect::Wake => self.wakes += 1,
                 Effect::Gather => self.gathers += 1,
+                Effect::Tick(number, wait) => self.ticks.push((number, wait)),
                 Effect::Tidy(options) => self.tidy = options,
                 Effect::Listen(shortcuts) => listened = Some(shortcuts),
                 Effect::OpenMenu => self.menus += 1,
@@ -283,6 +288,8 @@ impl Bench {
             surroundings: &self.system,
             trials: &self.system,
             platform: self.app.platform,
+            now: self.calendar.now(),
+            zone: &Utc,
             listener: &events,
         };
         let outcome = work::run(job, desk);
@@ -1724,7 +1731,7 @@ fn the_first_start_by_the_user_opens_one_window() {
     let effects = {
         let store = FakeStore::default();
         let calendar = Box::new(FakeCalendar::default());
-        let mut app = App::new(store, calendar, Platform::Linux);
+        let mut app = App::new(store, calendar, Box::new(Utc), Platform::Linux);
         let keys = || Availability::Available(Keys::NONE);
         app.handle(Message::Signal(Signal::Started, keys()));
         app.handle(Message::Signal(Signal::Reopened, keys()))

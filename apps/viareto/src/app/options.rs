@@ -26,6 +26,7 @@ use viareto_ui_model::{
 };
 
 use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
+use super::modes::{self, Draft, Edited, Gone, MODES, Moment};
 use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES};
 use super::services::{self, APPS};
@@ -39,13 +40,14 @@ const PICKER: &str = "picker";
 const LINKS: &str = "links";
 const SHORTCUTS: &str = "shortcuts";
 const ADVANCED: &str = "advanced";
-const PAGES: [&str; 9] = [
+const PAGES: [&str; 10] = [
     GENERAL,
     BROWSERS,
     PICKER,
     LINKS,
     APPS,
     RULES,
+    MODES,
     SHORTCUTS,
     DIAGNOSTICS,
     ADVANCED,
@@ -77,7 +79,7 @@ const GIVE_BACK: &str = "give-back";
 
 // The dialogs.
 const APP_FILE: &str = "app-file";
-const CANCEL: &str = "cancel";
+pub const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 const HOST: &str = "host";
 const ADD: &str = "add";
@@ -330,6 +332,8 @@ pub enum Wish {
     /// Examines everything that a link needs.
     Examine,
     SendTestLink,
+    /// Switches the mode.
+    Mode(modes::Wish),
 }
 
 fn change(edit: impl FnOnce(&mut Settings) + 'static) -> Wish {
@@ -354,6 +358,10 @@ enum Open {
     ExportFile,
     /// The rules of a file, before the user has agreed.
     Import(Import),
+    /// The mode that the user edits.
+    Mode(Box<Draft>),
+    /// Modes to delete that rules are limited to.
+    DeleteModes(Gone),
     Failed {
         title: &'static str,
         text: String,
@@ -453,6 +461,7 @@ impl Window {
     pub fn apps(&self) -> Vec<AppId> {
         match &self.open {
             Some(Open::Import(import)) => rules::apps(&import.rules).cloned().collect(),
+            Some(Open::Mode(draft)) => draft.targets().flat_map(rules::apps_of).cloned().collect(),
             _ => Vec::new(),
         }
     }
@@ -472,6 +481,7 @@ impl Window {
         attempt: &Attempt,
         shortcuts: &Shortcuts,
         desktop: Desktop<'_>,
+        moment: Moment<'_>,
     ) -> (Content, Option<Dialog>) {
         let platform = desktop.platform;
         let form = Form {
@@ -479,7 +489,11 @@ impl Window {
             page: self.page.clone(),
             pages: PAGES
                 .into_iter()
-                .filter(|&page| page != SHORTCUTS || is_built("settings.shortcuts", platform))
+                .filter(|&page| match page {
+                    SHORTCUTS => is_built("settings.shortcuts", platform),
+                    MODES => is_built("routing.modes", platform),
+                    _ => true,
+                })
                 .map(|page| {
                     let (label, symbol, sections) = match page {
                         GENERAL => (
@@ -490,7 +504,7 @@ impl Window {
                         BROWSERS => (
                             "Browsers",
                             Symbol::Browser,
-                            self.browsers(settings, seen, platform),
+                            self.browsers(settings, seen, platform, moment),
                         ),
                         PICKER => ("Picker", Symbol::Ask, picker(settings, seen, platform)),
                         LINKS => ("Links", Symbol::Link, self.links(settings, seen, platform)),
@@ -504,10 +518,16 @@ impl Window {
                             Symbol::Rule,
                             rules::describe(settings, seen, self.selected(rules::LIST), platform),
                         ),
+                        MODES => {
+                            let selected = self.selected(modes::LIST);
+                            let sections =
+                                modes::describe(settings, seen, selected, platform, moment);
+                            ("Modes", Symbol::Mode, sections)
+                        }
                         SHORTCUTS => (
                             "Shortcuts",
                             Symbol::Keyboard,
-                            shortcuts.describe(&settings.shortcuts, platform),
+                            shortcuts.describe(settings, platform),
                         ),
                         DIAGNOSTICS => (
                             "Diagnostics",
@@ -532,22 +552,19 @@ impl Window {
         (Content::Form(form), dialog)
     }
 
-    fn browsers(&self, settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
+    fn browsers(
+        &self,
+        settings: &Settings,
+        seen: &Seen,
+        platform: Platform,
+        moment: Moment<'_>,
+    ) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let help = match settings.focus() {
-            Some(focus) => {
-                let before = focus.before.as_ref();
-                let before = before.map_or_else(
-                    || "the first browser of the list".to_owned(),
-                    |target| place::stored(target, seen).name,
-                );
-                format!(
-                    "Opens every link that no rule handles. A Focus has chosen it. When the \
-                     Focus ends, it is {before} again."
-                )
-            }
-            None => "Opens every link that no rule handles.".to_owned(),
-        };
+        let mut help = "Opens every link that no rule handles.".to_owned();
+        if let Some(instead) = modes::instead(settings, seen, moment) {
+            help.push(' ');
+            help.push_str(&instead);
+        }
         let below = |key: &'static str, target: &Target| {
             let field = several_field(key, target);
             several::rows(field, &list, self.selected(key), seen)
@@ -782,8 +799,32 @@ impl Window {
     }
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
+        if let Some(Open::Mode(draft)) = &mut self.open
+            && key.as_str() != CANCEL
+        {
+            return match draft.used(key, change, settings, seen) {
+                Edited::Nothing => Wish::Nothing,
+                Edited::Save(edit) => {
+                    self.open = None;
+                    Wish::Change(edit)
+                }
+            };
+        }
         if let Some(wish) = self.in_several(key, change, settings, seen) {
             return wish;
+        }
+        match modes::used(key, change, &self.selected(modes::LIST), settings) {
+            Some(modes::Used::Edit(draft)) => {
+                self.open = Some(Open::Mode(draft));
+                return Wish::Nothing;
+            }
+            Some(modes::Used::Ask(gone)) => {
+                self.open = Some(Open::DeleteModes(gone));
+                return Wish::Nothing;
+            }
+            Some(modes::Used::Wish(wish)) => return Wish::Mode(wish),
+            Some(modes::Used::Change(edit)) => return Wish::Change(edit),
+            None => {}
         }
         match change {
             Change::Pressed(_) if key.as_str() == FORGET_MISSING => {
@@ -824,7 +865,7 @@ impl Window {
             },
             Change::Typed(text) => self.typed(key, text, settings, seen),
             Change::Selected(keys) => {
-                for list in [SHOWN, EXPAND_HOSTS, rules::LIST] {
+                for list in [SHOWN, EXPAND_HOSTS, rules::LIST, modes::LIST] {
                     if key.as_str() == list {
                         self.select(list, keys.clone());
                     }
@@ -885,7 +926,8 @@ impl Window {
                 }
                 (None, _) => Wish::Nothing,
             },
-            Change::Copied(_) => Wish::Nothing,
+            // The sheet for a mode has the only times.
+            Change::Copied(_) | Change::Timed(_) => Wish::Nothing,
         }
     }
 
@@ -924,6 +966,11 @@ impl Window {
             Some(Fix::ShowRules) => return self.turn_to(RULES),
             Some(Fix::ClipboardOptions) => return self.turn_to(LINKS),
             None => {}
+        }
+        if let Some(keep_rules) = Gone::answered(key)
+            && let Some(Open::DeleteModes(gone)) = self.open.take()
+        {
+            return Wish::Change(gone.remove(keep_rules));
         }
         match key {
             BECOME_DEFAULT => return Wish::BecomeDefault,
@@ -970,9 +1017,11 @@ impl Window {
                 return edit_rules(Vec::clear);
             }
             rules::IMPORT_ADD => {
-                if let Some(Open::Import(import)) = self.open.take() {
-                    return edit_rules(move |rules| {
-                        file::add(rules, import.rules);
+                if let Some(Open::Import(mut import)) = self.open.take() {
+                    return self::change(move |settings| {
+                        let new = import.settle(&settings.modes);
+                        settings.modes.extend(new);
+                        file::add(&mut settings.rules, import.rules);
                     });
                 }
             }
@@ -1320,6 +1369,8 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
         Open::Import(import) => {
             Dialog::Sheet(rules::preview(import, settings, seen, platform, cancel()))
         }
+        Open::Mode(draft) => Dialog::Sheet(draft.sheet(settings, seen)),
+        Open::DeleteModes(gone) => Dialog::Alert(gone.alert(settings)),
         Open::Failed { title, text } => failure(title, text),
     }
 }
@@ -1472,7 +1523,8 @@ fn toggles(page: &str, settings: &Settings, platform: Platform) -> Vec<Row> {
 /// The row for the primary browser. Without a choice of the user it shows the
 /// browser that stands in.
 pub fn primary(settings: &Settings, list: &[Listed], seen: &Seen) -> Row {
-    let stands_in = place::primary(settings, &seen.browsers).map(|choice| choice.place.target());
+    let stands_in = place::primary(settings, settings.primary.as_ref(), &seen.browsers);
+    let stands_in = stands_in.map(|choice| choice.place.target());
     // A destination that is gone is shown as such.
     let target = settings.primary.clone().or(stands_in);
     destination(PRIMARY, "Primary browser", list, target.as_ref(), seen).words(&["default", "main"])
@@ -1716,6 +1768,8 @@ fn moved(item: &Key, before: Option<&Key>, settings: &Settings, seen: &Seen) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use viareto_core::ports::fake::FakeCalendar;
+    use viareto_core::ports::{Calendar as _, Utc};
 
     /// Settings without a row, each with the reason.
     pub const NOT_IN_THE_WINDOW: [(&str, &str); 1] =
@@ -1747,8 +1801,11 @@ mod tests {
             browsers: FakeSystem::with_browsers().browsers().unwrap(),
             ..Seen::default()
         };
+        let calendar = FakeCalendar::default();
         let help = |settings: &Settings| {
-            let sections = Window::new(None).browsers(settings, &seen, Platform::Macos);
+            let window = Window::new(None);
+            let moment = at(&calendar);
+            let sections = window.browsers(settings, &seen, Platform::Macos, moment);
             let mut rows = sections.into_iter().flat_map(|section| section.rows);
             let row = rows.find(|row| row.key == Key::from(PRIMARY)).unwrap();
             row.help.unwrap()
@@ -1758,11 +1815,18 @@ mod tests {
             ..Settings::default()
         };
         assert!(!help(&settings).contains("Focus"));
-        settings.begin_focus(Target::Prompt);
-        assert!(help(&settings).ends_with("When the Focus ends, it is Firefox again."));
-        // The user has chosen something else since then.
-        settings.primary = Some(Target::browser("firefox"));
+        settings.begin_focus(Some(Target::Prompt), None);
+        assert!(help(&settings).ends_with("Until the Focus ends, that is the picker."));
+        settings.end_focus();
         assert!(!help(&settings).contains("Focus"));
+    }
+
+    fn at(calendar: &FakeCalendar) -> Moment<'_> {
+        Moment {
+            at: calendar.now(),
+            calendar,
+            zone: &Utc,
+        }
     }
 
     /// The names of all settings, with the objects opened up.
@@ -1873,6 +1937,7 @@ mod tests {
                     has_tray: true,
                     no_notices: None,
                 },
+                at(&FakeCalendar::default()),
             ) else {
                 panic!("the settings are a form");
             };

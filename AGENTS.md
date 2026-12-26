@@ -33,6 +33,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
 | A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
+| The modes, their schedule or the order in which they count | [docs/modes.md](docs/modes.md) |
 | A command of the `viareto:` scheme | [docs/url-scheme.md](docs/url-scheme.md) |
 | The browser extension, its permissions or the text for a store | [docs/browser-extension.md](docs/browser-extension.md) |
 | What a script gets, and its limits | [docs/scripts.md](docs/scripts.md) and the cases in `crates/script/tests` |

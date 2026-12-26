@@ -137,11 +137,12 @@ fn open(click: &Click) -> Outcome {
         force: click.force.clone(),
         clicked: click.is_awaited,
     };
-    let mut routed = work::route(arrival, &settings, ports, platform, None);
+    let now = settings.in_force(SystemTime::now(), &system);
+    let mut routed = work::route(arrival, &settings, &now, ports, platform, None);
     messages.append(&mut routed.messages);
     let mut is_complete = routed.is_complete() && rules.is_empty();
     if let Some(question) = routed.question {
-        let mut opened = work::answer(question, None, &settings, ports, platform, None);
+        let mut opened = work::answer(question, None, &settings, &now, ports, platform, None);
         messages.append(&mut opened.messages);
         is_complete &= opened.is_complete();
         routed.opened.append(&mut opened.opened);

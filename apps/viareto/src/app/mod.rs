@@ -19,6 +19,7 @@ mod editor;
 mod history;
 mod log;
 mod menu;
+mod modes;
 mod options;
 mod picker;
 mod place;
@@ -34,6 +35,7 @@ mod welcome;
 mod went;
 
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 use asking::Asked;
 use viareto_core::checks::{Finding, Verdict};
@@ -42,8 +44,9 @@ use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
 use viareto_core::history as kept;
 use viareto_core::memory::Memory;
+use viareto_core::modes::from_millis;
 use viareto_core::ports::{
-    AtLogin, Availability, Calendar, DefaultBrowser, NextStep, PortError, Store,
+    AtLogin, Availability, Calendar, DefaultBrowser, NextStep, PortError, Store, Zone,
 };
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::role;
@@ -67,6 +70,7 @@ use editor::Editor;
 use history::History;
 use log::Log;
 use menu::{Entered, News};
+use modes::Moment;
 use options::{Desktop, Window};
 use registration::Attempt;
 use script::{Owner, ScriptEditor};
@@ -80,6 +84,11 @@ const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/sc
 
 /// The title of an alert when links are still in the history.
 const NOT_CLEARED: &str = "The links were not removed";
+
+/// The mode is looked at again at least this often while it changes by itself.
+/// A computer that sleeps does not count the time, and the menu says how many
+/// minutes are left.
+const MOST_WAIT: Duration = Duration::from_secs(60);
 
 /// Older messages go when there are more than this.
 const MOST_MESSAGES: usize = 20;
@@ -101,6 +110,10 @@ pub enum Message {
     Woke,
     /// The time of [`Effect::Gather`] is over.
     Gathered,
+    /// The time of the [`Effect::Tick`] with this number is over.
+    Ticked(usize),
+    /// A focus session of the system has begun or ended.
+    FocusSession(bool),
     /// Another app may be the default browser now.
     RoleChanged,
     /// From a desktop that assigns the keys of the shortcuts.
@@ -136,6 +149,8 @@ pub enum Effect {
     Wake,
     /// Sends [`Message::Gathered`] after [`viareto_core::went::GATHER`].
     Gather,
+    /// Sends [`Message::Ticked`] with this number after this time.
+    Tick(usize, Duration),
     /// From now on this happens to a link when the user copies it.
     Tidy(settings::Clipboard),
     /// From now on these keys work in every app.
@@ -156,6 +171,7 @@ pub enum Effect {
 pub struct App<S> {
     file: SettingsFile<S>,
     calendar: Box<dyn Calendar>,
+    zone: Box<dyn Zone>,
     platform: Platform,
     /// Whether there is a place for the icon.
     has_tray: bool,
@@ -228,6 +244,10 @@ pub struct App<S> {
     gathers: bool,
     /// The notices about links that the user may still see.
     told_of: Vec<Kind>,
+    /// The number of the last [`Effect::Tick`], and when its time is over.
+    tick: (usize, Option<SystemTime>),
+    /// A focus session of the system is on.
+    in_session: bool,
     /// Jobs without an answer yet.
     jobs: usize,
     leaving: bool,
@@ -235,13 +255,19 @@ pub struct App<S> {
 }
 
 impl<S: Store> App<S> {
-    pub fn new(store: S, calendar: Box<dyn Calendar>, platform: Platform) -> App<S> {
+    pub fn new(
+        store: S,
+        calendar: Box<dyn Calendar>,
+        zone: Box<dyn Zone>,
+        platform: Platform,
+    ) -> App<S> {
         let (file, problem) = SettingsFile::open(store);
         let memory = Memory::read(file.store());
         let waiting = List::read(file.store());
         let mut app = App {
             file,
             calendar,
+            zone,
             platform,
             seen: Seen::default(),
             tray: None,
@@ -279,6 +305,8 @@ impl<S: Store> App<S> {
             trace: Trace::default(),
             gathers: false,
             told_of: Vec::new(),
+            tick: (0, None),
+            in_session: false,
             jobs: 0,
             leaving: false,
             effects: Vec::new(),
@@ -291,6 +319,14 @@ impl<S: Store> App<S> {
 
     pub fn settings(&self) -> &Settings {
         self.file.settings()
+    }
+
+    fn moment(&self) -> Moment<'_> {
+        Moment {
+            at: self.calendar.now(),
+            calendar: &*self.calendar,
+            zone: &*self.zone,
+        }
     }
 
     /// The desktop assigns the keys that work in every app, and no program can
@@ -324,6 +360,14 @@ impl<S: Store> App<S> {
                 }
             }
             Message::Gathered => self.gathered(),
+            Message::Ticked(number) => {
+                if self.tick.0 == number {
+                    self.tick.1 = None;
+                    self.draw_tray();
+                    self.draw_windows();
+                }
+            }
+            Message::FocusSession(is_on) => self.focus_session(is_on),
             Message::RoleChanged if self.leaving => {}
             Message::RoleChanged => self.start(Job::LookAtDefault),
         }
@@ -331,10 +375,11 @@ impl<S: Store> App<S> {
             self.tidy = self.settings().clipboard.clone();
             self.effects.push(Effect::Tidy(self.tidy.clone()));
         }
-        if let Some(wanted) = self.shortcuts.tell(&self.file.settings().shortcuts) {
+        if let Some(wanted) = self.shortcuts.tell(self.file.settings()) {
             self.effects.push(Effect::Listen(wanted));
         }
         self.keep_waiting();
+        self.keep_time();
         if self.leaving && self.jobs == 0 {
             self.effects.push(Effect::Quit);
         }
@@ -378,6 +423,7 @@ impl<S: Store> App<S> {
             Signal::Selected(selected) => self.open_selected(selected, keys),
             Signal::Opening(_) => {
                 self.refresh();
+                self.draw_tray();
                 self.look();
                 self.read_history();
                 self.draw_windows();
@@ -513,6 +559,10 @@ impl<S: Store> App<S> {
         apps.extend(services::apps(self.settings()));
         let settings = self.settings();
         let own = settings.primary.iter().chain([&settings.alternative]);
+        let of_modes = settings.modes.iter();
+        let own = own.chain(of_modes.flat_map(|mode| mode.primary.iter().chain(&mode.alternative)));
+        let own = own.chain(settings.for_now.iter().map(|for_now| &for_now.target));
+        let own = own.chain(settings.lent());
         apps.extend(own.flat_map(rules::apps_of).cloned());
         if let Some((window, _)) = &self.options {
             apps.extend(window.apps());
@@ -555,11 +605,83 @@ impl<S: Store> App<S> {
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Settings)) {
-        if let Err(error) = self.file.update(change) {
+        self.change_now(|settings, _, _| change(settings));
+    }
+
+    /// Changes something that depends on the mode in force.
+    fn change_now(&mut self, change: impl FnOnce(&mut Settings, SystemTime, &dyn Zone)) {
+        let (at, zone) = (self.calendar.now(), &*self.zone);
+        if let Err(error) = self.file.update(|settings| change(settings, at, zone)) {
             self.tell(format!("The settings were not saved: {error}"));
         }
         self.draw_tray();
         self.draw_windows();
+    }
+
+    // The modes.
+
+    /// Asks to be woken while the mode or the primary browser changes by
+    /// itself.
+    fn keep_time(&mut self) {
+        let now = self.calendar.now();
+        let next = self.settings().next_change(now, &*self.zone);
+        let Some(next) = next.filter(|_| !self.leaving) else {
+            return;
+        };
+        let wait = next.duration_since(now).unwrap_or_default().min(MOST_WAIT);
+        let (number, due) = self.tick;
+        if due.is_none_or(|due| due > now + wait) {
+            self.tick = (number + 1, Some(now + wait));
+            self.effects.push(Effect::Tick(number + 1, wait));
+        }
+    }
+
+    fn mode_used(&mut self, wish: modes::Wish) {
+        let minutes = |minutes: u64| Duration::from_secs(minutes * 60);
+        self.change_now(|settings, at, zone| match wish {
+            modes::Wish::Switch(id) => settings.switch_mode(&id, at, zone),
+            modes::Wish::Follow => settings.follow_schedule(),
+            modes::Wish::Lend(target, time) => settings.lend(target, at + minutes(time)),
+            modes::Wish::Extend(time) => {
+                if let Some(for_now) = settings.for_now(at).cloned() {
+                    let until = from_millis(for_now.until) + minutes(time);
+                    settings.lend(for_now.target, until);
+                }
+            }
+            modes::Wish::End => settings.for_now = None,
+        });
+    }
+
+    /// The user looks at another app, so a notice says which mode it is now.
+    fn next_mode(&mut self) {
+        self.refresh();
+        if self.settings().modes.is_empty() {
+            return;
+        }
+        let now = self.moment().in_force(self.settings()).mode.id;
+        let next = self.settings().mode_after(&now).to_owned();
+        self.mode_used(modes::Wish::Switch(next));
+        let notice = modes::notice(self.settings(), &self.seen, self.moment());
+        self.effects.push(Effect::Notify(notice));
+    }
+
+    fn focus_session(&mut self, is_on: bool) {
+        self.refresh();
+        self.in_session = is_on;
+        let settings = self.settings();
+        let Some(mode) = settings.session_mode().map(str::to_owned) else {
+            return;
+        };
+        if is_on {
+            self.change(|settings| settings.begin_focus(None, Some(mode)));
+        } else if settings
+            .focus
+            .as_ref()
+            .and_then(|focus| focus.mode.as_ref())
+            == Some(&mode)
+        {
+            self.change(Settings::end_focus);
+        }
     }
 
     /// Reports a problem.
@@ -592,6 +714,7 @@ impl<S: Store> App<S> {
                 reminds: self.reminds(),
                 is_lost: self.settings().default_browser.warn && self.memory.roles.are_lost(),
             },
+            self.moment(),
             self.platform,
         ));
         let dialog = self.front.as_ref().map(|front| {
@@ -766,6 +889,7 @@ impl<S: Store> App<S> {
                 let key = self.settings().held_key(self.platform);
                 self.open_copied(Availability::Available(Keys::NONE.with(key)));
             }
+            Some(Command::NextMode) => self.next_mode(),
             None => {}
         }
     }
@@ -777,6 +901,9 @@ impl<S: Store> App<S> {
             self.tell(problem);
         }
         if let Some((command, shortcut)) = heard.accepted {
+            if command == Command::NextMode {
+                self.effects.push(Effect::AskForNotices);
+            }
             self.change(|settings| settings.shortcuts.set(command, Some(shortcut)));
         } else {
             self.draw_options();
@@ -793,7 +920,11 @@ impl<S: Store> App<S> {
         match &said {
             Said::Assigned(Ok(keys)) => {
                 let was_answered = keys.is_some();
-                self.remember(|memory| memory.answered_for_keys = was_answered);
+                let with_modes = was_answered && self.shortcuts.asked_for_modes();
+                self.remember(|memory| {
+                    memory.answered_for_keys = was_answered;
+                    memory.answered_for_modes = with_modes;
+                });
             }
             // With the window open, the page says it.
             Said::Assigned(Err(why)) if self.options.is_none() => {
@@ -801,7 +932,9 @@ impl<S: Store> App<S> {
             }
             _ => {}
         }
-        let wish = self.shortcuts.said(said, self.memory.answered_for_keys);
+        let memory = &self.memory;
+        let (was_answered, with_modes) = (memory.answered_for_keys, memory.answered_for_modes);
+        let wish = self.shortcuts.said(said, was_answered, with_modes);
         self.effects.extend(wish.map(Effect::AskDesktop));
         self.draw_options();
     }
@@ -843,11 +976,16 @@ impl<S: Store> App<S> {
                     self.start(Job::Start(place));
                 }
                 Some(Entered::Place(place)) => {
-                    self.change(|settings| settings.primary = Some(place.target()));
+                    self.change_now(|settings, at, zone| {
+                        settings.choose_primary(place.target(), at, zone);
+                    });
                 }
                 Some(Entered::Ask) => {
-                    self.change(|settings| settings.primary = Some(Target::Prompt));
+                    self.change_now(|settings, at, zone| {
+                        settings.choose_primary(Target::Prompt, at, zone);
+                    });
                 }
+                Some(Entered::Mode(wish)) => self.mode_used(wish),
                 None => {}
             },
         }
@@ -891,6 +1029,7 @@ impl<S: Store> App<S> {
                     has_tray: self.has_tray,
                     no_notices: self.no_notices.as_deref(),
                 },
+                self.moment(),
             );
             self.options = Screen::new(Surface::Settings, content).map(|screen| (window, screen));
         } else {
@@ -956,6 +1095,11 @@ impl<S: Store> App<S> {
                 has_tray: self.has_tray,
                 no_notices: self.no_notices.as_deref(),
             },
+            Moment {
+                at: self.calendar.now(),
+                calendar: &*self.calendar,
+                zone: &*self.zone,
+            },
         );
         match screen.update(content, dialog) {
             Some(frame) => {
@@ -1002,6 +1146,7 @@ impl<S: Store> App<S> {
                 self.platform,
             ),
             options::Wish::Change(edit) => {
+                let edit = with_session(self.in_session, edit);
                 if let Err(error) = self.file.update(edit) {
                     window.fail(error.to_string());
                 } else if options::wants_notices(key, change) {
@@ -1036,7 +1181,8 @@ impl<S: Store> App<S> {
             }
             options::Wish::GiveBack => self.give_back(),
             options::Wish::ChooseKeys => {
-                let wish = self.shortcuts.choose();
+                let with_modes = !self.settings().modes.is_empty();
+                let wish = self.shortcuts.choose(with_modes);
                 self.effects.extend(wish.map(Effect::AskDesktop));
             }
             options::Wish::Examine => {
@@ -1051,6 +1197,7 @@ impl<S: Store> App<S> {
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
             options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
             options::Wish::AskForTitles => self.start(Job::AskForTitles),
+            options::Wish::Mode(wish) => self.mode_used(wish),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
             options::Wish::EditScript => self.open_script(Owner::EveryLink),
@@ -1061,7 +1208,8 @@ impl<S: Store> App<S> {
             options::Wish::ReadRules(file) => self.start(Job::ReadRules(file)),
             options::Wish::WriteRules(path) => {
                 let rules = self.settings().rules.clone();
-                self.start(Job::WriteRules { path, rules });
+                let modes = self.settings().modes.clone();
+                self.start(Job::WriteRules { path, rules, modes });
             }
         }
         self.remember_page();
@@ -2025,6 +2173,22 @@ fn own_arrival(link: &str) -> Arrival {
         source: Source::Unknown("Viareto itself".to_owned()),
         force: Force::default(),
         clicked: true,
+    }
+}
+
+/// The change, and the mode for a focus session that is on when the user has
+/// chosen another one for it.
+fn with_session(
+    in_session: bool,
+    change: impl FnOnce(&mut Settings),
+) -> impl FnOnce(&mut Settings) {
+    move |settings| {
+        let before = settings.session_mode().map(str::to_owned);
+        change(settings);
+        let after = settings.session_mode().map(str::to_owned);
+        if in_session && before != after {
+            settings.begin_focus(None, after);
+        }
     }
 }
 

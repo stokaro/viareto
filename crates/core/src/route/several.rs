@@ -217,7 +217,7 @@ impl Router<'_> {
                 format!("{because}, and {name} cannot be used: {why}")
             })?,
             None => {
-                let primary = self.settings.primary.as_ref();
+                let primary = self.now.primary;
                 // The primary browser can be such a list itself.
                 let primary = primary.filter(|primary| primary.several().is_none());
                 match primary.and_then(|primary| plain(primary).ok()) {
