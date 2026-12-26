@@ -214,6 +214,8 @@ A port returns "not available on this system" as a value, not as an error, and t
 
 A finding has one of four verdicts: passed, failed, not applicable on this platform, and unknown when the system gave no answer. Only a failed one counts as a problem. The checks change nothing and open nothing. One of them connects to the running application the way a click does and stops before the step that hands the link over.
 
+One check is there only when the user has a [file with browsers](settings.md#browsers-of-your-own), and says what it changes.
+
 The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761#section-6.4) keeps `.invalid` for names that never exist, so the link leads nowhere if a browser gets it all the same. The sender puts a file with the number into the folder of the hand-over, opens the link through the system and waits up to ten seconds. A link that takes longer still opens nowhere, because the file stays until the next test or the end of the application. The process that receives a click takes a link with an announced number out of it before the rules, writes the source app into the file and opens nothing. A link of this kind that nobody announced is an ordinary link.
 
 ## Native presentation boundary

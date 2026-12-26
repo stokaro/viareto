@@ -14,14 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: w1
+          - part: p1
             runner: windows-2025
-            get: Zen-Team.Zen-Browser Ablaze.Floorp LibreWolf.LibreWolf Waterfox.Waterfox Mozilla.Firefox.DeveloperEdition MoonchildProductions.PaleMoon
-            want: zen floorp librewolf waterfox firefox pale-moon
-          - part: w2
-            runner: windows-2025
-            get: ImputNet.Helium Perplexity.Comet Zoho.Ulaa Alex313031.Thorium.AVX2 Yandex.Browser Brave.BraveOrigin CocCoc.CocCoc
-            want: helium comet ulaa thorium yandex brave-origin coccoc
+            get: MoonchildProductions.PaleMoon
+            want: x
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,7 +26,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: probe
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/regprof.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/pale.ps1
         env:
           GET: ${{ matrix.get }}
           WANT: ${{ matrix.want }}
