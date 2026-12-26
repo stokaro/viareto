@@ -1011,6 +1011,9 @@ impl Editor {
                 let text = "The link matches the conditions without a mistake.";
                 return (text.to_owned(), Tone::Plain);
             }
+            Ok(_) if draft.join == Join::All => {
+                "The rule matches by all of its conditions.".to_owned()
+            }
             Ok(Hit::Value { matcher, value }) => {
                 let matcher = &rule.matchers[matcher];
                 let value = here.name(&matcher.kind, &matcher.values[value]);
