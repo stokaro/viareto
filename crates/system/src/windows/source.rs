@@ -1,11 +1,13 @@
 //! The app a link came from, see [`crate::programs`]. Where the parent says
-//! nothing, the window in front is a guess.
+//! nothing, the window in front is a guess. The title of a window belongs to
+//! the program that shows it.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use viareto_core::browsers;
-use viareto_core::ports::{App, SourceApps};
+use viareto_core::ports::{App, Availability, PortError, SourceApps, TitleAccess, WindowTitles};
 use viareto_core::request::{Confidence, Source, SourceApp};
 use viareto_core::target::AppId;
 
@@ -54,6 +56,35 @@ fn is_this(program: &Program) -> bool {
         own.as_os_str()
             .eq_ignore_ascii_case(program.path.as_os_str())
     })
+}
+
+impl WindowTitles for System {
+    /// The window in front, when it is one of the app. Otherwise the click was
+    /// in the window of the app that is next.
+    fn title(&self, source: &Source) -> Availability<String> {
+        let Source::Known(app) = source else {
+            return Availability::unavailable("nobody knows the app that the link came from");
+        };
+        // The look for the identity of a program reads the registry.
+        let mut known: HashMap<PathBuf, bool> = HashMap::new();
+        let mut titles = ffi::titles(&programs::is_desktop);
+        let window = titles.find(|(program, _)| {
+            let is_it = || self.identify(program).0 == app.id;
+            *known.entry(program.path.clone()).or_insert_with(is_it)
+        });
+        window.filter(|(_, title)| !title.is_empty()).map_or(
+            Availability::unavailable("the app has no window with a title"),
+            |(_, title)| Availability::Available(title),
+        )
+    }
+
+    fn access(&self) -> TitleAccess {
+        TitleAccess::Open
+    }
+
+    fn ask_for_access(&self) -> Result<(), PortError> {
+        Ok(())
+    }
 }
 
 impl SourceApps for System {

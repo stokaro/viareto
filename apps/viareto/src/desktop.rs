@@ -499,6 +499,7 @@ fn run(
             launcher: system,
             automations: system,
             session: system,
+            titles: system,
             network: &Web::default(),
             scripts: &Scripts,
             clock: &ProcessClock::default(),

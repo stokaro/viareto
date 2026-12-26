@@ -57,7 +57,9 @@ Removing the application or its package leaves the settings, so that a later ins
         { "type": "domain", "values": ["example.com", "example.org"] },
         { "type": "regex", "values": ["^github\\.com/stokaro/"] }
       ],
+      "match": "each",
       "sources": [{ "app": "com.tinyspeck.slackmacgap", "label": "Slack" }],
+      "except": { "matchers": [{ "type": "contains", "values": ["/private/"] }], "sources": [] },
       "target": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" },
       "new_window": true
     }
@@ -65,7 +67,7 @@ Removing the application or its package leaves the settings, so that a later ins
 }
 ```
 
-Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) has changed the primary browser, `focus` has that browser as `primary` and the one from before as `before`. [rules.md](rules.md) explains the conditions. `viareto-cli browsers` prints the identities. A destination has one of these types:
+Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) has changed the primary browser, `focus` has that browser as `primary` and the one from before as `before`. [rules.md](rules.md#conditions) explains the conditions, and `match` and `except` are under [How conditions belong together](rules.md#how-conditions-belong-together). A rule written by an earlier version can have `"channel": "airdrop"` beside `matchers`. It is read as a matcher of the type `channel` and means the same. `viareto-cli browsers` prints the identities. A destination has one of these types:
 
 | `type` | Other fields |
 | --- | --- |

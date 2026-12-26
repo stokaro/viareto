@@ -383,7 +383,7 @@ mod tests {
             let found = next.find(|(name, _)| *name == word);
             found.map(|(_, about)| about.clone()).unwrap()
         };
-        assert_eq!(about("rules"), "list, test, export, import");
+        assert_eq!(about("rules"), "list, test, check, export, import");
         assert_eq!(about("primary"), "Show the primary browser");
         let words = |name: &str| {
             let mut found = places.iter().filter(|place| place.words.join(" ") == name);
@@ -393,7 +393,7 @@ mod tests {
         };
         assert_eq!(
             (words("rules"), words("primary"), words("rules test")),
-            (4, 1, 0)
+            (5, 1, 0)
         );
     }
 

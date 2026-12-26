@@ -1,9 +1,11 @@
 //! The page with the rules, and the preview of a file with rules.
 
 use viareto_core::feature::Platform;
-use viareto_core::request::Channel;
-use viareto_core::rules::Rule;
+use viareto_core::ports::TitleAccess;
+use viareto_core::request::{Channel, Keys};
 use viareto_core::rules::file::{self, EXTENSION, Import};
+use viareto_core::rules::review::{Check, Finding, Never, review};
+use viareto_core::rules::{About, Join, MatcherKind, Rule};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
@@ -11,6 +13,7 @@ use viareto_ui_model::{
     Reorder, Row, Section, Sheet, Symbol, Tone,
 };
 
+use super::conditions::{Here, keys_name};
 use super::place::{self, short};
 use crate::work::Seen;
 
@@ -57,7 +60,8 @@ pub fn apps(rules: &[Rule]) -> impl Iterator<Item = &AppId> {
             Target::App(target) => Some(&target.app),
             _ => None,
         };
-        let sources = rule.sources.iter().map(|source| &source.app);
+        let sources = rule.sources.iter().chain(&rule.except.sources);
+        let sources = sources.map(|source| &source.app);
         target.into_iter().chain(sources)
     })
 }
@@ -82,11 +86,25 @@ pub fn describe(
     let rules = &settings.rules;
     selected.retain(|key| find(settings, key, None).is_some());
     let symbol = |symbol| Icon::Symbol(symbol);
+    // The line itself knows whether the destination is there.
+    let here = Here::new(settings, seen, platform);
+    let findings = review(rules, here.taken, |_| None);
+    let mut findings = findings.iter().peekable();
     let list = Row::new(
         LIST,
         "Rules",
         Control::Items(Items {
-            items: rules.iter().map(|rule| line(rule, seen)).collect(),
+            items: rules
+                .iter()
+                .map(|rule| {
+                    // They have the order of the rules.
+                    let mut own = Vec::new();
+                    while let Some(one) = findings.next_if(|one| one.rule == rule.id) {
+                        own.push(one);
+                    }
+                    line(rule, &own, here)
+                })
+                .collect(),
             empty: "Every link opens in the primary browser. Add a rule for links that belong \
                     elsewhere."
                 .to_owned(),
@@ -133,21 +151,22 @@ pub fn describe(
     ]
 }
 
-fn line(rule: &Rule, seen: &Seen) -> Item {
+fn line(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Item {
     let own = key(&rule.id);
-    let stored = place::stored(&rule.target, seen);
+    let stored = place::stored(&rule.target, here.seen);
     let mut item = Item::new(own.clone(), short(&rule.name, 80));
-    item.detail = Some(summary(rule, &stored.name, seen));
+    item.detail = Some(summary(rule, &stored.name, here));
     item.icon = Some(stored.icon.unwrap_or(Icon::Symbol(Symbol::Warning)));
     item.badge = stored.badge;
-    item.problem = problem(rule).or(stored.problem);
+    item.problem = problem(rule, findings, here).or(stored.problem);
     let mut switch = Row::new(
         own.part(ON),
         format!("Use the rule {}", short(&rule.name, 80)),
         Control::Switch(rule.enabled),
     );
-    // Nobody has allowed it to run something yet.
-    switch.enabled = rule.enabled || !rule.waits_for_consent();
+    // Nobody has allowed it to run something yet, or it can never match.
+    let is_ready = !rule.waits_for_consent() && !rule.is_of_another_version();
+    switch.enabled = rule.enabled || is_ready;
     item.rows = vec![switch];
     item.menu = vec![
         Command::new(own.part(EDIT_ONE), "Edit…").into(),
@@ -156,63 +175,121 @@ fn line(rule: &Rule, seen: &Seen) -> Item {
     item
 }
 
-/// Why the rule never matches.
-fn problem(rule: &Rule) -> Option<String> {
+/// Why the rule gets no link. A condition that takes too much is not here,
+/// because the user has said yes to it in the editor.
+fn problem(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Option<String> {
+    let mut checks = findings.iter().map(|finding| &finding.check);
+    let check = checks.find(|check| {
+        matches!(
+            check,
+            Check::CannotMatch(_) | Check::Hidden { .. } | Check::Equal { .. }
+        )
+    });
+    if let Some(check) = check {
+        return Some(short(&check.to_string(), 240));
+    }
+    // Nobody looks closer at a rule that is off.
     let problems = rule.problems();
-    let first = problems
-        .iter()
-        .find(|problem| problem.keeps_from_matching())?;
-    Some(format!(
-        "No link matches: {}.",
-        short(&first.to_string(), 200)
-    ))
+    let mut problems = problems.iter();
+    if let Some(first) = problems.find(|problem| problem.keeps_from_matching()) {
+        let why = Check::CannotMatch(Never::Problem(first.clone()));
+        return Some(short(&why.to_string(), 240));
+    }
+    // One of several conditions can still be enough.
+    if !rule.enabled || rule.join == Join::Any {
+        return None;
+    }
+    let mut kinds = rule.matchers.iter().map(|matcher| &matcher.kind);
+    if let Some(why) = kinds.clone().find_map(|kind| here.why_not(kind)) {
+        return Some(format!("No link matches here, because {why}."));
+    }
+    let asks = matches!(here.seen.titles, TitleAccess::Asks(_));
+    (asks && kinds.any(|kind| *kind == MatcherKind::WindowTitle)).then(|| {
+        "No link matches yet: Viareto needs a permission to read the titles of windows. The \
+         editor of the rule asks for it."
+            .to_owned()
+    })
 }
 
 /// What the rule does, in one line.
-fn summary(rule: &Rule, destination: &str, seen: &Seen) -> String {
-    let some = |mut words: Vec<String>, more: usize| {
-        if more > 0 {
+fn summary(rule: &Rule, destination: &str, here: Here<'_>) -> String {
+    /// A line has no room for more.
+    const MOST: usize = 3;
+    let some = |words: &mut dyn Iterator<Item = String>| {
+        let mut words: Vec<String> = words.collect();
+        if words.len() > MOST {
+            let more = words.len() - MOST;
+            words.truncate(MOST);
             words.push(format!("{more} more"));
         }
         words.join(", ")
     };
-    let values = rule.matchers.iter().flat_map(|matcher| &matcher.values);
-    let shown: Vec<String> = values
-        .clone()
-        .take(3)
-        .map(|value| short(value, 40))
+    let values = |about: About| {
+        let matchers = rule.matchers.iter();
+        let mut lists = matchers
+            .filter(|matcher| matcher.kind.about() == about)
+            .map(|matcher| {
+                matcher
+                    .values
+                    .iter()
+                    .map(|value| text(&matcher.kind, value, here))
+            });
+        if rule.join == Join::All {
+            let lists = lists.map(|mut values| some(&mut values));
+            return lists.collect::<Vec<_>>().join(" and ");
+        }
+        some(&mut lists.by_ref().flatten())
+    };
+    let apps = rule.sources.iter();
+    let mut apps = apps.map(|source| app_name(&source.app, source.label.as_deref(), here.seen));
+    let parts = [
+        ("", values(About::Link), ""),
+        ("from ", some(&mut apps), ""),
+        ("", values(About::Channel), ""),
+        ("with ", values(About::Keys), " held"),
+        ("in a window ", values(About::Title), ""),
+    ];
+    let parts = parts.into_iter().filter(|(_, words, _)| !words.is_empty());
+    let parts: Vec<String> = parts
+        .map(|(before, words, after)| format!("{before}{words}{after}"))
         .collect();
-    let more = values.count().saturating_sub(shown.len());
-    let links = some(shown, more);
-    let apps: Vec<String> = rule
-        .sources
-        .iter()
-        .take(3)
-        .map(|source| app_name(&source.app, source.label.as_deref(), seen))
-        .collect();
-    let more = rule.sources.len() - apps.len();
-    let mut parts = Vec::new();
-    if !links.is_empty() {
-        parts.push(links);
-    }
-    if !apps.is_empty() {
-        parts.push(format!("from {}", some(apps, more)));
-    }
-    if let Some(channel) = rule.channel {
-        parts.push(arrival(channel).to_owned());
-    }
+    let between = if rule.join == Join::Any { " or " } else { " " };
+    let except = &rule.except;
+    let except = if except.matchers.is_empty() && except.sources.is_empty() {
+        ""
+    } else {
+        ", with exceptions"
+    };
     let script = if rule.script.is_some() {
         ", with a script"
     } else {
         ""
     };
-    format!("{} → {}{script}", parts.join(" "), short(destination, 60))
+    let conditions = parts.join(between);
+    format!("{conditions}{except} → {}{script}", short(destination, 60))
         .trim_start()
         .to_owned()
 }
 
+/// A value in the line of a rule.
+fn text(kind: &MatcherKind, value: &str, here: Here<'_>) -> String {
+    match kind {
+        MatcherKind::Channel => match Channel::from_key(value) {
+            Some(way) => arrival(way).to_owned(),
+            None => short(value, 40),
+        },
+        MatcherKind::Keys => match Keys::parse(value) {
+            Some(Keys::NONE) => "no key".to_owned(),
+            Some(keys) => keys_name(keys, here.platform),
+            None => short(value, 40),
+        },
+        MatcherKind::WindowTitle => format!("“{}”", short(value, 40)),
+        _ => short(value, 40),
+    }
+}
+
 /// The way a link has to arrive, after the words of a condition.
-pub const fn arrival(channel: Channel) -> &'static str {
+const fn arrival(channel: Channel) -> &'static str {
     match channel {
         Channel::Click => "from a click in an app",
         Channel::File => "from a file",
@@ -290,20 +367,25 @@ pub fn preview(
             }),
         )
     };
+    let here = Here::new(settings, seen, platform);
     let count = new_ones(import, settings).count();
     let items = new_ones(import, settings)
         .take(MOST_SHOWN)
         .enumerate()
         .map(|(index, rule)| {
-            let mut item = line(rule, seen);
+            let mut item = line(rule, &[], here);
             item.key = Key::from("new").part(&index.to_string());
             item.rows.clear();
             item.menu.clear();
-            if rule.waits_for_consent() {
-                item.problem = Some(
-                    "It runs something on this computer. The rule is added switched off."
-                        .to_owned(),
-                );
+            let why = if rule.waits_for_consent() {
+                Some("It runs something on this computer.")
+            } else if rule.is_of_another_version() {
+                Some("This version does not know one of its conditions.")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                item.problem = Some(format!("{why} The rule is added switched off."));
             }
             item
         })
@@ -401,8 +483,17 @@ fn rules(count: usize) -> String {
 mod tests {
     use super::*;
     use viareto_core::ports::fake::{FakeSystem, app};
-    use viareto_core::rules::{Matcher, MatcherKind, SourceMatch};
+    use viareto_core::request::Key as HeldKey;
+    use viareto_core::rules::{Matcher, SourceMatch};
     use viareto_core::target::{AutomationTarget, Extra};
+
+    fn here(seen: &Seen) -> Here<'_> {
+        Here {
+            platform: Platform::Macos,
+            seen,
+            taken: HeldKey::Fn,
+        }
+    }
 
     fn seen() -> Seen {
         Seen {
@@ -432,7 +523,8 @@ mod tests {
     #[test]
     fn a_line_says_what_the_rule_does() {
         let mut rule = rule(Target::profile("chrome", "Profile 1"));
-        let detail = |rule: &Rule| line(rule, &seen()).detail.unwrap();
+        let seen = seen();
+        let detail = |rule: &Rule| line(rule, &[], here(&seen)).detail.unwrap();
         assert_eq!(detail(&rule), "wiki.example → Chrome (Work)");
         rule.sources = vec![from("chat", None), from("gone", Some("Old Chat"))];
         rule.script = Some("url".to_owned());
@@ -451,14 +543,37 @@ mod tests {
             detail(&rule),
             "a.example, b.example, /c, 1 more → Ask every time"
         );
-        rule.matchers = Vec::new();
-        rule.channel = Some(Channel::Airdrop);
-        assert_eq!(detail(&rule), "through AirDrop → Ask every time");
+        rule.matchers = vec![
+            Matcher::new(MatcherKind::Channel, &["airdrop"]),
+            Matcher::new(MatcherKind::Keys, &["none", "alt+shift"]),
+            Matcher::new(MatcherKind::WindowTitle, &["Acme"]),
+        ];
+        assert_eq!(
+            detail(&rule),
+            "through AirDrop with no key, Shift + Option held in a window “Acme” → Ask every time"
+        );
+        rule.matchers = vec![
+            Matcher::new(MatcherKind::Domain, &["a.example", "b.example"]),
+            Matcher::new(MatcherKind::Contains, &["/c"]),
+        ];
+        rule.sources = vec![from("chat", None)];
+        rule.join = Join::All;
+        rule.except.matchers = vec![Matcher::new(MatcherKind::Contains, &["/d"])];
+        assert_eq!(
+            detail(&rule),
+            "a.example, b.example and /c from Chat, with exceptions → Ask every time"
+        );
+        rule.join = Join::Any;
+        assert_eq!(
+            detail(&rule),
+            "a.example, b.example, /c or from Chat, with exceptions → Ask every time"
+        );
     }
 
     #[test]
     fn a_line_names_what_does_not_work() {
-        let problem = |rule: &Rule| line(rule, &seen()).problem.unwrap_or_default();
+        let mut seen = seen();
+        let problem = |rule: &Rule| line(rule, &[], here(&seen)).problem.unwrap_or_default();
         assert_eq!(problem(&rule(Target::app("chat"))), "");
         assert_eq!(
             problem(&rule(Target::app("gone"))),
@@ -470,6 +585,21 @@ mod tests {
         let mut broken = rule(Target::browser("firefox"));
         broken.matchers = vec![Matcher::new(MatcherKind::Regex, &["("])];
         assert!(problem(&broken).starts_with("No link matches: matcher 1, value 1:"));
+
+        let mut held = rule(Target::browser("firefox"));
+        held.matchers = vec![
+            Matcher::new(MatcherKind::Keys, &["shift"]),
+            Matcher::new(MatcherKind::WindowTitle, &["Acme"]),
+        ];
+        assert_eq!(problem(&held), "");
+        seen.titles = TitleAccess::Asks("Accessibility");
+        let problem = |rule: &Rule| line(rule, &[], here(&seen)).problem.unwrap_or_default();
+        assert!(problem(&held).contains("needs a permission"));
+        seen.keys_unknown = Some("the desktop does not tell it".to_owned());
+        let problem = |rule: &Rule| line(rule, &[], here(&seen)).problem.unwrap_or_default();
+        assert!(problem(&held).ends_with("because the desktop does not tell it."));
+        held.join = Join::Any;
+        assert_eq!(problem(&held), "");
     }
 
     #[test]
@@ -481,7 +611,8 @@ mod tests {
             extra: Extra::new(),
         }));
         rule.enabled = false;
-        let item = line(&rule, &seen());
+        let seen = seen();
+        let item = line(&rule, &[], here(&seen));
         assert!(!item.rows[0].enabled);
         assert!(item.problem.unwrap().contains("until you allow it"));
     }

@@ -386,6 +386,12 @@ pub const fn default_alternative_key(platform: Platform) -> Key {
 }
 
 impl Settings {
+    /// The key for the alternative browser.
+    pub fn held_key(&self, platform: Platform) -> Key {
+        self.alternative_key
+            .unwrap_or(default_alternative_key(platform))
+    }
+
     /// Makes this the primary browser until [`Settings::end_focus`]. From one
     /// focus to the next, the browser from before the first one stays known.
     pub fn begin_focus(&mut self, primary: Target) {

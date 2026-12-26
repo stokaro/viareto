@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::feature::Platform;
 use crate::link::Link;
 use crate::ports::Availability;
 use crate::target::{AppId, Target};
@@ -89,6 +90,30 @@ impl Channel {
         }
     }
 
+    /// Whether links can come this way on the platform.
+    pub const fn exists_on(self, platform: Platform) -> bool {
+        match self {
+            Channel::Click
+            | Channel::File
+            | Channel::Clipboard
+            | Channel::Extension
+            | Channel::UrlScheme
+            | Channel::CommandLine => true,
+            Channel::Handoff | Channel::Airdrop | Channel::Services | Channel::Automation => {
+                matches!(platform, Platform::Macos)
+            }
+            Channel::Share => !matches!(platform, Platform::Windows),
+        }
+    }
+
+    /// Whether a link that comes this way can have a source app.
+    pub const fn has_app(self) -> bool {
+        !matches!(
+            self,
+            Channel::Airdrop | Channel::Handoff | Channel::Clipboard
+        )
+    }
+
     pub fn from_key(key: &str) -> Option<Channel> {
         Channel::ALL
             .into_iter()
@@ -155,6 +180,33 @@ impl Keys {
 
     pub fn iter(self) -> impl Iterator<Item = Key> {
         Key::ALL.into_iter().filter(move |&key| self.contains(key))
+    }
+
+    /// Reads what [`Keys`] shows, with the names in any order.
+    pub fn parse(text: &str) -> Option<Keys> {
+        if text.trim() == NO_KEY {
+            return Some(Keys::NONE);
+        }
+        let names = text.split('+');
+        names.map(|name| Key::from_key(name.trim())).collect()
+    }
+}
+
+/// What [`Keys`] shows when none is held.
+const NO_KEY: &str = "none";
+
+/// The names with a plus sign between them, as rules and the command line
+/// have them.
+impl fmt::Display for Keys {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_empty() {
+            return formatter.write_str(NO_KEY);
+        }
+        for (place, key) in self.iter().enumerate() {
+            let sign = if place == 0 { "" } else { "+" };
+            write!(formatter, "{sign}{}", key.key())?;
+        }
+        Ok(())
     }
 }
 
@@ -272,5 +324,11 @@ mod tests {
         assert!(keys.contains(Key::Shift) && keys.contains(Key::Meta));
         assert!(!keys.contains(Key::Alt) && !keys.is_empty());
         assert_eq!(serde_json::to_string(&keys).unwrap(), r#"["shift","meta"]"#);
+        assert_eq!(keys.to_string(), "shift+meta");
+        assert_eq!(Keys::parse("meta + shift"), Some(keys));
+        assert_eq!(Keys::parse(&Keys::NONE.to_string()), Some(Keys::NONE));
+        for wrong in ["", "shift+", "Shift", "shift+none", "hyper"] {
+            assert_eq!(Keys::parse(wrong), None, "{wrong}");
+        }
     }
 }

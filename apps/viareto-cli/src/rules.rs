@@ -1,13 +1,18 @@
-//! `rules list`, `rules export` and `rules import`.
+//! `rules list`, `rules check`, `rules export` and `rules import`.
 
 use std::fs;
 use std::io::Read as _;
 
 use serde_json::{Value, json};
+use viareto_core::ports::Catalog as _;
+use viareto_core::rules::Rule;
 use viareto_core::rules::file::{self, FileProblem};
+use viareto_core::rules::review::{self, Check, Finding, Fix};
 use viareto_core::target::Target;
+use viareto_system::System;
 
 use crate::args::{Failure, Outcome, Parsed};
+use crate::opening::platform;
 use crate::{SCHEMA_VERSION, configuration, pretty};
 
 pub fn list(arguments: &Parsed) -> Outcome {
@@ -27,6 +32,114 @@ pub fn list(arguments: &Parsed) -> Outcome {
         format!("{}. \"{}\" opens {place}{off}", index + 1, rule.name)
     });
     Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
+pub fn check(arguments: &Parsed) -> Outcome {
+    let settings = configuration::read()?;
+    let taken = settings.held_key(platform()?);
+    let rules = settings.rules;
+    let system = System::default();
+    let browsers = system.browsers();
+    let findings = match &browsers {
+        Ok(browsers) => {
+            let missing = review::destinations(browsers, |id| system.app(id));
+            review::review(&rules, taken, missing)
+        }
+        // What the rules match can still be said.
+        Err(_) => review::review(&rules, taken, |_| None),
+    };
+    let unknown = browsers.err().map(|error| error.to_string());
+    let checked = rules.iter().filter(|rule| rule.enabled).count();
+    let output = if arguments.has("--json") {
+        let mut document = json!({
+            "schema_version": SCHEMA_VERSION,
+            "checked": checked,
+            "findings": findings.iter().map(|one| entry(one, &rules)).collect::<Vec<_>>(),
+        });
+        if let Some(why) = &unknown {
+            document["destinations_unknown"] = json!(why);
+        }
+        pretty(&document)
+    } else {
+        let mut lines: Vec<String> = findings.iter().map(|one| line(one, &rules)).collect();
+        if lines.is_empty() {
+            lines.push(format!("Rules checked: {checked}. Nothing was found."));
+        }
+        if let Some(why) = &unknown {
+            lines.push(format!("The destinations were not checked: {why}."));
+        }
+        lines.join("\n")
+    };
+    let is_dead = |finding: &&Finding| matches!(finding.check, Check::CannotMatch(_));
+    match findings.iter().filter(is_dead).count() {
+        0 => Ok(output),
+        count => Err(Failure::Incomplete {
+            output,
+            why: match count {
+                1 => "no link can match one rule".to_owned(),
+                _ => format!("no link can match {count} rules"),
+            },
+        }),
+    }
+}
+
+/// The place of the rule in the list, counted from one, and its name.
+fn place<'a>(id: &str, rules: &'a [Rule]) -> (usize, &'a str) {
+    let at = rules.iter().position(|rule| rule.id == id);
+    at.map_or((0, ""), |at| (at + 1, &rules[at].name))
+}
+
+fn value<'a>(finding: &Finding, rules: &'a [Rule]) -> Option<&'a str> {
+    let place = finding.place?;
+    let rule = rules.iter().find(|rule| rule.id == finding.rule)?;
+    let matchers = if place.in_exceptions {
+        &rule.except.matchers
+    } else {
+        &rule.matchers
+    };
+    let values = &matchers.get(place.matcher)?.values;
+    values.get(place.value).map(String::as_str)
+}
+
+fn entry(finding: &Finding, rules: &[Rule]) -> Value {
+    let (number, name) = place(&finding.rule, rules);
+    let mut entry = json!({
+        "rule": finding.rule,
+        "number": number,
+        "name": name,
+        "check": finding.check.id(),
+        "text": finding.check.to_string(),
+    });
+    if let Some(place) = finding.place {
+        entry["matcher"] = json!({
+            "index": place.matcher,
+            "value": value(finding, rules),
+            "in_exceptions": place.in_exceptions,
+        });
+    }
+    if let Check::Hidden { by: other, .. } | Check::Equal { to: other, .. } = &finding.check {
+        entry["other"] = json!(other);
+    }
+    if let Some(fix) = &finding.fix {
+        entry["fix"] = match fix {
+            Fix::Text(text) => json!({ "id": fix.id(), "text": text }),
+            Fix::MoveAbove(other) => json!({ "id": fix.id(), "rule": other }),
+        };
+    }
+    entry
+}
+
+fn line(finding: &Finding, rules: &[Rule]) -> String {
+    let (number, name) = place(&finding.rule, rules);
+    let value = value(finding, rules).map_or_else(String::new, |value| format!(" ({value})"));
+    let fix = match &finding.fix {
+        Some(Fix::Text(text)) => format!(" Use {text} instead."),
+        Some(Fix::MoveAbove(other)) => {
+            format!(" Move this one above rule {}.", place(other, rules).0)
+        }
+        None => String::new(),
+    };
+    format!("{number}. \"{name}\"{value}: {}{fix}", finding.check)
 }
 
 pub fn export(arguments: &Parsed) -> Outcome {
@@ -51,6 +164,8 @@ pub fn import(arguments: &Parsed) -> Outcome {
     let automations = automations
         .filter(|rule| is_automation(&rule.target))
         .count();
+    let later = import.rules.iter();
+    let later = later.filter(|rule| rule.is_of_another_version()).count();
     let mut added = 0;
     configuration::change(|settings| added = file::add(&mut settings.rules, import.rules))?;
 
@@ -70,6 +185,7 @@ pub fn import(arguments: &Parsed) -> Outcome {
             "there_already": there - added,
             "refused": refused,
             "automations_to_confirm": automations,
+            "of_another_version": later,
             "platform": import.platform.map(|platform| platform.key()),
         }))
     } else {
@@ -77,6 +193,11 @@ pub fn import(arguments: &Parsed) -> Outcome {
         if automations > 0 {
             text.push_str(&format!(
                 "\nRules with an automation are off until you confirm them: {automations}."
+            ));
+        }
+        if later > 0 {
+            text.push_str(&format!(
+                "\nRules with a condition that this version does not know are off: {later}."
             ));
         }
         text

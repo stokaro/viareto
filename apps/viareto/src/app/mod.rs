@@ -12,6 +12,7 @@
 
 mod asking;
 mod automation;
+mod conditions;
 mod diagnostics;
 mod each;
 mod editor;
@@ -47,7 +48,7 @@ use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp}
 use viareto_core::role;
 use viareto_core::route::{Lost, Opened, Question};
 use viareto_core::rules::file::{self, Import};
-use viareto_core::rules::{Rule, put};
+use viareto_core::rules::{Rule, move_above, put};
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
@@ -756,8 +757,7 @@ impl<S: Store> App<S> {
             Some(Command::OpenMenu) => self.effects.push(Effect::OpenMenu),
             Some(Command::OpenCopied) => self.open_copied(Availability::Available(Keys::NONE)),
             Some(Command::OpenCopiedAlternative) => {
-                let key = self.settings().alternative_key;
-                let key = key.unwrap_or(settings::default_alternative_key(self.platform));
+                let key = self.settings().held_key(self.platform);
                 self.open_copied(Availability::Available(Keys::NONE.with(key)));
             }
             None => {}
@@ -1044,6 +1044,7 @@ impl<S: Store> App<S> {
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
             options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
+            options::Wish::AskForTitles => self.start(Job::AskForTitles),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
             options::Wish::EditScript => self.open_script(Owner::EveryLink),
@@ -1205,9 +1206,10 @@ impl<S: Store> App<S> {
         match editor.used(key, change, self.file.settings(), &self.seen) {
             editor::Wish::Nothing => {}
             editor::Wish::Close => return self.close_editor(),
-            editor::Wish::Save(rule) => return self.save_rule(*rule),
+            editor::Wish::Save(rule, above) => return self.save_rule(*rule, above),
             editor::Wish::NameApp(path, by) => self.start(Job::NameApp { path, by }),
             editor::Wish::EditScript => self.open_script(Owner::Rule),
+            editor::Wish::AskForTitles => self.start(Job::AskForTitles),
         }
         self.look_for_apps();
         self.look_for_shortcuts();
@@ -1220,12 +1222,14 @@ impl<S: Store> App<S> {
         }
     }
 
-    fn save_rule(&mut self, rule: Rule) {
+    fn save_rule(&mut self, rule: Rule, above: Option<String>) {
         let mut id = String::new();
-        if let Err(error) = self
-            .file
-            .update(|settings| id = put(&mut settings.rules, rule))
-        {
+        if let Err(error) = self.file.update(|settings| {
+            id = put(&mut settings.rules, rule);
+            if let Some(other) = &above {
+                move_above(&mut settings.rules, &id, other);
+            }
+        }) {
             if let Some((editor, _)) = &mut self.editor {
                 editor.fail(error.to_string());
             }

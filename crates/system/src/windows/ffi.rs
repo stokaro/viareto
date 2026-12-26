@@ -66,8 +66,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, FindWindowExW, GA_ROOTOWNER, GW_OWNER, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindowAsync,
+    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL,
+    SetForegroundWindow, ShowWindowAsync,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
 
@@ -161,24 +162,12 @@ impl Job {
 /// Brings the window of a program to the front that was there last. `false`
 /// when the program has none, or when the system does not allow it.
 pub fn bring_forward(program: &Path) -> bool {
-    let mut windows: Vec<HWND> = Vec::new();
-    // SAFETY: the vector is ours, and the function keeps no pointer to it. An
-    // error leaves the windows that are there already.
-    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
-    // They come from the front to the back.
-    let window = windows.into_iter().find(|window| {
+    let window = shown().find(|window| {
         let mut process = 0;
-        // SAFETY: the calls take any handle, also one of a window that is gone.
-        unsafe {
-            GetWindowThreadProcessId(*window, Some(&raw mut process));
-            // A browser has windows for its own use. They are hidden, or have
-            // no title, or belong to another window.
-            IsWindowVisible(*window).as_bool()
-                && GetWindowTextLengthW(*window) > 0
-                && GetWindow(*window, GW_OWNER).is_err()
-                && self::program(process)
-                    .is_some_and(|path| path.as_os_str().eq_ignore_ascii_case(program.as_os_str()))
-        }
+        // SAFETY: the call takes any handle, also one of a window that is gone.
+        unsafe { GetWindowThreadProcessId(*window, Some(&raw mut process)) };
+        self::program(process)
+            .is_some_and(|path| path.as_os_str().eq_ignore_ascii_case(program.as_os_str()))
     });
     let Some(window) = window else { return false };
     // SAFETY: as above. The window belongs to another thread, so the request
@@ -191,9 +180,47 @@ pub fn bring_forward(program: &Path) -> bool {
     }
 }
 
+/// The windows that a user knows as such, from the front to the back.
+fn shown() -> impl Iterator<Item = HWND> {
+    let mut windows: Vec<HWND> = Vec::new();
+    // SAFETY: the vector is ours, and the function keeps no pointer to it. An
+    // error leaves the windows that are there already.
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
+    // An app has windows for its own use. They are hidden, or have no title,
+    // or belong to another window.
+    // SAFETY: the calls take any handle, also one of a window that is gone.
+    windows.into_iter().filter(|window| unsafe {
+        IsWindowVisible(*window).as_bool()
+            && GetWindowTextLengthW(*window) > 0
+            && GetWindow(*window, GW_OWNER).is_err()
+    })
+}
+
+/// The programs of the windows with the title of each, beginning with the one
+/// that the user looks at. No program has to answer for that.
+pub fn titles<'a>(
+    is_desktop: &'a dyn Fn(&str) -> bool,
+) -> impl Iterator<Item = (Program, String)> + 'a {
+    // SAFETY: the call takes nothing.
+    let front = unsafe { GetForegroundWindow() };
+    let windows = std::iter::once(front).chain(shown());
+    windows.filter_map(|window| Some((program_of(window, is_desktop)?, title(window))))
+}
+
+fn title(window: HWND) -> String {
+    // SAFETY: the calls take any handle, also one of a window that is gone,
+    // and the buffer is ours.
+    unsafe {
+        let length = usize::try_from(GetWindowTextLengthW(window)).unwrap_or_default();
+        let mut buffer = vec![0_u16; length + 1];
+        let written = GetWindowTextW(window, &mut buffer);
+        text(&buffer, written + 1).unwrap_or_default()
+    }
+}
+
 /// Adds a window to the vector that `to` points at.
 extern "system" fn collect(window: HWND, to: LPARAM) -> BOOL {
-    // SAFETY: `bring_forward` passes its vector and waits for the last call.
+    // SAFETY: `shown` passes its vector and waits for the last call.
     let windows = unsafe { &mut *(to.0 as *mut Vec<HWND>) };
     windows.push(window);
     BOOL(1)
@@ -551,13 +578,15 @@ pub fn process(id: u32) -> Option<Program> {
 /// The program whose window the user looks at. `is_desktop` tells the class
 /// of a window that belongs to no app.
 pub fn program_in_front(is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
+    // SAFETY: the call takes nothing.
+    program_of(unsafe { GetForegroundWindow() }, is_desktop)
+}
+
+fn program_of(window: HWND, is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
     let mut class = [0_u16; 128];
-    // SAFETY: the calls take any handle, also one of a window that is gone,
+    // SAFETY: the call takes any handle, also one of a window that is gone,
     // and the buffer is ours.
-    let (window, length) = unsafe {
-        let window = GetForegroundWindow();
-        (window, GetClassNameW(window, &mut class))
-    };
+    let length = unsafe { GetClassNameW(window, &mut class) };
     let class = String::from_utf16_lossy(class.get(..usize::try_from(length).ok()?)?);
     if class.is_empty() || is_desktop(&class) {
         return None;
@@ -567,13 +596,10 @@ pub fn program_in_front(is_desktop: &dyn Fn(&str) -> bool) -> Option<Program> {
     // SAFETY: as above. The texts are constants.
     let inside =
         unsafe { FindWindowExW(Some(window), None, w!("Windows.UI.Core.CoreWindow"), None) };
-    let window = inside.ok().filter(|_| class == "ApplicationFrameWindow");
+    let inside = inside.ok().filter(|_| class == "ApplicationFrameWindow");
     let mut owner = 0;
     // SAFETY: as above, and the number is ours.
-    unsafe {
-        let window = window.unwrap_or_else(|| GetForegroundWindow());
-        GetWindowThreadProcessId(window, Some(&raw mut owner));
-    }
+    unsafe { GetWindowThreadProcessId(inside.unwrap_or(window), Some(&raw mut owner)) };
     process(owner)
 }
 

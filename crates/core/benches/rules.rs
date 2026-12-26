@@ -1,21 +1,26 @@
-//! How long a link takes against a thousand rules.
+//! How long a link takes against a thousand rules, and how long the checks of
+//! that many rules take.
 //!
 //! `cargo bench -p viareto-core` prints the times. The requirement is a
-//! millisecond for a thousand rules on the slowest path, where none matches.
+//! millisecond for a link on the slowest path, where none matches. The rule
+//! editor checks the rules after each key, and that may take 50 milliseconds.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use viareto_core::link::Link;
-use viareto_core::request::{Channel, Source};
+use viareto_core::request::{Channel, Key, Source};
+use viareto_core::rules::review::review;
 use viareto_core::rules::{Matcher, MatcherKind, Rule, Rules, Subject};
 use viareto_core::target::Target;
 
 const RULES: usize = 1000;
 const ROUNDS: usize = 2000;
 const LIMIT: Duration = Duration::from_millis(1);
+const REVIEWS: usize = 100;
+const REVIEW_LIMIT: Duration = Duration::from_millis(50);
 
-fn rules(kind: Option<&MatcherKind>) -> Rules {
+fn rules(kind: Option<&MatcherKind>) -> Vec<Rule> {
     let kinds = [
         MatcherKind::Domain,
         MatcherKind::Hostname,
@@ -23,7 +28,7 @@ fn rules(kind: Option<&MatcherKind>) -> Rules {
         MatcherKind::Contains,
         MatcherKind::Regex,
     ];
-    let rules: Vec<Rule> = (0..RULES)
+    (0..RULES)
         .map(|number| {
             let kind = kind.unwrap_or(&kinds[number % kinds.len()]);
             let value = match kind {
@@ -38,8 +43,15 @@ fn rules(kind: Option<&MatcherKind>) -> Rules {
             rule.matchers = vec![Matcher::new(kind.clone(), &[&value])];
             rule
         })
-        .collect();
-    Rules::compile(&rules)
+        .collect()
+}
+
+/// Prints the times and returns the median.
+fn report(what: &str, times: &mut [Duration]) -> Duration {
+    times.sort_unstable();
+    let (median, slowest) = (times[times.len() / 2], times[times.len() * 99 / 100]);
+    println!("{RULES} rules, {what}: median {median:?}, 99th percentile {slowest:?}");
+    median
 }
 
 fn main() {
@@ -57,7 +69,8 @@ fn main() {
         ("contains", Some(MatcherKind::Contains)),
         ("regex", Some(MatcherKind::Regex)),
     ] {
-        let rules = rules(kind.as_ref());
+        let list = rules(kind.as_ref());
+        let rules = Rules::compile(&list);
         let mut times: Vec<Duration> = (0..ROUNDS)
             .map(|_| {
                 let start = Instant::now();
@@ -70,14 +83,20 @@ fn main() {
                 start.elapsed()
             })
             .collect();
-        times.sort_unstable();
-        let (median, slowest) = (times[ROUNDS / 2], times[ROUNDS * 99 / 100]);
-        println!("{RULES} rules, {name}: median {median:?}, 99th percentile {slowest:?}");
-        is_slow |= median > LIMIT;
+        is_slow |= report(&format!("a link, {name}"), &mut times) > LIMIT;
+
+        let mut times: Vec<Duration> = (0..REVIEWS)
+            .map(|_| {
+                let start = Instant::now();
+                assert!(review(black_box(&list), Key::Fn, |_| None).is_empty());
+                start.elapsed()
+            })
+            .collect();
+        is_slow |= report(&format!("the checks, {name}"), &mut times) > REVIEW_LIMIT;
     }
     // Only an optimized build says something about the requirement.
     if is_slow && !cfg!(debug_assertions) {
-        eprintln!("slower than {LIMIT:?}");
+        eprintln!("slower than {LIMIT:?} for a link or {REVIEW_LIMIT:?} for the checks");
         std::process::exit(1);
     }
 }

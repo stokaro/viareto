@@ -130,7 +130,10 @@ const MAP: &[(&str, Shown)] = &[
             &["sources", "source-add", "source-identity", "source-unsure"],
         )]),
     ),
-    ("rules.airdrop", At(&[(RuleEditor, &["airdrop"])])),
+    (
+        "rules.airdrop",
+        At(&[(RuleEditor, &["matcher/4/kind", "matcher/4/value"])]),
+    ),
     (
         "rules.order",
         At(&[(Settings, &["rule-list"]), (RuleEditor, &["position"])]),
