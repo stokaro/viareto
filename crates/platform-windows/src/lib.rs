@@ -16,6 +16,7 @@
 //! builds everywhere.
 #![cfg(windows)]
 
+mod choices;
 mod dialog;
 mod field;
 mod form;

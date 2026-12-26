@@ -6,6 +6,7 @@ use adw::prelude::*;
 use gtk::{Align, pango};
 use viareto_ui_model::{Change, Check, Key, Spot, Surface, Waiting, WaitingLink};
 
+use crate::choices::comes_into_view;
 use crate::field::{Buttons, has_focus, label, name, scaled};
 use crate::shell::change;
 
@@ -128,12 +129,7 @@ impl Links {
     /// Where the list has to stand so that this line is in view. `None` when it
     /// is.
     pub fn scrolls_to(&self, line: usize) -> Option<(gtk::Adjustment, f64)> {
-        let place = self.scroll.vadjustment();
-        let height = f64::from(self.line());
-        let top = line as f64 * height;
-        let (value, page) = (place.value(), place.page_size());
-        let to = value.min(top).max(top + height - page);
-        ((to - value).abs() > 0.5).then_some((place, to))
+        comes_into_view(&self.scroll, line, self.line())
     }
 
     pub fn check(&self, at: usize) -> Option<gtk::CheckButton> {
@@ -188,11 +184,11 @@ impl Line {
     }
 }
 
-fn check_box(surface: Surface, key: &Key) -> gtk::CheckButton {
+pub fn check_box(surface: Surface, key: &Key) -> gtk::CheckButton {
     let check = gtk::CheckButton::new();
     name(&check, key);
-    let key = key.clone();
     check.connect_toggled(move |check| {
+        let key = Key::from(check.widget_name().as_str());
         // Some of the links were checked, and now all of them are.
         check.set_inconsistent(false);
         change(surface, &key, Change::Switched(check.is_active()));
@@ -202,7 +198,7 @@ fn check_box(surface: Surface, key: &Key) -> gtk::CheckButton {
 
 /// Shows whether it is checked. Nothing hears of it, because the picker has
 /// no question in this moment.
-fn set(button: &gtk::CheckButton, check: &Check) {
+pub fn set(button: &gtk::CheckButton, check: &Check) {
     button.set_active(check.on == Some(true));
     button.set_inconsistent(check.on.is_none());
 }

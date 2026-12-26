@@ -199,6 +199,12 @@ impl Audit {
             }
             self.menu(&entry.menu);
         }
+        if let Some(filter) = &picker.filter {
+            self.label(&filter.label, "the field that finds a browser");
+        }
+        if let Some(always) = &picker.always {
+            self.label(&always.check.label, "the check box for a rule");
+        }
         for held in &picker.held {
             self.label(&held.label, format!("the held key {:?}", held.modifier));
         }

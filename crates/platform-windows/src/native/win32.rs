@@ -1,5 +1,7 @@
 //! The keyboard, the screens and the place of a window.
 
+use std::time::Duration;
+
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
@@ -13,12 +15,13 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_MOUSE, MAPVK_VK_TO_CHAR,
-    MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, SendInput,
+    GetAsyncKeyState, GetDoubleClickTime, GetKeyState, GetKeyboardLayout, INPUT, INPUT_MOUSE,
+    MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, LWA_ALPHA, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WSF_VISIBLE,
+    GWL_EXSTYLE, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, LWA_ALPHA, SM_CXDOUBLECLK,
+    SM_CYDOUBLECLK, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WSF_VISIBLE,
 };
 use windows_core::BOOL;
 
@@ -74,6 +77,21 @@ pub fn pointer() -> (i32, i32) {
     // SAFETY: the point is ours.
     let _ = unsafe { GetCursorPos(&raw mut point) };
     (point.x, point.y)
+}
+
+/// How much time two clicks of a double click may have between them, and how
+/// far the pointer may move then.
+pub fn double_click() -> (Duration, f64) {
+    // SAFETY: the functions take no pointers.
+    let (time, width, height) = unsafe {
+        (
+            GetDoubleClickTime(),
+            GetSystemMetrics(SM_CXDOUBLECLK),
+            GetSystemMetrics(SM_CYDOUBLECLK),
+        )
+    };
+    let distance = f64::from(width.max(height));
+    (Duration::from_millis(time.into()), distance)
 }
 
 /// The screen at this point, or the next one.

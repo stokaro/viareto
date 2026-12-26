@@ -36,6 +36,7 @@ mod mac {
     const RIGHT: u16 = 124;
     const LEFT: u16 = 123;
     const DOWN: u16 = 125;
+    const UP: u16 = 126;
     const F5: u16 = 96;
 
     struct Bench {
@@ -113,13 +114,13 @@ mod mac {
         assert_eq!(bench.key(RIGHT, "\u{f703}", &[]), []);
         assert_eq!(bench.key(SPACE, " ", &[]), pressed("chrome:work", &[]));
         // The focus goes around at the end.
-        bench.key(TAB, "\t", &[Modifier::Control]);
-        assert_eq!(bench.probe.labels().1.as_deref(), Some("Firefox"));
+        bench.key(RIGHT, "\u{f703}", &[]);
+        assert_eq!(bench.focus(), "Firefox");
         bench.key(LEFT, "\u{f702}", &[]);
-        assert_eq!(
-            bench.probe.labels().1.as_deref(),
-            Some("Chrome, profile Work")
-        );
+        assert_eq!(bench.focus(), "Chrome, profile Work");
+        // After the last entry Tab goes on to what is below.
+        bench.key(TAB, "\t", &[Modifier::Control]);
+        assert_eq!(bench.focus(), "always");
         assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("dismissed", &[]));
 
         let command = [Modifier::Command];
@@ -138,26 +139,192 @@ mod mac {
 
     fn held_keys_explain_themselves(bench: &mut Bench) {
         bench.picker(|_| {});
-        assert_eq!(bench.probe.line(), ("2 links".to_owned(), false));
+        let link = "links.example/page?id=1";
+        assert_eq!(bench.probe.line(), (link.to_owned(), 2));
+        assert_eq!(bench.probe.link(), None);
         let is_in_the_middle = |bench: &Bench| bench.probe.line_offset().abs() <= 1.0;
         assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
         let (_, size) = bench.probe.layout();
         bench.probe.hold(&[Modifier::Command]);
         assert_eq!(bench.probe.line().0, "Opens in the background");
-        bench.probe.hold(&[Modifier::Alt]);
-        assert_eq!(
-            bench.probe.line(),
-            ("Copy or share the link".to_owned(), true)
-        );
         bench.wait();
-        // The buttons are beside it, in a panel of the same size.
-        assert!(bench.probe.line_offset() < -10.0);
+        // The panel keeps its size, and the buttons are always there.
         assert_eq!(bench.probe.layout().1, size);
-        bench.probe.hold(&[]);
-        assert_eq!(bench.probe.line(), ("2 links".to_owned(), false));
-        bench.wait();
         assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
+        bench.probe.hold(&[]);
+        assert_eq!(bench.probe.line(), (link.to_owned(), 2));
+        bench.wait();
         assert_eq!(bench.probe.layout().1, size);
+
+        // The link stays when there is something else to say.
+        bench.redraw(|picker| {
+            picker.note = Some((viareto_ui_model::Tone::Plain, "It says more".into()));
+        });
+        assert_eq!(bench.probe.line().0, "It says more");
+        assert_eq!(bench.probe.link().as_deref(), Some(link));
+    }
+
+    fn the_pointer_marks_an_entry(bench: &mut Bench) {
+        bench.picker(|_| {});
+        let marked = |bench: &Bench| bench.probe.marked().expect("an entry has the mark");
+        assert_eq!(marked(bench), "Firefox");
+        bench.probe.point_at("Chrome, profile Work");
+        assert_eq!(marked(bench), "Chrome, profile Work");
+        assert_eq!(bench.focus(), "Chrome, profile Work");
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("chrome:work", &[]));
+        // The keys go on from there.
+        bench.key(RIGHT, "\u{f703}", &[]);
+        assert_eq!(marked(bench), "Firefox");
+        // The field and the check box keep the keyboard.
+        bench.probe.key(13, "w", &[], false);
+        assert_eq!(bench.changes(), typed("w"));
+        assert_eq!(bench.focus(), "filter");
+        bench.probe.point_at("Chrome, profile Work");
+        assert_eq!(marked(bench), "Chrome, profile Work");
+        assert_eq!(bench.focus(), "filter");
+    }
+
+    fn a_double_click_on_a_link_chooses_nothing(bench: &mut Bench) {
+        bench.picker(|_| {});
+        assert!(bench.probe.is_second_click(0.0));
+        assert!(!bench.probe.is_second_click(30.0));
+        // A new window counts from the start.
+        bench.probe.wait(Duration::from_millis(1500));
+        assert!(!bench.probe.is_second_click(0.0));
+        bench.picker(|_| {});
+        assert!(bench.probe.is_second_click(0.0));
+    }
+
+    /// What the application does for a text: it leaves the entries with it.
+    fn found(bench: &mut Bench, all: &Picker, words: &str) {
+        bench.redraw(|picker| {
+            let entries = all.entries.iter();
+            let entries = entries.filter(|entry| entry.label.to_lowercase().contains(words));
+            picker.entries = entries.cloned().collect();
+            for (at, entry) in picker.entries.iter_mut().enumerate() {
+                entry.digit = char::from_digit(at as u32 + 1, 10);
+            }
+            picker.focus = picker.entries.first().map(|entry| entry.key.clone());
+            if let Some(filter) = &mut picker.filter {
+                words.clone_into(&mut filter.text);
+            }
+        });
+    }
+
+    fn typed(words: &str) -> Vec<(String, Change)> {
+        vec![("filter".to_owned(), Change::Typed(words.to_owned()))]
+    }
+
+    fn a_browser_is_found_by_typing(bench: &mut Bench) {
+        let Content::Picker(row) = samples::content(Surface::Picker) else {
+            unreachable!("the sample of the picker is a picker");
+        };
+        for (all, stays) in [(row, false), (samples::list(), true)] {
+            let shown = all.clone();
+            bench.picker(|picker| *picker = shown);
+            assert_eq!(bench.probe.search().is_some(), stays);
+            // A key that belongs to nothing else goes into the field.
+            bench.probe.key(13, "w", &[], false);
+            assert_eq!(bench.changes(), typed("w"));
+            assert_eq!(bench.focus(), "filter");
+            let (_, size) = bench.probe.layout();
+            // The answer takes a moment, and Return waits for it.
+            assert_eq!(bench.key(RETURN, "\r", &[]), []);
+            found(bench, &all, "w");
+            let first = bench.probe.marked().expect("a find");
+            assert!(first.to_lowercase().contains('w'), "{first}");
+            assert_eq!(bench.probe.layout().1, size, "the panel keeps its size");
+            let picker = match &bench.screen.as_ref().unwrap().frame().content {
+                Content::Picker(picker) => picker.clone(),
+                _ => unreachable!("the picker is open"),
+            };
+            let key = picker.entries[0].key.to_string();
+            assert_eq!(bench.used(), pressed(&key, &[]));
+            // The letter of an entry is a letter in the field, and a digit
+            // chooses there too.
+            bench.probe.key(3, "f", &[], false);
+            assert_eq!(bench.changes(), typed("wf"));
+            found(bench, &all, "wf");
+            assert_eq!(bench.probe.marked(), None);
+            assert_eq!(bench.key(RETURN, "\r", &[]), []);
+            bench.probe.key(51, "\u{7f}", &[], false);
+            assert_eq!(bench.changes(), typed("w"));
+            found(bench, &all, "w");
+            assert_eq!(bench.key(18, "1", &[Modifier::Shift]), pressed(&key, &[]));
+            // Escape empties the field, and then closes the panel.
+            bench.probe.key(ESCAPE, "\u{1b}", &[], false);
+            assert_eq!(bench.changes(), typed(""));
+            found(bench, &all, "");
+            assert_eq!(bench.probe.search().is_some(), stays);
+            assert_ne!(bench.focus(), "filter");
+            assert_eq!(bench.key(3, "f", &[]), pressed("firefox", &[]));
+            assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("dismissed", &[]));
+        }
+    }
+
+    fn the_check_box_makes_a_rule_of_the_choice(bench: &mut Bench) {
+        let switched = |on| vec![("always".to_owned(), Change::Switched(on))];
+        bench.picker(|_| {});
+        let label = "Always use my choice for links.example";
+        let always = (label.to_owned(), false, String::new());
+        assert_eq!(bench.probe.always(), Some(always));
+        bench.probe.click_always();
+        assert_eq!(bench.changes(), switched(true));
+        assert!(bench.probe.always().unwrap().1);
+        // The keyboard gets there below the entries, and Return still opens
+        // the marked one.
+        bench.key(DOWN, "\u{f701}", &[]);
+        assert_eq!(bench.focus(), "always");
+        bench.redraw(|picker| {
+            let always = picker.always.as_mut().expect("a site");
+            always.check.on = Some(true);
+            always.detail = Some("A rule opens it in Firefox".into());
+        });
+        assert_eq!(
+            bench.probe.always().unwrap().2,
+            "A rule opens it in Firefox"
+        );
+        bench.probe.key(SPACE, " ", &[], false);
+        assert_eq!(bench.changes(), switched(false));
+        assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        // Links to several sites have no rule in common.
+        bench.redraw(|picker| picker.always = None);
+        assert_eq!(bench.probe.always(), None);
+        assert_eq!(bench.focus(), "Firefox");
+    }
+
+    fn a_long_list_of_browsers_scrolls(bench: &mut Bench) {
+        let mut picker = samples::list();
+        let last = picker.entries.last().expect("an entry").clone();
+        assert!(picker.entries.len() >= 15);
+        let shown = picker.clone();
+        bench.picker(|picker| *picker = shown);
+        let [_, _, all] = bench.probe.choices_scrolled().expect("a list");
+        let line = all / picker.entries.len() as f64;
+        assert!(
+            line * 15.0 <= 620.0,
+            "fifteen fit on a common display: {line}"
+        );
+        for at in 100..160 {
+            picker.entries.push(viareto_ui_model::PickerEntry {
+                key: format!("chrome:{at}").as_str().into(),
+                label: format!("Profile {at}"),
+                ..last.clone()
+            });
+        }
+        bench.picker(|new| *new = picker);
+        let [top, shown, all] = bench.probe.choices_scrolled().expect("a list");
+        assert!(top == 0.0 && shown < all, "{top}, {shown} of {all}");
+        bench.key(LEFT, "\u{f702}", &[]);
+        assert_eq!(bench.probe.marked().as_deref(), Some("Profile 159"));
+        let [top, shown, all] = bench.probe.choices_scrolled().expect("a list");
+        assert!((top + shown - all).abs() <= 1.0, "{top}, {shown} of {all}");
+        bench.key(DOWN, "\u{f701}", &[]);
+        assert_eq!(bench.focus(), "always");
+        bench.key(UP, "\u{f700}", &[]);
+        bench.key(RIGHT, "\u{f703}", &[]);
+        assert_eq!(bench.probe.choices_scrolled().unwrap()[0], 0.0);
     }
 
     fn the_mouse_and_the_context_menu_choose(bench: &mut Bench) {
@@ -325,9 +492,12 @@ mod mac {
         let Content::Picker(sample) = samples::content(Surface::Picker) else {
             unreachable!("the sample of the picker is a picker");
         };
-        let (_, note) = sample.note.expect("the sample has a note");
+        // The link has a line of its own, and nothing is marked.
+        assert_eq!(bench.probe.link().as_deref(), sample.link_text());
+        assert_eq!(bench.probe.marked(), None);
         bench.redraw(|picker| picker.quiet = None);
-        assert_eq!(bench.probe.line().0, note);
+        assert_eq!(Some(&*bench.probe.line().0), sample.link_text());
+        assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
     }
 
     fn a_further_link_replaces_no_control(bench: &mut Bench) {
@@ -1392,11 +1562,24 @@ mod mac {
                 println!("{}", file.display());
             }
         }
-        for part in ["", "quiet-"] {
-            bench.picker(|picker| {
-                six(picker);
-                if !part.is_empty() {
-                    picker.quiet = Some("Click here to use the keys".into());
+        for part in ["", "quiet-", "names-", "found-"] {
+            bench.picker(|picker| match part {
+                "names-" | "found-" => {
+                    let list = if part == "names-" {
+                        samples::list()
+                    } else {
+                        samples::filtered()
+                    };
+                    *picker = list;
+                    for entry in &mut picker.entries {
+                        entry.icon = app.clone();
+                    }
+                }
+                _ => {
+                    six(picker);
+                    if !part.is_empty() {
+                        picker.quiet = Some("Click here to use the keys".into());
+                    }
                 }
             });
             for (look, dark) in [("light", false), ("dark", true)] {
@@ -1487,6 +1670,20 @@ mod mac {
             ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
             ("a_quiet_picker_says_so", a_quiet_picker_says_so),
+            ("the_pointer_marks_an_entry", the_pointer_marks_an_entry),
+            (
+                "a_double_click_on_a_link_chooses_nothing",
+                a_double_click_on_a_link_chooses_nothing,
+            ),
+            ("a_browser_is_found_by_typing", a_browser_is_found_by_typing),
+            (
+                "the_check_box_makes_a_rule_of_the_choice",
+                the_check_box_makes_a_rule_of_the_choice,
+            ),
+            (
+                "a_long_list_of_browsers_scrolls",
+                a_long_list_of_browsers_scrolls,
+            ),
             (
                 "a_further_link_replaces_no_control",
                 a_further_link_replaces_no_control,

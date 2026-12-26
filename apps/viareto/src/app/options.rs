@@ -16,7 +16,7 @@ use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
-use viareto_core::settings::{IconSize, Level, Settings, TrayIcon, Use};
+use viareto_core::settings::{IconSize, Layout, Level, Settings, TrayIcon, Use};
 use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::target::{AppId, Browser, ProfilesUnknown, Target};
 use viareto_ui_model::{
@@ -59,6 +59,8 @@ const ALTERNATIVE_KEY: &str = "alternative-key";
 const START_AT_LOGIN: &str = "start-at-login";
 const TRAY_STYLE: &str = "tray-style";
 const ICON_SIZE: &str = "icon-size";
+const LAYOUT: &str = "layout";
+const NAMES: &str = "names";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
 const FOR_EXTENSION: &str = "for-extension";
@@ -108,7 +110,7 @@ struct Toggle {
 
 const MUSIC: &str = "Links to songs and albums of Spotify, Apple Music, Tidal and Deezer, and to songs of YouTube Music, become links to song.link, a site of another company. Nothing is sent for this.";
 
-const TOGGLES: [Toggle; 17] = [
+const TOGGLES: [Toggle; 18] = [
     Toggle {
         page: NOTICES,
         feature: "routing.notices",
@@ -136,7 +138,7 @@ const TOGGLES: [Toggle; 17] = [
     Toggle {
         page: PICKER,
         feature: "picker.appearance",
-        key: "names",
+        key: NAMES,
         label: "Show names",
         help: None,
         words: &["title", "label"],
@@ -162,6 +164,18 @@ const TOGGLES: [Toggle; 17] = [
         words: &["badge", "avatar", "initials"],
         get: |settings| settings.picker.badges,
         set: |settings, on| settings.picker.badges = on,
+    },
+    Toggle {
+        page: PICKER,
+        feature: "picker.last-choice",
+        key: "last-choice",
+        label: "Mark the last choice for a site",
+        help: Some(
+            "Return opens it. Viareto stores the sites and the choices until you turn this off or clear the history.",
+        ),
+        words: &["remember", "previous", "recent"],
+        get: |settings| settings.picker.last_choice,
+        set: |settings, on| settings.picker.last_choice = on,
     },
     Toggle {
         page: PICKER,
@@ -1230,6 +1244,21 @@ pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
 fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> {
     let sizes = [IconSize::Small, IconSize::Medium, IconSize::Large];
     let mut rows = Vec::new();
+    if is_built("picker.list-layout", platform) {
+        let layouts = [Layout::Row, Layout::List];
+        let layouts = layouts.map(|layout| Choice::new(layout_key(layout), layout_name(layout)));
+        rows.push(
+            Row::new(
+                LAYOUT,
+                "Layout",
+                Control::Choice {
+                    options: layouts.to_vec(),
+                    chosen: Some(layout_key(settings.picker.layout).into()),
+                },
+            )
+            .words(&["row", "list", "vertical", "horizontal"]),
+        );
+    }
     if is_built("picker.appearance", platform) {
         rows.push(Row::new(
             ICON_SIZE,
@@ -1243,6 +1272,12 @@ fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> 
         ));
     }
     rows.extend(toggles(PICKER, settings, platform));
+    for row in &mut rows {
+        // A list is nothing but names.
+        if row.key.as_str() == NAMES {
+            row.enabled = settings.picker.layout == Layout::Row;
+        }
+    }
     if seen.keys_unknown.is_some() {
         for row in &mut rows {
             if row.key.as_str() == FOR_EXTENSION {
@@ -1651,6 +1686,20 @@ const fn style_name(style: TrayIcon) -> &'static str {
     }
 }
 
+const fn layout_key(layout: Layout) -> &'static str {
+    match layout {
+        Layout::Row => "row",
+        Layout::List => "list",
+    }
+}
+
+const fn layout_name(layout: Layout) -> &'static str {
+    match layout {
+        Layout::Row => "Icons in a row",
+        Layout::List => "List of names",
+    }
+}
+
 const fn size_key(size: IconSize) -> &'static str {
     match size {
         IconSize::Small => "small",
@@ -1742,6 +1791,12 @@ fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
             .find(|level| level_key(*level) == chosen.as_str())
             .map_or(Wish::Nothing, |level| {
                 change(move |settings| settings.notices.links = level)
+            }),
+        LAYOUT => [Layout::Row, Layout::List]
+            .into_iter()
+            .find(|layout| layout_key(*layout) == chosen.as_str())
+            .map_or(Wish::Nothing, |layout| {
+                change(move |settings| settings.picker.layout = layout)
             }),
         ICON_SIZE => [IconSize::Small, IconSize::Medium, IconSize::Large]
             .into_iter()

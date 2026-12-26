@@ -68,7 +68,7 @@ fn fill(field: &AutoSuggestBox, lines: Vec<ListViewItem>) -> Result<()> {
 }
 
 /// The field that the control has inside.
-fn inner(part: &DependencyObject) -> Option<TextBox> {
+pub fn inner(part: &DependencyObject) -> Option<TextBox> {
     if let Ok(field) = part.cast() {
         return Some(field);
     }

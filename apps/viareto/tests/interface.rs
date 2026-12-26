@@ -393,14 +393,7 @@ fn the_picker_names_the_links_and_the_held_keys() {
         panic!("the picker is described as one");
     };
     assert!(picker.link.is_some());
-    assert!(picker.note.is_some());
-    assert!(picker.held.iter().any(|held| held.shows_actions));
-    assert!(
-        picker
-            .held
-            .iter()
-            .filter(|held| !held.shows_actions)
-            .count()
-            >= 2
-    );
+    assert!(samples::waiting().note.is_some());
+    assert!(picker.held.len() >= 2);
+    assert!(picker.actions.len() >= 2);
 }

@@ -22,6 +22,7 @@
 #![allow(unsafe_code)]
 
 mod alert;
+mod choices;
 mod commands;
 mod controls;
 mod events;

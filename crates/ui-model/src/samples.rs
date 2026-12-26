@@ -8,11 +8,11 @@
 use std::path::PathBuf;
 
 use crate::{
-    Alert, Badge, Button, ButtonLook, ButtonRole, Cell, Check, Choice, Column, Command, Content,
-    Control, Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items,
-    Key, KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder,
-    Room, Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField,
-    TextKind, Time, Tone, Tray, Waiting, WaitingLink,
+    Alert, Always, Badge, Button, ButtonLook, ButtonRole, Cell, Check, Choice, Column, Command,
+    Content, Control, Dialog, Entry, FileDialog, FileKind, FileUse, Filter, Form, Group, Held,
+    Icon, Item, Items, Key, KeyName, Layout, Modifier, Page, Picker, PickerAction, PickerEntry,
+    Record, Recorder, Reorder, Room, Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface,
+    Symbol, Table, TextField, TextKind, Time, Tone, Tray, Waiting, WaitingLink,
 };
 
 /// The sample of a surface.
@@ -370,6 +370,7 @@ fn picker() -> Picker {
         PickerEntry {
             key: key.into(),
             name: name.into(),
+            detail: None,
             label: label.into(),
             icon: app(icon),
             badge: None,
@@ -390,33 +391,44 @@ fn picker() -> Picker {
     let mut firefox = entry("firefox", "Firefox", "Firefox", "firefox", '1');
     firefox.letter = Some('f');
     let mut work = entry("chrome:work", "Work", "Chrome, profile Work", "chrome", '2');
+    work.detail = Some("Chrome".into());
     work.badge = Some(Badge::Picture(Icon::File("/profiles/work.png".into())));
     let link = "https://links.example/page?id=1";
     Picker {
         label: "Open the link in".into(),
         link: Some(link.into()),
         waiting: None,
-        note: Some((Tone::Plain, "2 links".into())),
+        note: None,
         quiet: None,
+        layout: Layout::Row,
+        filter: Some(Filter {
+            key: "filter".into(),
+            label: "Find a browser".into(),
+            text: String::new(),
+            stays: false,
+            all: 2,
+            found: None,
+        }),
         entries: vec![firefox, work],
         focus: Some("firefox".into()),
         icon_size: Size::Medium,
         show_names: true,
+        always: Some(Always {
+            check: Check {
+                key: "always".into(),
+                label: "Always use my choice for links.example".into(),
+                on: Some(false),
+            },
+            detail: None,
+        }),
         held: vec![
             Held {
                 modifier: Modifier::Command,
                 label: "Opens in the background".into(),
-                shows_actions: false,
             },
             Held {
                 modifier: Modifier::Shift,
                 label: "Also creates a rule for links.example".into(),
-                shows_actions: false,
-            },
-            Held {
-                modifier: Modifier::Alt,
-                label: "Copy or share the link".into(),
-                shows_actions: true,
             },
         ],
         actions: vec![
@@ -435,6 +447,74 @@ fn picker() -> Picker {
             },
         ],
     }
+}
+
+/// The picker as a list, for somebody with many profiles.
+pub fn list() -> Picker {
+    let mut picker = picker();
+    let [firefox, work] = [&picker.entries[0], &picker.entries[1]].map(Clone::clone);
+    let profile = |at: usize, name: &str| {
+        let key = format!("chrome:{at}");
+        PickerEntry {
+            key: key.as_str().into(),
+            name: name.into(),
+            label: format!("Chrome, profile {name}"),
+            badge: None,
+            digit: None,
+            menu: vec![Command::new(Key::from(key.as_str()).part("rule"), "Always").into()],
+            ..work.clone()
+        }
+    };
+    let names = [
+        "Accounting",
+        "Client: Northwind Traders",
+        "Client: Tailspin Toys",
+        "Conference",
+        "Demo",
+        "Family",
+        "Home",
+        "Marketing",
+        "On Call",
+        "Research",
+        "School",
+        "Shopping",
+        "Staging",
+        "Support",
+        "Travel",
+        "Volunteers",
+    ];
+    let more = names.iter().enumerate().map(|(at, name)| profile(at, name));
+    picker.entries = [firefox, work.clone()].into_iter().chain(more).collect();
+    for (at, entry) in picker.entries.iter_mut().enumerate().take(9) {
+        entry.digit = char::from_digit(at as u32 + 1, 10);
+    }
+    picker.layout = Layout::List;
+    picker.filter = picker.filter.map(|filter| Filter {
+        stays: true,
+        all: picker.entries.len(),
+        ..filter
+    });
+    picker.always = picker.always.map(|always| Always {
+        detail: Some("A rule opens it in Firefox".into()),
+        ..always
+    });
+    picker
+}
+
+/// The same after the user has typed a part of a name.
+pub fn filtered() -> Picker {
+    let mut picker = list();
+    picker.entries.retain(|entry| entry.name.contains("Client"));
+    for (at, entry) in picker.entries.iter_mut().enumerate() {
+        entry.digit = char::from_digit(at as u32 + 1, 10);
+    }
+    picker.focus = Some(picker.entries[0].key.clone());
+    picker.filter = picker.filter.map(|filter| Filter {
+        text: "cli".into(),
+        found: Some("2 of 18 found".into()),
+        ..filter
+    });
+    picker
 }
 
 /// The picker with links that came while nobody was there.
@@ -482,6 +562,7 @@ pub fn waiting() -> Picker {
             ],
         }),
         note: Some((Tone::Secondary, "Opens 3 of 4 links".into())),
+        always: None,
         ..picker()
     }
 }
