@@ -178,6 +178,7 @@ mod tests {
             name: "Firefox".to_owned(),
             source: Source::Unknown("nobody said".to_owned()),
             by: Reason::Primary,
+            picked: None,
             problem: None,
         }
     }

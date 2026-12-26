@@ -7,10 +7,14 @@ use std::error::Error;
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection as _;
 use x11rb::properties::WmClass;
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, Window,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
+    Window,
 };
 use x11rb::rust_connection::RustConnection;
+
+use super::windows::Owner;
 
 x11rb::atom_manager! {
     Names: NamesCookie {
@@ -80,28 +84,88 @@ fn title(window: Window) -> Result<String, Box<dyn Error>> {
 
 /// The window that has the focus, as the window manager says.
 pub fn active() -> Option<Active> {
-    active_window().ok().flatten()
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots[screen].root;
+    let names = Names::new(&connection).ok()?.reply().ok()?;
+    active_window(&connection, root, names).ok().flatten()
 }
 
-fn active_window() -> Result<Option<Active>, Box<dyn Error>> {
-    let (connection, screen) = x11rb::connect(None)?;
-    let root = connection.setup().roots[screen].root;
-    let names = Names::new(&connection)?.reply()?;
+fn active_window(
+    connection: &RustConnection,
+    root: Window,
+    names: Names,
+) -> Result<Option<Active>, Box<dyn Error>> {
     let what = names._NET_ACTIVE_WINDOW;
-    let window = list(&connection, root, what, AtomEnum::WINDOW)?;
+    let window = list(connection, root, what, AtomEnum::WINDOW)?;
     let Some(window) = window.first().copied().filter(|window| *window != 0) else {
         return Ok(None);
     };
-    let Some(class) = WmClass::get(&connection, window)?.reply_unchecked()? else {
+    let Some(class) = WmClass::get(connection, window)?.reply_unchecked()? else {
         return Ok(None);
     };
-    let process = list(&connection, window, names._NET_WM_PID, AtomEnum::CARDINAL)?;
+    let process = list(connection, window, names._NET_WM_PID, AtomEnum::CARDINAL)?;
     Ok(Some(Active {
         window,
         instance: class.instance().to_owned(),
         class: class.class().to_owned(),
         process: process.first().copied(),
     }))
+}
+
+/// The owners of all windows that the window manager has, on every desktop.
+/// `None` when there is no window manager to ask.
+pub fn owners() -> Option<Vec<Owner>> {
+    all_owners().ok().flatten()
+}
+
+fn all_owners() -> Result<Option<Vec<Owner>>, Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let names = Names::new(&connection)?.reply()?;
+    let can = list(&connection, root, names._NET_SUPPORTED, AtomEnum::ATOM)?;
+    if !can.contains(&names._NET_CLIENT_LIST_STACKING) {
+        return Ok(None);
+    }
+    let order = names._NET_CLIENT_LIST_STACKING;
+    let windows = list(&connection, root, order, AtomEnum::WINDOW)?;
+    let owner = |window: Window| {
+        // A window can close at any time.
+        let class = WmClass::get(&connection, window).ok()?;
+        let class = class.reply_unchecked().ok()??;
+        Some(Owner::Class {
+            instance: class.instance().to_owned(),
+            class: class.class().to_owned(),
+        })
+    };
+    Ok(Some(windows.into_iter().filter_map(owner).collect()))
+}
+
+/// Tells whose window comes to the front, beginning with the one that is
+/// there. It returns when the X server is gone.
+pub fn watch(note: &dyn Fn(Owner)) -> Result<(), Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let names = Names::new(&connection)?.reply()?;
+    let changes = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+    connection
+        .change_window_attributes(root, &changes)?
+        .check()?;
+    loop {
+        // The window can be gone by now.
+        if let Ok(Some(active)) = active_window(&connection, root, names) {
+            note(Owner::Class {
+                instance: active.instance,
+                class: active.class,
+            });
+        }
+        loop {
+            if let Event::PropertyNotify(event) = connection.wait_for_event()?
+                && event.atom == names._NET_ACTIVE_WINDOW
+            {
+                break;
+            }
+        }
+    }
 }
 
 fn ask(classes: &[String]) -> Result<bool, Box<dyn Error>> {
@@ -146,7 +210,7 @@ fn list(
     Ok(reply.value32().into_iter().flatten().collect())
 }
 
-fn is_one_of(instance: &[u8], class: &[u8], classes: &[String]) -> bool {
+pub fn is_one_of(instance: &[u8], class: &[u8], classes: &[String]) -> bool {
     let is = |own: &[u8]| {
         classes
             .iter()

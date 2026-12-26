@@ -437,6 +437,7 @@ impl Settings {
             .chain(self.browsers.iter().map(|shown| &shown.target))
             .chain(self.rules.iter().map(|rule| &rule.target))
             .chain(of_services)
+            .flat_map(Target::with_parts)
     }
 
     /// Marks every automation as not confirmed, because the rules come from

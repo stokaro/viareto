@@ -26,6 +26,7 @@ mod registration;
 mod rules;
 mod script;
 mod services;
+mod several;
 mod shortcuts;
 #[cfg(test)]
 mod tests;
@@ -391,6 +392,8 @@ impl<S: Store> App<S> {
             }
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
+            // The ports of the system have it already.
+            Signal::CameForward(_) => {}
             Signal::Ending => self.leave(),
             Signal::Claimed(result) if self.gives_back => {
                 self.not_given = result.err();
@@ -508,6 +511,9 @@ impl<S: Store> App<S> {
     fn apps(&self) -> Vec<AppId> {
         let mut apps: Vec<AppId> = rules::apps(&self.settings().rules).cloned().collect();
         apps.extend(services::apps(self.settings()));
+        let settings = self.settings();
+        let own = settings.primary.iter().chain([&settings.alternative]);
+        apps.extend(own.flat_map(rules::apps_of).cloned());
         if let Some((window, _)) = &self.options {
             apps.extend(window.apps());
         }

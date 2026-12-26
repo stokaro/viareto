@@ -56,13 +56,17 @@ pub fn find<'a>(settings: &'a Settings, wanted: &Key, part: Option<&str>) -> Opt
 /// The apps that the rules name, beside browsers.
 pub fn apps(rules: &[Rule]) -> impl Iterator<Item = &AppId> {
     rules.iter().flat_map(|rule| {
-        let target = match &rule.target {
-            Target::App(target) => Some(&target.app),
-            _ => None,
-        };
         let sources = rule.sources.iter().chain(&rule.except.sources);
         let sources = sources.map(|source| &source.app);
-        target.into_iter().chain(sources)
+        apps_of(&rule.target).chain(sources)
+    })
+}
+
+/// The apps of a destination, beside browsers.
+pub fn apps_of(target: &Target) -> impl Iterator<Item = &AppId> {
+    target.with_parts().filter_map(|part| match part {
+        Target::App(target) => Some(&target.app),
+        _ => None,
     })
 }
 

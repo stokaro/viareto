@@ -11,6 +11,7 @@
 #![allow(unsafe_code)]
 
 pub mod clipboard;
+pub mod front;
 
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
@@ -37,9 +38,6 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Console::{
     AttachConsole, FreeConsole, GetConsoleProcessList, GetConsoleWindow,
-};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
@@ -194,6 +192,14 @@ fn shown() -> impl Iterator<Item = HWND> {
             && GetWindowTextLengthW(*window) > 0
             && GetWindow(*window, GW_OWNER).is_err()
     })
+}
+
+/// The programs that have a window, from the front to the back. Minimized
+/// windows and those on other desktops are in it.
+pub fn programs_with_window(is_desktop: &dyn Fn(&str) -> bool) -> Vec<Program> {
+    shown()
+        .filter_map(|window| program_of(window, is_desktop))
+        .collect()
 }
 
 /// The programs of the windows with the title of each, beginning with the one
@@ -487,35 +493,13 @@ pub fn is_session_locked() -> Option<bool> {
     }
 }
 
-/// The programs of every process this user may look at.
-pub fn running_programs() -> Vec<PathBuf> {
-    // SAFETY: the snapshot takes no pointers.
-    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return Vec::new();
-    };
-    let snapshot = Handle(snapshot);
-    let mut entry = PROCESSENTRY32W {
-        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a small structure"),
-        ..Default::default()
-    };
-    let mut programs = Vec::new();
-    // SAFETY: the entry is ours and has its size, here and below.
-    let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
-    while more {
-        programs.extend(program(entry.th32ProcessID));
-        // SAFETY: see above.
-        more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
-    }
-    programs
-}
-
 /// The process that started this program, if it still runs.
 pub fn parent_of_this() -> Option<u32> {
     parent(&open_process(std::process::id())?)
 }
 
-/// The process that started another one, if it still runs. The snapshot above
-/// has it too, but a snapshot takes some milliseconds, and a link waits.
+/// The process that started another one, if it still runs. A snapshot of all
+/// processes has it too, but that takes some milliseconds, and a link waits.
 fn parent(process: &Handle) -> Option<u32> {
     let mut about = PROCESS_BASIC_INFORMATION::default();
     let size = u32::try_from(size_of_val(&about)).expect("a small structure");

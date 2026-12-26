@@ -55,6 +55,41 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "routing.running-browser",
+        area: Area::Routing,
+        title: "Open in the browser that runs",
+        reference: "The primary browser, the alternative one and the destination of a rule can be the running browser: the first one of a list that has a window. The user chooses the list, its order, and where the link goes when none of them has a window. An entry can name a profile; Viareto does not guess which profile is in use. The log and the notice say why it was this browser.",
+        platforms: [
+            built(
+                "By the windows that the system lists. macOS 26 keeps a closed window of some browsers in that list, so such a browser counts until it quits",
+            ),
+            built("By the windows on the screen and in the task bar"),
+            built(
+                "By the windows on X11, on Plasma and on compositors with wlr-foreign-toplevel. GNOME under Wayland does not tell them, so a browser counts there while its program runs",
+            ),
+        ],
+    },
+    Feature {
+        key: "routing.last-used-browser",
+        area: Area::Routing,
+        title: "Open in the browser that was used last",
+        reference: "The same places can be the browser that was in front last, out of a list of the user. Viareto hears from the system which app comes to the front, keeps that in memory while it runs and writes it nowhere. Until one of the browsers was in front, the link goes where the user wants it in that case.",
+        platforms: [
+            built("The system reports each app that comes to the front"),
+            built("The system reports each window that comes to the front"),
+            built(
+                "The active window on X11 and on Plasma, and the activated one on compositors with wlr-foreign-toplevel. GNOME under Wayland does not tell it, and the settings do not offer it there",
+            ),
+        ],
+    },
+    Feature {
+        key: "routing.short-list",
+        area: Area::Routing,
+        title: "Ask with a short list",
+        reference: "The same places can be a list for the picker, which then shows only those browsers and apps in the order of the user. When only one of them is installed, it opens the link without a question.",
+        platforms: everywhere(shared(64)),
+    },
+    Feature {
         key: "picker.waiting-links",
         area: Area::Picker,
         title: "Answer all waiting links in one window",

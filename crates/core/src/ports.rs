@@ -418,8 +418,15 @@ pub trait HeldKeys {
 pub trait Session {
     fn is_locked(&self) -> Availability<bool>;
 
-    /// Which of these apps have a running process.
+    /// Which of these apps are open. A browser without a window can still
+    /// have processes, so where the system tells about windows, the app needs
+    /// one.
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>>;
+
+    /// Those of these apps that were in front since the application started,
+    /// the last one first. Only the application that stays running knows it,
+    /// and only on a system that tells which app comes to the front.
+    fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>>;
 }
 
 /// The system's clipboard.

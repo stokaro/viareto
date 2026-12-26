@@ -7,6 +7,7 @@
 //! whatever the settings say about notices.
 
 use viareto_core::event::Reason;
+use viareto_core::route::Picked;
 use viareto_core::settings::{Level, Settings};
 use viareto_core::went::{Kind, Trace, Went};
 use viareto_ui_model::{Alert, Button, ButtonRole, Command, Entry, Key, Notice, Submenu, Tone};
@@ -94,6 +95,20 @@ fn reason(by: &Reason, platform: Platform) -> Option<String> {
     }
 }
 
+/// The same, with why it was this one of several browsers.
+fn full_reason(link: &Went, platform: Platform) -> Option<String> {
+    let by = reason(&link.by, platform);
+    let asked = |picked: &&Picked| matches!(picked, Picked::Asked { .. });
+    let Some(picked) = link.picked.as_ref().filter(|picked| !asked(picked)) else {
+        return by;
+    };
+    Some(match by {
+        Some(by) if by.starts_with("because") => format!("{by} and {picked}"),
+        Some(by) => format!("{by}, because {picked}"),
+        None => format!("because {picked}"),
+    })
+}
+
 /// Each once, in the order in which they came first, with how often it came.
 fn counted<'a>(all: impl Iterator<Item = &'a str>) -> Vec<(&'a str, usize)> {
     let mut counted: Vec<(&str, usize)> = Vec::new();
@@ -121,7 +136,7 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
     let title = match links {
         [link] => {
             let address = link.address(full);
-            sentences.push(match reason(&link.by, platform) {
+            sentences.push(match full_reason(link, platform) {
                 Some(reason) => format!("{address}, {reason}."),
                 None => with_end(&address),
             });

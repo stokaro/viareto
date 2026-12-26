@@ -82,6 +82,13 @@ pub struct Decision {
     pub destination: Destination,
     pub options: OpenOptions,
     pub reason: Reason,
+    /// Why it is this one, when the destination of the settings names several
+    /// browsers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picked: Option<Picked>,
+    /// The browsers that the picker is about. Empty stands for all of them.
+    #[serde(skip)]
+    pub among: Vec<Choice>,
     /// What chose the destination. It stays when the link falls back.
     #[serde(skip)]
     by: Reason,
@@ -126,6 +133,8 @@ impl Decision {
             options: OpenOptions::default(),
             by: reason.clone(),
             reason,
+            picked: None,
+            among: Vec::new(),
             notices: Vec::new(),
             problem: None,
             fell_back: false,
@@ -137,6 +146,19 @@ impl Decision {
 
     pub fn source(&self) -> &Source {
         &self.source
+    }
+
+    /// Why the link goes there, in the words after "because".
+    pub fn because(&self) -> String {
+        because(&self.reason, self.picked.as_ref())
+    }
+
+    /// The user chose another place, or the link fell back to one.
+    fn redirect(&mut self, destination: Destination, reason: Reason) {
+        self.destination = destination;
+        self.reason = reason;
+        self.picked = None;
+        self.among = Vec::new();
     }
 
     /// What an automation gets to know.
@@ -184,6 +206,8 @@ pub struct Opened {
     pub source: Source,
     /// What chose the place, or the one that could not be used.
     pub by: Reason,
+    /// As in [`Decision`].
+    pub picked: Option<Picked>,
     /// What went wrong on the way.
     pub problem: Option<String>,
 }
@@ -235,28 +259,43 @@ pub struct Router<'a> {
 pub struct Resolved {
     pub destination: Destination,
     pub notice: Option<String>,
+    /// Why it is this one of several browsers.
+    pub picked: Option<Picked>,
+    /// The browsers that the picker is about. Empty stands for all of them.
+    pub among: Vec<Choice>,
+}
+
+impl Resolved {
+    fn plain(destination: Destination) -> Resolved {
+        Resolved {
+            destination,
+            notice: None,
+            picked: None,
+            among: Vec::new(),
+        }
+    }
 }
 
 /// The sentence for a target that [`resolve`] refuses.
 pub fn unusable(target: &Target, why: &str) -> String {
-    let name = target.label();
+    let name = match target.several() {
+        // The label is no name but a few words.
+        Some((way, _)) => way.title().to_owned(),
+        None => target.label(),
+    };
     format!("{name} cannot be used: {why}. The link opens in the primary browser.")
 }
 
 /// Finds a target on this machine, or says why no link can go there. `app`
-/// finds an app that is not in the list of browsers.
+/// finds an app that is not in the list of browsers. A target with several
+/// browsers needs the router, see [`usable`].
 pub fn resolve(
     target: &Target,
     browsers: &[Browser],
     app: impl FnOnce(&AppId) -> Option<App>,
 ) -> Result<Resolved, String> {
     let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
-    let found = |destination| {
-        Ok(Resolved {
-            destination,
-            notice: None,
-        })
-    };
+    let found = |destination| Ok(Resolved::plain(destination));
     let missing = || Err("it is not installed".to_owned());
     match target {
         Target::Browser(target) => {
@@ -276,13 +315,13 @@ pub fn resolve(
                 profile = None;
             }
             Ok(Resolved {
-                destination: Destination::Place {
+                notice,
+                ..Resolved::plain(Destination::Place {
                     place: Place::Browser {
                         browser: browser.clone(),
                         profile,
                     },
-                },
-                notice,
+                })
             })
         }
         Target::Private(target) => match find(&target.app) {
@@ -323,6 +362,9 @@ pub fn resolve(
         Target::Automation(automation) => found(Destination::Automation {
             automation: automation.clone(),
         }),
+        Target::Running(_) | Target::LastUsed(_) | Target::Shortlist(_) => {
+            Err("which browser it is depends on the moment".to_owned())
+        }
         Target::Unknown(_) => Err("this version of Viareto does not know it".to_owned()),
     }
 }
@@ -343,6 +385,8 @@ struct Choosing {
     options: OpenOptions,
     reason: Reason,
     by: Reason,
+    picked: Option<Picked>,
+    among: Vec<Choice>,
     notices: Vec<String>,
     problem: Option<String>,
     fell_back: bool,
@@ -506,6 +550,8 @@ impl Router<'_> {
             destination: chosen.destination,
             options: chosen.options,
             reason: chosen.reason,
+            picked: chosen.picked,
+            among: chosen.among,
             by: chosen.by,
             notices: chosen.notices,
             problem: chosen.problem,
@@ -649,7 +695,7 @@ impl Router<'_> {
             .with_title(arrival.title.clone());
         for position in [Position::BeforeApps, Position::AfterApps] {
             for (rule, hit) in self.rules.matching(&subject, position) {
-                let resolved = self.resolve(&rule.target, &arrival.browsers);
+                let resolved = self.resolve(&rule.target, arrival);
                 if let Ok(resolved) = &resolved
                     && returns(&resolved.destination, &request.source)
                 {
@@ -671,7 +717,8 @@ impl Router<'_> {
                     id: rule.id.clone(),
                     name: rule.name.clone(),
                 };
-                let mut chosen = self.settle(&rule.target, options, reason, arrival, trail);
+                let target = &rule.target;
+                let mut chosen = self.settle_as(target, resolved, options, reason, arrival, trail);
                 chosen.script.clone_from(&rule.script);
                 chosen.by_rule = true;
                 return chosen;
@@ -703,9 +750,7 @@ impl Router<'_> {
         options: OpenOptions,
         trail: Trail<'_>,
     ) -> Option<Choosing> {
-        let Arrival {
-            request, browsers, ..
-        } = arrival;
+        let request = arrival.request;
         for service in Service::of(link) {
             let skip = |why: &str| {
                 trail.report(|| EventKind::ServiceSkipped {
@@ -732,8 +777,11 @@ impl Router<'_> {
                 },
                 Use::Target(target) => target.clone(),
             };
-            let resolved = self.resolve(&target, browsers).ok();
-            let destination = resolved.map(|resolved| resolved.destination);
+            let resolved = self.resolve(&target, arrival);
+            let destination = resolved
+                .as_ref()
+                .ok()
+                .map(|found| found.destination.clone());
             if let Some(destination) = &destination
                 && returns(destination, &request.source)
             {
@@ -766,7 +814,7 @@ impl Router<'_> {
                 key: service.key.to_owned(),
                 name: service.name.to_owned(),
             };
-            let mut chosen = self.settle(&target, options, reason, arrival, trail);
+            let mut chosen = self.settle_as(&target, resolved, options, reason, arrival, trail);
             chosen.link = converted;
             chosen.by_rule = true;
             return Some(chosen);
@@ -784,10 +832,36 @@ impl Router<'_> {
         arrival: &Arrival<'_>,
         trail: Trail<'_>,
     ) -> Choosing {
+        let resolved = self.resolve(target, arrival);
+        self.settle_as(target, resolved, options, reason, arrival, trail)
+    }
+
+    /// The same for a target that has been looked for.
+    fn settle_as(
+        &self,
+        target: &Target,
+        resolved: Result<Resolved, String>,
+        options: OpenOptions,
+        reason: Reason,
+        arrival: &Arrival<'_>,
+        trail: Trail<'_>,
+    ) -> Choosing {
         let Arrival {
             request, browsers, ..
         } = arrival;
-        let error = match self.resolve(target, browsers) {
+        if let Ok(Resolved {
+            picked: Some(picked),
+            destination,
+            ..
+        }) = &resolved
+        {
+            trail.report(|| EventKind::Picked {
+                from: target.label(),
+                name: destination.name(),
+                why: picked.clone(),
+            });
+        }
+        let error = match resolved {
             Ok(resolved)
                 if returns(&resolved.destination, &request.source)
                     && !is_requested_browser(&reason, &resolved.destination) =>
@@ -805,10 +879,19 @@ impl Router<'_> {
             }
             Ok(Resolved {
                 destination: Destination::Prompt,
+                picked,
+                among,
                 ..
-            }) => return self.prompt(options, reason, arrival, trail),
+            }) => {
+                let mut chosen = self.prompt(options, reason, arrival, trail);
+                if chosen.destination == Destination::Prompt {
+                    (chosen.picked, chosen.among) = (picked, among);
+                }
+                return chosen;
+            }
             Ok(resolved) => {
                 let mut chosen = Choosing::plain(resolved.destination, options, reason);
+                chosen.picked = resolved.picked;
                 if let Some(notice) = resolved.notice {
                     trail.report(|| EventKind::OptionDropped {
                         option: "profile",
@@ -886,8 +969,21 @@ impl Router<'_> {
         Choosing::plain(Destination::Prompt, options, reason)
     }
 
-    fn resolve(&self, target: &Target, browsers: &[Browser]) -> Result<Resolved, String> {
-        resolve(target, browsers, |id| self.ports.catalog.app(id))
+    /// Finds the target for these links.
+    fn resolve(&self, target: &Target, arrival: &Arrival<'_>) -> Result<Resolved, String> {
+        self.resolve_for(target, &arrival.browsers, Some(&arrival.request.source))
+    }
+
+    fn resolve_for(
+        &self,
+        target: &Target,
+        browsers: &[Browser],
+        source: Option<&Source>,
+    ) -> Result<Resolved, String> {
+        match target.several() {
+            Some((way, several)) => self.pick(way, several, browsers, source),
+            None => resolve(target, browsers, |id| self.ports.catalog.app(id)),
+        }
     }
 
     /// The primary browser if it can be used, or the first shown browser.
@@ -901,7 +997,7 @@ impl Router<'_> {
             .settings
             .primary
             .as_ref()
-            .and_then(|primary| self.resolve(primary, browsers).ok());
+            .and_then(|primary| self.resolve_for(primary, browsers, Some(source)).ok());
         if let Some(Resolved {
             destination: Destination::Place { place },
             ..
@@ -975,6 +1071,17 @@ impl Router<'_> {
         self.start_in(place)
     }
 
+    /// What a destination of the settings stands for now, without a link.
+    pub fn destination(&self, target: &Target) -> Result<Destination, String> {
+        let browsers = self.ports.catalog.browsers();
+        let browsers =
+            browsers.map_err(|error| format!("The browsers cannot be listed: {error}"))?;
+        let resolved = self.resolve_for(target, &browsers, None);
+        Ok(resolved
+            .map_err(|why| format!("{}: {why}", target.label()))?
+            .destination)
+    }
+
     /// Starts a browser, a profile, a private window or an app without a link.
     pub fn start_in(&self, place: Place) -> Result<Place, String> {
         let options = OpenOptions::default();
@@ -1031,7 +1138,7 @@ impl Router<'_> {
     /// Opens the links of a question where the user chose.
     pub fn answer(&self, question: Question, chosen: &Target, mut options: OpenOptions) -> Report {
         let browsers = self.ports.catalog.browsers().unwrap_or_default();
-        let resolved = self.resolve(chosen, &browsers);
+        let resolved = self.resolve_for(chosen, &browsers, None);
         let decisions = question
             .decisions
             .into_iter()
@@ -1040,8 +1147,7 @@ impl Router<'_> {
                 options.background |= decision.options.background;
                 match &resolved {
                     Ok(resolved) if resolved.destination != Destination::Prompt => {
-                        decision.destination = resolved.destination.clone();
-                        decision.reason = Reason::Chosen;
+                        decision.redirect(resolved.destination.clone(), Reason::Chosen);
                         decision.problem.clone_from(&resolved.notice);
                         decision.notices.extend(resolved.notice.clone());
                     }
@@ -1057,12 +1163,9 @@ impl Router<'_> {
                         let problem = failure(&chosen.label(), &error);
                         decision.notices.push(and_instead(&problem, &destination));
                         decision.problem = Some(problem);
-                        decision.destination = destination;
                         decision.fell_back = true;
-                        decision.reason = Reason::Fallback {
-                            from: chosen.label(),
-                            error,
-                        };
+                        let from = chosen.label();
+                        decision.redirect(destination, Reason::Fallback { from, error });
                     }
                 }
                 decision.by = Reason::Chosen;
@@ -1091,17 +1194,14 @@ impl Router<'_> {
             .decisions
             .into_iter()
             .map(|mut decision| {
-                decision.destination = self
+                let destination = self
                     .fallback(&browsers, &decision.source, None)
                     .map_or_else(nowhere, |place| Destination::Place { place });
                 let problem = failure(&picker, WHY);
-                let notice = and_instead(&problem, &decision.destination);
-                decision.notices.push(notice);
+                decision.notices.push(and_instead(&problem, &destination));
                 decision.problem = Some(problem);
-                decision.reason = Reason::Fallback {
-                    from: picker.clone(),
-                    error: WHY.to_owned(),
-                };
+                let (from, error) = (picker.clone(), WHY.to_owned());
+                decision.redirect(destination, Reason::Fallback { from, error });
                 let trail = self.trail(decision.request, decision.index);
                 self.drop_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
@@ -1175,6 +1275,7 @@ impl Router<'_> {
                 name: name.clone(),
                 source: decision.source,
                 by: decision.by,
+                picked: decision.picked,
                 problem: decision.problem,
             });
         }
@@ -1207,12 +1308,9 @@ impl Router<'_> {
             .into_iter()
             .map(|mut decision| {
                 decision.link = decision.for_browser.clone();
-                decision.destination = destination.clone();
                 decision.options.new_window = false;
-                decision.reason = Reason::Fallback {
-                    from: name.clone(),
-                    error: error.clone(),
-                };
+                let (from, error) = (name.clone(), error.clone());
+                decision.redirect(destination.clone(), Reason::Fallback { from, error });
                 decision.problem = Some(problem.clone());
                 decision.fell_back = true;
                 let trail = self.trail(decision.request, decision.index);
@@ -1260,12 +1358,22 @@ impl Choosing {
             options,
             by: reason.clone(),
             reason,
+            picked: None,
+            among: Vec::new(),
             notices: Vec::new(),
             problem: None,
             fell_back: false,
             script: None,
             by_rule: false,
         }
+    }
+}
+
+/// The words after "because", for a place that several could have been.
+pub fn because(reason: &Reason, picked: Option<&Picked>) -> String {
+    match picked {
+        Some(picked) => format!("{reason}, and {picked}"),
+        None => reason.to_string(),
     }
 }
 
@@ -1356,5 +1464,8 @@ fn is_source(place: &Place, source: &Source) -> bool {
     })
 }
 
+mod several;
 #[cfg(test)]
 mod tests;
+
+pub use several::{Picked, usable};

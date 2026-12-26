@@ -76,8 +76,11 @@ Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) 
 | `app` | `app` |
 | `prompt` | none |
 | `automation` | `run`, `arguments`, `confirmed` |
+| `running`, `last-used`, `shortlist` | `among`, a list of destinations, and `otherwise`, a destination. [Rules](rules.md#one-of-several-browsers) has their meaning. Both can be left out, but a `shortlist` needs an entry in `among` |
 
 `picker.for_extension` shows the picker for every link of the [browser extension](browser-extension.md#asking-for-every-link-of-the-extension). It is off by default.
+
+`picker.running_only` leaves out the browsers without a window. Where the desktop does not tell the windows, a browser counts while its program runs.
 
 `tray.icon` is `outline`, `filled` or `primary-browser`. With `tray.hidden` there is no icon.
 

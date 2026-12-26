@@ -26,6 +26,9 @@ pub enum Signal {
     Opening(Surface),
     /// The user started the application while it runs.
     Reopened,
+    /// Another app has come to the front. Only the shell of macOS tells it,
+    /// because the system tells it to a program with windows only.
+    CameForward(String),
     /// The system or the user ends the program. It goes on until the
     /// application calls [`Shell::quit`].
     Ending,

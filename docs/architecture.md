@@ -167,6 +167,8 @@ What the user copies has a thread as well, while an [option](interface.md#the-cl
 
 A third thread waits for a change of the default browser. The application then looks who has the links, two seconds after the last change, because a system changes http and https one after the other. `viareto_core::role` compares that with what `memory.json` has from the last time, and so a change while Viareto did not run is found at the start. When the user gives the links away with Viareto itself or with `viareto-cli`, the memory says so first, and it is no loss.
 
+Another thread hears which window comes to the front, for the [browser that was used last](rules.md#one-of-several-browsers). It is in `viareto-system` and sleeps between the messages. On macOS these messages go to a program with a toolkit, so the shell passes them on. The owners of the last 64 windows are in memory and nowhere else. Under KWin a script of Viareto sends the messages. It is loaded again when KWin starts again, and goes away when Viareto ends.
+
 On Wayland the desktop [assigns the shortcuts](interface.md#the-shortcuts). A thread waits for its messages, and each question to it has a thread too, because the user may take minutes for the dialog.
 
 The application counts the jobs, and it ends only when each has answered. When the user quits, the links that wait for an answer are [written down](settings.md#the-waiting-links), and the picker asks about them at the next start. Only when that fails do they open in the primary browser.
@@ -188,7 +190,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Source app | The app a link came from, when the system can tell |
 | Window titles | The title of the window of the source app, whether the system tells it, and the question for the permission |
 | Keys | The modifier keys held at the click |
-| Session | Whether the screen is locked, which apps are running |
+| Session | Whether the screen is locked, which apps have a window, and which apps were in front, the last one first |
 | Clipboard | Read and replace the text on the clipboard |
 | Copies | See what the user copies and change it, with its other formats kept |
 | Desktop keys | Ask a desktop that assigns the keys itself for shortcuts that work in every app, and hear of each press. Only Wayland needs it; elsewhere the shell takes the keys from the system |

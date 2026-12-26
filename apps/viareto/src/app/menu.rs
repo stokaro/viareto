@@ -6,16 +6,15 @@ use viareto_core::choice::{self, Choice};
 use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
 use viareto_core::settings::{Settings, TrayIcon};
-use viareto_core::target::Target;
+use viareto_core::target::{Target, Way};
 use viareto_core::waiting::List;
 use viareto_core::went::Trace;
 use viareto_ui_model::{
     Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Submenu, Symbol, Tone, Tray,
 };
 
-use super::place;
 use super::registration::BECOME_DEFAULT;
-use super::went;
+use super::{place, several, went};
 use crate::work::Seen;
 
 pub const MESSAGES: &str = "messages";
@@ -30,6 +29,8 @@ pub const QUIT: &str = "quit";
 pub const CLOSE: &str = "close";
 const PRIMARY: &str = "primary";
 const ASK: &str = "primary/prompt";
+/// The primary browser, while it is one of several.
+const SEVERAL: &str = "primary/several";
 const START: &str = "start";
 
 /// The modifier of the menu's shortcuts.
@@ -37,6 +38,15 @@ const fn command(platform: Platform) -> Modifier {
     match platform {
         Platform::Macos => Modifier::Command,
         Platform::Windows | Platform::Linux => Modifier::Control,
+    }
+}
+
+/// As the entries of a menu are written.
+const fn title(way: Way) -> &'static str {
+    match way {
+        Way::Running => "Running Browser",
+        Way::LastUsed => "Browser Used Last",
+        Way::Shortlist => "Ask with a Short List",
     }
 }
 
@@ -73,7 +83,9 @@ pub fn describe(
         is_lost,
     } = news;
     let choices = choice::shown(settings, &seen.browsers);
-    let primary = place::primary(settings, &seen.browsers);
+    let way = settings.primary.as_ref().and_then(Target::several);
+    let way = way.map(|(way, _)| way);
+    let primary = place::primary(settings, &seen.browsers).filter(|_| way.is_none());
     let asks = asks(settings);
     let shortcut = |digit: char| Shortcut::new(&[command(platform)], KeyName::Character(digit));
 
@@ -136,6 +148,10 @@ pub fn describe(
     if let Some(problem) = &seen.problem {
         entries.push(Entry::Heading(problem.clone()));
     }
+    if let Some(way) = way {
+        let entry = Command::new(SEVERAL, title(way)).icon(several::icon(way));
+        entries.push(entry.checked(true).into());
+    }
     entries.push(
         Command::new(ASK, "Ask Every Time")
             .icon(Icon::Symbol(Symbol::Ask))
@@ -190,6 +206,7 @@ pub fn describe(
     let icon = match (settings.tray.icon, &primary) {
         (TrayIcon::PrimaryBrowser, _) if asks => Icon::Symbol(Symbol::Ask),
         (TrayIcon::PrimaryBrowser, Some(primary)) => place::icon(&primary.place),
+        (TrayIcon::PrimaryBrowser, None) if let Some(way) = way => several::icon(way),
         (TrayIcon::PrimaryBrowser, None) | (TrayIcon::Outline, _) => {
             Icon::Viareto("tray-outline".into())
         }

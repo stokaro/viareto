@@ -10,6 +10,8 @@ How Viareto decides where a link goes. `viareto-cli route LINK` shows the decisi
 4. A link of a known service, such as a meeting or a channel, opens in the service's desktop app or where the user sends that service. See [Desktop apps](#desktop-apps). The rules with the position `after-apps` come next.
 5. Every other link opens in the primary browser. Until one is chosen, that is the first browser in the list.
 
+A destination can [name several browsers](#one-of-several-browsers). Which of them gets the link is decided last, when everything about the link is known.
+
 Before the rules the link is unwrapped, expanded and cleaned, so a rule for `example.com` also matches a link to it inside a "safe link" wrapper. The HTTPS upgrade comes after the rules and only changes links that no rule handled.
 
 - **Unwrapping** needs no network. Mail protection services check a link when their redirect page opens, so Viareto skips that check. With "Use the destination for the rules only" (`links.open_protected`) the browser gets the link as it came.
@@ -111,6 +113,25 @@ The user can have [a notice](interface.md#where-a-link-went) for each link that 
 Opening in the background is a request, and the browser has the last word. On macOS a browser of the Chromium family can come to the front anyway, and Firefox does when it gets the link as an argument, as for a private window. On Windows and Linux the browser and the window manager decide.
 
 When a destination cannot be used, because it was removed or does not start, the link opens in the primary browser and a message says why. If the primary browser fails, the first other browser in the list gets the link. There is one such step. After it the message says that the link did not open.
+
+### One of several browsers
+
+The primary browser, the alternative one and the destination of a rule can be chosen at the moment of the click. Each of the three kinds has a list of browsers in the order of the user, where an entry can be a profile or a private window, and a place for the case that none of them applies.
+
+| `type` | Which browser gets the link | Without a list |
+| --- | --- | --- |
+| `running` | The first one of the list that has a window | Every shown browser counts, in the order of the settings |
+| `last-used` | The one that was in front last | Every shown browser counts |
+| `shortlist` | The picker asks, with the entries of the list and nothing else. When one alone is installed, it opens the link without a question. An app can be in this list too | The destination cannot be used |
+
+- **Running** means a window in the session of the user, also a minimized or a hidden one. A program without a window does not count: macOS keeps a browser after its last window is closed, and Edge starts itself with Windows. [platforms.md](reference/platforms.md#which-browser-runs-and-which-was-in-front) says how each system tells that. GNOME under Wayland does not, so a browser counts there while its program runs. The option of the picker for running browsers (`picker.running_only`) means the same.
+- **Used last** comes from the messages of the system about the app in front. The application that stays open keeps them in memory, so nothing is known from before its start, and nothing is written down. `viareto-cli open` has heard no messages. Under GNOME on Wayland there are none, and the settings do not offer this kind there. Viareto does not guess: the link then goes to the place for the case that none applies.
+- **Profiles.** An entry without a profile opens the link the way the browser does by itself. Viareto does not guess which profile is in use, because no system tells it.
+- **None applies.** `otherwise` names a browser, a profile, an app or the picker. Without it the link goes to the primary browser, and for the primary browser itself to the first shown one. It cannot be another list. That is no failure and has no message, but the log, the notice and the history's entry are about the browser that got the link, and the log and the notice say why: "Safari, because it was running".
+- An entry that is not installed is left out. When none of the entries is, the destination cannot be used, and the list of the rules says so.
+- The browser that a link came from is left out as well, because [links do not go in circles](#links-do-not-go-in-circles).
+
+Nothing here asks the system again and again. The windows are listed when a link needs them, and the messages about the app in front come by themselves.
 
 ## Desktop apps
 

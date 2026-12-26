@@ -102,6 +102,18 @@ const TO_PICKER: Opt = Opt {
     about: "Ask with the picker instead of a browser",
 };
 
+/// The browsers themselves stay as they are in the settings.
+const RUNNING: Opt = Opt {
+    name: "--running",
+    value: None,
+    about: "Take the first browser that has a window",
+};
+const LAST_USED: Opt = Opt {
+    name: "--last-used",
+    value: None,
+    about: "Take the browser that was in front last",
+};
+
 const COMMANDS: &[Command] = &[
     Command {
         name: "open",
@@ -207,7 +219,7 @@ const COMMANDS: &[Command] = &[
         about: "Choose the primary browser",
         details: "",
         operands: Operands::None,
-        options: &[APP, PROFILE, PRIVATE, TO_PICKER, JSON],
+        options: &[APP, PROFILE, PRIVATE, TO_PICKER, RUNNING, LAST_USED, JSON],
         run: opening::set_primary,
     },
     Command {
@@ -223,7 +235,7 @@ const COMMANDS: &[Command] = &[
         about: "Choose the alternative browser",
         details: "",
         operands: Operands::None,
-        options: &[APP, PROFILE, PRIVATE, TO_PICKER, JSON],
+        options: &[APP, PROFILE, PRIVATE, TO_PICKER, RUNNING, LAST_USED, JSON],
         run: opening::set_alternative,
     },
     Command {
@@ -232,7 +244,7 @@ const COMMANDS: &[Command] = &[
         details: "The browser from before comes back with `focus end`. From one focus to the next it\n\
                   stays known. On macOS the Focus filter of Viareto does this.",
         operands: Operands::None,
-        options: &[APP, PROFILE, PRIVATE, TO_PICKER, JSON],
+        options: &[APP, PROFILE, PRIVATE, TO_PICKER, RUNNING, LAST_USED, JSON],
         run: opening::begin_focus,
     },
     Command {
