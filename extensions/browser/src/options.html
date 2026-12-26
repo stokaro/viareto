@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Viareto: links on pages</title>
+    <link rel="stylesheet" href="options.css" />
+    <script type="module" src="options.js"></script>
+  </head>
+  <body>
+    <h1>Links on pages</h1>
+    <p>
+      A browser opens the links on its pages itself. For the sites below it asks Viareto first, and
+      Viareto opens the link where your rules say. Every other site stays as it is.
+    </p>
+    <p id="state" role="status"></p>
+    <form id="add">
+      <label for="site">Site</label>
+      <input id="site" type="text" autocomplete="off" spellcheck="false" placeholder="example.com" />
+      <button type="submit">Add</button>
+    </form>
+    <p id="problem" role="alert"></p>
+    <ul id="sites" aria-label="Sites"></ul>
+    <section id="proposal" hidden>
+      <h2>From your rules</h2>
+      <p>Your rules in Viareto send these sites to another place than this browser.</p>
+      <ul id="proposed" aria-label="Sites in your rules"></ul>
+      <button id="add-all" type="button">Add all</button>
+    </section>
+    <h2>Good to know</h2>
+    <ul>
+      <li>The extension sees the address of a page only on these sites, and reads no page.</li>
+      <li>Without Viareto, or without an answer, the page opens here.</li>
+      <li>Private windows keep their links.</li>
+      <li id="workers">
+        A site can bring its own program for pages that you have visited before. This browser then
+        opens such a page without asking.
+      </li>
+    </ul>
+  </body>
+</html>

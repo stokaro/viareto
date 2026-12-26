@@ -9,9 +9,9 @@ use serde::Serialize;
 use crate::browsers::read_local;
 use crate::feature::Platform;
 use crate::ports::{
-    App, AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PickerPlace,
-    PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store, Surroundings,
-    TitleAccess, Trials,
+    App, AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PageHosts,
+    PickerPlace, PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store,
+    Surroundings, TitleAccess, Trials,
 };
 use crate::request::{Confidence, Source};
 use crate::role;
@@ -34,6 +34,8 @@ pub enum Check {
     Browsers,
     /// Only when the user has a file with browsers.
     BrowserFile,
+    /// Only while the browser extension may ask about links on pages.
+    Extension,
     Profiles,
     /// Only where the app of a service with workspaces is installed.
     Workspaces,
@@ -53,7 +55,7 @@ pub enum Check {
 
 impl Check {
     /// The checks that change nothing, in the order of a link's way.
-    pub const QUIET: [Check; 17] = [
+    pub const QUIET: [Check; 18] = [
         Check::Registration,
         Check::DefaultBrowser,
         Check::Application,
@@ -61,6 +63,7 @@ impl Check {
         Check::Settings,
         Check::Browsers,
         Check::BrowserFile,
+        Check::Extension,
         Check::Profiles,
         Check::Workspaces,
         Check::Rules,
@@ -83,6 +86,7 @@ impl Check {
             Check::Login => "login",
             Check::Browsers => "browsers",
             Check::BrowserFile => "browser-file",
+            Check::Extension => "extension",
             Check::Profiles => "profiles",
             Check::Workspaces => "workspaces",
             Check::Rules => "rules",
@@ -106,6 +110,7 @@ impl Check {
             Check::Login => "Start at login",
             Check::Browsers => "Browsers",
             Check::BrowserFile => "Your file with browsers",
+            Check::Extension => "The browser extension",
             Check::Profiles => "Browser profiles",
             Check::Workspaces => "Workspaces of Slack",
             Check::Rules => "Rules",
@@ -244,6 +249,7 @@ pub struct Patient<'a> {
     pub titles: Option<TitleAccess>,
     pub clipboard: &'a dyn Clipboard,
     pub surroundings: &'a dyn Surroundings,
+    pub page_hosts: &'a dyn PageHosts,
     pub platform: Platform,
 }
 
@@ -315,6 +321,7 @@ pub const PORTS: &[(&str, Covered)] = &[
         Covered::By(&[Check::Application, Check::Picker]),
     ),
     ("Trials", Covered::By(&[Check::TestLink])),
+    ("PageHosts", Covered::By(&[Check::Extension])),
 ];
 
 /// Does every check that changes nothing.
@@ -332,6 +339,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
         .filter(|check| *check != Check::OfficeLinks || patient.platform == Platform::Windows)
         .filter(|check| *check != Check::Workspaces || slack.is_some())
         .filter(|check| *check != Check::BrowserFile || !matches!(own_browsers, Ok(None)))
+        .filter(|check| *check != Check::Extension || patient.settings.links.on_pages)
         .map(|check| match check {
             Check::Settings => settings_file(patient.store),
             Check::Registration => registration(patient),
@@ -340,6 +348,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
             Check::Login => login(patient),
             Check::Browsers => found_browsers(patient, &browsers),
             Check::BrowserFile => browser_file(&own_browsers),
+            Check::Extension => extension(&browsers, patient.page_hosts),
             Check::Profiles => profiles(&browsers, patient.platform),
             Check::Workspaces => workspaces(slack.as_ref(), patient.platform),
             Check::Rules => rules(patient, &browsers),
@@ -643,6 +652,37 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
         _ => format!("Your {count} rules can match, and their destinations are there."),
     };
     finding(Verdict::Passed, text)
+}
+
+fn extension(browsers: &Result<Vec<Browser>, PortError>, hosts: &dyn PageHosts) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Extension, verdict, text);
+    let Ok(browsers) = browsers else {
+        let text = "Nobody knows the browsers, so nobody knows whether they can ask.";
+        return finding(Verdict::Unknown, text.to_owned());
+    };
+    let (can, cannot): (Vec<_>, Vec<_>) = hosts
+        .look(browsers)
+        .into_iter()
+        .partition(|(_, result)| result.is_ok());
+    let can: Vec<String> = can.into_iter().map(|(name, _)| name).collect();
+    let cannot: Vec<String> = cannot
+        .into_iter()
+        .filter_map(|(name, result)| Some(format!("{name} cannot ask: {}.", result.err()?)))
+        .collect();
+    let mut text = match can.as_slice() {
+        [] => "The extension can ask Viareto in no browser.".to_owned(),
+        can => format!("The extension can ask Viareto in {}.", can.join(", ")),
+    };
+    for line in &cannot {
+        text.push(' ');
+        text.push_str(line);
+    }
+    let verdict = if can.is_empty() {
+        Verdict::Failed
+    } else {
+        Verdict::Passed
+    };
+    finding(verdict, text)
 }
 
 fn browser_file(content: &Result<Option<Vec<u8>>, PortError>) -> Finding {
@@ -1044,6 +1084,7 @@ mod tests {
                 titles: Some(self.system.titles.get()),
                 clipboard: &self.system,
                 surroundings: &self.system,
+                page_hosts: &self.system,
                 platform: self.platform,
             }
         }
@@ -1070,8 +1111,9 @@ mod tests {
     #[test]
     fn a_computer_without_faults_passes() {
         let findings = examine(Bench::new().patient());
-        // There is no Slack here, and no file with browsers.
-        assert_eq!(findings.len(), Check::QUIET.len() - 2);
+        // There is no Slack here, no file with browsers, and the extension
+        // does not ask.
+        assert_eq!(findings.len(), Check::QUIET.len() - 3);
         for finding in findings {
             let expected = match finding.check {
                 // The options are off, unless the user wants them, and there
@@ -1280,6 +1322,30 @@ mod tests {
         assert_eq!(
             bench.verdict(Check::Profiles),
             (Verdict::NotApplicable, None)
+        );
+    }
+
+    #[test]
+    fn a_browser_whose_extension_cannot_ask_is_named() {
+        let mut bench = Bench::new();
+        bench.settings.links.on_pages = true;
+        let found = bench.find(Check::Extension);
+        assert_eq!(found.verdict, Verdict::Failed);
+        let browsers = bench.system.browsers.borrow().clone();
+        bench.system.set(&browsers);
+        let found = bench.find(Check::Extension);
+        assert_eq!(found.verdict, Verdict::Passed);
+        let expected = "The extension can ask Viareto in Firefox, Chrome.";
+        assert_eq!(found.text, expected);
+        *bench.system.no_page_host.borrow_mut() = Some("it comes from Snap".to_owned());
+        let found = bench.find(Check::Extension);
+        assert_eq!(found.verdict, Verdict::Passed);
+        assert!(
+            found
+                .text
+                .ends_with("Firefox cannot ask: it comes from Snap."),
+            "{}",
+            found.text
         );
     }
 

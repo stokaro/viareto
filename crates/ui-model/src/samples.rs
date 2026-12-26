@@ -220,7 +220,7 @@ fn import_preview() -> Sheet {
                     ),
                     item(
                         "import/2",
-                        r"^code\.example/.*/pull/.*$",
+                        "code.example/*/pull/*",
                         Some(r"^code\.example/.*/pull/.*$ → Firefox"),
                         None,
                     ),
@@ -235,7 +235,7 @@ fn import_preview() -> Sheet {
                     "refused/0",
                     "Rule 4 (lines 12 to 15)",
                     None,
-                    Some("the match in line 13 is a function"),
+                    Some("The match in line 13 is a function."),
                 )],
             )])
             .title("Left Out"),
@@ -244,11 +244,11 @@ fn import_preview() -> Sheet {
                 "Different in Viareto",
                 vec![item(
                     "changed/0",
-                    r"^code\.example/.*/pull/.*$",
-                    None,
+                    "code.example/*/pull/*",
                     Some(
                         "Viareto has no condition like “code.example/*/pull/*”, so it became a regular expression.",
                     ),
+                    None,
                 )],
             )])
             .title("Different in Viareto"),

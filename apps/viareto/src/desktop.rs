@@ -25,11 +25,12 @@ use viareto_core::went::GATHER;
 use viareto_script::Scripts;
 use viareto_system::handover::{About, Click, Door, Resident};
 use viareto_system::store::FileStore;
-use viareto_system::{Disk, LoginItem, Registrar, Surroundings, System, Web};
+use viareto_system::{Disk, Hosts, LoginItem, Registrar, Surroundings, System, Web};
 use viareto_ui_model::{self as ui, Shell, Signal};
 
 use crate::app::{App, Effect, KeysWish, Message, Said};
 use crate::click;
+use crate::pages::{Noting, PAGES};
 use crate::work::{self, Arrival, Desk, Job, Outcome};
 
 /// How long a change that the user makes in the system may take to show.
@@ -70,6 +71,10 @@ impl Inbox {
     /// Takes over the clicks of programs that the system starts.
     fn listen(&self, resident: Resident) {
         let inbox = self.0.clone();
+        let questions = self.0.clone();
+        let resident = resident.asked(move |question, asker| {
+            PAGES.answer(question, &asker, &questions);
+        });
         thread::spawn(move || {
             let why = resident.run(move |click| {
                 let _ = inbox.send(message(&click));
@@ -129,6 +134,7 @@ fn arrival(click: &Click) -> Arrival {
         source: click.source.clone(),
         force: click.force.clone(),
         clicked: click.is_awaited,
+        held: None,
     }
 }
 
@@ -517,7 +523,10 @@ fn run(
     let desk = Desk {
         ports: Ports {
             catalog: system,
-            launcher: system,
+            launcher: &Noting {
+                launcher: system,
+                pages: &PAGES,
+            },
             automations: system,
             session: system,
             titles: system,
@@ -527,13 +536,14 @@ fn run(
         },
         clipboard: system,
         files: &Disk,
-        registration: &Registrar::new(program),
+        registration: &Registrar::new(program.clone()),
         startup: &login_item,
         keys: system,
         source_apps: system,
         store,
         surroundings: &surroundings,
         trials: &surroundings,
+        page_hosts: &Hosts::new(&program),
         platform,
         now: SystemTime::now(),
         zone: system,

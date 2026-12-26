@@ -1,6 +1,7 @@
 use super::*;
 use std::time::Duration;
 use viareto_core::event::Recorder;
+use viareto_core::held;
 use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem};
 use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError, Utc};
 use viareto_core::request::Key as HeldKey;
@@ -288,6 +289,7 @@ impl Bench {
             store: self.app.file.store(),
             surroundings: &self.system,
             trials: &self.system,
+            page_hosts: &self.system,
             platform: self.app.platform,
             now: self.calendar.now(),
             zone: &Utc,
@@ -863,6 +865,61 @@ fn an_edited_file_shows_with_the_next_link() {
     assert!(visible(&bench));
 }
 
+/// A click on a page of Firefox.
+fn on_page(link: &str) -> (Message, std::sync::mpsc::Receiver<held::Verdict>) {
+    let (say, answer) = std::sync::mpsc::channel();
+    let arrival = Arrival {
+        texts: vec![link.to_owned()],
+        channel: Channel::Page,
+        keys: Availability::Available(Keys::NONE),
+        source: Source::Known(SourceApp {
+            id: "firefox".into(),
+            name: "Firefox".to_owned(),
+            confidence: Confidence::Certain,
+        }),
+        force: Force::default(),
+        clicked: true,
+        held: Some(held::Held::new("firefox".into(), None, move |verdict| {
+            let _ = say.send(verdict);
+        })),
+    };
+    (Message::Arrived(arrival), answer)
+}
+
+#[test]
+fn a_page_waits_for_the_choice_of_the_user() {
+    let mut bench = Bench::asking();
+    bench.app.change(|settings| settings.links.on_pages = true);
+    bench.click(&[]);
+    assert_eq!(bench.system.page_hosts.borrow().len(), 3);
+    let link = "https://a.example/";
+    let stay = held::Verdict::Stay(Link::parse(link).unwrap());
+    for (choice, expected) in [
+        (Some("browser:firefox"), stay.clone()),
+        (Some("browser:safari"), held::Verdict::Leave),
+        (None, held::Verdict::Leave),
+    ] {
+        let (message, answer) = on_page(link);
+        bench.send(message);
+        assert!(answer.try_recv().is_err(), "nobody has chosen yet");
+        match choice {
+            Some(choice) => bench.choose(choice),
+            None => bench.act(Surface::Picker, Action::Dismissed),
+        }
+        assert_eq!(answer.recv(), Ok(expected), "{choice:?}");
+    }
+    // The link in its own tab is no new one.
+    assert_eq!(bench.opened(), [to("Safari", &[link])]);
+
+    // The extension does not know at once that the option is off.
+    bench.app.change(|settings| settings.links.on_pages = false);
+    let (message, answer) = on_page(link);
+    bench.send(message);
+    assert_eq!(answer.recv(), Ok(stay));
+    assert!(bench.picker.is_none());
+    assert_eq!(bench.system.page_hosts.borrow().len(), 0);
+}
+
 #[test]
 fn the_command_line_can_ask_for_the_picker() {
     let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("firefox")));
@@ -877,6 +934,7 @@ fn the_command_line_can_ask_for_the_picker() {
             ..Force::default()
         },
         clicked: true,
+        held: None,
     }));
     assert!(!bench.picker().entries.is_empty());
     assert_eq!(bench.system.opened(), []);

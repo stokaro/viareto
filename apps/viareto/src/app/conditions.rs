@@ -394,6 +394,7 @@ pub const fn way_name(way: Channel) -> &'static str {
         Channel::Services => "The Services menu",
         Channel::Clipboard => "The clipboard",
         Channel::Extension => "The browser extension",
+        Channel::Page => "A link on a page",
         Channel::UrlScheme => "A viareto: link",
         Channel::Automation => "An automation",
         Channel::CommandLine => "The command line",

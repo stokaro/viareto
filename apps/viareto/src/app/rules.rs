@@ -312,6 +312,7 @@ const fn arrival(channel: Channel) -> &'static str {
         Channel::Services => "from the Services menu",
         Channel::Clipboard => "from the clipboard",
         Channel::Extension => "from the browser extension",
+        Channel::Page => "from a link on a page",
         Channel::UrlScheme => "from a viareto: link",
         Channel::Automation => "from an automation",
         Channel::CommandLine => "from the command line",
@@ -508,7 +509,7 @@ pub fn preview(
                     Key::from("refused").part(&index.to_string()),
                     short(&refused.name, 80),
                 );
-                item.problem = Some(short(&refused.why, 200));
+                item.problem = Some(short(&sentence(&refused.why), 200));
                 item
             })
             .collect();
@@ -585,6 +586,17 @@ pub fn preview(
     }
 }
 
+/// A reason as a sentence of its own.
+fn sentence(text: &str) -> String {
+    let mut rest = text.chars();
+    let first = rest.next().map(char::to_uppercase);
+    let mut text: String = first.into_iter().flatten().chain(rest).collect();
+    if !text.ends_with(['.', '!', '?']) {
+        text.push('.');
+    }
+    text
+}
+
 /// What works in another way than in the other router.
 fn differences(import: &Import, settings: &Settings) -> Option<Section> {
     let noted = new_ones(import, settings).filter(|(_, rule)| rule.enabled);
@@ -603,7 +615,7 @@ fn differences(import: &Import, settings: &Settings) -> Option<Section> {
         .enumerate()
         .map(|(index, (name, text))| {
             let mut item = Item::new(Key::from("changed").part(&index.to_string()), name);
-            item.problem = Some(short(&text, 300));
+            item.detail = Some(short(&text, 300));
             item
         })
         .collect();
@@ -635,11 +647,14 @@ fn also(taken: &Taken, settings: &Settings, seen: &Seen) -> Vec<Row> {
         rows.push(
             Row::new(
                 TAKE_PRIMARY,
-                format!("Open all other links in {}", short(&primary.name, 60)),
+                match primary.target {
+                    Target::Prompt => "Ask for all other links".to_owned(),
+                    _ => format!("Open all other links in {}", short(&primary.name, 60)),
+                },
                 Control::Switch(taken.primary),
             )
             .help(now.map_or_else(
-                || format!("It is the default browser in {}.", tool.name()),
+                || format!("{} does it that way.", tool.name()),
                 |now| format!("Now they open in {}.", short(&now, 60)),
             )),
         );

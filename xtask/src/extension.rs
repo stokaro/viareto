@@ -14,8 +14,8 @@ use crate::Result;
 const FOLDER: &str = "extensions/browser";
 const MANIFEST: &str = "manifest.json";
 
-/// The fields of the manifest that a family does not know, as JSON pointers to
-/// the parent and the name in it.
+/// What a family does not know in the manifest: a JSON pointer to an object or
+/// a list, and the name in it.
 type Foreign = &'static [(&'static str, &'static str)];
 
 const FAMILIES: [(&str, Foreign); 2] = [
@@ -24,6 +24,10 @@ const FAMILIES: [(&str, Foreign); 2] = [
         &[
             ("", "browser_specific_settings"),
             ("/background", "scripts"),
+            // The store gives the identity.
+            ("", "key"),
+            ("/permissions", "webRequest"),
+            ("/permissions", "webRequestBlocking"),
         ],
     ),
     (
@@ -32,15 +36,30 @@ const FAMILIES: [(&str, Foreign); 2] = [
             ("", "minimum_chrome_version"),
             ("/browser_specific_settings", "safari"),
             ("/background", "service_worker"),
+            ("", "key"),
+            ("", "incognito"),
+            ("", "web_accessible_resources"),
+            ("/permissions", "declarativeNetRequestWithHostAccess"),
         ],
     ),
 ];
 
-/// Safari takes the extension from the application, not from an archive.
+/// Safari takes the extension from the application, not from an archive. It
+/// cannot hold a link, so it gets nothing that is for that.
 const SAFARI: Foreign = &[
     ("", "minimum_chrome_version"),
     ("/browser_specific_settings", "gecko"),
     ("/background", "scripts"),
+    ("", "key"),
+    ("", "incognito"),
+    ("", "options_ui"),
+    ("", "optional_permissions"),
+    ("", "optional_host_permissions"),
+    ("", "web_accessible_resources"),
+    ("/permissions", "declarativeNetRequestWithHostAccess"),
+    ("/permissions", "storage"),
+    ("/permissions", "webRequest"),
+    ("/permissions", "webRequestBlocking"),
 ];
 
 /// A name in the package, with the content.
@@ -77,11 +96,18 @@ fn files(root: &Path, foreign: Foreign, version: &str) -> Result<Vec<File>> {
     let folder = root.join(FOLDER);
     let mut manifest: Value = serde_json::from_slice(&fs::read(folder.join(MANIFEST))?)?;
     for (parent, name) in foreign {
-        manifest
-            .pointer_mut(parent)
-            .and_then(Value::as_object_mut)
-            .and_then(|parent| parent.remove(*name))
-            .ok_or_else(|| format!("{MANIFEST} has no {parent}/{name}"))?;
+        let removed = match manifest.pointer_mut(parent) {
+            Some(Value::Object(fields)) => fields.remove(*name).is_some(),
+            Some(Value::Array(names)) => {
+                let before = names.len();
+                names.retain(|other| other != name);
+                names.len() < before
+            }
+            _ => false,
+        };
+        if !removed {
+            return Err(format!("{MANIFEST} has no {parent}/{name}").into());
+        }
     }
     manifest["version"] = version.into();
     let mut files = vec![
@@ -91,7 +117,12 @@ fn files(root: &Path, foreign: Foreign, version: &str) -> Result<Vec<File>> {
         ),
         ("LICENSE".to_owned(), fs::read(root.join("LICENSE"))?),
     ];
-    for (part, ending) in [("icons", "png"), ("src", "js")] {
+    for (part, ending) in [
+        ("icons", "png"),
+        ("src", "js"),
+        ("src", "html"),
+        ("src", "css"),
+    ] {
         let mut names: Vec<String> = fs::read_dir(folder.join(part))?
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
             .filter(|name| name.ends_with(&format!(".{ending}")))
@@ -193,11 +224,12 @@ mod tests {
         assert!(safari["browser_specific_settings"]["gecko"].is_null());
         for manifest in [chromium, firefox, safari] {
             // The click brings the address of the page, and nothing reads it.
-            assert_eq!(
-                manifest["permissions"],
-                serde_json::json!(["activeTab", "contextMenus"])
-            );
+            let permissions = manifest["permissions"].as_array().unwrap();
+            assert_eq!(permissions[..2], ["activeTab", "contextMenus"]);
+            // Every site is a question of the browser to the user.
             assert!(manifest["host_permissions"].is_null());
+            assert!(manifest["content_scripts"].is_null());
+            assert!(manifest["key"].is_null());
         }
     }
 

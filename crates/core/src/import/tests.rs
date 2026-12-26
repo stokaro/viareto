@@ -22,7 +22,9 @@ fn system() -> FakeSystem {
     firefox.data = Some("/Users/me/Library/Application Support/Firefox".into());
     firefox.profiles = vec![profile("Profiles/a.work", "Work")];
     let safari = browser("com.apple.Safari", "Safari", Family::Safari);
-    system.browsers = vec![chrome, firefox, safari].into();
+    // Nobody has started it yet.
+    let edge = browser("com.microsoft.edgemac", "Microsoft Edge", Family::Chromium);
+    system.browsers = vec![chrome, firefox, safari, edge].into();
     system.apps = vec![app("com.tinyspeck.slackmacgap", "Slack")].into();
     system
 }
@@ -200,6 +202,7 @@ fn the_settings_of_browsers_are_read() {
         ]
     );
     assert_eq!(import.rules[1].name, "Links from Slack");
+    assert_eq!(import.rules[2].name, "b.example/x/*");
     let refused = refused(&import);
     assert_eq!(refused.len(), 3);
     assert!(refused[0].1.contains("container “Banking”"), "{refused:?}");
@@ -233,7 +236,8 @@ fn a_file_of_another_system_finds_the_same_browsers() {
             { "url_pattern": "a.example", "opener": { "profile": "/usr/bin/firefox#Work" } },
             { "url_pattern": "b.example", "opener": { "profile": "org.mozilla.firefox#" } },
             { "url_pattern": "c.example", "opener": { "profile": "/usr/bin/vivaldi-stable#Default" } },
-            { "url_pattern": "d.example", "opener": { "profile": "/usr/bin/nobody" } }
+            { "url_pattern": "d.example", "opener": { "profile": "/usr/bin/nobody" } },
+            { "url_pattern": "e.example", "opener": { "profile": "Microsoft Edge#Default" } }
         ]
     }"#;
     let import = import(Tool::Browsers, &[content]).unwrap();
@@ -246,6 +250,7 @@ fn a_file_of_another_system_finds_the_same_browsers() {
             // The browser has the name of this system, for the day it comes.
             "- hostname c.example -> com.vivaldi.Vivaldi/Default",
             "- hostname d.example -> /usr/bin/nobody",
+            "+ hostname e.example -> com.microsoft.edgemac",
         ]
     );
     assert_eq!(import.primary.unwrap().name, "Google Chrome (Home)");

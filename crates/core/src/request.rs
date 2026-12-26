@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::feature::Platform;
+use crate::held::Held;
 use crate::link::Link;
 use crate::ports::Availability;
 use crate::target::{AppId, Target};
@@ -50,6 +51,8 @@ pub enum Channel {
     Clipboard,
     /// The browser extension.
     Extension,
+    /// A link that was clicked on a page. The extension has held it.
+    Page,
     /// The `viareto:` scheme.
     UrlScheme,
     /// An action of the system's automation app.
@@ -59,7 +62,7 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 11] = [
+    pub const ALL: [Channel; 12] = [
         Channel::Click,
         Channel::File,
         Channel::Handoff,
@@ -68,6 +71,7 @@ impl Channel {
         Channel::Services,
         Channel::Clipboard,
         Channel::Extension,
+        Channel::Page,
         Channel::UrlScheme,
         Channel::Automation,
         Channel::CommandLine,
@@ -84,6 +88,7 @@ impl Channel {
             Channel::Services => "services",
             Channel::Clipboard => "clipboard",
             Channel::Extension => "extension",
+            Channel::Page => "page",
             Channel::UrlScheme => "url-scheme",
             Channel::Automation => "automation",
             Channel::CommandLine => "command-line",
@@ -97,6 +102,7 @@ impl Channel {
             | Channel::File
             | Channel::Clipboard
             | Channel::Extension
+            | Channel::Page
             | Channel::UrlScheme
             | Channel::CommandLine => true,
             Channel::Handoff | Channel::Airdrop | Channel::Services | Channel::Automation => {
@@ -278,6 +284,20 @@ pub struct Request {
     pub keys: Availability<Keys>,
     pub channel: Channel,
     pub force: Force,
+    /// The page that waits for the answer.
+    pub held: Option<Held>,
+}
+
+/// Stands in for a sender that a link may go back to.
+static NOBODY: Source = Source::Unknown(String::new());
+
+/// The app that must not get a link back, because it would send it again. A
+/// page that waits for an answer opens its link itself, so its browser may.
+pub fn sender<'a>(source: &'a Source, held: Option<&Held>) -> &'a Source {
+    match held {
+        Some(_) => &NOBODY,
+        None => source,
+    }
 }
 
 impl Request {
@@ -290,6 +310,7 @@ impl Request {
             keys: Availability::Available(Keys::NONE),
             channel,
             force: Force::default(),
+            held: None,
         }
     }
 }

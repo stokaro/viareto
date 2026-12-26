@@ -194,6 +194,10 @@ pub enum EventKind {
     Opened {
         name: String,
     },
+    /// The page that the user clicked on opens it in its own tab.
+    Stayed {
+        name: String,
+    },
     /// An automation got the link and ended without an error.
     Ran {
         name: String,
