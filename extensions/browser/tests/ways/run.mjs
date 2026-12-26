@@ -49,6 +49,13 @@ const server = http.createServer((request, response) => {
   } else if (request.url === "/stay-register") {
     body = `<title>register</title><script>navigator.serviceWorker.register("/worker.js")
       .then(() => navigator.serviceWorker.ready).then(() => (document.title = "ready"))</script>`;
+  } else if (request.url === "/auto") {
+    // The browser may not keep such a page, so it runs again when the tab
+    // comes back.
+    response.setHeader("cache-control", "no-store");
+    body = `<title>auto</title><script>
+      addEventListener("unload", () => {});
+      setTimeout(() => (location.href = "${there}/by-itself"), 1500);</script>`;
   } else if (request.url === "/links") {
     const link = (id, address, more = "") =>
       `<a id="${id}" href="${address}" ${more}>${id}</a>`;
@@ -59,6 +66,7 @@ const server = http.createServer((request, response) => {
       ${link("script", `javascript:location.href='${there}/script'`)}
       ${link("marks", `${there}/marks?a=1%202&b=x+y&u=%C3%A9#part=1&z`)}
       ${link("other", "/other")} ${link("offline", `${there}/offline`)}
+      ${link("auto", "/auto")} ${link("clean", `${there}/stay-clean?utm_source=x&a=1`)}
       <button id="window" onclick="window.open('${there}/window')">window</button>
       <form action="${there}/get"><button id="get">get</button></form>
       <form method="post" action="${there}/post"><button id="post">post</button></form>`;
@@ -91,7 +99,7 @@ const rule = (id, type, value, browser) => ({
 });
 const settings = {
   schema_version: 2,
-  links: { on_pages: true, expand: false },
+  links: { on_pages: true, expand: false, clean: true },
   rules: [
     rule("stay", "contains", "/stay", family),
     rule("listed", "domain", "listed.test", "other-browser"),
@@ -194,6 +202,25 @@ await way("a link that stays", click("stay"), {
   asked: ["GET listed.test/stay"],
   tabs: ["listed.test/stay"],
 });
+await way("a link that stays and is cleaned", click("clean"), {
+  asked: ["GET listed.test/stay-clean?a=1"],
+  tabs: ["listed.test/stay-clean?a=1"],
+});
+await way("a double click", async () => {
+  await browser.click("plain", { count: 2 });
+  await sleep(2500);
+}, leaves("plain"));
+// A page that goes there by itself would do it again and again.
+await way("a page that goes there by itself", async () => {
+  await browser.click("auto");
+  await sleep(12000);
+}, isChromium
+  ? {
+      opened: ["listed.test/by-itself", "listed.test/by-itself"],
+      asked: ["GET listed.test/by-itself"],
+      tabs: ["listed.test/by-itself"],
+    }
+  : { opened: ["listed.test/by-itself"], tabs: ["other.test/auto"] });
 await way("a link that stays, in a new tab", click("stay", { button: 1 }), {
   asked: ["GET listed.test/stay"],
   tabs: [...both, "listed.test/stay"],
@@ -250,6 +277,17 @@ if (isChromium) {
   });
   await way("a trick with a script", () => browser.run(`location.href = "${page}#javascript:alert(1)"`), {});
 }
+
+// A program that starts too late decides nothing, because the page does not
+// wait any more.
+const late = join(folder, "late");
+await writeFile(late, `#!/bin/sh\nsleep 3\nexec "${cli}" "$@"\n`);
+await chmod(late, 0o755);
+await writeFile(join(hosts, `${host.name}.json`), JSON.stringify({ ...host, path: late }));
+await way("a program that is late", async () => {
+  await browser.click("plain");
+  await sleep(5000);
+}, { asked: ["GET listed.test/plain"], tabs: ["listed.test/plain"] });
 
 // Without the program every link opens where it was clicked.
 await rm(join(hosts, `${host.name}.json`));

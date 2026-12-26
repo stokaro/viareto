@@ -224,6 +224,8 @@ Viareto has no place in the Dock and so no visible menu bar on macOS. It has a m
 
 A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top. After "Run" in the script editor, the answer can be below the edge of the window. The description then names the rows of the answer in `reveal`, and the shell scrolls as little as it takes to show them. The keyboard stays where it is.
 
+"Decide about links that are clicked on web pages" on the page Links is one half of an option. The other half is in the [browser extension](browser-extension.md#links-that-are-clicked-on-a-page), where the user names the sites, because only the browser can ask for the permission. The picker for such a link looks as always. When the browser of the page is chosen, the page opens in its tab.
+
 ## The diagnostics
 
 The page answers why links do not arrive or profiles are missing. It has the same checks as `viareto-cli doctor`, and [architecture.md](architecture.md#the-checks) says what they look at. They run in the background each time the page opens, after a change of the default browser or of the start at login, and with "Check Again". An answer that is older than the last question is dropped.

@@ -92,6 +92,11 @@ fn answer(
             },
         });
     }
+    if ask.time_left(SystemTime::now()).is_none() {
+        return say(Reply::Failed {
+            why: "the page does not wait any more".to_owned(),
+        });
+    }
     let folder = match handover::folder() {
         Ok(folder) => folder,
         Err(error) => {
@@ -117,6 +122,9 @@ fn answer(
                 io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
             ) =>
         {
+            // A browser can take long to start. The page may not lose its
+            // patience meanwhile.
+            say(Reply::Wait)?;
             say(alone(&ask, source))
         }
         Err(error) => say(Reply::Failed {

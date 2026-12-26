@@ -72,16 +72,16 @@ export class Firefox {
     return result?.value === undefined ? undefined : JSON.parse(result.value);
   }
 
-  async click(id, { button = 0, key } = {}) {
+  async click(id, { button = 0, key, count = 1 } = {}) {
     const [x, y] = await this.run(`(() => {
       const box = document.getElementById("${id}").getBoundingClientRect();
       return [Math.round(box.x + 20), Math.round(box.y + box.height / 2)];
     })()`);
-    const mouse = [
-      { type: "pointerMove", x, y },
-      { type: "pointerDown", button },
-      { type: "pointerUp", button },
-    ];
+    const mouse = [{ type: "pointerMove", x, y }];
+    for (let left = count; left > 0; left -= 1) {
+      const pause = { type: "pause", duration: left > 1 ? 120 : 0 };
+      mouse.push({ type: "pointerDown", button }, { type: "pointerUp", button }, pause);
+    }
     const actions = [{ type: "pointer", id: "mouse", actions: mouse }];
     if (key) {
       const value = KEYS[key];

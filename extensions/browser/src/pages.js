@@ -5,6 +5,7 @@
 // reasons and what was tried.
 
 import { arrived, ask } from "./ask.js";
+import { Gone } from "./gone.js";
 import { isOn, rules, sites } from "./sites.js";
 
 /** A rule for one tab has a number above all the others. */
@@ -12,6 +13,9 @@ const FOR_TABS = 100000;
 
 /** Firefox holds a request. Chromium has rules. */
 const HOLDS = chrome.runtime.getURL("").startsWith("moz-extension:");
+
+const gone = new Gone();
+chrome.tabs.onRemoved.addListener((id) => gone.forget(id));
 
 async function named() {
   const { origins, permissions } = await chrome.permissions.getAll();
@@ -61,7 +65,7 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (!message.link) {
     return false;
   }
-  decide(message.link, incognito)
+  decide(id, message.link, incognito)
     .then(async (link) => {
       if (link !== null) {
         await pass(id);
@@ -77,8 +81,8 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
  * of the named sites, as it does from the rules. A private window keeps its
  * links.
  */
-async function decide(link, incognito) {
-  return incognito || !isOn(await named(), link) ? link : ask(link);
+async function decide(tab, link, incognito) {
+  return incognito || !isOn(await named(), link) ? link : gone.ask(tab, link, ask);
 }
 
 /** Whether the user has allowed the program too. */
@@ -89,9 +93,15 @@ async function mayAsk() {
 // Firefox. A tab that has shown nothing yet closes when its link goes away.
 const empty = new Set();
 const opened = new Map();
+// A link that has changed comes here again, as a part of the same request.
+const kept = new Map();
 
 async function hold(details) {
-  const { tabId, url } = details;
+  const { requestId, tabId, url } = details;
+  if (kept.get(requestId) === url) {
+    kept.delete(requestId);
+    return {};
+  }
   if (details.method !== "GET" || details.incognito || !(await mayAsk())) {
     return {};
   }
@@ -101,11 +111,16 @@ async function hold(details) {
     arrived(url);
     return {};
   }
-  const link = await ask(url);
+  const link = await gone.ask(tabId, url, ask);
   if (link !== null) {
     empty.delete(tabId);
     opened.delete(tabId);
-    return link === url ? {} : { redirectUrl: link };
+    if (link === url) {
+      return {};
+    }
+    kept.set(requestId, link);
+    setTimeout(() => kept.delete(requestId), 5000);
+    return { redirectUrl: link };
   }
   if (empty.has(tabId) || details.timeStamp - (opened.get(tabId) ?? 0) < 1500) {
     chrome.tabs.remove(tabId);
