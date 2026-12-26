@@ -91,8 +91,14 @@ primary() { $CLI primary; }
 state() { echo "  state:"; $CLI mode | sed 's/^/    /'; $CLI primary | sed 's/^/    /'; }
 where() { : > "$log"; echo "  a link:"; open "https://a.example/$1"; sleep 4; sed 's/^/    /' "$log"; $CLI route --offline https://rule.example/ | tail -2 | sed 's/^/    /'; }
 menu() { lim 20 osascript -e 'tell application "System Events" to tell process "viareto" to click menu bar item 1 of menu bar 2' & sleep 2; shot $1; key 53; }
-go filter mode=w browser=org.mozilla.firefox
+go filter mode=h browser=com.google.Chrome
 echo "== System Settings"; open "x-apple.systempreferences:com.apple.Focus-Settings.extension"; sleep 8; front "System Settings"; shot settings
-./click 0.60 0.16; sleep 4; shot settings1; ./click 0.60 0.82; sleep 6; shot filter
+./click 0.60 0.16; sleep 4; shot settings1; ./click 0.60 0.82; sleep 6
+say() { lim 20 osascript -e "tell application \"System Events\" to keystroke \"$1\""; }
+./click 0.665 0.379; sleep 3; shot list-browser; say Firefox; sleep 1; key 36; sleep 3
+./click 0.665 0.453; sleep 3; shot list-mode; say Work; sleep 1; key 36; sleep 3; shot chosen
+./click 0.654 0.704; sleep 3; shot saved; ./click 0.60 0.82; sleep 6; shot again
+lim 20 osascript -e 'tell application "System Settings" to quit'; sleep 3; open "x-apple.systempreferences:com.apple.Focus-Settings.extension"; sleep 8; front "System Settings"
+./click 0.60 0.16; sleep 4; ./click 0.60 0.82; sleep 6; shot after-restart
 kill $L; grep -a 'viareto-shortcuts\[' pics/system.log | grep -i 'fail\|error\|deny' | cut -c1-300 | head
 true
