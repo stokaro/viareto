@@ -143,8 +143,19 @@ mod linux {
         }
 
         /// The middle of a control on the screen, or a place near the start
-        /// of a wide one.
+        /// of a wide one. The window manager can still move a new window, so
+        /// the place counts once it stays.
         fn middle(&self, surface: Surface, key: &str) -> (i16, i16) {
+            let last = std::cell::Cell::new(self.place(surface, key));
+            self.until("a window that rests", || {
+                self.settle();
+                let place = self.place(surface, key);
+                last.replace(place) == place
+            });
+            last.get()
+        }
+
+        fn place(&self, surface: Surface, key: &str) -> (i16, i16) {
             let [left, top, width, height] = self.probe.bounds(surface, key).expect("it is there");
             let [x, y, _, _] = self.probe.area(surface).expect("the window is open");
             let place = (x + left + (width / 2).min(60), y + top + height / 2);
@@ -401,12 +412,15 @@ mod linux {
         };
         bench.open(SETTINGS, Content::Form(answered(0, &[])));
         bench.probe.resize(SETTINGS, 700, 500);
-        bench.settle();
-        assert!(sees(bench, "field-1") && !sees(bench, "field-28"));
+        bench.until("a page that is too long", || {
+            sees(bench, "field-1") && !sees(bench, "field-28")
+        });
         assert!(bench.probe.focus(SETTINGS, "field-1"));
 
         bench.update(answered(1, &["field-27", "field-28"]), None);
-        assert!(sees(bench, "field-27") && sees(bench, "field-28"));
+        bench.until("the answer", || {
+            sees(bench, "field-27") && sees(bench, "field-28")
+        });
         assert!(!sees(bench, "field-1"));
         let focused = bench.probe.focused(SETTINGS);
         assert_eq!(focused.map(|(key, _)| key).as_deref(), Some("field-1"));
@@ -422,7 +436,9 @@ mod linux {
 
         // The first rows count when there is no room for all.
         bench.update(answered(3, &["field-2", "field-29"]), None);
-        assert!(sees(bench, "field-2") && !sees(bench, "field-29"));
+        bench.until("the first rows", || {
+            sees(bench, "field-2") && !sees(bench, "field-29")
+        });
     }
 
     fn a_window_is_as_high_as_its_rows(bench: &mut Bench) {
@@ -447,9 +463,12 @@ mod linux {
 
         bench.open(welcome, samples::content(welcome));
         bench.probe.resize(welcome, 700, 400);
-        bench.settle();
+        bench.until("the size of the user", || {
+            let area = bench.probe.area(welcome);
+            area.is_some_and(|[_, _, w, h]| (w, h) == (700 - FRAME, 400 - FRAME))
+        });
         LinuxShell.hide(welcome);
-        bench.settle();
+        bench.until("the window tells its size", || !sizes(bench).is_empty());
         let (width, height) = (700, 400);
         assert_eq!(sizes(bench), [(welcome, Extent { width, height })]);
         LinuxShell.size(&[]);

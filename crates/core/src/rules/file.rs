@@ -4,6 +4,7 @@
 //! is read with limits, a rule with a problem stays out and is reported, and
 //! nothing in it runs a program before the user has allowed it.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -12,8 +13,10 @@ use serde_json::{Map, Value};
 
 use super::{Rule, RuleProblem, fresh_id};
 use crate::feature::Platform;
+use crate::import::{Primary, Tool};
 use crate::link::Link;
 use crate::modes::{self, DEFAULT, Mode};
+use crate::settings::Shown;
 use crate::target::Target;
 
 /// The ending of the file's name, without the dot.
@@ -139,6 +142,17 @@ pub struct Import {
     pub modes: Vec<Named>,
     /// The platform the file comes from, if it names one.
     pub platform: Option<Platform>,
+    /// The other router that the file belongs to.
+    pub tool: Option<Tool>,
+    /// What became different in a rule of another router, by its place in
+    /// `rules`.
+    pub notes: BTreeMap<usize, Vec<String>>,
+    /// The same for the whole file.
+    pub remarks: Vec<String>,
+    /// The browser of the other router for links without a rule.
+    pub primary: Option<Primary>,
+    /// The browsers of the other router in its order.
+    pub list: Vec<Shown>,
 }
 
 /// Reads the content of a file.

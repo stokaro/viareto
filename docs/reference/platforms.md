@@ -250,7 +250,8 @@ A link can come from a click, from a command that somebody typed, or from a prog
   | FireDragon 13 | does not exist | does not exist | yes |
   | Helium 0.23 | yes | yes | not tried |
   | Ulaa 159 | yes | yes | yes |
-  | Yandex Browser 26 | not tried | the second profile, after its welcome | yes |
+  | Yandex Browser 26 | yes | the second profile, after its welcome | yes |
+  | Vivaldi Snapshot 8.4 | one profile | not tried | not tried |
   | Thorium 159, Cốc Cốc 120 | not tried | yes | not tried |
   | Ungoogled-chromium 159, Ecosia Browser 156 | not tried | not tried | yes |
 

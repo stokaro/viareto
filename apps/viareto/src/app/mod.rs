@@ -751,7 +751,8 @@ impl<S: Store> App<S> {
     fn open_rules(&mut self, files: Vec<PathBuf>) {
         if let Some(file) = files.into_iter().next() {
             self.open_options();
-            self.start(Job::ReadRules(file));
+            let files = vec![file];
+            self.start(Job::ReadRules { files, tool: None });
         }
     }
 
@@ -1214,7 +1215,9 @@ impl<S: Store> App<S> {
                 path,
                 by: Asker::Settings,
             }),
-            options::Wish::ReadRules(file) => self.start(Job::ReadRules(file)),
+            options::Wish::ReadRules { files, tool } => {
+                self.start(Job::ReadRules { files, tool });
+            }
             options::Wish::WriteRules(path) => {
                 let rules = self.settings().rules.clone();
                 let modes = self.settings().modes.clone();
@@ -1265,7 +1268,7 @@ impl<S: Store> App<S> {
         match result {
             Ok(import) => {
                 if let Some((window, _)) = &mut self.options {
-                    window.preview(import);
+                    window.preview(import, self.file.settings());
                     self.look_for_apps();
                     self.draw_options();
                 }
@@ -2059,6 +2062,12 @@ impl<S: Store> App<S> {
         match options::shared(key, change, self.file.settings(), &self.seen) {
             options::Wish::BecomeDefault => self.claim(),
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
+            options::Wish::ReadRules { files, tool } => {
+                // The settings have the preview.
+                self.open_options();
+                self.start(Job::ReadRules { files, tool });
+                return;
+            }
             options::Wish::Change(edit) => {
                 if let Err(error) = self.file.update(edit) {
                     self.welcome_failed = Some(error.to_string());

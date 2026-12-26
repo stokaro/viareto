@@ -244,4 +244,4 @@ A file can come from anybody, so the import is careful:
 - A rule that runs an automation is added switched off, and its automation is not confirmed. The editor shows what it runs and has a switch that allows it.
 - When the file comes from another platform, the preview says so, because browsers and apps have other identities there.
 
-The rules files of the reference application are not supported yet: the format is not documented, and no export was available to read it from.
+The rules files of the reference application are not supported yet: the format is not documented, and no export was available to read it from. The settings of [three other routers](import.md) are.

@@ -14,8 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: m3
+          - part: r1
             runner: macos-15
+            get: x
+            want: x
+          - part: r2
+            runner: ubuntu-24.04
             get: x
             want: x
     timeout-minutes: 75
@@ -26,10 +30,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: probe
-      - run: bash probe/regmac3.sh
+      - run: bash probe/routers.sh
         env:
           GET: ${{ matrix.get }}
-          WANT: ${{ matrix.want }}
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

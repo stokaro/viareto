@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::automation::Context;
 use crate::browsers;
+use crate::import::Setup;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
 use crate::target::{
@@ -534,6 +535,12 @@ pub trait Files {
 
     /// Creates the file or replaces its content.
     fn write(&self, path: &Path, content: &[u8]) -> Result<(), PortError>;
+
+    /// The files of other link routers in their usual places. None of them is
+    /// read for that.
+    fn setups(&self) -> Vec<Setup> {
+        Vec::new()
+    }
 }
 
 /// What a server answered to a request for a shortened link.
