@@ -5,7 +5,7 @@
 // reasons and what was tried.
 
 import { arrived, ask } from "./ask.js";
-import { rules, sites } from "./sites.js";
+import { isOn, rules, sites } from "./sites.js";
 
 /** A rule for one tab has a number above all the others. */
 const FOR_TABS = 100000;
@@ -61,9 +61,7 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (!message.link) {
     return false;
   }
-  // A private window keeps its links.
-  const asked = incognito ? Promise.resolve(message.link) : ask(message.link);
-  asked
+  decide(message.link, incognito)
     .then(async (link) => {
       if (link !== null) {
         await pass(id);
@@ -74,8 +72,17 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
   return true;
 });
 
+/**
+ * Any page can lead to `hand-over.html` with any address. Viareto hears only
+ * of the named sites, as it does from the rules. A private window keeps its
+ * links.
+ */
+async function decide(link, incognito) {
+  return incognito || !isOn(await named(), link) ? link : ask(link);
+}
+
 /** Whether the user has allowed the program too. */
-async function isOn() {
+async function mayAsk() {
   return chrome.permissions.contains({ permissions: ["nativeMessaging"] });
 }
 
@@ -85,7 +92,7 @@ const opened = new Map();
 
 async function hold(details) {
   const { tabId, url } = details;
-  if (details.method !== "GET" || details.incognito || !(await isOn())) {
+  if (details.method !== "GET" || details.incognito || !(await mayAsk())) {
     return {};
   }
   if (!details.originUrl) {

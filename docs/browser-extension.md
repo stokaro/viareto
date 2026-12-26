@@ -62,6 +62,7 @@ sequenceDiagram
 - **No circles.** A link that Viareto has sent to a browser stays there, although Chromium lets the extension ask about it. `viareto-cli open` and automations do not tell the application what they open. Their links to a named site are asked about in Chromium.
 - **Service workers.** Some sites bring a program of their own that delivers pages after the first visit. Chromium does not show such a navigation to the extension, and the page opens in its tab.
 - **Private windows** keep their links.
+- **Other pages.** Any page can lead to the page of the extension that asks, with any address. The extension takes only addresses on the named sites from there, and only those of `http` and `https`.
 - **Snap and Flatpak.** Such a browser cannot start a program of the system. The page Diagnostics names it.
 - **Safari** has no part in this. [The decision](decisions/in-browser-links.md) says why, and what was tried.
 
