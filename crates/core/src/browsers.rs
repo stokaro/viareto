@@ -185,6 +185,12 @@ fn entry(id: &AppId, path: &Path, platform: Platform) -> Option<(&'static Known,
     all.find(|(known, _)| known.is(id, path, platform))
 }
 
+/// The entries of Viareto that count on this platform.
+pub fn verified(platform: Platform) -> impl Iterator<Item = &'static Known> {
+    let mut all = REGISTRY.browsers.iter();
+    std::iter::from_fn(move || all.find(|known| known.is_verified(platform)))
+}
+
 /// The entry for a browser that counts on this platform. `path` is its
 /// program on Windows.
 pub fn known(id: &AppId, path: &Path, platform: Platform) -> Option<&'static Known> {
@@ -272,12 +278,18 @@ impl Known {
         how.is_some()
     }
 
-    fn ids(&self, platform: Platform) -> &[String] {
+    /// The names that the platform has for the browser.
+    pub fn ids(&self, platform: Platform) -> &[String] {
         match platform {
             Platform::Macos => &self.macos,
             Platform::Windows => &self.windows,
             Platform::Linux => &self.linux,
         }
+    }
+
+    /// The programs on Windows, when the name of the browser is not enough.
+    pub fn programs(&self) -> &[String] {
+        &self.programs
     }
 
     /// The folders the browser may keep its data in.
