@@ -1559,3 +1559,22 @@ fn an_equal_rule_is_not_needed() {
     assert_eq!(noted(&bench, "equal"), ("“first” does the same", None));
     assert!(!bench.has_field("hidden"));
 }
+
+#[test]
+fn a_rule_can_send_links_to_one_workspace() {
+    let rule = Rule::new("r", "Work", Target::browser("firefox"));
+    let mut bench = Bench::rules(vec![rule]);
+    let app = viareto_core::ports::fake::slack(&[("T1", "acme", "Acme")]);
+    let taken = ("slack".to_owned(), app.id.clone());
+    bench.system.schemes.borrow_mut().push(taken);
+    bench.system.apps.borrow_mut().push(app);
+    bench.act(Surface::Settings, Action::Dismissed);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set(LIST, Change::Opened("rule:r".into()));
+    bench.edit("target", chosen("workspace:slack:T1"));
+    assert_eq!(bench.field("target").problem, None);
+    bench.edit("matcher/0/value", typed("slack.com"));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].target, Target::workspace("slack", "T1"));
+}

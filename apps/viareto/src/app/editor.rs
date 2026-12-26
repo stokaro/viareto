@@ -179,6 +179,14 @@ pub struct Editor {
     platform: Platform,
 }
 
+/// Where a rule can send its links: the browsers, and the workspaces of the
+/// apps.
+fn places(settings: &Settings, seen: &Seen) -> Vec<choice::Choice> {
+    let mut places = choice::all(settings, &seen.browsers);
+    places.extend(place::workspaces(seen));
+    places
+}
+
 impl Editor {
     /// An editor for this rule, or for a new one.
     pub fn new(
@@ -466,13 +474,14 @@ impl Editor {
             name = name.problem("Type a name.");
         }
         let list = choice::all(settings, &seen.browsers);
+        let places = places(settings, seen);
         let target = &self.draft.target;
         let runs = match target {
             Target::Automation(automation) => Some(automation),
             _ => None,
         };
         let (mut options, mut chosen) =
-            several::choices(&list, runs.is_none().then_some(target), seen);
+            several::choices(&places, runs.is_none().then_some(target), seen);
         options.push(place::another_app());
         options.push(automation::choice(self.platform));
         if let Some(runs) = runs {
@@ -494,7 +503,7 @@ impl Editor {
         let mut rows = vec![name, row];
         let selected = self.selected_browsers.clone();
         rows.extend(several::rows(target_field(target), &list, selected, seen));
-        if let Some(Place::App { app }) = stored.place
+        if let Some(Place::App { app, .. }) = stored.place
             && app.is_web_app
         {
             rows.push(note(
@@ -1041,7 +1050,7 @@ impl Editor {
     // The changes. The application has checked that the control is there.
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
-        let list = choice::all(settings, &seen.browsers);
+        let list = places(settings, seen);
         match several::used(target_field(&self.draft.target), &list, key, change) {
             Some(several::Used::Selected(keys)) => {
                 self.selected_browsers = keys;

@@ -22,13 +22,15 @@ use viareto_core::ports::{
     SourceApps, TitleAccess, WindowTitles,
 };
 use viareto_core::request::{Key, Keys, Source};
-use viareto_core::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId};
+use viareto_core::target::{
+    AppId, AutomationTarget, Browser, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
+};
 
 use crate::automation;
 use crate::found::{self, Found};
 use crate::fronts::Fronts;
 use crate::role::{Poll, RoleChanges};
-use crate::web_app;
+use crate::{web_app, workspaces};
 
 pub use login::LoginItem;
 pub use pasteboard::copies;
@@ -68,11 +70,40 @@ fn app_from(bundle: &Path) -> Option<App> {
     let info = info.as_dictionary()?;
     let found = from_info(info, bundle)?;
     Some(App {
+        workspaces: workspaces_of(&found.id, bundle),
         is_web_app: is_web_app(info, &found.id),
         id: found.id,
         name: found.name,
         path: found.path,
     })
+}
+
+/// The workspaces of Slack. The edition of the App Store has its data in a
+/// container. macOS asks the user before a program looks into one of another
+/// app, and a click on a link is no moment for that question. So Viareto looks
+/// there only with Full Disk Access.
+fn workspaces_of(id: &AppId, bundle: &Path) -> Workspaces {
+    if id.as_str() != "com.tinyspeck.slackmacgap" {
+        return Workspaces::None;
+    }
+    let Some(home) = std::env::home_dir() else {
+        return Workspaces::None;
+    };
+    let is_from_store = bundle.join("Contents/_MASReceipt/receipt").exists();
+    let below = if is_from_store {
+        if !has_full_disk_access() {
+            return Workspaces::Unknown(ProfilesUnknown::NotPermitted);
+        }
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack"
+    } else {
+        "Library/Application Support/Slack"
+    };
+    workspaces::read(&home.join(below))
+}
+
+/// Without the permission macOS refuses this file and asks nothing.
+fn has_full_disk_access() -> bool {
+    std::fs::File::open("/Library/Application Support/com.apple.TCC/TCC.db").is_ok()
 }
 
 /// Chromium writes the address of the page into the app, and Safari gives it
@@ -526,7 +557,7 @@ impl Launcher for System {
     fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
         let bundle: PathBuf = match place {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.path.clone(),
-            Place::App { app } => match self.find(&app.id) {
+            Place::App { app, .. } => match self.find(&app.id) {
                 Some(found) => found.path,
                 None => {
                     return Err(PortError::new(format!("{} is not installed", app.name)).into());
@@ -1007,14 +1038,13 @@ mod tests {
             .open(&place, &[], OpenOptions::default())
             .unwrap_err();
         assert!(error.error.0.contains("does not exist"), "{error:?}");
-        let place = Place::App {
-            app: App {
-                id: "com.example.gone".into(),
-                name: "Gone".to_owned(),
-                path: PathBuf::new(),
-                is_web_app: false,
-            },
-        };
+        let place = Place::app(App {
+            id: "com.example.gone".into(),
+            name: "Gone".to_owned(),
+            path: PathBuf::new(),
+            is_web_app: false,
+            workspaces: Workspaces::None,
+        });
         assert_eq!(
             System::default().open(&place, &[], OpenOptions::default()),
             Err(PortError::new("Gone is not installed").into())

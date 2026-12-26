@@ -38,7 +38,7 @@ use viareto_core::ports::{
     Session,
 };
 use viareto_core::request::{Key, Keys};
-use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions};
+use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions, Workspaces};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
 
@@ -47,6 +47,7 @@ use crate::desktop::{self, Entry};
 use crate::found::{self, Found};
 use crate::mimeapps;
 use crate::profiles::DataFolder;
+use crate::workspaces;
 use source::Process;
 use windows::Owner;
 
@@ -212,14 +213,13 @@ impl System {
         self
     }
 
-    /// The folders a browser may keep its data in, as it was installed.
-    fn data_folders(&self, known: &Known, id: &str, exec: &[String]) -> Vec<DataFolder> {
+    /// The homes that an app may have, as it was installed: each with its
+    /// configuration folder and with the name that the app knows it by.
+    fn homes(&self, id: &str, exec: &[String]) -> Vec<(PathBuf, PathBuf, PathBuf)> {
         let Some(home) = &self.home else {
             return Vec::new();
         };
-        // The home and the configuration folder the browser has, and the
-        // name it knows its home by.
-        let bases: Vec<(PathBuf, PathBuf, PathBuf)> = match Package::of(id, exec) {
+        match Package::of(id, exec) {
             Package::None => vec![(
                 home.clone(),
                 self.config.clone().unwrap_or_else(|| home.join(".config")),
@@ -238,7 +238,12 @@ impl System {
                     (current.clone(), current.join(".config"), current),
                 ]
             }
-        };
+        }
+    }
+
+    /// The folders a browser may keep its data in.
+    fn data_folders(&self, known: &Known, id: &str, exec: &[String]) -> Vec<DataFolder> {
+        let bases = self.homes(id, exec);
         let folders = known.data(Platform::Linux);
         bases
             .iter()
@@ -315,12 +320,24 @@ impl System {
             .into_iter()
             .filter(|(id, path, entry)| fits(id, path, entry) && self.is_installed(entry))
             .map(|(id, path, entry)| App {
+                workspaces: self.workspaces(&id, &entry),
                 id: AppId::new(id),
                 is_web_app: entry.is_web_app(),
                 name: entry.name,
                 path,
             })
             .collect()
+    }
+
+    /// The workspaces of Slack, from the package for the system, from Snap or
+    /// from Flathub.
+    fn workspaces(&self, id: &str, entry: &Entry) -> Workspaces {
+        if !["slack", "slack_slack", "com.slack.Slack"].contains(&id) {
+            return Workspaces::None;
+        }
+        let homes = self.homes(id, &entry.exec);
+        let folders = homes.into_iter().map(|(_, config, _)| config.join("Slack"));
+        workspaces::newest(folders)
     }
 
     fn is_installed(&self, entry: &Entry) -> bool {

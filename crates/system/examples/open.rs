@@ -43,7 +43,7 @@ fn main() -> ExitCode {
             }
             Place::Browser { browser, profile }
         }
-        (None, Some(app)) => Place::App { app },
+        (None, Some(app)) => Place::app(app),
         (None, None) => {
             eprintln!("{app} is not installed");
             return ExitCode::FAILURE;
