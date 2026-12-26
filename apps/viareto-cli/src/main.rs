@@ -15,6 +15,7 @@ mod ledger;
 mod links;
 mod modes;
 mod opening;
+mod pages;
 mod rules;
 
 use std::io::Write as _;
@@ -540,6 +541,9 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
+    if pages::is_call(&arguments) {
+        return pages::serve();
+    }
     let (status, message) = match run(&arguments) {
         Ok(output) => {
             print(&output);

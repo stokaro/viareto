@@ -1378,6 +1378,7 @@ fn a_file_with_rules_can_arrive_the_way_of_a_link() {
             source: Source::Unknown("a program of Viareto".to_owned()),
             force: Force::default(),
             clicked: true,
+            held: None,
         }));
         assert_eq!(bench.form().page.as_str(), "rules");
         assert_eq!(list_in(bench.sheet(), "import-new").unwrap().len(), 1);

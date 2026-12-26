@@ -8,13 +8,14 @@ use std::time::Duration;
 
 use viareto_core::memory::Memory;
 use viareto_core::ports::{
-    AtLogin, Availability, Catalog as _, PortError, Registration as _, Startup as _, Store as _,
+    AtLogin, Availability, Catalog as _, PageHosts as _, PortError, Registration as _,
+    Startup as _, Store as _,
 };
 use viareto_core::role;
 use viareto_core::settings::SettingsFile;
 use viareto_platform_windows as shell;
 use viareto_system::store::FileStore;
-use viareto_system::{LoginItem, Registrar, System};
+use viareto_system::{Hosts, LoginItem, Registrar, System};
 use viareto_ui_model::{Alert, Button, ButtonRole, Tone};
 
 use crate::{program, report};
@@ -103,6 +104,10 @@ pub fn leave(settings: &str) -> ExitCode {
         problems.push(STAYS.to_owned());
     }
     if let Err(error) = not_at_login() {
+        problems.push(error.to_string());
+    }
+    // No browser may start a program that is gone.
+    if let Err(error) = Hosts::new(program()).remove() {
         problems.push(error.to_string());
     }
     let is_unwanted = match settings {

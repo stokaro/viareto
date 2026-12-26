@@ -13,11 +13,12 @@ use crate::browsers::is_router;
 use crate::choice::{self, Choice};
 use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
+use crate::held::{Held, Verdict};
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
 use crate::modes::InForce;
 use crate::ports::{App, Availability, NotOpened, Place, Ports};
-use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source};
+use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source, sender};
 use crate::rules::{About, Hit, Position, Rule, Rules, Subject};
 use crate::script;
 use crate::services::{Refused, Service};
@@ -113,6 +114,9 @@ pub struct Decision {
     channel: Channel,
     #[serde(skip)]
     keys: Availability<Keys>,
+    /// The page that waits for the answer.
+    #[serde(skip)]
+    held: Option<Held>,
 }
 
 impl Decision {
@@ -142,6 +146,7 @@ impl Decision {
             source,
             channel: Channel::Click,
             keys: Availability::unavailable("the link comes from an earlier time"),
+            held: None,
         }
     }
 
@@ -190,6 +195,18 @@ impl Decision {
 pub struct Question {
     pub decisions: Vec<Decision>,
     pub choices: Vec<Choice>,
+}
+
+impl Question {
+    /// Gives the links back to the pages that hold them, because nobody can be
+    /// asked.
+    pub fn stay(self) {
+        for decision in self.decisions {
+            if let Some(held) = &decision.held {
+                held.say(Verdict::Stay(decision.for_browser));
+            }
+        }
+    }
 }
 
 /// A link that has opened.
@@ -587,6 +604,7 @@ impl Router<'_> {
             source: request.source.clone(),
             channel: request.channel,
             keys: request.keys.clone(),
+            held: request.held.clone(),
         }
     }
 
@@ -726,7 +744,10 @@ impl Router<'_> {
             for (rule, hit) in self.rules.matching(&subject, position) {
                 let resolved = self.resolve_with(&rule.target, link, arrival);
                 if let Ok(resolved) = &resolved
-                    && returns(&resolved.destination, &request.source)
+                    && returns(
+                        &resolved.destination,
+                        sender(&request.source, request.held.as_ref()),
+                    )
                 {
                     trail.report(|| EventKind::RuleSkipped {
                         id: rule.id.clone(),
@@ -760,7 +781,11 @@ impl Router<'_> {
         }
         match self.now.primary {
             Some(primary) => self.settle(primary, link, options, Reason::Primary, arrival, trail),
-            None => match self.first_browser(&arrival.browsers, &request.source, None) {
+            None => match self.first_browser(
+                &arrival.browsers,
+                sender(&request.source, request.held.as_ref()),
+                None,
+            ) {
                 Some(place) => {
                     Choosing::plain(Destination::Place { place }, options, Reason::Primary)
                 }
@@ -812,7 +837,7 @@ impl Router<'_> {
                 .ok()
                 .map(|found| found.destination.clone());
             if let Some(destination) = &destination
-                && returns(destination, &request.source)
+                && returns(destination, sender(&request.source, request.held.as_ref()))
             {
                 skip("the link came from there");
                 continue;
@@ -895,8 +920,10 @@ impl Router<'_> {
         }
         let error = match resolved {
             Ok(resolved)
-                if returns(&resolved.destination, &request.source)
-                    && !is_requested_browser(&reason, &resolved.destination) =>
+                if returns(
+                    &resolved.destination,
+                    sender(&request.source, request.held.as_ref()),
+                ) && !is_requested_browser(&reason, &resolved.destination) =>
             {
                 let name = resolved.destination.name();
                 let error = format!("the link came from {name}");
@@ -941,7 +968,11 @@ impl Router<'_> {
             name: name.clone(),
             error: error.clone(),
         });
-        let destination = match self.fallback(browsers, &request.source, None) {
+        let destination = match self.fallback(
+            browsers,
+            sender(&request.source, request.held.as_ref()),
+            None,
+        ) {
             Some(place) => Destination::Place { place },
             None => nowhere(),
         };
@@ -979,7 +1010,11 @@ impl Router<'_> {
         if self.settings.picker.skip_when_locked {
             match self.ports.session.is_locked() {
                 Availability::Available(true) => {
-                    if let Some(place) = self.fallback(browsers, &request.source, None) {
+                    if let Some(place) = self.fallback(
+                        browsers,
+                        sender(&request.source, request.held.as_ref()),
+                        None,
+                    ) {
                         let instead = Reason::Fallback {
                             from: Destination::Prompt.name(),
                             error: "the screen is locked".to_owned(),
@@ -1053,7 +1088,9 @@ impl Router<'_> {
 
     /// Finds the target for these links.
     fn resolve(&self, target: &Target, arrival: &Arrival<'_>) -> Result<Resolved, String> {
-        self.resolve_for(target, &arrival.browsers, Some(&arrival.request.source))
+        let request = arrival.request;
+        let sender = sender(&request.source, request.held.as_ref());
+        self.resolve_for(target, &arrival.browsers, Some(sender))
     }
 
     fn resolve_for(
@@ -1248,7 +1285,11 @@ impl Router<'_> {
                             Ok(_) => "the picker is not a destination".to_owned(),
                         };
                         let destination = self
-                            .fallback(&browsers, &decision.source, None)
+                            .fallback(
+                                &browsers,
+                                sender(&decision.source, decision.held.as_ref()),
+                                None,
+                            )
                             .map_or_else(nowhere, |place| Destination::Place { place });
                         let problem = failure(&chosen.label(), &error);
                         decision.notices.push(and_instead(&problem, &destination));
@@ -1285,7 +1326,11 @@ impl Router<'_> {
             .into_iter()
             .map(|mut decision| {
                 let destination = self
-                    .fallback(&browsers, &decision.source, None)
+                    .fallback(
+                        &browsers,
+                        sender(&decision.source, decision.held.as_ref()),
+                        None,
+                    )
                     .map_or_else(nowhere, |place| Destination::Place { place });
                 let problem = failure(&picker, WHY);
                 decision.notices.push(and_instead(&problem, &destination));
@@ -1324,8 +1369,27 @@ impl Router<'_> {
         choices
     }
 
+    /// Lets the pages have the links that belong where they are.
+    fn leave_to_pages(&self, group: &mut Vec<Decision>) {
+        group.retain(|decision| {
+            let (Destination::Place { place }, Some(held)) =
+                (&decision.destination, &decision.held)
+            else {
+                return true;
+            };
+            if !held.is_in(place) {
+                return true;
+            }
+            self.trail(decision.request, decision.index)
+                .report(|| EventKind::Stayed { name: place.name() });
+            held.say(Verdict::Stay(decision.link.clone()));
+            false
+        });
+    }
+
     fn open_group(&self, mut group: Vec<Decision>, report: &mut Report) {
-        let first = &group[0];
+        self.leave_to_pages(&mut group);
+        let Some(first) = group.first() else { return };
         let links: Vec<Link> = group.iter().map(|decision| decision.link.clone()).collect();
         let name = first.destination.name();
         let result = match &first.destination {
@@ -1390,7 +1454,11 @@ impl Router<'_> {
         };
         let browsers = self.ports.catalog.browsers().unwrap_or_default();
         let destination = self
-            .fallback(&browsers, &first.source, failed)
+            .fallback(
+                &browsers,
+                sender(&first.source, first.held.as_ref()),
+                failed,
+            )
             .map_or_else(nowhere, |place| Destination::Place { place });
         let problem = failure(&name, &error);
         report.notice(and_instead(&problem, &destination));
@@ -1419,7 +1487,15 @@ impl Router<'_> {
     }
 
     fn lose(&self, group: &[Decision], error: &str, report: &mut Report) {
-        for decision in group {
+        // A page that waits is the last place that can still open a link.
+        let (held, group): (Vec<&Decision>, Vec<&Decision>) =
+            group.iter().partition(|decision| decision.held.is_some());
+        for decision in held {
+            if let Some(held) = &decision.held {
+                held.say(Verdict::Stay(decision.for_browser.clone()));
+            }
+        }
+        for decision in &group {
             self.trail(decision.request, decision.index)
                 .report(|| EventKind::NotOpened {
                     error: error.to_owned(),
@@ -1432,7 +1508,8 @@ impl Router<'_> {
                 error: error.to_owned(),
             });
         }
-        let what = match group {
+        let what = match group.as_slice() {
+            [] => return,
             [one] => one.for_browser.to_string(),
             more => format!("{} links", more.len()),
         };

@@ -64,6 +64,7 @@ const LAYOUT: &str = "layout";
 const NAMES: &str = "names";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
+const ON_PAGES: &str = "on-pages";
 const FOR_EXTENSION: &str = "for-extension";
 const FORGET_MISSING: &str = "forget-missing";
 const OPEN_PERMISSIONS: &str = "open-permissions";
@@ -111,7 +112,7 @@ struct Toggle {
 
 const MUSIC: &str = "Links to songs and albums of Spotify, Apple Music, Tidal and Deezer, and to songs of YouTube Music, become links to song.link, a site of another company. Nothing is sent for this.";
 
-const TOGGLES: [Toggle; 18] = [
+const TOGGLES: [Toggle; 19] = [
     Toggle {
         page: NOTICES,
         feature: "routing.notices",
@@ -211,6 +212,19 @@ const TOGGLES: [Toggle; 18] = [
         words: &["add-on", "toolbar", "page"],
         get: |settings| settings.picker.for_extension,
         set: |settings, on| settings.picker.for_extension = on,
+    },
+    Toggle {
+        page: LINKS,
+        // As above.
+        feature: "integration.url-scheme",
+        key: ON_PAGES,
+        label: "Decide about links that are clicked on web pages",
+        help: Some(
+            "A browser opens the links on its pages itself. Its extension of Viareto can ask here first, for the sites that you name in the options of the extension.",
+        ),
+        words: &["browser", "extension", "add-on", "page", "inside"],
+        get: |settings| settings.links.on_pages,
+        set: |settings, on| settings.links.on_pages = on,
     },
     Toggle {
         page: LINKS,

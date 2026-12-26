@@ -10,9 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::{
     Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock, Copies,
     DefaultBrowser, Files, Guesses, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened,
-    PickerPlace, Place, PortError, Ports, Reach, Record, Registered, Registration, ScriptEngine,
-    ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
-    Surroundings, TitleAccess, Trials, WindowTitles,
+    PageHosts, PickerPlace, Place, PortError, Ports, Reach, Record, Registered, Registration,
+    ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp, Startup,
+    Store, Surroundings, TitleAccess, Trials, WindowTitles,
 };
 use crate::automation::Context;
 use crate::import::Setup;
@@ -136,6 +136,10 @@ pub struct FakeSystem {
     pub files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
     /// The files of other routers.
     pub setups: RefCell<Vec<Setup>>,
+    /// The browsers whose extension can ask.
+    pub page_hosts: RefCell<Vec<AppId>>,
+    /// Why the first one cannot.
+    pub no_page_host: RefCell<Option<String>>,
     pub default_browser: RefCell<Availability<DefaultBrowser>>,
     pub at_login: RefCell<Availability<AtLogin>>,
     /// What a change of `at_login` ends with instead of what was asked.
@@ -184,6 +188,8 @@ impl Default for FakeSystem {
             copy_is_secret: Cell::default(),
             files: RefCell::default(),
             setups: RefCell::default(),
+            page_hosts: RefCell::default(),
+            no_page_host: RefCell::default(),
             default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
             at_login: RefCell::new(Availability::Available(AtLogin::Off)),
             refuses_login: RefCell::default(),
@@ -512,6 +518,33 @@ impl Surroundings for FakeSystem {
 
     fn picker(&self) -> Availability<PickerPlace> {
         self.picker.borrow().clone()
+    }
+}
+
+impl PageHosts for FakeSystem {
+    fn set(&self, browsers: &[Browser]) -> Vec<(String, Result<(), String>)> {
+        let ids = browsers.iter().map(|browser| browser.id.clone());
+        *self.page_hosts.borrow_mut() = ids.collect();
+        self.look(browsers)
+    }
+
+    fn look(&self, browsers: &[Browser]) -> Vec<(String, Result<(), String>)> {
+        let has = |browser: &Browser| match self.page_hosts.borrow().contains(&browser.id) {
+            true => Ok(()),
+            false => Err("nothing is there".to_owned()),
+        };
+        let can = |browser: &&Browser| matches!(browser.family, Family::Chromium | Family::Firefox);
+        let browsers = browsers.iter().filter(can).enumerate();
+        let answer = browsers.map(|(at, browser)| {
+            let why = self.no_page_host.borrow().clone().filter(|_| at == 0);
+            (browser.name.clone(), why.map_or_else(|| has(browser), Err))
+        });
+        answer.collect()
+    }
+
+    fn remove(&self) -> Result<Vec<String>, PortError> {
+        let removed = std::mem::take(&mut *self.page_hosts.borrow_mut());
+        Ok(removed.iter().map(ToString::to_string).collect())
     }
 }
 

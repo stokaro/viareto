@@ -426,6 +426,7 @@ fn tell(event: EventKind) -> Told {
         }
         EventKind::Asked => told(Filter::Opened, "Picker shown", String::new()),
         EventKind::Opened { name } => told(Filter::Opened, "Opened", name),
+        EventKind::Stayed { name } => told(Filter::Opened, "Stayed in its tab", name),
         EventKind::Ran { name } => told(
             Filter::Opened,
             "Automation ended",
@@ -451,6 +452,7 @@ fn origin(channel: Channel, source: &Source) -> String {
         Channel::Services => "Sent from the Services menu",
         Channel::Clipboard => "Taken from the clipboard",
         Channel::Extension => "Sent by the browser extension",
+        Channel::Page => "Clicked on a page",
         Channel::UrlScheme => "Sent as a viareto: link",
         Channel::Automation => "Sent by an automation",
         Channel::CommandLine => "Sent from the command line",

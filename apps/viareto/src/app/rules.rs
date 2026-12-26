@@ -312,6 +312,7 @@ const fn arrival(channel: Channel) -> &'static str {
         Channel::Services => "from the Services menu",
         Channel::Clipboard => "from the clipboard",
         Channel::Extension => "from the browser extension",
+        Channel::Page => "from a link on a page",
         Channel::UrlScheme => "from a viareto: link",
         Channel::Automation => "from an automation",
         Channel::CommandLine => "from the command line",

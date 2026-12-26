@@ -136,6 +136,7 @@ fn open(click: &Click) -> Outcome {
         source: click.source.clone(),
         force: click.force.clone(),
         clicked: click.is_awaited,
+        held: None,
     };
     let now = settings.in_force(SystemTime::now(), &system);
     let mut routed = work::route(arrival, &settings, &now, ports, platform, None);

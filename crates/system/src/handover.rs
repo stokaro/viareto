@@ -27,6 +27,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use viareto_core::held::{Ask, Reply};
 use viareto_core::ports::{Availability, PortError, Reach};
 use viareto_core::request::{Channel, Force, Key, Keys, Source};
 
@@ -167,6 +168,39 @@ pub struct Call {
     pub input: String,
 }
 
+/// A link that a page holds until somebody says where it goes, see
+/// [`viareto_core::held`]. The browser has started the sender for it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Question {
+    version: u32,
+    pub ask: Ask,
+    /// The browser that asks.
+    pub source: Source,
+}
+
+impl Question {
+    pub fn new(ask: Ask, source: Source) -> Question {
+        Question {
+            version: VERSION,
+            ask,
+            source,
+        }
+    }
+}
+
+/// The way back to whoever asked.
+pub struct Asker(UnixStream);
+
+impl Asker {
+    /// An answer to somebody who went away is lost, and nobody misses it.
+    pub fn say(&self, reply: &Reply) {
+        if let Ok(mut text) = serde_json::to_string(reply) {
+            text.push('\n');
+            let _ = write(&self.0, &text);
+        }
+    }
+}
+
 /// What a command did.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Answer {
@@ -177,11 +211,13 @@ pub struct Answer {
 }
 
 type Answering = Arc<dyn Fn(Call) -> Answer + Send + Sync>;
+type Asked = Arc<dyn Fn(Question, Asker) + Send + Sync>;
 
 /// What comes in.
 enum Message {
     Click(Click),
     Call(Call),
+    Question(Question),
 }
 
 /// What became of a click that was sent.
@@ -232,6 +268,32 @@ pub fn send(folder: &Path, click: &Click) -> Sent {
     }
 }
 
+/// Asks the application that uses this folder. `hear` gets each answer and
+/// says whether another one can follow. An error means that nobody has the
+/// link.
+pub fn question(
+    folder: &Path,
+    question: &Question,
+    hear: &mut dyn FnMut(Reply) -> bool,
+) -> io::Result<()> {
+    let socket = folder.join(SOCKET);
+    // Windows reports a missing folder as a broken network.
+    fs::symlink_metadata(&socket)?;
+    let stream = UnixStream::connect(socket)?;
+    let process = ask(&stream, question)?;
+    let_come_forward(process);
+    write(&stream, &format!("{YOURS}\n"))?;
+    // The user can take any time in the picker.
+    stream.set_read_timeout(None)?;
+    let mut lines = BufReader::new(&stream).lines();
+    while let Some(line) = lines.next().transpose()? {
+        if !hear(serde_json::from_str(&line)?) {
+            return Ok(());
+        }
+    }
+    Err(io::ErrorKind::UnexpectedEof.into())
+}
+
 /// Goes the way of a click up to the last step. Nothing moves before it, so
 /// the application takes nothing.
 pub fn look(folder: &Path) -> Reach {
@@ -269,10 +331,10 @@ fn offer(stream: &UnixStream, click: &Click) -> io::Result<()> {
 
 /// Describes the click and waits until the resident is ready for it. Returns
 /// the number of its process.
-fn ask(stream: &UnixStream, click: &Click) -> io::Result<u32> {
+fn ask(stream: &UnixStream, message: &impl Serialize) -> io::Result<u32> {
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_write_timeout(Some(PATIENCE))?;
-    let mut message = serde_json::to_string(click)?;
+    let mut message = serde_json::to_string(message)?;
     message.push('\n');
     write(stream, &message)?;
     let answer = line(stream, 64)?;
@@ -318,6 +380,7 @@ pub struct Resident {
     listener: UnixListener,
     has_windows: bool,
     answering: Option<Answering>,
+    asked: Option<Asked>,
     door: Door,
     /// Held as long as the application runs. The system lets go of it even
     /// after a crash, which a socket file does not show.
@@ -354,6 +417,7 @@ impl Resident {
             listener,
             has_windows: true,
             answering: None,
+            asked: None,
             door: Door {
                 folder: folder.to_owned(),
                 is_closed: Arc::default(),
@@ -380,6 +444,15 @@ impl Resident {
         }
     }
 
+    /// Decides about links that pages hold. Without this a question is
+    /// refused, and the page opens its link.
+    pub fn asked(self, asked: impl Fn(Question, Asker) + Send + Sync + 'static) -> Resident {
+        Resident {
+            asked: Some(Arc::new(asked)),
+            ..self
+        }
+    }
+
     pub fn door(&self) -> Door {
         self.door.clone()
     }
@@ -394,16 +467,27 @@ impl Resident {
                     let take = Arc::clone(&take);
                     let has_windows = self.has_windows;
                     let answering = self.answering.clone();
+                    let asked = self.asked.clone();
                     let is_closed = Arc::clone(&self.door.is_closed);
                     thread::spawn(move || {
-                        let message = accept(&stream, has_windows, answering.is_some(), &is_closed);
-                        match (message, answering) {
-                            (Ok(Message::Click(click)), _) => take(click),
-                            (Ok(Message::Call(call)), Some(answer)) => {
+                        let can = |message: &Message| match message {
+                            Message::Click(click) => !click.needs_window() || has_windows,
+                            Message::Call(_) => answering.is_some(),
+                            Message::Question(_) => asked.is_some(),
+                        };
+                        // A sender that went away has kept its click.
+                        let Ok(message) = accept(&stream, &can, &is_closed) else {
+                            return;
+                        };
+                        match (message, answering, asked) {
+                            (Message::Click(click), ..) => take(click),
+                            (Message::Call(call), Some(answer), _) => {
                                 // Whoever asked may not wait any more.
                                 let _ = say(&stream, &answer(call));
                             }
-                            // A sender that went away has kept its click.
+                            (Message::Question(question), _, Some(asked)) => {
+                                asked(question, Asker(stream));
+                            }
                             _ => {}
                         }
                     });
@@ -489,10 +573,14 @@ fn message(text: &str) -> io::Result<Message> {
     let value: serde_json::Value = serde_json::from_str(text)?;
     let message = if value.get("command").is_some() {
         Message::Call(serde_json::from_value(value)?)
+    } else if value.get("ask").is_some() {
+        Message::Question(serde_json::from_value(value)?)
     } else {
         Message::Click(serde_json::from_value(value)?)
     };
-    let (Message::Click(Click { version, .. }) | Message::Call(Call { version, .. })) = &message;
+    let (Message::Click(Click { version, .. })
+    | Message::Call(Call { version, .. })
+    | Message::Question(Question { version, .. })) = &message;
     if *version != VERSION {
         return Err(io::Error::other("a message of another version"));
     }
@@ -502,19 +590,17 @@ fn message(text: &str) -> io::Result<Message> {
 /// The resident's side of the three steps.
 fn accept(
     stream: &UnixStream,
-    has_windows: bool,
-    answers: bool,
+    can: &dyn Fn(&Message) -> bool,
     is_closed: &AtomicBool,
 ) -> io::Result<Message> {
     stream.set_read_timeout(Some(RESIDENT_PATIENCE))?;
     stream.set_write_timeout(Some(RESIDENT_PATIENCE))?;
     let message = message(&line(stream, LIMIT)?)?;
-    if matches!(message, Message::Call(_)) && !answers {
-        return Err(io::Error::other("a call that nobody answers"));
-    }
-    if matches!(&message, Message::Click(click) if click.needs_window()) && !has_windows {
-        write(stream, &format!("{NO_WINDOWS}\n"))?;
-        return Err(io::Error::other("a click for a window"));
+    if !can(&message) {
+        if matches!(message, Message::Click(_)) {
+            write(stream, &format!("{NO_WINDOWS}\n"))?;
+        }
+        return Err(io::Error::other("nobody here can do that"));
     }
     if is_closed.load(Ordering::SeqCst) {
         write(stream, &format!("{CLOSED}\n"))?;
@@ -875,7 +961,43 @@ mod tests {
         let sent = send(folder.path(), &click("https://a.example/"));
         assert!(matches!(sent, Sent::Refused(_)), "{sent:?}");
         let (stream, _) = listener.accept().unwrap();
-        assert!(accept(&stream, true, false, &AtomicBool::new(false)).is_err());
+        assert!(accept(&stream, &|_| true, &AtomicBool::new(false)).is_err());
+    }
+
+    #[test]
+    fn a_question_is_answered_until_the_last_word() {
+        let folder = tempfile::tempdir().unwrap();
+        let ask = Ask::Link {
+            link: "https://a.example/".to_owned(),
+            install: "one".to_owned(),
+        };
+        let nobody = Source::Unknown("nobody".to_owned());
+        let asked = Question::new(ask.clone(), nobody);
+        let mut heard = Vec::new();
+        let mut hear = |reply: Reply| {
+            let waits = reply == Reply::Wait;
+            heard.push(reply);
+            waits
+        };
+        let error = question(folder.path(), &asked, &mut hear).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+
+        // An application that takes no questions leaves the link to the page.
+        let clicks = resident(folder.path());
+        assert!(question(folder.path(), &asked, &mut hear).is_err());
+        assert!(clicks.try_recv().is_err());
+
+        let other = tempfile::tempdir().unwrap();
+        let resident = Resident::start(other.path()).unwrap().unwrap();
+        let resident = resident.asked(move |question, asker| {
+            assert_eq!(question.ask, ask);
+            for reply in [Reply::Wait, Reply::Leave, Reply::Wait] {
+                asker.say(&reply);
+            }
+        });
+        thread::spawn(move || resident.run(|_| {}));
+        question(other.path(), &asked, &mut hear).unwrap();
+        assert_eq!(heard, [Reply::Wait, Reply::Leave]);
     }
 
     #[test]

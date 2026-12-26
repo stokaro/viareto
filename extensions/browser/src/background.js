@@ -2,8 +2,10 @@
 //
 // The address of the page comes with the click (the permission "activeTab"),
 // and the menu hands over the address of a link. Nothing reads the page.
+// `pages.js` has the links that go to Viareto without a command.
 
 import { command, original } from "./address.js";
+import "./pages.js";
 
 const LINK = "link";
 const PAGE = "page";
