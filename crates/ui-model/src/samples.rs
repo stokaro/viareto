@@ -184,25 +184,84 @@ fn mode_sheet() -> Sheet {
     }
 }
 
+/// The rules of another link router, before they are added.
 fn import_preview() -> Sheet {
-    let mut automation = Item::new("import/1", "Save for later");
-    automation.detail = Some("Runs the shortcut “Read Later”".into());
-    automation.problem = Some("Off until you allow it, because it runs a program.".into());
+    let list = |key: &str, label: &str, items: Vec<Item>| {
+        let items = Items {
+            items,
+            ..Items::default()
+        };
+        Row::new(key, label, Control::Items(items))
+    };
+    let item = |key: &str, label: &str, detail: Option<&str>, problem: Option<&str>| {
+        let mut item = Item::new(key, label);
+        item.detail = detail.map(str::to_owned);
+        item.problem = problem.map(str::to_owned);
+        item
+    };
     Sheet {
-        title: "Import 2 Rules".into(),
-        sections: vec![Section::new(vec![Row::new(
-            "import",
-            "Rules in the file",
-            Control::Items(Items {
-                items: vec![Item::new("import/0", "Work wiki"), automation],
-                empty: "The file has no rules.".into(),
-                ..Items::default()
-            }),
-        )])],
+        title: "Import from Finicky".into(),
+        sections: vec![
+            Section::new(vec![list(
+                "import",
+                "New rules",
+                vec![
+                    item(
+                        "import/0",
+                        "wiki.example and 1 more",
+                        Some("wiki.example, docs.example/team/ → Chrome (Work)"),
+                        None,
+                    ),
+                    item(
+                        "import/1",
+                        "shop.example",
+                        Some("shop.example → Orion"),
+                        Some("“Orion” is not on this computer. The rule is switched off."),
+                    ),
+                    item(
+                        "import/2",
+                        r"^code\.example/.*/pull/.*$",
+                        Some(r"^code\.example/.*/pull/.*$ → Firefox"),
+                        None,
+                    ),
+                ],
+            )])
+            .title("New Rules")
+            .note("They go to the end of the list, so your own rules decide first."),
+            Section::new(vec![list(
+                "import-refused",
+                "Rules that cannot be used",
+                vec![item(
+                    "refused/0",
+                    "Rule 4 (lines 12 to 15)",
+                    None,
+                    Some("the match in line 13 is a function"),
+                )],
+            )])
+            .title("Left Out"),
+            Section::new(vec![list(
+                "import-changed",
+                "Different in Viareto",
+                vec![item(
+                    "changed/0",
+                    r"^code\.example/.*/pull/.*$",
+                    None,
+                    Some(
+                        "Viareto has no condition like “code.example/*/pull/*”, so it became a regular expression.",
+                    ),
+                )],
+            )])
+            .title("Different in Viareto"),
+            Section::new(vec![
+                switch("import-primary", "Open all other links in Chrome (Work)", false)
+                    .help("Now they open in Firefox."),
+                switch("import-list", "Take over the list of browsers", true)
+                    .help("The order in the picker and the menu, and what is hidden there."),
+            ]),
+        ],
         buttons: vec![
             Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
-            Button::new("replace", "Replace All Rules").role(ButtonRole::Destructive),
-            Button::new("add", "Add").role(ButtonRole::Default),
+            Button::new("import-add", "Add 3 Rules").role(ButtonRole::Default),
         ],
     }
 }

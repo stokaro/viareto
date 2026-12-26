@@ -20,6 +20,8 @@ pub enum Operands {
     /// One of these words.
     OneOf(&'static str, &'static [&'static str]),
     Many(&'static str),
+    /// The same, and none too.
+    Any(&'static str),
 }
 
 pub struct Command {
@@ -125,7 +127,8 @@ pub fn parse(command: &Command, arguments: &[String]) -> Result<Parsed, Failure>
         ),
         (Operands::None, [])
         | (Operands::One(_) | Operands::OneOf(..), [_])
-        | (Operands::Many(_), [_, ..]) => Ok(parsed),
+        | (Operands::Many(_), [_, ..])
+        | (Operands::Any(_), _) => Ok(parsed),
         (Operands::None, [extra, ..])
         | (Operands::One(_) | Operands::OneOf(..), [_, extra, ..]) => {
             Err(Failure::Usage(format!("{extra} is one argument too many")))
@@ -145,6 +148,9 @@ fn usage(command: &Command) -> String {
         }
         Operands::Many(name) => {
             let _ = write!(text, " {name}...");
+        }
+        Operands::Any(name) => {
+            let _ = write!(text, " [{name}...]");
         }
     }
     text

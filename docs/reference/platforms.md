@@ -250,11 +250,12 @@ A link can come from a click, from a command that somebody typed, or from a prog
   | FireDragon 13 | does not exist | does not exist | yes |
   | Helium 0.23 | yes | yes | not tried |
   | Ulaa 159 | yes | yes | yes |
-  | Yandex Browser 26 | not tried | no link in the first minutes | yes |
+  | Yandex Browser 26 | yes | the second profile, after its welcome | yes |
+  | Vivaldi Snapshot 8.4 | one profile | not tried | not tried |
   | Thorium 159, Cốc Cốc 120 | not tried | yes | not tried |
   | Ungoogled-chromium 159, Ecosia Browser 156 | not tried | not tried | yes |
 
-  Comet, Whale, Aloha and Brave Origin showed a welcome or a page for their purchase, and no link opened in a profile before that. Nobody saw why the new Yandex Browser on Windows opened none. Their profiles are in the list. The other test editions were installed, to see their names and folders, and not tried with links.
+  Comet, Whale, Aloha and Brave Origin showed a welcome or a page for their purchase, and no link opened in a profile before that. Yandex Browser on Windows asks for a search engine first. The links that came before the answer were tabs at its next start. Their profiles are in the list. The other test editions were installed, to see their names and folders, and not tried with links.
 - A new Chrome, Edge or Vivaldi shows its own welcome first, and a link did not open while the welcome was there. Observed on all three systems on 24 December 2026. Nobody tried whether the link opens after it.
 - Vivaldi can change the name of a profile back by itself. The folder stays, so the profile is found under both names.
 - Opera 143 writes profiles into its `Local State` when it starts with `--profile-directory`. Viareto shows none, as the reference does.
