@@ -13,8 +13,7 @@ $d.Defaults = @([pscustomobject]@{ Type = "Hostname"; Pattern = "example.com"; B
 $d | ConvertTo-Json -Depth 9 | Set-Content $f -Encoding utf8
 & $V import --from browser-picker --primary --list; "exit $LASTEXITCODE"
 foreach ($l in "https://b.example.com/", "https://example.com/team/x", "https://example.net/") { & $V route $l }
-gh release download -R Browsers-software/browsers -p "*windows*x64*" -D t\br; Get-ChildItem t\br | ForEach-Object Name
-$z = Get-ChildItem t\br | Where-Object Name -notmatch "sha" | Select-Object -First 1; if ($z.Extension -eq ".zip") { Expand-Archive $z.FullName t\brx } else { Start-Process $z.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait }
+gh release download -R Browsers-software/browsers -p "Browsers_x64.msi" -D t\br; $m = Get-ChildItem t\br\*.msi | Select-Object -First 1; Start-Process msiexec -ArgumentList "/i `"$($m.FullName)`" /qn" -Wait
 $b = Get-ChildItem t\brx, "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Recurse -Filter browsers.exe -ErrorAction SilentlyContinue | Select-Object -First 1; "$($b.FullName)"
 if ($b) { $p = Start-Process $b.FullName -ArgumentList "https://example.com/" -PassThru; Start-Sleep 20; $p | Stop-Process -Force -ErrorAction SilentlyContinue }
 "== Browsers"; Get-ChildItem "$env:LOCALAPPDATA\software.Browsers" -Recurse -Depth 2 -ErrorAction SilentlyContinue | ForEach-Object FullName; Get-Content "$env:LOCALAPPDATA\software.Browsers\config\config.json" -ErrorAction SilentlyContinue | Out-String | ForEach-Object { $_.Substring(0, [Math]::Min(1500, $_.Length)) }
