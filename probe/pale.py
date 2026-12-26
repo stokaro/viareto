@@ -29,13 +29,13 @@ def visited(page):
     found = []
     for name, table in (("History", "urls"), ("places.sqlite", "moz_places")):
         for file in walk(name):
-            with tempfile.TemporaryDirectory() as to:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as to:
                 try:
                     for tail in ("", "-wal", "-journal"):
                         if os.path.exists(str(file) + tail): shutil.copy(str(file) + tail, os.path.join(to, "x" + tail))
                     db = sqlite3.connect(os.path.join(to, "x")); n = db.execute(f"select count(*) from {table} where url like ?", (f"%/{page}",)).fetchone()[0]; db.close()
                     if n: found.append(str(file.parent))
-                except Exception as e: pass
+                except Exception as e: print("   ", file.parent.name, repr(e)[:120])
     return found
 def programs(b):
     p = b["path"]
@@ -60,20 +60,32 @@ def end(b):
 def shot(name):
     if OS == "mac": run("screencapture", "-x", f"pics/{name}.png")
     elif OS == "linux": run("import", "-window", "root", f"pics/{name}.png")
+def keep(file, text):
+    for n in range(20):
+        try: return file.write_text(text, encoding="utf-8")
+        except PermissionError:
+            if OS == "win": run("powershell", "-NoProfile", "-Command", f"Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{pathlib.Path(now_at).parent.parent}') }} | Stop-Process -Force")
+            time.sleep(2)
+    raise PermissionError(str(file))
 QUIET = ["--no-first-run", "--no-default-browser-check"]
 def names(b): return {p["id"]: p["name"] for p in b.get("profiles", [])}
 for b in browsers():
     print(f"- {b['name']} | {b['id']} | {b.get('family')} | {b['path']} | {b.get('entry')} | {names(b)}")
-b = next(b for b in browsers() if "palemoon" in b["path"].lower() or b["id"] == "org.mozilla.pale moon"); print(b["name"], b["id"], b["path"])
-def say(title, words, page):
-    code, said = run(CLI, "open", "--app", b["id"], *words, f"http://localhost:{port}/{page}"); time.sleep(12)
-    print(f"  {title}: exit {code}; {said.splitlines()[:2]}; the page came {hits.count('/' + page)} time(s); history: {[os.path.basename(f) for f in visited(page)]}")
-def plain(title, page, *words):
-    if OS == "win": p = subprocess.run([b["path"], *words, f"http://localhost:{port}/{page}"], timeout=60) if title != "closed" else None; code = p.returncode if p else "-"
-    else: code = "-"
-    time.sleep(10); print(f"  by itself, {title} {words}: exit {code}; the page came {hits.count('/' + page)} time(s); history: {[os.path.basename(f) for f in visited(page)]}")
-start(b, "about:blank"); time.sleep(16); end(b); start(b, "-CreateProfile", "Work"); time.sleep(8); end(b)
-say("closed", [], "p1"); say("running", [], "p2"); say("running again", [], "p4")
-code, said = run(CLI, "start", "--app", b["id"]); print("  started without a link:", code, said)
-print("  capabilities:", next(x["capabilities"] for x in browsers() if x["id"] == b["id"]))
+b = next(b for b in browsers() if "yandex" in b["path"].lower()); print(b["name"], b["id"], b["path"])
+def pic(name):
+    run("powershell", "-NoProfile", "-Command", f"Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; ([System.Drawing.Graphics]::FromImage($i)).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('{pathlib.Path('pics').resolve()}\\{name}.png')")
+def tryit(n, title, *words):
+    page = f"y{n}"; p = subprocess.Popen([b["path"], *words, f"http://localhost:{port}/{page}"]); time.sleep(25)
+    print(f"  {title}: status {p.poll()}; the page came {hits.count('/' + page)} time(s); history: {[os.path.basename(f) for f in visited(page)]}"); pic(f"y{n}")
+tryit(0, "the first start, by itself")
+tryit(1, "running, by itself")
+tryit(2, "running, a profile", "--profile-directory=Default")
+tryit(3, "running, a private window", "--incognito")
+tryit(4, "running, a second profile", "--profile-directory=Profile 1")
+end(b); time.sleep(5)
+tryit(5, "closed, by itself")
+end(b); time.sleep(5)
+tryit(6, "closed, a profile", "--profile-directory=Default")
+tryit(7, "running, a second profile", "--profile-directory=Profile 1")
+code, said = run(CLI, "open", "--app", b["id"], f"http://localhost:{port}/y8"); time.sleep(15); print("  Viareto:", code, said, hits.count("/y8")); pic("y8")
 end(b); print("== the end")
