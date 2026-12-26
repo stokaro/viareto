@@ -385,11 +385,29 @@ Windows changes a link without a path on its way to the app: `scheme://join?id=1
 Looked at and left out:
 
 - No link for the app is known: Google Meet, Webex, YouTube, X, Reddit, Bluesky, Airtable, monday.com, Craft, Framer, Pitch, Loom, 1Password, Jira, Confluence, GitHub Desktop, Zoho, Obsidian. The first six are in the catalog without an app, so the user can choose one.
-- Slack links with the name of a workspace (`example.slack.com/archives/…`): the app wants the identity of the workspace. [#59](https://github.com/stokaro/viareto/issues/59)
+- Slack links of an organization (`acme.enterprise.slack.com`) and of `slack-gov.com`: the app keeps an organization with another identity, and no account of either kind was at hand.
 - Miro and Trello: only users report a form of the link, `miroapp:` for Miro, and no page or program confirms it. <https://community.miro.com/ask-the-community-45/opening-a-board-url-in-the-desktop-app-by-passing-it-as-a-parameter-14254>
 - Messenger and Skype: the desktop apps are gone.
 - Apple Maps: its page has only the scheme without a form for a place.
 - `steam://openurl/…`, which can open the link in the default browser again.
+
+### The workspaces of Slack
+
+The app writes the workspaces that it is signed in to into `storage/root-state.json` in its data folder. The object `workspaces` has an entry for each, with `id`, `domain` and `name` among others. The folder also has the session of the user, and Viareto opens no other file there.
+
+| Edition | Data folder |
+| --- | --- |
+| macOS, from slack.com | `~/Library/Application Support/Slack` |
+| macOS, from the App Store | `~/Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack` |
+| Windows, the installer for one user | `%APPDATA%\Slack` |
+| Windows, from the Microsoft Store | `%LOCALAPPDATA%\Packages\91750D7E.Slack_8she8kybcnzg4\LocalCache\Roaming\Slack` |
+| Linux, the package for Debian or Fedora | `~/.config/Slack` |
+| Linux, from Snap | `~/snap/slack/current/.config/Slack` |
+| Linux, from Flathub | `~/.var/app/com.slack.Slack/config/Slack` |
+
+Slack 4.53 made these folders on 26 December 2026 on macOS 26, Windows Server 2025, Windows 11 and Ubuntu 24.04, without an account. The program names the file in its own code, and writes it only after somebody has signed in. The folder of the App Store comes from [Browsers](https://github.com/Browsers-software/browsers/blob/b9264c7f9fbd293a71b2d760d3e7d6dbff7f56b8/src/slack_profiles_parser.rs) and was not tried. macOS asks the user before one program looks into the container of another, and a click on a link is no moment for that question. So Viareto looks there only when it has Full Disk Access. The package that administrators install on Windows has another name with "Slack" in it, and Viareto looks into those too.
+
+`message` and `thread_ts` in a link of Slack are not documented. Browsers uses them, and so do [other](https://github.com/vacuumlabs/report-bot/blob/master/client/src/routes.js) [programs](https://github.com/langchain-ai/open-swe/blob/main/openswe/threads/summary.py). The desktop program passes every parameter on to its page. It uses `slack://doc?team=…&id=…` for its own canvases. Nobody has yet tried these three with an account.
 
 Mastodon has a server for every community, and a server can have any name. NodeInfo would tell, but asking for it is a request over the network, and Viareto sends none for this. No list of servers with a permissive license was found. So the catalog knows the two servers of the project itself, and on every host the address of a post: `/@name/` and a number of at least 15 digits. A profile on another server is not recognized. <https://docs.joinmastodon.org/entities/Status/>
 

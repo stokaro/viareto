@@ -83,7 +83,7 @@ Every field but `schema_version` can be left out. [rules.md](rules.md#conditions
 | --- | --- |
 | `browser` | `browser`, and `profile` for one of its profiles |
 | `private` | `app`: the browser |
-| `app` | `app` |
+| `app` | `app`, and `workspace` for one workspace of an app that has several, by its identity |
 | `prompt` | none |
 | `automation` | `run`, `arguments`, `confirmed` |
 | `running`, `last-used`, `shortlist` | `among`, a list of destinations, and `otherwise`, a destination. [Rules](rules.md#one-of-several-browsers) has their meaning. Both can be left out, but a `shortlist` needs an entry in `among` |

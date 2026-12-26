@@ -24,7 +24,7 @@ use viareto_core::ports::{
     Session,
 };
 use viareto_core::request::{Key, Keys};
-use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions};
+use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions, Workspaces};
 use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
 
 use crate::automation;
@@ -34,6 +34,7 @@ use crate::profiles::DataFolder;
 use crate::programs::{self, Program};
 use crate::registered::{self, Registered, Tree};
 use crate::web_app::Shortcut;
+use crate::workspaces;
 
 /// How long a program that fails at once is waited for. A browser that starts
 /// or hands the link to a running one is not held up by this.
@@ -240,6 +241,7 @@ fn web_app(id: &AppId) -> Option<(App, PathBuf, Shortcut)> {
         // The program would lead to the picture of the browser.
         path: format!(r"shell:AppsFolder\{id}").into(),
         is_web_app: true,
+        workspaces: Workspaces::None,
     };
     Some((app, item.program?, Shortcut::read(&item.arguments)?))
 }
@@ -250,6 +252,7 @@ fn as_app(app: Registered) -> App {
         name: app.found.name,
         path: app.found.path,
         is_web_app: false,
+        workspaces: Workspaces::None,
     }
 }
 
@@ -320,7 +323,29 @@ fn app_of(scheme: &str) -> Option<App> {
             .unwrap_or(class),
         path,
         is_web_app: false,
+        workspaces: match scheme {
+            "slack" => slack(),
+            _ => Workspaces::None,
+        },
     })
+}
+
+/// The workspaces of Slack. The installer puts the data into the roaming part
+/// of the account, and Windows keeps it apart for the edition of the store and
+/// for the package that administrators install.
+fn slack() -> Workspaces {
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let packages = folder("LOCALAPPDATA").and_then(|local| {
+        let packages = std::fs::read_dir(local.join("Packages")).ok()?;
+        Some(packages.filter_map(Result::ok).map(|entry| entry.path()))
+    });
+    let own = packages.into_iter().flatten().filter(|package| {
+        let name = package.file_name().unwrap_or_default().to_string_lossy();
+        name.to_lowercase().contains("slack")
+    });
+    let own = own.map(|package| package.join("LocalCache").join("Roaming"));
+    let all = folder("APPDATA").into_iter().chain(own);
+    workspaces::newest(all.map(|base| base.join("Slack")))
 }
 
 /// An app that takes only links with a scheme of its own is registered

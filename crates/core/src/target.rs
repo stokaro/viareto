@@ -99,6 +99,10 @@ pub struct BrowserTarget {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct AppTarget {
     pub app: AppId,
+    /// One workspace of an app that is signed in to several, by its identity.
+    /// The app then gets links of this one only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(flatten)]
@@ -243,6 +247,7 @@ impl Target {
     pub fn private(id: impl Into<AppId>) -> Target {
         Target::Private(AppTarget {
             app: id.into(),
+            workspace: None,
             label: None,
             extra: Extra::new(),
         })
@@ -251,6 +256,16 @@ impl Target {
     pub fn app(id: impl Into<AppId>) -> Target {
         Target::App(AppTarget {
             app: id.into(),
+            workspace: None,
+            label: None,
+            extra: Extra::new(),
+        })
+    }
+
+    pub fn workspace(id: impl Into<AppId>, workspace: impl Into<String>) -> Target {
+        Target::App(AppTarget {
+            app: id.into(),
+            workspace: Some(workspace.into()),
             label: None,
             extra: Extra::new(),
         })
@@ -264,7 +279,7 @@ impl Target {
                 one.browser == two.browser && one.profile == two.profile
             }
             (Target::Private(one), Target::Private(two)) | (Target::App(one), Target::App(two)) => {
-                one.app == two.app
+                one.app == two.app && one.workspace == two.workspace
             }
             (Target::Prompt, Target::Prompt) => true,
             (Target::Automation(one), Target::Automation(two)) => {
@@ -410,6 +425,39 @@ pub struct Browser {
     /// Why the browser's list of profiles could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profiles_unknown: Option<ProfilesUnknown>,
+}
+
+/// A workspace that a desktop app is signed in to. Viareto reads nothing else
+/// about it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Workspace {
+    pub id: String,
+    /// The first part of its address: `acme` of `acme.slack.com`.
+    pub domain: String,
+    pub name: String,
+}
+
+/// What is known about the workspaces of an app.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum Workspaces {
+    /// The app has no such thing, or Viareto does not know where it keeps it.
+    #[default]
+    None,
+    Known(Vec<Workspace>),
+    Unknown(ProfilesUnknown),
+}
+
+impl Workspaces {
+    pub fn all(&self) -> &[Workspace] {
+        match self {
+            Workspaces::Known(all) => all,
+            Workspaces::None | Workspaces::Unknown(_) => &[],
+        }
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Workspace> {
+        self.all().iter().find(|workspace| workspace.id == id)
+    }
 }
 
 /// Why a list of profiles is not known. An empty list is not an unknown one.

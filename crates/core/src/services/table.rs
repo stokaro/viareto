@@ -46,7 +46,16 @@ const TEAMS_LAUNCHER: &str =
     "The launcher page of teams.microsoft.com, observed on 22 December 2026";
 
 const SLACK: Hosts = Hosts::Only(&["app.slack.com"]);
+const SLACK_WORKSPACE: Hosts = Hosts::Below(&["slack.com"]);
 const SLACK_SOURCE: &str = "https://docs.slack.dev/interactivity/deep-linking/";
+/// Slack does not document `message` and `thread_ts`. The app passes every
+/// parameter on to its page, so one without a meaning leaves the channel.
+const SLACK_MESSAGE: &str = "Not documented by Slack. \
+    https://github.com/Browsers-software/browsers (MIT), slack_url_parser.rs at b9264c7, and \
+    https://github.com/vacuumlabs/report-bot, client/src/routes.js";
+/// The app has this link for its own canvases.
+const SLACK_CANVAS: &str = "Not documented by Slack. The program of Slack 4.53 for macOS, \
+    observed on 26 December 2026";
 
 const DISCORD: Hosts = Hosts::Only(&[
     "discord.com",
@@ -236,10 +245,44 @@ pub const SERVICES: &[Service] = &[
                 Into::Link("slack://open?team={team}"),
                 SLACK_SOURCE,
             ),
-            // The app wants the workspace's identity, and the link has its
+            // The app wants the workspace's identity, and these links have its
             // name only.
             shape(
-                Hosts::Below(&["slack.com"]),
+                SLACK_WORKSPACE,
+                "/archives/{channel:capitals}/p{message:moment}",
+                Into::Link(
+                    "slack://channel?team={signed-in}&id={channel}&message={message.}\
+                     [&thread_ts={?thread_ts}]",
+                ),
+                SLACK_MESSAGE,
+            ),
+            shape(
+                SLACK_WORKSPACE,
+                "/archives/{channel:capitals}",
+                Into::Link("slack://channel?team={signed-in}&id={channel}"),
+                SLACK_SOURCE,
+            ),
+            shape(
+                SLACK_WORKSPACE,
+                "/team/{user:capitals}",
+                Into::Link("slack://user?team={signed-in}&id={user}"),
+                SLACK_SOURCE,
+            ),
+            shape(
+                SLACK_WORKSPACE,
+                "/files/{user:capitals}/{file:capitals}/{name...}",
+                Into::Link("slack://file?team={signed-in}&id={file}"),
+                SLACK_SOURCE,
+            ),
+            shape(
+                SLACK_WORKSPACE,
+                "/docs/{team:capitals}/{canvas:capitals}",
+                Into::Link("slack://doc?team={signed-in}&id={canvas}"),
+                SLACK_CANVAS,
+            ),
+            // The other pages of a workspace.
+            shape(
+                SLACK_WORKSPACE,
                 "/{page:archives|client|huddle}/{rest...}",
                 Into::Nothing,
                 SLACK_SOURCE,

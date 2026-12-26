@@ -152,6 +152,12 @@ mod linux {
             (small(place.0), small(place.1))
         }
 
+        /// The same when something has to come. A busy machine takes longer.
+        fn answer(&mut self) -> Vec<(String, Change)> {
+            self.until("an answer", || !self.signals.borrow().is_empty());
+            self.changes()
+        }
+
         /// What the user did since the last call. Each event passes the check
         /// of the contract.
         fn changes(&mut self) -> Vec<(String, Change)> {
@@ -2271,12 +2277,12 @@ mod linux {
         assert!(lines.contains(&"Quit Viareto".to_owned()), "{lines:?}");
         // The keys next to an entry choose it.
         hand.keys(&[code_of(Modifier::Command), LETTER_Q]);
-        assert_eq!(bench.changes(), [pressed("quit")]);
+        assert_eq!(bench.answer(), [pressed("quit")]);
         bench.until("the menu is gone", || !is_open(bench));
         // The first entry has the focus, and it is the warning.
         open(bench);
         hand.keys(&[RETURN]);
-        assert_eq!(bench.changes(), [pressed("become-default")]);
+        assert_eq!(bench.answer(), [pressed("become-default")]);
         bench.until("the menu is gone", || !is_open(bench));
         open(bench);
         hand.keys(&[ESCAPE]);

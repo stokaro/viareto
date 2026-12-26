@@ -761,7 +761,10 @@ mod windows {
         assert_eq!((after[0], after[2]), (before[0], before[2]));
         bench.update(list(None), None);
         assert!(!bench.lines().iter().any(|line| line.contains(WHY)));
-        assert_eq!(sides(bench), before);
+        // Windows rounds the place of a row to whole pixels.
+        let near = |(one, other): (&i32, &i32)| (one - other).abs() <= 1;
+        let now = sides(bench);
+        assert!(now.iter().zip(&before).all(near), "{now:?} and {before:?}");
     }
 
     fn a_field_keeps_what_the_user_types(bench: &mut Bench) {

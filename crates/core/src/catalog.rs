@@ -222,6 +222,19 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "apps.slack-workspaces",
+        area: Area::Apps,
+        title: "Open Slack links in the right workspace",
+        reference: "Links to channels, messages, threads, people, files and canvases of Slack open in the desktop app, in the workspace of the link, when the app is signed in there. Links of other workspaces open in the browser. A rule, or the row of Slack on the page Apps, can name one workspace.",
+        platforms: [
+            built(
+                "The list of the app. The edition of the App Store has it in a container, and Viareto reads that only with Full Disk Access",
+            ),
+            built("The list of the app, also of the edition of the Microsoft Store"),
+            built("The list of the app, also of the editions from Snap and Flathub"),
+        ],
+    },
+    Feature {
         key: "settings.diagnostics",
         area: Area::Settings,
         title: "Find out why links do not arrive",
