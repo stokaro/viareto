@@ -235,7 +235,7 @@ fn import_preview() -> Sheet {
                     "refused/0",
                     "Rule 4 (lines 12 to 15)",
                     None,
-                    Some("the match in line 13 is a function"),
+                    Some("The match in line 13 is a function."),
                 )],
             )])
             .title("Left Out"),
@@ -245,10 +245,10 @@ fn import_preview() -> Sheet {
                 vec![item(
                     "changed/0",
                     "code.example/*/pull/*",
-                    None,
                     Some(
                         "Viareto has no condition like “code.example/*/pull/*”, so it became a regular expression.",
                     ),
+                    None,
                 )],
             )])
             .title("Different in Viareto"),

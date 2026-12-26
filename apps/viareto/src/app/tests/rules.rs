@@ -1624,7 +1624,7 @@ fn the_rules_of_another_router_are_taken_after_a_look() {
     assert_eq!(changed.len(), 1);
     assert!(
         changed[0]
-            .problem
+            .detail
             .as_ref()
             .unwrap()
             .contains("regular expression")
