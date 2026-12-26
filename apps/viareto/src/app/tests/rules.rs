@@ -717,7 +717,7 @@ fn held_keys_are_offered_where_somebody_knows_them() {
     bench.set(LIST, Change::Opened("rule:a".into()));
     assert_eq!(
         bench.value_problem(0),
-        Some("This does not work here, because the desktop does not tell it.")
+        Some("No link matches: the desktop does not tell it.")
     );
     bench.edit("matcher-add", pressed());
     let kinds = &bench.lines("matchers")[1].rows[0].control;

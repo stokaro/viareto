@@ -64,7 +64,7 @@ public class Sender { [STAThread] public static void Main(string[] a) {
 $two = '"target":{"type":"browser","browser":"Test two"}'
 Settings ('{"schema_version":1,"primary":{"type":"browser","browser":"Test one"},"links":{"expand":false},"rules":[' + (@(
   '{"id":"t","name":"Title","matchers":[{"type":"domain","values":["title.example"]},{"type":"window-title","values":["acme"]}],',
-  '{"id":"k","name":"Keys","matchers":[{"type":"domain","values":["keys.example"]},{"type":"keys","values":["shift+alt"]}],',
+  '{"id":"k","name":"Keys","matchers":[{"type":"domain","values":["keys.example"]},{"type":"keys","values":["control+alt"]}],',
   '{"id":"n","name":"No keys","matchers":[{"type":"domain","values":["none.example"]},{"type":"keys","values":["none"]}],',
   '{"id":"w","name":"Way","matchers":[{"type":"domain","values":["way.example"]},{"type":"channel","values":["click"]}],',
   '{"id":"e","name":"Except","matchers":[{"type":"domain","values":["except.example"]}],"except":{"matchers":[{"type":"window-title","values":["private"]}]},') -replace '$', "$two}" -join ",") + ']}')
@@ -72,21 +72,21 @@ Get-Content "$data\settings.json"
 "== installed"; $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn" -PassThru; Wait-End $p a; Quit; $cli = "$folder\viareto-cli.exe"
 $err = "$PWD\pics\stderr.txt"; $app = Start-Process "$folder\viareto.exe" -ArgumentList "--resident" -PassThru -RedirectStandardError $err; Start-Sleep 5
 function New-Got($g) { $watch = [Diagnostics.Stopwatch]::StartNew(); while ($watch.Elapsed.TotalSeconds -lt 12 -and (Got).Count -le $g) { Start-Sleep -Milliseconds 50 }; Got | Select-Object -Skip $g | ForEach-Object { "    $_" } }
-function From($want, $url, [string[]]$titles) { $g = (Got).Count; "  want ${want}: $($titles -join ', ')"; $q = (@("$folder\viareto.exe", $url) + $titles | ForEach-Object { "`"$_`"" }) -join " "; Start-Process C:\trial\sender.exe -ArgumentList $q; Start-Sleep 1; Front; New-Got $g; Start-Sleep 4 }
+function Send-From($want, $url, [string[]]$titles) { $g = (Got).Count; "  want ${want}: $($titles -join ', ')"; $q = (@("$folder\viareto.exe", $url) + $titles | ForEach-Object { "`"$_`"" }) -join " "; Start-Process C:\trial\sender.exe -ArgumentList $q; Start-Sleep 1; Front; New-Got $g; Start-Sleep 4 }
 "== the title"
-From two "https://title.example/1" "Team Acme"
-From one "https://title.example/2" "Home"
-From two "https://title.example/3" "Home", "Team Acme"
-From one "https://title.example/4" "Team Acme", "Home"
-From one "https://title.example/5" @()
-From two "https://except.example/1" "Home"
-From one "https://except.example/2" "Private things"
-$cyr = -join [char[]](0x41A, 0x43E, 0x43C, 0x430, 0x43D, 0x434, 0x430); From two "https://title.example/6" "$cyr ACME"
+Send-From two "https://title.example/1" "Team Acme"
+Send-From one "https://title.example/2" "Home"
+Send-From two "https://title.example/3" "Home", "Team Acme"
+Send-From one "https://title.example/4" "Team Acme", "Home"
+Send-From one "https://title.example/5" @()
+Send-From two "https://except.example/1" "Home"
+Send-From one "https://except.example/2" "Private things"
+$cyr = -join [char[]](0x41A, 0x43E, 0x43C, 0x430, 0x43D, 0x434, 0x430); Send-From two "https://title.example/6" "$cyr ACME"
 "== the keys"
 function Held($want, $url, [int[]]$keys) { $g = (Got).Count; "  want $want with $($keys -join ', ')"; foreach ($k in $keys) { [Try.Keys]::keybd_event($k, [byte][Try.Map]::MapVirtualKeyW($k, 0), 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 300; Start-Process "$folder\viareto.exe" -ArgumentList $url; Start-Sleep 2; foreach ($k in $keys) { [Try.Keys]::keybd_event($k, [byte][Try.Map]::MapVirtualKeyW($k, 0), 2, [UIntPtr]::Zero) }; New-Got $g }
-Held two "https://keys.example/1" 0x10, 0x12
-Held one "https://keys.example/2" 0x10
-Held one "https://none.example/1" 0x10
+Held two "https://keys.example/1" 0x11, 0x12
+Held one "https://keys.example/2" 0x11
+Held one "https://none.example/1" 0x11
 Held two "https://none.example/2" @()
 "== the way"
 Held two "https://way.example/1" @()

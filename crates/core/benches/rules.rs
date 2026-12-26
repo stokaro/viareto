@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use viareto_core::link::Link;
 use viareto_core::request::{Channel, Key, Source};
-use viareto_core::rules::review::review;
+use viareto_core::rules::review::{Local, review};
 use viareto_core::rules::{Matcher, MatcherKind, Rule, Rules, Subject};
 use viareto_core::target::Target;
 
@@ -85,10 +85,15 @@ fn main() {
             .collect();
         is_slow |= report(&format!("a link, {name}"), &mut times) > LIMIT;
 
+        let local = Local {
+            taken: Key::Fn,
+            no_keys: None,
+            no_titles: None,
+        };
         let mut times: Vec<Duration> = (0..REVIEWS)
             .map(|_| {
                 let start = Instant::now();
-                assert!(review(black_box(&list), Key::Fn, |_| None).is_empty());
+                assert!(review(black_box(&list), local, |_| None).is_empty());
                 start.elapsed()
             })
             .collect();

@@ -396,10 +396,10 @@ impl Editor {
 
     /// What the user has to say yes to before the rule is saved. A rule that
     /// was like that before needs no second yes.
-    fn doubts(&self, rule: &Rule, settings: &Settings) -> Vec<Finding> {
+    fn doubts(&self, rule: &Rule, settings: &Settings, seen: &Seen) -> Vec<Finding> {
         let of = |rule: &Rule| {
             let (rules, id) = self.saved(rule.clone(), settings);
-            review_one(&rules, &id, settings.held_key(self.platform))
+            review_one(&rules, &id, self.here(settings, seen).local)
         };
         let before: Vec<Check> = match self.rule.id.is_empty() {
             true => Vec::new(),
@@ -422,7 +422,7 @@ impl Editor {
         let problems = result.problems();
         let (rules, id) = self.saved(result, settings);
         let here = self.here(settings, seen);
-        let findings = review_one(&rules, &id, here.taken);
+        let findings = review_one(&rules, &id, here.local);
         let sections = vec![
             self.what(settings, seen, &problems),
             self.conditions(&problems, &findings, &rules, here),
@@ -1095,8 +1095,8 @@ impl Editor {
             }
             MOVE_ABOVE => {
                 let (rules, id) = self.saved(self.result(seen), settings);
-                let taken = settings.held_key(self.platform);
-                let fixes = review_one(&rules, &id, taken)
+                let local = self.here(settings, seen).local;
+                let fixes = review_one(&rules, &id, local)
                     .into_iter()
                     .map(|one| one.fix);
                 let above = fixes.flatten().find_map(|fix| match fix {
@@ -1181,7 +1181,7 @@ impl Editor {
             return Wish::Nothing;
         }
         if !is_sure {
-            let doubts = self.doubts(&rule, settings);
+            let doubts = self.doubts(&rule, settings, seen);
             if !doubts.is_empty() {
                 self.tried = true;
                 self.open = Some(Open::Doubt(doubts));

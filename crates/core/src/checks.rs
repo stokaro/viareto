@@ -15,7 +15,8 @@ use crate::ports::{
 use crate::request::{Confidence, Source};
 use crate::role;
 use crate::route::resolve;
-use crate::rules::{About, Rules, review};
+use crate::rules::review::{self, Local};
+use crate::rules::{About, Rules};
 use crate::settings::{self, FileState, Settings};
 use crate::target::{AppId, Browser, ProfilesUnknown};
 use crate::trial::PATIENCE;
@@ -539,7 +540,18 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
 fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Rules, verdict, text);
     let rules = &patient.settings.rules;
-    let taken = patient.settings.held_key(patient.platform);
+    let no_keys = match patient.keys.held() {
+        Availability::Available(_) => None,
+        Availability::Unavailable(why) => Some(why),
+    };
+    let local = Local {
+        taken: patient.settings.held_key(patient.platform),
+        no_keys: no_keys.as_deref(),
+        no_titles: match patient.titles {
+            Some(TitleAccess::Never(why)) => Some(why),
+            _ => None,
+        },
+    };
     let count = rules.iter().filter(|rule| rule.enabled).count();
     if count == 0 {
         let text = "No rule is switched on.".to_owned();
@@ -548,9 +560,9 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
     let findings = match browsers {
         Ok(browsers) => {
             let app = |id: &AppId| patient.catalog.app(id);
-            review::review(rules, taken, review::destinations(browsers, app))
+            review::review(rules, local, review::destinations(browsers, app))
         }
-        Err(_) => review::review(rules, taken, |_| None),
+        Err(_) => review::review(rules, local, |_| None),
     };
     let named = |is_meant: fn(&review::Check) -> bool| -> Vec<String> {
         let findings = findings.iter().filter(|finding| is_meant(&finding.check));
@@ -708,13 +720,11 @@ fn window_titles(patient: Patient<'_>) -> Finding {
             ),
         )
         .fix(Fix::AllowTitles),
+        // The check of the rules names the rule.
         Some(TitleAccess::Never(why)) => finding(
-            Verdict::Failed,
-            format!(
-                "A rule looks at the title of a window. That does not work here, because {why}."
-            ),
-        )
-        .fix(Fix::ShowRules),
+            Verdict::NotApplicable,
+            format!("No rule can look at the title of a window here, because {why}."),
+        ),
         None => finding(
             Verdict::Unknown,
             "A rule looks at the title of a window. The page Diagnostics in the settings says \
@@ -1213,7 +1223,7 @@ mod tests {
             ),
             (
                 TitleAccess::Never("the desktop does not tell it"),
-                (Verdict::Failed, Some(Fix::ShowRules)),
+                (Verdict::NotApplicable, None),
             ),
         ] {
             bench.system.titles.set(access);
@@ -1225,6 +1235,20 @@ mod tests {
         let finding = findings.find(|one| one.check == Check::WindowTitles);
         assert_eq!(finding.map(|one| one.verdict), Some(Verdict::Unknown));
         assert_eq!(bench.system.titles_read.get(), 0, "nobody clicked");
+
+        // The check of the rules says what cannot be known.
+        bench
+            .system
+            .titles
+            .set(TitleAccess::Never("the desktop does not tell it"));
+        let rules = (Verdict::Failed, Some(Fix::ShowRules));
+        assert_eq!(bench.verdict(Check::Rules), rules);
+        bench.system.titles.set(TitleAccess::Open);
+        assert_eq!(bench.verdict(Check::Rules), (Verdict::Passed, None));
+        *bench.system.keys.borrow_mut() = no();
+        assert_eq!(bench.verdict(Check::Rules), (Verdict::Passed, None));
+        bench.settings.rules[0].matchers = vec![Matcher::new(MatcherKind::Keys, &["none"])];
+        assert_eq!(bench.verdict(Check::Rules), rules);
     }
 
     #[test]

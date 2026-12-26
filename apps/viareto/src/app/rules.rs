@@ -88,7 +88,7 @@ pub fn describe(
     let symbol = |symbol| Icon::Symbol(symbol);
     // The line itself knows whether the destination is there.
     let here = Here::new(settings, seen, platform);
-    let findings = review(rules, here.taken, |_| None);
+    let findings = review(rules, here.local, |_| None);
     let mut findings = findings.iter().peekable();
     let list = Row::new(
         LIST,
@@ -200,9 +200,6 @@ fn problem(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Option<String>
         return None;
     }
     let mut kinds = rule.matchers.iter().map(|matcher| &matcher.kind);
-    if let Some(why) = kinds.clone().find_map(|kind| here.why_not(kind)) {
-        return Some(format!("No link matches here, because {why}."));
-    }
     let asks = matches!(here.seen.titles, TitleAccess::Asks(_));
     (asks && kinds.any(|kind| *kind == MatcherKind::WindowTitle)).then(|| {
         "No link matches yet: Viareto needs a permission to read the titles of windows. The \
@@ -484,6 +481,7 @@ mod tests {
     use super::*;
     use viareto_core::ports::fake::{FakeSystem, app};
     use viareto_core::request::Key as HeldKey;
+    use viareto_core::rules::review::Local;
     use viareto_core::rules::{Matcher, SourceMatch};
     use viareto_core::target::{AutomationTarget, Extra};
 
@@ -491,7 +489,11 @@ mod tests {
         Here {
             platform: Platform::Macos,
             seen,
-            taken: HeldKey::Fn,
+            local: Local {
+                taken: HeldKey::Fn,
+                no_keys: seen.keys_unknown.as_deref(),
+                no_titles: None,
+            },
         }
     }
 
@@ -595,11 +597,17 @@ mod tests {
         seen.titles = TitleAccess::Asks("Accessibility");
         let problem = |rule: &Rule| line(rule, &[], here(&seen)).problem.unwrap_or_default();
         assert!(problem(&held).contains("needs a permission"));
-        seen.keys_unknown = Some("the desktop does not tell it".to_owned());
-        let problem = |rule: &Rule| line(rule, &[], here(&seen)).problem.unwrap_or_default();
-        assert!(problem(&held).ends_with("because the desktop does not tell it."));
         held.join = Join::Any;
-        assert_eq!(problem(&held), "");
+        assert_eq!(problem(&held), "", "the keys are enough");
+        held.join = Join::Each;
+        seen.keys_unknown = Some("the desktop does not tell it".to_owned());
+        let here = here(&seen);
+        let findings = review(std::slice::from_ref(&held), here.local, |_| None);
+        let findings: Vec<&Finding> = findings.iter().collect();
+        assert_eq!(
+            line(&held, &findings, here).problem.as_deref(),
+            Some("No link matches: the desktop does not tell it.")
+        );
     }
 
     #[test]
