@@ -15,19 +15,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: a
-            ids: Google.Chrome.Beta Google.Chrome.Dev Google.Chrome.Canary Microsoft.Edge.Beta Microsoft.Edge.Dev Microsoft.Edge.Canary Brave.Brave.Beta Brave.Brave.Nightly Brave.BraveOrigin Vivaldi.Vivaldi.Snapshot
-          - part: b
-            ids: Opera.Opera Opera.OperaGX Opera.Opera.Beta Opera.Opera.Dev TheBrowserCompany.Arc eloston.ungoogled-chromium ImputNet.Helium Perplexity.Comet Yandex.Browser Naver.Whale Alex313031.Thorium.AVX2 Hibbiki.Chromium
-          - part: c
-            ids: Mozilla.Firefox.DeveloperEdition Mozilla.Firefox.Nightly Mozilla.Firefox.Beta Mozilla.Firefox.ESR LibreWolf.LibreWolf Waterfox.Waterfox Zen-Team.Zen-Browser Ablaze.Floorp MullvadVPN.MullvadBrowser TorProject.TorBrowser MoonchildProductions.PaleMoon Zen-Team.Zen-Browser.Twilight
-          - part: d
-            ids: DuckDuckGo.DesktopBrowser CocCoc.CocCoc FlashPeak.Slimjet Wavebox.Wavebox SRWare.Iron CentStudio.CentBrowser Maxthon.Maxthon Avast.AvastSecureBrowser AVG.SecureBrowser Comodo.Dragon Epic.EpicPrivacyBrowser uazo.cromite Ladybird.Ladybird Zoho.Ulaa
+          - part: e
+            ids: Google.Chrome.Dev Perplexity.Comet
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/regwin.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/regwin2.ps1
         env:
           IDS: ${{ matrix.ids }}
       - uses: actions/upload-artifact@v4

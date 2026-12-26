@@ -37,7 +37,8 @@ pub fn list(
         .filter(|found| !browsers::is_router(&found.id))
         .filter(|found| seen.insert(found.id.as_str().to_lowercase()))
         .map(|found| {
-            let known = browsers::known(&found.id, platform);
+            let known = browsers::known(&found.id, &found.path, platform);
+            let entry = browsers::entry_name(&found.id, &found.path, platform);
             let mut capabilities = browsers::capabilities(known, platform);
             if !can_pass_arguments {
                 capabilities = Capabilities {
@@ -53,7 +54,8 @@ pub fn list(
                 .unwrap_or_default();
             let browser = Browser {
                 family: known.map_or(viareto_core::target::Family::Other, |known| known.family),
-                is_browser: found.is_browser || known.is_some(),
+                is_browser: found.is_browser || entry.is_some(),
+                entry,
                 id: found.id,
                 name: found.name,
                 capabilities,
