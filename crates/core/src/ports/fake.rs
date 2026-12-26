@@ -15,6 +15,7 @@ use super::{
     Surroundings, TitleAccess, Trials, WindowTitles,
 };
 use crate::automation::Context;
+use crate::import::Setup;
 use crate::link::Link;
 use crate::request::{Keys, Source};
 use crate::target::{
@@ -133,6 +134,8 @@ pub struct FakeSystem {
     pub copies_unseen: Cell<Option<&'static str>>,
     /// The files. Nothing can be written below `/read-only`.
     pub files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
+    /// The files of other routers.
+    pub setups: RefCell<Vec<Setup>>,
     pub default_browser: RefCell<Availability<DefaultBrowser>>,
     pub at_login: RefCell<Availability<AtLogin>>,
     /// What a change of `at_login` ends with instead of what was asked.
@@ -180,6 +183,7 @@ impl Default for FakeSystem {
             has_new_copy: Cell::default(),
             copy_is_secret: Cell::default(),
             files: RefCell::default(),
+            setups: RefCell::default(),
             default_browser: RefCell::new(Availability::Available(DefaultBrowser::default())),
             at_login: RefCell::new(Availability::Available(AtLogin::Off)),
             refuses_login: RefCell::default(),
@@ -426,6 +430,10 @@ impl Files for FakeSystem {
         let mut files = self.files.borrow_mut();
         files.insert(path.to_owned(), content.to_owned());
         Ok(())
+    }
+
+    fn setups(&self) -> Vec<Setup> {
+        self.setups.borrow().clone()
     }
 }
 

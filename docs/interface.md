@@ -135,6 +135,8 @@ Where this is wrong for a link that the user did click, they need one more click
 
 It opens on the first start, once the system has been looked at, and later from the page Advanced of the settings. It says what Viareto does, leads to the default browser, and has the primary browser and the start at login. The browser that was the default one until then becomes the primary one. When another router was the default, nothing is chosen, and the first browser of the list stands in.
 
+When Finicky, Browsers or Browser Picker is set up on the computer, a row offers [its rules](import.md). Viareto has looked only whether its file is there. The button reads the file and opens the settings with the rules in a sheet, where the user adds them or not. The page Rules has the same row.
+
 "Make Default…" means something different on each system, and the row says which: macOS asks the user, Windows opens a page of its settings, and a Linux desktop changes it at once or needs a command, which the row then shows. While the settings or the welcome window say that Viareto is not the default browser, the application looks again every two seconds, so a change that the user makes elsewhere shows by itself.
 
 ## When another app takes the links

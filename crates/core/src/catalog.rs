@@ -233,6 +233,17 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "rules.import-routers",
+        area: Area::Rules,
+        title: "Take over the rules of another link router",
+        reference: "The settings of Finicky, Browsers and Browser Picker become rules of Viareto, with the default browser and the order of the list when the user wants them. Nothing in a file is run. The user sees what is added, what works in another way and what stays behind, each with the reason. A rule whose browser is not here is added switched off.",
+        platforms: [
+            built("The page Rules, the welcome window when a router is set up here, and the CLI"),
+            built("The page Rules, the welcome window when a router is set up here, and the CLI"),
+            built("The page Rules, the welcome window when a router is set up here, and the CLI"),
+        ],
+    },
+    Feature {
         key: "apps.slack-workspaces",
         area: Area::Apps,
         title: "Open Slack links in the right workspace",

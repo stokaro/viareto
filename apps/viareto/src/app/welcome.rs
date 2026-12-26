@@ -11,6 +11,7 @@ use viareto_ui_model::{
 
 use super::options;
 use super::registration::{self, Attempt};
+use super::rules;
 use crate::work::Seen;
 
 pub const DONE: &str = "done";
@@ -54,7 +55,7 @@ pub fn describe(
         seen.at_login
             .map(|state| options::start_at_login(state, platform)),
     );
-    let page = Page::new(
+    let mut page = Page::new(
         "welcome",
         "Welcome",
         vec![
@@ -67,6 +68,7 @@ pub fn describe(
             )]),
             Section::new(registration::rows(seen, attempt, platform)),
             Section::new(choices),
+            Section::new(rules::setups(seen)),
             Section::new(vec![note(
                 "inside-browsers",
                 "Links inside a browser stay there",
@@ -77,6 +79,8 @@ pub fn describe(
             )]),
         ],
     );
+    // Most computers have no other link router.
+    page.sections.retain(|section| !section.rows.is_empty());
     let form = Form {
         title: "Welcome to Viareto".to_owned(),
         page: page.key.clone(),

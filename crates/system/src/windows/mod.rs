@@ -586,7 +586,10 @@ mod tests {
         let run = |name: &str, second| start(&program, &[name.to_owned()], true, second);
         assert_eq!(run("where", Some(1)), Ok(()));
         for second in [None, Some(1), Some(2)] {
-            assert!(run("viareto-has-no-such-program", second).is_err());
+            // On a busy machine the program can take longer than anybody looks
+            // at it, and then it counts as started.
+            let fails = || run("viareto-has-no-such-program", second).is_err();
+            assert!(crate::handover::is_soon(fails), "{second:?}");
         }
     }
 

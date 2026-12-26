@@ -10,10 +10,11 @@ use viareto_core::catalog::is_built;
 use viareto_core::checks::Fix;
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
 use viareto_core::feature::Platform;
+use viareto_core::import::Tool;
 use viareto_core::links::expand::ShortHost;
 use viareto_core::ports::{App, AtLogin};
 use viareto_core::request::Key as HeldKey;
-use viareto_core::rules::file::{self, Import};
+use viareto_core::rules::file::Import;
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
 use viareto_core::settings::{IconSize, Layout, Level, Settings, TrayIcon, Use};
@@ -28,7 +29,7 @@ use viareto_ui_model::{
 use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
 use super::modes::{self, Draft, Edited, Gone, MODES, Moment};
 use super::registration::{self, Attempt, BECOME_DEFAULT};
-use super::rules::{self, RULES};
+use super::rules::{self, RULES, Taken};
 use super::services::{self, APPS};
 use super::shortcuts::{self, Shortcuts};
 use super::{place, several};
@@ -337,7 +338,10 @@ pub enum Wish {
     EditScript,
     /// Finds out which app is at this path.
     NameApp(PathBuf),
-    ReadRules(PathBuf),
+    ReadRules {
+        files: Vec<PathBuf>,
+        tool: Option<Tool>,
+    },
     WriteRules(PathBuf),
     /// Makes these keys the shortcut of a command, if they are free.
     Record(Command, Shortcut),
@@ -371,7 +375,7 @@ enum Open {
     ImportFile,
     ExportFile,
     /// The rules of a file, before the user has agreed.
-    Import(Import),
+    Import(Box<Taken>),
     /// The mode that the user edits.
     Mode(Box<Draft>),
     /// Modes to delete that rules are limited to.
@@ -445,9 +449,9 @@ impl Window {
     }
 
     /// Shows the rules from a file on their page.
-    pub fn preview(&mut self, import: Import) {
+    pub fn preview(&mut self, import: Import, settings: &Settings) {
         self.show_rules();
-        self.open = Some(Open::Import(import));
+        self.open = Some(Open::Import(Box::new(Taken::new(import, settings))));
     }
 
     /// The app that the user has chosen in the panel.
@@ -474,7 +478,7 @@ impl Window {
     /// The apps that a dialog names, to be looked for.
     pub fn apps(&self) -> Vec<AppId> {
         match &self.open {
-            Some(Open::Import(import)) => rules::apps(&import.rules).cloned().collect(),
+            Some(Open::Import(taken)) => rules::apps(&taken.import.rules).cloned().collect(),
             Some(Open::Mode(draft)) => draft.targets().flat_map(rules::apps_of).cloned().collect(),
             _ => Vec::new(),
         }
@@ -845,7 +849,21 @@ impl Window {
                 let browsers = seen.browsers.clone();
                 self::change(move |settings| choice::forget_missing(settings, &browsers))
             }
-            Change::Pressed(_) => self.pressed(key.as_str(), settings),
+            Change::Pressed(_) => match rules::setup(key, seen) {
+                Some(wish) => wish,
+                None => self.pressed(key.as_str(), settings),
+            },
+            Change::Switched(on)
+                if [rules::TAKE_PRIMARY, rules::TAKE_LIST].contains(&key.as_str()) =>
+            {
+                if let Some(Open::Import(taken)) = &mut self.open {
+                    match key.as_str() {
+                        rules::TAKE_PRIMARY => taken.primary = *on,
+                        _ => taken.list = *on,
+                    }
+                }
+                Wish::Nothing
+            }
             Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
             Change::Switched(on) if key.as_str() == WARN => {
                 let on = *on;
@@ -927,7 +945,10 @@ impl Window {
                     return Wish::NameApp(file.clone());
                 }
                 match (key.as_str(), files.first()) {
-                    (rules::IMPORT_FILE, Some(file)) => Wish::ReadRules(file.clone()),
+                    (rules::IMPORT_FILE, Some(file)) => Wish::ReadRules {
+                        files: vec![file.clone()],
+                        tool: None,
+                    },
                     (rules::EXPORT_FILE, Some(file)) => Wish::WriteRules(file.clone()),
                     _ => Wish::Nothing,
                 }
@@ -1031,12 +1052,8 @@ impl Window {
                 return edit_rules(Vec::clear);
             }
             rules::IMPORT_ADD => {
-                if let Some(Open::Import(mut import)) = self.open.take() {
-                    return self::change(move |settings| {
-                        let new = import.settle(&settings.modes);
-                        settings.modes.extend(new);
-                        file::add(&mut settings.rules, import.rules);
-                    });
+                if let Some(Open::Import(taken)) = self.open.take() {
+                    return self::change(move |settings| taken.add_to(settings));
                 }
             }
             key if key.ends_with(rules::EDIT_ONE) => {
@@ -1401,8 +1418,8 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
         }
         Open::ImportFile => Dialog::File(rules::import_panel()),
         Open::ExportFile => Dialog::File(rules::export_panel()),
-        Open::Import(import) => {
-            Dialog::Sheet(rules::preview(import, settings, seen, platform, cancel()))
+        Open::Import(taken) => {
+            Dialog::Sheet(rules::preview(taken, settings, seen, platform, cancel()))
         }
         Open::Mode(draft) => Dialog::Sheet(draft.sheet(settings, seen)),
         Open::DeleteModes(gone) => Dialog::Alert(gone.alert(settings)),
@@ -1737,6 +1754,7 @@ fn listed(key: &Key, part: Option<&str>, settings: &Settings, seen: &Seen) -> Op
 pub fn shared(key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
     match change {
         Change::Pressed(_) if key.as_str() == BECOME_DEFAULT => Wish::BecomeDefault,
+        Change::Pressed(_) => rules::setup(key, seen).unwrap_or(Wish::Nothing),
         Change::Switched(on) if key.as_str() == START_AT_LOGIN => Wish::StartAtLogin(*on),
         Change::Chosen(chosen) if key.as_str() == PRIMARY => {
             choose(PRIMARY, chosen, settings, seen)

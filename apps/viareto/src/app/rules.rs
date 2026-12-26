@@ -1,6 +1,7 @@
 //! The page with the rules, and the preview of a file with rules.
 
 use viareto_core::feature::Platform;
+use viareto_core::import::{Primary, Tool, take_list};
 use viareto_core::ports::TitleAccess;
 use viareto_core::request::{Channel, Keys};
 use viareto_core::rules::file::{self, EXTENSION, Import};
@@ -15,6 +16,7 @@ use viareto_ui_model::{
 
 use super::conditions::{Here, keys_name};
 use super::modes;
+use super::options::Wish;
 use super::place::{self, short};
 use crate::work::Seen;
 
@@ -29,6 +31,11 @@ pub const REMOVE_ALL: &str = "rule-remove-all";
 pub const IMPORT_FILE: &str = "import-file";
 pub const EXPORT_FILE: &str = "export-file";
 pub const IMPORT_ADD: &str = "import-add";
+pub const TAKE_PRIMARY: &str = "import-primary";
+pub const TAKE_LIST: &str = "import-list";
+
+/// The endings of the files of other routers.
+const OTHERS: [&str; 3] = ["js", "ts", "json"];
 
 /// The controls in the line of a rule and in its context menu.
 pub const ON: &str = "on";
@@ -143,6 +150,7 @@ pub fn describe(
         ]),
     )
     .words(&["file", "backup", "share"]);
+    let others = setups(seen);
     let key = match platform {
         Platform::Macos => "Option",
         Platform::Windows | Platform::Linux => "Alt",
@@ -152,7 +160,7 @@ pub fn describe(
             "The first rule that matches decides. Drag a rule to change the order, or press {key} \
              and an arrow key."
         )),
-        Section::new(vec![all]),
+        Section::new(vec![all].into_iter().chain(others).collect()),
     ]
 }
 
@@ -310,14 +318,52 @@ const fn arrival(channel: Channel) -> &'static str {
     }
 }
 
+/// The rows for the other link routers that are set up here.
+pub fn setups(seen: &Seen) -> Vec<Row> {
+    let rows = seen.setups.iter().map(|setup| {
+        let name = setup.tool.name();
+        let button = Button::new(setup_key(setup.tool), "Import…");
+        Row::new(
+            Key::from("setup").part(setup.tool.key()),
+            format!("Rules of {name}"),
+            Control::Buttons(vec![button]),
+        )
+        .help(format!(
+            "{name} is set up on this computer. Viareto reads its settings when you press the \
+             button, and changes nothing in them. You see the rules before they are added."
+        ))
+        .words(&["import", "other", "router"])
+    });
+    rows.collect()
+}
+
+fn setup_key(tool: Tool) -> Key {
+    Key::from("import-from").part(tool.key())
+}
+
+/// What the button for another router does.
+pub fn setup(key: &Key, seen: &Seen) -> Option<Wish> {
+    let mut setups = seen.setups.iter();
+    let setup = setups.find(|setup| setup_key(setup.tool) == *key)?;
+    Some(Wish::ReadRules {
+        files: setup.files.clone(),
+        tool: Some(setup.tool),
+    })
+}
+
 /// The panel that chooses the file to read.
 pub fn import_panel() -> FileDialog {
+    let mut kinds = kinds();
+    kinds[0].extensions.extend(OTHERS.map(str::to_owned));
+    "Rules of Viareto and other routers".clone_into(&mut kinds[0].label);
     FileDialog {
         key: IMPORT_FILE.into(),
-        title: "Choose a file with rules. You see its rules before they are added.".to_owned(),
+        title: "Choose a file with rules, or the settings of Finicky, Browsers or Browser Picker. \
+                You see the rules before they are added."
+            .to_owned(),
         accept: "Open".to_owned(),
         purpose: FileUse::Open,
-        kinds: kinds(),
+        kinds,
     }
 }
 
@@ -341,15 +387,51 @@ fn kinds() -> Vec<FileKind> {
     }]
 }
 
-/// The rules of a file that are not there yet.
-pub fn new_ones<'a>(import: &'a Import, settings: &'a Settings) -> impl Iterator<Item = &'a Rule> {
-    let rules = import.rules.iter();
-    rules.filter(|rule| !file::has(&settings.rules, rule))
+/// The rules of a file with what the user wants of the rest.
+#[derive(Clone, Debug)]
+pub struct Taken {
+    pub import: Import,
+    /// Take the browser for the links without a rule too.
+    pub primary: bool,
+    /// Take the order of the browsers too.
+    pub list: bool,
+}
+
+impl Taken {
+    /// What the user has not chosen here yet comes from the other router.
+    pub fn new(import: Import, settings: &Settings) -> Taken {
+        Taken {
+            primary: import.primary.is_some() && settings.primary.is_none(),
+            list: !import.list.is_empty() && settings.browsers.is_empty(),
+            import,
+        }
+    }
+
+    pub fn add_to(mut self, settings: &mut Settings) {
+        let new = self.import.settle(&settings.modes);
+        settings.modes.extend(new);
+        file::add(&mut settings.rules, self.import.rules);
+        if let Some(primary) = self.import.primary.filter(|_| self.primary) {
+            settings.primary = Some(primary.target);
+        }
+        if self.list {
+            take_list(settings, &self.import.list);
+        }
+    }
+}
+
+/// The rules of a file that are not there yet, each with its place in it.
+pub fn new_ones<'a>(
+    import: &'a Import,
+    settings: &'a Settings,
+) -> impl Iterator<Item = (usize, &'a Rule)> {
+    let rules = import.rules.iter().enumerate();
+    rules.filter(|(_, rule)| !file::has(&settings.rules, rule))
 }
 
 /// What a file holds, before anything of it is added.
 pub fn preview(
-    import: &Import,
+    taken: &Taken,
     settings: &Settings,
     seen: &Seen,
     platform: Platform,
@@ -372,7 +454,7 @@ pub fn preview(
             }),
         )
     };
-    let mut import = import.clone();
+    let mut import = taken.import.clone();
     let new_modes = import.settle(&settings.modes);
     let mut settings = settings.clone();
     settings.modes.extend_from_slice(&new_modes);
@@ -382,7 +464,7 @@ pub fn preview(
     let items = new_ones(import, settings)
         .take(MOST_SHOWN)
         .enumerate()
-        .map(|(index, rule)| {
+        .map(|(index, (at, rule))| {
             let mut item = line(rule, &[], here);
             item.key = Key::from("new").part(&index.to_string());
             item.rows.clear();
@@ -396,6 +478,10 @@ pub fn preview(
             };
             if let Some(why) = why {
                 item.problem = Some(format!("{why} The rule is added switched off."));
+            } else if !rule.enabled
+                && let Some(notes) = import.notes.get(&at)
+            {
+                item.problem = Some(notes.join(" "));
             }
             item
         })
@@ -422,7 +508,7 @@ pub fn preview(
                     Key::from("refused").part(&index.to_string()),
                     short(&refused.name, 80),
                 );
-                item.problem = Some(short(&refused.why, 200));
+                item.problem = Some(short(&sentence(&refused.why), 200));
                 item
             })
             .collect();
@@ -437,7 +523,8 @@ pub fn preview(
             .title("Left Out"),
         );
     }
-    let mut notes = Vec::new();
+    sections.extend(differences(import, settings));
+    let mut notes = also(taken, settings, seen);
     if !new_modes.is_empty() {
         let names: Vec<String> = new_modes.iter().map(|mode| short(&mode.name, 60)).collect();
         let control = Control::Value {
@@ -482,16 +569,106 @@ pub fn preview(
         0 => "Add".to_owned(),
         count => format!("Add {}", rules(count)),
     };
+    let title = import.tool.map_or_else(
+        || "Import Rules".to_owned(),
+        |tool| format!("Import from {}", tool.name()),
+    );
     Sheet {
-        title: "Import Rules".to_owned(),
+        title,
         sections,
         buttons: vec![
             cancel,
             Button::new(IMPORT_ADD, add)
                 .role(ButtonRole::Default)
-                .enabled(count > 0),
+                .enabled(count > 0 || taken.primary || taken.list),
         ],
     }
+}
+
+/// A reason as a sentence of its own.
+fn sentence(text: &str) -> String {
+    let mut rest = text.chars();
+    let first = rest.next().map(char::to_uppercase);
+    let mut text: String = first.into_iter().flatten().chain(rest).collect();
+    if !text.ends_with(['.', '!', '?']) {
+        text.push('.');
+    }
+    text
+}
+
+/// What works in another way than in the other router.
+fn differences(import: &Import, settings: &Settings) -> Option<Section> {
+    let noted = new_ones(import, settings).filter(|(_, rule)| rule.enabled);
+    let noted = noted.filter_map(|(at, rule)| Some((rule.name.as_str(), import.notes.get(&at)?)));
+    let noted = noted.map(|(name, notes)| (short(name, 80), notes.join(" ")));
+    let remarks = import.remarks.iter();
+    let remarks = remarks.map(|text| ("The whole file".to_owned(), text.clone()));
+    let all: Vec<(String, String)> = remarks.chain(noted).collect();
+    if all.is_empty() {
+        return None;
+    }
+    let count = all.len();
+    let mut items: Vec<Item> = all
+        .into_iter()
+        .take(MOST_SHOWN)
+        .enumerate()
+        .map(|(index, (name, text))| {
+            let mut item = Item::new(Key::from("changed").part(&index.to_string()), name);
+            item.detail = Some(short(&text, 300));
+            item
+        })
+        .collect();
+    if count > items.len() {
+        let more = format!("and {} more", count - items.len());
+        items.push(Item::new(Key::from("changed").part("more"), more));
+    }
+    let control = Control::Items(Items {
+        items,
+        ..Items::default()
+    });
+    let rows = vec![Row::new("import-changed", "Different in Viareto", control)];
+    Some(Section::new(rows).title("Different in Viareto"))
+}
+
+/// The switches for what the other router has besides its rules.
+fn also(taken: &Taken, settings: &Settings, seen: &Seen) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let Some(tool) = taken.import.tool else {
+        return rows;
+    };
+    let same = |primary: &Primary| {
+        let now = settings.primary.as_ref();
+        now.is_some_and(|now| now.is_same(&primary.target))
+    };
+    if let Some(primary) = taken.import.primary.as_ref().filter(|it| !same(it)) {
+        let now = settings.primary.as_ref();
+        let now = now.map(|target| place::stored(target, seen).name);
+        rows.push(
+            Row::new(
+                TAKE_PRIMARY,
+                match primary.target {
+                    Target::Prompt => "Ask for all other links".to_owned(),
+                    _ => format!("Open all other links in {}", short(&primary.name, 60)),
+                },
+                Control::Switch(taken.primary),
+            )
+            .help(now.map_or_else(
+                || format!("{} does it that way.", tool.name()),
+                |now| format!("Now they open in {}.", short(&now, 60)),
+            )),
+        );
+    }
+    if !taken.import.list.is_empty() {
+        rows.push(
+            Row::new(
+                TAKE_LIST,
+                "Take over the list of browsers",
+                Control::Switch(taken.list),
+            )
+            .help("The order in the picker and the menu, and what is hidden there."),
+        );
+    }
+    rows
 }
 
 fn rules(count: usize) -> String {
