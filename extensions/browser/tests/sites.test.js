@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { call } from "../src/ask.js";
-import { host, pattern, rules, sites } from "../src/sites.js";
+import { host, isOn, pattern, rules, sites } from "../src/sites.js";
 
 test("a site is what the user types without the rest of an address", () => {
   for (const [text, expected] of [
@@ -26,6 +26,24 @@ test("the list is the list of permissions", () => {
   const origins = [pattern("b.example"), pattern("a.example"), pattern("a.example"), "*://*/*"];
   assert.deepEqual(sites(origins), ["a.example", "b.example"]);
   assert.deepEqual(sites(undefined), []);
+});
+
+test("only an address on a named site is a question", () => {
+  const names = ["a.example", "localhost"];
+  for (const address of ["https://a.example/", "http://b.A.example:8080/x", "http://localhost:1/"]) {
+    assert.ok(isOn(names, address), address);
+  }
+  for (const address of [
+    "https://ba.example/",
+    "https://a.example.org/",
+    "https://other.example/#https://a.example/",
+    "javascript:alert('a.example')",
+    "ftp://a.example/",
+    "a.example",
+    "",
+  ]) {
+    assert.ok(!isOn(names, address), address);
+  }
 });
 
 test("a rule leads its site and nothing else to the page that asks", () => {
