@@ -289,6 +289,47 @@ mod mac {
         assert_eq!(bench.probe.read(SETTINGS).0, "Browsers");
     }
 
+    fn a_browser_is_chosen_among_several(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        bench.open();
+        bench.page("browsers");
+        for (key, place) in [
+            ("primary", "The running browser"),
+            ("primary/add", "Chrome (Work)"),
+            ("primary/add", "Firefox"),
+        ] {
+            assert!(bench.probe.select(SETTINGS, key, place), "{place}");
+            bench.go();
+        }
+        let among = |bench: &Bench| match &bench.app.settings().primary {
+            Some(Target::Running(several)) => {
+                assert_eq!(several.otherwise, Some(Box::new(Target::browser("safari"))));
+                several.among.iter().map(Target::label).collect::<Vec<_>>()
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(among(bench).len(), 2);
+        // The keyboard changes the order, and Delete takes a browser away.
+        const LIST: &str = "primary/among";
+        const UP: u16 = 126;
+        assert!(bench.probe.select_line(SETTINGS, LIST, 1));
+        bench.go();
+        let alt = [viareto_ui_model::Modifier::Alt];
+        bench.probe.key_in_list(SETTINGS, LIST, UP, &alt);
+        bench.go();
+        assert_eq!(among(bench)[0], "firefox");
+        bench.probe.key_in_list(SETTINGS, LIST, BACKSPACE, &[]);
+        bench.go();
+        assert_eq!(among(bench).len(), 1);
+        assert_ne!(among(bench)[0], "firefox");
+        let menu = bench.probe.menu();
+        assert!(
+            menu.iter()
+                .any(|line| line.starts_with("[x] Running Browser")),
+            "{menu:#?}"
+        );
+    }
+
     fn letters_are_typed_and_refused(bench: &mut Bench) {
         bench.restart(|_| {});
         bench.open();
@@ -1181,6 +1222,17 @@ mod mac {
             }
         }
 
+        bench.page("browsers");
+        for (key, place) in [
+            ("primary", "The running browser"),
+            ("primary/add", "Chrome (Work)"),
+            ("primary/add", "Firefox"),
+        ] {
+            assert!(bench.probe.select(SETTINGS, key, place), "{place}");
+            bench.go();
+        }
+        shoot(bench, SETTINGS, &folder.join("settings"), "running");
+
         bench.page("links");
         bench.press("edit-script");
         assert!(bench.probe.focus(SCRIPT, "code"));
@@ -1502,6 +1554,10 @@ mod mac {
             (
                 "waiting_links_go_to_different_browsers",
                 waiting_links_go_to_different_browsers,
+            ),
+            (
+                "a_browser_is_chosen_among_several",
+                a_browser_is_chosen_among_several,
             ),
             (
                 "letters_are_typed_and_refused",

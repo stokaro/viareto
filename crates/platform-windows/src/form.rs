@@ -72,10 +72,14 @@ impl Placed {
         }
     }
 
-    fn set(&mut self, row: &Row, late: &mut Late) -> Result<()> {
+    fn set(&mut self, section: &Section, at: usize, late: &mut Late) -> Result<()> {
+        let row = &section.rows[at];
         match (&mut self.line, &row.control) {
             (Line::Field(field), _) => field.set(row, late),
-            (Line::List(list), Control::Items(items)) => list.set(row, items, late),
+            (Line::List(list), Control::Items(items)) => {
+                let label = section.has_label_above(at).then_some(row.label.as_str());
+                list.set(row, label, items, late)
+            }
             // The kinds are the same, see `Body::set`.
             (Line::List(_), _) => Ok(()),
         }
@@ -205,13 +209,13 @@ impl Body {
             set_visible_text(&head.note, section.note.as_deref())?;
             wanted.push(head.title.cast()?);
             wanted.push(head.note.cast()?);
-            for row in &section.rows {
+            for (at, row) in section.rows.iter().enumerate() {
                 let is_it = |old: &Placed| old.key == row.key && old.kind == kind(&row.control);
                 let mut placed = match old.iter().position(is_it) {
                     Some(found) => old.remove(found),
                     None => Placed::new(self.surface, row)?,
                 };
-                placed.set(row, late)?;
+                placed.set(section, at, late)?;
                 wanted.push(placed.element()?);
                 self.rows.push(placed);
             }

@@ -14,8 +14,8 @@ use crate::menu::{self, Extra};
 use crate::native::winui::*;
 use crate::shell::change;
 use crate::ui::{
-    Look, handler, keep, key_of, label, mark, name, resource, set_look, set_visible_text, show,
-    text, tooltip, xaml,
+    Look, describe, handler, keep, key_of, label, mark, name, resource, set_look, set_visible_text,
+    show, text, tooltip, xaml,
 };
 use crate::{images, keys};
 
@@ -172,6 +172,10 @@ pub struct List {
     key: Key,
     pub root: StackPanel,
     list: ListView,
+    /// Above the lines, the label and what a field has below its label.
+    head: StackPanel,
+    title: TextBlock,
+    foot: TextBlock,
     empty: TextBlock,
     lines: Vec<Line>,
     buttons: Buttons,
@@ -288,8 +292,20 @@ impl List {
             Right: 16.0,
             Bottom: 14.0,
         })?;
+        let head = StackPanel::new()?;
+        head.SetMargin(Thickness {
+            Left: 16.0,
+            Top: 12.0,
+            Right: 16.0,
+            Bottom: 4.0,
+        })?;
+        let title = label("", Look::Body, Tone::Plain)?;
+        let foot = label("", Look::Caption, Tone::Secondary)?;
+        head.Children()?.Append(&title)?;
+        head.Children()?.Append(&foot)?;
         let card: Border = xaml(CARD)?;
         let both = StackPanel::new()?;
+        both.Children()?.Append(&head)?;
         both.Children()?.Append(&empty)?;
         both.Children()?.Append(&list)?;
         card.SetChild(&both)?;
@@ -309,6 +325,9 @@ impl List {
             key: row.key.clone(),
             root,
             list,
+            head,
+            title,
+            foot,
             empty,
             lines: Vec::new(),
             buttons,
@@ -590,7 +609,20 @@ impl List {
         Ok(())
     }
 
-    pub fn set(&mut self, row: &Row, items: &Items, late: &mut Late) -> Result<()> {
+    /// `label` is the one of the row, when nothing else says what the list is.
+    pub fn set(
+        &mut self,
+        row: &Row,
+        label: Option<&str>,
+        items: &Items,
+        late: &mut Late,
+    ) -> Result<()> {
+        set_visible_text(&self.title, label)?;
+        let words = field::foot(row);
+        set_visible_text(&self.foot, words)?;
+        set_look(&self.foot, Look::Caption, field::foot_tone(row))?;
+        show(&self.head, label.or(words).is_some())?;
+        describe(&self.list, words.unwrap_or_default())?;
         self.is_busy.set(true);
         let result = self.draw(row, items, late);
         self.is_busy.set(false);

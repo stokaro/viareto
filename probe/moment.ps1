@@ -25,7 +25,7 @@ Settings ('{"schema_version":1,"primary":{"type":"running",' + $all + '},"links"
   '{"id":"s","name":"Short","matchers":[{"type":"domain","values":["short.example"]}],"target":{"type":"shortlist","among":[' + (B "Test two") + ',' + (B "Gone") + ']}}]}')
 $err = "$PWD\pics\stderr.txt"; $app = Start-Process "$folder\viareto.exe" -ArgumentList "--resident" -PassThru -RedirectStandardError $err; Start-Sleep 5
 function Send($want, $url) { $g = (Got).Count; "  want ${want}:"; Start-Process "$folder\viareto.exe" -ArgumentList $url; New-Got $g; Start-Sleep -Milliseconds 500 }
-function Win($n) { $p = Start-Process "C:\trial\$n.exe" -PassThru; Start-Sleep 3; Set-Variable "w_$n" $p -Scope Script; Front }
+function Win($n) { $p = Start-Process "C:\trial\$n.exe" -PassThru; $watch = [Diagnostics.Stopwatch]::StartNew(); while ($watch.Elapsed.TotalSeconds -lt 40) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 100 }; "    a window after $($watch.ElapsedMilliseconds) ms"; Start-Sleep 2; Set-Variable "w_$n" $p -Scope Script; Front }
 function Shut($n) { Stop-Process -Id (Get-Variable "w_$n" -Scope Script).Value.Id -Force; Start-Sleep 1 }
 "== no window"; Send three "https://run.example/1"; Send three "https://last.example/1"; Send two "https://short.example/1"
 "== one runs without a window"; $h = Start-Process C:\trial\one.exe -ArgumentList hide -PassThru; Start-Sleep 1; Send three "https://run.example/2"
