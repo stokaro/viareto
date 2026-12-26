@@ -472,6 +472,46 @@ fn a_browser_in_its_usual_place_is_listed() {
 }
 
 #[test]
+fn the_rules_of_another_router_are_added() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("finicky.js");
+    let config = "export default { defaultBrowser: 'Nobody', handlers: [\n\
+        { match: 'a.example/*', browser: 'Nobody' },\n\
+        { match: (url) => true, browser: 'Nobody' } ] }";
+    std::fs::write(&file, config).unwrap();
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
+            .arg("import")
+            .args(arguments)
+            .env("VIARETO_DATA_DIR", folder.path().join("data"))
+            .output()
+            .expect("the program starts");
+        let document = serde_json::from_slice(&output.stdout).unwrap_or(serde_json::Value::Null);
+        (output.status.code(), document)
+    };
+    let name = file.to_str().unwrap();
+    for (options, added) in [
+        (&["--dry-run", "--json"][..], 1),
+        (&["--from", "finicky", "--json"], 1),
+        (&["--json"], 0),
+    ] {
+        let (status, document) = run(&[&[name][..], options].concat());
+        assert_eq!(status, Some(0));
+        assert_eq!(document["from"], "finicky");
+        assert_eq!(document["added"], added, "{options:?}");
+        let rule = &document["rules"][0];
+        assert_eq!(rule["rule"]["matchers"][0]["values"][0], "a.example");
+        assert_eq!(rule["rule"]["enabled"], false);
+        assert!(rule["notes"][0].as_str().unwrap().contains("Nobody"));
+        assert_eq!(document["refused"].as_array().unwrap().len(), 1);
+        assert_eq!(document["primary"], serde_json::Value::Null);
+    }
+    assert_eq!(run(&[name, "--from", "browsers"]).0, Some(1));
+    assert_eq!(run(&[name, "--from", "nobody"]).0, Some(64));
+    assert_eq!(run(&[]).0, Some(64));
+}
+
+#[test]
 fn a_command_explains_itself() {
     let output = run(&["rules", "test", "--help"]);
     assert!(output.status.success());

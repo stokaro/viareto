@@ -31,6 +31,7 @@ mod mac {
 
     use viareto_core::event::Recorder;
     use viareto_core::feature::Platform;
+    use viareto_core::import::{Setup, Tool};
     use viareto_core::memory::Memory;
     use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app, slack};
     use viareto_core::ports::{
@@ -1405,6 +1406,26 @@ mod mac {
         assert!(bench.probe.pick(SETTINGS, Some(file)));
         bench.go();
         shoot(bench, SETTINGS, &folder, "import");
+
+        // The same for a router that is set up here.
+        let file = Path::new("/Users/me/.finicky.js");
+        bench.restart(|settings| {
+            settings.primary = Some(Target::browser("safari"));
+            settings.rules = rules()[2..3].to_vec();
+        });
+        let config = include_bytes!("finicky.js").to_vec();
+        let mut files = bench.system.files.borrow_mut();
+        files.insert(file.to_owned(), config);
+        drop(files);
+        let files = vec![file.to_owned()];
+        let tool = Tool::Finicky;
+        bench.system.setups.borrow_mut().push(Setup { tool, files });
+        bench.open();
+        bench.page("rules");
+        shoot(bench, SETTINGS, &folder, "router");
+        bench.press("import-from/finicky");
+        bench.go();
+        shoot(bench, SETTINGS, &folder, "import-router");
 
         // The rule came from a file, so nobody has allowed it yet.
         let mut later = Rule::new(

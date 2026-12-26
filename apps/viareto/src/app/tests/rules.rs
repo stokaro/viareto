@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use serde_json::json;
+use viareto_core::import::{Setup, Tool};
 use viareto_core::link::Link;
 use viareto_core::ports::fake::app;
 use viareto_core::ports::{Guesses, TitleAccess};
@@ -1577,4 +1578,114 @@ fn a_rule_can_send_links_to_one_workspace() {
     assert_eq!(bench.field("target").problem, None);
     bench.edit("save", pressed());
     assert_eq!(bench.stored()[0].target, Target::workspace("slack", "T1"));
+}
+
+const FINICKY: &str = r#"export default {
+    defaultBrowser: "Chrome:Work",
+    handlers: [
+        { match: "a.example/*", browser: "Firefox" },
+        { match: "b.example/x/*/y", browser: "Orion" },
+        { match: "c.example/*/z", browser: "Firefox" },
+        { match: () => true, browser: "Firefox" },
+    ],
+};"#;
+
+/// Finicky is set up on this computer.
+fn set_up_finicky(system: &FakeSystem) {
+    let file = PathBuf::from("/home/.finicky.js");
+    let content = FINICKY.as_bytes().to_vec();
+    system.files.borrow_mut().insert(file.clone(), content);
+    system.setups.borrow_mut().push(Setup {
+        tool: Tool::Finicky,
+        files: vec![file],
+    });
+}
+
+#[test]
+fn the_rules_of_another_router_are_taken_after_a_look() {
+    let mut bench = Bench::rules(Vec::new());
+    assert!(find_row(bench.form(), "setup/finicky").is_none());
+    set_up_finicky(&bench.system);
+    bench.act(Surface::Settings, Action::Dismissed);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert!(find_row(bench.form(), "setup/finicky").is_some());
+    bench.set("import-from/finicky", pressed());
+
+    let sheet = bench.sheet();
+    assert_eq!(sheet.title, "Import from Finicky");
+    let new = list_in(sheet, "import-new").unwrap();
+    let labels: Vec<_> = new.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        ["a.example", r"^b\.example/x/.*/y$", r"^c\.example/.*/z$"]
+    );
+    assert_eq!(new[0].problem, None);
+    let why = new[1].problem.as_deref().unwrap();
+    assert!(why.contains("“Orion” is not on this computer"), "{why}");
+    assert!(why.ends_with("The rule is switched off."), "{why}");
+    let changed = list_in(sheet, "import-changed").unwrap();
+    assert_eq!(changed.len(), 1);
+    assert!(
+        changed[0]
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("regular expression")
+    );
+    let refused = list_in(sheet, "import-refused").unwrap();
+    assert_eq!(refused[0].label, "Rule 4 (line 7)");
+    assert_eq!(bench.stored(), []);
+
+    // The user has a primary browser, so the other one comes only on request.
+    let row = |bench: &Bench| {
+        let sections = &bench.sheet().sections;
+        let mut rows = sections.iter().flat_map(|section| section.rows.clone());
+        rows.find(|row| row.key.as_str() == "import-primary")
+            .unwrap()
+    };
+    assert_eq!(row(&bench).control, Control::Switch(false));
+    assert_eq!(row(&bench).label, "Open all other links in Chrome (Work)");
+    assert_eq!(
+        row(&bench).help.as_deref(),
+        Some("Now they open in Safari.")
+    );
+    bench.set("import-primary", Change::Switched(true));
+    assert_eq!(row(&bench).control, Control::Switch(true));
+    bench.set("import-add", pressed());
+    let on: Vec<bool> = bench.stored().iter().map(|rule| rule.enabled).collect();
+    assert_eq!(on, [true, false, true]);
+    let primary = bench.app.settings().primary.clone().unwrap();
+    assert!(primary.is_same(&Target::profile("chrome", "Profile 1")));
+
+    // The second time there is nothing to add.
+    bench.set("import-from/finicky", pressed());
+    assert_eq!(list_in(bench.sheet(), "import-new").unwrap(), []);
+    let add = bench.sheet().buttons.last().unwrap();
+    assert!(!add.enabled);
+}
+
+#[test]
+fn a_file_of_another_router_can_be_chosen() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.import(FINICKY.as_bytes());
+    assert_eq!(bench.sheet().title, "Import from Finicky");
+    bench.set("cancel", pressed());
+    bench.import(b"export default {");
+    let alert = bench.alert();
+    assert!(alert.text.contains("cannot be read"), "{alert:?}");
+}
+
+#[test]
+fn the_welcome_window_offers_the_rules_of_another_router() {
+    let bench = Bench::first(Platform::Macos, |_| {});
+    assert!(bench.greeting("setup/finicky").is_none());
+    let mut bench = Bench::first(Platform::Macos, set_up_finicky);
+    assert!(bench.greeting("setup/finicky").is_some());
+    assert!(bench.options.is_none());
+    bench.press(Surface::Welcome, "import-from/finicky", &[]);
+    // Nobody has chosen a primary browser yet, so the one of Finicky is it.
+    assert_eq!(bench.sheet().title, "Import from Finicky");
+    bench.set("import-add", pressed());
+    let primary = bench.app.settings().primary.clone().unwrap();
+    assert!(primary.is_same(&Target::profile("chrome", "Profile 1")));
 }

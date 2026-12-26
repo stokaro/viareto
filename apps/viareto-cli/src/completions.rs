@@ -112,7 +112,10 @@ fn places(commands: &[Command]) -> Vec<Place<'_>> {
 }
 
 fn takes_file(command: &Command) -> bool {
-    matches!(command.operands, Operands::One(FILE) | Operands::Many(FILE))
+    matches!(
+        command.operands,
+        Operands::One(FILE) | Operands::Many(FILE) | Operands::Any(FILE)
+    )
 }
 
 /// The options that take a value: those with a file, and the others.

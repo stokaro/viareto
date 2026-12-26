@@ -8,6 +8,7 @@ use viareto_core::checks::{self, Finding, Patient};
 use viareto_core::copied;
 use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
+use viareto_core::import::{self, Here, Setup, Tool};
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
@@ -259,8 +260,12 @@ pub enum Job {
     },
     /// Opens a link the way other apps do, and waits until it comes back.
     SendTestLink(Box<Settings>),
-    /// Reads a file with rules.
-    ReadRules(PathBuf),
+    /// Reads files with rules. Without a tool, one file says itself where it
+    /// comes from.
+    ReadRules {
+        files: Vec<PathBuf>,
+        tool: Option<Tool>,
+    },
     /// Writes the rules into a file.
     WriteRules {
         path: PathBuf,
@@ -355,6 +360,8 @@ pub struct Seen {
     pub guesses: Guesses,
     /// Whether the system has focus sessions that Viareto can see.
     pub has_focus_sessions: bool,
+    /// The files of other link routers, which nobody has read.
+    pub setups: Vec<Setup>,
     pub problem: Option<String>,
 }
 
@@ -552,7 +559,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             desk.ports.launcher,
             desk.trials,
         )),
-        Job::ReadRules(path) => Outcome::RulesRead(read_rules(&path, desk.files)),
+        Job::ReadRules { files, tool } => Outcome::RulesRead(read_rules(&files, tool, desk)),
         Job::WriteRules { path, rules, modes } => Outcome::RulesWritten(
             desk.files
                 .write(&path, &file::write(&rules, &modes, Some(desk.platform)))
@@ -561,12 +568,34 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
     }
 }
 
-fn read_rules(path: &Path, files: &dyn Files) -> Result<Import, String> {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    let content = files
-        .read(path, file::MOST_BYTES)
-        .map_err(|error| format!("{} cannot be read: {error}.", name.display()))?;
-    file::read(&content).map_err(|problem| problem.to_string())
+fn read_rules(paths: &[PathBuf], tool: Option<Tool>, desk: Desk<'_>) -> Result<Import, String> {
+    let name = |path: &Path| path.file_name().unwrap_or(path.as_os_str()).to_owned();
+    let mut contents = Vec::with_capacity(paths.len());
+    for path in paths {
+        let content = desk.files.read(path, file::MOST_BYTES);
+        contents.push(
+            content
+                .map_err(|error| format!("{} cannot be read: {error}.", name(path).display()))?,
+        );
+    }
+    let first = contents.first().map(Vec::as_slice).unwrap_or_default();
+    let Some(tool) = tool.or_else(|| import::guess(first)) else {
+        return file::read(first).map_err(|problem| problem.to_string());
+    };
+    let browsers = desk.ports.catalog.browsers();
+    let browsers = browsers.map_err(|error| format!("The browsers cannot be listed: {error}"))?;
+    let here = Here {
+        browsers: &browsers,
+        catalog: desk.ports.catalog,
+        platform: desk.platform,
+    };
+    import::read(tool, &contents, here).map_err(|why| {
+        let names: Vec<String> = paths
+            .iter()
+            .map(|path| name(path).display().to_string())
+            .collect();
+        format!("{} cannot be read: {why}.", names.join(" and "))
+    })
 }
 
 fn standing(desk: Desk<'_>) -> Standing {
@@ -628,6 +657,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             desk.ports.session.focus_session(),
             Availability::Available(_)
         ),
+        setups: desk.files.setups(),
         problem,
     }
 }

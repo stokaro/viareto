@@ -10,6 +10,7 @@ mod configuration;
 mod context;
 mod default_browser;
 mod doctor;
+mod import;
 mod ledger;
 mod links;
 mod modes;
@@ -409,6 +410,38 @@ const COMMANDS: &[Command] = &[
         operands: Operands::One(FILE),
         options: &[JSON],
         run: rules::import,
+    },
+    Command {
+        name: "import",
+        about: "Add the rules of another link router after the present ones",
+        details: "The routers are finicky, browsers and browser-picker. Without a file, their usual\n\
+                  places are searched. Nothing in a file is run. A rule whose browser is not on this\n\
+                  computer is added switched off. What cannot be taken over is listed with a reason.",
+        operands: Operands::Any(FILE),
+        options: &[
+            Opt {
+                name: "--from",
+                value: Some("ROUTER"),
+                about: "The router that the file belongs to. A file can say it itself",
+            },
+            Opt {
+                name: "--dry-run",
+                value: None,
+                about: "Show what would be added, and change nothing",
+            },
+            Opt {
+                name: "--primary",
+                value: None,
+                about: "Also take its default browser as the primary one",
+            },
+            Opt {
+                name: "--list",
+                value: None,
+                about: "Also take the order of its browsers, and what is hidden",
+            },
+            JSON,
+        ],
+        run: import::import,
     },
     Command {
         name: "settings export",
