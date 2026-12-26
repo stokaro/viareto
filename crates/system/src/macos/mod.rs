@@ -727,7 +727,7 @@ impl Session for System {
     }
 
     fn focus_session(&self) -> Availability<bool> {
-        // The filter of a Focus says it instead, see `docs/automations.md`.
+        // The filter of a Focus says it instead, see `docs/automation.md`.
         Availability::unavailable("macOS has a filter for a Focus instead")
     }
 }

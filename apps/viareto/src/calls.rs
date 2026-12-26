@@ -16,7 +16,7 @@ use viareto_system::handover::{Answer, Call};
 const PROGRAM: &str = "viareto-cli";
 
 /// What the actions need, and nothing else.
-const COMMANDS: [&[&str]; 11] = [
+const COMMANDS: [&[&str]; 12] = [
     &["open"],
     &["start"],
     &["clean"],
@@ -25,6 +25,7 @@ const COMMANDS: [&[&str]; 11] = [
     &["primary", "set"],
     &["alternative"],
     &["alternative", "set"],
+    &["mode", "list"],
     &["focus", "begin"],
     &["focus", "end"],
     &["context"],
@@ -99,6 +100,7 @@ mod tests {
             "primary --json",
             "primary set --prompt --json",
             "focus end --json",
+            "focus begin --mode work --json",
             "context --json -- -",
         ] {
             assert!(is_known(&words(command)), "{command}");
@@ -108,6 +110,7 @@ mod tests {
             "rules import",
             "default-browser set",
             "primary focus",
+            "mode set work",
             // The operands stand after two dashes.
             "open https://a.example/",
             "--help",

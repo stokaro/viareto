@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime};
 use viareto_core::choice::{self, Choice as Listed};
 use viareto_core::feature::Platform;
 use viareto_core::modes::{
-    DEFAULT, DEFAULT_NAME, InForce, Mode, Period, TimeOfDay, Weekday, Why, from_millis, shown,
+    DEFAULT, DEFAULT_NAME, InForce, Mode, Period, TimeOfDay, Weekday, Why, from_millis, millis,
+    shown,
 };
 use viareto_core::ports::{Calendar, Zone};
 use viareto_core::settings::Settings;
@@ -406,20 +407,24 @@ fn words(period: &Period, moment: Moment<'_>) -> String {
     format!("{}, {from} to {to}", days(&period.days))
 }
 
-/// A time of day the way the user writes it.
-fn written(time: TimeOfDay, moment: Moment<'_>) -> String {
-    let second = moment.at.duration_since(SystemTime::UNIX_EPOCH);
-    let second = second.unwrap_or_default().as_secs();
-    let offset = moment
-        .zone
-        .offset(i64::try_from(second).unwrap_or_default());
-    // Any day does, and this one has the zone of today.
-    let shown = i64::from(time.minutes()) * 60 - offset;
-    let day = i64::try_from(second / 86_400).unwrap_or_default() * 86_400;
-    let at = u64::try_from(day + shown).unwrap_or_default();
-    let at = SystemTime::UNIX_EPOCH + Duration::from_secs(at);
-    moment.calendar.time(at, false)
+/// A time of day the way the user writes it. The calendar writes only real
+/// moments, so this looks for one at which the clocks show this time.
+pub(super) fn written(time: TimeOfDay, moment: Moment<'_>) -> String {
+    let now = i64::try_from(millis(moment.at) / 1000).unwrap_or_default();
+    let on = |day: i64| {
+        let shown = now - now.rem_euclid(DAY_SECONDS) + day * DAY_SECONDS;
+        let shown = shown + i64::from(time.minutes()) * 60;
+        let nearly = shown - moment.zone.offset(now);
+        let second = shown - moment.zone.offset(nearly);
+        SystemTime::UNIX_EPOCH + Duration::from_secs(second.try_into().unwrap_or_default())
+    };
+    // On the day of a change the clocks can jump over it.
+    let fits = |at: &SystemTime| shown(*at, moment.zone).1 == time;
+    let at = [0, 1].map(on).into_iter().find(fits);
+    at.map_or_else(|| time.to_string(), |at| moment.calendar.time(at, false))
 }
+
+const DAY_SECONDS: i64 = 24 * 60 * 60;
 
 const WORK_DAYS: [Weekday; 5] = [
     Weekday::Monday,

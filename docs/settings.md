@@ -44,8 +44,17 @@ Removing the application or its package leaves the settings, so that a later ins
   "shortcuts": {
     "menu": { "modifiers": ["control", "alt"], "key": "KeyM" },
     "open_copied": null,
-    "open_copied_alternative": null
+    "open_copied_alternative": null,
+    "next_mode": null
   },
+  "modes": [
+    {
+      "id": "mode-1",
+      "name": "Work",
+      "primary": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" },
+      "schedule": [{ "days": ["monday", "tuesday"], "from": "09:00", "to": "17:00" }]
+    }
+  ],
   "history": { "keep": false },
   "default_browser": { "warn": true },
   "notices": { "links": "failures", "full_address": false },
@@ -59,6 +68,7 @@ Removing the application or its package leaves the settings, so that a later ins
       ],
       "match": "each",
       "sources": [{ "app": "com.tinyspeck.slackmacgap", "label": "Slack" }],
+      "modes": ["mode-1"],
       "except": { "matchers": [{ "type": "contains", "values": ["/private/"] }], "sources": [] },
       "target": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" },
       "new_window": true
@@ -67,7 +77,7 @@ Removing the application or its package leaves the settings, so that a later ins
 }
 ```
 
-Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) has changed the primary browser, `focus` has that browser as `primary` and the one from before as `before`. [rules.md](rules.md#conditions) explains the conditions, and `match` and `except` are under [How conditions belong together](rules.md#how-conditions-belong-together). A rule written by an earlier version can have `"channel": "airdrop"` beside `matchers`. It is read as a matcher of the type `channel` and means the same. `viareto-cli browsers` prints the identities. A destination has one of these types:
+Every field but `schema_version` can be left out. [rules.md](rules.md#conditions) explains the conditions, and `match` and `except` are under [How conditions belong together](rules.md#how-conditions-belong-together). A rule written by an earlier version can have `"channel": "airdrop"` beside `matchers`. It is read as a matcher of the type `channel` and means the same. `viareto-cli browsers` prints the identities. A destination has one of these types:
 
 | `type` | Other fields |
 | --- | --- |
@@ -89,6 +99,18 @@ Every field but `schema_version` can be left out. While a [Focus](shortcuts.md) 
 `clipboard` says what happens to a link [when the user copies it](interface.md#the-clipboard): `clean` removes tracking parameters, `mail` turns a `mailto:` link into the address, and `music` turns the link of a song or an album into one for every service. All three are off by default.
 
 `shortcuts` has the keys that work [in every app](interface.md#the-shortcuts). `modifiers` are `shift`, `control`, `alt` and `meta`, where `meta` is Command on macOS. `key` is a place on the keyboard by its name in the W3C's list, <https://www.w3.org/TR/uievents-code/>, such as `KeyQ` for the key right of Tab in every layout. On Wayland the desktop has the keys, and Viareto does not read this part.
+
+`modes` has the [modes](modes.md) of the user in their order. The mode "Default" is not in the list: it has the identity `default`, and its browsers are `primary` and `alternative` at the top of the file. A mode without one of them uses that of the mode "Default". `schedule` has periods with the days on which they start and two times from `00:00` to `23:59`. A period whose `to` is not after its `from` ends on the next day. `focus_session` is `true` for the mode of a focus session on Windows. The `modes` of a rule are identities, and a rule without them applies in every mode.
+
+Three fields belong to the moment and are there only while they count:
+
+| Field | Meaning |
+| --- | --- |
+| `switched` | The `mode` that the user switched to, and `at`, when that was |
+| `focus` | What a [Focus](modes.md#which-mode-is-in-force) lends: `primary`, `mode` or both |
+| `for_now` | The [browser for a while](modes.md#a-browser-for-a-while): `target`, and `until`, when it ends |
+
+The two times are in milliseconds since 1970.
 
 `history.keep` turns the [history](#the-history) on. It is off by default.
 
@@ -158,7 +180,12 @@ The file has links only while they could get lost: when more than one waits, whe
 
 ## Versions
 
-Raise `SCHEMA_VERSION` in `crates/core/src/settings.rs` when a field changes its meaning or goes away, and add the step from the version before. A new field does not raise it. Version 1 is the first one, so there are no steps yet.
+Raise `SCHEMA_VERSION` in `crates/core/src/settings.rs` when a field changes its meaning or goes away, and add the step from the version before. A new field does not raise it.
+
+| Version | Change |
+| --- | --- |
+| 1 | The first one |
+| 2 | `primary` stays the browser of the user while a Focus lends another one. In version 1 it had the browser of the Focus, and `focus` had the one of the user as `before` |
 
 ## Moving settings
 
@@ -166,6 +193,6 @@ This moves all settings. To carry only the rules to another machine, use a [rule
 
 `viareto-cli settings export` prints the file with the name of its platform, and `settings import FILE` replaces the settings with it. A file that cannot be read completely changes nothing.
 
-Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message. Browsers of the list that this computer does not have are kept too. The page Browsers names them and can remove them.
+Identities differ between platforms. After an import from another one, a rule whose destination does not exist here is kept, and its links open in the primary browser with a message. Browsers of the list that this computer does not have are kept too. The page Browsers names them and can remove them. The file has the modes, but not the three fields that belong to the moment.
 
 Automations in an imported file do not run until the user allows them in the editor of the rule, because an [automation](automation.md) starts a program.

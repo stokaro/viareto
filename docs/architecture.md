@@ -190,7 +190,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Source app | The app a link came from, when the system can tell |
 | Window titles | The title of the window of the source app, whether the system tells it, and the question for the permission |
 | Keys | The modifier keys held at the click |
-| Session | Whether the screen is locked, which apps have a window, and which apps were in front, the last one first |
+| Session | Whether the screen is locked, which apps have a window, which apps were in front, the last one first, and whether a focus session of Windows is on |
 | Clipboard | Read and replace the text on the clipboard |
 | Copies | See what the user copies and change it, with its other formats kept |
 | Desktop keys | Ask a desktop that assigns the keys itself for shortcuts that work in every app, and hear of each press. Only Wayland needs it; elsewhere the shell takes the keys from the system |
@@ -200,10 +200,11 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Trials | Announce a test link, notice its arrival in another process and wait for that |
 | Clock | The time for deadlines |
 | Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. |
+| Zone | How far the clocks of the user are ahead of UTC at a given second, for the schedules of the [modes](modes.md). The core has no data about time zones |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
 
-[rules.md](rules.md) has the order of a decision, the matchers and the fallback.
+[rules.md](rules.md) has the order of a decision, the matchers and the fallback, and [modes.md](modes.md) says which mode and which browsers are in force.
 
 A port returns "not available on this system" as a value, not as an error, and the ledger says the same. The CLI uses the ports directly; the desktop application uses them through the core.
 

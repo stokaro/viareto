@@ -2,11 +2,13 @@
 //! schedule and the browser for a while. The bench begins on a Wednesday at
 //! 10:00.
 
-use viareto_core::modes::{DEFAULT, Mode, Period, TimeOfDay, Weekday};
+use viareto_core::modes::{self, DEFAULT, Mode, Period, TimeOfDay, Weekday};
+use viareto_core::ports::{Calendar, Zone};
 use viareto_core::rules::file;
 use viareto_core::shortcuts::{Place, Shortcut as Keyed};
 use viareto_ui_model::{Alert, Sheet, Submenu, Time};
 
+use super::super::modes::{Moment, written};
 use super::*;
 
 const LINK: &str = "https://a.example/";
@@ -677,4 +679,47 @@ fn a_shortcut_for_the_modes_is_kept_only_while_there_are_some() {
     assert!(bench.listens.is_empty());
     assert_eq!(bench.app.settings().shortcuts.next_mode, None);
     assert_eq!(bench.app.settings().mode_name(DEFAULT), Some("Default"));
+}
+
+/// The clocks of Berlin around the last Sunday of March 2026, when they go
+/// from 2:00 to 3:00.
+struct Berlin;
+
+const SPRING: i64 = 20_541 * 24 * 3600 + 3600;
+
+impl Zone for Berlin {
+    fn offset(&self, second: i64) -> i64 {
+        if second < SPRING { 3600 } else { 7200 }
+    }
+}
+
+impl Calendar for Berlin {
+    fn now(&self) -> SystemTime {
+        SystemTime::UNIX_EPOCH
+    }
+
+    fn day(&self, _: SystemTime) -> String {
+        String::new()
+    }
+
+    fn time(&self, at: SystemTime, _: bool) -> String {
+        format!("{} o'clock", modes::shown(at, self).1)
+    }
+}
+
+#[test]
+fn a_time_is_written_right_when_the_clocks_change() {
+    let hours = |seconds: i64| {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds.try_into().unwrap());
+        let moment = Moment {
+            at,
+            calendar: &Berlin,
+            zone: &Berlin,
+        };
+        [0, 1, 2, 3, 9, 23].map(|hour| written(TimeOfDay::new(hour, 30).unwrap(), moment))
+    };
+    let expected = [0, 1, 2, 3, 9, 23].map(|hour| format!("{hour:02}:30 o'clock"));
+    for at in [-26, -1, 0, 1, 12, 40] {
+        assert_eq!(hours(SPRING + at * 3600), expected, "{at}");
+    }
 }

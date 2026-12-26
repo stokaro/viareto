@@ -206,6 +206,13 @@ A link can come from a click, from a command that somebody typed, or from a prog
 - macOS asks at the first run of a shortcut whether it may run actions from the application, and in the same way before a shortcut changes a Focus filter. Observed on the same systems.
 - macOS runs the filter with its values when the Focus begins, and with empty ones when it ends. <https://developer.apple.com/documentation/appintents/setfocusfilterintent>
 
+## Focus sessions on Windows
+
+- `Windows.UI.Shell.FocusSessionManager` tells whether a focus session is on and reports each change. It is there from build 23504 of Windows 11 on, and `IsSupported` says whether this Windows has it. <https://learn.microsoft.com/en-us/uwp/api/windows.ui.shell.focussessionmanager>
+- Reading the state is open to every program. Starting and ending a session are "limited access features", which Microsoft allows for single apps. Viareto only reads. <https://learn.microsoft.com/en-us/uwp/api/windows.ui.shell.focussessionmanager.trystartfocussession>
+- Windows starts no program when a session begins, so Viareto has to run to notice it. When it starts during a session, it reads the state first.
+- The pages do not say whether "Do not disturb" alone counts as a session.
+
 ## Browsers and profiles
 
 - Installed browsers: Launch Services handlers of https on macOS; registered browsers in the registry on Windows, those from packages included; desktop entries that handle https on Linux, including the Flatpak and Snap export folders. An entry can be for some desktops only (`OnlyShowIn`, `NotShowIn`), and Viareto leaves it out elsewhere. The snap of Chromium has one for `UbuntuFrame` that starts `/usr/bin/false`. <https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>

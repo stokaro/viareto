@@ -778,8 +778,12 @@ mod windows {
         bench.open(SETTINGS, Content::Form(shown(time(0, 0))));
         bench.update(shown(time(9, 5)), None);
         bench.quiet();
-        let has = |bench: &Bench, part: &str| bench.probe.has_text(part);
-        assert!(has(bench, "9") && has(bench, "05"), "{:?}", bench.lines());
+        // Windows puts marks for the direction of the text between the parts.
+        let has = |bench: &mut Bench, time: &str| {
+            let lines = bench.lines().join("\n").replace('\u{200e}', "");
+            assert!(lines.contains(time), "{lines}");
+        };
+        has(bench, "From 9:05 AM");
 
         // The hour is the first of the lists, and the arrow key goes to the
         // next one.
@@ -790,7 +794,7 @@ mod windows {
         let timed = ("from".to_owned(), Change::Timed(time(10, 5)));
         assert_eq!(bench.changes(), [timed]);
         bench.update(shown(time(10, 5)), None);
-        assert!(has(bench, "10"), "{:?}", bench.lines());
+        has(bench, "From 10:05 AM");
         bench.quiet();
     }
 

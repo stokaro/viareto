@@ -22,11 +22,11 @@ macOS asks at the first run of a shortcut whether it may run actions from Viaret
 
 ## A Focus with another primary browser
 
-Open System Settings > Focus, choose a Focus, and add the filter "Viareto" under "Focus Filters". Links that no rule handles then open in the browser of the filter while the Focus is on.
+Open System Settings > Focus, choose a Focus, and add the filter "Viareto" under "Focus Filters". The filter has a browser and a [mode](modes.md), and one of them is enough. Links that no rule handles then open in the browser of the filter while the Focus is on. With a mode, its browsers and its rules count.
 
-When the Focus ends, the browser from before is the primary one again, also when Viareto was started again in the meantime. One Focus can follow another. If you choose another primary browser during the Focus, that choice stays.
+When the Focus ends, the browser and the mode from before are back, also when Viareto was started again in the meantime. One Focus can follow another. If you choose another primary browser or another mode during the Focus, that choice stays.
 
-The settings say when a Focus has chosen the primary browser. An exported file has the browser from before. On other systems a script can do the same with `viareto-cli focus begin` and `viareto-cli focus end`.
+The settings say when a Focus has chosen the primary browser or the mode. An exported file has neither. On other systems a script can do the same with `viareto-cli focus begin` and `viareto-cli focus end`. On Windows 11 a focus session can bring a mode, see [modes.md](modes.md#which-mode-is-in-force).
 
 ## How it works
 

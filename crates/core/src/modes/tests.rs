@@ -287,6 +287,23 @@ fn a_browser_for_a_while_comes_before_every_mode() {
 }
 
 #[test]
+fn a_number_that_is_no_time_does_no_harm() {
+    let mut settings = settings();
+    settings.lend(Target::Prompt, from_millis(u64::MAX));
+    settings.for_now.as_mut().unwrap().until = u64::MAX;
+    settings.switched = Some(Switched {
+        mode: "work".to_owned(),
+        at: u64::MAX,
+        extra: Extra::new(),
+    });
+    let at = at(MONDAY, "12:00");
+    let _ = settings.in_force(at, &Utc);
+    if let Some(next) = settings.next_change(at, &Utc) {
+        assert!(next > at);
+    }
+}
+
+#[test]
 fn a_focus_lends_a_mode_and_a_browser() {
     let mut settings = settings();
     let noon = at(MONDAY, "12:00");

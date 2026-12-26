@@ -393,7 +393,7 @@ mod tests {
         };
         assert_eq!(
             (words("rules"), words("primary"), words("rules test")),
-            (5, 1, 0)
+            (5, 2, 0)
         );
     }
 

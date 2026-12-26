@@ -225,8 +225,11 @@ pub fn millis(at: SystemTime) -> u64 {
     u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// A file that was edited by hand can have a number that is no time of this
+/// system. That is long ago, so nothing waits for it.
 pub fn from_millis(millis: u64) -> SystemTime {
-    UNIX_EPOCH + Duration::from_millis(millis)
+    let time = UNIX_EPOCH.checked_add(Duration::from_millis(millis));
+    time.unwrap_or(UNIX_EPOCH)
 }
 
 /// The day and the time that the clocks of the user show.
@@ -243,7 +246,8 @@ fn seconds(at: SystemTime) -> i64 {
 }
 
 fn from_seconds(seconds: i64) -> SystemTime {
-    UNIX_EPOCH + Duration::from_secs(seconds.try_into().unwrap_or_default())
+    let seconds: u64 = seconds.try_into().unwrap_or_default();
+    from_millis(seconds.saturating_mul(1000))
 }
 
 /// The first second at which the clocks of the user show this time of this
@@ -427,7 +431,7 @@ impl Settings {
     /// The primary browser for a while, unless its time is over.
     pub fn for_now(&self, at: SystemTime) -> Option<&ForNow> {
         let for_now = self.for_now.as_ref();
-        for_now.filter(|for_now| millis(at) < for_now.until)
+        for_now.filter(|for_now| at < from_millis(for_now.until))
     }
 
     /// Makes this the primary browser in every mode until this moment.

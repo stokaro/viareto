@@ -4,12 +4,13 @@
 //! link that opened in a private window is never kept: the user chose that
 //! window to leave no trace.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::link::Link;
+use crate::modes::from_millis;
 use crate::ports::{PortError, Record, Store};
 use crate::request::SourceApp;
 use crate::route::Opened;
@@ -46,7 +47,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn time(&self) -> SystemTime {
-        UNIX_EPOCH + Duration::from_millis(self.opened)
+        from_millis(self.opened)
     }
 }
 
@@ -213,7 +214,7 @@ mod tests {
         link.arrived = Link::parse("https://t.example/1").unwrap();
         link.source = Source::Known(source.clone());
         link.target = Some(Target::profile("chrome", "Profile 1"));
-        let time = UNIX_EPOCH + Duration::from_millis(1_790_000_000_123);
+        let time = from_millis(1_790_000_000_123);
         add(&store, time, &[link.clone()]).unwrap();
         let entry = read(&store).unwrap().remove(0);
         assert_eq!(entry.time(), time);
