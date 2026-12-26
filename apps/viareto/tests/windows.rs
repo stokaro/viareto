@@ -32,7 +32,7 @@ mod mac {
     use viareto_core::event::Recorder;
     use viareto_core::feature::Platform;
     use viareto_core::memory::Memory;
-    use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app};
+    use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app, slack};
     use viareto_core::ports::{
         Availability, Calendar as _, DefaultBrowser, ScriptEngine as _, Utc,
     };
@@ -779,6 +779,12 @@ mod mac {
         has(bench, "Apple Music = Music");
         has(bench, "Google Meet = Like any other link");
         has(bench, "Figma = Figma (not installed)");
+        has(bench, "Slack = Slack");
+        has(
+            bench,
+            "Signed in to Northwind Traders, Tailspin Toys. Links of other workspaces open in \
+             the browser.",
+        );
 
         let place = bench.probe.scroll(SETTINGS, 200.0);
         assert!(place > 0.0, "{place}");
@@ -1554,8 +1560,16 @@ mod mac {
         system.apps.borrow_mut().push(terminal);
     }
 
-    /// Services whose apps every Mac has.
+    /// Services whose apps every Mac has, and Slack with two workspaces.
     fn add_services(system: &FakeSystem) {
+        let mut chat = slack(&[
+            ("T01NORTH", "northwind", "Northwind Traders"),
+            ("T02TAIL", "tailspin", "Tailspin Toys"),
+        ]);
+        chat.path = "/Applications/Slack.app".into();
+        let taken = ("slack".to_owned(), chat.id.clone());
+        system.schemes.borrow_mut().push(taken);
+        system.apps.borrow_mut().push(chat);
         for (scheme, id, name) in [
             ("music", "com.apple.Music", "Music"),
             ("podcasts", "com.apple.podcasts", "Podcasts"),
