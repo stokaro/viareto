@@ -29,13 +29,13 @@ def visited(page):
     found = []
     for name, table in (("History", "urls"), ("places.sqlite", "moz_places")):
         for file in walk(name):
-            with tempfile.TemporaryDirectory() as to:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as to:
                 try:
                     for tail in ("", "-wal", "-journal"):
                         if os.path.exists(str(file) + tail): shutil.copy(str(file) + tail, os.path.join(to, "x" + tail))
                     db = sqlite3.connect(os.path.join(to, "x")); n = db.execute(f"select count(*) from {table} where url like ?", (f"%/{page}",)).fetchone()[0]; db.close()
                     if n: found.append(str(file.parent))
-                except Exception as e: pass
+                except Exception as e: print("   ", file.parent.name, repr(e)[:120])
     return found
 def programs(b):
     p = b["path"]

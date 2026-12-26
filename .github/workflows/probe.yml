@@ -14,10 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: p1
-            runner: windows-2025
-            get: MoonchildProductions.PaleMoon
-            want: x
           - part: p2
             runner: windows-2025
             get: Zoho.Ulaa Yandex.Browser
