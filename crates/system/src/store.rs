@@ -484,6 +484,7 @@ mod tests {
         fs::write(home.join("history.json.tmp-1-1"), b"").unwrap();
         fs::write(home.join("notes.txt"), b"mine").unwrap();
         fs::write(home.join("settings.json.mine"), b"mine").unwrap();
+        fs::write(home.join(Record::Browsers.file_name()), b"mine").unwrap();
         let removed = store.remove_all().unwrap();
         let removed: Vec<_> = removed
             .iter()
@@ -508,8 +509,9 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         left.sort();
-        assert_eq!(left, ["notes.txt", "settings.json.mine"]);
+        assert_eq!(left, ["browsers.json", "notes.txt", "settings.json.mine"]);
 
+        fs::remove_file(home.join("browsers.json")).unwrap();
         fs::remove_file(home.join("notes.txt")).unwrap();
         fs::remove_file(home.join("settings.json.mine")).unwrap();
         store.remove_all().unwrap();

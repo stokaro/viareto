@@ -29,13 +29,13 @@ def visited(page):
     found = []
     for name, table in (("History", "urls"), ("places.sqlite", "moz_places")):
         for file in walk(name):
-            with tempfile.TemporaryDirectory() as to:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as to:
                 try:
                     for tail in ("", "-wal", "-journal"):
                         if os.path.exists(str(file) + tail): shutil.copy(str(file) + tail, os.path.join(to, "x" + tail))
                     db = sqlite3.connect(os.path.join(to, "x")); n = db.execute(f"select count(*) from {table} where url like ?", (f"%/{page}",)).fetchone()[0]; db.close()
                     if n: found.append(str(file.parent))
-                except Exception as e: pass
+                except Exception as e: print("   ", file.parent.name, repr(e)[:120])
     return found
 def programs(b):
     p = b["path"]
@@ -60,6 +60,13 @@ def end(b):
 def shot(name):
     if OS == "mac": run("screencapture", "-x", f"pics/{name}.png")
     elif OS == "linux": run("import", "-window", "root", f"pics/{name}.png")
+def keep(file, text):
+    for n in range(20):
+        try: return file.write_text(text, encoding="utf-8")
+        except PermissionError:
+            if OS == "win": run("powershell", "-NoProfile", "-Command", f"Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{pathlib.Path(now_at).parent.parent}') }} | Stop-Process -Force")
+            time.sleep(2)
+    raise PermissionError(str(file))
 QUIET = ["--no-first-run", "--no-default-browser-check"]
 def names(b): return {p["id"]: p["name"] for p in b.get("profiles", [])}
 for b in browsers():
@@ -68,7 +75,7 @@ which = 0; want = os.environ["WANT"].split()
 for b in browsers():
     if b.get("family") not in ("chromium", "firefox"): continue
     if (b.get("entry") or {}).get("key") not in want: continue
-    which += 1; tag = f"{which}-" + "".join(c for c in b["name"] if c.isalnum()); print(f"\n=== {b['name']} ({b['id']}) {b['entry']} {b['path']}")
+    now_at = b["path"]; which += 1; tag = f"{which}-" + "".join(c for c in b["name"] if c.isalnum()); print(f"\n=== {b['name']} ({b['id']}) {b['entry']} {b['path']}")
     try:
         if b["family"] == "chromium":
             if OS == "linux" and "Google" in b["name"]: start(b, "about:blank"); time.sleep(8); run("xdotool", "key", "Return"); time.sleep(8); end(b)
@@ -77,7 +84,7 @@ for b in browsers():
                 try: d = json.loads(file.read_text(encoding="utf-8")); c = d["profile"]["info_cache"]
                 except Exception: continue
                 if time.time() - file.stat().st_mtime < 90 and "Profile 1" in c:
-                    print("  data:", file.parent, {k: v.get("name") for k, v in c.items()}); c["Profile 1"]["name"] = "Work"; c["Profile 1"]["is_using_default_name"] = False; file.write_text(json.dumps(d), encoding="utf-8"); (file.parent / "First Run").touch()
+                    print("  data:", file.parent, {k: v.get("name") for k, v in c.items()}); c["Profile 1"]["name"] = "Work"; c["Profile 1"]["is_using_default_name"] = False; keep(file, json.dumps(d)); (file.parent / "First Run").touch()
         else:
             start(b, "about:blank"); time.sleep(16); shot(tag + "-start"); end(b); start(b, "-CreateProfile", "Work"); time.sleep(8)
             for file in walk("profiles.ini"): print("  data:", file.parent)

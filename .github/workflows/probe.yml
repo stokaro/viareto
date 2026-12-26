@@ -14,22 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: m1
+          - part: m3
             runner: macos-15
-            get: zen floorp librewolf waterfox firefox@developer-edition
-            want: zen floorp librewolf waterfox firefox-developer
-          - part: m2
-            runner: macos-15
-            get: helium-browser comet ulaa naver-whale brave-origin aloha-browser pale-moon
-            want: helium comet ulaa whale brave-origin aloha pale-moon
-          - part: l1
-            runner: ubuntu-24.04
-            get: app.zen_browser.zen one.ablaze.floorp io.gitlab.librewolf-community net.waterfox.waterfox org.garudalinux.firedragon
-            want: zen floorp librewolf waterfox firedragon
-          - part: l2
-            runner: ubuntu-24.04
-            get: io.github.ungoogled_software.ungoogled_chromium com.ulaa.Ulaa org.ecosia.Browser ru.yandex.Browser com.vivaldi.Vivaldi
-            want: chromium ulaa ecosia yandex vivaldi
+            get: x
+            want: x
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +26,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: probe
-      - run: bash probe/regprof.sh
+      - run: bash probe/regmac3.sh
         env:
           GET: ${{ matrix.get }}
           WANT: ${{ matrix.want }}

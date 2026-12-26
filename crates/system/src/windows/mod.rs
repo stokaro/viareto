@@ -11,7 +11,7 @@ mod source;
 
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -185,7 +185,21 @@ fn data_folders(known: &Known, id: &AppId) -> Vec<DataFolder> {
     own.chain(usual).collect()
 }
 
-fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), PortError> {
+/// Starts a program and watches it for a moment. `second` is the exit status
+/// of one that gave its link to the program that runs already.
+fn start(
+    program: &Path,
+    arguments: &[String],
+    background: bool,
+    second: Option<i32>,
+) -> Result<(), PortError> {
+    let is_handed_over = |status: ExitStatus| {
+        second.is_some() && status.code() == second && {
+            let programs = ffi::programs_with_window(&programs::is_desktop);
+            let mut paths = programs.iter().map(|program| program.path.as_os_str());
+            paths.any(|path| path.eq_ignore_ascii_case(program))
+        }
+    };
     let failed =
         |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", program.display()));
     let mut command = Command::new(program);
@@ -205,7 +219,7 @@ fn start(program: &Path, arguments: &[String], background: bool) -> Result<(), P
     let started = Instant::now();
     while started.elapsed() < EARLY_FAILURE {
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) if status.success() || is_handed_over(status) => return Ok(()),
             Ok(Some(status)) => return Err(failed(&status)),
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(error) => return Err(failed(&error)),
@@ -368,6 +382,8 @@ impl Launcher for System {
             return open_web_app(&program, &app, links, options.background);
         };
         let program = app.found.path.as_path();
+        let known = browsers::known(&app.found.id, program, Platform::Windows);
+        let second = known.and_then(Known::second_start);
         let family = match place {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
             Place::App { .. } => Family::Other,
@@ -378,12 +394,12 @@ impl Launcher for System {
         }
         if family != Family::Other || links.is_empty() {
             let arguments = browsers::arguments(place, links, options, Platform::Windows);
-            return Ok(start(program, &arguments, options.background)?);
+            return Ok(start(program, &arguments, options.background, second)?);
         }
         // The registered command has the place for one link.
         for (opened, link) in links.iter().enumerate() {
             let arguments = registered::arguments(&app.command, link.as_str());
-            start(program, &arguments, options.background)
+            start(program, &arguments, options.background, second)
                 .map_err(|error| NotOpened { opened, error })?;
         }
         Ok(())
@@ -402,11 +418,11 @@ fn open_web_app(
     background: bool,
 ) -> Result<(), NotOpened> {
     if links.is_empty() {
-        return Ok(start(program, &app.start(), background)?);
+        return Ok(start(program, &app.start(), background, None)?);
     }
     for (opened, link) in links.iter().enumerate() {
         app.open(link)
-            .and_then(|arguments| start(program, &arguments, background))
+            .and_then(|arguments| start(program, &arguments, background, None))
             .map_err(|error| NotOpened { opened, error })?;
     }
     Ok(())
@@ -560,6 +576,18 @@ mod tests {
         assert_eq!(filled("%1 %2"), "%1 %2");
         assert_eq!(filled("%Unknown%\\x 100%"), "%Unknown%\\x 100%");
         assert_eq!(filled(""), "");
+    }
+
+    /// `where` ends with the status 1 when it finds nothing.
+    #[test]
+    fn a_status_of_a_second_start_counts_only_while_the_program_runs() {
+        let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap();
+        let program = windows.join(r"System32\where.exe");
+        let run = |name: &str, second| start(&program, &[name.to_owned()], true, second);
+        assert_eq!(run("where", Some(1)), Ok(()));
+        for second in [None, Some(1), Some(2)] {
+            assert!(run("viareto-has-no-such-program", second).is_err());
+        }
     }
 
     #[test]
