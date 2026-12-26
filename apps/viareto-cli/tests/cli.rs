@@ -328,6 +328,55 @@ fn a_rule_test_explains_the_rules_before_the_match() {
 }
 
 #[test]
+fn a_rule_can_look_at_the_keys_the_way_and_the_window() {
+    let settings = r#"{
+        "schema_version": 1,
+        "rules": [{
+            "id": "a",
+            "name": "Work",
+            "match": "all",
+            "matchers": [
+                { "type": "domain", "values": ["example.com"] },
+                { "type": "keys", "values": ["alt+shift"] },
+                { "type": "channel", "values": ["share"] },
+                { "type": "window-title", "values": ["acme"] }
+            ],
+            "except": { "matchers": [{ "type": "contains", "values": ["/private/"] }] },
+            "target": { "type": "prompt" }
+        }]
+    }"#;
+    let test = |link: &str, keys: &str, way: &str, title: &str| {
+        let options = ["--keys", keys, "--channel", way, "--window-title", title];
+        let mut args = vec!["rules", "test", link, "--json"];
+        args.extend(options);
+        json(settings, &args)
+    };
+    let link = "https://example.com/a";
+    let all = test(link, "shift,alt", "share", "Team Acme");
+    assert_eq!(all["matched"], "a", "{all}");
+    for (link, keys, way, title) in [
+        ("https://other.example/", "shift,alt", "share", "Team Acme"),
+        (link, "shift", "share", "Team Acme"),
+        (link, "shift,alt", "click", "Team Acme"),
+        (link, "shift,alt", "share", "Home"),
+        (
+            "https://example.com/private/a",
+            "shift,alt",
+            "share",
+            "Team Acme",
+        ),
+    ] {
+        let none = test(link, keys, way, title);
+        assert_eq!(none["matched"], serde_json::Value::Null, "{none}");
+    }
+
+    let output = with_settings(settings, &["rules", "test", link, "--channel", "pigeon"]);
+    assert_eq!(output.status.code(), Some(64));
+    let output = with_settings(settings, &["rules", "test", link, "--keys", "hyper"]);
+    assert_eq!(output.status.code(), Some(64));
+}
+
+#[test]
 fn a_mistake_in_the_settings_is_reported_and_stays() {
     let settings = SETTINGS.replace("\"r3\"", "3");
     let output = with_settings(&settings, &["rules", "test", "https://a.example/"]);

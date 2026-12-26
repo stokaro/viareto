@@ -4,10 +4,9 @@ use std::path::Path;
 
 use serde_json::json;
 use viareto_core::link::Link;
-use viareto_core::ports::Guesses;
 use viareto_core::ports::fake::app;
-use viareto_core::request::Channel as Way;
-use viareto_core::rules::{Position, SourceMatch, file};
+use viareto_core::ports::{Guesses, TitleAccess};
+use viareto_core::rules::{Exceptions, Join, Position, SourceMatch, file};
 use viareto_core::target::{AppTarget, AutomationTarget, Extra};
 use viareto_ui_model::{Alert, FileDialog, FileUse, Sheet, Tone};
 
@@ -327,7 +326,16 @@ fn the_test_names_the_condition_that_matched() {
         "app-file",
         Change::Files(vec!["/Applications/Chat.app".into()]),
     );
-    assert!(result(&mut bench, "https://other.example/").contains("from one of the apps"));
+    // The test begins with a click in the app.
+    assert_eq!(
+        result(&mut bench, "https://other.example/"),
+        "The rule matches by the domain other.example."
+    );
+    bench.edit("sample-app", chosen("other-app"));
+    assert_eq!(
+        result(&mut bench, "https://other.example/"),
+        "The rule does not match: the click came from another app."
+    );
 }
 
 #[test]
@@ -341,8 +349,24 @@ fn every_kind_of_condition_is_explained() {
         assert!(
             note.contains("example.com")
                 || note.contains("example\\.com")
-                || note.contains("/issues/"),
+                || note.contains("/issues/")
+                || note.contains("Fn is not in the list")
+                || note.contains("another way to Viareto")
+                || note.contains("Team Acme"),
             "{note}"
+        );
+        // The line has a value to begin with where the user chooses one.
+        let is_chosen = matches!(kind, MatcherKind::Keys | MatcherKind::Channel);
+        let item = &bench.lines("matchers")[0];
+        assert_eq!(
+            matches!(
+                &item.rows[1].control,
+                Control::Choice {
+                    chosen: Some(_),
+                    ..
+                }
+            ),
+            is_chosen
         );
     }
 }
@@ -590,67 +614,244 @@ fn an_app_that_sends_no_links_is_no_source() {
     assert!(alert.text.contains("Links from it"), "{}", alert.text);
 }
 
+/// The choices of a control, by their keys.
+fn choices(bench: &Bench, key: &str) -> Vec<String> {
+    let Control::Choice { options, .. } = &bench.field(key).control else {
+        panic!("{key} is no choice");
+    };
+    options.iter().map(|one| one.key.to_string()).collect()
+}
+
 #[test]
 fn a_rule_can_be_for_airdrop_only() {
     let start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
     let mut bench = Bench::rules(vec![start]);
     bench.set(LIST, Change::Opened("rule:a".into()));
+    bench.edit("matcher/0/kind", chosen("channel"));
+    bench.edit("matcher/0/value", chosen("airdrop"));
     assert_eq!(
-        bench.field("airdrop").control,
-        Control::Switch(false),
-        "the rule is for every link"
+        bench.sample("https://any.example/").0,
+        "The rule matches by the way it came: AirDrop."
     );
-    bench.edit("airdrop", Change::Switched(true));
-    assert!(!bench.field("sources").enabled);
-    // Without a condition it takes everything from AirDrop.
-    bench.edit("matchers", Change::Removed(vec!["matcher/0".into()]));
-    bench.edit("save", pressed());
-    let stored = bench.stored();
-    assert_eq!(stored[0].channel, Some(Way::Airdrop));
-    assert_eq!(stored[0].matchers, []);
-
-    bench.set(LIST, Change::Opened("rule:a".into()));
-    assert!(!bench.has_field("channel"), "the switch says it");
-    bench.edit("airdrop", Change::Switched(false));
-    bench.edit("save", pressed());
-    assert_eq!(bench.stored()[0].channel, Some(Way::Airdrop));
-    let problem = bench.field("matchers").problem.clone();
+    bench.edit("sample-way", chosen("click"));
     assert_eq!(
-        problem.as_deref(),
-        Some("A rule needs a condition or an app.")
+        bench.sample("https://any.example/").0,
+        "The rule does not match: the link arrived another way."
     );
-}
-
-#[test]
-fn apps_and_airdrop_do_not_go_together() {
-    let mut both = Rule::new("a", "Both", Target::Prompt);
-    both.sources = vec![SourceMatch {
-        app: "chat".into(),
-        label: None,
-        extra: Extra::default(),
-    }];
-    let mut bench = Bench::rules(vec![both]);
-    bench.set(LIST, Change::Opened("rule:a".into()));
-    assert!(!bench.has_field("airdrop-and-apps"));
-    bench.edit("airdrop", Change::Switched(true));
-    assert!(bench.has_field("airdrop-and-apps"));
-    assert!(bench.field("sources").enabled, "the app can be removed");
+    // A link from AirDrop comes from no app.
+    bench.edit("source-add", pressed());
+    bench.edit(
+        "app-file",
+        Change::Files(vec!["/Applications/Chat.app".into()]),
+    );
+    let (label, _) = noted(&bench, "dead");
+    assert_eq!(label, "This rule matches no link");
+    bench.edit("join", chosen("any"));
+    assert!(!bench.has_field("dead"));
+    bench.edit("join", chosen("each"));
     bench.edit("sources", Change::Removed(vec!["source/0".into()]));
-    assert!(!bench.has_field("airdrop-and-apps"));
+    assert!(!bench.has_field("dead"));
+    bench.edit("save", pressed());
+    let airdrop = Matcher::new(MatcherKind::Channel, &["airdrop"]);
+    assert_eq!(bench.stored()[0].matchers, [airdrop]);
 }
 
 #[test]
-fn only_a_mac_has_airdrop() {
-    for platform in [Platform::Windows, Platform::Linux] {
-        let mut start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
-        start.channel = Some(Way::Airdrop);
+fn the_ways_of_the_system_are_offered() {
+    for (platform, airdrop, share) in [
+        (Platform::Macos, true, true),
+        (Platform::Windows, false, false),
+        (Platform::Linux, false, true),
+    ] {
+        let start = rule("a", MatcherKind::Channel, &["airdrop"], Target::Prompt);
         let mut bench = Bench::on(platform, |settings| settings.rules = vec![start]);
         bench.press(Surface::TrayMenu, "settings", &[]);
         bench.set("rules", pressed());
         bench.set(LIST, Change::Opened("rule:a".into()));
-        assert!(!bench.has_field("airdrop"));
-        assert!(bench.has_field("channel"), "a rule from a Mac says it");
+        let Control::Choice { options, chosen } = &bench.lines("matchers")[0].rows[1].control
+        else {
+            panic!("a way is chosen");
+        };
+        assert_eq!(chosen.as_ref().map(Key::as_str), Some("airdrop"));
+        let way = |key: &str| options.iter().find(|one| one.key.as_str() == key);
+        // A rule from a Mac still says what it is for.
+        assert_eq!(way("airdrop").unwrap().enabled, airdrop, "{platform:?}");
+        assert_eq!(way("share").is_some(), share, "{platform:?}");
     }
+}
+
+#[test]
+fn held_keys_are_offered_where_somebody_knows_them() {
+    let mut bench = Bench::rules(Vec::new());
+    bench.set("rule-add", pressed());
+    bench.edit("matcher/0/kind", chosen("keys"));
+    let offered = choices(&bench, "sample-keys");
+    assert_eq!(offered.len(), 1 + 4 + 6);
+    assert_eq!(offered[..3], ["none", "shift", "control"]);
+    assert!(
+        !offered.iter().any(|keys| keys.contains("fn")),
+        "it is taken"
+    );
+    bench.edit("matcher/0/value", chosen("shift+alt"));
+    bench.edit("name", typed("Private"));
+    assert_eq!(
+        bench.sample("https://any.example/").0,
+        "The rule matches by the held keys: Shift + Option."
+    );
+    bench.edit("sample-keys", chosen("shift"));
+    assert_eq!(
+        bench.sample("https://any.example/").0,
+        "The rule does not match: other keys were held."
+    );
+    bench.edit("save", pressed());
+    let keys = Matcher::new(MatcherKind::Keys, &["shift+alt"]);
+    assert_eq!(bench.stored()[0].matchers, [keys]);
+
+    let mut bench = Bench::on(Platform::Linux, |settings| {
+        let keys = rule("a", MatcherKind::Keys, &["shift"], Target::Prompt);
+        settings.rules = vec![keys];
+    });
+    *bench.system.keys.borrow_mut() = Availability::unavailable("the desktop does not tell it");
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    assert_eq!(
+        bench.value_problem(0),
+        Some("No link matches: the desktop does not tell it.")
+    );
+    bench.edit("matcher-add", pressed());
+    let kinds = &bench.lines("matchers")[1].rows[0].control;
+    let Control::Choice { options, .. } = kinds else {
+        panic!("a kind is chosen");
+    };
+    assert!(options.iter().all(|kind| kind.key.as_str() != "keys"));
+}
+
+#[test]
+fn the_title_of_a_window_can_need_a_permission() {
+    let mut bench = Bench::on(Platform::Macos, |_| {});
+    bench.system.titles.set(TitleAccess::Asks("Accessibility"));
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set("rule-add", pressed());
+    // Nobody is asked for something that they do not use.
+    assert!(!bench.has_field("titles"));
+    bench.edit("matcher/0/kind", chosen("window-title"));
+    bench.edit("matcher/0/value", typed("Acme"));
+    let (_, button) = noted(&bench, "titles");
+    assert_eq!(button, Some("allow-titles"));
+    assert_eq!(
+        bench.sample("https://any.example/").0,
+        "The rule matches by the window title Acme."
+    );
+    bench.edit("sample-title", typed("Home"));
+    assert_eq!(
+        bench.sample("https://any.example/").0,
+        "The rule does not match: the window has another title."
+    );
+    assert_eq!(
+        bench.system.titles.get(),
+        TitleAccess::Asks("Accessibility"),
+        "the question waits for the button"
+    );
+    bench.edit("allow-titles", pressed());
+    assert_eq!(bench.system.titles.get(), TitleAccess::Open);
+}
+
+#[test]
+fn conditions_are_joined_and_have_exceptions() {
+    let start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    let mut bench = Bench::rules(vec![start]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    assert!(!bench.has_field("join"), "one condition needs none");
+    bench.edit("matcher-add", pressed());
+    bench.edit("matcher/1/kind", chosen("contains"));
+    bench.edit("matcher/1/value", typed("/issues/"));
+    assert!(
+        bench
+            .sample("https://a.example/")
+            .0
+            .contains("by the domain")
+    );
+    bench.edit("join", chosen("all"));
+    assert_eq!(
+        bench.sample("https://a.example/").0,
+        "The rule does not match this link."
+    );
+    assert!(
+        bench
+            .sample("https://a.example/issues/1")
+            .0
+            .contains("matches by")
+    );
+
+    bench.edit("exception-add", pressed());
+    bench.edit("matcher/2/kind", chosen("contains"));
+    bench.edit("matcher/2/value", typed("closed"));
+    assert_eq!(
+        bench.sample("https://a.example/issues/closed").0,
+        "The rule does not match: an exception of the rule fits."
+    );
+    bench.edit("exception-app", pressed());
+    bench.edit(
+        "app-file",
+        Change::Files(vec!["/Applications/Chat.app".into()]),
+    );
+    let lines = bench.lines("exceptions").iter();
+    let labels: Vec<&str> = lines.map(|line| line.label.as_str()).collect();
+    assert_eq!(labels, ["Exception 1", "Chat"]);
+    bench.edit("sample-app", chosen("sample-app/0"));
+    assert!(
+        bench
+            .sample("https://a.example/issues/1")
+            .0
+            .contains("an exception")
+    );
+
+    bench.edit("save", pressed());
+    let stored = &bench.stored()[0];
+    assert_eq!(stored.join, Join::All);
+    assert_eq!(stored.matchers.len(), 2);
+    let closed = Matcher::new(MatcherKind::Contains, &["closed"]);
+    assert_eq!(stored.except.matchers, [closed]);
+    assert_eq!(stored.except.sources[0].label.as_deref(), Some("Chat"));
+
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    let all = vec!["matcher/2".into(), "except-source/0".into()];
+    bench.edit("exceptions", Change::Removed(all));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].except, Exceptions::default());
+}
+
+/// A line for each value would mean that all of them have to match.
+#[test]
+fn several_values_of_one_condition_stay_together() {
+    let mut start = rule(
+        "a",
+        MatcherKind::Channel,
+        &["share", "services"],
+        Target::Prompt,
+    );
+    start
+        .matchers
+        .push(Matcher::new(MatcherKind::Contains, &["a", "bb"]));
+    start.join = Join::All;
+    let mut bench = Bench::rules(vec![start.clone()]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    let texts = bench
+        .lines("matchers")
+        .iter()
+        .map(|line| &line.rows[1].control);
+    let texts: Vec<&str> = texts
+        .filter_map(|control| match control {
+            Control::Value { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["The share menu or The Services menu", "a or bb"]);
+    bench.edit("name", typed("Renamed"));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].matchers, start.matchers);
 }
 
 #[test]
@@ -661,7 +862,8 @@ fn what_the_editor_does_not_show_stays() {
         &["a.example/x", "b.example"],
         Target::browser("firefox"),
     );
-    full.channel = Some(Way::Airdrop);
+    full.except.matchers = vec![Matcher::new(MatcherKind::Contains, &["/drafts/"])];
+    full.except.extra.insert("later".to_owned(), json!(2));
     full.script = Some("url.hash = ''".to_owned());
     full.position = Position::AfterApps;
     full.enabled = false;
@@ -854,6 +1056,11 @@ fn a_file_from_somebody_else_runs_nothing_and_hides_nothing() {
                 },
                 {
                     "name": "Bad\nname",
+                    "matchers": [{ "type": "regex", "values": ["("] }],
+                    "target": { "type": "prompt" }
+                },
+                {
+                    "name": "Later",
                     "matchers": [{ "type": "glob", "values": ["*"] }],
                     "target": { "type": "prompt" }
                 }
@@ -868,17 +1075,20 @@ fn a_file_from_somebody_else_runs_nothing_and_hides_nothing() {
     assert!(detail.contains("with a script"), "{detail}");
     assert!(detail.len() < 300 && new[1].label.len() < 300);
     assert!(new[1].problem.as_ref().unwrap().contains("not installed"));
+    assert!(new[2].problem.as_ref().unwrap().contains("does not know"));
     let refused = list_in(sheet, "import-refused").unwrap();
     assert_eq!(refused[0].label, "Bad name");
-    assert!(refused[0].problem.as_ref().unwrap().contains("glob"));
+    assert!(refused[0].problem.as_ref().unwrap().contains("group"));
     let mut rows = sheet.sections.iter().flat_map(|section| &section.rows);
     assert!(rows.any(|row| row.label == "The file comes from Windows"));
 
     bench.set("import-add", pressed());
-    assert_eq!(bench.stored().len(), 2);
-    assert!(!bench.stored()[0].enabled);
-    let switch = &bench.items(LIST)[0].rows[0];
-    assert!(!switch.enabled, "nobody has allowed it: {switch:?}");
+    assert_eq!(bench.stored().len(), 3);
+    for at in [0, 2] {
+        assert!(!bench.stored()[at].enabled);
+        let switch = &bench.items(LIST)[at].rows[0];
+        assert!(!switch.enabled, "nobody can switch it on: {switch:?}");
+    }
     bench.click(&["https://bank.example/"]);
     assert!(bench.system.automations.borrow().is_empty());
 }

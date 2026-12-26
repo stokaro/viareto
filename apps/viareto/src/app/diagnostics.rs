@@ -227,6 +227,7 @@ fn button(finding: &Finding) -> Option<Button> {
         Fix::MakeDefault => "Make Default…",
         Fix::StartAtLogin => "Start at Login",
         Fix::OpenPermissions => "Open System Settings",
+        Fix::AllowTitles => "Allow…",
         Fix::ChooseBrowser => "Choose a Browser…",
         Fix::ShowRules => "Show Rules",
         Fix::ClipboardOptions => "Show Options",

@@ -8,8 +8,11 @@ use viareto_core::choice;
 use viareto_core::event::{Event, EventKind, Recorder};
 use viareto_core::link::Link;
 use viareto_core::links::{clean as cleaning, expand as expanding};
-use viareto_core::ports::{Availability, Catalog as _, NoAutomations, Ports, ProcessClock};
-use viareto_core::request::{Channel, Confidence, Key, Keys, Request, Source, SourceApp};
+use viareto_core::ports::{
+    Availability, Catalog as _, NoAutomations, PortError, Ports, ProcessClock, TitleAccess,
+    WindowTitles,
+};
+use viareto_core::request::{Channel, Confidence, Keys, Request, Source, SourceApp};
 use viareto_core::route::{Decision, Destination, Router};
 use viareto_core::rules::{Hit, Miss, Rule, Rules, Subject};
 use viareto_core::target::AppId;
@@ -49,19 +52,53 @@ fn keys(arguments: &Parsed) -> Result<Keys, Failure> {
     let Some(names) = arguments.value("--keys") else {
         return Ok(Keys::NONE);
     };
-    names
-        .split(',')
-        .map(|name| {
-            Key::from_key(name.trim())
-                .ok_or_else(|| Failure::Usage(format!("{name} is not the name of a key")))
-        })
-        .collect()
+    Keys::parse(&names.replace(',', "+"))
+        .ok_or_else(|| Failure::Usage(format!("{names} are not names of keys")))
+}
+
+fn channel(arguments: &Parsed, usual: Channel) -> Result<Channel, Failure> {
+    let Some(name) = arguments.value("--channel") else {
+        return Ok(usual);
+    };
+    Channel::from_key(name).ok_or_else(|| {
+        let known = Channel::ALL.map(Channel::key).join(", ");
+        Failure::Usage(format!("{name} is not one of the ways: {known}"))
+    })
+}
+
+/// The title that the user names stands for the one of the window.
+struct NamedTitle(Availability<String>);
+
+impl NamedTitle {
+    fn of(arguments: &Parsed) -> NamedTitle {
+        NamedTitle(
+            arguments
+                .value("--window-title")
+                .map_or(Availability::unavailable("no title was named"), |title| {
+                    Availability::Available(title.to_owned())
+                }),
+        )
+    }
+}
+
+impl WindowTitles for NamedTitle {
+    fn title(&self, _: &Source) -> Availability<String> {
+        self.0.clone()
+    }
+
+    fn access(&self) -> TitleAccess {
+        TitleAccess::Open
+    }
+
+    fn ask_for_access(&self) -> Result<(), PortError> {
+        Ok(())
+    }
 }
 
 pub fn route(arguments: &Parsed) -> Outcome {
     let platform = platform()?;
     let system = System::default();
-    let mut request = Request::new(Channel::CommandLine, links(arguments)?);
+    let mut request = Request::new(channel(arguments, Channel::CommandLine)?, links(arguments)?);
     request.source = source(arguments, &system);
     request.keys = Availability::Available(keys(arguments)?);
     let mut settings = configuration::read()?;
@@ -78,6 +115,7 @@ pub fn route(arguments: &Parsed) -> Outcome {
             launcher: &system,
             automations: &NoAutomations,
             session: &system,
+            titles: &NamedTitle::of(arguments),
             network: &Web::default(),
             scripts: &Scripts,
             clock: &ProcessClock::default(),
@@ -165,7 +203,9 @@ pub fn test_rules(arguments: &Parsed) -> Outcome {
     let source = source(arguments, &System::default());
     let settings = configuration::read()?;
     let rules = Rules::compile(&settings.rules);
-    let subject = Subject::new(&link, &source, Channel::Click);
+    let subject = Subject::new(&link, &source, channel(arguments, Channel::Click)?)
+        .with_keys(Availability::Available(keys(arguments)?))
+        .with_title(NamedTitle::of(arguments).0);
     let mut tested: Vec<(&Rule, Result<Hit, Miss>)> = Vec::new();
     for (rule, result) in rules.explain(&subject) {
         let matches = result.is_ok();
@@ -181,9 +221,9 @@ pub fn test_rules(arguments: &Parsed) -> Outcome {
     })
 }
 
-/// The value of the rule that fits, if it has link matchers.
+/// The value of the rule that fits. An app has none.
 fn matched<'a>(rule: &'a Rule, hit: &Hit) -> Option<(&'a str, &'a str)> {
-    let Hit::Link { matcher, value } = *hit else {
+    let Hit::Value { matcher, value } = *hit else {
         return None;
     };
     let matcher = rule.matchers.get(matcher)?;

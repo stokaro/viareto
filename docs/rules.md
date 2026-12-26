@@ -18,7 +18,7 @@ Before the rules the link is unwrapped, expanded and cleaned, so a rule for `exa
 
 ## Conditions
 
-A rule has link matchers, source apps, a channel, or several of them. Then one matcher, one source app and the channel have to fit. A rule with only source apps matches every link from those apps. A rule without any condition never matches.
+A rule has conditions, source apps, or both. A condition is a matcher: a type and one or more values, and one of the values has to fit. A rule with only source apps matches every link from those apps. A rule without conditions and apps never matches.
 
 | Type | Matches | Example |
 | --- | --- | --- |
@@ -27,8 +27,11 @@ A rule has link matchers, source apps, a channel, or several of them. Then one m
 | `prefix` | The beginning of the link | `github.com/stokaro/` |
 | `contains` | Text anywhere in the link | `/issues/` |
 | `regex` | A regular expression | `^github\.com/[^/]+/[^/]+/pull/\d+` |
+| `keys` | [Exactly these modifier keys are held](#held-keys) | `control+alt`, `none` |
+| `channel` | [The link came this way](#the-way-a-link-came) | `airdrop` |
+| `window-title` | [The text is in the title of the window](#the-title-of-the-window) | `Team Acme` |
 
-A matcher can list several values; one of them has to fit. All types compare the link without its scheme, without a user name and password, and without a leading `www.`. `domain`, `hostname`, `prefix` and `contains` ignore case. An internationalized host matches in its readable form and in its `xn--` form. `domain` and `hostname` accept a port, as in `localhost:3000`; without one, every port matches.
+The first five are about the link. They compare it without its scheme, without a user name and password, and without a leading `www.`. `domain`, `hostname`, `prefix` and `contains` ignore case. An internationalized host matches in its readable form and in its `xn--` form. `domain` and `hostname` accept a port, as in `localhost:3000`; without one, every port matches.
 
 ### Local web pages
 
@@ -50,11 +53,54 @@ Viareto knows the app a click came from with certainty, as a guess, or not at al
 
 `app` is the identity of the app: the bundle identifier on macOS and the name of the desktop entry on Linux. On Windows it is the identity of an app from a package, the name under which a browser or an app has registered itself for links, or the name of the program such as `slack.exe`. None of them changes with an update of the app. A rule keeps an identity that this computer does not know. [The platform notes](reference/platforms.md#the-app-a-click-came-from) have what was tried in real apps.
 
+### Held keys
+
+`keys` has the modifier keys `shift`, `control`, `alt`, `meta` and `fn`, joined with `+`. `meta` is Command on macOS and the Windows key on Windows. The rule matches while these keys and no others are down, so `shift` does not match a click with Shift and Option. `none` matches a click without any of them.
+
+The key for the alternative browser opens it before any rule is looked at. The editor does not offer that key, and the checks say that a condition with it never matches. Some apps do something else when a key is held during the click, and then no link comes at all. [The platform notes](reference/platforms.md#held-keys-and-the-locked-screen) have what was tried in real apps.
+
+Viareto knows the keys at the moment when it gets the link, not at the moment of the click. They are not known under Wayland, where only the window with the keyboard learns them. A condition about keys does not match then, and the editor does not offer it.
+
 ### The way a link came
 
-`channel` limits a rule to links that came one way. It is enough as the only condition. The editor has a switch for `airdrop` on macOS. The other values can be set in the [settings file](settings.md): `click`, `file`, `handoff`, `share`, `services`, `clipboard`, `extension`, `url-scheme`, `automation` and `command-line`.
+`channel` is one of `click`, `file`, `handoff`, `airdrop`, `share`, `services`, `clipboard`, `extension`, `url-scheme`, `automation` and `command-line`. The editor offers those that the system has: `handoff`, `airdrop`, `services` and `automation` are on macOS only, and `share` is not on Windows.
 
-A link from AirDrop, from Handoff or from the clipboard has no source app, so a rule for one of these channels and an app matches nothing. For a link from the Services menu the app in front is a guess.
+A link from AirDrop, from Handoff or from the clipboard has no source app, so a rule that needs one of these channels and an app matches nothing. For a link from the Services menu the app in front is a guess.
+
+### The title of the window
+
+`window-title` is a text anywhere in the title of the window in which the user clicked. Case does not matter. It can tell two workspaces or two accounts of the same app apart, when the app writes them into the title.
+
+Viareto reads the title when a link comes and a rule that is switched on asks for it, once per link. It does not store the title, and neither the history nor the log has it. The title is unknown when the app of the click is unknown.
+
+- **macOS** shows the titles of other windows only to an app with the permission Accessibility. The editor has the button that lets macOS ask, and Viareto never asks without it. The question of macOS speaks of controlling the computer, because there is no smaller permission for this. Viareto uses it for the title and for nothing else. Without the permission the condition does not match.
+- **Windows** needs no permission. The window is the one in front when it belongs to the app, and the next one of the app otherwise.
+- **Linux** tells the title of the active window on X11 and on Plasma. No other desktop on Wayland tells it, and the editor does not offer the condition there.
+
+## How conditions belong together
+
+There are five kinds of conditions: about the link, the held keys, the way, the title, and the source apps. `match` says how many of them a rule needs:
+
+| `match` | In the editor | The rule matches when |
+| --- | --- | --- |
+| `each` | One of each kind | Of every kind that the rule has, one condition fits. This is the default |
+| `all` | All of them | Every condition fits. The source apps are one condition together, because a click has one app |
+| `any` | Any of them | One condition or one source app fits |
+
+`except` has conditions and source apps of its own. When one of them fits, the rule leaves the link out, whatever `match` is, and the next rule is looked at. There are no groups inside groups. A rule that needs them can be written as two rules.
+
+| Rule | Link or click | Matches |
+| --- | --- | --- |
+| `each`: domain `a.example`, domain `b.example` | `https://b.example/` | yes |
+| `each`: domain `a.example`, app Chat | `https://a.example/` in Mail | no |
+| `each`: domain `a.example`, contains `/x`, keys `shift` | `https://a.example/` with Shift | yes |
+| `all`: domain `a.example`, contains `/x` | `https://a.example/` | no |
+| `all`: domain `a.example`, contains `/x` | `https://a.example/x` | yes |
+| `all`: domain `a.example`, apps Chat and Mail | `https://a.example/` in Mail | yes |
+| `any`: domain `a.example`, app Chat | `https://c.example/` in Chat | yes |
+| any of them, except contains `/x` | `https://a.example/x` | no |
+
+What Viareto does not know counts as not fitting, in the conditions and in the exceptions. A rule with the exception `keys: shift` matches under Wayland. A guessed app fits an exception only when the rule accepts a guess. When an exception has a mistake, such as an expression that is not valid, the rule never matches, because it could take links that the user wanted to leave out.
 
 ## Destinations
 
@@ -95,7 +141,7 @@ A rule can be valid and still get no link, or far more than the user meant. The 
 
 | Check | Found when | Fix |
 | --- | --- | --- |
-| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, or the rule has an app and a way on which links have no app | The expression without its start |
+| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sets of keys or two ways at once, it needs the key for the alternative browser, an exception leaves out everything it matches, or this computer does not tell what a condition is about | The expression without its start |
 | `value-cannot-match` | The same for one value, and the rule has others | The same |
 | `only-inside` | A `contains` text begins with a scheme or `www.`, so it can only match an address inside another link | The text without it |
 | `hidden` | A rule that comes first matches every link of this one | A place above that rule |
@@ -104,7 +150,7 @@ A rule can be valid and still get no link, or far more than the user meant. The 
 | `short-text` | A `contains` or `prefix` text has fewer than four characters. The start of a path does not count | |
 | `no-destination` | The browser, the profile or the app is gone, or the automation was not allowed to run | |
 
-A rule is hidden when an earlier one has no condition that this one lacks and each of its values is covered. That is decided for `domain`, `hostname` and `prefix`, also between them, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
+A rule is hidden when an earlier one matches whenever this one does. The earlier one has no exceptions then, or this one has the same. That is decided for `domain`, `hostname` and `prefix`, also between them, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
 
 `public-suffix` knows the common endings and the usual second level of the country codes. The [Public Suffix List](https://publicsuffix.org) has all of them, but it is under the MPL 2.0, and this check does not justify a second license in the core.
 
@@ -144,7 +190,8 @@ A file can come from anybody, so the import is careful:
 
 - A file of more than 4 MB, with more than 1000 rules, in a newer version or of another kind is refused as a whole, and the message says why.
 - The user sees what the file would add before anything is added. New rules go to the end of the list, so the user's own rules decide first. No rule is replaced. A rule that is there already is left out and counted.
-- A rule that cannot be used stays out and is listed with the reason, such as a type of matcher that this version does not know.
+- A rule that cannot be used stays out and is listed with the reason, such as an expression that is not valid.
+- A rule with a type of condition or a `match` that this version does not know is added switched off. It stays as it is for the version that knows it, and it never matches here.
 - A rule that runs an automation is added switched off, and its automation is not confirmed. The editor shows what it runs and has a switch that allows it.
 - When the file comes from another platform, the preview says so, because browsers and apps have other identities there.
 

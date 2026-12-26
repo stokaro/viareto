@@ -18,6 +18,7 @@ x11rb::atom_manager! {
         _NET_CLIENT_LIST_STACKING,
         _NET_ACTIVE_WINDOW,
         _NET_WM_PID,
+        _NET_WM_NAME,
     }
 }
 
@@ -38,6 +39,7 @@ pub fn bring_forward(classes: &[String]) -> bool {
 /// A window of another program.
 #[derive(Debug, Eq, PartialEq)]
 pub struct Active {
+    window: Window,
     instance: Vec<u8>,
     class: Vec<u8>,
     /// The number of its process, if the program says it.
@@ -48,6 +50,32 @@ impl Active {
     pub fn is_one_of(&self, classes: &[String]) -> bool {
         is_one_of(&self.instance, &self.class, classes)
     }
+
+    /// What stands in its title bar.
+    pub fn title(&self) -> Option<String> {
+        title(self.window).ok().filter(|title| !title.is_empty())
+    }
+}
+
+fn title(window: Window) -> Result<String, Box<dyn Error>> {
+    /// In units of four bytes. A title is a line.
+    const MOST: u32 = 4096;
+    let (connection, _) = x11rb::connect(None)?;
+    let names = Names::new(&connection)?.reply()?;
+    let read = |name: Atom| {
+        let kind = AtomEnum::ANY;
+        connection.get_property(false, window, name, kind, 0, MOST)
+    };
+    let title = read(names._NET_WM_NAME)?.reply()?.value;
+    if !title.is_empty() {
+        return Ok(String::from_utf8_lossy(&title).into_owned());
+    }
+    // Old programs have only this one. The type `STRING` is Latin-1.
+    let title = read(AtomEnum::WM_NAME.into())?.reply()?;
+    if title.type_ == Atom::from(AtomEnum::STRING) {
+        return Ok(title.value.into_iter().map(char::from).collect());
+    }
+    Ok(String::from_utf8_lossy(&title.value).into_owned())
 }
 
 /// The window that has the focus, as the window manager says.
@@ -69,6 +97,7 @@ fn active_window() -> Result<Option<Active>, Box<dyn Error>> {
     };
     let process = list(&connection, window, names._NET_WM_PID, AtomEnum::CARDINAL)?;
     Ok(Some(Active {
+        window,
         instance: class.instance().to_owned(),
         class: class.class().to_owned(),
         process: process.first().copied(),
@@ -192,6 +221,13 @@ mod tests {
                 .unwrap();
             window
         };
+        let entitle = |window: Window, name: Atom, kind: Atom, title: &[u8]| {
+            connection
+                .change_property8(PropMode::REPLACE, window, name, kind, title)
+                .unwrap()
+                .check()
+                .unwrap();
+        };
         let back = window(b"test-browser\0Test-Browser\0");
         let front = window(b"test-browser\0Test-Browser\0");
         let other = window(b"editor\0Editor\0");
@@ -234,7 +270,20 @@ mod tests {
         );
         assert_eq!(asked.data.as_data32()[0], BY_USER);
 
-        for name in [names._NET_SUPPORTED, order] {
+        let active_name = names._NET_ACTIVE_WINDOW;
+        tell(active_name, AtomEnum::WINDOW, &[other]);
+        let named = active().unwrap();
+        assert_eq!(named.title(), None, "it has none");
+        // An old program writes Latin-1 and nothing else.
+        let old = AtomEnum::WM_NAME.into();
+        entitle(other, old, AtomEnum::STRING.into(), b"Caf\xe9");
+        assert_eq!(named.title().as_deref(), Some("Café"));
+        let utf8 = connection.intern_atom(false, b"UTF8_STRING").unwrap();
+        let utf8 = utf8.reply().unwrap().atom;
+        entitle(other, names._NET_WM_NAME, utf8, "Команда Acme".as_bytes());
+        assert_eq!(named.title().as_deref(), Some("Команда Acme"));
+
+        for name in [names._NET_SUPPORTED, order, active_name] {
             connection.delete_property(root, name).unwrap();
         }
         connection.flush().unwrap();

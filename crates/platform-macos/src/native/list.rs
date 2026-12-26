@@ -9,10 +9,11 @@ use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, m
 use objc2_app_kit::{
     NSAccessibility as _, NSBorderType, NSButton, NSControlTextEditingDelegate, NSDragOperation,
     NSDraggingInfo, NSEvent, NSImageView, NSLayoutConstraintOrientation,
-    NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSPasteboard, NSPasteboardItem, NSPasteboardWriting, NSResponder, NSScrollView,
-    NSStackViewGravity, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
-    NSTableViewDropOperation, NSTextField, NSUserInterfaceItemIdentification as _, NSView,
+    NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired,
+    NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardWriting,
+    NSResponder, NSScrollView, NSStackViewGravity, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewDropOperation, NSTextField,
+    NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{
     NSArray, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSObject, NSObjectProtocol,
@@ -449,9 +450,18 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
         .rows
         .iter()
         .partition(|row| matches!(row.control, Control::Switch(_)));
-    let part = |row: &viareto_ui_model::Row| {
+    let part = |row: &viareto_ui_model::Row, is_first: bool| {
         let view = control(&row.key, &row.label, "", &row.control, mtm);
-        if matches!(row.control, Control::Text(_)) {
+        let is_text = matches!(row.control, Control::Text(_));
+        // The value of one line can be a text and the one of the next a
+        // choice. They stand below each other when both have the same width.
+        let is_value = !is_first && matches!(row.control, Control::Choice { .. });
+        if is_value {
+            let width = view.widthAnchor().constraintEqualToConstant(FIELD);
+            width.setPriority(NSLayoutPriorityDefaultHigh);
+            width.setActive(true);
+        }
+        if is_text || is_value {
             // Room for a scroll bar that is always there.
             view.widthAnchor()
                 .constraintLessThanOrEqualToConstant(FIELD)
@@ -466,7 +476,7 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
         view
     };
     for row in switches {
-        line.addView_inGravity(&part(row), NSStackViewGravity::Leading);
+        line.addView_inGravity(&part(row, true), NSStackViewGravity::Leading);
     }
     if let Some(icon) = &item.icon {
         let mut picture = images::image(icon, ICON);
@@ -479,8 +489,8 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
         line.addView_inGravity(&view, NSStackViewGravity::Leading);
     }
     line.addView_inGravity(&words, NSStackViewGravity::Leading);
-    for row in others {
-        line.addView_inGravity(&part(row), NSStackViewGravity::Trailing);
+    for (index, row) in others.into_iter().enumerate() {
+        line.addView_inGravity(&part(row, index == 0), NSStackViewGravity::Trailing);
     }
     line.into_super()
 }
