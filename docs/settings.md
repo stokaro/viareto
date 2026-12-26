@@ -39,7 +39,7 @@ Removing the application or its package leaves the settings, so that a later ins
   "picker": { "icon_size": "large", "layout": "row", "running_only": false },
   "tray": { "icon": "primary-browser", "hidden": false },
   "apps": { "zoom": "off", "google-meet": { "type": "browser", "browser": "com.google.Chrome" } },
-  "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false },
+  "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false, "on_pages": false },
   "clipboard": { "clean": false, "mail": false, "music": false },
   "shortcuts": {
     "menu": { "modifiers": ["control", "alt"], "key": "KeyM" },

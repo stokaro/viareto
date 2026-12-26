@@ -12,14 +12,70 @@ A page in the reader mode or in the view of its source is sent with the address 
 
 ## Permissions
 
-The extension has two permissions and reads no page:
+The extension reads no page. It has these permissions:
 
 - `activeTab` gives it the address of the tab when the user clicks the button.
 - `contextMenus` adds the two commands. The browser hands over the address with the click.
+- `storage` keeps the number of the profile, see [below](#links-that-are-clicked-on-a-page), and nothing else.
+- `declarativeNetRequestWithHostAccess` in Chromium, `webRequest` and `webRequestBlocking` in Firefox hold a link to a named site. They show nothing without the next two.
+- The user gives the rest with the list of sites: `nativeMessaging`, and the permission for each site.
 
-It sends nothing over the network and keeps nothing. The address goes to Viareto on the same computer as a [`viareto:` link](url-scheme.md), with `from=extension`.
+It sends nothing over the network. The address goes to Viareto on the same computer as a [`viareto:` link](url-scheme.md), with `from=extension`.
 
 The browser asks whether the extension may open Viareto. The question has a box to remember the answer.
+
+## Links that are clicked on a page
+
+A browser opens the links on its pages itself. The extension can ask Viareto first, for the sites that the user names. This is off at first, and it needs two steps:
+
+1. The option "Decide about links that are clicked on web pages" on the page Links of the settings, `links.on_pages` in the [settings file](settings.md#format). Viareto then tells each installed browser which program answers.
+2. The options of the extension, with the list of sites. The page proposes the sites that the rules of Viareto send to another place than this browser. The browser asks for the permission for each site. The list is the list of these permissions, so it is also right when the user takes one away in the browser.
+
+A click, a click with a key or the middle button, a new window, a redirect by a server and a form that only asks for a page: whatever leads to one of these sites goes to Viareto, and the [rules](rules.md) decide. Their channel is `page`, and the browser is the source app.
+
+| Viareto says | What happens |
+| --- | --- |
+| The link belongs elsewhere | It opens there. The tab keeps its page, and a tab that was new closes |
+| It belongs in this browser | The page opens in its tab. A cleaned or unwrapped link opens in its new form |
+| The picker asks | The tab waits. The choice of this browser opens the page in its tab, and Escape leaves the tab as it was |
+| Nothing for two seconds, or Viareto is not there | The page opens in its tab |
+
+Without the running application the program decides by the rules. Then nobody can be asked, and a link for the picker stays in its tab.
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant X as Extension
+    participant C as viareto-cli
+    participant V as Viareto
+    P->>X: a click on a link to a named site
+    X->>C: { "ask": "link", "link": "…" }
+    Note over X,C: the browser starts the program
+    C->>V: the question, with the browser that asks
+    V-->>C: "wait", while the picker is open
+    V->>C: "stay" with the link, or "leave"
+    C->>X: the answer
+    X->>P: opens the link here, or leaves the tab alone
+```
+
+- **Profiles.** A browser does not say which profile asks. The extension makes up a number for each one, and Viareto learns whose it is when it opens a link in a profile and the extension there tells about it. Until then a link for a profile of the same browser opens in a new tab, also when it was clicked there.
+- **No circles.** A link that Viareto has sent to a browser stays there, although Chromium lets the extension ask about it. `viareto-cli open` and automations do not tell the application what they open. Their links to a named site are asked about in Chromium.
+- **Service workers.** Some sites bring a program of their own that delivers pages after the first visit. Chromium does not show such a navigation to the extension, and the page opens in its tab.
+- **Private windows** keep their links.
+- **Snap and Flatpak.** Such a browser cannot start a program of the system. The page Diagnostics names it.
+- **Safari** has no part in this. [The decision](decisions/in-browser-links.md) says why, and what was tried.
+
+### The program
+
+The browser starts `viareto-cli`, which talks over standard input and output, each message in JSON with its length before it. The file that names it is `com.stokaro.viareto.json`:
+
+| | Chromium browsers | Firefox |
+| --- | --- | --- |
+| macOS | `NativeMessagingHosts` in the data folder of each browser | `~/Library/Application Support/Mozilla/NativeMessagingHosts` |
+| Linux | the same | `~/.mozilla/native-messaging-hosts` |
+| Windows | `%LOCALAPPDATA%\Viareto\hosts\chromium.json`, and keys below `HKCU\Software` for Chrome, Chromium and Edge. Others read the one of Chrome | `firefox.json` there, and a key for Mozilla |
+
+Viareto writes them when the option is turned on and at each start while it is on, and removes them when it is turned off, with "Delete Everything" and on Windows with the program. Removing the application on macOS or a package on Linux leaves them. A browser that finds no program opens its links itself. With `VIARETO_DATA_DIR` the files are in that folder and no browser finds them.
 
 ## Asking for every link of the extension
 
@@ -44,7 +100,10 @@ The folder is the extension: no step builds it, and it has no dependencies. Load
 Each family warns about the fields in the manifest that belong to another one. The packages have only their own:
 
 ```sh
-node --test 'extensions/browser/tests/*.test.js'   # the addresses, with Node 22 or later
+node --test 'extensions/browser/tests/*.test.js'   # its parts, with Node 22 or later
+cargo build -p viareto-cli                         # and the whole extension in a real browser, on Linux
+node extensions/browser/tests/ways/run.mjs chromium /usr/bin/chromium target/debug/viareto-cli
+node extensions/browser/tests/ways/run.mjs firefox /usr/bin/firefox target/debug/viareto-cli
 cargo xtask extension                              # target/extension/viareto-{chromium,firefox}-VERSION.zip
 ```
 
@@ -64,7 +123,11 @@ The extension is not in a store yet. Publishing needs the accounts of the owner.
 | Single purpose | Hands the address of a page or a link to the Viareto application on the same computer. |
 | Reason for `activeTab` | The address of the current tab, when the user clicks the button. |
 | Reason for `contextMenus` | The commands for a page and for a link. |
-| Data | None is collected. |
+| Reason for `storage` | A random number, by which Viareto tells the profiles of a browser apart. |
+| Reason for `declarativeNetRequestWithHostAccess`, `webRequest`, `webRequestBlocking` | Holds a click on a link to a site that the user has named until Viareto has said where it opens. |
+| Reason for `nativeMessaging` | Asks the Viareto application on the same computer. It is asked for only when the user names a site. |
+| Reason for the sites | The user names each one. The extension sees the address of a page only there. |
+| Data | None is collected. For the sites that the user has named, the address of a clicked link goes to the Viareto application on the same computer. That is browsing activity by the rules of the stores (`browsingActivity` in Firefox). Nothing leaves the computer. |
 
 Description:
 
@@ -72,10 +135,11 @@ Description:
 >
 > Click the button to send the page. Right-click a link and choose "Open Link with Viareto" to send the link.
 >
+> Name the sites that belong in another browser, and a click on a link to one of them opens it there, without a further step. This is off until you turn it on.
+>
 > The extension needs the Viareto application. It reads no page, collects nothing and uses no network.
 
 ## Limits
 
-- The extension sends a link only when the user asks for it. [A decision](decisions/in-browser-links.md) says how it can send the links to some sites by itself, and [#233](https://github.com/stokaro/viareto/issues/233) builds that.
 - Safari 16.4 or later. There the extension loads and has its button, but nobody has seen it send a page yet: an automated session of Safari opens no other application, and an unsigned extension needs a password. The [feature ledger](parity.md) keeps it as planned on macOS until somebody has tried it by hand.
 - A profile or a private window that sends the link is not known to Viareto, only the browser is.

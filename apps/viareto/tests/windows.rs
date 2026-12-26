@@ -156,6 +156,7 @@ mod mac {
                             store: &store,
                             surroundings: &self.system,
                             trials: &self.system,
+                            page_hosts: &self.system,
                             platform: Platform::Macos,
                             now: self.calendar.now(),
                             zone: &Utc,

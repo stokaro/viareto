@@ -57,7 +57,7 @@ fn named(arguments: &Parsed) -> Result<Option<Named>, Failure> {
 }
 
 /// Calls the work with a router over the real system.
-fn with_router<T>(
+pub fn with_router<T>(
     settings: &Settings,
     platform: Platform,
     work: impl FnOnce(&Router<'_>, &System) -> T,

@@ -15,6 +15,7 @@ mod click;
 mod desktop;
 #[cfg(windows)]
 mod leave;
+mod pages;
 #[cfg(target_os = "linux")]
 mod share;
 mod start;

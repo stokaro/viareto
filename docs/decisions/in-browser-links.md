@@ -1,6 +1,6 @@
 # Decision: links that are clicked inside a browser
 
-Status: decided on 26 December 2026 for [#52](https://github.com/stokaro/viareto/issues/52), after a trial with five small extensions in Chromium 156 and Firefox ESR 153. [#233](https://github.com/stokaro/viareto/issues/233) builds it.
+Status: decided on 26 December 2026 for [#52](https://github.com/stokaro/viareto/issues/52), after a trial with five small extensions in Chromium 156 and Firefox ESR 153. [#233](https://github.com/stokaro/viareto/issues/233) builds it. [The page about the extension](../browser-extension.md#links-that-are-clicked-on-a-page) describes it.
 
 ## Question
 
@@ -14,7 +14,7 @@ Yes, in Chromium browsers and Firefox, as an option that is off by default. Not 
 - **Chromium.** A rule of `declarativeNetRequest` leads a navigation to a named site to a page of the extension. That page asks Viareto.
 - **Firefox.** A listener of `webRequest` holds the navigation while it asks Viareto, and lets it go on or cancels it.
 - **The question** goes through native messaging: the browser starts a small program, which asks the running application. The answer is "stay" or "taken". No answer in two seconds means "stay", and so does everything that fails. A link can wait, but it cannot get lost.
-- **Private windows** are left alone. The extension declares `"incognito": "not_allowed"`.
+- **Private windows** are left alone. (The extension declares `"incognito": "split"` in Chromium, so that its button still works there. A page of the extension opens in a private window only then.)
 - **Loops.** Viareto answers "stay" when the destination is the browser and the profile that ask, and for a link that it has opened in this browser itself a moment ago.
 
 ```mermaid

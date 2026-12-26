@@ -18,6 +18,7 @@ mod forms;
 mod found;
 mod fronts;
 pub mod handover;
+pub mod hosts;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -57,9 +58,19 @@ pub use windows::{
 };
 
 pub use files::Disk;
+pub use hosts::Hosts;
 pub use network::Web;
 pub use role::RoleChanges;
 pub use surroundings::Surroundings;
+
+#[cfg(not(target_os = "macos"))]
+impl System {
+    /// The app that has started this program.
+    pub fn parent_app(&self) -> viareto_core::request::Source {
+        use viareto_core::ports::SourceApps as _;
+        self.source(None)
+    }
+}
 
 /// Tells whether a focus session is on, now and whenever that changes. Only
 /// Windows has them.

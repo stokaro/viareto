@@ -21,7 +21,7 @@ use viareto_core::ports::{
     NextStep, NotOpened, PickerPlace, Place, PortError, Registered, Registration, Session,
     SourceApps, TitleAccess, WindowTitles,
 };
-use viareto_core::request::{Key, Keys, Source};
+use viareto_core::request::{Confidence, Key, Keys, Source, SourceApp};
 use viareto_core::target::{
     AppId, AutomationTarget, Browser, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
 };
@@ -328,6 +328,31 @@ impl WindowTitles for System {
     fn ask_for_access(&self) -> Result<(), PortError> {
         ffi::window::ask();
         Ok(())
+    }
+}
+
+impl System {
+    /// The app that has started this program.
+    pub fn parent_app(&self) -> Source {
+        let id = i32::try_from(std::os::unix::process::parent_id()).ok();
+        let processes = processes().unwrap_or_default();
+        let parent = processes.iter().find(|process| Some(process.id) == id);
+        let bundles = parent
+            .into_iter()
+            .flat_map(|process| process.program.ancestors());
+        let is_app = |path: &&Path| path.extension().is_some_and(|name| name == "app");
+        let app = bundles
+            .filter(is_app)
+            .last()
+            .and_then(|path| self.app_at(path));
+        match app {
+            Some(app) => Source::Known(SourceApp {
+                id: app.id,
+                name: app.name,
+                confidence: Confidence::Certain,
+            }),
+            None => Source::Unknown("no app has started the program".to_owned()),
+        }
     }
 }
 

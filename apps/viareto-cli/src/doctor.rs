@@ -6,7 +6,7 @@ use viareto_core::feature::{self, Platform};
 use viareto_core::ports::{Record, Store as _, WindowTitles as _};
 use viareto_core::settings::{self, Settings};
 use viareto_core::{PRODUCT_NAME, VERSION, catalog};
-use viareto_system::{LoginItem, Registrar, Surroundings, System};
+use viareto_system::{Hosts, LoginItem, Registrar, Surroundings, System};
 
 use crate::args::{Failure, Outcome, Parsed};
 use crate::{SCHEMA_VERSION, configuration, default_browser, pretty};
@@ -47,7 +47,8 @@ fn look(platform: Platform, sends_link: bool) -> Result<Vec<Finding>, Failure> {
         store: &store,
         catalog: &system,
         registration: &Registrar::new(program.clone()),
-        startup: &LoginItem::new(program),
+        page_hosts: &Hosts::new(&program),
+        startup: &LoginItem::new(program.clone()),
         sources: &system,
         keys: &system,
         // On macOS the answer would be about the terminal.

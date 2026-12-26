@@ -37,13 +37,20 @@ jobs:
   extension:
     name: Browser extension
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Node comes with the image. The packages are tested with xtask.
       - run: node --test 'extensions/browser/tests/*.test.js'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --package viareto-cli
+      # The browsers of the image are real ones, and every link is a click.
+      - name: Open links in Chromium
+        run: xvfb-run --auto-servernum node extensions/browser/tests/ways/run.mjs chromium "$(command -v chromium || command -v chromium-browser)" "$PWD/target/debug/viareto-cli"
+      - name: Open links in Firefox
+        run: xvfb-run --auto-servernum node extensions/browser/tests/ways/run.mjs firefox "$(command -v firefox)" "$PWD/target/debug/viareto-cli"
   native:
     name: Native ${{ matrix.target }}
     needs: matrix

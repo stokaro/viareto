@@ -543,6 +543,21 @@ pub trait Files {
     }
 }
 
+/// The way of the browser extension to Viareto. A browser starts a program for
+/// it only when a file says so. Each answer has the name of a browser, and why
+/// its extension cannot ask.
+pub trait PageHosts {
+    /// Lets the extension in these browsers ask.
+    fn set(&self, browsers: &[Browser]) -> Vec<(String, Result<(), String>)>;
+
+    /// Whether it can. Nothing changes.
+    fn look(&self, browsers: &[Browser]) -> Vec<(String, Result<(), String>)>;
+
+    /// Removes everything that [`PageHosts::set`] has made, and says what it
+    /// was.
+    fn remove(&self) -> Result<Vec<String>, PortError>;
+}
+
 /// What a server answered to a request for a shortened link.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Answer {

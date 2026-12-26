@@ -42,7 +42,9 @@ use viareto_core::checks::{Finding, Verdict};
 use viareto_core::copied;
 use viareto_core::event::Event as LinkEvent;
 use viareto_core::feature::Platform;
+use viareto_core::held;
 use viareto_core::history as kept;
+use viareto_core::link::Link;
 use viareto_core::memory::Memory;
 use viareto_core::modes::from_millis;
 use viareto_core::ports::{
@@ -230,6 +232,8 @@ pub struct App<S> {
     forgets: bool,
     /// What [`Effect::Tidy`] said last.
     tidy: settings::Clipboard,
+    /// What [`Job::LetPagesAsk`] said last.
+    pages_ask: bool,
     shortcuts: Shortcuts,
     messages: Vec<String>,
     /// One of the messages is a problem, so the icon shows even when the
@@ -298,6 +302,7 @@ impl<S: Store> App<S> {
             memory,
             forgets: false,
             tidy: settings::Clipboard::default(),
+            pages_ask: false,
             shortcuts: Shortcuts::default(),
             messages: Vec::new(),
             has_problem: false,
@@ -375,6 +380,11 @@ impl<S: Store> App<S> {
             self.tidy = self.settings().clipboard.clone();
             self.effects.push(Effect::Tidy(self.tidy.clone()));
         }
+        // A browser that comes later gets its file at the next start.
+        if self.settings().links.on_pages != self.pages_ask {
+            self.pages_ask = self.settings().links.on_pages;
+            self.start(Job::LetPagesAsk(self.pages_ask));
+        }
         if let Some(wanted) = self.shortcuts.tell(self.file.settings()) {
             self.effects.push(Effect::Listen(wanted));
         }
@@ -420,6 +430,7 @@ impl<S: Store> App<S> {
                         source,
                         force: Force::default(),
                         clicked: arrived.clicked,
+                        held: None,
                     });
                 }
             }
@@ -770,6 +781,14 @@ impl<S: Store> App<S> {
             }
         }
         self.refresh();
+        // The extension can still ask after the option is off.
+        if let Some(held) = arrival.held.take_if(|_| !self.settings().links.on_pages) {
+            let link = arrival
+                .texts
+                .first()
+                .and_then(|text| Link::parse(text).ok());
+            return held.say(link.map_or(held::Verdict::Leave, held::Verdict::Stay));
+        }
         self.route_with(arrival, self.settings().clone());
     }
 
@@ -883,6 +902,7 @@ impl<S: Store> App<S> {
                 ..Force::default()
             },
             clicked: true,
+            held: None,
         });
     }
 
@@ -2199,6 +2219,7 @@ fn own_arrival(link: &str) -> Arrival {
         source: Source::Unknown("Viareto itself".to_owned()),
         force: Force::default(),
         clicked: true,
+        held: None,
     }
 }
 

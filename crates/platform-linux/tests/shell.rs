@@ -884,13 +884,11 @@ mod linux {
                 let mut form = bench.form();
                 form.page = page.key.clone();
                 bench.update(form, None);
-                let width = bench.probe.least_width(surface);
-                assert!(
-                    width.is_some_and(|width| width <= least - FRAME),
-                    "{width:?} for {} of {}",
-                    page.key,
-                    surface.name()
-                );
+                let what = format!("{} of {} in {least}", page.key, surface.name());
+                bench.until(&what, || {
+                    let width = bench.probe.least_width(surface);
+                    width.is_some_and(|width| width <= least - FRAME)
+                });
             }
         }
     }

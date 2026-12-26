@@ -25,7 +25,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
 
-`extensions/browser` is no crate. It is the [browser extension](browser-extension.md), under MIT, and talks to the application only with `viareto:` links. The application bundle for macOS has the same files as an extension for Safari.
+`extensions/browser` is no crate. It is the [browser extension](browser-extension.md), under MIT, and talks to the application with `viareto:` links and through a program that the browser starts. The application bundle for macOS has the same files as an extension for Safari.
 
 ```mermaid
 flowchart TD
@@ -92,6 +92,8 @@ On Windows and Linux the started program forwards the link to the application th
 On every platform `viareto-cli` uses the same channel: for links that need the picker, and to say that it changed the settings. A start by the user is a message too, and the running application opens the settings for it. A resident program without windows refuses links for the picker and starts by the user, and they stay with the sender.
 
 On macOS the extension for [Shortcuts and Focus](shortcuts.md) uses the channel too. It may not read the settings or start a browser with a profile, so it sends a command of `viareto-cli`. The application runs the command and answers with the output.
+
+A browser starts `viareto-cli` when the [extension](browser-extension.md#links-that-are-clicked-on-a-page) holds a link. The question goes through the channel as well, and the way back stays open until the page has its answer. In the core a page that waits is a `Held`. It travels with the decision, and when the last copy goes, the page keeps what it has. So no way of a link can forget the answer.
 
 The program that the system starts gets `--open-link` and the link; nothing after that switch is read as an option. It hands the click to the resident application with the held keys and the activation token. A link must not open twice and must not get lost, so the hand-over has three steps, and only the last one moves the click:
 
