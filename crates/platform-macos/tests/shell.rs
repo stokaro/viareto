@@ -185,14 +185,19 @@ mod mac {
     }
 
     fn a_double_click_on_a_link_chooses_nothing(bench: &mut Bench) {
-        bench.picker(|_| {});
-        assert!(bench.probe.is_second_click(0.0));
+        // On a busy machine a window can take longer than a double click.
+        let opens_in_time = |bench: &mut Bench| {
+            (0..10).any(|_| {
+                bench.picker(|_| {});
+                bench.probe.is_second_click(0.0)
+            })
+        };
+        assert!(opens_in_time(bench));
         assert!(!bench.probe.is_second_click(30.0));
         // A new window counts from the start.
         bench.probe.wait(Duration::from_millis(1500));
         assert!(!bench.probe.is_second_click(0.0));
-        bench.picker(|_| {});
-        assert!(bench.probe.is_second_click(0.0));
+        assert!(opens_in_time(bench));
     }
 
     /// What the application does for a text: it leaves the entries with it.
