@@ -95,6 +95,7 @@ const settings = {
   rules: [
     rule("stay", "contains", "/stay", family),
     rule("listed", "domain", "listed.test", "other-browser"),
+    rule("docs", "domain", "docs.example", "other-browser"),
   ],
 };
 await mkdir(join(folder, "data"));
@@ -223,6 +224,25 @@ await way("a page of a service worker", click("offline"), isChromium
   : leaves("offline"));
 
 if (isChromium) {
+  // The list has the site with a permission, and proposes the one of a rule.
+  const options = `chrome-extension://${host.allowed_origins[0].split("/")[2]}/src/options.html`;
+  await browser.only(options, "Viareto: links on pages");
+  const lines = `JSON.stringify(["sites", "proposed"].map((id) =>
+    [...document.getElementById(id).querySelectorAll("span")].map((line) => line.textContent)))`;
+  const right = JSON.stringify([["listed.test"], ["docs.example"]]);
+  let shown = "";
+  for (let left = 40; left > 0 && shown !== right; left -= 1) {
+    shown = await browser.run(lines);
+    await sleep(250);
+  }
+  failures += shown === right ? 0 : 1;
+  console.log(`${shown === right ? "ok  " : "FAIL"} the page with the sites: ${shown}`);
+  if (process.env.PICTURES) {
+    for (const look of ["light", "dark"]) {
+      await browser.photograph(join(process.env.PICTURES, `chromium-options-${look}.png`), look);
+    }
+  }
+
   // A page can lead to the page that asks with any address of its own.
   const page = `chrome-extension://${host.allowed_origins[0].split("/")[2]}/src/hand-over.html`;
   await way("a trick with another address", () => browser.run(`location.href = "${page}#${HERE}/trick"`), {

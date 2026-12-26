@@ -1,6 +1,7 @@
 // Drives Chromium through its DevTools protocol.
 
 import { spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Connection, soon } from "./connection.mjs";
@@ -41,7 +42,7 @@ export class Chromium {
   }
 
   /** Opens an address in a tab and closes all others. */
-  async only(address) {
+  async only(address, title = "links") {
     const made = await (await fetch(at(`/new?${address}`), { method: "PUT" })).json();
     for (const page of await this.#pages()) {
       if (page.id !== made.id) {
@@ -50,11 +51,16 @@ export class Chromium {
     }
     this.page?.socket.close();
     this.page = await soon(() => Connection.open(made.webSocketDebuggerUrl));
+    await this.page.send("Page.bringToFront");
     await soon(async () => {
-      if ((await this.run("document.title")) !== "links") {
+      if ((await this.run("document.title")) !== title) {
         throw new Error("the page is not there");
       }
     });
+    // A click on a page that has not been drawn yet goes nowhere.
+    const drawn = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))";
+    await this.page.send("Runtime.evaluate", { expression: drawn, awaitPromise: true });
+    await this.run("addEventListener('pointerdown', () => (window.hasClick = true), true)");
   }
 
   async tabs() {
@@ -66,7 +72,19 @@ export class Chromium {
     return result.value;
   }
 
-  async click(id, { button = 0, key } = {}) {
+  async click(id, options) {
+    await this.#press(id, options);
+    await sleep(400);
+    // The page is there and has seen nothing, so the click was too early.
+    if ((await this.run("window.hasClick").catch(() => true)) === undefined) {
+      const isHere = (await this.run("document.title").catch(() => "")) === "links";
+      if (isHere) {
+        await this.#press(id, options);
+      }
+    }
+  }
+
+  async #press(id, { button = 0, key } = {}) {
     const [x, y] = await this.run(`(() => {
       const box = document.getElementById("${id}").getBoundingClientRect();
       return [box.x + 20, box.y + box.height / 2];
@@ -83,6 +101,16 @@ export class Chromium {
       // The page can be gone before the answer.
       this.page.send("Input.dispatchMouseEvent", { type, ...mouse }).catch(() => {});
     }
+  }
+
+  /** Writes a picture of the page. */
+  async photograph(file, look) {
+    const features = [{ name: "prefers-color-scheme", value: look }];
+    await this.page.send("Emulation.setEmulatedMedia", { features });
+    const size = { width: 760, height: 640, deviceScaleFactor: 2, mobile: false };
+    await this.page.send("Emulation.setDeviceMetricsOverride", size);
+    const { data } = await this.page.send("Page.captureScreenshot");
+    await writeFile(file, Buffer.from(data, "base64"));
   }
 
   /** Another start of the browser with a link, as another app does it. */
