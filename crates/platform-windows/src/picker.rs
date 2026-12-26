@@ -304,6 +304,7 @@ impl Panel {
                     failed(start_focus());
                 } else {
                     come_back();
+                    failed(mark_home());
                 }
                 show_held(&keys::held_now())
             },

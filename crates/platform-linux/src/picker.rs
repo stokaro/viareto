@@ -962,6 +962,7 @@ fn show_keyboard() {
     if let Some((window, is_ready)) = window {
         window.set_focus_visible(is_ready);
     }
+    follow_focus();
     show_held(&keys::held());
 }
 

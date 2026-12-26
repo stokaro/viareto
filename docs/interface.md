@@ -65,7 +65,7 @@ The window opens with the marked entry under the pointer, so the usual choice is
 
 ### A row or a list
 
-The page Browsers of the settings has the two layouts. The row is for a few browsers. The list has a line for each entry, with the icon, the name, the browser of a profile and the keys. It shows all entries as long as the screen has the room, which is more than fifteen on a common one, and scrolls beyond that. The three sizes of the icons count for both.
+The page Picker of the settings has the two layouts. The row is for a few browsers. The list has a line for each entry, with the icon, the name, the browser of a profile and the keys. It shows all entries as long as the screen has the room, which is more than fifteen on a common one, and scrolls beyond that. The three sizes of the icons count for both.
 
 No platform has a list whose lines have a click, a key and a menu of their own and whose choice ends the question. So the list is made of the same buttons as the row, below each other in the scroll view of the platform.
 
@@ -94,7 +94,7 @@ The answer of the application takes a moment. Return in that moment waits for th
 
 ### The last choice
 
-With "Mark the last choice for a site" on the page Browsers, the picker marks the entry that the user chose last time for the site, and says so when that is not the usual one. It never opens by itself. The option is off by default, and then nothing is written down. A choice of a private window is never written down. The choices go when the option is turned off and when the history is cleared.
+With "Mark the last choice for a site" on the page Picker, the picker marks the entry that the user chose last time for the site, and says so when that is not the usual one. It never opens by itself. The option is off by default, and then nothing is written down. A choice of a private window is never written down. The choices go when the option is turned off and when the history is cleared.
 
 ### Several links
 

@@ -752,7 +752,9 @@ mod tests {
         let second = Resident::start(&folder).unwrap();
         assert!(second.is_some());
         drop((first, second));
-        assert_eq!(remove(&folder).unwrap().len(), 4);
+        // Another test may be starting a program, which has the lock too until
+        // it runs.
+        assert!(is_soon(|| remove(&folder).unwrap().len() == 4));
         assert_eq!(remove(&folder), Ok(Vec::new()));
     }
 

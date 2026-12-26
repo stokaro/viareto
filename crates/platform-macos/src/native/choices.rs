@@ -15,7 +15,7 @@ use objc2_app_kit::{
     NSTitlePosition, NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation,
     NSView,
 };
-use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSEdgeInsets, NSPoint, NSSize};
 use viareto_ui_model::{Layout, Picker, PickerEntry, Point, Size, Surface};
 
 use super::picker::{KeyPanel, fix_width, pin, small, stack};
@@ -79,6 +79,8 @@ pub struct Choices {
     list: Option<List>,
     cells: Vec<Cell>,
     in_row: usize,
+    /// The height of an entry of the list.
+    line: f64,
     /// The least size. While the user looks for an entry it is the size with
     /// all of them, so that the panel does not jump with every letter.
     least: [Retained<NSLayoutConstraint>; 2],
@@ -99,6 +101,7 @@ impl Choices {
             list: None,
             cells: Vec::new(),
             in_row: 1,
+            line: 0.0,
             least,
             full: NSSize::ZERO,
         }
@@ -212,7 +215,8 @@ impl Choices {
     fn stretch(&mut self, picker: &Picker) {
         if let Some(list) = &self.list {
             let all = picker.room() as f64;
-            list.height.setConstant((self.line() * all).ceil());
+            self.line = line(picker);
+            list.height.setConstant(self.line * all);
         }
         let is_full = picker.entries.len() >= picker.room();
         let full = if is_full { NSSize::ZERO } else { self.full };
@@ -226,17 +230,11 @@ impl Choices {
         }
     }
 
-    /// The height of an entry of the list.
-    fn line(&self) -> f64 {
-        let first = self.cells.first();
-        first.map_or(0.0, |cell| cell.around.fittingSize().height)
-    }
-
     /// Makes the list shorter by this much, as far as it can be.
     pub fn shrink(&self, by: f64) {
         if let Some(list) = &self.list {
             let height = list.height.constant();
-            let least = height.min(self.line() * LEAST);
+            let least = height.min(self.line * LEAST);
             list.height.setConstant((height - by).max(least).floor());
         }
     }
@@ -302,7 +300,8 @@ impl Choices {
         let cells = self.cells.iter();
         let areas = cells.map(|cell| cell.around.convertRect_toView(cell.around.bounds(), None));
         areas
-            .map(|NSRect { origin, size }| [origin.x, origin.y, size.width, size.height])
+            .map(|area| (area.origin, area.size))
+            .map(|(origin, size)| [origin.x, origin.y, size.width, size.height])
             .collect()
     }
 
@@ -331,6 +330,12 @@ fn icon_size(picker: &Picker) -> f64 {
         (Layout::List, Size::Medium) => 24.0,
         (Layout::List, Size::Large) => 32.0,
     }
+}
+
+/// The height of an entry of the list. It is the same for all of them, also
+/// where a text has another height than the one before it.
+fn line(picker: &Picker) -> f64 {
+    icon_size(picker) + 8.0
 }
 
 /// A picture of this size, also when there is none.
@@ -433,6 +438,9 @@ impl Cell {
                     .constraintGreaterThanOrEqualToConstant(24.0)
                     .setActive(true);
                 face.addArrangedSubview(&hint);
+                face.heightAnchor()
+                    .constraintEqualToConstant(line(picker))
+                    .setActive(true);
                 // Room for the scroll bar, which lies over the entries.
                 face.setEdgeInsets(NSEdgeInsets {
                     right: 14.0,
