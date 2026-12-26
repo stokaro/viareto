@@ -785,6 +785,12 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
     // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
+    with(|state| {
+        let opening = state.picker.as_mut().and_then(|it| it.opening.as_mut());
+        if let Some(opening) = opening.filter(|_| area.is_none()) {
+            opening.show();
+        }
+    });
 }
 
 /// The panel, while something other than the user may take its keyboard.

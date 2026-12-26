@@ -39,7 +39,7 @@ swiftc -o send send.swift 2>&1 | grep error
 link() { : > "$log"; ./send "https://$1/"; }
 opened() { sleep 2; echo "  opened: $(cat "$log" | tr '\n' ' ')"; }
 set_to row false; $CLI browsers | head -8
-echo "== a double click, then a click"; ./hand at 150 420; link a.example; ./hand picker wait 120 click open; shot row; opened; ./hand wait 900 click open; opened
+echo "== a double click, then a click"; ./hand at 150 420; link a.example; ./hand picker wait 40 click open; shot row; opened; ./hand wait 900 click open; opened
 echo "== the pointer goes to the second one"; ./hand at 150 420; link b.example; ./hand picker wait 700 by 82 2; shot second; ./hand click open; opened
 echo "== the edge of the screen"; ./hand at 1 420; link c.example; ./hand picker wait 600; shot edge; ./hand key 53 open; opened
 echo "== typing in the row"; ./hand at 150 420; link d.example; ./hand picker wait 300 type b wait 500; shot typed; ./hand type "eta" wait 300; shot typed; ./hand key 36 wait 300 open; opened

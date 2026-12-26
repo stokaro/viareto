@@ -10,6 +10,8 @@ pub type Point = (f64, f64);
 const GAP: f64 = 12.0;
 /// The pointer of a hand at rest moves this far.
 const REST: f64 = 2.0;
+/// Nobody answers a window sooner than this after it has come to the screen.
+const UNSEEN: Duration = Duration::from_millis(150);
 
 /// A part of a screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,16 +51,25 @@ pub struct Opening {
     /// The units of these numbers in one of the user interface.
     pub scale: f64,
     at: Instant,
+    shown: Instant,
 }
 
 impl Opening {
     pub fn new(pointer: Point, area: Area, scale: f64) -> Opening {
+        let at = Instant::now();
         Opening {
             pointer,
             area,
             scale,
-            at: Instant::now(),
+            at,
+            shown: at,
         }
+    }
+
+    /// The window is on the screen now, which can take a slow computer longer
+    /// than a double click.
+    pub fn show(&mut self) {
+        self.shown = Instant::now();
     }
 
     /// The upper left corner of a window of this size.
@@ -107,7 +118,8 @@ impl Opening {
     /// the link, which chooses nothing. `time` and `distance` are the ones of
     /// the system.
     pub fn is_second_click(&self, pointer: Point, time: Duration, distance: f64) -> bool {
-        self.at.elapsed() < time && self.is_near(pointer, distance)
+        let is_soon = self.at.elapsed() < time || self.shown.elapsed() < UNSEEN;
+        is_soon && self.is_near(pointer, distance)
     }
 
     /// Whether the user has not moved the pointer since then. A window that
@@ -190,11 +202,19 @@ mod tests {
 
     #[test]
     fn a_double_click_is_over_when_the_time_is_or_the_pointer_has_moved() {
-        let opening = at(2000.0, 500.0);
+        let mut opening = at(2000.0, 500.0);
         let long = Duration::from_secs(3600);
         assert!(opening.is_second_click((2003.0, 497.0), long, 4.0));
         assert!(!opening.is_second_click((2005.0, 500.0), long, 4.0));
-        assert!(!opening.is_second_click((2000.0, 500.0), Duration::ZERO, 4.0));
+        std::thread::sleep(UNSEEN);
+        let is_click = |opening: &Opening| {
+            let short = Duration::from_millis(1);
+            !opening.is_second_click((2000.0, 500.0), short, 4.0)
+        };
+        assert!(is_click(&opening));
+        // The window has just come, and nobody can have seen it.
+        opening.show();
+        assert!(!is_click(&opening));
         assert!(opening.is_at_rest((2001.0, 500.0)));
         assert!(!opening.is_at_rest((2000.0, 503.0)));
     }

@@ -617,11 +617,27 @@ fn let_click() -> Result<()> {
     let ready = with(|state| {
         let panel = state.picker.as_ref()?;
         let is_waiting = panel.frame.is_some() && is_second_click(panel);
-        (!is_waiting).then(|| (panel.root.clone(), panel.lets_click.clone()))
+        if is_waiting {
+            return None;
+        }
+        // Windows reports the pointer again only when it moves on.
+        let (x, y) = point(win32::pointer());
+        let (line, scale) = (f64::from(LINE), panel.area.scale);
+        let below = panel.place.and_then(|place| {
+            let inside = (
+                (x - place.left - line) / scale,
+                (y - place.top - line) / scale,
+            );
+            panel.choices.at(inside, &panel.root)
+        });
+        Some((panel.root.clone(), panel.lets_click.clone(), below))
     });
-    if let Some((root, timer)) = ready {
+    if let Some((root, timer, below)) = ready {
         root.SetIsHitTestVisible(true)?;
         timer.Stop()?;
+        if let Some(key) = below {
+            pointed(&key);
+        }
     }
     Ok(())
 }
@@ -708,6 +724,7 @@ fn open(frame: Frame) -> Result<bool> {
     let Some(mut panel) = with(|state| state.picker.take()) else {
         return Ok(false);
     };
+    let is_new = panel.frame.is_none();
     let result = draw(&mut panel, frame);
     let window = panel.window.clone();
     with(|state| state.picker = Some(panel));
@@ -719,6 +736,14 @@ fn open(frame: Frame) -> Result<bool> {
         window.AppWindow()?.ShowWithActivation(false)?;
     } else if comes_forward {
         present(&window)?;
+    }
+    if is_new {
+        with(|state| {
+            let opening = state.picker.as_mut().and_then(|it| it.opening.as_mut());
+            if let Some(opening) = opening {
+                opening.show();
+            }
+        });
     }
     failed(show_held(&keys::held_now()));
     // The focus comes with the keyboard, and shows what Return chooses.

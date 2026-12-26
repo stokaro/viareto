@@ -252,7 +252,11 @@ fn pointed(point: Point) {
         let opening = spot.and_then(|spot| spot.opening());
         let pointer = &mut panel.pointer;
         let rests = pointer.rests.get_or_insert_with(|| {
-            opening.unwrap_or_else(|| Opening::new(now, Area::default(), 1.0))
+            let new = || Opening::new(now, Area::default(), 1.0);
+            let mut opening = opening.unwrap_or_else(new);
+            // The window has just come to the pointer.
+            opening.show();
+            opening
         });
         pointer.has_moved |= !rests.is_at_rest(now);
         let is_same = pointer.last.replace(now) == Some(now);
