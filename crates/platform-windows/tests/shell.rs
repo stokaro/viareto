@@ -1082,6 +1082,15 @@ mod windows {
                 }
             }
         }
+        // What gives way is the value of a condition, and not the button that
+        // removes the line.
+        bench.open(EDITOR, samples::content(EDITOR));
+        bench.probe.resize(EDITOR, 100.0, 900.0);
+        for part in ["matcher/0/value", "matcher/0/remove", "matcher/2/value"] {
+            let bounds = bench.probe.bounds(EDITOR, part);
+            let width = bounds.map_or(0, |bounds| bounds[2] - bounds[0]);
+            assert!(width >= 24, "{part}: {bounds:?}");
+        }
     }
 
     /// The sample, with the shortcut that the application gives it on
