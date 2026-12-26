@@ -4,10 +4,12 @@ use std::fs;
 use std::io::Read as _;
 
 use serde_json::{Value, json};
-use viareto_core::ports::Catalog as _;
+use viareto_core::ports::{
+    Availability, Catalog as _, HeldKeys as _, TitleAccess, WindowTitles as _,
+};
 use viareto_core::rules::Rule;
 use viareto_core::rules::file::{self, FileProblem};
-use viareto_core::rules::review::{self, Check, Finding, Fix};
+use viareto_core::rules::review::{self, Check, Finding, Fix, Local};
 use viareto_core::target::Target;
 use viareto_system::System;
 
@@ -36,17 +38,34 @@ pub fn list(arguments: &Parsed) -> Outcome {
 
 pub fn check(arguments: &Parsed) -> Outcome {
     let settings = configuration::read()?;
-    let taken = settings.held_key(platform()?);
-    let rules = settings.rules;
     let system = System::default();
+    // Without a desktop, such as over SSH, nobody knows what the desktop tells.
+    let has_desktop = !cfg!(target_os = "linux")
+        || ["DISPLAY", "WAYLAND_DISPLAY"]
+            .map(std::env::var_os)
+            .iter()
+            .any(Option::is_some);
+    let keys = system.held();
+    let local = Local {
+        taken: settings.held_key(platform()?),
+        no_keys: match &keys {
+            Availability::Unavailable(why) if has_desktop => Some(why),
+            _ => None,
+        },
+        no_titles: match system.access() {
+            TitleAccess::Never(why) if has_desktop => Some(why),
+            _ => None,
+        },
+    };
+    let rules = settings.rules;
     let browsers = system.browsers();
     let findings = match &browsers {
         Ok(browsers) => {
             let missing = review::destinations(browsers, |id| system.app(id));
-            review::review(&rules, taken, missing)
+            review::review(&rules, local, missing)
         }
         // What the rules match can still be said.
-        Err(_) => review::review(&rules, taken, |_| None),
+        Err(_) => review::review(&rules, local, |_| None),
     };
     let unknown = browsers.err().map(|error| error.to_string());
     let checked = rules.iter().filter(|rule| rule.enabled).count();

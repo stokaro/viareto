@@ -23,6 +23,28 @@ use crate::target::{AppId, Browser, Target};
 /// A shorter text is in many links that have nothing in common.
 const SHORT: usize = 4;
 
+/// What this computer and its settings add to the rules.
+#[derive(Clone, Copy, Debug)]
+pub struct Local<'a> {
+    /// The key for the alternative browser. It comes before every rule.
+    pub taken: Key,
+    /// Why nobody knows the held keys here, if that is so.
+    pub no_keys: Option<&'a str>,
+    /// The same for the titles of windows.
+    pub no_titles: Option<&'a str>,
+}
+
+impl<'a> Local<'a> {
+    /// Why no condition of this kind can match here.
+    pub fn why_not(self, kind: &MatcherKind) -> Option<&'a str> {
+        match kind {
+            MatcherKind::Keys => self.no_keys,
+            MatcherKind::WindowTitle => self.no_titles,
+            _ => None,
+        }
+    }
+}
+
 /// Something about one rule of a list.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Finding {
@@ -101,6 +123,8 @@ pub enum Never {
     NoSource(Channel),
     /// This key opens the alternative browser, before any rule.
     TakenKey(Key),
+    /// This computer does not tell what the condition is about.
+    Untold(String),
     /// The rule wants two things that do not go together.
     Contradiction,
     /// The rule leaves out everything that it matches.
@@ -164,6 +188,7 @@ impl fmt::Display for Never {
                 "the {} key opens the alternative browser before any rule",
                 key.key()
             ),
+            Never::Untold(why) => formatter.write_str(why),
             Never::Contradiction => formatter.write_str("two conditions exclude each other"),
             Never::Excepted => formatter.write_str("an exception takes all of its links"),
             Never::Problem(problem) => problem.fmt(formatter),
@@ -235,14 +260,13 @@ pub fn destinations<'a>(
 }
 
 /// The findings about all rules that are switched on, in their order.
-/// `taken` is the key for the alternative browser, and `missing` says why a
-/// destination cannot be used, if that is so.
+/// `missing` says why a destination cannot be used, if that is so.
 pub fn review(
     rules: &[Rule],
-    taken: Key,
+    local: Local<'_>,
     missing: impl Fn(&Rule) -> Option<String>,
 ) -> Vec<Finding> {
-    let shapes: Vec<Shape<'_>> = rules.iter().map(|rule| Shape::of(rule, taken)).collect();
+    let shapes: Vec<Shape<'_>> = rules.iter().map(|rule| Shape::of(rule, local)).collect();
     let index = Index::of(&shapes);
     let on = rules.iter().enumerate().filter(|(_, rule)| rule.enabled);
     on.flat_map(|(at, rule)| {
@@ -262,11 +286,11 @@ pub fn review(
 /// The findings about one rule, also when it is switched off, because an
 /// editor asks before the user switches it on. The destination is not looked
 /// at.
-pub fn review_one(rules: &[Rule], id: &str, taken: Key) -> Vec<Finding> {
+pub fn review_one(rules: &[Rule], id: &str, local: Local<'_>) -> Vec<Finding> {
     let Some(at) = rules.iter().position(|rule| rule.id == id) else {
         return Vec::new();
     };
-    let shapes: Vec<Shape<'_>> = rules.iter().map(|rule| Shape::of(rule, taken)).collect();
+    let shapes: Vec<Shape<'_>> = rules.iter().map(|rule| Shape::of(rule, local)).collect();
     let mut findings = about(&rules[at], &shapes[at]);
     findings.extend(hidden(rules, &shapes, &Index::of(&shapes), at));
     findings
@@ -502,7 +526,7 @@ enum Value<'a> {
 }
 
 impl<'a> Shape<'a> {
-    fn of(rule: &'a Rule, taken: Key) -> Shape<'a> {
+    fn of(rule: &'a Rule, local: Local<'_>) -> Shape<'a> {
         let mut problem = match &rule.join {
             super::Join::Unknown(join) => Some(RuleProblem::UnknownJoin(join.clone())),
             _ if rule.matchers.is_empty() && rule.sources.is_empty() => {
@@ -514,7 +538,7 @@ impl<'a> Shape<'a> {
         let mut read = |matchers: &'a [Matcher], sources: &'a [SourceMatch], in_exceptions| {
             let mut conditions: Vec<(About, Vec<Atom<'a>>)> = Vec::new();
             for (index, matcher) in matchers.iter().enumerate() {
-                match atoms(in_exceptions, index, matcher, taken) {
+                match atoms(in_exceptions, index, matcher, local) {
                     Ok(atoms) => conditions.push((matcher.kind.about(), atoms)),
                     Err(wrong) if in_exceptions && problem.is_none() => {
                         problem = Some(RuleProblem::InException(Box::new(wrong)));
@@ -623,12 +647,12 @@ impl<'a> Group<'a> {
 }
 
 /// The values of a matcher, or what is wrong with one of them.
-fn atoms(
+fn atoms<'a>(
     in_exceptions: bool,
     index: usize,
-    matcher: &Matcher,
-    taken: Key,
-) -> Result<Vec<Atom<'_>>, RuleProblem> {
+    matcher: &'a Matcher,
+    local: Local<'_>,
+) -> Result<Vec<Atom<'a>>, RuleProblem> {
     if let MatcherKind::Unknown(kind) = &matcher.kind {
         let kind = kind.clone();
         return Err(RuleProblem::UnknownMatcher {
@@ -653,11 +677,12 @@ fn atoms(
                     matcher: index,
                     value: place,
                 }),
-                value: match value {
-                    Value::Keys(keys) if keys.contains(taken) => {
-                        Value::Never(Never::TakenKey(taken))
+                value: match (local.why_not(&matcher.kind), value) {
+                    (Some(why), _) => Value::Never(Never::Untold(why.to_owned())),
+                    (None, Value::Keys(keys)) if keys.contains(local.taken) => {
+                        Value::Never(Never::TakenKey(local.taken))
                     }
-                    value => value,
+                    (None, value) => value,
                 },
             })
         })
@@ -849,6 +874,12 @@ mod tests {
     use crate::rules::{Join, Rules, SourceMatch, Subject};
     use MatcherKind::{Contains, Domain, Hostname, Prefix, Regex};
 
+    const LOCAL: Local<'_> = Local {
+        taken: Key::Fn,
+        no_keys: None,
+        no_titles: None,
+    };
+
     fn rule(id: &str, kind: MatcherKind, values: &[&str]) -> Rule {
         let mut rule = Rule::new(id, id.to_uppercase(), Target::browser("firefox"));
         rule.matchers = vec![Matcher::new(kind, values)];
@@ -870,7 +901,7 @@ mod tests {
 
     /// The rule and the check of each finding.
     fn found(rules: &[Rule]) -> Vec<(String, &'static str)> {
-        let findings = review(rules, Key::Fn, |_| None);
+        let findings = review(rules, LOCAL, |_| None);
         let findings = findings.into_iter();
         findings
             .map(|finding| (finding.rule, finding.check.id()))
@@ -879,7 +910,7 @@ mod tests {
 
     /// The check of a rule with this value alone, and the text that it offers.
     fn alone(kind: MatcherKind, value: &str) -> Option<(&'static str, Option<String>)> {
-        let mut findings = review(&[rule("a", kind, &[value])], Key::Fn, |_| None).into_iter();
+        let mut findings = review(&[rule("a", kind, &[value])], LOCAL, |_| None).into_iter();
         let first = findings.next()?;
         assert_eq!(findings.next(), None, "{value}");
         let fix = first.fix.map(|fix| match fix {
@@ -965,7 +996,7 @@ mod tests {
     fn a_link_from_airdrop_has_no_app() {
         let mut both = from("a", &["mail"]);
         both.matchers = vec![Matcher::new(MatcherKind::Channel, &["airdrop", "handoff"])];
-        let findings = review(&[both.clone()], Key::Fn, |_| None);
+        let findings = review(&[both.clone()], LOCAL, |_| None);
         let why = Check::CannotMatch(Never::NoSource(Channel::Airdrop));
         assert_eq!(findings[0].check, why);
         both.join = Join::Any;
@@ -1022,7 +1053,7 @@ mod tests {
             let first = rule("a", kind, values);
             let mut second = rule("b", other_kind, others);
             second.target = Target::Prompt;
-            let findings = review(&[first, second], Key::Fn, |_| None);
+            let findings = review(&[first, second], LOCAL, |_| None);
             let hidden: Vec<&str> = findings.iter().map(|one| one.rule.as_str()).collect();
             let wanted: &[&str] = if is_hidden { &["b"] } else { &[] };
             assert_eq!(hidden, wanted, "{values:?} {others:?}");
@@ -1158,13 +1189,43 @@ mod tests {
             rule.join = join;
             rule.matchers = list(conditions);
             rule.except.matchers = list(except);
-            let findings = review_one(std::slice::from_ref(&rule), "a", Key::Fn);
+            let findings = review_one(std::slice::from_ref(&rule), "a", LOCAL);
             let dead = findings.into_iter().find_map(|one| match one.check {
                 Check::CannotMatch(why) => Some(why),
                 _ => None,
             });
             assert_eq!(dead, why, "{:?} {:?}", rule.join, rule.matchers);
         }
+    }
+
+    #[test]
+    fn a_condition_needs_a_computer_that_tells_it() {
+        let wayland = Local {
+            no_keys: Some("nobody tells the keys"),
+            no_titles: Some("nobody tells the title"),
+            ..LOCAL
+        };
+        let check = |rule: &Rule| {
+            let findings = review_one(std::slice::from_ref(rule), "a", wayland);
+            let checks = findings.into_iter().map(|one| one.check);
+            checks.collect::<Vec<_>>()
+        };
+        let keys = Never::Untold("nobody tells the keys".to_owned());
+        let title = Never::Untold("nobody tells the title".to_owned());
+        let mut one = rule("a", MatcherKind::Keys, &["none"]);
+        assert_eq!(check(&one), [Check::CannotMatch(keys.clone())]);
+        one.matchers = vec![Matcher::new(MatcherKind::WindowTitle, &["Acme"])];
+        assert_eq!(check(&one), [Check::CannotMatch(title)]);
+        // Another condition is enough.
+        one.matchers = vec![
+            Matcher::new(Domain, &["x.com"]),
+            Matcher::new(MatcherKind::Keys, &["shift"]),
+        ];
+        one.join = Join::Any;
+        assert_eq!(check(&one), [Check::ValueCannotMatch(keys.clone())]);
+        // What nobody knows leaves no link out.
+        one.except.matchers = vec![one.matchers.pop().unwrap()];
+        assert_eq!(check(&one), [Check::ValueCannotMatch(keys)]);
     }
 
     #[test]
@@ -1179,7 +1240,7 @@ mod tests {
         };
         let hides = |first: &Rule, second: &Rule| {
             let list = [first.clone(), second.clone()];
-            let findings = review_one(&list, &second.id, Key::Fn);
+            let findings = review_one(&list, &second.id, LOCAL);
             let mut checks = findings.iter().map(|one| one.check.id());
             checks.any(|check| check == "hidden" || check == "equal")
         };
@@ -1214,7 +1275,7 @@ mod tests {
             Matcher::new(Regex, &["^https://x.com/a"]),
         ];
         let mut rules = [rule].to_vec();
-        let findings = review(&rules, Key::Fn, |_| None);
+        let findings = review(&rules, LOCAL, |_| None);
         let place = Place {
             in_exceptions: true,
             matcher: 1,
@@ -1226,7 +1287,7 @@ mod tests {
         assert!(apply(&mut rules, &findings[0]));
         assert_eq!(rules[0].except.matchers[1].values, ["^x.com/a"]);
         rules[0].except.matchers[1].values = vec!["(".to_owned()];
-        let findings = review(&rules, Key::Fn, |_| None);
+        let findings = review(&rules, LOCAL, |_| None);
         assert_eq!(findings[0].check.id(), "cannot-match");
         assert_eq!(findings[0].place, Some(place));
     }
@@ -1249,7 +1310,7 @@ mod tests {
         assert_eq!(found(&[first.clone(), second]), []);
         // An editor asks about a rule before it is switched on.
         first.matchers = vec![Matcher::new(Domain, &["co.uk"])];
-        assert_eq!(review_one(&[first], "a", Key::Fn).len(), 1);
+        assert_eq!(review_one(&[first], "a", LOCAL).len(), 1);
     }
 
     #[test]
@@ -1257,7 +1318,7 @@ mod tests {
         let first = rule("a", Domain, &["x.com"]);
         let mut second = rule("b", Domain, &["X.com"]);
         let rules = [first.clone(), second.clone()];
-        let findings = review(&rules, Key::Fn, |_| None);
+        let findings = review(&rules, LOCAL, |_| None);
         let to = Check::Equal {
             to: "a".to_owned(),
             name: "A".to_owned(),
@@ -1273,7 +1334,7 @@ mod tests {
         late.position = Position::AfterApps;
         let text = rule("c", Contains, &["https://y.com"]);
         let mut rules = vec![rule("a", Domain, &["x.com"]), late, text];
-        for finding in review(&rules, Key::Fn, |_| None) {
+        for finding in review(&rules, LOCAL, |_| None) {
             assert!(apply(&mut rules, &finding), "{finding:?}");
         }
         let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
@@ -1298,7 +1359,7 @@ mod tests {
             *looked.borrow_mut() += 1;
             None
         };
-        let findings = review(&rules, Key::Fn, destinations(&[], look));
+        let findings = review(&rules, LOCAL, destinations(&[], look));
         let ids: Vec<&str> = findings.iter().map(|one| one.rule.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c"]);
         assert_eq!(findings[0].check.id(), "no-destination");
@@ -1350,7 +1411,7 @@ mod tests {
                 let mut second = rule("b", other_kind.clone(), &[other]);
                 second.target = Target::Prompt;
                 let list = [first, second];
-                let findings = review(&list, Key::Fn, |_| None);
+                let findings = review(&list, LOCAL, |_| None);
                 let rules = Rules::compile(&list);
                 for link in &links {
                     let subject = Subject::new(link, &source, Channel::Click);

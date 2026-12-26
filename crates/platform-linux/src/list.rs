@@ -325,7 +325,12 @@ impl List {
             .iter()
             .map(|description| Small::new(self.surface, description))
             .collect();
-        for control in &small {
+        for (index, control) in small.iter().enumerate() {
+            if index > 0 && matches!(control, Small::Choice(..)) {
+                // The value of one line can be a text and the one of the next
+                // a choice. Both take the rest of the line.
+                control.widget().set_hexpand(true);
+            }
             row.add_suffix(control.widget());
         }
         let end = gtk::Box::builder().valign(Align::Center).build();

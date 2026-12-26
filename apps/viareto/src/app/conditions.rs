@@ -4,7 +4,7 @@
 use viareto_core::feature::Platform;
 use viareto_core::ports::TitleAccess;
 use viareto_core::request::{Channel, Key as HeldKey, Keys};
-use viareto_core::rules::review::{Check, Finding, Never};
+use viareto_core::rules::review::{Check, Finding, Local, Never};
 use viareto_core::rules::{About, Join, Matcher, MatcherKind, RuleProblem};
 use viareto_core::settings::Settings;
 use viareto_core::target::Extra;
@@ -69,8 +69,7 @@ fn takes_several(kind: &MatcherKind) -> bool {
 pub struct Here<'a> {
     pub platform: Platform,
     pub seen: &'a Seen,
-    /// The key for the alternative browser. It comes before every rule.
-    pub taken: HeldKey,
+    pub local: Local<'a>,
 }
 
 impl<'a> Here<'a> {
@@ -78,26 +77,21 @@ impl<'a> Here<'a> {
         Here {
             platform,
             seen,
-            taken: settings.held_key(platform),
-        }
-    }
-
-    /// Why no click here can fit such a condition, as a clause.
-    pub fn why_not(self, kind: &MatcherKind) -> Option<&'a str> {
-        match kind {
-            MatcherKind::Keys => self.seen.keys_unknown.as_deref(),
-            MatcherKind::WindowTitle => match self.seen.titles {
-                TitleAccess::Never(why) => Some(why),
-                TitleAccess::Open | TitleAccess::Asks(_) => None,
+            local: Local {
+                taken: settings.held_key(platform),
+                no_keys: seen.keys_unknown.as_deref(),
+                no_titles: match seen.titles {
+                    TitleAccess::Never(why) => Some(why),
+                    TitleAccess::Open | TitleAccess::Asks(_) => None,
+                },
             },
-            _ => None,
         }
     }
 
     /// Every key and every two of them, without the one that is taken.
     fn key_choices(self) -> Vec<Choice> {
         let keys = HeldKey::ALL.into_iter().filter(|key| {
-            *key != self.taken && (*key != HeldKey::Fn || self.platform == Platform::Macos)
+            *key != self.local.taken && (*key != HeldKey::Fn || self.platform == Platform::Macos)
         });
         let keys: Vec<HeldKey> = keys.collect();
         let one = keys.iter().map(|key| Keys::NONE.with(*key));
@@ -177,7 +171,7 @@ impl Doubts<'_> {
         // Half of a word is always short, so that waits until the user saves.
         let is_time = |check: &Check| match check {
             Check::OnlyInside
-            | Check::CannotMatch(Never::Start | Never::TakenKey(_))
+            | Check::CannotMatch(Never::Start | Never::TakenKey(_) | Never::Untold(_))
             | Check::ValueCannotMatch(_) => true,
             Check::PublicSuffix(_) | Check::ShortText(_) => self.tried,
             _ => false,
@@ -296,7 +290,7 @@ impl Condition {
         let number = index + 1;
         let key = self.key();
         let kinds = MatcherKind::KNOWN.iter();
-        let kinds = kinds.filter(|kind| **kind == self.kind || here.why_not(kind).is_none());
+        let kinds = kinds.filter(|kind| **kind == self.kind || here.local.why_not(kind).is_none());
         let mut options: Vec<Choice> = kinds
             .map(|kind| Choice::new(kind.key(), kind_name(kind)))
             .collect();
@@ -319,10 +313,7 @@ impl Condition {
         );
         let label = format!("Value of {what} {number}");
         let mut value = Row::new(key.part(VALUE), label, self.value(here));
-        value.problem = here
-            .why_not(&self.kind)
-            .map(|why| format!("This does not work here, because {why}."))
-            .or_else(|| doubts.about(index));
+        value.problem = doubts.about(index);
         let mut item = Item::new(key, sentence_case(&format!("{what} {number}")));
         item.rows = vec![kind, value];
         item
@@ -364,7 +355,7 @@ pub fn explain(conditions: &[Condition], here: Here<'_>) -> Vec<String> {
     });
     used.map(|kind| match kind {
         MatcherKind::Keys => {
-            let key = key_name(here.taken, here.platform);
+            let key = key_name(here.local.taken, here.platform);
             format!(
                 "Held keys: these keys and no others are down during the click. {key} is not in \
                  the list, because it opens the alternative browser."

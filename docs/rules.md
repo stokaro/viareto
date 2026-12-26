@@ -27,7 +27,7 @@ A rule has conditions, source apps, or both. A condition is a matcher: a type an
 | `prefix` | The beginning of the link | `github.com/stokaro/` |
 | `contains` | Text anywhere in the link | `/issues/` |
 | `regex` | A regular expression | `^github\.com/[^/]+/[^/]+/pull/\d+` |
-| `keys` | [Exactly these modifier keys are held](#held-keys) | `shift+alt`, `none` |
+| `keys` | [Exactly these modifier keys are held](#held-keys) | `control+alt`, `none` |
 | `channel` | [The link came this way](#the-way-a-link-came) | `airdrop` |
 | `window-title` | [The text is in the title of the window](#the-title-of-the-window) | `Team Acme` |
 
@@ -57,7 +57,7 @@ Viareto knows the app a click came from with certainty, as a guess, or not at al
 
 `keys` has the modifier keys `shift`, `control`, `alt`, `meta` and `fn`, joined with `+`. `meta` is Command on macOS and the Windows key on Windows. The rule matches while these keys and no others are down, so `shift` does not match a click with Shift and Option. `none` matches a click without any of them.
 
-The key for the alternative browser opens it before any rule is looked at. The editor does not offer that key, and the checks say that a condition with it never matches. A click with Command on macOS and with Control on Windows and Linux often means "in a new tab" to the app it is made in, and some apps then do not send the link at all.
+The key for the alternative browser opens it before any rule is looked at. The editor does not offer that key, and the checks say that a condition with it never matches. Some apps do something else when a key is held during the click, and then no link comes at all. [The platform notes](reference/platforms.md#held-keys-and-the-locked-screen) have what was tried in real apps.
 
 Viareto knows the keys at the moment when it gets the link, not at the moment of the click. They are not known under Wayland, where only the window with the keyboard learns them. A condition about keys does not match then, and the editor does not offer it.
 
@@ -73,8 +73,8 @@ A link from AirDrop, from Handoff or from the clipboard has no source app, so a 
 
 Viareto reads the title when a link comes and a rule that is switched on asks for it, once per link. It does not store the title, and neither the history nor the log has it. The title is unknown when the app of the click is unknown.
 
-- **macOS** shows the titles of other windows only to an app with the permission Accessibility. The editor has the button that lets macOS ask, and Viareto never asks without it. Without the permission the condition does not match.
-- **Windows** needs no permission. The window is the one in front when it belongs to the app, and the next one of the app otherwise. A window of a program that runs as administrator can be read too.
+- **macOS** shows the titles of other windows only to an app with the permission Accessibility. The editor has the button that lets macOS ask, and Viareto never asks without it. The question of macOS speaks of controlling the computer, because there is no smaller permission for this. Viareto uses it for the title and for nothing else. Without the permission the condition does not match.
+- **Windows** needs no permission. The window is the one in front when it belongs to the app, and the next one of the app otherwise.
 - **Linux** tells the title of the active window on X11 and on Plasma. No other desktop on Wayland tells it, and the editor does not offer the condition there.
 
 ## How conditions belong together
@@ -141,7 +141,7 @@ A rule can be valid and still get no link, or far more than the user meant. The 
 
 | Check | Found when | Fix |
 | --- | --- | --- |
-| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sets of keys or two ways at once, it needs the key for the alternative browser, or an exception leaves out everything it matches | The expression without its start |
+| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sets of keys or two ways at once, it needs the key for the alternative browser, an exception leaves out everything it matches, or this computer does not tell what a condition is about | The expression without its start |
 | `value-cannot-match` | The same for one value, and the rule has others | The same |
 | `only-inside` | A `contains` text begins with a scheme or `www.`, so it can only match an address inside another link | The text without it |
 | `hidden` | A rule that comes first matches every link of this one | A place above that rule |

@@ -25,7 +25,7 @@ jobs:
           key: probe
           cache-on-failure: true
       - run: cargo build -p viareto -p viareto-cli
-      - run: ANSWER=${{ matrix.answer }} bash probe/title.sh
+      - run: ANSWER=${{ matrix.answer }} bash probe/modes.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
