@@ -1615,10 +1615,7 @@ fn the_rules_of_another_router_are_taken_after_a_look() {
     assert_eq!(sheet.title, "Import from Finicky");
     let new = list_in(sheet, "import-new").unwrap();
     let labels: Vec<_> = new.iter().map(|item| item.label.as_str()).collect();
-    assert_eq!(
-        labels,
-        ["a.example", r"^b\.example/x/.*/y$", r"^c\.example/.*/z$"]
-    );
+    assert_eq!(labels, ["a.example", "b.example/x/*/y", "c.example/*/z"]);
     assert_eq!(new[0].problem, None);
     let why = new[1].problem.as_deref().unwrap();
     assert!(why.contains("“Orion” is not on this computer"), "{why}");
@@ -1627,7 +1624,7 @@ fn the_rules_of_another_router_are_taken_after_a_look() {
     assert_eq!(changed.len(), 1);
     assert!(
         changed[0]
-            .problem
+            .detail
             .as_ref()
             .unwrap()
             .contains("regular expression")

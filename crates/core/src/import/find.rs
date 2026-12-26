@@ -5,7 +5,7 @@ use std::path::Path;
 use super::Here;
 use crate::browsers;
 use crate::feature::Platform;
-use crate::target::{AppId, AppTarget, Browser, BrowserTarget, Extra, ProfileId, Target};
+use crate::target::{AppId, AppTarget, Browser, BrowserTarget, Extra, Family, ProfileId, Target};
 
 /// What a file says about a destination.
 #[derive(Clone, Debug, Default)]
@@ -122,7 +122,7 @@ impl Wanted {
             .map(|text| profile_of(browser, text));
         let (profile, note) = match profile {
             None => (None, None),
-            Some(Ok(id)) => (Some(id), None),
+            Some(Ok(id)) => (id, None),
             Some(Err(text)) => (
                 Some(ProfileId::new(text.as_str())),
                 Some(format!("{} has no profile “{text}” here.", browser.name)),
@@ -207,12 +207,18 @@ impl Wanted {
     }
 }
 
-/// The profile with this folder or this name.
-fn profile_of(browser: &Browser, text: &str) -> Result<ProfileId, String> {
+/// The profile with this folder or this name. Nothing stands for the one that
+/// the browser takes itself.
+fn profile_of(browser: &Browser, text: &str) -> Result<Option<ProfileId>, String> {
     let mut profiles = browser.profiles.iter();
     let by_id = ProfileId::new(text);
     if browser.takes_profile(&by_id) {
-        return Ok(by_id);
+        return Ok(Some(by_id));
+    }
+    // Chromium has made no profile before its first start, and begins with
+    // this one.
+    if browser.family == Family::Chromium && browser.profiles.is_empty() && text == "Default" {
+        return Ok(None);
     }
     let is_it = |profile: &&crate::target::Profile| {
         let folder = browser.data.as_ref();
@@ -220,7 +226,7 @@ fn profile_of(browser: &Browser, text: &str) -> Result<ProfileId, String> {
         profile.name.eq_ignore_ascii_case(text) || folder.is_some_and(|it| it == Path::new(text))
     };
     let found = profiles.find(is_it).map(|profile| profile.id.clone());
-    found.ok_or_else(|| text.to_owned())
+    found.map(Some).ok_or_else(|| text.to_owned())
 }
 
 /// A name without the words that differ between systems and lists.

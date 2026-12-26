@@ -1,5 +1,5 @@
 // A made-up configuration of Finicky, for the picture of the import.
-const work = { name: "Google Chrome", profile: "Work" };
+const work = { name: "Chrome", profile: "Work" };
 
 export default {
   defaultBrowser: "Firefox",

@@ -9,6 +9,7 @@ use viareto_core::import::{self, Here, Tool, take_list};
 use viareto_core::ports::{Catalog as _, Files as _};
 use viareto_core::rules::Rule;
 use viareto_core::rules::file::{self, Import, MOST_BYTES};
+use viareto_core::target::Target;
 use viareto_system::{Disk, System};
 
 use crate::args::{Failure, Outcome, Parsed};
@@ -158,13 +159,15 @@ fn report(
     }
     lines.extend(import.remarks.iter().cloned());
     if let Some(primary) = &import.primary {
-        lines.push(if takes_primary {
-            format!("The primary browser: {}.", primary.name)
-        } else {
-            format!(
+        let asks = primary.target == Target::Prompt;
+        lines.push(match (asks, takes_primary) {
+            (true, true) => "Viareto asks for every other link.".to_owned(),
+            (true, false) => "It asks for every other link. --primary takes that over.".to_owned(),
+            (false, true) => format!("The primary browser: {}.", primary.name),
+            (false, false) => format!(
                 "Its default browser is {}. --primary takes it over.",
                 primary.name
-            )
+            ),
         });
     }
     if !import.list.is_empty() && !takes_list {
