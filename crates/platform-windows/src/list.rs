@@ -188,6 +188,16 @@ fn looks(item: &Item) -> (bool, Vec<(Key, field::Kind)>) {
     (item.icon.is_some(), controls.collect())
 }
 
+/// The row with what the user sets in a line, which takes the free room: a
+/// text, or what follows a choice.
+fn value_of(rows: &[Row]) -> Option<usize> {
+    (0..rows.len()).rfind(|index| match &rows[*index].control {
+        Kinds::Text(text) => text.kind == TextKind::Line,
+        Kinds::Choice { .. } => *index > 0,
+        _ => false,
+    })
+}
+
 /// Where an item is that goes one place up or down: before which other one.
 /// `None` when it is at the end already.
 fn step(items: &Items, item: &Key, down: bool) -> Option<Change> {
@@ -393,13 +403,21 @@ impl List {
              MinHeight='52'/>",
         )?;
         mark(&root, &item.key)?;
-        let grid: Grid = xaml(
+        let value = value_of(&item.rows);
+        // The values of all lines stand below each other. In a narrow window
+        // they give way, so that the button at the end stays in it.
+        let column = value.map(|_| {
+            let most = field::LINE;
+            format!("<ColumnDefinition Width='3*' MaxWidth='{most}'/>")
+        });
+        let grid: Grid = xaml(&format!(
             "<Grid ColumnSpacing='12' Padding='0,8'><Grid.ColumnDefinitions>\
              <ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/>\
-             <ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/>\
+             <ColumnDefinition Width='Auto'/>{}<ColumnDefinition Width='Auto'/>\
              </Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height='Auto'/>\
              <RowDefinition Height='Auto'/></Grid.RowDefinitions></Grid>",
-        )?;
+            column.unwrap_or_default(),
+        ))?;
         let picture = Border::new()?;
         show(&picture, item.icon.is_some())?;
         picture.SetVerticalAlignment(VerticalAlignment::Center)?;
@@ -408,13 +426,11 @@ impl List {
         let title = label("", Look::Body, Tone::Plain)?;
         let detail = label("", Look::Caption, Tone::Secondary)?;
         texts.Children()?.Append(&title)?;
-        let is_line =
-            |row: &Row| matches!(&row.control, Kinds::Text(text) if text.kind == TextKind::Line);
-        if item.rows.iter().any(is_line) {
-            // A text field leaves no room beside it for what is wrong with it.
+        if value.is_some() {
+            // It leaves no room beside it for what is wrong with it.
             Grid::SetRow(&detail, 1)?;
             Grid::SetColumn(&detail, 1)?;
-            Grid::SetColumnSpan(&detail, 3)?;
+            Grid::SetColumnSpan(&detail, 4)?;
             detail.SetMargin(Thickness {
                 Left: 0.0,
                 Top: 4.0,
@@ -427,26 +443,25 @@ impl List {
         }
         let controls = field::line(12.0)?;
         let mut small = Vec::new();
+        let mut parts: Vec<FrameworkElement> =
+            vec![picture.cast()?, texts.cast()?, controls.cast()?];
         for (index, description) in item.rows.iter().enumerate() {
             let control = Small::new(self.surface, description)?;
             let element = control.element()?;
-            if index > 0 && matches!(control, Small::Choice(_)) {
-                // The value of one line can be a text and the one of the next
-                // a choice. They stand below each other.
-                element.SetWidth(field::LINE)?;
-            }
             element.SetVerticalAlignment(VerticalAlignment::Center)?;
-            controls.Children()?.Append(&element)?;
+            if Some(index) == value {
+                // As wide as its column.
+                element.SetWidth(f64::NAN)?;
+                element.SetHorizontalAlignment(HorizontalAlignment::Stretch)?;
+                parts.push(element);
+            } else {
+                controls.Children()?.Append(&element)?;
+            }
             small.push(control);
         }
         let end = Border::new()?;
         end.SetVerticalAlignment(VerticalAlignment::Center)?;
-        let parts: [FrameworkElement; 4] = [
-            picture.cast()?,
-            texts.cast()?,
-            controls.cast()?,
-            end.cast()?,
-        ];
+        parts.push(end.cast()?);
         for (at, part) in (0..).zip(&parts) {
             Grid::SetColumn(part, at)?;
             grid.Children()?.Append(part)?;

@@ -26,11 +26,11 @@ use viareto_ui_model::{
 };
 
 use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
-use super::place;
 use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES};
 use super::services::{self, APPS};
 use super::shortcuts::{self, Shortcuts};
+use super::{place, several};
 use crate::work::Seen;
 
 pub const GENERAL: &str = "general";
@@ -548,15 +548,27 @@ impl Window {
             }
             None => "Opens every link that no rule handles.".to_owned(),
         };
+        let below = |key: &'static str, target: &Target| {
+            let field = several_field(key, target);
+            several::rows(field, &list, self.selected(key), seen)
+        };
         let mut rows = vec![primary(settings, &list, seen).help(&help)];
+        if let Some(target) = &settings.primary {
+            rows.extend(below(PRIMARY, target));
+        }
         let label = "Alternative browser";
         rows.extend(match &seen.keys_unknown {
-            None => vec![
-                destination(ALTERNATIVE, label, &list, Some(&settings.alternative), seen)
-                    .help("Opens the link while you hold the key below.")
-                    .words(&["second", "modifier"]),
-                alternative_key(settings, platform),
-            ],
+            None => {
+                let target = &settings.alternative;
+                let mut rows = vec![
+                    destination(ALTERNATIVE, label, &list, Some(target), seen)
+                        .help("Opens the link while you hold the key below.")
+                        .words(&["second", "modifier"]),
+                ];
+                rows.extend(below(ALTERNATIVE, target));
+                rows.push(alternative_key(settings, platform));
+                rows
+            }
             Some(why) => vec![note(
                 "no-keys",
                 label,
@@ -737,7 +749,42 @@ impl Window {
 
     // The changes. The application has checked that the control is there.
 
+    /// What the user did in the rows of a destination that names several
+    /// browsers.
+    fn in_several(
+        &mut self,
+        key: &Key,
+        change: &Change,
+        settings: &Settings,
+        seen: &Seen,
+    ) -> Option<Wish> {
+        let list = choice::all(settings, &seen.browsers);
+        let fields = [
+            (PRIMARY, settings.primary.as_ref()),
+            (ALTERNATIVE, Some(&settings.alternative)),
+        ];
+        fields.into_iter().find_map(|(name, target)| {
+            let field = several_field(name, target?);
+            Some(match several::used(field, &list, key, change)? {
+                several::Used::Selected(keys) => {
+                    self.select(name, keys);
+                    Wish::Nothing
+                }
+                several::Used::Changed(target, keys) => {
+                    self.select(name, keys);
+                    self::change(move |settings| match name {
+                        PRIMARY => settings.primary = Some(target),
+                        _ => settings.alternative = target,
+                    })
+                }
+            })
+        })
+    }
+
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
+        if let Some(wish) = self.in_several(key, change, settings, seen) {
+            return wish;
+        }
         match change {
             Change::Pressed(_) if key.as_str() == FORGET_MISSING => {
                 let browsers = seen.browsers.clone();
@@ -1431,7 +1478,8 @@ pub fn primary(settings: &Settings, list: &[Listed], seen: &Seen) -> Row {
     destination(PRIMARY, "Primary browser", list, target.as_ref(), seen).words(&["default", "main"])
 }
 
-/// A row that chooses a browser, a profile, a private window or the picker.
+/// A row that chooses a browser, a profile, a private window, the picker, or
+/// a way to choose among several browsers.
 fn destination(
     key: &str,
     label: &str,
@@ -1439,8 +1487,19 @@ fn destination(
     target: Option<&Target>,
     seen: &Seen,
 ) -> Row {
-    let (options, chosen) = place::choices(list, target, seen);
-    Row::new(key, label, Control::Choice { options, chosen })
+    let (options, chosen) = several::choices(list, target, seen);
+    let mut row = Row::new(key, label, Control::Choice { options, chosen });
+    let several = target.filter(|target| target.several().is_some());
+    row.problem = several.and_then(|target| place::stored(target, seen).problem);
+    row
+}
+
+fn several_field<'a>(key: &'static str, target: &'a Target) -> several::Field<'a> {
+    several::Field {
+        key,
+        target,
+        is_primary: key == PRIMARY,
+    }
 }
 
 fn alternative_key(settings: &Settings, platform: Platform) -> Row {
@@ -1594,13 +1653,16 @@ fn switched(key: &Key, on: bool, settings: &Settings, seen: &Seen) -> Wish {
 }
 
 fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
-    let target = || place::chosen(&choice::all(settings, &seen.browsers), chosen);
+    let target = |old| {
+        let list = choice::all(settings, &seen.browsers);
+        several::chosen(&list, chosen, old, key == PRIMARY)
+    };
     match key {
-        PRIMARY => match target() {
+        PRIMARY => match target(settings.primary.as_ref()) {
             Some(target) => change(move |settings| settings.primary = Some(target)),
             None => Wish::Nothing,
         },
-        ALTERNATIVE => match target() {
+        ALTERNATIVE => match target(Some(&settings.alternative)) {
             Some(target) => change(move |settings| settings.alternative = target),
             None => Wish::Nothing,
         },

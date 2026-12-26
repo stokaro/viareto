@@ -34,15 +34,18 @@ A
 swiftc -o t/wins t/wins.swift 2>&1 | grep error; swiftc -o t/act t/act.swift 2>&1 | grep error
 ls /Applications | grep -i "chrome\|firefox\|edge\|safari"
 printf '<title>One</title><h1>One</h1>' > t/one.html
+lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 for n in "Google Chrome" Firefox "Microsoft Edge" Safari; do
-  echo "== $n"; echo "-- not started"; t/wins "$n"
+  echo "== $n"; echo "-- not started"; lim 20 t/wins "$n"
+  bin="/Applications/$n.app/Contents/MacOS/$n"
   case $n in
-    Safari|Firefox) open -a "$n" "file://$PWD/t/one.html";;
-    *) open -a "$n" "file://$PWD/t/one.html" --args --no-first-run --no-default-browser-check;;
+    Safari) lim 30 open -a "$n" "file://$PWD/t/one.html";;
+    Firefox) "/Applications/Firefox.app/Contents/MacOS/firefox" -profile "$(mktemp -d)" "file://$PWD/t/one.html" > /dev/null 2>&1 & ;;
+    *) "$bin" --no-first-run --no-default-browser-check --use-mock-keychain --user-data-dir="$(mktemp -d)" "file://$PWD/t/one.html" > /dev/null 2>&1 & ;;
   esac
-  sleep 12; echo "-- open"; t/wins "$n"
-  t/act min "$n"; sleep 3; echo "-- minimized"; t/wins "$n"
-  t/act unmin "$n"; sleep 3; t/act hide "$n"; sleep 3; echo "-- hidden"; t/wins "$n"
-  t/act show "$n"; sleep 3; t/act close "$n"; sleep 4; echo "-- closed"; t/wins "$n"
-  sleep 20; echo "-- closed for a while"; t/wins "$n"
+  sleep 15; echo "-- open"; lim 20 t/wins "$n"
+  lim 30 t/act min "$n"; sleep 3; echo "-- minimized"; lim 20 t/wins "$n"
+  lim 30 t/act unmin "$n"; sleep 3; lim 30 t/act hide "$n"; sleep 3; echo "-- hidden"; lim 20 t/wins "$n"
+  lim 30 t/act show "$n"; sleep 3; lim 30 t/act close "$n"; sleep 4; echo "-- closed"; lim 20 t/wins "$n"
+  sleep 20; echo "-- closed for a while"; lim 20 t/wins "$n"
 done

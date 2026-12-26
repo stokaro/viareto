@@ -7,6 +7,8 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::choice::Choice;
+
 /// Fields of a stored record that this version does not know. They are kept
 /// and written back.
 pub type Extra = Map<String, Value>;
@@ -119,6 +121,86 @@ pub struct AutomationTarget {
     pub extra: Extra,
 }
 
+/// Several browsers. Which of them gets a link is decided when it comes.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Several {
+    /// In the order of the user. While it is empty, every shown browser
+    /// counts, except for a short list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub among: Vec<Target>,
+    /// Where a link goes when none of them applies. `None` is the primary
+    /// browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub otherwise: Option<Box<Target>>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// What decides among several browsers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Way {
+    /// The first one that runs.
+    Running,
+    /// The one that was in front last.
+    LastUsed,
+    /// The user, in the picker. When only one is on the computer, there is
+    /// nothing to ask.
+    Shortlist,
+}
+
+impl Way {
+    pub const ALL: [Way; 3] = [Way::Running, Way::LastUsed, Way::Shortlist];
+
+    pub fn target(self, several: Several) -> Target {
+        match self {
+            Way::Running => Target::Running(several),
+            Way::LastUsed => Target::LastUsed(several),
+            Way::Shortlist => Target::Shortlist(several),
+        }
+    }
+
+    /// The destination that follows on `old` when the user chooses this way.
+    /// The browsers stay as they are. The primary browser stays as the one
+    /// that stands in, because the settings name it nowhere else. A short list
+    /// begins with the shown browsers, because an empty one is of no use.
+    pub fn after(self, old: Option<&Target>, is_primary: bool, shown: &[Choice]) -> Target {
+        let mut several = match (old.and_then(Target::several), old) {
+            (Some((_, several)), _) => several.clone(),
+            (None, Some(Target::Browser(_) | Target::Private(_) | Target::App(_)))
+                if is_primary =>
+            {
+                Several {
+                    otherwise: old.cloned().map(Box::new),
+                    ..Several::default()
+                }
+            }
+            _ => Several::default(),
+        };
+        if self == Way::Shortlist && several.among.is_empty() {
+            several.among = shown.iter().map(|choice| choice.place.target()).collect();
+        }
+        self.target(several)
+    }
+
+    /// The words at the beginning of a sentence.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Way::Running => "The running browser",
+            Way::LastUsed => "The browser used last",
+            Way::Shortlist => "The short list",
+        }
+    }
+
+    /// Why none of the browsers applies.
+    pub const fn none(self) -> &'static str {
+        match self {
+            Way::Running => "none of its browsers was running",
+            Way::LastUsed => "none of its browsers was used since Viareto started",
+            Way::Shortlist => "none of its browsers is on this computer",
+        }
+    }
+}
+
 /// Where a link goes.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -130,6 +212,9 @@ pub enum Target {
     /// The picker asks.
     Prompt,
     Automation(AutomationTarget),
+    Running(Several),
+    LastUsed(Several),
+    Shortlist(Several),
     /// A destination of another version. It is kept, and a link never opens
     /// there.
     #[serde(untagged)]
@@ -185,6 +270,17 @@ impl Target {
             (Target::Automation(one), Target::Automation(two)) => {
                 one.run == two.run && one.arguments == two.arguments
             }
+            (Target::Running(one), Target::Running(two))
+            | (Target::LastUsed(one), Target::LastUsed(two))
+            | (Target::Shortlist(one), Target::Shortlist(two)) => {
+                let alike = |(one, two): (&Target, &Target)| one.is_same(two);
+                one.among.len() == two.among.len()
+                    && one.among.iter().zip(&two.among).all(alike)
+                    && match (&one.otherwise, &two.otherwise) {
+                        (Some(one), Some(two)) => one.is_same(two),
+                        (one, two) => one.is_none() && two.is_none(),
+                    }
+            }
             (Target::Unknown(one), Target::Unknown(two)) => one == two,
             _ => false,
         }
@@ -195,8 +291,41 @@ impl Target {
         match self {
             Target::Browser(target) => Some(&target.browser),
             Target::Private(target) | Target::App(target) => Some(&target.app),
-            Target::Prompt | Target::Automation(_) | Target::Unknown(_) => None,
+            Target::Prompt
+            | Target::Automation(_)
+            | Target::Running(_)
+            | Target::LastUsed(_)
+            | Target::Shortlist(_)
+            | Target::Unknown(_) => None,
         }
+    }
+
+    /// The list of a destination that names several browsers.
+    pub fn several(&self) -> Option<(Way, &Several)> {
+        match self {
+            Target::Running(several) => Some((Way::Running, several)),
+            Target::LastUsed(several) => Some((Way::LastUsed, several)),
+            Target::Shortlist(several) => Some((Way::Shortlist, several)),
+            _ => None,
+        }
+    }
+
+    pub fn several_mut(&mut self) -> Option<&mut Several> {
+        match self {
+            Target::Running(several) | Target::LastUsed(several) | Target::Shortlist(several) => {
+                Some(several)
+            }
+            _ => None,
+        }
+    }
+
+    /// This destination, and the ones that it names.
+    pub fn with_parts(&self) -> impl Iterator<Item = &Target> {
+        let several = self.several().map(|(_, several)| several);
+        let parts = several
+            .into_iter()
+            .flat_map(|several| several.among.iter().chain(several.otherwise.as_deref()));
+        std::iter::once(self).chain(parts)
     }
 
     /// The name for a message, from what is stored alone.
@@ -221,6 +350,9 @@ impl Target {
                 .unwrap_or_else(|| target.app.to_string()),
             Target::Prompt => "the picker".to_owned(),
             Target::Automation(target) => target.run.clone(),
+            Target::Running(_) => "the running browser".to_owned(),
+            Target::LastUsed(_) => "the browser used last".to_owned(),
+            Target::Shortlist(_) => "the short list".to_owned(),
             Target::Unknown(_) => "a destination of a newer version".to_owned(),
         }
     }

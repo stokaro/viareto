@@ -13,6 +13,8 @@ mod purpose;
 mod registration;
 mod role;
 mod source;
+mod toplevels;
+mod windows;
 
 pub use clipboard::copies;
 pub use display::only_display;
@@ -46,6 +48,7 @@ use crate::found::{self, Found};
 use crate::mimeapps;
 use crate::profiles::DataFolder;
 use source::Process;
+use windows::Owner;
 
 const WEB: &str = "x-scheme-handler/https";
 
@@ -63,6 +66,7 @@ pub(crate) use picker::picker_place;
 pub use purpose::{Shared, start_resident};
 pub use registration::Registrar;
 pub use role::role_changes;
+pub use windows::{end_watch, watch_front};
 
 /// The right to bring a window to the front that came with the click.
 ///
@@ -602,7 +606,12 @@ impl Session for System {
         }
     }
 
+    /// A browser without a window can go on running. Where the desktop names
+    /// no windows, a process has to do.
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        if let Some(owners) = self.open_windows() {
+            return Availability::Available(self.owners_among(&owners, apps));
+        }
         let processes = processes();
         if processes.is_empty() {
             return Availability::unavailable("the list of processes cannot be read");
@@ -620,6 +629,37 @@ impl Session for System {
                 })
         };
         Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
+    }
+
+    fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        match self.fronts() {
+            Availability::Available(owners) => {
+                Availability::Available(self.owners_among(&owners, apps))
+            }
+            Availability::Unavailable(why) => Availability::Unavailable(why),
+        }
+    }
+}
+
+impl System {
+    /// Those of these apps that own one of the windows, each once, in the
+    /// order of the windows.
+    fn owners_among(&self, owners: &[Owner], apps: &[AppId]) -> Vec<AppId> {
+        let entries = self.entries().into_iter();
+        let entries: Vec<(AppId, Entry)> = entries
+            .map(|(id, _, entry)| (AppId::new(id), entry))
+            .filter(|(id, _)| apps.contains(id))
+            .collect();
+        let mut found: Vec<AppId> = Vec::new();
+        for owner in owners {
+            let mut own = entries.iter().filter(|(id, entry)| owner.is_app(id, entry));
+            if let Some((id, _)) = own.next()
+                && !found.contains(id)
+            {
+                found.push(id.clone());
+            }
+        }
+        found
     }
 }
 

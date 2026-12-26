@@ -11,6 +11,7 @@
 #![allow(unsafe_code)]
 
 pub mod clipboard;
+pub mod front;
 
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
@@ -194,6 +195,14 @@ fn shown() -> impl Iterator<Item = HWND> {
             && GetWindowTextLengthW(*window) > 0
             && GetWindow(*window, GW_OWNER).is_err()
     })
+}
+
+/// The programs that have a window, from the front to the back. Minimized
+/// windows and those on other desktops are in it.
+pub fn programs_with_window(is_desktop: &dyn Fn(&str) -> bool) -> Vec<Program> {
+    shown()
+        .filter_map(|window| program_of(window, is_desktop))
+        .collect()
 }
 
 /// The programs of the windows with the title of each, beginning with the one

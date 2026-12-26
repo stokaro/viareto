@@ -146,9 +146,10 @@ impl List {
         }
     }
 
-    /// The browsers to choose from.
-    pub fn choices(&self) -> &[Choice] {
-        &self.choices
+    /// The browsers to choose from for any of the links. A short list can
+    /// have some that are not in the picker otherwise.
+    pub fn choices(&self) -> Vec<Choice> {
+        offered(self.links.iter().map(|link| &link.decision), &self.choices).1
     }
 
     pub fn set_choices(&mut self, choices: Vec<Choice>) {
@@ -159,20 +160,50 @@ impl List {
     /// that part is empty.
     pub fn select(&self, wanted: impl Fn(&Waiting) -> bool) -> Question {
         let wanted = self.links.iter().filter(|link| wanted(link));
+        let decisions: Vec<Decision> = wanted.map(|link| link.decision.clone()).collect();
         Question {
-            decisions: wanted.map(|link| link.decision.clone()).collect(),
-            choices: self.choices.clone(),
+            choices: self.offered(&decisions),
+            decisions,
         }
+    }
+
+    /// The browsers for these links: the short list, if all of them have the
+    /// same one, or every browser.
+    fn offered(&self, decisions: &[Decision]) -> Vec<Choice> {
+        let (common, all) = offered(decisions.iter(), &self.choices);
+        common.unwrap_or(all)
     }
 
     /// Takes links out of the list.
     pub fn take(&mut self, wanted: impl Fn(&Waiting) -> bool) -> Question {
         let taken = self.links.extract_if(.., |link| wanted(link));
+        let decisions: Vec<Decision> = taken.map(|link| link.decision).collect();
         Question {
-            decisions: taken.map(|link| link.decision).collect(),
-            choices: self.choices.clone(),
+            choices: self.offered(&decisions),
+            decisions,
         }
     }
+}
+
+/// The short list that all of these links have, if they have the same one, and
+/// all browsers together with those of the short lists.
+fn offered<'a>(
+    decisions: impl Iterator<Item = &'a Decision>,
+    choices: &[Choice],
+) -> (Option<Vec<Choice>>, Vec<Choice>) {
+    let mut all = choices.to_vec();
+    let mut lists: Vec<&[Choice]> = decisions.map(|decision| &*decision.among).collect();
+    lists.dedup();
+    for choice in lists.iter().copied().flatten() {
+        if !all.iter().any(|other| other.place == choice.place) {
+            all.push(choice.clone());
+        }
+    }
+    let common = match lists.as_slice() {
+        [one] if !one.is_empty() => Some(one.to_vec()),
+        _ => None,
+    };
+    (common, all)
 }
 
 /// A link in the file.
@@ -385,6 +416,7 @@ mod tests {
             link,
             source: Source::Unknown("nobody said".to_owned()),
             by: Reason::Primary,
+            picked: None,
             place: Some("Firefox".to_owned()),
             problem: None,
             is_private: false,

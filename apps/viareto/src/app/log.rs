@@ -386,6 +386,11 @@ fn tell(event: EventKind) -> Told {
             "Option left out",
             format!("{option}: {why}"),
         ),
+        EventKind::Picked { from, name, why } => told(
+            Filter::Decided,
+            "One of several",
+            format!("{}: {name}, because {why}", capital(&from)),
+        ),
         EventKind::Decided {
             link,
             name,

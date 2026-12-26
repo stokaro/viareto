@@ -10,10 +10,10 @@ use viareto_core::link::{Link, LinkError};
 use viareto_core::named::{Named, NotFound};
 use viareto_core::ports::{Catalog as _, Place, Ports, ProcessClock};
 use viareto_core::request::{Channel, Force, Request, Source};
-use viareto_core::route::{Destination, Report, Router, resolve};
+use viareto_core::route::{Destination, Report, Router, resolve, usable};
 use viareto_core::rules::Rules;
 use viareto_core::settings::Settings;
-use viareto_core::target::Target;
+use viareto_core::target::{Target, Way};
 use viareto_script::Scripts;
 use viareto_system::handover::{self, Click, Sent};
 use viareto_system::{System, Web};
@@ -282,7 +282,7 @@ pub fn start(arguments: &Parsed) -> Outcome {
         let started = if let Some(named) = named {
             router.start_in(named.find(&settings, system, platform)?.1)
         } else if alternative {
-            router.start_in(place_of(&settings.alternative, system)?)
+            router.start_in(alternative_place(router, &settings)?)
         } else {
             router.start()
         };
@@ -299,20 +299,14 @@ pub fn start(arguments: &Parsed) -> Outcome {
     })
 }
 
-/// The place behind a destination of the settings.
-fn place_of(target: &Target, system: &System) -> Result<Place, Failure> {
-    let browsers = system
-        .browsers()
-        .map_err(|error| Failure::Failed(error.to_string()))?;
-    match resolve(target, &browsers, |id| system.app(id)) {
-        Ok(resolved) => match resolved.destination {
-            Destination::Place { place } => Ok(place),
-            other => Err(Failure::NotFound(format!(
-                "the alternative browser is {}, which cannot be started",
-                other.name()
-            ))),
-        },
-        Err(why) => Err(Failure::NotFound(format!("{}: {why}", target.label()))),
+fn alternative_place(router: &Router<'_>, settings: &Settings) -> Result<Place, Failure> {
+    let destination = router.destination(&settings.alternative);
+    match destination.map_err(Failure::NotFound)? {
+        Destination::Place { place } => Ok(place),
+        other => Err(Failure::NotFound(format!(
+            "the alternative browser is {}, which cannot be started",
+            other.name()
+        ))),
     }
 }
 
@@ -340,7 +334,7 @@ pub fn set_alternative(arguments: &Parsed) -> Outcome {
 }
 
 fn set(which: Which, arguments: &Parsed) -> Outcome {
-    let target = browser(arguments)?;
+    let target = browser(which, arguments)?;
     configuration::change(|settings| match which {
         Which::Primary => settings.primary = Some(target),
         Which::Alternative => settings.alternative = target,
@@ -349,7 +343,7 @@ fn set(which: Which, arguments: &Parsed) -> Outcome {
 }
 
 pub fn begin_focus(arguments: &Parsed) -> Outcome {
-    let target = browser(arguments)?;
+    let target = browser(Which::Primary, arguments)?;
     configuration::change(|settings| settings.begin_focus(target))?;
     show(Which::Primary, arguments)
 }
@@ -359,20 +353,42 @@ pub fn end_focus(arguments: &Parsed) -> Outcome {
     show(Which::Primary, arguments)
 }
 
-/// The browser, or the picker, that the options name.
-fn browser(arguments: &Parsed) -> Result<Target, Failure> {
+/// The options that choose something else than one browser.
+const OTHERS: [(&str, Option<Way>); 3] = [
+    ("--prompt", None),
+    ("--running", Some(Way::Running)),
+    ("--last-used", Some(Way::LastUsed)),
+];
+
+/// The destination that the options name.
+fn browser(which: Which, arguments: &Parsed) -> Result<Target, Failure> {
     let named = named(arguments)?;
-    Ok(match (named, arguments.has("--prompt")) {
-        (Some(_), true) => {
-            return Err(Failure::Usage(
-                "--prompt and --app exclude each other".to_owned(),
-            ));
+    let mut others = OTHERS.iter().filter(|(option, _)| arguments.has(option));
+    let other = others.next();
+    let second = others.next();
+    if let Some((option, _)) = other
+        && let Some(second) = second
+            .map(|(option, _)| *option)
+            .or(named.as_ref().map(|_| "--app"))
+    {
+        let why = format!("{option} and {second} exclude each other");
+        return Err(Failure::Usage(why));
+    }
+    Ok(match (named, other) {
+        (None, None) => {
+            let why = "--app, --prompt, --running or --last-used is missing";
+            return Err(Failure::Usage(why.to_owned()));
         }
-        (None, false) => {
-            return Err(Failure::Usage("--app or --prompt is missing".to_owned()));
+        (_, Some((_, None))) => Target::Prompt,
+        (_, Some((_, Some(way)))) => {
+            let settings = configuration::read()?;
+            let (old, is_primary) = match which {
+                Which::Primary => (settings.primary.as_ref(), true),
+                Which::Alternative => (Some(&settings.alternative), false),
+            };
+            way.after(old, is_primary, &[])
         }
-        (None, true) => Target::Prompt,
-        (Some(named), false) => {
+        (Some(named), None) => {
             let settings = configuration::read()?;
             let (target, place) = named.find(&settings, &System::default(), platform()?)?;
             // An app such as a messenger opens only links of its own service.
@@ -395,13 +411,12 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
     // A list that cannot be read makes every browser look gone, and then the
     // stored name has to do.
     let browsers = system.browsers().unwrap_or_default();
-    let found = target.map(|target| resolve(target, &browsers, |id| system.app(id)));
-    let name = match (&found, target) {
-        (Some(Ok(found)), _) => Some(found.destination.name()),
-        (Some(Err(_)), Some(target)) => Some(target.label()),
-        _ => None,
+    let name_of = |target: &Target| match resolve(target, &browsers, |id| system.app(id)) {
+        Ok(found) => found.destination.name(),
+        Err(_) => target.label(),
     };
-    let problem = found.and_then(Result::err);
+    let name = target.map(name_of);
+    let problem = target.and_then(|target| usable(target, &browsers, |id| system.app(id)).err());
     let key = settings.held_key(platform()?);
     if arguments.has("--json") {
         let mut document = json!({
@@ -430,6 +445,19 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
             format!("Links open in {name} while the key {} is held.", key.key())
         }
     };
+    if let Some((_, several)) = target.and_then(Target::several) {
+        let among: Vec<String> = match several.among.as_slice() {
+            [] => vec!["every shown browser".to_owned()],
+            among => among.iter().map(name_of).collect(),
+        };
+        text.push_str(&format!("\nIts browsers: {}.", among.join(", ")));
+        let otherwise = match (&several.otherwise, which) {
+            (Some(target), _) => name_of(target),
+            (None, Which::Primary) => "the first shown browser".to_owned(),
+            (None, Which::Alternative) => "the primary browser".to_owned(),
+        };
+        text.push_str(&format!("\nWhen none of them applies: {otherwise}."));
+    }
     if matches!(which, Which::Primary) && settings.focus().is_some() {
         text.push_str("\nThis lasts until the focus ends.");
     }

@@ -11,6 +11,7 @@ mod source;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use viareto_core::automation::{Context, DEADLINE};
@@ -27,7 +28,9 @@ use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
 
 use crate::automation;
 use crate::found;
+use crate::fronts::Fronts;
 use crate::profiles::DataFolder;
+use crate::programs::{self, Program};
 use crate::registered::{self, Registered, Tree};
 use crate::web_app::Shortcut;
 
@@ -434,24 +437,74 @@ impl Session for System {
         )
     }
 
+    /// Edge starts with Windows and stays, and other browsers can too. Only a
+    /// window tells that the user has one open.
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
-        let programs = ffi::running_programs();
-        if programs.is_empty() {
-            return Availability::unavailable("the list of processes cannot be read");
+        let programs = ffi::programs_with_window(&programs::is_desktop);
+        Availability::Available(self.owners_among(&programs, apps))
+    }
+
+    fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
+        match FRONTS.get() {
+            Availability::Available(programs) => {
+                Availability::Available(self.owners_among(&programs, apps))
+            }
+            Availability::Unavailable(why) => Availability::Unavailable(why),
         }
-        let registered = self.registered();
-        let runs = |id: &AppId| {
-            registered
+    }
+}
+
+static FRONTS: Fronts<Program> = Fronts::new();
+
+/// Remembers from now on which app is in front.
+pub fn watch_front() {
+    /// The process has a new number at each start, and it is still the same
+    /// program.
+    fn note(program: Program) {
+        FRONTS.note(Program {
+            parent: None,
+            ..program
+        });
+    }
+
+    FRONTS.begin();
+    thread::spawn(|| {
+        let why = ffi::front::watch(note);
+        eprintln!("viareto: nobody tells which window is in front: {why}");
+        FRONTS.end(&PortError::new(
+            "Windows does not tell which window is in front",
+        ));
+    });
+}
+
+impl System {
+    /// Those of these apps that run as one of the programs, each once, in the
+    /// order of the programs.
+    fn owners_among(&self, programs: &[Program], apps: &[AppId]) -> Vec<AppId> {
+        let mut registered = self.registered();
+        registered.retain(|app| apps.contains(&app.found.id));
+        let mut found: Vec<AppId> = Vec::new();
+        for program in programs {
+            let package = program.package.as_deref().map(AppId::new);
+            let path = program.path.as_os_str();
+            let mut paths = registered.iter();
+            let id = apps
                 .iter()
-                .find(|app| app.found.id == *id)
-                .is_some_and(|app| {
-                    let own = app.found.path.as_os_str();
-                    programs
-                        .iter()
-                        .any(|program| program.as_os_str().eq_ignore_ascii_case(own))
-                })
-        };
-        Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
+                .find(|id| package.as_ref() == Some(*id))
+                .or_else(|| {
+                    let app = paths.find(|app| {
+                        let own = app.found.path.as_os_str();
+                        own.eq_ignore_ascii_case(path)
+                    });
+                    app.map(|app| &app.found.id)
+                });
+            if let Some(id) = id
+                && !found.contains(id)
+            {
+                found.push(id.clone());
+            }
+        }
+        found
     }
 }
 

@@ -39,6 +39,7 @@ ciborium.workspace = true
 rustls.workspace = true
 ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
 wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
 wl-clipboard-rs.workspace = true
 x11rb.workspace = true
 zbus.workspace = true
