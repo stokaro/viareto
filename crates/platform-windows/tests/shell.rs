@@ -33,7 +33,7 @@ mod windows {
         Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Listened,
         Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Reveal, Row, Screen,
         Section, Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind,
-        Tone, Tray, samples,
+        Time, Tone, Tray, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 39] = [
+    const CASES: [(&str, Uses, Case); 40] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -86,6 +86,7 @@ mod windows {
             Uses::Hands,
             code_is_typed_as_it_is,
         ),
+        ("a time is picked", Uses::Hands, a_time_is_picked),
         ("a list is used", Uses::Hands, a_list_is_used),
         ("a list takes the keys", Uses::Hands, a_list_takes_the_keys),
         ("a line is dragged", Uses::Hands, a_line_is_dragged),
@@ -768,6 +769,28 @@ mod windows {
         assert!(bench.probe.focus(EDITOR, "two"));
         bench.update(form(rows("new", "y")), None);
         assert_eq!(bench.probe.written(EDITOR, "one").as_deref(), Some("new"));
+        bench.quiet();
+    }
+
+    fn a_time_is_picked(bench: &mut Bench) {
+        let time = |hour, minute| Time { hour, minute };
+        let shown = |time| form(vec![Row::new("from", "From", Control::Time(time))]);
+        bench.open(SETTINGS, Content::Form(shown(time(0, 0))));
+        bench.update(shown(time(9, 5)), None);
+        bench.quiet();
+        let has = |bench: &Bench, part: &str| bench.probe.has_text(part);
+        assert!(has(bench, "9") && has(bench, "05"), "{:?}", bench.lines());
+
+        // The hour is the first of the lists, and the arrow key goes to the
+        // next one.
+        assert!(bench.probe.open_time(SETTINGS, "from"));
+        probe::keys(&[DOWN]);
+        bench.settle();
+        probe::keys(&[RETURN]);
+        let timed = ("from".to_owned(), Change::Timed(time(10, 5)));
+        assert_eq!(bench.changes(), [timed]);
+        bench.update(shown(time(10, 5)), None);
+        assert!(has(bench, "10"), "{:?}", bench.lines());
         bench.quiet();
     }
 

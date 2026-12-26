@@ -29,7 +29,14 @@ jobs:
           cache-on-failure: true
       - run: cargo xtask package
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/moment.ps1
+      - run: cargo test -p viareto-platform-windows --all-features --test shell -- time
+        continue-on-error: true
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/modes.ps1
+      - run: cargo xtask gui-capture
+        if: always()
+      - run: cp -r target/gui-capture pics/
+        if: always()
+        shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
         with:

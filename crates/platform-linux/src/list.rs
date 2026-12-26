@@ -207,6 +207,7 @@ impl List {
             .css_classes(["boxed-list"])
             .build();
         name(&list, &row.key);
+        field::label(&list, &row.label);
         let empty = adw::ActionRow::builder()
             .use_markup(false)
             .title_lines(0)

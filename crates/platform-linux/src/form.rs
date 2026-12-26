@@ -34,7 +34,10 @@ fn parts(sections: &[Section]) -> Vec<Part<'_>> {
         for row in &section.rows {
             if let Control::Items(items) = &row.control {
                 parts.push(Part {
-                    title: title.take().or(Some(&row.label)),
+                    title: title.take().or_else(|| {
+                        let is_new = section.title.as_ref() != Some(&row.label);
+                        is_new.then_some(row.label.as_str())
+                    }),
                     note: note
                         .take()
                         .or(row.problem.as_deref())

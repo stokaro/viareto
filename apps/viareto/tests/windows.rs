@@ -33,7 +33,9 @@ mod mac {
     use viareto_core::feature::Platform;
     use viareto_core::memory::Memory;
     use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app};
-    use viareto_core::ports::{Availability, DefaultBrowser, ScriptEngine as _};
+    use viareto_core::ports::{
+        Availability, Calendar as _, DefaultBrowser, ScriptEngine as _, Utc,
+    };
     use viareto_core::request::Keys;
     use viareto_core::rules::{Join, Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, Use, write};
@@ -113,7 +115,7 @@ mod mac {
             memory.write(&store).expect("the memory is saved");
             self.calendar = calendar();
             let calendar = Box::new(self.calendar.clone());
-            self.app = App::new(store, calendar, Platform::Macos);
+            self.app = App::new(store, calendar, Box::new(Utc), Platform::Macos);
             self.signals.borrow_mut().push_back(Signal::Started);
             self.go();
         }
@@ -154,6 +156,8 @@ mod mac {
                             surroundings: &self.system,
                             trials: &self.system,
                             platform: Platform::Macos,
+                            now: self.calendar.now(),
+                            zone: &Utc,
                             listener: &events,
                         };
                         outcomes.push(run(job, desk));
@@ -164,7 +168,11 @@ mod mac {
                     Effect::Notify(notice) => MacShell.notify(&notice),
                     Effect::Withdraw(notice) => MacShell.withdraw(&notice),
                     // Nothing changes behind the back of these tests.
-                    Effect::Wake | Effect::Gather | Effect::Tidy(_) | Effect::AskDesktop(_) => {}
+                    Effect::Wake
+                    | Effect::Gather
+                    | Effect::Tick(..)
+                    | Effect::Tidy(_)
+                    | Effect::AskDesktop(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),
@@ -1336,7 +1344,7 @@ mod mac {
         let file = Path::new("/Users/me/Rules.viareto-rules");
         bench.restart(|settings| settings.rules = rules()[2..3].to_vec());
         add_apps(&bench.system);
-        let content = viareto_core::rules::file::write(&imported(), Some(Platform::Windows));
+        let content = viareto_core::rules::file::write(&imported(), &[], Some(Platform::Windows));
         let mut files = bench.system.files.borrow_mut();
         files.insert(file.to_owned(), content);
         drop(files);
@@ -1530,7 +1538,12 @@ mod mac {
             signals,
             system: system(),
             calendar: calendar(),
-            app: App::new(FakeStore::default(), Box::new(calendar()), Platform::Macos),
+            app: App::new(
+                FakeStore::default(),
+                Box::new(calendar()),
+                Box::new(Utc),
+                Platform::Macos,
+            ),
             claims: 0,
             given: Vec::new(),
         };

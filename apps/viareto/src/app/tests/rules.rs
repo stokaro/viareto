@@ -1314,7 +1314,7 @@ fn a_file_with_a_thousand_rules_has_a_short_preview() {
         })
         .collect();
     let mut bench = Bench::rules(Vec::new());
-    bench.import(&file::write(&rules, None));
+    bench.import(&file::write(&rules, &[], None));
     let shown = list_in(bench.sheet(), "import-new").unwrap();
     assert_eq!(shown.last().unwrap().label, "and 900 more");
     assert_eq!(bench.sheet().buttons[1].label, "Add 1000 Rules");
@@ -1343,7 +1343,7 @@ fn a_file_with_rules_that_the_user_opens_is_shown_first() {
         .system
         .files
         .borrow_mut()
-        .insert(path.clone(), file::write(&rules, None));
+        .insert(path.clone(), file::write(&rules, &[], None));
     bench.signal(Signal::Arrived(Arrived {
         links: vec!["https://a.example/".to_owned()],
         files: vec![path],
@@ -1362,7 +1362,7 @@ fn a_file_with_rules_can_arrive_the_way_of_a_link() {
     let path = std::env::temp_dir().join("My Rules.viareto-rules");
     let link = Link::from_argument(path.to_str().unwrap()).unwrap();
     let rules = [rule("a", MatcherKind::Domain, &["a"], Target::Prompt)];
-    let content = file::write(&rules, None);
+    let content = file::write(&rules, &[], None);
     bench
         .system
         .files

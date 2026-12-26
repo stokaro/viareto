@@ -7,7 +7,7 @@
 use viareto_core::feature::Platform;
 use viareto_core::ports::Assigned;
 use viareto_core::request::{Key as Held, Keys};
-use viareto_core::settings;
+use viareto_core::settings::{self, Settings};
 use viareto_core::shortcuts::{Command, Place, Refusal, Shortcut};
 use viareto_ui_model::{
     Button, Control, Key, KeyName, Listened, Modifier, Recorder, Row, Section, Shortcut as Pressed,
@@ -38,6 +38,8 @@ struct Desktop {
     keys: Option<Vec<Assigned>>,
     /// The dialog is open.
     asks: bool,
+    /// The user was asked for the keys of the modes too.
+    with_modes: bool,
     problem: Option<String>,
 }
 
@@ -101,6 +103,7 @@ const fn key(command: Command) -> &'static str {
         Command::OpenMenu => "key-menu",
         Command::OpenCopied => "key-open-copied",
         Command::OpenCopiedAlternative => "key-open-copied-alternative",
+        Command::NextMode => "key-next-mode",
     }
 }
 
@@ -109,6 +112,7 @@ const fn label(command: Command) -> &'static str {
         Command::OpenMenu => "Open the menu",
         Command::OpenCopied => "Open the copied link",
         Command::OpenCopiedAlternative => "Open it in the alternative browser",
+        Command::NextMode => "Switch to the next mode",
     }
 }
 
@@ -180,15 +184,21 @@ fn taken(taken: &Taken, platform: Platform) -> String {
 
 /// The commands for the dialog of the desktop, which has an order of its own.
 /// So each description stands alone.
-fn commands() -> Vec<(String, String)> {
-    let commands = Command::ALL.map(|command| {
+fn commands(with_modes: bool) -> Vec<(String, String)> {
+    let commands = offered(with_modes).map(|command| {
         let text = match command {
             Command::OpenCopiedAlternative => "Open the copied link in the alternative browser",
-            Command::OpenMenu | Command::OpenCopied => label(command),
+            Command::OpenMenu | Command::OpenCopied | Command::NextMode => label(command),
         };
         (key(command).to_owned(), text.to_owned())
     });
-    commands.to_vec()
+    commands.collect()
+}
+
+/// The commands that do something. The one for the modes needs a mode.
+fn offered(with_modes: bool) -> impl Iterator<Item = Command> {
+    let commands = Command::ALL.into_iter();
+    commands.filter(move |command| with_modes || *command != Command::NextMode)
 }
 
 impl Shortcuts {
@@ -208,31 +218,43 @@ impl Shortcuts {
         (!std::mem::replace(looks, true)).then_some(KeysWish::Look)
     }
 
-    /// The user wants to choose keys.
-    pub fn choose(&mut self) -> Option<KeysWish> {
+    /// The user wants to choose keys. `with_modes` is whether there are modes.
+    pub fn choose(&mut self, with_modes: bool) -> Option<KeysWish> {
         let Keeper::Desktop(desktop) = &mut self.keeper else {
             return None;
         };
         desktop.problem = None;
-        if desktop.keys.is_some() && desktop.can_change {
+        if desktop.keys.is_some() && desktop.can_change && !desktop.lacks_modes(with_modes) {
             return Some(KeysWish::Change);
         }
         desktop.asks = true;
-        Some(KeysWish::Assign(commands()))
+        desktop.with_modes = with_modes;
+        Some(KeysWish::Assign(commands(with_modes)))
+    }
+
+    /// Whether the last dialog had the command for the modes.
+    pub const fn asked_for_modes(&self) -> bool {
+        match &self.keeper {
+            Keeper::Desktop(desktop) => desktop.with_modes,
+            Keeper::Viareto | Keeper::Nobody { .. } => false,
+        }
     }
 
     /// Takes what the desktop says. `was_answered` is whether the user has
-    /// answered the dialog at an earlier start.
-    pub fn said(&mut self, said: Said, was_answered: bool) -> Option<KeysWish> {
+    /// answered the dialog at an earlier start, and `with_modes` whether it
+    /// had the command for the modes. With another list the dialog would open
+    /// again at a start.
+    pub fn said(&mut self, said: Said, was_answered: bool, with_modes: bool) -> Option<KeysWish> {
         match (said, &mut self.keeper) {
             (Said::Ready { can_change }, _) => {
                 self.keeper = Keeper::Desktop(Desktop {
                     can_change,
                     keys: None,
                     asks: was_answered,
+                    with_modes,
                     problem: None,
                 });
-                return was_answered.then(|| KeysWish::Recall(commands()));
+                return was_answered.then(|| KeysWish::Recall(commands(with_modes)));
             }
             (Said::Absent(why), _) => self.keeper = Keeper::Nobody { why, looks: false },
             (Said::Assigned(answer), Keeper::Desktop(desktop)) => {
@@ -292,12 +314,13 @@ impl Shortcuts {
 
     /// What the shell has to listen for, if that is something else than
     /// before.
-    pub fn tell(&mut self, settings: &settings::Shortcuts) -> Option<Vec<(Key, Pressed)>> {
+    pub fn tell(&mut self, settings: &Settings) -> Option<Vec<(Key, Pressed)>> {
         if !matches!(self.keeper, Keeper::Viareto) {
             return None;
         }
-        let wanted: Vec<(Command, Shortcut)> = Command::ALL
-            .into_iter()
+        let with_modes = !settings.modes.is_empty();
+        let settings = &settings.shortcuts;
+        let wanted: Vec<(Command, Shortcut)> = offered(with_modes)
             .filter_map(|command| {
                 let trial = self.trial.filter(|(of, _)| *of == command);
                 let shortcut = trial.map_or(settings.get(command), |(_, keys)| Some(keys));
@@ -349,13 +372,15 @@ impl Shortcuts {
     }
 
     /// The rows of the page.
-    pub fn describe(&self, settings: &settings::Shortcuts, platform: Platform) -> Vec<Section> {
+    pub fn describe(&self, settings: &Settings, platform: Platform) -> Vec<Section> {
+        let with_modes = !settings.modes.is_empty();
         match &self.keeper {
             Keeper::Viareto => {}
             Keeper::Nobody { why, .. } => return vec![Section::new(vec![absent(why)])],
-            Keeper::Desktop(desktop) => return vec![desktop.describe()],
+            Keeper::Desktop(desktop) => return vec![desktop.describe(with_modes)],
         }
-        let rows = Command::ALL.into_iter().map(|command| {
+        let settings = &settings.shortcuts;
+        let rows = offered(with_modes).map(|command| {
             let refused = self.refused.as_ref().filter(|(of, ..)| *of == command);
             let trial = self.trial.filter(|(of, _)| *of == command);
             let shortcut = refused
@@ -416,9 +441,13 @@ fn absent(why: &str) -> Row {
 }
 
 impl Desktop {
-    fn describe(&self) -> Section {
-        let mut rows: Vec<Row> = Command::ALL
-            .into_iter()
+    /// Whether there are modes, and the dialog has not asked for their keys.
+    const fn lacks_modes(&self, with_modes: bool) -> bool {
+        with_modes && !self.with_modes
+    }
+
+    fn describe(&self, with_modes: bool) -> Section {
+        let mut rows: Vec<Row> = offered(with_modes)
             .map(|command| {
                 let mut keys = self.keys.iter().flatten();
                 let keys = keys.find(|keys| keys.command == key(command));
@@ -435,6 +464,7 @@ impl Desktop {
             })
             .collect();
         let button = match &self.keys {
+            Some(_) if self.lacks_modes(with_modes) => Some("Choose Keys…"),
             Some(_) if self.can_change => Some("Change Keys…"),
             Some(keys) if !keys.is_empty() => None,
             _ => Some("Choose Keys…"),

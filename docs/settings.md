@@ -28,7 +28,7 @@ Removing the application or its package leaves the settings, so that a later ins
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "primary": { "type": "browser", "browser": "org.mozilla.firefox" },
   "alternative": { "type": "prompt" },
   "alternative_key": "shift",

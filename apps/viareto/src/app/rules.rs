@@ -14,6 +14,7 @@ use viareto_ui_model::{
 };
 
 use super::conditions::{Here, keys_name};
+use super::modes;
 use super::place::{self, short};
 use crate::work::Seen;
 
@@ -267,7 +268,10 @@ fn summary(rule: &Rule, destination: &str, here: Here<'_>) -> String {
         ""
     };
     let conditions = parts.join(between);
-    format!("{conditions}{except} → {}{script}", short(destination, 60))
+    let modes = modes::only_in(&rule.modes, here.local.modes);
+    let modes = modes.map_or_else(String::new, |names| format!(", only in {names}"));
+    let destination = short(destination, 60);
+    format!("{conditions}{except} → {destination}{script}{modes}")
         .trim_start()
         .to_owned()
 }
@@ -368,6 +372,11 @@ pub fn preview(
             }),
         )
     };
+    let mut import = import.clone();
+    let new_modes = import.settle(&settings.modes);
+    let mut settings = settings.clone();
+    settings.modes.extend_from_slice(&new_modes);
+    let (import, settings) = (&import, &settings);
     let here = Here::new(settings, seen, platform);
     let count = new_ones(import, settings).count();
     let items = new_ones(import, settings)
@@ -429,6 +438,18 @@ pub fn preview(
         );
     }
     let mut notes = Vec::new();
+    if !new_modes.is_empty() {
+        let names: Vec<String> = new_modes.iter().map(|mode| short(&mode.name, 60)).collect();
+        let control = Control::Value {
+            text: names.join(", "),
+            tone: Tone::Plain,
+            code: false,
+        };
+        notes.push(
+            Row::new("import-modes", "New modes", control)
+                .help("Rules of the file are limited to them. They have the browsers of the default mode until you choose others."),
+        );
+    }
     let known = import.rules.len() - count;
     if known > 0 {
         notes.push(Row::new(
@@ -497,6 +518,7 @@ mod tests {
                 taken: HeldKey::Fn,
                 no_keys: seen.keys_unknown.as_deref(),
                 no_titles: None,
+                modes: &[],
             },
         }
     }

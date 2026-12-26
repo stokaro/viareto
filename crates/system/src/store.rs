@@ -299,6 +299,7 @@ fn is_own(path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
     use viareto_core::settings::SettingsFile;
 
     fn folder() -> tempfile::TempDir {
@@ -516,7 +517,12 @@ mod tests {
         assert_eq!(store.remove_all(), Ok(Vec::new()));
         assert!(run.join("links.sock").exists());
         drop(resident);
-        assert_eq!(store.remove_all().unwrap().len(), 4);
+        let mut removed = Vec::new();
+        assert!(handover::is_soon(|| {
+            removed = store.remove_all().unwrap();
+            !removed.is_empty()
+        }));
+        assert_eq!(removed.len(), 4);
         assert!(!folder.path().join("viareto").exists());
     }
 

@@ -7,6 +7,7 @@ use regex::Regex;
 
 use super::{About, Join, Matcher, MatcherKind, Position, Rule, RuleProblem, SourceMatch};
 use crate::link::{Comparable, HostPattern, Link, TextPattern};
+use crate::modes::DEFAULT;
 use crate::ports::Availability;
 use crate::request::{Channel, Confidence, Key, Keys, Source};
 
@@ -105,10 +106,13 @@ pub struct Subject<'a> {
     keys: Availability<Keys>,
     /// In small letters.
     title: Availability<String>,
+    /// The identity of the mode in force.
+    mode: &'a str,
 }
 
 impl<'a> Subject<'a> {
-    /// A click without a held key, in a window that nobody has looked at.
+    /// A click without a held key, in a window that nobody has looked at and
+    /// in the default mode.
     pub fn new(link: &'a Link, source: &'a Source, channel: Channel) -> Subject<'a> {
         Subject {
             link: Comparable::new(link),
@@ -117,12 +121,18 @@ impl<'a> Subject<'a> {
             channel,
             keys: Availability::Available(Keys::NONE),
             title: Availability::unavailable("nobody looked at the window"),
+            mode: DEFAULT,
         }
     }
 
     #[must_use]
     pub fn with_keys(self, keys: Availability<Keys>) -> Subject<'a> {
         Subject { keys, ..self }
+    }
+
+    #[must_use]
+    pub fn in_mode(self, mode: &'a str) -> Subject<'a> {
+        Subject { mode, ..self }
     }
 
     #[must_use]
@@ -149,6 +159,8 @@ pub enum Hit {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Miss {
     Disabled,
+    /// The rule is for other modes.
+    Mode,
     /// The rule has a problem and never matches.
     Broken(String),
     /// The link arrived another way.
@@ -178,6 +190,7 @@ impl fmt::Display for Miss {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Miss::Disabled => formatter.write_str("the rule is switched off"),
+            Miss::Mode => formatter.write_str("the rule is for another mode"),
             Miss::Broken(why) => write!(formatter, "the rule cannot be used: {why}"),
             Miss::Channel => formatter.write_str("the link arrived another way"),
             Miss::Link => formatter.write_str("no matcher fits the link"),
@@ -383,6 +396,9 @@ impl Compiled {
         let rule = &self.rule;
         if !rule.enabled {
             return Err(Miss::Disabled);
+        }
+        if !rule.applies_in(subject.mode) {
+            return Err(Miss::Mode);
         }
         let wants = self
             .wants

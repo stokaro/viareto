@@ -12,6 +12,7 @@ mod default_browser;
 mod doctor;
 mod ledger;
 mod links;
+mod modes;
 mod opening;
 mod rules;
 
@@ -64,6 +65,12 @@ const WINDOW_TITLE: Opt = Opt {
     name: "--window-title",
     value: Some("TITLE"),
     about: "Act as if the window of the app had this title",
+};
+
+const MODE: Opt = Opt {
+    name: "--mode",
+    value: Some("MODE"),
+    about: "Act as if this mode was in force",
 };
 
 const APP: Opt = Opt {
@@ -171,6 +178,7 @@ const COMMANDS: &[Command] = &[
             KEYS,
             CHANNEL,
             WINDOW_TITLE,
+            MODE,
             Opt {
                 name: "--offline",
                 value: None,
@@ -217,10 +225,32 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "primary set",
         about: "Choose the primary browser",
+        details: "It becomes the one of the mode in force. With --for it is the primary browser in\n\
+                  every mode until the time is over.",
+        operands: Operands::None,
+        options: &[
+            APP,
+            PROFILE,
+            PRIVATE,
+            TO_PICKER,
+            RUNNING,
+            LAST_USED,
+            Opt {
+                name: "--for",
+                value: Some("MINUTES"),
+                about: "Return to the browser from before after this time",
+            },
+            JSON,
+        ],
+        run: opening::set_primary,
+    },
+    Command {
+        name: "primary reset",
+        about: "End a browser that was chosen with --for",
         details: "",
         operands: Operands::None,
-        options: &[APP, PROFILE, PRIVATE, TO_PICKER, RUNNING, LAST_USED, JSON],
-        run: opening::set_primary,
+        options: &[JSON],
+        run: opening::reset_primary,
     },
     Command {
         name: "alternative",
@@ -233,24 +263,79 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "alternative set",
         about: "Choose the alternative browser",
-        details: "",
+        details: "It becomes the one of the mode in force.",
         operands: Operands::None,
         options: &[APP, PROFILE, PRIVATE, TO_PICKER, RUNNING, LAST_USED, JSON],
         run: opening::set_alternative,
     },
     Command {
-        name: "focus begin",
-        about: "Choose another primary browser for a while",
-        details: "The browser from before comes back with `focus end`. From one focus to the next it\n\
-                  stays known. On macOS the Focus filter of Viareto does this.",
+        name: "mode",
+        about: "Show the mode in force",
+        details: "A mode has browsers of its own, and a rule can be limited to modes. The settings\n\
+                  make and change them.",
         operands: Operands::None,
-        options: &[APP, PROFILE, PRIVATE, TO_PICKER, RUNNING, LAST_USED, JSON],
+        options: &[JSON],
+        run: modes::show,
+    },
+    Command {
+        name: "mode list",
+        about: "List the modes",
+        details: "",
+        operands: Operands::None,
+        options: &[JSON],
+        run: modes::list,
+    },
+    Command {
+        name: "mode set",
+        about: "Switch to a mode",
+        details: "The mode is named by its name or identity. It stays until the schedule changes the\n\
+                  mode the next time.",
+        operands: Operands::One("MODE"),
+        options: &[JSON],
+        run: modes::set,
+    },
+    Command {
+        name: "mode next",
+        about: "Switch to the mode after the one in force",
+        details: "",
+        operands: Operands::None,
+        options: &[JSON],
+        run: modes::next,
+    },
+    Command {
+        name: "mode reset",
+        about: "Leave the mode to the schedule again",
+        details: "Without a schedule the default mode is in force.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: modes::reset,
+    },
+    Command {
+        name: "focus begin",
+        about: "Choose another primary browser or a mode for a while",
+        details: "The browser and the mode from before come back with `focus end`. From one focus to\n\
+                  the next they stay known. On macOS the Focus filter of Viareto does this.",
+        operands: Operands::None,
+        options: &[
+            APP,
+            PROFILE,
+            PRIVATE,
+            TO_PICKER,
+            RUNNING,
+            LAST_USED,
+            Opt {
+                name: "--mode",
+                value: Some("MODE"),
+                about: "Switch to this mode",
+            },
+            JSON,
+        ],
         run: opening::begin_focus,
     },
     Command {
         name: "focus end",
-        about: "Return to the primary browser from before the focus",
-        details: "A primary browser that you have chosen since then stays.",
+        about: "Return to the browser and the mode from before the focus",
+        details: "What you have chosen since then stays.",
         operands: Operands::None,
         options: &[JSON],
         run: opening::end_focus,
@@ -295,7 +380,7 @@ const COMMANDS: &[Command] = &[
         details: "The link is compared as it is written here. `route` also applies the steps before\n\
                   the rules.",
         operands: Operands::One("LINK"),
-        options: &[SOURCE, KEYS, CHANNEL, WINDOW_TITLE, JSON],
+        options: &[SOURCE, KEYS, CHANNEL, WINDOW_TITLE, MODE, JSON],
         run: links::test_rules,
     },
     Command {

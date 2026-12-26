@@ -2,15 +2,18 @@
 //! browser. None of it runs on the thread of the windows.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use viareto_core::checks::{self, Finding, Patient};
 use viareto_core::copied;
 use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
+use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Guesses, HeldKeys, NextStep,
     Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess, Trials,
+    Zone,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
@@ -79,6 +82,7 @@ impl Routed {
 
 fn router<'a>(
     settings: &'a Settings,
+    now: &'a InForce<'a>,
     rules: &'a Rules,
     ports: Ports<'a>,
     platform: Platform,
@@ -86,6 +90,7 @@ fn router<'a>(
 ) -> Router<'a> {
     Router {
         settings,
+        now,
         rules,
         ports,
         platform,
@@ -98,6 +103,7 @@ fn router<'a>(
 pub fn route(
     arrival: Arrival,
     settings: &Settings,
+    now: &InForce<'_>,
     ports: Ports<'_>,
     platform: Platform,
     listener: Option<&dyn Listener>,
@@ -119,7 +125,7 @@ pub fn route(
         }
     }
     let rules = Rules::compile(&settings.rules);
-    let router = router(settings, &rules, ports, platform, listener);
+    let router = router(settings, now, &rules, ports, platform, listener);
     let mut send = |channel, links: Vec<Link>, force| {
         let mut request = Request::new(channel, links);
         request.keys = arrival.keys.clone();
@@ -163,12 +169,13 @@ pub fn answer(
     question: Question,
     chosen: Option<(&Target, OpenOptions)>,
     settings: &Settings,
+    now: &InForce<'_>,
     ports: Ports<'_>,
     platform: Platform,
     listener: Option<&dyn Listener>,
 ) -> Routed {
     let rules = Rules::compile(&settings.rules);
-    let router = router(settings, &rules, ports, platform, listener);
+    let router = router(settings, now, &rules, ports, platform, listener);
     let report = match chosen {
         Some((target, options)) => router.answer(question, target, options),
         None => router.open_without_picker(question),
@@ -258,6 +265,8 @@ pub enum Job {
     WriteRules {
         path: PathBuf,
         rules: Vec<Rule>,
+        /// The modes that rules can be limited to.
+        modes: Vec<Mode>,
     },
 }
 
@@ -344,6 +353,8 @@ pub struct Seen {
     pub titles: TitleAccess,
     /// How often the app of a click is only a guess.
     pub guesses: Guesses,
+    /// Whether the system has focus sessions that Viareto can see.
+    pub has_focus_sessions: bool,
     pub problem: Option<String>,
 }
 
@@ -377,6 +388,9 @@ pub struct Desk<'a> {
     pub surroundings: &'a dyn Surroundings,
     pub trials: &'a dyn Trials,
     pub platform: Platform,
+    /// The moment of the job, which decides about the mode.
+    pub now: SystemTime,
+    pub zone: &'a dyn Zone,
     /// Gets what happens to the links of a job that is logged.
     pub listener: &'a dyn Listener,
 }
@@ -414,6 +428,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             Outcome::Routed(route(
                 arrival,
                 &settings,
+                &settings.in_force(desk.now, desk.zone),
                 desk.ports,
                 desk.platform,
                 listener(logged),
@@ -430,6 +445,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 question,
                 chosen,
                 &settings,
+                &settings.in_force(desk.now, desk.zone),
                 desk.ports,
                 desk.platform,
                 listener(logged),
@@ -458,6 +474,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             Outcome::Routed(route(
                 arrival,
                 &settings,
+                &settings.in_force(desk.now, desk.zone),
                 desk.ports,
                 desk.platform,
                 listener(logged),
@@ -536,9 +553,9 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             desk.trials,
         )),
         Job::ReadRules(path) => Outcome::RulesRead(read_rules(&path, desk.files)),
-        Job::WriteRules { path, rules } => Outcome::RulesWritten(
+        Job::WriteRules { path, rules, modes } => Outcome::RulesWritten(
             desk.files
-                .write(&path, &file::write(&rules, Some(desk.platform)))
+                .write(&path, &file::write(&rules, &modes, Some(desk.platform)))
                 .map_err(|error| format!("{} was not written: {error}.", path.display())),
         ),
     }
@@ -607,6 +624,10 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         },
         titles: desk.ports.titles.access(),
         guesses: desk.source_apps.guesses(),
+        has_focus_sessions: matches!(
+            desk.ports.session.focus_session(),
+            Availability::Available(_)
+        ),
         problem,
     }
 }

@@ -37,6 +37,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::Browser => "globe",
         Symbol::App => "app.dashed",
         Symbol::Rule => "arrow.triangle.branch",
+        Symbol::Mode => "briefcase",
         Symbol::Script => "curlybraces",
         Symbol::Link => "link",
         Symbol::Keyboard => "keyboard",

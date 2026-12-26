@@ -87,6 +87,8 @@ pub enum Control {
         chosen: Option<Key>,
     },
     Text(TextField),
+    /// A time of day. The shell writes it the way the user does.
+    Time(Time),
     /// Text to read and copy.
     Value {
         text: String,
@@ -135,6 +137,14 @@ pub enum TextKind {
     /// Several lines in a font with fixed widths, without automatic changes
     /// such as curly quotes.
     Code(Size),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Time {
+    /// From 0 to 23.
+    pub hour: u8,
+    /// From 0 to 59.
+    pub minute: u8,
 }
 
 /// A field that takes the next combination of keys.
@@ -284,10 +294,13 @@ impl Section {
 
     /// Whether the label of this row has to stand above it. A list has no
     /// other place for it. The title of the section or of the page says what
-    /// a list is that comes first.
+    /// a list is that comes first, and no title is there twice.
     pub fn has_label_above(&self, at: usize) -> bool {
-        let row = self.rows.get(at);
-        at > 0 && row.is_some_and(|row| matches!(row.control, Control::Items(_)))
+        self.rows.get(at).is_some_and(|row| {
+            at > 0
+                && matches!(row.control, Control::Items(_))
+                && self.title.as_ref() != Some(&row.label)
+        })
     }
 }
 

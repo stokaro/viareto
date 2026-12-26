@@ -29,7 +29,7 @@ use super::conditions::{self, Condition, Doubts, Here};
 use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, apps_of};
-use super::several;
+use super::{modes, several};
 use crate::work::{Asker, Seen};
 
 const NAME: &str = "name";
@@ -146,6 +146,8 @@ struct Draft {
     new_window: bool,
     quiet: bool,
     position: Position,
+    /// The modes that the rule is limited to.
+    modes: Vec<String>,
     script: Option<String>,
     /// The rule that this one goes above, with the position it had before.
     above: Option<(String, Position)>,
@@ -209,6 +211,7 @@ impl Editor {
             new_window: rule.new_window,
             quiet: rule.quiet,
             position: rule.position,
+            modes: rule.modes.clone(),
             script: rule.script.clone(),
             above: None,
             conditions,
@@ -380,6 +383,7 @@ impl Editor {
             new_window: draft.new_window && takes.new_window,
             quiet: draft.quiet,
             position: draft.position,
+            modes: draft.modes.clone(),
             script: draft.script.clone(),
             ..self.rule.clone()
         }
@@ -424,14 +428,15 @@ impl Editor {
         let (rules, id) = self.saved(result, settings);
         let here = self.here(settings, seen);
         let findings = review_one(&rules, &id, here.local);
-        let sections = vec![
+        let mut sections = vec![
             self.what(settings, seen, &problems),
             self.conditions(&problems, &findings, &rules, here),
             self.apps_section(seen, platform),
             self.exceptions(&problems, &findings, here),
-            self.options(settings, seen),
-            self.test(here),
         ];
+        sections.extend(modes::limits(&self.draft.modes, settings));
+        sections.push(self.options(settings, seen));
+        sections.push(self.test(here));
         let page = Page::new("rule", "Rule", sections);
         let form = Form {
             title: if self.rule.id.is_empty() {
@@ -502,7 +507,7 @@ impl Editor {
         Section::new(rows)
     }
 
-    fn here<'a>(&self, settings: &Settings, seen: &'a Seen) -> Here<'a> {
+    fn here<'a>(&self, settings: &'a Settings, seen: &'a Seen) -> Here<'a> {
         Here::new(settings, seen, self.platform)
     }
 
@@ -1059,7 +1064,10 @@ impl Editor {
                 automation::ALLOW => self.run(|runs| runs.confirmed = *on),
                 NEW_WINDOW => self.draft.new_window = *on,
                 NOTICE => self.draft.quiet = !*on,
-                _ => {}
+                _ => {
+                    let limited = modes::limited(key, *on, &self.draft.modes, settings);
+                    self.draft.modes = limited.unwrap_or_else(|| self.draft.modes.clone());
+                }
             },
             Change::Selected(keys) => match key.as_str() {
                 MATCHERS => self.selected_conditions.clone_from(keys),
@@ -1302,7 +1310,7 @@ impl Editor {
 /// A new rule starts with a browser that is not the primary one, because
 /// links go to that one without a rule.
 fn first_target(settings: &Settings, seen: &Seen) -> Target {
-    let primary = place::primary(settings, &seen.browsers);
+    let primary = place::primary(settings, settings.primary.as_ref(), &seen.browsers);
     let shown = choice::shown(settings, &seen.browsers);
     shown
         .iter()

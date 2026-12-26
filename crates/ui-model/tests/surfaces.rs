@@ -5,7 +5,7 @@
 
 use viareto_ui_model::{
     Accepts, Action, Button, ButtonRole, Change, Content, Control, Dialog, Event, Form, Frame,
-    Item, Items, Key, Modifier, Page, Problem, Refused, Row, Screen, Section, Surface, audit,
+    Item, Items, Key, Modifier, Page, Problem, Refused, Row, Screen, Section, Surface, Time, audit,
     samples,
 };
 
@@ -32,6 +32,10 @@ fn change_for(accepts: Accepts<'_>) -> Option<Change> {
         Accepts::Press => Change::Pressed(vec![Modifier::Alt]),
         Accepts::Switch => Change::Switched(true),
         Accepts::Text => Change::Typed("text".into()),
+        Accepts::Time => Change::Timed(Time {
+            hour: 23,
+            minute: 59,
+        }),
         Accepts::Choice(options) => {
             let option = options.iter().find(|option| option.enabled);
             Change::Chosen(option?.key.clone())

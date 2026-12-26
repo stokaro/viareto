@@ -427,6 +427,10 @@ pub trait Session {
     /// the last one first. Only the application that stays running knows it,
     /// and only on a system that tells which app comes to the front.
     fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>>;
+
+    /// Whether a focus session is on, a time in which the user does not want
+    /// to be disturbed. Only Windows has them.
+    fn focus_session(&self) -> Availability<bool>;
 }
 
 /// The system's clipboard.
@@ -618,6 +622,22 @@ pub trait Calendar {
 
     /// The time of day to the minute, such as "10:02", or to the second.
     fn time(&self, at: SystemTime, with_seconds: bool) -> String;
+}
+
+/// The time zone of the user.
+pub trait Zone {
+    /// How many seconds the clocks of the user are ahead of UTC at this second
+    /// since 1970.
+    fn offset(&self, second: i64) -> i64;
+}
+
+/// The zone for a system that cannot tell its own.
+pub struct Utc;
+
+impl Zone for Utc {
+    fn offset(&self, _: i64) -> i64 {
+        0
+    }
 }
 
 /// The clock of the process.

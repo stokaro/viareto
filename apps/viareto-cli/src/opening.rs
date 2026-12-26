@@ -1,12 +1,13 @@
 //! `open`, `start`, `primary` and `alternative`: what the menus of the
 //! application do.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use viareto_core::feature::Platform;
 use viareto_core::history;
 use viareto_core::link::{Link, LinkError};
+use viareto_core::modes::from_millis;
 use viareto_core::named::{Named, NotFound};
 use viareto_core::ports::{Catalog as _, Place, Ports, ProcessClock};
 use viareto_core::request::{Channel, Force, Request, Source};
@@ -19,7 +20,7 @@ use viareto_system::handover::{self, Click, Sent};
 use viareto_system::{System, Web};
 
 use crate::args::{Failure, Outcome, Parsed};
-use crate::{SCHEMA_VERSION, configuration, pretty};
+use crate::{SCHEMA_VERSION, configuration, modes, pretty};
 
 impl From<NotFound> for Failure {
     fn from(why: NotFound) -> Failure {
@@ -63,8 +64,10 @@ fn with_router<T>(
 ) -> T {
     let system = System::default();
     let rules = Rules::compile(&settings.rules);
+    let now = settings.in_force(SystemTime::now(), &system);
     let router = Router {
         settings,
+        now: &now,
         rules: &rules,
         ports: Ports {
             catalog: &system,
@@ -282,7 +285,7 @@ pub fn start(arguments: &Parsed) -> Outcome {
         let started = if let Some(named) = named {
             router.start_in(named.find(&settings, system, platform)?.1)
         } else if alternative {
-            router.start_in(alternative_place(router, &settings)?)
+            router.start_in(alternative_place(router)?)
         } else {
             router.start()
         };
@@ -299,8 +302,8 @@ pub fn start(arguments: &Parsed) -> Outcome {
     })
 }
 
-fn alternative_place(router: &Router<'_>, settings: &Settings) -> Result<Place, Failure> {
-    let destination = router.destination(&settings.alternative);
+fn alternative_place(router: &Router<'_>) -> Result<Place, Failure> {
+    let destination = router.destination(router.now.alternative);
     match destination.map_err(Failure::NotFound)? {
         Destination::Place { place } => Ok(place),
         other => Err(Failure::NotFound(format!(
@@ -334,17 +337,41 @@ pub fn set_alternative(arguments: &Parsed) -> Outcome {
 }
 
 fn set(which: Which, arguments: &Parsed) -> Outcome {
-    let target = browser(which, arguments)?;
-    configuration::change(|settings| match which {
-        Which::Primary => settings.primary = Some(target),
-        Which::Alternative => settings.alternative = target,
+    let minutes = arguments.value("--for").map(minutes).transpose()?;
+    let target = browser(which, arguments)?.ok_or_else(no_browser)?;
+    let (now, zone) = (SystemTime::now(), System::default());
+    configuration::change(|settings| match (which, minutes) {
+        (Which::Primary, Some(minutes)) => settings.lend(target, now + minutes),
+        (Which::Primary, None) => settings.choose_primary(target, now, &zone),
+        (Which::Alternative, _) => settings.choose_alternative(target, now, &zone),
     })?;
     show(which, arguments)
 }
 
+/// The value of `--for`, up to a day.
+fn minutes(text: &str) -> Result<Duration, Failure> {
+    let minutes = text
+        .parse()
+        .ok()
+        .filter(|minutes| (1..=1440).contains(minutes));
+    let minutes = minutes.map(Duration::from_mins);
+    minutes
+        .ok_or_else(|| Failure::Usage(format!("{text} is not a number of minutes from 1 to 1440")))
+}
+
+pub fn reset_primary(arguments: &Parsed) -> Outcome {
+    configuration::change(|settings| settings.for_now = None)?;
+    show(Which::Primary, arguments)
+}
+
 pub fn begin_focus(arguments: &Parsed) -> Outcome {
     let target = browser(Which::Primary, arguments)?;
-    configuration::change(|settings| settings.begin_focus(target))?;
+    let mode = match arguments.value("--mode") {
+        Some(name) => Some(modes::find(&configuration::read()?, name)?),
+        None if target.is_none() => return Err(no_browser()),
+        None => None,
+    };
+    configuration::change(|settings| settings.begin_focus(target, mode))?;
     show(Which::Primary, arguments)
 }
 
@@ -360,8 +387,12 @@ const OTHERS: [(&str, Option<Way>); 3] = [
     ("--last-used", Some(Way::LastUsed)),
 ];
 
-/// The destination that the options name.
-fn browser(which: Which, arguments: &Parsed) -> Result<Target, Failure> {
+fn no_browser() -> Failure {
+    Failure::Usage("--app, --prompt, --running or --last-used is missing".to_owned())
+}
+
+/// The destination that the options name, if they name any.
+fn browser(which: Which, arguments: &Parsed) -> Result<Option<Target>, Failure> {
     let named = named(arguments)?;
     let mut others = OTHERS.iter().filter(|(option, _)| arguments.has(option));
     let other = others.next();
@@ -374,17 +405,15 @@ fn browser(which: Which, arguments: &Parsed) -> Result<Target, Failure> {
         let why = format!("{option} and {second} exclude each other");
         return Err(Failure::Usage(why));
     }
-    Ok(match (named, other) {
-        (None, None) => {
-            let why = "--app, --prompt, --running or --last-used is missing";
-            return Err(Failure::Usage(why.to_owned()));
-        }
+    Ok(Some(match (named, other) {
+        (None, None) => return Ok(None),
         (_, Some((_, None))) => Target::Prompt,
         (_, Some((_, Some(way)))) => {
             let settings = configuration::read()?;
+            let now = settings.in_force(SystemTime::now(), &System::default());
             let (old, is_primary) = match which {
-                Which::Primary => (settings.primary.as_ref(), true),
-                Which::Alternative => (Some(&settings.alternative), false),
+                Which::Primary => (now.primary, true),
+                Which::Alternative => (Some(now.alternative), false),
             };
             way.after(old, is_primary, &[])
         }
@@ -398,16 +427,19 @@ fn browser(which: Which, arguments: &Parsed) -> Result<Target, Failure> {
             }
             target
         }
-    })
+    }))
 }
 
 fn show(which: Which, arguments: &Parsed) -> Outcome {
     let settings = configuration::read()?;
-    let target = match which {
-        Which::Primary => settings.primary.as_ref(),
-        Which::Alternative => Some(&settings.alternative),
-    };
     let system = System::default();
+    let at = SystemTime::now();
+    let now = settings.in_force(at, &system);
+    let for_now = settings.for_now(at);
+    let target = match which {
+        Which::Primary => now.primary,
+        Which::Alternative => Some(now.alternative),
+    };
     // A list that cannot be read makes every browser look gone, and then the
     // stored name has to do.
     let browsers = system.browsers().unwrap_or_default();
@@ -425,10 +457,16 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
             "name": name,
             "problem": problem,
         });
+        if !settings.modes.is_empty() {
+            document["mode"] = modes::entry(&now.mode);
+        }
         match which {
             Which::Primary => {
-                if let Some(focus) = settings.focus() {
-                    document["focus"] = json!({ "before": focus.before });
+                if settings.lent().is_some() {
+                    document["focus"] = json!({ "before": now.own });
+                }
+                if let Some(for_now) = for_now {
+                    document["until"] = json!(for_now.until);
                 }
             }
             Which::Alternative => document["key"] = json!(key),
@@ -458,8 +496,17 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
         };
         text.push_str(&format!("\nWhen none of them applies: {otherwise}."));
     }
-    if matches!(which, Which::Primary) && settings.focus().is_some() {
-        text.push_str("\nThis lasts until the focus ends.");
+    if matches!(which, Which::Primary) {
+        if let Some(for_now) = for_now {
+            let until = modes::moment(from_millis(for_now.until), at, &system);
+            text.push_str(&format!("\nThis lasts until {until}."));
+        } else if settings.lent().is_some() {
+            text.push_str("\nThis lasts until the focus ends.");
+        }
+    }
+    if !settings.modes.is_empty() {
+        text.push('\n');
+        text.push_str(&modes::sentence(&now.mode, at, &system));
     }
     if let Some(problem) = problem {
         text.push_str(&format!("\nIt cannot be used: {problem}."));

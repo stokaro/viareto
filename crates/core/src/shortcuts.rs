@@ -184,13 +184,16 @@ pub enum Command {
     OpenCopied,
     /// The same, as if the key for the alternative browser was held.
     OpenCopiedAlternative,
+    /// Switches to the mode after the one in force.
+    NextMode,
 }
 
 impl Command {
-    pub const ALL: [Command; 3] = [
+    pub const ALL: [Command; 4] = [
         Command::OpenMenu,
         Command::OpenCopied,
         Command::OpenCopiedAlternative,
+        Command::NextMode,
     ];
 }
 

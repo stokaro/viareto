@@ -1,5 +1,8 @@
+use std::time::UNIX_EPOCH;
+
 use super::*;
 use crate::named::NotFound;
+use crate::ports::Utc;
 use crate::ports::fake::{FakeSystem, app, browser, profile};
 use crate::request::{Channel, Request};
 use crate::target::{Family, ProfilesUnknown};
@@ -407,8 +410,10 @@ fn a_request_goes_where_the_command_says() {
     let system = system();
     let rules = crate::rules::Rules::compile(&[]);
     let settings = Settings::default();
+    let now = settings.in_force(UNIX_EPOCH, &Utc);
     let router = crate::route::Router {
         settings: &settings,
+        now: &now,
         rules: &rules,
         ports: system.ports(),
         platform: Platform::Macos,

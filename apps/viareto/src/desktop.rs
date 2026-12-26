@@ -10,9 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
-#[cfg(target_os = "linux")]
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
@@ -149,9 +147,18 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     inbox.listen(resident);
     watch_role(sender.clone());
     viareto_system::watch_front();
+    let watcher = sender.clone();
+    viareto_system::watch_focus_sessions(move |is_on| {
+        let _ = watcher.send(Message::FocusSession(is_on));
+    });
     thread::spawn(move || {
         serve(
-            App::new(store.clone(), Box::new(calendar()), platform),
+            App::new(
+                store.clone(),
+                Box::new(calendar()),
+                Box::new(System::default()),
+                platform,
+            ),
             &store,
             platform,
             &shell,
@@ -297,6 +304,13 @@ fn serve<S: Shell>(
                     thread::spawn(move || {
                         thread::sleep(GATHER);
                         let _ = sender.send(Message::Gathered);
+                    });
+                }
+                Effect::Tick(number, wait) => {
+                    let sender = sender.clone();
+                    thread::spawn(move || {
+                        thread::sleep(wait);
+                        let _ = sender.send(Message::Ticked(number));
                     });
                 }
                 Effect::Tidy(options) => tidier.set(options),
@@ -521,6 +535,8 @@ fn run(
         surroundings: &surroundings,
         trials: &surroundings,
         platform,
+        now: SystemTime::now(),
+        zone: system,
         listener: reports,
     };
     work::run(job, desk)
