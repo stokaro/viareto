@@ -39,14 +39,14 @@ swiftc -o send send.swift 2>&1 | grep error
 link() { : > "$log"; ./send "https://$1/"; }
 opened() { sleep 2; echo "  opened: $(cat "$log" | tr '\n' ' ')"; }
 set_to row false; $CLI browsers | head -8
-echo "== a double click, then a click"; ./hand at 700 420; link a.example; ./hand picker wait 120 click open; shot row; opened; ./hand wait 900 click open; opened
-echo "== the pointer goes to the second one"; ./hand at 700 420; link b.example; ./hand picker wait 700 by 82 2; shot second; ./hand click open; opened
+echo "== a double click, then a click"; ./hand at 150 420; link a.example; ./hand picker wait 120 click open; shot row; opened; ./hand wait 900 click open; opened
+echo "== the pointer goes to the second one"; ./hand at 150 420; link b.example; ./hand picker wait 700 by 82 2; shot second; ./hand click open; opened
 echo "== the edge of the screen"; ./hand at 1 420; link c.example; ./hand picker wait 600; shot edge; ./hand key 53 open; opened
-echo "== typing in the row"; ./hand at 700 420; link d.example; ./hand picker wait 300 type b wait 500; shot typed; ./hand type "eta" wait 300; shot typed; ./hand key 36 wait 300 open; opened
+echo "== typing in the row"; ./hand at 150 420; link d.example; ./hand picker wait 300 type b wait 500; shot typed; ./hand type "eta" wait 300; shot typed; ./hand key 36 wait 300 open; opened
 echo "== typing and Return at once"; link e.example; ./hand picker wait 300 type beta key 36 wait 500 open; opened
 echo "== the letter of the user"; link f.example; ./hand picker wait 300 type q wait 300 open; opened
 echo "== the check box and a second link"; link g.example; ./hand picker wait 300; ./ax Viareto list | head -40; ./ax Viareto press "Always use my choice for g.example"; ./hand type 2 wait 300 open; opened; link g.example; ./hand wait 1500 open; opened; $CLI rules list 2>/dev/null | head -5
-echo "== the list with the last choice"; set_to list true; ./hand at 700 420; link h.example; ./hand picker wait 500; shot list; ./hand type 2 wait 300 open; opened; link h.example; ./hand picker wait 600; shot list-last; ./hand click open; opened; grep -o '"chosen".*' "$D/memory.json"
+echo "== the list with the last choice"; set_to list true; ./hand at 150 420; link h.example; ./hand picker wait 500; shot list; ./hand type 2 wait 300 open; opened; link h.example; ./hand picker wait 600; shot list-last; ./hand click open; opened; grep -o '"chosen".*' "$D/memory.json"
 echo "== in the list with a text"; link i.example; ./hand picker wait 300 type alp wait 500; shot list-typed; ./ax Viareto list | grep -v "AXButton" | head -20; ./hand key 53 wait 400 open key 53 wait 300 open; opened
-echo "== a link that nobody asked for"; ./hand at 700 420; : > "$log"; open -g -a $APP "https://j.example/"; ./hand picker wait 500; shot quiet; ./hand type 1 wait 300 open; opened
+echo "== a link that nobody asked for"; ./hand at 150 420; : > "$log"; open -g -a $APP "https://j.example/"; ./hand picker wait 500; shot quiet; ./hand type 1 wait 300 open; opened
 true
