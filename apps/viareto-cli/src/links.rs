@@ -2,6 +2,7 @@
 //! without opening it.
 
 use std::fmt::Write as _;
+use std::time::SystemTime;
 
 use serde_json::{Value, json};
 use viareto_core::choice;
@@ -21,7 +22,7 @@ use viareto_system::{System, Web};
 
 use crate::args::{Failure, Outcome, Parsed};
 use crate::opening::platform;
-use crate::{SCHEMA_VERSION, configuration, pretty};
+use crate::{SCHEMA_VERSION, configuration, modes, pretty};
 
 fn link(text: &str) -> Result<Link, Failure> {
     Link::from_argument(text).map_err(|error| Failure::Failed(format!("{text}: {error}")))
@@ -105,10 +106,13 @@ pub fn route(arguments: &Parsed) -> Outcome {
     if arguments.has("--offline") {
         settings.links.expand = false;
     }
+    modes::act_as(arguments, &mut settings, &system)?;
+    let now = settings.in_force(SystemTime::now(), &system);
     let rules = Rules::compile(&settings.rules);
     let events = Recorder::default();
     let router = Router {
         settings: &settings,
+        now: &now,
         rules: &rules,
         ports: Ports {
             catalog: &system,
@@ -153,6 +157,9 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
                     let _ = write!(text, " ({how})");
                 }
                 let _ = write!(text, ": {after}");
+            }
+            EventKind::InMode { name, .. } => {
+                let _ = write!(text, "\n  in the mode {name}");
             }
             EventKind::Console { line, .. } => {
                 let _ = write!(text, "\n  console: {line}");
@@ -200,10 +207,14 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
 
 pub fn test_rules(arguments: &Parsed) -> Outcome {
     let link = link(&arguments.operands[0])?;
-    let source = source(arguments, &System::default());
-    let settings = configuration::read()?;
+    let system = System::default();
+    let source = source(arguments, &system);
+    let mut settings = configuration::read()?;
+    modes::act_as(arguments, &mut settings, &system)?;
+    let mode = settings.current_mode(SystemTime::now(), &system);
     let rules = Rules::compile(&settings.rules);
     let subject = Subject::new(&link, &source, channel(arguments, Channel::Click)?)
+        .in_mode(&mode.id)
         .with_keys(Availability::Available(keys(arguments)?))
         .with_title(NamedTitle::of(arguments).0);
     let mut tested: Vec<(&Rule, Result<Hit, Miss>)> = Vec::new();

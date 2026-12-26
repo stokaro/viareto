@@ -223,6 +223,19 @@ impl Probe {
             .is_some_and(|line| line.act(Way::Select).is_ok())
     }
 
+    /// Opens the lists of a field for a time. The button is a part of it.
+    pub fn open_time(&self, surface: Surface, key: &str) -> bool {
+        let Some(field) = self.find(surface, key) else {
+            return false;
+        };
+        let parts = std::iter::once(field.clone()).chain(self.reader.children(&field));
+        let is_open = parts
+            .into_iter()
+            .any(|part| part.focus().is_ok() && part.act(Way::Press).is_ok());
+        self.wait(Duration::from_millis(500));
+        is_open
+    }
+
     /// The first element of all windows for which this is so. A menu and a
     /// list of options need a moment to open.
     fn anywhere(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {

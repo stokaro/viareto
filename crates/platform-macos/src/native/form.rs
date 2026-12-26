@@ -9,7 +9,9 @@ use objc2_app_kit::{
     NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize};
-use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, TextKind, Tone};
+use viareto_ui_model::{
+    Button, Control, Items, Key, Row, Section, TextField, TextKind, Time, Tone,
+};
 
 use super::controls::{self, Late, button, column, control, find, heading, label, note, row};
 use super::text;
@@ -50,6 +52,7 @@ pub fn forget(row: &mut Row) {
         Control::Switch(on) => *on = false,
         Control::Choice { chosen, .. } => *chosen = None,
         Control::Text(TextField { text, .. }) => text.clear(),
+        Control::Time(time) => *time = Time::default(),
         Control::Value { text, tone, .. } => {
             text.clear();
             *tone = Tone::Plain;
@@ -92,8 +95,8 @@ pub fn view(
         if let Some(title) = &section.title {
             whole(&grid, &heading(title, mtm), NSGridCellPlacement::Leading);
         }
-        for row in &section.rows {
-            add(&grid, row, has_labels(section), mtm);
+        for at in 0..section.rows.len() {
+            add(&grid, section, at, mtm);
         }
         if let Some(explanation) = &section.note {
             let explanation = note(explanation, Tone::Secondary, mtm);
@@ -184,15 +187,15 @@ pub fn grow(root: &NSView, old: &[Section], new: &[Section], mtm: MainThreadMark
         return false;
     }
     let mut start = long.clone();
-    let added = start.rows.split_off(count);
+    start.rows.truncate(count);
     if start != *short || has_labels(short) != has_labels(long) {
         return false;
     }
     let Some(grid) = grid_of(root) else {
         return false;
     };
-    for row in &added {
-        add(&grid, row, has_labels(long), mtm);
+    for at in count..long.rows.len() {
+        add(&grid, long, at, mtm);
     }
     fit_names(&grid, &new, mtm);
     true
@@ -402,7 +405,11 @@ fn name_of(row: &Row, mtm: MainThreadMarker) -> Retained<NSTextField> {
     label(&format!("{}{end}", row.label), mtm)
 }
 
-fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {
+fn add(grid: &NSGridView, section: &Section, at: usize, mtm: MainThreadMarker) {
+    let row = &section.rows[at];
+    if section.has_label_above(at) {
+        whole(grid, &name_of(row, mtm), NSGridCellPlacement::Leading);
+    }
     let view = control(&row.key, &row.label, &row.label, &row.control, mtm);
     let stack = column(&[&view], 4.0, mtm);
     let indent = if matches!(row.control, Control::Switch(_)) {
@@ -420,7 +427,7 @@ fn add(grid: &NSGridView, row: &Row, has_labels: bool, mtm: MainThreadMarker) {
             whole(grid, &stack, NSGridCellPlacement::Leading);
         }
         // A check box has its label itself, and the buttons say what they do.
-        Control::Switch(_) | Control::Buttons(_) if !has_labels => {
+        Control::Switch(_) | Control::Buttons(_) if !has_labels(section) => {
             whole(grid, &stack, NSGridCellPlacement::Leading);
         }
         Control::Switch(_) => {

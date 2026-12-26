@@ -204,7 +204,7 @@ impl<S: Store> App<S> {
             &self.waiting,
             is_awaited,
             self.file.settings(),
-            &*self.calendar,
+            self.moment(),
             self.platform,
         ))
     }
@@ -264,7 +264,7 @@ impl<S: Store> App<S> {
             &List::default(),
             true,
             settings,
-            &*self.calendar,
+            self.moment(),
             self.platform,
         );
         self.effects.push(Effect::Prepare(Box::new(picker)));

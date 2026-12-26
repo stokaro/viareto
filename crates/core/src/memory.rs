@@ -25,6 +25,9 @@ pub struct Memory {
     /// The user has answered the dialog of a desktop that assigns the keys of
     /// the shortcuts, so it gives them again without a question.
     pub answered_for_keys: bool,
+    /// That dialog had the command for the modes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub answered_for_modes: bool,
     /// Which links came to Viareto, and who had them before.
     pub roles: Roles,
     /// The width and the height of a window by its name, where the system does

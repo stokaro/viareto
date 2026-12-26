@@ -26,7 +26,7 @@ mod mac {
     use viareto_ui_model::{
         Action, Button, ButtonRole, Change, Content, Control, Dialog, Entry, Event, Form, Items,
         KeyName, Listened, Modifier, Origin, Picker, Piece, Row, Screen, Section, Sender, Sheet,
-        Shell as _, Shortcut, Signal, Surface, Taken, TextField, samples,
+        Shell as _, Shortcut, Signal, Surface, Taken, TextField, Time, samples,
     };
 
     const RETURN: u16 = 36;
@@ -734,6 +734,28 @@ mod mac {
         assert!(bench.lines().contains(&line), "{:#?}", bench.lines());
     }
 
+    fn a_time_is_changed(bench: &mut Bench) {
+        let time = |hour, minute| Time { hour, minute };
+        let show = |form: &mut Form, time| row(form, "unwrap").control = Control::Time(time);
+        let line = |text: &str| format!("Take links out of redirect pages = {text}");
+        bench.settings("links", |form| show(form, time(0, 0)));
+        assert!(
+            bench.lines().contains(&line("00:00")),
+            "{:#?}",
+            bench.lines()
+        );
+        bench.update(|form| show(form, time(9, 5)), None);
+        assert!(
+            bench.lines().contains(&line("09:05")),
+            "{:#?}",
+            bench.lines()
+        );
+        assert_eq!(bench.changes(), [], "drawing is not using");
+        assert!(bench.probe.set_time(SETTINGS, "unwrap", time(23, 59)));
+        let timed = Change::Timed(time(23, 59));
+        assert_eq!(bench.changes(), change("unwrap", timed));
+    }
+
     fn a_list_is_ordered_by_mouse_and_keyboard(bench: &mut Bench) {
         const UP: u16 = 126;
         const DOWN: u16 = 125;
@@ -777,6 +799,14 @@ mod mac {
     }
 
     fn lines_are_removed_from_a_list(bench: &mut Bench) {
+        // A list that comes first is named by its title.
+        bench.settings("browsers", |_| {});
+        let lines = bench.lines();
+        assert!(
+            lines.contains(&"Alternative browsers:".to_owned()),
+            "{lines:#?}"
+        );
+        assert!(!lines.contains(&"Shown browsers:".to_owned()), "{lines:#?}");
         bench.settings("links", |_| {});
         assert!(bench.lines().contains(&"(Remove) (disabled)".to_owned()));
         assert!(bench.probe.select_line(SETTINGS, "expand-hosts", 0));
@@ -867,15 +897,21 @@ mod mac {
                 .filter(|row| !matches!(row.control, Control::Buttons(_) | Control::Note { .. }))
                 .map(|row| row.key.as_str())
                 .collect();
-            let (areas, [width, height]) = bench.probe.areas(SETTINGS, &keys);
-            assert_eq!(areas.len(), keys.len(), "{keys:?}");
-            for (key, [x, y, w, h]) in keys.iter().zip(&areas) {
-                assert!(
-                    *x >= 20.0 && *y >= 10.0 && *w > 10.0 && *h > 10.0,
-                    "{key}: {areas:?}"
-                );
-                assert!(x + w <= width - 20.0 && y + h <= height - 10.0, "{key}");
+            // A page that is higher than the screen scrolls.
+            let mut hidden = keys.clone();
+            for down in [0.0, 10_000.0] {
+                bench.probe.scroll(SETTINGS, down);
+                let (areas, [width, height]) = bench.probe.areas(SETTINGS, &keys);
+                assert_eq!(areas.len(), keys.len(), "{keys:?}");
+                for (key, [x, y, w, h]) in keys.iter().zip(&areas) {
+                    assert!(*x >= 20.0 && x + w <= width - 20.0, "{key}: {areas:?}");
+                    assert!(*w > 10.0 && *h > 10.0, "{key}: {areas:?}");
+                    if *y >= 10.0 && y + h <= height - 10.0 {
+                        hidden.retain(|other| other != key);
+                    }
+                }
             }
+            assert!(hidden.is_empty(), "{hidden:?}");
         }
     }
 
@@ -1492,6 +1528,7 @@ mod mac {
                 "an_update_puts_the_controls_back",
                 an_update_puts_the_controls_back,
             ),
+            ("a_time_is_changed", a_time_is_changed),
             (
                 "a_field_keeps_what_the_user_types",
                 a_field_keeps_what_the_user_types,

@@ -25,6 +25,7 @@ pub enum Accepts<'a> {
     Press,
     Switch,
     Text,
+    Time,
     Choice(&'a [Choice]),
     Shortcut,
     Items(&'a Items),
@@ -152,6 +153,7 @@ impl<'a> Walk<'a> {
                 Control::Switch(_) => Accepts::Switch,
                 Control::Choice { options, .. } => Accepts::Choice(options),
                 Control::Text(_) => Accepts::Text,
+                Control::Time(_) => Accepts::Time,
                 Control::Value { .. } | Control::Buttons(_) | Control::Note { .. } => {
                     Accepts::Nothing
                 }

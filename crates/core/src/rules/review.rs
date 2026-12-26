@@ -15,6 +15,7 @@ use regex_syntax::hir::literal::{ExtractKind, Extractor};
 use super::matching::groups;
 use super::{About, Matcher, MatcherKind, Position, Rule, RuleProblem, SourceMatch};
 use crate::link::{HostPattern, TextPattern, without_start};
+use crate::modes::{DEFAULT, Mode};
 use crate::ports::App;
 use crate::request::{Channel, Key, Keys};
 use crate::route::{unusable, usable};
@@ -32,6 +33,8 @@ pub struct Local<'a> {
     pub no_keys: Option<&'a str>,
     /// The same for the titles of windows.
     pub no_titles: Option<&'a str>,
+    /// The modes of the user.
+    pub modes: &'a [Mode],
 }
 
 impl<'a> Local<'a> {
@@ -129,6 +132,8 @@ pub enum Never {
     Contradiction,
     /// The rule leaves out everything that it matches.
     Excepted,
+    /// The rule is only for modes that are not there any more.
+    NoMode,
     Problem(RuleProblem),
 }
 
@@ -191,6 +196,7 @@ impl fmt::Display for Never {
             Never::Untold(why) => formatter.write_str(why),
             Never::Contradiction => formatter.write_str("two conditions exclude each other"),
             Never::Excepted => formatter.write_str("an exception takes all of its links"),
+            Never::NoMode => formatter.write_str("the mode of the rule does not exist"),
             Never::Problem(problem) => problem.fmt(formatter),
         }
     }
@@ -454,12 +460,15 @@ fn hidden(rules: &[Rule], shapes: &[Shape<'_>], index: &Index<'_>, at: usize) ->
     let others = index.candidates(shape).into_iter().filter(|other| {
         rules[*other].enabled
             && order(*other) < order(at)
+            && covers_modes(&rules[*other], rule)
             && shapes[*other].covers(shape)
             && !goes_back(&rules[*other], rule)
     });
     let other = others.min_by_key(|other| order(*other))?;
     let (by, name) = (rules[other].id.clone(), rules[other].name.clone());
-    let is_equal = shape.covers(&shapes[other]) && opens_alike(rule, &rules[other]);
+    let is_equal = shape.covers(&shapes[other])
+        && covers_modes(rule, &rules[other])
+        && opens_alike(rule, &rules[other]);
     Some(Finding {
         rule: rule.id.clone(),
         fix: (!is_equal).then(|| Fix::MoveAbove(by.clone())),
@@ -469,6 +478,12 @@ fn hidden(rules: &[Rule], shapes: &[Shape<'_>], index: &Index<'_>, at: usize) ->
         },
         place: None,
     })
+}
+
+/// Whether the rule applies in every mode in which the other one does.
+fn covers_modes(rule: &Rule, other: &Rule) -> bool {
+    let mut modes = other.modes.iter();
+    rule.modes.is_empty() || !other.modes.is_empty() && modes.all(|mode| rule.applies_in(mode))
 }
 
 /// A link never goes back to its sender, so the earlier rule passes over a
@@ -578,7 +593,10 @@ impl<'a> Shape<'a> {
                 .collect(),
             except: all(except),
         };
-        if !shape.groups.iter().any(Group::is_dead) {
+        let is_there = |id: &String| id == DEFAULT || local.modes.iter().any(|mode| mode.id == *id);
+        if !rule.modes.is_empty() && !rule.modes.iter().any(is_there) {
+            shape.never = Some(Never::NoMode);
+        } else if !shape.groups.iter().any(Group::is_dead) {
             shape.never = shape.contradiction();
         }
         shape
@@ -887,6 +905,7 @@ mod tests {
         taken: Key::Fn,
         no_keys: None,
         no_titles: None,
+        modes: &[],
     };
 
     fn rule(id: &str, kind: MatcherKind, values: &[&str]) -> Rule {
@@ -927,6 +946,36 @@ mod tests {
             Fix::MoveAbove(_) => panic!("{value}"),
         });
         Some((first.check.id(), fix))
+    }
+
+    #[test]
+    fn a_rule_hides_another_one_only_in_its_own_modes() {
+        let modes = ["work", "home"].map(|id| Mode {
+            id: id.to_owned(),
+            ..Mode::default()
+        });
+        let local = Local {
+            modes: &modes,
+            ..LOCAL
+        };
+        let limited = |id: &str, modes: &[&str]| {
+            let mut rule = rule(id, Domain, &["a.example"]);
+            rule.modes = modes.iter().map(|&mode| mode.to_owned()).collect();
+            rule
+        };
+        let found = |first: &[&str], second: &[&str]| {
+            let rules = [limited("a", first), limited("b", second)];
+            let findings = review(&rules, local, |_| None);
+            findings.first().map(|finding| finding.check.id())
+        };
+        assert_eq!(found(&[], &["work"]), Some("hidden"));
+        assert_eq!(found(&["work"], &["work"]), Some("equal"));
+        assert_eq!(found(&["home", "work"], &["work"]), Some("hidden"));
+        assert_eq!(found(&["work"], &[]), None);
+        assert_eq!(found(&["work"], &["work", "default"]), None);
+        assert_eq!(found(&["work"], &["home"]), None);
+        assert_eq!(found(&["gone"], &["home"]), Some("cannot-match"));
+        assert_eq!(found(&["gone", "work"], &["home"]), None);
     }
 
     #[test]

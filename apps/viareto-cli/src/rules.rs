@@ -56,6 +56,7 @@ pub fn check(arguments: &Parsed) -> Outcome {
             TitleAccess::Never(why) if has_desktop => Some(why),
             _ => None,
         },
+        modes: &settings.modes,
     };
     let rules = settings.rules;
     let browsers = system.browsers();
@@ -162,8 +163,8 @@ fn line(finding: &Finding, rules: &[Rule]) -> String {
 }
 
 pub fn export(arguments: &Parsed) -> Outcome {
-    let rules = configuration::read()?.rules;
-    let content = file::write(&rules, viareto_system::host());
+    let settings = configuration::read()?;
+    let content = file::write(&settings.rules, &settings.modes, viareto_system::host());
     configuration::print_or_write(arguments, content, "The rules are")
 }
 
@@ -176,7 +177,7 @@ pub fn import(arguments: &Parsed) -> Outcome {
     fs::File::open(path)
         .and_then(|file| file.take(limit).read_to_end(&mut content))
         .map_err(|error| failed(error.to_string()))?;
-    let import = file::read(&content).map_err(|why: FileProblem| failed(why.to_string()))?;
+    let mut import = file::read(&content).map_err(|why: FileProblem| failed(why.to_string()))?;
     let is_automation = |target: &Target| matches!(target, Target::Automation(_));
     let there = import.rules.len();
     let automations = import.rules.iter();
@@ -186,7 +187,13 @@ pub fn import(arguments: &Parsed) -> Outcome {
     let later = import.rules.iter();
     let later = later.filter(|rule| rule.is_of_another_version()).count();
     let mut added = 0;
-    configuration::change(|settings| added = file::add(&mut settings.rules, import.rules))?;
+    let mut new_modes = Vec::new();
+    configuration::change(|settings| {
+        new_modes = import.settle(&settings.modes);
+        settings.modes.extend(new_modes.iter().cloned());
+        added = file::add(&mut settings.rules, std::mem::take(&mut import.rules));
+    })?;
+    let new_modes: Vec<&str> = new_modes.iter().map(|mode| mode.name.as_str()).collect();
 
     let refused: Vec<String> = import
         .refused
@@ -203,12 +210,19 @@ pub fn import(arguments: &Parsed) -> Outcome {
             "added": added,
             "there_already": there - added,
             "refused": refused,
+            "added_modes": new_modes,
             "automations_to_confirm": automations,
             "of_another_version": later,
             "platform": import.platform.map(|platform| platform.key()),
         }))
     } else {
         let mut text = format!("Rules added: {added}. There already: {}.", there - added);
+        if !new_modes.is_empty() {
+            text.push_str(&format!(
+                "\nNew modes without browsers of their own: {}.",
+                new_modes.join(", ")
+            ));
+        }
         if automations > 0 {
             text.push_str(&format!(
                 "\nRules with an automation are off until you confirm them: {automations}."

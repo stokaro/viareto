@@ -33,7 +33,7 @@ mod windows {
         Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, Listened,
         Modifier, Page, Picker, PickerEntry, Record, Recorder, Reorder, Reveal, Row, Screen,
         Section, Shell as _, Shortcut, Signal, Size, Surface, Table, Taken, TextField, TextKind,
-        Tone, Tray, samples,
+        Time, Tone, Tray, samples,
     };
 
     type Case = fn(&mut Bench);
@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 38] = [
+    const CASES: [(&str, Uses, Case); 40] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -67,6 +67,11 @@ mod windows {
             a_switch_goes_back_when_nothing_changed,
         ),
         (
+            "a list says what it is and what is wrong",
+            Uses::Reader,
+            a_list_says_what_it_is_and_what_is_wrong,
+        ),
+        (
             "a reason leaves the field its room",
             Uses::Reader,
             a_reason_leaves_the_field_its_room,
@@ -81,6 +86,7 @@ mod windows {
             Uses::Hands,
             code_is_typed_as_it_is,
         ),
+        ("a time is picked", Uses::Hands, a_time_is_picked),
         ("a list is used", Uses::Hands, a_list_is_used),
         ("a list takes the keys", Uses::Hands, a_list_takes_the_keys),
         ("a line is dragged", Uses::Hands, a_line_is_dragged),
@@ -671,6 +677,33 @@ mod windows {
         assert!(bench.lines().iter().any(is_shown), "{:?}", bench.lines());
     }
 
+    fn a_list_says_what_it_is_and_what_is_wrong(bench: &mut Bench) {
+        let items = Items {
+            items: vec![Item::new("line", "A line")],
+            empty: "Nothing".into(),
+            ..Items::default()
+        };
+        let list =
+            Row::new("lines", "Some lines", Control::Items(items)).help("They have an order.");
+        let count = |bench: &mut Bench, words: &str| {
+            let lines = bench.lines();
+            lines.iter().filter(|line| line.contains(words)).count()
+        };
+        // The title of the page speaks for a list that comes first.
+        bench.open(EDITOR, Content::Form(form(vec![list.clone()])));
+        let before = count(bench, "Some lines");
+        assert_eq!(count(bench, "They have an order."), 1);
+        let switch = Row::new("switch", "Switch", Control::Switch(true));
+        bench.update(form(vec![switch.clone(), list.clone()]), None);
+        assert_eq!(count(bench, "Some lines"), before + 1);
+        let wrong = list.problem("There is one too many.");
+        bench.update(form(vec![switch, wrong]), None);
+        assert_eq!(count(bench, "They have an order."), 0);
+        assert_eq!(count(bench, "There is one too many."), 1);
+        let described = bench.probe.description(EDITOR, "lines");
+        assert_eq!(described.as_deref(), Some("There is one too many."));
+    }
+
     /// The user has to see the text that is wrong while they correct it.
     fn a_reason_leaves_the_field_its_room(bench: &mut Bench) {
         const WHY: &str = "No link matches: links are compared without https:// and www. at the \
@@ -736,6 +769,32 @@ mod windows {
         assert!(bench.probe.focus(EDITOR, "two"));
         bench.update(form(rows("new", "y")), None);
         assert_eq!(bench.probe.written(EDITOR, "one").as_deref(), Some("new"));
+        bench.quiet();
+    }
+
+    fn a_time_is_picked(bench: &mut Bench) {
+        let time = |hour, minute| Time { hour, minute };
+        let shown = |time| form(vec![Row::new("from", "From", Control::Time(time))]);
+        bench.open(SETTINGS, Content::Form(shown(time(0, 0))));
+        bench.update(shown(time(9, 5)), None);
+        bench.quiet();
+        // Windows puts marks for the direction of the text between the parts.
+        let has = |bench: &mut Bench, time: &str| {
+            let lines = bench.lines().join("\n").replace('\u{200e}', "");
+            assert!(lines.contains(time), "{lines}");
+        };
+        has(bench, "From 9:05 AM");
+
+        // The hour is the first of the lists, and the arrow key goes to the
+        // next one.
+        assert!(bench.probe.open_time(SETTINGS, "from"));
+        probe::keys(&[DOWN]);
+        bench.settle();
+        probe::keys(&[RETURN]);
+        let timed = ("from".to_owned(), Change::Timed(time(10, 5)));
+        assert_eq!(bench.changes(), [timed]);
+        bench.update(shown(time(10, 5)), None);
+        has(bench, "From 10:05 AM");
         bench.quiet();
     }
 

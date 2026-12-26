@@ -129,6 +129,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Browser => "web-browser-symbolic",
         Symbol::App => "view-app-grid-symbolic",
         Symbol::Rule => "view-list-symbolic",
+        Symbol::Mode => "view-dual-symbolic",
         Symbol::Script => "utilities-terminal-symbolic",
         Symbol::Link => "insert-link-symbolic",
         Symbol::Keyboard => "input-keyboard-symbolic",

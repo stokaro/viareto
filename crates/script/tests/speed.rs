@@ -1,12 +1,12 @@
 //! How long a script holds up a link. The numbers only mean something in a
 //! release build: `cargo test --release -p viareto-script --test speed -- --ignored --nocapture`
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
-use viareto_core::ports::Ports;
 use viareto_core::ports::fake::FakeSystem;
+use viareto_core::ports::{Ports, Utc};
 use viareto_core::request::{Channel, Request};
 use viareto_core::route::Router;
 use viareto_core::rules::Rules;
@@ -29,8 +29,10 @@ fn times(script: Option<&str>, arrives_at: &str) -> [Duration; 3] {
     settings.links.run_script = script.is_some();
     settings.links.script = script.unwrap_or_default().to_owned();
     let rules = Rules::compile(&settings.rules);
+    let now = settings.in_force(UNIX_EPOCH, &Utc);
     let router = Router {
         settings: &settings,
+        now: &now,
         rules: &rules,
         ports: Ports {
             scripts: &Scripts,

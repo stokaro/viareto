@@ -393,6 +393,18 @@ pub fn local_time(at: SystemTime) -> Option<Local> {
     Some(local)
 }
 
+/// How many seconds the clocks of the user are ahead of UTC at this moment.
+pub fn ahead_of_utc(at: SystemTime) -> Option<i64> {
+    let mut file = FILETIME::default();
+    let local = local_time(at)?;
+    // SAFETY: both structures are ours and live as long as the call.
+    unsafe { SystemTimeToFileTime(&raw const local, &raw mut file) }.ok()?;
+    let ticks = u64::from(file.dwHighDateTime) << 32 | u64::from(file.dwLowDateTime);
+    let local = ticks.checked_sub(UNIX_IN_TICKS)? / TICKS;
+    let universal = at.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(local.cast_signed() - universal.cast_signed())
+}
+
 /// The day before, by the calendar and not by the clock: a day can have 23 or
 /// 25 hours.
 pub fn day_before(day: &Local) -> Option<Local> {

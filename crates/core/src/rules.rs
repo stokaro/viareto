@@ -234,6 +234,9 @@ pub struct Rule {
     pub accept_likely_source: bool,
     #[serde(default, skip_serializing_if = "Exceptions::is_empty")]
     pub except: Exceptions,
+    /// The identities of the modes in which it applies. Empty stands for all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
     pub target: Target,
     #[serde(default, skip_serializing_if = "is_false")]
     pub background: bool,
@@ -301,6 +304,7 @@ impl Rule {
             sources: Vec::new(),
             accept_likely_source: false,
             except: Exceptions::default(),
+            modes: Vec::new(),
             target,
             background: false,
             new_window: false,
@@ -309,6 +313,10 @@ impl Rule {
             script: None,
             extra: Extra::new(),
         }
+    }
+
+    pub fn applies_in(&self, mode: &str) -> bool {
+        self.modes.is_empty() || self.modes.iter().any(|own| own == mode)
     }
 
     pub fn options(&self) -> OpenOptions {

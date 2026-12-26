@@ -7,11 +7,11 @@ use adw::prelude::*;
 use gtk::{Align, gdk, gio, glib, pango};
 use viareto_ui_model::{
     Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, KeyName, Row, Shortcut, Size,
-    Surface, Symbol, TextField, TextKind, Tone,
+    Surface, Symbol, TextField, TextKind, Time, Tone,
 };
 
 use crate::shell::{change, press};
-use crate::{images, keys, shortcuts};
+use crate::{calendar, images, keys, shortcuts};
 
 /// Texts that the user has typed since the application described the window.
 pub type Late = Vec<(Key, String)>;
@@ -384,6 +384,42 @@ pub fn set_entry(entry: &gtk::Entry, row: &Row, field: &TextField, late: &mut La
     label(entry, &row.label);
 }
 
+/// A field for a time of day. GTK has none, so this is the field for a number
+/// with the minutes of the day, written as a time.
+fn clock(surface: Surface, key: &Key) -> gtk::SpinButton {
+    /// One press moves the time so far, a press of Page Up by an hour.
+    const STEP: f64 = 5.0;
+    let day = gtk::Adjustment::new(0.0, 0.0, 24.0 * 60.0 - 1.0, STEP, 60.0, 0.0);
+    let width = if calendar::has_two_halves() { 8 } else { 5 };
+    let spin = gtk::SpinButton::builder()
+        .adjustment(&day)
+        .wrap(true)
+        .update_policy(gtk::SpinButtonUpdatePolicy::IfValid)
+        .width_chars(width)
+        .valign(Align::Center)
+        .build();
+    spin.connect_input(|spin| {
+        let minutes = calendar::read_minutes(&spin.text());
+        Some(minutes.map(f64::from).ok_or(()))
+    });
+    spin.connect_output(|spin| {
+        spin.set_text(&calendar::minutes(spin.value_as_int()));
+        glib::Propagation::Stop
+    });
+    name(&spin, key);
+    let key = key.clone();
+    spin.connect_value_changed(move |spin| {
+        let part = |part: i32| u8::try_from(part).unwrap_or_default();
+        let minutes = spin.value_as_int();
+        let time = Time {
+            hour: part(minutes / 60),
+            minute: part(minutes % 60),
+        };
+        change(surface, &key, Change::Timed(time));
+    });
+    spin
+}
+
 /// A field that takes the next combination of keys.
 struct Recorder {
     holder: gtk::Box,
@@ -513,6 +549,7 @@ enum Input {
     Switch(adw::SwitchRow),
     Choice(adw::ComboRow, Options),
     Entry(adw::ActionRow, gtk::Entry),
+    Time(adw::ActionRow, gtk::SpinButton),
     Lines(Tall, gtk::TextView),
     Value(Tall, gtk::Label),
     Buttons(adw::ActionRow, Buttons),
@@ -581,6 +618,7 @@ pub enum Kind {
     Switch,
     Choice,
     Text(TextKind),
+    Time,
     Value,
     Buttons,
     Shortcut,
@@ -593,6 +631,7 @@ pub const fn kind(control: &Control) -> Kind {
         Control::Switch(_) => Kind::Switch,
         Control::Choice { .. } => Kind::Choice,
         Control::Text(field) => Kind::Text(field.kind),
+        Control::Time(_) => Kind::Time,
         Control::Value { .. } => Kind::Value,
         Control::Buttons(_) => Kind::Buttons,
         Control::Shortcut(_) => Kind::Shortcut,
@@ -706,6 +745,12 @@ impl Field {
                     Input::Entry(row, entry)
                 }
             },
+            Control::Time(_) => {
+                let spin = clock(surface, key);
+                let row = plain(Some(spin.upcast_ref()));
+                row.set_activatable_widget(Some(&spin));
+                Input::Time(row, spin)
+            }
             Control::Value { .. } => {
                 let value = gtk::Label::builder()
                     .xalign(0.0)
@@ -740,6 +785,7 @@ impl Field {
         match &self.input {
             Input::Switch(row) => row.upcast_ref(),
             Input::Choice(row, _) => row.upcast_ref(),
+            Input::Time(row, _) => row.upcast_ref(),
             Input::Entry(row, _)
             | Input::Buttons(row, _)
             | Input::Shortcut(row, _)
@@ -776,6 +822,17 @@ impl Field {
                 list.set_selected(now.set(options, chosen.as_ref()));
             }
             (Input::Entry(_, entry), Control::Text(field)) => set_entry(entry, row, field, late),
+            (Input::Time(_, spin), Control::Time(time)) => {
+                let minutes = f64::from(time.hour) * 60.0 + f64::from(time.minute);
+                if (spin.value() - minutes).abs() > 0.5 {
+                    spin.set_value(minutes);
+                } else if spin.text().is_empty() {
+                    // Midnight is the value of a new field, which has no text
+                    // before the first change.
+                    spin.set_text(&calendar::minutes(spin.value_as_int()));
+                }
+                label(spin, &row.label);
+            }
             (Input::Lines(_, view), Control::Text(field)) => {
                 let there = content(&view.buffer());
                 if there != field.text {

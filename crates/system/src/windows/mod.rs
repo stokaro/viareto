@@ -4,6 +4,7 @@
 mod calendar;
 mod clipboard;
 mod ffi;
+mod focus;
 mod login;
 mod registration;
 mod source;
@@ -42,7 +43,8 @@ const EARLY_FAILURE: Duration = Duration::from_millis(500);
 const NO_WINDOW: u32 = 0x0800_0000;
 
 pub use clipboard::copies;
-pub(crate) use ffi::{Job, give_foreground};
+pub(crate) use ffi::{Job, ahead_of_utc, give_foreground};
+pub use focus::watch_focus_sessions;
 pub use login::LoginItem;
 pub use registration::{Registrar, role_changes};
 
@@ -451,6 +453,13 @@ impl Session for System {
             }
             Availability::Unavailable(why) => Availability::Unavailable(why),
         }
+    }
+
+    fn focus_session(&self) -> Availability<bool> {
+        focus::session().map_or(
+            Availability::unavailable("this version of Windows has no focus sessions"),
+            Availability::Available,
+        )
     }
 }
 

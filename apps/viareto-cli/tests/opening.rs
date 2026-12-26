@@ -80,6 +80,10 @@ fn main() {
             a_focus_changes_the_primary_browser_for_a_while,
         ),
         (
+            "a_mode_changes_the_two_browsers",
+            a_mode_changes_the_two_browsers,
+        ),
+        (
             "the_list_has_the_places_to_choose",
             the_list_has_the_places_to_choose,
         ),
@@ -736,6 +740,47 @@ fn a_focus_changes_the_primary_browser_for_a_while() {
     assert_eq!(document["target"]["type"], "browser");
     assert!(document.get("focus").is_none());
     desk.fails(64, &["focus", "begin"]);
+}
+
+fn a_mode_changes_the_two_browsers() {
+    let private = json!({ "type": "private", "app": ID });
+    let desk = Desk::new(&json!({
+        "modes": [{ "id": "w", "name": "Work", "primary": private }],
+        "rules": [{
+            "id": "r", "name": "Only at work", "modes": ["w"],
+            "matchers": [{ "type": "domain", "values": ["work.example"] }],
+            "target": { "type": "browser", "browser": ID },
+        }],
+    }));
+    let place = |document: Value| document["target"]["type"].as_str().unwrap().to_owned();
+    assert_eq!(place(desk.json(&["primary"])), "browser");
+    let document = desk.json(&["mode", "set", "work"]);
+    assert_eq!(document["mode"]["id"], "w");
+    assert_eq!(document["mode"]["because"], "chosen");
+    let document = desk.json(&["primary"]);
+    assert_eq!(document["mode"]["name"], "Work");
+    assert_eq!(place(document), "private");
+
+    // A browser for a while counts in every mode.
+    let document = desk.json(&["primary", "set", "--prompt", "--for", "30"]);
+    assert!(document["until"].is_u64(), "{document}");
+    assert_eq!(place(document), "prompt");
+    desk.json(&["mode", "next"]);
+    assert_eq!(place(desk.json(&["primary"])), "prompt");
+    assert_eq!(place(desk.json(&["primary", "reset"])), "browser");
+    for minutes in ["0", "soon"] {
+        desk.fails(64, &["primary", "set", "--prompt", "--for", minutes]);
+    }
+
+    // The choice of a focus ends with it.
+    let document = desk.json(&["focus", "begin", "--mode", "Work"]);
+    assert_eq!(document["mode"]["because"], "focus");
+    assert_eq!(place(document), "private");
+    let document = desk.json(&["focus", "end"]);
+    assert_eq!(document["mode"]["id"], "default");
+    assert_eq!(place(document), "browser");
+    let why = desk.fails(2, &["focus", "begin", "--mode", "Holiday"]);
+    assert!(why.contains("there is no mode Holiday"), "{why}");
 }
 
 fn the_list_has_the_places_to_choose() {

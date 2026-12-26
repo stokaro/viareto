@@ -37,6 +37,7 @@ pub struct Reader {
 }
 
 /// An element with what a screen reader says about it.
+#[derive(Clone)]
 pub struct Seen {
     element: IUIAutomationElement,
     pub kind: UIA_CONTROLTYPE_ID,
