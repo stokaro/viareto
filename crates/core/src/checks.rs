@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 
+use crate::browsers::read_local;
 use crate::feature::Platform;
 use crate::ports::{
     App, AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PickerPlace,
@@ -31,6 +32,8 @@ pub enum Check {
     Application,
     Login,
     Browsers,
+    /// Only when the user has a file with browsers.
+    BrowserFile,
     Profiles,
     /// Only where the app of a service with workspaces is installed.
     Workspaces,
@@ -50,13 +53,14 @@ pub enum Check {
 
 impl Check {
     /// The checks that change nothing, in the order of a link's way.
-    pub const QUIET: [Check; 16] = [
+    pub const QUIET: [Check; 17] = [
         Check::Registration,
         Check::DefaultBrowser,
         Check::Application,
         Check::Login,
         Check::Settings,
         Check::Browsers,
+        Check::BrowserFile,
         Check::Profiles,
         Check::Workspaces,
         Check::Rules,
@@ -78,6 +82,7 @@ impl Check {
             Check::Application => "application",
             Check::Login => "login",
             Check::Browsers => "browsers",
+            Check::BrowserFile => "browser-file",
             Check::Profiles => "profiles",
             Check::Workspaces => "workspaces",
             Check::Rules => "rules",
@@ -100,6 +105,7 @@ impl Check {
             Check::Application => "Running application",
             Check::Login => "Start at login",
             Check::Browsers => "Browsers",
+            Check::BrowserFile => "Your file with browsers",
             Check::Profiles => "Browser profiles",
             Check::Workspaces => "Workspaces of Slack",
             Check::Rules => "Rules",
@@ -303,7 +309,7 @@ pub const PORTS: &[(&str, Covered)] = &[
     ("Clock", Covered::Not("it cannot fail")),
     ("Calendar", Covered::Not("it cannot fail")),
     ("Zone", Covered::Not("it cannot fail")),
-    ("Store", Covered::By(&[Check::Settings])),
+    ("Store", Covered::By(&[Check::Settings, Check::BrowserFile])),
     (
         "Surroundings",
         Covered::By(&[Check::Application, Check::Picker]),
@@ -314,6 +320,7 @@ pub const PORTS: &[(&str, Covered)] = &[
 /// Does every check that changes nothing.
 pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
     let browsers = patient.catalog.browsers();
+    let own_browsers = patient.store.read(Record::Browsers);
     let slack = Service::find("slack").and_then(|slack| {
         slack
             .apps(patient.platform, patient.catalog)
@@ -324,6 +331,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
         .into_iter()
         .filter(|check| *check != Check::OfficeLinks || patient.platform == Platform::Windows)
         .filter(|check| *check != Check::Workspaces || slack.is_some())
+        .filter(|check| *check != Check::BrowserFile || !matches!(own_browsers, Ok(None)))
         .map(|check| match check {
             Check::Settings => settings_file(patient.store),
             Check::Registration => registration(patient),
@@ -331,6 +339,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
             Check::Application => application(patient.surroundings),
             Check::Login => login(patient),
             Check::Browsers => found_browsers(patient, &browsers),
+            Check::BrowserFile => browser_file(&own_browsers),
             Check::Profiles => profiles(&browsers, patient.platform),
             Check::Workspaces => workspaces(slack.as_ref(), patient.platform),
             Check::Rules => rules(patient, &browsers),
@@ -632,6 +641,43 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
     let text = match count {
         1 => "Your rule can match, and its destination is there.".to_owned(),
         _ => format!("Your {count} rules can match, and their destinations are there."),
+    };
+    finding(Verdict::Passed, text)
+}
+
+fn browser_file(content: &Result<Option<Vec<u8>>, PortError>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::BrowserFile, verdict, text);
+    let failed = |why: &str| {
+        let text = format!(
+            "Your file {} has a mistake, so nothing in it counts: {why}.",
+            Record::Browsers.file_name()
+        );
+        finding(Verdict::Failed, text)
+    };
+    let content = match content {
+        Ok(content) => content.as_deref().unwrap_or_default(),
+        Err(error) => return failed(&error.to_string()),
+    };
+    let local = match read_local(content) {
+        Ok((_, local)) => local,
+        Err(why) => return failed(&why),
+    };
+    let say = |what: &str, keys: &[String]| match keys {
+        [] => None,
+        keys => Some(format!("{what} {}", keys.join(", "))),
+    };
+    let parts = [
+        say("adds", &local.added),
+        say("replaces what Viareto knows about", &local.replaced),
+    ];
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    let text = match &parts[..] {
+        [] => "Your file with browsers is empty.".to_owned(),
+        parts => format!(
+            "Your file {} {}.",
+            Record::Browsers.file_name(),
+            parts.join(" and ")
+        ),
     };
     finding(Verdict::Passed, text)
 }
@@ -1024,8 +1070,8 @@ mod tests {
     #[test]
     fn a_computer_without_faults_passes() {
         let findings = examine(Bench::new().patient());
-        // There is no Slack here.
-        assert_eq!(findings.len(), Check::QUIET.len() - 1);
+        // There is no Slack here, and no file with browsers.
+        assert_eq!(findings.len(), Check::QUIET.len() - 2);
         for finding in findings {
             let expected = match finding.check {
                 // The options are off, unless the user wants them, and there
@@ -1235,6 +1281,40 @@ mod tests {
             bench.verdict(Check::Profiles),
             (Verdict::NotApplicable, None)
         );
+    }
+
+    #[test]
+    fn the_file_with_browsers_says_what_it_changes() {
+        let bench = Bench::new();
+        let say = |content: &str| {
+            let content = content.as_bytes();
+            bench.store.replace(Record::Browsers, content).unwrap();
+            let found = bench.find(Check::BrowserFile);
+            (found.verdict, found.text)
+        };
+        let (verdict, text) = say(r#"{"schema_version":1,"browsers":[
+            {"key":"mine","family":"chromium","macos":["com.example.mine"]},
+            {"key":"zen","family":"firefox"}
+        ]}"#);
+        assert_eq!(verdict, Verdict::Passed);
+        let expected =
+            "Your file browsers.json adds mine and replaces what Viareto knows about zen.";
+        assert_eq!(text, expected);
+        let (verdict, _) = say(r#"{"schema_version":1,"browsers":[]}"#);
+        assert_eq!(verdict, Verdict::Passed);
+        for (content, why) in [
+            ("{", "EOF"),
+            (r#"{"schema_version":2,"browsers":[]}"#, "version 2"),
+            (r#"{"schema_version":1,"browsers":[{"key":"x"}]}"#, "family"),
+            (
+                r#"{"schema_version":1,"browsers":[{"key":"x","family":"chromium","colour":1}]}"#,
+                "colour",
+            ),
+        ] {
+            let (verdict, text) = say(content);
+            assert_eq!(verdict, Verdict::Failed, "{content}");
+            assert!(text.contains(why), "{text}");
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use viareto_core::browsers::OWN_IDS;
+use viareto_core::browsers::{self, OWN_IDS};
 use viareto_core::ports::{PortError, Record, Stamp, Store};
 
 use crate::handover;
@@ -97,7 +97,7 @@ impl FileStore {
 
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
-            Record::Settings => &self.settings,
+            Record::Settings | Record::Browsers => &self.settings,
             Record::History | Record::Memory | Record::Waiting => &self.state,
         };
         folder.join(record.file_name())
@@ -135,6 +135,15 @@ fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
         options.mode(0o600);
     }
     options
+}
+
+/// Adds the browsers from the file of the user to the ones that Viareto knows.
+/// A program does it once at its start, before it looks for browsers.
+pub fn read_browsers() {
+    let content = FileStore::standard().and_then(|store| store.read(Record::Browsers));
+    if let Ok(Some(content)) = content {
+        browsers::add_local(&content);
+    }
 }
 
 impl Store for FileStore {
@@ -475,6 +484,7 @@ mod tests {
         fs::write(home.join("history.json.tmp-1-1"), b"").unwrap();
         fs::write(home.join("notes.txt"), b"mine").unwrap();
         fs::write(home.join("settings.json.mine"), b"mine").unwrap();
+        fs::write(home.join(Record::Browsers.file_name()), b"mine").unwrap();
         let removed = store.remove_all().unwrap();
         let removed: Vec<_> = removed
             .iter()
@@ -499,8 +509,9 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         left.sort();
-        assert_eq!(left, ["notes.txt", "settings.json.mine"]);
+        assert_eq!(left, ["browsers.json", "notes.txt", "settings.json.mine"]);
 
+        fs::remove_file(home.join("browsers.json")).unwrap();
         fs::remove_file(home.join("notes.txt")).unwrap();
         fs::remove_file(home.join("settings.json.mine")).unwrap();
         store.remove_all().unwrap();

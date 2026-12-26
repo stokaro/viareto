@@ -173,6 +173,17 @@ pub const BEYOND: &[Feature] = &[
         platforms: everywhere(shared(58)),
     },
     Feature {
+        key: "browsers.own-file",
+        area: Area::Browsers,
+        title: "Add a browser that Viareto does not know",
+        reference: "What Viareto knows about browsers is data: the names of each one, its family and the folder with its profiles, and how that was checked on each system. A file of the user with the same form adds browsers and replaces entries. The diagnostics say what the file changes, or which mistake it has. A browser without an entry opens links, without profiles and private windows.",
+        platforms: [
+            built("`browsers.json` beside the settings, read at the start"),
+            built("`browsers.json` beside the settings, read at the start"),
+            built("`browsers.json` beside the settings, read at the start"),
+        ],
+    },
+    Feature {
         key: "rules.checks",
         area: Area::Rules,
         title: "Find rules that do not do what they should",

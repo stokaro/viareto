@@ -37,7 +37,8 @@ pub fn list(
         .filter(|found| !browsers::is_router(&found.id))
         .filter(|found| seen.insert(found.id.as_str().to_lowercase()))
         .map(|found| {
-            let known = browsers::known(&found.id, platform);
+            let known = browsers::known(&found.id, &found.path, platform);
+            let entry = browsers::entry_name(&found.id, &found.path, platform);
             let mut capabilities = browsers::capabilities(known, platform);
             if !can_pass_arguments {
                 capabilities = Capabilities {
@@ -53,7 +54,8 @@ pub fn list(
                 .unwrap_or_default();
             let browser = Browser {
                 family: known.map_or(viareto_core::target::Family::Other, |known| known.family),
-                is_browser: found.is_browser || known.is_some(),
+                is_browser: found.is_browser || entry.is_some(),
+                entry,
                 id: found.id,
                 name: found.name,
                 capabilities,
@@ -77,6 +79,7 @@ pub fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use viareto_core::target::Family;
 
     fn found(id: &str, name: &str, is_browser: bool) -> Found {
@@ -113,6 +116,38 @@ mod tests {
             ]
         );
         assert!(listed[0].capabilities.private_window);
+    }
+
+    /// The format of the files belongs to the family, so one of its fixtures
+    /// stands for the data of each browser.
+    #[test]
+    fn each_verified_browser_shows_its_profiles() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for platform in Platform::ALL {
+            for entry in browsers::verified(platform) {
+                let can = browsers::capabilities(Some(entry), platform);
+                for id in entry.ids(platform) {
+                    let mut app = found(id, &entry.key, false);
+                    if let Some(program) = entry.programs().first() {
+                        app.path = PathBuf::from(program);
+                    }
+                    let listed = list(vec![app], platform, true, &|_, known| {
+                        assert_eq!(known.key, entry.key);
+                        let name = match known.family {
+                            Family::Firefox => "firefox-153",
+                            _ => "chromium-156",
+                        };
+                        vec![fixtures.join(name).into()]
+                    });
+                    let browser = &listed[0];
+                    assert!(browser.is_browser, "{id}");
+                    assert_eq!(browser.family, entry.family, "{id}");
+                    assert_eq!(browser.profiles.is_empty(), !can.profiles, "{id}");
+                    let name = browser.entry.as_ref().unwrap();
+                    assert!(name.verified && name.key == entry.key, "{id}");
+                }
+            }
+        }
     }
 
     #[test]
