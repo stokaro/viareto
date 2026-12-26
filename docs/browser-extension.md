@@ -76,5 +76,6 @@ Description:
 
 ## Limits
 
+- The extension sends a link only when the user asks for it. [A decision](decisions/in-browser-links.md) says how it can send the links to some sites by itself, and [#233](https://github.com/stokaro/viareto/issues/233) builds that.
 - Safari 16.4 or later. There the extension loads and has its button, but nobody has seen it send a page yet: an automated session of Safari opens no other application, and an unsigned extension needs a password. The [feature ledger](parity.md) keeps it as planned on macOS until somebody has tried it by hand.
 - A profile or a private window that sends the link is not known to Viareto, only the browser is.

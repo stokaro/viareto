@@ -244,5 +244,6 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Native UI per platform | [decisions/ui-toolkit.md](decisions/ui-toolkit.md) |
 | Engine for the users' scripts | [decisions/script-engine.md](decisions/script-engine.md) |
 | The picker on Wayland | [decisions/layer-shell.md](decisions/layer-shell.md) |
+| Links that are clicked inside a browser | [decisions/in-browser-links.md](decisions/in-browser-links.md) |
 | Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
 | Packages for Windows | [decisions/windows-packages.md](decisions/windows-packages.md) |
