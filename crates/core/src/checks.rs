@@ -9,11 +9,13 @@ use serde::Serialize;
 use crate::feature::Platform;
 use crate::ports::{
     AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PickerPlace, PortError,
-    Reach, Record, Registered, Registration, SourceApps, Startup, Store, Surroundings, Trials,
+    Reach, Record, Registered, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess,
+    Trials,
 };
 use crate::request::{Confidence, Source};
 use crate::role;
 use crate::route::resolve;
+use crate::rules::{About, Rules, review};
 use crate::settings::{self, FileState, Settings};
 use crate::target::{AppId, Browser, ProfilesUnknown};
 use crate::trial::PATIENCE;
@@ -28,8 +30,10 @@ pub enum Check {
     Login,
     Browsers,
     Profiles,
+    Rules,
     SourceApp,
     HeldKeys,
+    WindowTitles,
     Picker,
     OwnLinks,
     Clipboard,
@@ -42,7 +46,7 @@ pub enum Check {
 
 impl Check {
     /// The checks that change nothing, in the order of a link's way.
-    pub const QUIET: [Check; 13] = [
+    pub const QUIET: [Check; 15] = [
         Check::Registration,
         Check::DefaultBrowser,
         Check::Application,
@@ -50,9 +54,11 @@ impl Check {
         Check::Settings,
         Check::Browsers,
         Check::Profiles,
+        Check::Rules,
         Check::Picker,
         Check::SourceApp,
         Check::HeldKeys,
+        Check::WindowTitles,
         Check::OwnLinks,
         Check::Clipboard,
         Check::OfficeLinks,
@@ -68,8 +74,10 @@ impl Check {
             Check::Login => "login",
             Check::Browsers => "browsers",
             Check::Profiles => "profiles",
+            Check::Rules => "rules",
             Check::SourceApp => "source-app",
             Check::HeldKeys => "held-keys",
+            Check::WindowTitles => "window-titles",
             Check::Picker => "picker",
             Check::OwnLinks => "own-links",
             Check::Clipboard => "clipboard",
@@ -87,8 +95,10 @@ impl Check {
             Check::Login => "Start at login",
             Check::Browsers => "Browsers",
             Check::Profiles => "Browser profiles",
+            Check::Rules => "Rules",
             Check::SourceApp => "App that a link comes from",
             Check::HeldKeys => "Held keys",
+            Check::WindowTitles => "Titles of windows",
             Check::Picker => "Picker",
             Check::OwnLinks => "Browser extension and other programs",
             Check::Clipboard => "Copied links",
@@ -118,8 +128,13 @@ pub enum Fix {
     /// The system's settings, where the user lets Viareto read the data of the
     /// browsers.
     OpenPermissions,
+    /// The system asks the user whether Viareto may read the titles of
+    /// windows.
+    AllowTitles,
     /// The page of the settings with the browsers.
     ChooseBrowser,
+    /// The page of the settings with the rules.
+    ShowRules,
     /// The options for what the user copies.
     ClipboardOptions,
 }
@@ -130,7 +145,9 @@ impl Fix {
             Fix::MakeDefault => "make-default",
             Fix::StartAtLogin => "start-at-login",
             Fix::OpenPermissions => "open-permissions",
+            Fix::AllowTitles => "allow-titles",
             Fix::ChooseBrowser => "choose-browser",
+            Fix::ShowRules => "show-rules",
             Fix::ClipboardOptions => "clipboard-options",
         }
     }
@@ -149,7 +166,11 @@ impl Fix {
                 "Allow it in System Settings, under Privacy & Security and Full Disk Access, and \
                  start Viareto again."
             }
+            (Fix::AllowTitles, _) => {
+                "Allow it in System Settings, under Privacy & Security and Accessibility."
+            }
             (Fix::ChooseBrowser, _) => "Open Viareto and choose another browser in its settings.",
+            (Fix::ShowRules, _) => "Run: viareto-cli rules check",
             (Fix::ClipboardOptions, _) => {
                 "Open Viareto and switch off the options for copied links in its settings."
             }
@@ -158,8 +179,13 @@ impl Fix {
 
     /// The command that does it, where there is one.
     pub fn command(self, platform: Platform) -> Option<&'static str> {
-        (self == Fix::MakeDefault && platform != Platform::Macos)
-            .then_some("viareto-cli default-browser set")
+        match self {
+            Fix::MakeDefault if platform != Platform::Macos => {
+                Some("viareto-cli default-browser set")
+            }
+            Fix::ShowRules => Some("viareto-cli rules check"),
+            _ => None,
+        }
     }
 }
 
@@ -201,6 +227,8 @@ pub struct Patient<'a> {
     pub startup: &'a dyn Startup,
     pub sources: &'a dyn SourceApps,
     pub keys: &'a dyn HeldKeys,
+    /// `None` when only the application itself can say it.
+    pub titles: Option<TitleAccess>,
     pub clipboard: &'a dyn Clipboard,
     pub surroundings: &'a dyn Surroundings,
     pub platform: Platform,
@@ -217,7 +245,12 @@ pub enum Covered {
 pub const PORTS: &[(&str, Covered)] = &[
     (
         "Catalog",
-        Covered::By(&[Check::Browsers, Check::Profiles, Check::OfficeLinks]),
+        Covered::By(&[
+            Check::Browsers,
+            Check::Profiles,
+            Check::Rules,
+            Check::OfficeLinks,
+        ]),
     ),
     (
         "Launcher",
@@ -236,6 +269,7 @@ pub const PORTS: &[(&str, Covered)] = &[
     ("Startup", Covered::By(&[Check::Login])),
     ("SourceApps", Covered::By(&[Check::SourceApp])),
     ("HeldKeys", Covered::By(&[Check::HeldKeys])),
+    ("WindowTitles", Covered::By(&[Check::WindowTitles])),
     (
         "Session",
         Covered::Not("a locked screen or a browser that does not run is no fault"),
@@ -282,8 +316,10 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
             Check::Login => login(patient),
             Check::Browsers => found_browsers(patient, &browsers),
             Check::Profiles => profiles(&browsers, patient.platform),
+            Check::Rules => rules(patient, &browsers),
             Check::SourceApp => source_app(patient),
             Check::HeldKeys => held_keys(patient.keys),
+            Check::WindowTitles => window_titles(patient),
             Check::Picker => picker(patient.surroundings),
             Check::OwnLinks => own_links(patient),
             Check::OfficeLinks => office_links(patient.catalog),
@@ -498,6 +534,73 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
     finding(Verdict::Passed, format!("Found: {}.", names.join(", ")))
 }
 
+/// The rules that never match, and those whose links open elsewhere. The other
+/// findings about rules are no faults.
+fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Rules, verdict, text);
+    let rules = &patient.settings.rules;
+    let taken = patient.settings.held_key(patient.platform);
+    let count = rules.iter().filter(|rule| rule.enabled).count();
+    if count == 0 {
+        let text = "No rule is switched on.".to_owned();
+        return finding(Verdict::NotApplicable, text);
+    }
+    let findings = match browsers {
+        Ok(browsers) => {
+            let app = |id: &AppId| patient.catalog.app(id);
+            review::review(rules, taken, review::destinations(browsers, app))
+        }
+        Err(_) => review::review(rules, taken, |_| None),
+    };
+    let named = |is_meant: fn(&review::Check) -> bool| -> Vec<String> {
+        let findings = findings.iter().filter(|finding| is_meant(&finding.check));
+        findings
+            .filter_map(|finding| rules.iter().find(|rule| rule.id == finding.rule))
+            .map(|rule| format!("“{}”", rule.name))
+            .collect()
+    };
+    let some = |names: &[String]| match names.len() {
+        0..=4 => names.join(", "),
+        count => format!("{} and {} more", names[..3].join(", "), count - 3),
+    };
+    let dead = named(|check| matches!(check, review::Check::CannotMatch(_)));
+    let gone = named(|check| matches!(check, review::Check::NoDestination(_)));
+    let mut texts = Vec::new();
+    match gone.len() {
+        0 => {}
+        1 => texts.push(format!(
+            "The links of one rule open elsewhere, because its destination cannot be used: {}.",
+            some(&gone)
+        )),
+        count => texts.push(format!(
+            "The links of {count} rules open elsewhere, because their destinations cannot be \
+             used: {}.",
+            some(&gone)
+        )),
+    }
+    match dead.len() {
+        0 => {}
+        1 => texts.push(format!("No link can match one rule: {}.", some(&dead))),
+        count => texts.push(format!("No link can match {count} rules: {}.", some(&dead))),
+    }
+    if !texts.is_empty() {
+        return finding(Verdict::Failed, texts.join(" ")).fix(Fix::ShowRules);
+    }
+    if browsers.is_err() {
+        return finding(
+            Verdict::Unknown,
+            "The browsers cannot be listed, so nobody knows whether the rules can open their \
+             links."
+                .to_owned(),
+        );
+    }
+    let text = match count {
+        1 => "Your rule can match, and its destination is there.".to_owned(),
+        _ => format!("Your {count} rules can match, and their destinations are there."),
+    };
+    finding(Verdict::Passed, text)
+}
+
 fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Profiles, verdict, text);
     let Ok(browsers) = browsers else {
@@ -582,6 +685,41 @@ fn held_keys(keys: &dyn HeldKeys) -> Finding {
             Check::HeldKeys,
             Verdict::NotApplicable,
             format!("The key for the alternative browser does not work here, because {why}."),
+        ),
+    }
+}
+
+fn window_titles(patient: Patient<'_>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::WindowTitles, verdict, text);
+    if !Rules::compile(&patient.settings.rules).look_at(About::Title) {
+        let text = "No rule looks at the title of a window, so Viareto reads none.";
+        return finding(Verdict::NotApplicable, text.to_owned());
+    }
+    match patient.titles {
+        Some(TitleAccess::Open) => {
+            let text = "Viareto can read the title of the window that a link comes from.";
+            finding(Verdict::Passed, text.to_owned())
+        }
+        Some(TitleAccess::Asks(name)) => finding(
+            Verdict::Failed,
+            format!(
+                "A rule looks at the title of a window, and the system does not let Viareto read \
+                 it. The permission has the name {name}."
+            ),
+        )
+        .fix(Fix::AllowTitles),
+        Some(TitleAccess::Never(why)) => finding(
+            Verdict::Failed,
+            format!(
+                "A rule looks at the title of a window. That does not work here, because {why}."
+            ),
+        )
+        .fix(Fix::ShowRules),
+        None => finding(
+            Verdict::Unknown,
+            "A rule looks at the title of a window. The page Diagnostics in the settings says \
+             whether Viareto can read it."
+                .to_owned(),
         ),
     }
 }
@@ -752,6 +890,7 @@ mod tests {
     use crate::ports::DefaultBrowser;
     use crate::ports::fake::{FakeStore, FakeSystem, app, browser};
     use crate::request::SourceApp;
+    use crate::rules::{Matcher, MatcherKind, Rule};
     use crate::target::{Family, Target};
 
     struct Bench {
@@ -787,6 +926,7 @@ mod tests {
                 startup: &self.system,
                 sources: &self.system,
                 keys: &self.system,
+                titles: Some(self.system.titles.get()),
                 clipboard: &self.system,
                 surroundings: &self.system,
                 platform: self.platform,
@@ -818,8 +958,11 @@ mod tests {
         assert_eq!(findings.len(), Check::QUIET.len());
         for finding in findings {
             let expected = match finding.check {
-                // The options are off, unless the user wants them.
-                Check::Clipboard | Check::OfficeLinks => Verdict::NotApplicable,
+                // The options are off, unless the user wants them, and there
+                // are no rules.
+                Check::Clipboard | Check::OfficeLinks | Check::Rules | Check::WindowTitles => {
+                    Verdict::NotApplicable
+                }
                 _ => Verdict::Passed,
             };
             assert_eq!(finding.verdict, expected, "{finding:?}");
@@ -1057,6 +1200,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_for_a_title_needs_a_title() {
+        let mut bench = Bench::new();
+        let mut rule = Rule::new("a", "Acme", Target::Prompt);
+        rule.matchers = vec![Matcher::new(MatcherKind::WindowTitle, &["Acme"])];
+        bench.settings.rules = vec![rule];
+        for (access, verdict) in [
+            (TitleAccess::Open, (Verdict::Passed, None)),
+            (
+                TitleAccess::Asks("Accessibility"),
+                (Verdict::Failed, Some(Fix::AllowTitles)),
+            ),
+            (
+                TitleAccess::Never("the desktop does not tell it"),
+                (Verdict::Failed, Some(Fix::ShowRules)),
+            ),
+        ] {
+            bench.system.titles.set(access);
+            assert_eq!(bench.verdict(Check::WindowTitles), verdict);
+        }
+        let mut patient = bench.patient();
+        patient.titles = None;
+        let mut findings = examine(patient).into_iter();
+        let finding = findings.find(|one| one.check == Check::WindowTitles);
+        assert_eq!(finding.map(|one| one.verdict), Some(Verdict::Unknown));
+        assert_eq!(bench.system.titles_read.get(), 0, "nobody clicked");
+    }
+
+    #[test]
     fn what_the_desktop_does_not_have_is_no_fault() {
         let bench = Bench::new();
         *bench.system.keys.borrow_mut() = no();
@@ -1077,6 +1248,41 @@ mod tests {
         }
         texts.dedup();
         assert_eq!(texts.len(), 3);
+    }
+
+    #[test]
+    fn rules_that_open_nothing_are_counted() {
+        let mut bench = Bench::new();
+        let check = Check::Rules;
+        assert_eq!(bench.verdict(check), (Verdict::NotApplicable, None));
+        let rule = |id: &str, kind: MatcherKind, value: &str, target: Target| {
+            let mut rule = Rule::new(id, id.to_uppercase(), target);
+            rule.matchers = vec![Matcher::new(kind, &[value])];
+            rule
+        };
+        // It takes too much, and the user may want that.
+        let wide = rule("a", MatcherKind::Contains, "x", Target::Prompt);
+        bench.settings.rules = vec![wide];
+        assert_eq!(bench.verdict(check), (Verdict::Passed, None));
+
+        let gone = Target::browser("gone");
+        let dead = rule("b", MatcherKind::Regex, "^https://x", Target::Prompt);
+        let mut off = rule("off", MatcherKind::Domain, "off.example", gone.clone());
+        off.enabled = false;
+        bench.settings.rules.extend([dead, off]);
+        for number in 0..5 {
+            let (id, host) = (format!("r{number}"), format!("r{number}.example"));
+            let lost = rule(&id, MatcherKind::Domain, &host, gone.clone());
+            bench.settings.rules.push(lost);
+        }
+        let finding = bench.find(check);
+        assert_eq!(finding.verdict, Verdict::Failed);
+        assert_eq!(finding.fix, Some(Fix::ShowRules));
+        assert_eq!(
+            finding.text,
+            "The links of 5 rules open elsewhere, because their destinations cannot be used: \
+             “R0”, “R1”, “R2” and 2 more. No link can match one rule: “B”."
+        );
     }
 
     #[test]
@@ -1157,9 +1363,10 @@ mod tests {
                 Fix::StartAtLogin,
                 Fix::OpenPermissions,
                 Fix::ChooseBrowser,
+                Fix::ShowRules,
                 Fix::ClipboardOptions,
             ] {
-                assert!(fix.advice(platform).ends_with(['.', 't']));
+                assert!(fix.advice(platform).ends_with(['.', 't', 'k']));
             }
         }
         assert_eq!(Fix::MakeDefault.command(Platform::Macos), None);

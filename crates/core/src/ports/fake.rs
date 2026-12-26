@@ -12,7 +12,7 @@ use super::{
     DefaultBrowser, Files, Guesses, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened,
     PickerPlace, Place, PortError, Ports, Reach, Record, Registered, Registration, ScriptEngine,
     ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp, Startup, Store,
-    Surroundings, Trials,
+    Surroundings, TitleAccess, Trials, WindowTitles,
 };
 use crate::automation::Context;
 use crate::link::Link;
@@ -93,6 +93,11 @@ pub struct FakeSystem {
     pub keys: RefCell<Availability<Keys>>,
     pub source: RefCell<Source>,
     pub guesses: Cell<Guesses>,
+    /// The title of the window in front.
+    pub title: RefCell<Availability<String>>,
+    pub titles: Cell<TitleAccess>,
+    /// How often somebody read a title.
+    pub titles_read: Cell<usize>,
     /// What the network answers for a link. Every other link fails.
     pub answers: RefCell<BTreeMap<String, Result<Answer, NetworkError>>>,
     pub asked: RefCell<Vec<String>>,
@@ -141,6 +146,9 @@ impl Default for FakeSystem {
             keys: RefCell::new(Availability::Available(Keys::NONE)),
             source: RefCell::new(Source::Unknown("a fake".to_owned())),
             guesses: Cell::default(),
+            title: RefCell::new(Availability::Available("Untitled".to_owned())),
+            titles: Cell::default(),
+            titles_read: Cell::default(),
             answers: RefCell::default(),
             asked: RefCell::default(),
             script: RefCell::new(Box::new(|_| ScriptOutput::failed(ScriptError::Unavailable))),
@@ -184,6 +192,7 @@ impl FakeSystem {
             launcher: self,
             automations: self,
             session: self,
+            titles: self,
             network: self,
             scripts: self,
             clock: self,
@@ -308,6 +317,22 @@ impl Session for FakeSystem {
             ),
             Availability::Unavailable(why) => Availability::Unavailable(why.clone()),
         }
+    }
+}
+
+impl WindowTitles for FakeSystem {
+    fn title(&self, _source: &Source) -> Availability<String> {
+        self.titles_read.set(self.titles_read.get() + 1);
+        self.title.borrow().clone()
+    }
+
+    fn access(&self) -> TitleAccess {
+        self.titles.get()
+    }
+
+    fn ask_for_access(&self) -> Result<(), PortError> {
+        self.titles.set(TitleAccess::Open);
+        Ok(())
     }
 }
 

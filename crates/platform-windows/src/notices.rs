@@ -135,23 +135,11 @@ fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
     // when that is still on the screen, Windows takes it away and shows the new
     // one seconds later, or never.
     withdraw(&notice.key);
-    let started = *STARTED.get_or_init(std::time::Instant::now);
-    let words = notice.title.clone();
-    toast.Dismissed(&TypedEventHandler::new(
-        move |_: Ref<'_, ToastNotification>, event: Ref<'_, windows::UI::Notifications::ToastDismissedEventArgs>| {
-            eprintln!("{:?} dismissed {words}: {:?}", started.elapsed(), event.ok()?.Reason());
-            Ok(())
-        },
-    ))?;
-    let shown = notifier.Show(&toast);
-    eprintln!("{:?} show {} {}: {shown:?}", started.elapsed(), notice.key, notice.title);
-    shown?;
+    notifier.Show(&toast)?;
     // The handlers go with the object.
     with(|state| state.notices.push((notice.key.clone(), toast)));
     Ok(Ok(()))
 }
-
-static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// Windows says it on a thread of its own.
 fn pressed(notice: Key, button: &str) {

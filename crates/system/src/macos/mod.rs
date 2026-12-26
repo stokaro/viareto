@@ -19,7 +19,7 @@ use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
     App, Automations, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher,
     NextStep, NotOpened, PickerPlace, Place, PortError, Registered, Registration, Session,
-    SourceApps,
+    SourceApps, TitleAccess, WindowTitles,
 };
 use viareto_core::request::{Key, Keys, Source};
 use viareto_core::target::{AppId, AutomationTarget, Browser, OpenOptions, ProfileId};
@@ -262,10 +262,53 @@ impl SourceApps for System {
     }
 }
 
-/// The programs that run, by their paths.
-fn processes() -> Option<Vec<PathBuf>> {
+/// The title in the window of the app that the link came from. macOS makes
+/// Viareto the active app before it hands the link over, so the window in
+/// front says nothing.
+impl WindowTitles for System {
+    fn title(&self, source: &Source) -> Availability<String> {
+        let Source::Known(app) = source else {
+            return Availability::unavailable("nobody knows the app that the link came from");
+        };
+        if !ffi::window::is_allowed() {
+            return Availability::unavailable("macOS does not let Viareto read it yet");
+        }
+        let Some(processes) = processes() else {
+            return Availability::unavailable("the list of processes cannot be read");
+        };
+        let bundles = ffi::apps_with_id(app.id.as_str());
+        let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));
+        own.find_map(|process| ffi::window::title(process.id))
+            .map_or(
+                Availability::unavailable("the app has no window with a title"),
+                Availability::Available,
+            )
+    }
+
+    fn access(&self) -> TitleAccess {
+        if ffi::window::is_allowed() {
+            TitleAccess::Open
+        } else {
+            TitleAccess::Asks("Accessibility")
+        }
+    }
+
+    fn ask_for_access(&self) -> Result<(), PortError> {
+        ffi::window::ask();
+        Ok(())
+    }
+}
+
+/// A program that runs.
+#[derive(Debug, Eq, PartialEq)]
+struct Process {
+    id: i32,
+    program: PathBuf,
+}
+
+fn processes() -> Option<Vec<Process>> {
     let result = Command::new("/bin/ps")
-        .args(["-axo", "stat=,comm="])
+        .args(["-axo", "pid=,stat=,comm="])
         .output();
     let list = result.ok()?.stdout;
     Some(running_programs(&String::from_utf8_lossy(&list)))
@@ -274,12 +317,16 @@ fn processes() -> Option<Vec<PathBuf>> {
 /// Reads the list of `ps`. An app that the user opens for the first time is
 /// stopped until they have answered the question of the system. It does not
 /// run yet, and maybe never will.
-fn running_programs(list: &str) -> Vec<PathBuf> {
-    list.lines()
-        .filter_map(|line| line.trim_start().split_once(' '))
-        .filter(|(state, _)| !state.starts_with('T'))
-        .map(|(_, program)| PathBuf::from(program.trim_start()))
-        .collect()
+fn running_programs(list: &str) -> Vec<Process> {
+    let read = |line: &str| {
+        let (id, line) = line.trim_start().split_once(' ')?;
+        let (state, program) = line.trim_start().split_once(' ')?;
+        (!state.starts_with('T')).then_some(Process {
+            id: id.parse().ok()?,
+            program: PathBuf::from(program.trim_start()),
+        })
+    };
+    list.lines().filter_map(read).collect()
 }
 
 /// The lock that the starts of one app take.
@@ -289,11 +336,11 @@ fn starts_of(bundle: &Path) -> Arc<Mutex<()>> {
     Arc::clone(starts.entry(bundle.to_owned()).or_default())
 }
 
-fn is_running(bundle: &Path, processes: &[PathBuf]) -> bool {
+/// The processes of an app, without the helpers that lie elsewhere in it.
+fn of_app<'a>(bundle: &Path, processes: &'a [Process]) -> impl Iterator<Item = &'a Process> {
     let programs = bundle.join("Contents/MacOS");
-    processes
-        .iter()
-        .any(|program| program.starts_with(&programs))
+    let is_own = move |process: &&Process| process.program.starts_with(&programs);
+    processes.iter().filter(is_own)
 }
 
 /// What the browser has to get as its arguments. `None` when it needs only the
@@ -521,7 +568,7 @@ fn start(
     // icon for each of them. The other way hides a refusal of the user to
     // open an app for the first time, so it is only for one that runs.
     if let Some(arguments) = &arguments
-        && processes().is_some_and(|list| is_running(bundle, &list))
+        && processes().is_some_and(|list| of_app(bundle, &list).next().is_some())
     {
         return ffi::launch::another_instance(bundle, arguments, background)
             .map_err(PortError::new);
@@ -655,7 +702,8 @@ impl Session for System {
         };
         let runs = |id: &AppId| {
             let bundles = ffi::apps_with_id(id.as_str());
-            bundles.iter().any(|bundle| is_running(bundle, &processes))
+            let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));
+            own.next().is_some()
         };
         Availability::Available(apps.iter().filter(|id| runs(id)).cloned().collect())
     }
@@ -884,16 +932,23 @@ mod tests {
     #[test]
     fn a_browser_runs_when_its_own_program_does() {
         let bundle = Path::new("/Applications/C D.app");
-        let runs = |list: &str| is_running(bundle, &running_programs(list));
-        assert!(runs(
-            "Ss   /sbin/launchd\nS    /Applications/C D.app/Contents/MacOS/C D\n"
-        ));
-        assert!(runs("R+   /Applications/C D.app/Contents/MacOS/C D"));
+        let of_it = |list: &str| -> Vec<i32> {
+            let processes = running_programs(list);
+            of_app(bundle, &processes).map(|one| one.id).collect()
+        };
+        assert_eq!(
+            of_it(
+                "    1 Ss   /sbin/launchd\n\
+                 91234 S    /Applications/C D.app/Contents/MacOS/C D\n\
+                   512 R+   /Applications/C D.app/Contents/MacOS/C D\n"
+            ),
+            [91_234, 512]
+        );
         // The system asks whether the user wants to open it.
-        assert!(!runs("T    /Applications/C D.app/Contents/MacOS/C D"));
-        assert!(!runs("S    /Applications/C D.app/Contents/Frameworks/H"));
-        assert!(!runs("S    /Applications/C D.app 2/Contents/MacOS/C D"));
-        assert!(!runs(""));
+        assert!(of_it("7 T    /Applications/C D.app/Contents/MacOS/C D").is_empty());
+        assert!(of_it("7 S    /Applications/C D.app/Contents/Frameworks/H").is_empty());
+        assert!(of_it("7 S    /Applications/C D.app 2/Contents/MacOS/C D").is_empty());
+        assert!(of_it("").is_empty());
     }
 
     #[test]

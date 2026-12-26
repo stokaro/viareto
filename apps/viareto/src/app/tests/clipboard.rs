@@ -57,7 +57,7 @@ fn selected(pieces: &[Piece], ask: bool) -> Signal {
 fn every_link_of_a_selection_opens_once() {
     let mut bench = Bench::new(|settings| {
         let mut rule = Rule::new("r", "Services", Target::browser("safari"));
-        rule.channel = Some(Channel::Services);
+        rule.matchers = vec![Matcher::new(MatcherKind::Channel, &["services"])];
         rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["c.example"])];
         settings.rules = vec![rule];
     });

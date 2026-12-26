@@ -48,6 +48,24 @@ const SOURCE: Opt = Opt {
     about: "Act as if the link was clicked in this app, by its identity",
 };
 
+const KEYS: Opt = Opt {
+    name: "--keys",
+    value: Some("KEYS"),
+    about: "Act as if these keys were held: fn, shift, control, alt, meta; with commas",
+};
+
+const CHANNEL: Opt = Opt {
+    name: "--channel",
+    value: Some("WAY"),
+    about: "Act as if the link came this way: click, handoff, airdrop, share, url-scheme, …",
+};
+
+const WINDOW_TITLE: Opt = Opt {
+    name: "--window-title",
+    value: Some("TITLE"),
+    about: "Act as if the window of the app had this title",
+};
+
 const APP: Opt = Opt {
     name: "--app",
     value: Some("APP"),
@@ -138,11 +156,9 @@ const COMMANDS: &[Command] = &[
         operands: Operands::Many("LINK"),
         options: &[
             SOURCE,
-            Opt {
-                name: "--keys",
-                value: Some("KEYS"),
-                about: "Act as if these keys were held: fn, shift, control, alt, meta; with commas",
-            },
+            KEYS,
+            CHANNEL,
+            WINDOW_TITLE,
             Opt {
                 name: "--offline",
                 value: None,
@@ -267,8 +283,17 @@ const COMMANDS: &[Command] = &[
         details: "The link is compared as it is written here. `route` also applies the steps before\n\
                   the rules.",
         operands: Operands::One("LINK"),
-        options: &[SOURCE, JSON],
+        options: &[SOURCE, KEYS, CHANNEL, WINDOW_TITLE, JSON],
         run: links::test_rules,
+    },
+    Command {
+        name: "rules check",
+        about: "Find rules that never match, that another one hides, or that cover too much",
+        details: "Rules that are switched off are left out. The exit status is 1 when no link can match\n\
+                  a rule. Nothing is changed.",
+        operands: Operands::None,
+        options: &[JSON],
+        run: rules::check,
     },
     Command {
         name: "rules export",
@@ -282,7 +307,8 @@ const COMMANDS: &[Command] = &[
         name: "rules import",
         about: "Add the rules of a file after the present ones",
         details: "A rule that is there already is not added again. A rule with a mistake is left out.\n\
-                  Rules with an automation are off until you confirm them.",
+                  Rules with an automation are off until you confirm them. A rule with a condition\n\
+                  that this version does not know is off too.",
         operands: Operands::One(FILE),
         options: &[JSON],
         run: rules::import,

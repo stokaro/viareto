@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::{Rule, fresh_id};
+use super::{Rule, RuleProblem, fresh_id};
 use crate::feature::Platform;
 use crate::link::Link;
 use crate::target::Target;
@@ -113,7 +113,8 @@ pub struct Refused {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Import {
     /// The rules that can be added. One that runs an automation is off, and
-    /// the automation is not confirmed.
+    /// the automation is not confirmed. One with a condition that this version
+    /// does not know is off too, and never matches.
     pub rules: Vec<Rule>,
     pub refused: Vec<Refused>,
     /// The platform the file comes from, if it names one.
@@ -184,10 +185,16 @@ fn rule(mut entry: Value, index: usize) -> Result<Rule, Refused> {
     }
     let mut rule: Rule =
         serde_json::from_value(entry).map_err(|error| refused(error.to_string()))?;
-    let problems = rule.problems();
+    let (later, problems): (Vec<_>, Vec<_>) = rule
+        .problems()
+        .into_iter()
+        .partition(RuleProblem::is_of_another_version);
     if !problems.is_empty() {
         let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
         return Err(refused(problems.join("; ")));
+    }
+    if !later.is_empty() {
+        rule.enabled = false;
     }
     if let Target::Automation(automation) = &mut rule.target {
         automation.confirmed = false;
@@ -337,8 +344,6 @@ mod tests {
             "target": { "type": "prompt" },
         });
         let import = read(&file(&json!([
-            { "name": "Shape", "matchers": [{ "type": "polygon", "values": ["x"] }],
-              "target": { "type": "prompt" } },
             { "name": "Open", "matchers": [{ "type": "regex", "values": ["("] }],
               "target": { "type": "prompt" } },
             { "matchers": [], "target": { "type": "prompt" } },
@@ -356,12 +361,34 @@ mod tests {
             .iter()
             .map(|refused| refused.name.as_str())
             .collect();
-        assert_eq!(
-            names,
-            ["Shape", "Open", "Rule 3", "Everything", "Nowhere", "Rule 6"]
-        );
-        assert!(import.refused[0].why.contains("polygon"));
-        assert!(import.refused[1].why.contains("unclosed group"));
+        assert_eq!(names, ["Open", "Rule 2", "Everything", "Nowhere", "Rule 5"]);
+        assert!(import.refused[0].why.contains("unclosed group"));
+    }
+
+    #[test]
+    fn a_condition_of_a_later_version_is_kept_and_does_nothing() {
+        let known = json!([{ "type": "domain", "values": ["a.example"] }]);
+        let shape = json!([{ "type": "polygon", "values": ["x"], "sides": 5 }]);
+        let prompt = json!({ "type": "prompt" });
+        let entries = json!([
+            { "name": "Shape", "matchers": shape, "target": prompt },
+            { "name": "Join", "match": "most", "matchers": known, "target": prompt },
+            { "name": "Except", "matchers": known, "except": { "matchers": shape },
+              "target": prompt },
+        ]);
+        let import = read(&file(&entries)).unwrap();
+        assert_eq!(import.refused, []);
+        assert_eq!(import.rules.len(), 3);
+        assert!(import.rules.iter().all(|rule| !rule.enabled));
+        // Another export has all of it, for the version that knows it.
+        let written = read(&write(&import.rules, None)).unwrap();
+        assert_eq!(written.rules, import.rules);
+        for (rule, entry) in import.rules.iter().zip(entries.as_array().unwrap()) {
+            let rule = serde_json::to_value(rule).unwrap();
+            for (name, value) in entry.as_object().unwrap() {
+                assert_eq!(rule.get(name), Some(value));
+            }
+        }
     }
 
     #[test]

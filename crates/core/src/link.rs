@@ -259,6 +259,37 @@ impl HostPattern {
         (!host.is_empty()).then_some(HostPattern { host, port })
     }
 
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn port(&self) -> Option<u16> {
+        self.port
+    }
+
+    /// Whether every link on the other host is on this domain.
+    pub fn contains(&self, other: &HostPattern) -> bool {
+        is_below(&other.host, &self.host) && self.takes_port_of(other)
+    }
+
+    /// Whether every link on the other host is on this one.
+    pub fn takes_all_of(&self, other: &HostPattern) -> bool {
+        self.host == other.host && self.takes_port_of(other)
+    }
+
+    /// Whether a link can be on both, each with the hosts below it.
+    pub fn meets(&self, other: &HostPattern) -> bool {
+        let is_port_fine = match (self.port, other.port) {
+            (Some(own), Some(other)) => own == other,
+            _ => true,
+        };
+        is_port_fine && (is_below(&self.host, &other.host) || is_below(&other.host, &self.host))
+    }
+
+    fn takes_port_of(&self, other: &HostPattern) -> bool {
+        self.port.is_none() || self.port == other.port
+    }
+
     /// Whether the link is on exactly this host.
     pub fn is_host_of(&self, link: &Comparable, scheme: &str) -> bool {
         link.host() == Some(&self.host) && self.port_fits(link, scheme)
@@ -266,12 +297,7 @@ impl HostPattern {
 
     /// Whether the link is on this domain or one below it.
     pub fn is_domain_of(&self, link: &Comparable, scheme: &str) -> bool {
-        let Some(host) = link.host() else {
-            return false;
-        };
-        let below = host
-            .strip_suffix(self.host.as_str())
-            .is_some_and(|start| start.is_empty() || start.ends_with('.'));
+        let below = link.host().is_some_and(|host| is_below(host, &self.host));
         below && self.port_fits(link, scheme)
     }
 
@@ -286,6 +312,12 @@ impl HostPattern {
         };
         link.port().or(default) == Some(port)
     }
+}
+
+/// Whether the host is the domain or below it.
+fn is_below(host: &str, domain: &str) -> bool {
+    host.strip_suffix(domain)
+        .is_some_and(|start| start.is_empty() || start.ends_with('.'))
 }
 
 /// Text a rule looks for in a link, in both spellings of [`Comparable`].
@@ -319,6 +351,23 @@ impl TextPattern {
         let ascii = uppercase_escapes(&encode_non_ascii(text)).to_lowercase();
         let unicode = decode_readable(&ascii).to_lowercase();
         Some(TextPattern { ascii, unicode })
+    }
+
+    /// The host at the start of the text, when a path after it shows where
+    /// the host ends.
+    pub fn site(&self) -> Option<HostPattern> {
+        let (host, _) = self.unicode.split_once('/')?;
+        HostPattern::parse(host)
+    }
+
+    /// The text in readable characters.
+    pub fn unicode(&self) -> &str {
+        &self.unicode
+    }
+
+    /// Whether every link that starts with the other text starts with this one.
+    pub fn is_start_of(&self, other: &TextPattern) -> bool {
+        other.ascii.starts_with(&self.ascii) && other.unicode.starts_with(&self.unicode)
     }
 
     pub fn starts(&self, link: &Comparable) -> bool {
@@ -368,6 +417,16 @@ fn strip_www(mut host: &str) -> &str {
         host = rest;
     }
     host
+}
+
+/// The text without what [`Comparable`] leaves out at the start of a link: the
+/// scheme and `www.`.
+pub fn without_start(text: &str) -> &str {
+    let rest = match text.split_once("://") {
+        Some((scheme, rest)) if scheme.is_empty() || is_scheme(scheme) => rest,
+        _ => text,
+    };
+    strip_www_ignoring_case(rest)
 }
 
 /// The same for text a user typed, where the host may end anywhere.

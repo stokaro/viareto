@@ -10,7 +10,7 @@ use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Guesses, HeldKeys, NextStep,
-    Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, Trials,
+    Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess, Trials,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
@@ -222,6 +222,8 @@ pub enum Job {
     /// Opens the system's settings where the user lets Viareto read the data
     /// of the browsers.
     OpenPermissions,
+    /// Lets the system ask whether Viareto may read the titles of windows.
+    AskForTitles,
     /// Asks the system to make Viareto the default browser.
     Register,
     /// Takes Viareto out of the system's list of browsers. These get the
@@ -336,6 +338,8 @@ pub struct Seen {
     pub keys_unknown: Option<String>,
     /// Why nobody can see what the user copies.
     pub copies_unseen: Option<String>,
+    /// Whether Viareto can read the title of the window that a click was in.
+    pub titles: TitleAccess,
     /// How often the app of a click is only a guess.
     pub guesses: Guesses,
     pub problem: Option<String>,
@@ -385,6 +389,7 @@ impl<'a> Desk<'a> {
             startup: self.startup,
             sources: self.source_apps,
             keys: self.keys,
+            titles: Some(self.ports.titles.access()),
             clipboard: self.clipboard,
             surroundings: self.surroundings,
             platform: self.platform,
@@ -477,6 +482,12 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .catalog
                 .open_permissions()
                 .map_err(|error| format!("System Settings did not open: {error}")),
+        ),
+        Job::AskForTitles => Outcome::Done(
+            desk.ports
+                .titles
+                .ask_for_access()
+                .map_err(|error| format!("The system did not ask: {error}")),
         ),
         Job::Register => Outcome::Registered(
             desk.registration
@@ -588,6 +599,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             Availability::Available(()) => None,
             Availability::Unavailable(why) => Some(why.to_string()),
         },
+        titles: desk.ports.titles.access(),
         guesses: desk.source_apps.guesses(),
         problem,
     }

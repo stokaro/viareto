@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::*;
-use crate::event::Recorder;
+use crate::event::{Event, Recorder};
 use crate::ports::fake::{FakeSystem, Launched, app};
 use crate::ports::{ScriptError, ScriptInput, ScriptOutput};
 use crate::request::{Channel, Key, Keys, SourceApp};
@@ -354,6 +354,57 @@ fn the_held_key_chooses_the_alternative_over_every_rule() {
 
     bench.settings.alternative_key = Some(Key::Alt);
     assert_eq!(decide(&bench, &request).name(), "Chrome");
+}
+
+#[test]
+fn a_rule_can_depend_on_the_other_held_keys() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    bench.settings.rules[0]
+        .matchers
+        .push(Matcher::new(MatcherKind::Keys, &["shift", "fn"]));
+    let name = |bench: &Bench, keys: Keys| {
+        let mut request = click(&["https://example.com/"]);
+        request.keys = Availability::Available(keys);
+        bench.with(|router| router.decide(&request).remove(0).destination.name())
+    };
+    let shift = Keys::NONE.with(Key::Shift);
+    assert_eq!(name(&bench, shift), "Chrome");
+    assert_eq!(name(&bench, shift.with(Key::Alt)), "Firefox");
+    assert_eq!(name(&bench, Keys::NONE), "Firefox");
+    // The key for the alternative browser comes before every rule.
+    bench.settings.alternative = Target::browser("safari");
+    assert_eq!(name(&bench, Keys::NONE.with(Key::Fn)), "Safari");
+}
+
+#[test]
+fn the_title_of_the_window_is_read_once_and_only_for_a_rule() {
+    let mut bench = Bench::new();
+    bench.rule("work", "example.com", Target::browser("chrome"));
+    let links = ["https://example.com/", "https://other.example/"];
+    let names = |bench: &Bench| -> Vec<String> {
+        let decisions = bench.with(|router| router.decide(&click(&links)));
+        decisions.iter().map(|one| one.destination.name()).collect()
+    };
+    assert_eq!(names(&bench), ["Chrome", "Firefox"]);
+    assert_eq!(bench.system.titles_read.get(), 0);
+
+    let title = Matcher::new(MatcherKind::WindowTitle, &["acme"]);
+    bench.settings.rules[0].matchers = vec![title];
+    *bench.system.title.borrow_mut() = Availability::Available("Team Acme".to_owned());
+    assert_eq!(names(&bench), ["Chrome", "Chrome"]);
+    assert_eq!(bench.system.titles_read.get(), 1);
+    // The log has the reason, and never the title.
+    *bench.system.title.borrow_mut() = Availability::unavailable("nobody allowed it");
+    bench.log.take();
+    assert_eq!(names(&bench), ["Firefox", "Firefox"]);
+    let events = bench.log.take();
+    let why = |event: &Event| match &event.kind {
+        EventKind::OptionDropped { why, .. } => Some(why.clone()),
+        _ => None,
+    };
+    let why: Vec<String> = events.iter().filter_map(why).collect();
+    assert_eq!(why, ["nobody allowed it"]);
 }
 
 #[test]

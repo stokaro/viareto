@@ -18,21 +18,35 @@ const KWIN: &str = "org.kde.KWin";
 const PATIENCE: Duration = Duration::from_millis(100);
 
 /// Where the script sends its answer.
-struct Answer(Sender<String>);
+struct Answer(Sender<Active>);
 
-#[zbus::interface(name = "com.stokaro.viareto.ActiveApp")]
+/// The window that is active.
+pub struct Active {
+    /// The identity of its app.
+    pub app: String,
+    pub title: String,
+}
+
+#[zbus::interface(name = "com.stokaro.viareto.ActiveWindow")]
 impl Answer {
-    fn is(&self, id: String) {
-        let _ = self.0.send(id);
+    fn is(&self, app: String, title: String) {
+        let _ = self.0.send(Active { app, title });
     }
 }
 
 /// The identity of the app whose window is active. `None` on another desktop.
 pub fn active_app() -> Option<String> {
-    ask().ok().filter(|id| !id.is_empty())
+    let active = ask("\"\"").ok()?;
+    Some(active.app).filter(|app| !app.is_empty())
 }
 
-fn ask() -> Result<String, Box<dyn Error>> {
+/// The active window with its title, which nobody needs to know the app.
+pub fn active_window() -> Option<Active> {
+    ask("String(active.caption)").ok()
+}
+
+/// `title` is the part of the script that gives the title.
+fn ask(title: &str) -> Result<Active, Box<dyn Error>> {
     let (sender, answers) = channel();
     let bus = connection::Builder::session()?
         .method_timeout(PATIENCE)
@@ -44,8 +58,8 @@ fn ask() -> Result<String, Box<dyn Error>> {
     write!(
         script,
         "const active = workspace.activeWindow ?? workspace.activeClient;\n\
-         callDBus(\"{own}\", \"/active\", \"com.stokaro.viareto.ActiveApp\", \"Is\", \
-         active ? String(active.desktopFileName) : \"\");\n"
+         callDBus(\"{own}\", \"/active\", \"com.stokaro.viareto.ActiveWindow\", \"Is\", \
+         active ? String(active.desktopFileName) : \"\", active ? {title} : \"\");\n"
     )?;
     script.flush()?;
     let name = format!("viareto-{}", std::process::id());

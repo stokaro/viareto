@@ -397,7 +397,8 @@ impl List {
             "<Grid ColumnSpacing='12' Padding='0,8'><Grid.ColumnDefinitions>\
              <ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/>\
              <ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/>\
-             </Grid.ColumnDefinitions></Grid>",
+             </Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height='Auto'/>\
+             <RowDefinition Height='Auto'/></Grid.RowDefinitions></Grid>",
         )?;
         let picture = Border::new()?;
         show(&picture, item.icon.is_some())?;
@@ -407,7 +408,23 @@ impl List {
         let title = label("", Look::Body, Tone::Plain)?;
         let detail = label("", Look::Caption, Tone::Secondary)?;
         texts.Children()?.Append(&title)?;
-        texts.Children()?.Append(&detail)?;
+        let is_line =
+            |row: &Row| matches!(&row.control, Kinds::Text(text) if text.kind == TextKind::Line);
+        if item.rows.iter().any(is_line) {
+            // A text field leaves no room beside it for what is wrong with it.
+            Grid::SetRow(&detail, 1)?;
+            Grid::SetColumn(&detail, 1)?;
+            Grid::SetColumnSpan(&detail, 3)?;
+            detail.SetMargin(Thickness {
+                Left: 0.0,
+                Top: 4.0,
+                Right: 0.0,
+                Bottom: 0.0,
+            })?;
+            grid.Children()?.Append(&detail)?;
+        } else {
+            texts.Children()?.Append(&detail)?;
+        }
         let controls = field::line(12.0)?;
         let mut small = Vec::new();
         for description in &item.rows {

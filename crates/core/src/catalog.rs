@@ -77,10 +77,59 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "rules.checks",
+        area: Area::Rules,
+        title: "Find rules that do not do what they should",
+        reference: "Viareto says when no link can match a rule, when an earlier rule takes its links or does the same, and when its browser, profile or app is gone. The editor shows it while the user types and offers the correction or the place above the other rule. It asks before it saves a rule that never matches, that covers an ending such as co.uk, or that looks for a very short text. The list of the rules, the diagnostics and viareto-cli rules check have the findings too. The order of the rules stays the user's.",
+        platforms: everywhere(shared(70)),
+    },
+    Feature {
+        key: "rules.joins",
+        area: Area::Rules,
+        title: "Combine conditions and leave links out",
+        reference: "The conditions of a rule are needed one of each kind, all of them or any of them. Exceptions leave out links that the rule would match, by the same conditions and by the app. The editor explains the choice and tries it with a link.",
+        platforms: everywhere(shared(65)),
+    },
+    Feature {
+        key: "rules.held-keys",
+        area: Area::Rules,
+        title: "Match by the held keys",
+        reference: "A rule applies only while exactly these modifier keys are down, or while none is. The key for the alternative browser comes before every rule, so the editor does not offer it.",
+        platforms: [
+            built("The keys at the moment of the click"),
+            built("The keys at the moment when Viareto gets the link"),
+            built(
+                "On X11. Wayland tells the held keys only to the window with the keyboard, so the editor does not offer it there",
+            ),
+        ],
+    },
+    Feature {
+        key: "rules.ways",
+        area: Area::Rules,
+        title: "Match by the way a link came",
+        reference: "A rule applies only to links that came one way, such as a click, the clipboard, the share menu, the browser extension or an automation. The editor offers the ways that the system has.",
+        platforms: everywhere(shared(65)),
+    },
+    Feature {
+        key: "rules.window-title",
+        area: Area::Rules,
+        title: "Match by the title of the window",
+        reference: "A rule applies only when the window in which the user clicked has a text in its title, such as the name of a workspace. The title is read when a link comes and a rule needs it, and it is stored nowhere.",
+        platforms: [
+            built(
+                "The focused window of the app, through the accessibility interface; macOS asks for the permission when the user wants it",
+            ),
+            built("The window in front, or the next one of the app"),
+            built(
+                "The active window on X11 and on Plasma. Other desktops on Wayland do not tell it, and the editor does not offer it there",
+            ),
+        ],
+    },
+    Feature {
         key: "settings.diagnostics",
         area: Area::Settings,
         title: "Find out why links do not arrive",
-        reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
+        reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the rules, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
         platforms: everywhere(shared(55)),
     },
 ];

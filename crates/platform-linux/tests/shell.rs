@@ -495,6 +495,39 @@ mod linux {
         assert_eq!(bench.changes(), []);
     }
 
+    /// The user has to see the text that is wrong while they correct it.
+    fn a_reason_leaves_the_field_its_room(bench: &mut Bench) {
+        const WHY: &str = "No link matches: links are compared without https:// and www. at the \
+                           start, and that is a long sentence.";
+        let list = |problem: Option<&str>| {
+            let mut item = Item::new("line", "Condition 1");
+            let mut field = text("value", "^https://wiki");
+            field.problem = problem.map(str::to_owned);
+            let kinds = Control::Choice {
+                options: vec![viareto_ui_model::Choice::new("regex", "Regular expression")],
+                chosen: Some("regex".into()),
+            };
+            item.rows = vec![Row::new("kind", "Kind", kinds), field];
+            let items = Items {
+                items: vec![item],
+                empty: "Nothing".into(),
+                ..Items::default()
+            };
+            form(vec![Row::new("lines", "Lines", Control::Items(items))])
+        };
+        bench.open(EDITOR, Content::Form(list(None)));
+        let sides = |bench: &Bench| bench.probe.bounds(EDITOR, "value").expect("the field");
+        let before = sides(bench);
+        bench.update(list(Some(WHY)), None);
+        let lines = bench.lines();
+        assert!(lines.iter().any(|line| line.contains(WHY)), "{lines:?}");
+        let after = sides(bench);
+        assert_eq!((after[0], after[2]), (before[0], before[2]));
+        bench.update(list(None), None);
+        assert!(!bench.lines().iter().any(|line| line.contains(WHY)));
+        assert_eq!(sides(bench), before);
+    }
+
     fn a_field_keeps_what_the_user_types(bench: &mut Bench) {
         bench.open(
             EDITOR,
@@ -2200,7 +2233,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 38] = [
+        let tests: [(&str, Test); 39] = [
             (
                 "a_notice_is_shown_and_answered",
                 a_notice_is_shown_and_answered,
@@ -2218,6 +2251,10 @@ mod linux {
             (
                 "a_switch_goes_back_when_nothing_changed",
                 a_switch_goes_back_when_nothing_changed,
+            ),
+            (
+                "a_reason_leaves_the_field_its_room",
+                a_reason_leaves_the_field_its_room,
             ),
             (
                 "a_field_keeps_what_the_user_types",

@@ -576,6 +576,59 @@ mod mac {
         assert_eq!(bench.app.settings().rules[0].name, "Work wiki");
     }
 
+    fn a_rule_that_does_not_work_is_put_right(bench: &mut Bench) {
+        bench.restart(|settings| settings.rules = rules());
+        add_apps(&bench.system);
+        bench.open();
+        bench.page("rules");
+        bench.press("rule-add");
+        write_doubtful_rule(bench);
+        let has = |bench: &Bench, text: &str| {
+            let lines = bench.probe.read(EDITOR).1;
+            lines.iter().any(|line| line.contains(text))
+        };
+        assert!(has(bench, "No link matches: links are compared without"));
+        assert!(bench.probe.press(EDITOR, "save"));
+        bench.go();
+        let (title, _) = bench.probe.alert(EDITOR).expect("the rule never matches");
+        assert!(title.contains("This rule will never match"), "{title}");
+        assert_eq!(bench.app.settings().rules.len(), 4);
+        // Cancel is the last one, and the window stays.
+        assert!(bench.probe.answer(EDITOR, 2));
+        bench.go();
+        assert_eq!(bench.probe.read(EDITOR).0, "New Rule");
+
+        assert!(bench.probe.select(EDITOR, "matcher/0/kind", "Domain"));
+        bench.go();
+        assert!(bench.probe.focus(EDITOR, "matcher/0/value"));
+        bench.probe.write(EDITOR, "meet.example");
+        bench.go();
+        assert!(has(bench, "“Meetings” comes first"));
+        assert!(bench.probe.press(EDITOR, "move-above"));
+        bench.go();
+        assert!(!has(bench, "comes first"));
+        assert!(has(bench, "This rule goes above “Meetings”"));
+        assert!(bench.probe.press(EDITOR, "save"));
+        bench.go();
+        assert!(bench.probe.read(EDITOR).1.is_empty());
+        let names = bench.app.settings().rules.iter();
+        let names: Vec<&str> = names.map(|rule| rule.name.as_str()).collect();
+        assert_eq!(names[..3], ["Work wiki", "Code", "Meetings"]);
+    }
+
+    /// An expression with the scheme in it, which links are compared without.
+    fn write_doubtful_rule(bench: &mut Bench) {
+        assert!(bench.probe.focus(EDITOR, "name"));
+        bench.probe.write(EDITOR, "Code");
+        bench.go();
+        let kind = "Regular expression";
+        assert!(bench.probe.select(EDITOR, "matcher/0/kind", kind));
+        bench.go();
+        assert!(bench.probe.focus(EDITOR, "matcher/0/value"));
+        bench.probe.write(EDITOR, r"^https://code\.example/");
+        bench.go();
+    }
+
     fn a_long_rule_stays_on_the_screen(bench: &mut Bench) {
         let hosts: Vec<Matcher> = (0..12)
             .map(|index| Matcher::new(MatcherKind::Prefix, &[&format!("{index}.example/")]))
@@ -1181,6 +1234,28 @@ mod mac {
         bench.go();
         shoot(bench, EDITOR, &folder, "editor");
 
+        let mut hidden = Rule::new("start", "Start page", Target::Prompt);
+        hidden.matchers = vec![Matcher::new(MatcherKind::Domain, &["start.shop.example"])];
+        let mut shop = hidden.clone();
+        shop.id = "shop".to_owned();
+        shop.name = "Shop".to_owned();
+        shop.target = Target::browser("safari");
+        shop.matchers[0].values = vec!["shop.example".to_owned()];
+        bench.restart(|settings| settings.rules = vec![shop, hidden]);
+        add_apps(&bench.system);
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 1));
+        bench.go();
+        shoot(bench, SETTINGS, &folder, "hidden-list");
+        bench.press("rule-edit");
+        shoot(bench, EDITOR, &folder, "hidden");
+        assert!(bench.probe.press(EDITOR, "cancel"));
+        bench.go();
+        bench.press("rule-add");
+        write_doubtful_rule(bench);
+        shoot(bench, EDITOR, &folder, "never-matches");
+
         let file = Path::new("/Users/me/Rules.viareto-rules");
         bench.restart(|settings| settings.rules = rules()[2..3].to_vec());
         add_apps(&bench.system);
@@ -1411,6 +1486,10 @@ mod mac {
             (
                 "a_rule_is_written_and_changed_with_the_keyboard",
                 a_rule_is_written_and_changed_with_the_keyboard,
+            ),
+            (
+                "a_rule_that_does_not_work_is_put_right",
+                a_rule_that_does_not_work_is_put_right,
             ),
             (
                 "a_long_rule_stays_on_the_screen",
