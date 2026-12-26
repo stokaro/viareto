@@ -53,6 +53,11 @@ pub struct Inbox(Sender<Message>);
 impl Inbox {
     /// Passes on what the shell says. It does not wait.
     pub fn signal(&self, signal: Signal) {
+        #[cfg(target_os = "macos")]
+        if let Signal::CameForward(id) = &signal {
+            viareto_system::came_forward(id);
+            return;
+        }
         let keys = System::default().held();
         // The application has ended when nobody listens.
         let _ = self.0.send(Message::Signal(with_sender(signal), keys));
@@ -143,6 +148,7 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     let door = resident.door();
     inbox.listen(resident);
     watch_role(sender.clone());
+    viareto_system::watch_front();
     thread::spawn(move || {
         serve(
             App::new(store.clone(), Box::new(calendar()), platform),
@@ -318,6 +324,7 @@ fn serve<S: Shell>(
             }
         }
     }
+    viareto_system::end_watch();
     shell.quit();
 }
 

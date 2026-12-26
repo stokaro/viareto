@@ -77,7 +77,7 @@ The stages and their order are the reference application's. A stage reports an e
 - **A link always opens.** A failing stage is skipped with an event, and a failing target falls back to the default browser. A slow stage has a deadline.
 - **A link opens once.** A request has an identity from entry to target, and Viareto never routes a link to itself.
 
-A request carries what the system knows about the click: the app it came from, the modifier keys held, and the channel (a click, a hand-over from another device, a share, the clipboard command, the extension, the URL scheme, the CLI). Rules can test the link, the source app and the channel. [url-scheme.md](url-scheme.md) describes the links with which other programs give commands.
+A request carries what the system knows about the click: the app it came from, the modifier keys held, and the channel (a click, a hand-over from another device, a share, the clipboard command, the extension, the URL scheme, the CLI). Rules can test all of them, and the title of the window of the source app. The title is no part of the request: the core asks for it when a rule needs it. [url-scheme.md](url-scheme.md) describes the links with which other programs give commands.
 
 ## Entry on each platform
 
@@ -186,6 +186,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Changes of the default browser | Wait until the system may have another default browser. Windows reports a change of its registry and Linux one of the lists of default apps; macOS has no message for this, and Viareto asks every five seconds there |
 | Login item | Whether the system starts Viareto at login, how to change it, and whether the user switched it off in the system's own list |
 | Source app | The app a link came from, when the system can tell |
+| Window titles | The title of the window of the source app, whether the system tells it, and the question for the permission |
 | Keys | The modifier keys held at the click |
 | Session | Whether the screen is locked, which apps are running |
 | Clipboard | Read and replace the text on the clipboard |

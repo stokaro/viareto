@@ -28,7 +28,8 @@ use super::automation::{self, Shortcuts};
 use super::conditions::{self, Condition, Doubts, Here};
 use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
-use super::rules::app_name;
+use super::rules::{app_name, apps_of};
+use super::several;
 use crate::work::{Asker, Seen};
 
 const NAME: &str = "name";
@@ -162,6 +163,8 @@ pub struct Editor {
     /// The user has tried to save, so empty fields are problems now.
     tried: bool,
     sample: Sample,
+    /// Of the browsers of the destination.
+    selected_browsers: Vec<Key>,
     selected_conditions: Vec<Key>,
     selected_sources: Vec<Key>,
     selected_exceptions: Vec<Key>,
@@ -217,6 +220,7 @@ impl Editor {
             draft,
             tried: false,
             sample: Sample::default(),
+            selected_browsers: Vec::new(),
             selected_conditions: Vec::new(),
             selected_sources: Vec::new(),
             selected_exceptions: Vec::new(),
@@ -254,13 +258,10 @@ impl Editor {
 
     /// The apps in the window, to be looked for.
     pub fn apps(&self) -> Vec<AppId> {
-        let target = match &self.draft.target {
-            Target::App(target) => Some(target.app.clone()),
-            _ => None,
-        };
+        let target = apps_of(&self.draft.target).cloned();
         let sources = self.draft.sources.iter().chain(&self.draft.except_sources);
         let sources = sources.map(|source| source.app.clone());
-        target.into_iter().chain(sources).collect()
+        target.chain(sources).collect()
     }
 
     /// The script, for its own window.
@@ -466,7 +467,7 @@ impl Editor {
             _ => None,
         };
         let (mut options, mut chosen) =
-            place::choices(&list, runs.is_none().then_some(target), seen);
+            several::choices(&list, runs.is_none().then_some(target), seen);
         options.push(place::another_app());
         options.push(automation::choice(self.platform));
         if let Some(runs) = runs {
@@ -486,6 +487,8 @@ impl Editor {
         let stored = place::stored(target, seen);
         row.problem = stored.problem;
         let mut rows = vec![name, row];
+        let selected = self.selected_browsers.clone();
+        rows.extend(several::rows(target_field(target), &list, selected, seen));
         if let Some(Place::App { app }) = stored.place
             && app.is_web_app
         {
@@ -1011,6 +1014,9 @@ impl Editor {
                 let text = "The link matches the conditions without a mistake.";
                 return (text.to_owned(), Tone::Plain);
             }
+            Ok(_) if draft.join == Join::All => {
+                "The rule matches by all of its conditions.".to_owned()
+            }
             Ok(Hit::Value { matcher, value }) => {
                 let matcher = &rule.matchers[matcher];
                 let value = here.name(&matcher.kind, &matcher.values[value]);
@@ -1030,6 +1036,19 @@ impl Editor {
     // The changes. The application has checked that the control is there.
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
+        let list = choice::all(settings, &seen.browsers);
+        match several::used(target_field(&self.draft.target), &list, key, change) {
+            Some(several::Used::Selected(keys)) => {
+                self.selected_browsers = keys;
+                return Wish::Nothing;
+            }
+            Some(several::Used::Changed(target, keys)) => {
+                self.draft.target = target;
+                self.selected_browsers = keys;
+                return Wish::Nothing;
+            }
+            None => {}
+        }
         match change {
             Change::Pressed(_) => return self.pressed(key.as_str(), settings, seen),
             Change::Typed(text) => self.typed(key, text),
@@ -1243,10 +1262,13 @@ impl Editor {
                 if !matches!(self.draft.target, Target::Automation(_)) {
                     self.draft.target = Target::Automation(automation::new(self.platform));
                 }
-            } else if let Some(target) =
-                place::chosen(&choice::all(settings, &seen.browsers), chosen)
-            {
-                self.draft.target = target;
+            } else {
+                let list = choice::all(settings, &seen.browsers);
+                let old = &self.draft.target;
+                if let Some(target) = several::chosen(&list, chosen, Some(old), false) {
+                    self.draft.target = target;
+                    self.selected_browsers.clear();
+                }
             }
             return;
         }
@@ -1288,6 +1310,14 @@ fn first_target(settings: &Settings, seen: &Seen) -> Target {
         .map_or(Target::Prompt, |choice| choice.place.target())
 }
 
+const fn target_field(target: &Target) -> several::Field<'_> {
+    several::Field {
+        key: TARGET,
+        target,
+        is_primary: false,
+    }
+}
+
 /// The options that the destination has. Where that is not known, all of
 /// them can be set, and the ones without an effect are left out later.
 fn takes(target: &Target, seen: &Seen) -> OpenOptions {
@@ -1298,7 +1328,8 @@ fn takes(target: &Target, seen: &Seen) -> OpenOptions {
         Some(place) => place.takes(),
         None => OpenOptions {
             background: true,
-            new_window: matches!(target, Target::Browser(_) | Target::Prompt),
+            new_window: matches!(target, Target::Browser(_) | Target::Prompt)
+                || target.several().is_some(),
         },
     }
 }

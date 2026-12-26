@@ -156,7 +156,7 @@ impl Each {
                 links.push(link.id);
                 continue;
             }
-            let target = place::chosen(list.choices(), &key);
+            let target = place::chosen(&list.choices(), &key);
             // A browser that has gone since keeps its links waiting.
             if target.is_some() || key.as_str() == DISCARD {
                 sent.push((key, vec![link.id], target));

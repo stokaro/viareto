@@ -338,6 +338,8 @@ pub struct Seen {
     pub keys_unknown: Option<String>,
     /// Why nobody can see what the user copies.
     pub copies_unseen: Option<String>,
+    /// Why nobody can tell which browser was used last.
+    pub fronts_unseen: Option<String>,
     /// Whether Viareto can read the title of the window that a click was in.
     pub titles: TitleAccess,
     /// How often the app of a click is only a guess.
@@ -597,6 +599,10 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         },
         copies_unseen: match desk.clipboard.shows_copies() {
             Availability::Available(()) => None,
+            Availability::Unavailable(why) => Some(why.to_string()),
+        },
+        fronts_unseen: match desk.ports.session.last_used(&[]) {
+            Availability::Available(_) => None,
             Availability::Unavailable(why) => Some(why.to_string()),
         },
         titles: desk.ports.titles.access(),

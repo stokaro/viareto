@@ -3,11 +3,12 @@
 use viareto_core::browsers::is_router;
 use viareto_core::choice::{self, Choice};
 use viareto_core::ports::{App, Place};
-use viareto_core::route::{Destination, resolve, unusable};
+use viareto_core::route::{Destination, resolve, unusable, usable};
 use viareto_core::settings::Settings;
-use viareto_core::target::{AppId, AppTarget, Browser, Extra, Target};
+use viareto_core::target::{AppId, AppTarget, Browser, Extra, Target, Way};
 use viareto_ui_model::{Badge, Choice as Offered, FileDialog, FileUse, Icon, Key, Symbol};
 
+use super::several;
 use crate::work::Seen;
 
 /// The choice that opens the picker.
@@ -143,6 +144,19 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
         _ => {}
     }
     let looked = |id: &AppId| seen.apps.iter().find(|(app, _)| app == id);
+    if let Some((way, _)) = target.several() {
+        several::name(way).clone_into(&mut stored.name);
+        stored.icon = Some(several::icon(way));
+        let unseen = seen.fronts_unseen.as_ref();
+        stored.problem = match unseen.filter(|_| way == Way::LastUsed) {
+            Some(why) => Some(format!(
+                "Nobody can tell which browser was used last, because {why}."
+            )),
+            None => usable(target, &seen.browsers, |id| looked(id)?.1.clone())
+                .unwrap_or_else(|why| seen.problem.is_none().then(|| unusable(target, &why))),
+        };
+        return stored;
+    }
     match resolve(target, &seen.browsers, |id| looked(id)?.1.clone()) {
         Ok(found) => {
             if let Destination::Place { place } = found.destination {
@@ -173,42 +187,47 @@ pub fn choices(
     target: Option<&Target>,
     seen: &Seen,
 ) -> (Vec<Offered>, Option<Key>) {
-    let mut options: Vec<Offered> = list
-        .iter()
-        .map(|choice| {
-            let mut option =
-                Offered::new(Key::new(key(&choice.place)), &choice.name).icon(icon(&choice.place));
-            option.badge = badge(&choice.place);
-            option
-        })
-        .collect();
+    let mut options = offered(list);
     options.push(Offered::new(PROMPT, "Ask every time").icon(Icon::Symbol(Symbol::Ask)));
-    let chosen = target.map(|target| {
-        if *target == Target::Prompt {
-            return Key::from(PROMPT);
-        }
-        if let Some(choice) = choice::find(list, target) {
-            return Key::new(key(&choice.place));
-        }
-        // It stays set until the user chooses another one.
-        let stored = stored(target, seen);
-        let is_missing = stored.place.is_none()
-            && stored.problem.is_some()
-            && !matches!(target, Target::Automation(_) | Target::Unknown(_));
-        let mut other = Offered::new(
-            OTHER,
-            if is_missing {
-                format!("{} (not installed)", stored.name)
-            } else {
-                stored.name
-            },
-        );
-        other.icon = stored.icon;
-        other.badge = stored.badge;
-        options.push(other);
-        OTHER.into()
+    let chosen = target.map(|target| match target {
+        Target::Prompt => PROMPT.into(),
+        _ => chosen_of(list, target, seen, &mut options),
     });
     (options, chosen)
+}
+
+/// The choices for these places alone.
+pub fn offered(list: &[Choice]) -> Vec<Offered> {
+    let offer = |choice: &Choice| {
+        let mut option =
+            Offered::new(Key::new(key(&choice.place)), &choice.name).icon(icon(&choice.place));
+        option.badge = badge(&choice.place);
+        option
+    };
+    list.iter().map(offer).collect()
+}
+
+/// The choice for this target. One that is not in the list stays set until
+/// the user chooses another one, so it gets a choice of its own.
+fn chosen_of(list: &[Choice], target: &Target, seen: &Seen, options: &mut Vec<Offered>) -> Key {
+    if let Some(choice) = choice::find(list, target) {
+        return Key::new(key(&choice.place));
+    }
+    let stored = stored(target, seen);
+    let is_missing =
+        target.app_id().is_some() && stored.place.is_none() && stored.problem.is_some();
+    let mut other = Offered::new(
+        OTHER,
+        if is_missing {
+            format!("{} (not installed)", stored.name)
+        } else {
+            stored.name
+        },
+    );
+    other.icon = stored.icon;
+    other.badge = stored.badge;
+    options.push(other);
+    OTHER.into()
 }
 
 /// The destination behind a choice. `None` for the one that is set already.

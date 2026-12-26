@@ -264,10 +264,15 @@ impl Delegate {
                 self.give_back();
             }
         } else {
+            let id = app.bundleIdentifier();
             *front = Front {
                 other: Some(app),
                 ..Front::default()
             };
+            drop(front);
+            if let Some(id) = id {
+                report(Signal::CameForward(id.to_string()));
+            }
         }
     }
 
