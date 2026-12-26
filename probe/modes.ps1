@@ -29,7 +29,7 @@ function Mode { & $cli mode | ForEach-Object { "    $_" } }
 "== the default mode"; Mode; Send one; Send one "https://rule.example/"
 "== switched by the command line"; & $cli mode set work | Out-Null; Mode; Send two; Send three "https://rule.example/"
 & $cli mode set default | Out-Null
-"== a browser for a while"; & $cli primary set --browser "Test three" --for 1 | ForEach-Object { "    $_" }; Send three; Start-Sleep 62; Send one
+"== a browser for a while"; & $cli primary set --app "Test three" --for 1 | ForEach-Object { "    $_" }; Send three; Start-Sleep 62; Send one
 "== the schedule"; $left = ($soon.Date.AddHours($soon.Hour).AddMinutes($soon.Minute) - (Get-Date)).TotalSeconds; "  $left s before it"; if ($left -gt 0) { Start-Sleep ($left + 1) }; Mode; Send three
 $left = ($then.Date.AddHours($then.Hour).AddMinutes($then.Minute) - (Get-Date)).TotalSeconds; if ($left -gt 0) { Start-Sleep ($left + 1) }; Mode; Send one
 "== a focus session"
