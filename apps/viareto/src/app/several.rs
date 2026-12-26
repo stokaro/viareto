@@ -7,18 +7,17 @@
 
 use viareto_core::choice::Choice as Listed;
 use viareto_core::target::{Several, Target, Way};
-use viareto_ui_model::{
-    Button, Change, Choice, Control, Icon, Item, Items, Key, Reorder, Row, Symbol,
-};
+use viareto_ui_model::{Change, Choice, Control, Icon, Item, Items, Key, Reorder, Row, Symbol};
 
 use super::place;
 use crate::work::Seen;
 
 /// The parts of the key of a row, after the one of the destination.
 const AMONG: &str = "among";
-const PLACE: &str = "place";
 const ADD: &str = "add";
 const OTHERWISE: &str = "otherwise";
+/// The choice of the row that adds a browser, while nothing is added.
+const NOTHING: &str = "nothing";
 /// The choice for the case that the user has named nothing.
 const DEFAULT: &str = "default";
 
@@ -98,21 +97,35 @@ fn among_key(name: &str) -> Key {
     Key::from(name).part(AMONG)
 }
 
-fn item_key(name: &str, index: usize) -> Key {
-    among_key(name).part(&index.to_string())
+/// The keys of the entries. A file can name a browser twice.
+fn item_keys(name: &str, several: &Several) -> Vec<Key> {
+    let mut keys: Vec<Key> = Vec::new();
+    for (index, target) in several.among.iter().enumerate() {
+        let own = match target {
+            Target::Browser(target) => match &target.profile {
+                Some(profile) => {
+                    format!("profile:{}:{}", target.browser.as_str(), profile.as_str())
+                }
+                None => format!("browser:{}", target.browser.as_str()),
+            },
+            Target::Private(target) => format!("private:{}", target.app.as_str()),
+            Target::App(target) => format!("app:{}", target.app.as_str()),
+            _ => format!("other:{index}"),
+        };
+        let key = among_key(name).part(&own);
+        keys.push(match keys.contains(&key) {
+            true => key.part(&index.to_string()),
+            false => key,
+        });
+    }
+    keys
 }
 
-/// The places that the list does not have yet, beside the entry with this
-/// number.
-fn free(list: &[Listed], several: &Several, beside: Option<usize>) -> Vec<Listed> {
-    let others = several.among.iter().enumerate();
-    let others: Vec<&Target> = others
-        .filter(|(index, _)| Some(*index) != beside)
-        .map(|(_, target)| target)
-        .collect();
+/// The places that the list does not have yet.
+fn free(list: &[Listed], several: &Several) -> Vec<Listed> {
     let is_free = |choice: &&Listed| {
         let place = choice.place.target();
-        !others.iter().any(|other| other.is_same(&place))
+        !several.among.iter().any(|one| one.is_same(&place))
     };
     list.iter().filter(is_free).cloned().collect()
 }
@@ -122,26 +135,25 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
     let Some((way, several)) = field.target.several() else {
         return Vec::new();
     };
-    let item = |(index, target): (usize, &Target)| {
-        let (key, name) = (item_key(field.key, index), format!("Browser {}", index + 1));
-        let (options, chosen) = place::places(&free(list, several, Some(index)), target, seen);
-        let chosen = Some(chosen);
-        let choice = Control::Choice { options, chosen };
-        let mut row = Row::new(key.part(PLACE), name.clone(), choice);
+    let item = |(key, target): (Key, &Target)| {
+        let stored = place::stored(target, seen);
+        let mut item = Item::new(key, stored.name);
+        item.icon = Some(stored.icon.unwrap_or(Icon::Symbol(Symbol::Browser)));
+        item.badge = stored.badge;
         // A profile that is gone does not count either, because there are
         // other browsers to choose from.
-        let problem = place::stored(target, seen).problem;
-        row.problem = problem.map(|_| "It is not on this computer, so it is left out.".to_owned());
-        let mut item = Item::new(key, name);
-        item.rows = vec![row];
+        item.problem = stored
+            .problem
+            .map(|_| "It is not on this computer, so it is left out.".to_owned());
         item
     };
+    let keys = item_keys(field.key, several).into_iter();
     let items = Items {
-        items: several.among.iter().enumerate().map(item).collect(),
+        items: keys.zip(&several.among).map(item).collect(),
         selected,
         empty: match way {
             Way::Shortlist => "Add the browsers that the picker shows.",
-            _ => "Every shown browser counts. Add one to name them yourself.",
+            _ => "Every shown browser counts, until you add one.",
         }
         .to_owned(),
         remove: Some("Remove".to_owned()),
@@ -149,11 +161,7 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
             up: "Move Up".to_owned(),
             down: "Move Down".to_owned(),
         }),
-        buttons: vec![
-            Button::new(Key::from(field.key).part(ADD), "Add Browser")
-                .icon(Icon::Symbol(Symbol::Add))
-                .enabled(!free(list, several, None).is_empty()),
-        ],
+        buttons: Vec::new(),
     };
     let help = match way {
         Way::Running => "The first one that has a window gets the link.",
@@ -168,7 +176,17 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
     if way == Way::Shortlist && several.among.is_empty() {
         among = among.problem("A short list needs a browser.");
     }
-    vec![among, otherwise(field, way, several, list, seen)]
+    let free = free(list, several);
+    let mut options = vec![Choice::new(NOTHING, "Choose…")];
+    options.extend(place::offered(&free));
+    let chosen = Some(NOTHING.into());
+    let mut add = Row::new(
+        Key::from(field.key).part(ADD),
+        "Add a browser",
+        Control::Choice { options, chosen },
+    );
+    add.enabled = !free.is_empty();
+    vec![among, add, otherwise(field, way, several, list, seen)]
 }
 
 /// Where a link goes when none of the browsers applies.
@@ -209,17 +227,15 @@ pub enum Used {
 pub fn used(field: Field<'_>, list: &[Listed], key: &Key, change: &Change) -> Option<Used> {
     let mut target = field.target.clone();
     let several = target.several_mut()?;
-    let count = several.among.len();
-    let index = |key: &Key| (0..count).find(|index| item_key(field.key, *index) == *key);
+    let keys = item_keys(field.key, several);
+    let index = |key: &Key| keys.iter().position(|one| one == key);
     let mut selected = Vec::new();
     match change {
         Change::Selected(keys) if *key == among_key(field.key) => {
             return Some(Used::Selected(keys.clone()));
         }
-        Change::Pressed(_) if *key == Key::from(field.key).part(ADD) => {
-            let free = free(list, several, None);
-            let first = free.iter().find(|choice| choice.shown).or(free.first())?;
-            several.among.push(first.place.target());
+        Change::Chosen(chosen) if *key == Key::from(field.key).part(ADD) => {
+            several.among.push(place::chosen(list, chosen)?);
         }
         Change::Removed(keys) if *key == among_key(field.key) => {
             let gone: Vec<usize> = keys.iter().filter_map(index).collect();
@@ -231,21 +247,17 @@ pub fn used(field: Field<'_>, list: &[Listed], key: &Key, change: &Change) -> Op
         Change::Moved { item, before } => {
             let from = index(item)?;
             let to = before.as_ref().map(index);
-            let to = to.unwrap_or(Some(count))?;
+            let to = to.unwrap_or(Some(keys.len()))?;
             let one = several.among.remove(from);
             let to = if from < to { to - 1 } else { to };
             several.among.insert(to, one);
-            selected.push(item_key(field.key, to));
+            selected.push(item.clone());
         }
         Change::Chosen(chosen) if *key == Key::from(field.key).part(OTHERWISE) => {
             several.otherwise = match chosen.as_str() {
                 DEFAULT => None,
                 _ => Some(Box::new(place::chosen(list, chosen)?)),
             };
-        }
-        Change::Chosen(chosen) => {
-            let index = (0..count).find(|index| item_key(field.key, *index).part(PLACE) == *key)?;
-            several.among[index] = place::chosen(list, chosen)?;
         }
         _ => return None,
     }

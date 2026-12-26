@@ -697,10 +697,17 @@ impl Session for System {
         )
     }
 
+    /// An app goes on running after its last window has closed, and then the
+    /// user has no browser open. The system cannot tell every such app: since
+    /// macOS 26 a closed window can stay in its list.
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
-        let Some(processes) = processes() else {
+        let Some(mut processes) = processes() else {
             return Availability::unavailable("the list of processes cannot be read");
         };
+        if let Some(mut windows) = ffi::windows::all() {
+            windows.retain(ffi::windows::Window::is_of_user);
+            processes.retain(|process| windows.iter().any(|one| one.owner == process.id));
+        }
         let runs = |id: &AppId| {
             let bundles = ffi::apps_with_id(id.as_str());
             let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));

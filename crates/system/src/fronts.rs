@@ -6,7 +6,9 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use viareto_core::ports::{Availability, PortError};
+use viareto_core::ports::Availability;
+#[cfg(any(test, not(target_os = "macos")))]
+use viareto_core::ports::PortError;
 
 /// More apps than anybody uses between two looks at a browser.
 const MOST: usize = 64;
@@ -19,6 +21,8 @@ enum State<T> {
     Idle,
     /// The last one comes first.
     Seen(Vec<T>),
+    // The notifications of macOS cannot fail.
+    #[cfg(any(test, not(target_os = "macos")))]
     Failed(String),
 }
 
@@ -37,6 +41,7 @@ impl<T: Clone + PartialEq> Fronts<T> {
     }
 
     /// The system does not tell, or it has stopped to.
+    #[cfg(any(test, not(target_os = "macos")))]
     pub fn end(&self, why: &PortError) {
         *self.state() = State::Failed(why.to_string());
     }
@@ -55,6 +60,7 @@ impl<T: Clone + PartialEq> Fronts<T> {
                 "only the Viareto that stays open sees which browser was in front",
             ),
             State::Seen(owners) => Availability::Available(owners.clone()),
+            #[cfg(any(test, not(target_os = "macos")))]
             State::Failed(why) => Availability::Unavailable(why.clone().into()),
         }
     }

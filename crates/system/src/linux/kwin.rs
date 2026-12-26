@@ -36,8 +36,11 @@ struct Apps(Sender<Vec<String>>);
 
 #[zbus::interface(name = "com.stokaro.viareto.Windows")]
 impl Apps {
-    fn are(&self, apps: Vec<String>) {
-        let _ = self.0.send(apps);
+    /// A script can send a list only as one of values of any type, so this is
+    /// a text with a line for each app.
+    fn are(&self, apps: String) {
+        let apps = apps.lines().filter(|app| !app.is_empty());
+        let _ = self.0.send(apps.map(str::to_owned).collect());
     }
 }
 
@@ -117,7 +120,7 @@ fn apps_from(
     let start = format!(
         "function tell(windows) {{\n\
          callDBus(\"{own}\", \"/windows\", \"com.stokaro.viareto.Windows\", \"Are\", \
-         windows.map(window => String(window.desktopFileName)));\n}}\n"
+         windows.map(window => window.desktopFileName).join(\"\\n\"));\n}}\n"
     );
     Ok((bus, start))
 }
@@ -190,9 +193,7 @@ pub fn watch(note: &dyn Fn(String)) -> Result<(), Box<dyn Error>> {
         drop(sender);
     });
     for apps in news {
-        apps.into_iter()
-            .filter(|app| !app.is_empty())
-            .for_each(note);
+        apps.into_iter().for_each(note);
     }
     Ok(())
 }

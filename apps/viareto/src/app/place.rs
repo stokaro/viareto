@@ -196,14 +196,8 @@ pub fn choices(
     (options, chosen)
 }
 
-/// The choices for one of several browsers, and the chosen one.
-pub fn places(list: &[Choice], target: &Target, seen: &Seen) -> (Vec<Offered>, Key) {
-    let mut options = offered(list);
-    let chosen = chosen_of(list, target, seen, &mut options);
-    (options, chosen)
-}
-
-fn offered(list: &[Choice]) -> Vec<Offered> {
+/// The choices for these places alone.
+pub fn offered(list: &[Choice]) -> Vec<Offered> {
     let offer = |choice: &Choice| {
         let mut option =
             Offered::new(Key::new(key(&choice.place)), &choice.name).icon(icon(&choice.place));

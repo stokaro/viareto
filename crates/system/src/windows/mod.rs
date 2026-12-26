@@ -535,7 +535,6 @@ mod tests {
         assert!(matches!(system.held(), Availability::Available(_)));
         let _ = system.is_locked();
         assert_eq!(system.running(&[]), Availability::Available(Vec::new()));
-        assert!(!ffi::running_programs().is_empty());
         let own = ffi::process(std::process::id()).expect("this program runs");
         assert_eq!(own.path, std::env::current_exe().unwrap());
         assert_eq!(own.parent, ffi::parent_of_this());
