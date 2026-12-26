@@ -14,6 +14,8 @@ use crate::rules::MatcherKind;
 pub struct Fit {
     pub kind: MatcherKind,
     pub value: String,
+    /// The pattern of the other router, when the value is hard to read.
+    pub was: Option<String>,
     pub note: Option<String>,
 }
 
@@ -22,6 +24,7 @@ impl Fit {
         Fit {
             kind,
             value: value.into(),
+            was: None,
             note: None,
         }
     }
@@ -34,9 +37,16 @@ impl Fit {
     }
 }
 
-/// The note for a pattern without an equal condition.
-fn rewritten(pattern: &str) -> String {
-    format!("Viareto has no condition like “{pattern}”, so it became a regular expression.")
+/// A pattern without an equal condition.
+fn rewritten(pattern: &str, value: String) -> Fit {
+    Fit {
+        kind: MatcherKind::Regex,
+        value,
+        was: Some(pattern.to_owned()),
+        note: Some(format!(
+            "Viareto has no condition like “{pattern}”, so it became a regular expression."
+        )),
+    }
 }
 
 /// The note for a pattern about the hosts below a domain. Viareto drops `www.`
@@ -100,7 +110,7 @@ pub fn wildcard(pattern: &str) -> Result<Fit, String> {
         // Finicky sees the link with the slash that ends a host.
         let slash = if rest.contains('/') { "" } else { "/" };
         let value = format!("^{}{slash}$", escape(&rest));
-        return Ok(Fit::new(MatcherKind::Regex, value).with(rewritten(pattern)));
+        return Ok(rewritten(pattern, value));
     }
     let rest = strip_www(rest);
     let is_plain = |text: &str| !text.contains('*') && !text.contains('\\');
@@ -139,7 +149,7 @@ pub fn wildcard(pattern: &str) -> Result<Fit, String> {
         Some(rest) => format!("^(?:.*\\.)?{rest}$"),
         None => format!("^{value}$"),
     };
-    Ok(Fit::new(MatcherKind::Regex, value).with(rewritten(pattern)))
+    Ok(rewritten(pattern, value))
 }
 
 /// A pattern of Browsers: `[scheme://]host[/path][?query][#fragment]` with
@@ -202,7 +212,7 @@ pub fn glob(pattern: &str) -> Result<Fit, String> {
         after("\\?", query, Some('&'))?,
         after("#", fragment, None)?,
     );
-    Ok(Fit::new(MatcherKind::Regex, value).with(rewritten(pattern)))
+    Ok(rewritten(pattern, value))
 }
 
 /// The expression for a glob whose parts end at the separator.

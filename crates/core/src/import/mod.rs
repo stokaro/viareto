@@ -194,7 +194,8 @@ impl Draft {
 
     /// Adds the rule to the import, or the reason why there is none.
     fn finish(mut self, import: &mut Import) {
-        let mut texts = self.fits.iter().map(|fit| fit.value.as_str());
+        let names = self.fits.iter();
+        let mut texts = names.map(|fit| fit.was.as_deref().unwrap_or(&fit.value));
         let sources = self.rule.sources.iter();
         let mut names = sources.map(|source| source.label.as_deref().unwrap_or("an app"));
         let name = match (texts.next(), names.next()) {

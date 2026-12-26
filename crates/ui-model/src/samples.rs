@@ -220,7 +220,7 @@ fn import_preview() -> Sheet {
                     ),
                     item(
                         "import/2",
-                        r"^code\.example/.*/pull/.*$",
+                        "code.example/*/pull/*",
                         Some(r"^code\.example/.*/pull/.*$ → Firefox"),
                         None,
                     ),
@@ -244,7 +244,7 @@ fn import_preview() -> Sheet {
                 "Different in Viareto",
                 vec![item(
                     "changed/0",
-                    r"^code\.example/.*/pull/.*$",
+                    "code.example/*/pull/*",
                     None,
                     Some(
                         "Viareto has no condition like “code.example/*/pull/*”, so it became a regular expression.",

@@ -635,11 +635,14 @@ fn also(taken: &Taken, settings: &Settings, seen: &Seen) -> Vec<Row> {
         rows.push(
             Row::new(
                 TAKE_PRIMARY,
-                format!("Open all other links in {}", short(&primary.name, 60)),
+                match primary.target {
+                    Target::Prompt => "Ask for all other links".to_owned(),
+                    _ => format!("Open all other links in {}", short(&primary.name, 60)),
+                },
                 Control::Switch(taken.primary),
             )
             .help(now.map_or_else(
-                || format!("It is the default browser in {}.", tool.name()),
+                || format!("{} does it that way.", tool.name()),
                 |now| format!("Now they open in {}.", short(&now, 60)),
             )),
         );
