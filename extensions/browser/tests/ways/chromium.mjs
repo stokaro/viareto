@@ -1,6 +1,7 @@
 // Drives Chromium through its DevTools protocol.
 
 import { spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Connection, soon } from "./connection.mjs";
@@ -41,7 +42,7 @@ export class Chromium {
   }
 
   /** Opens an address in a tab and closes all others. */
-  async only(address) {
+  async only(address, title = "links") {
     const made = await (await fetch(at(`/new?${address}`), { method: "PUT" })).json();
     for (const page of await this.#pages()) {
       if (page.id !== made.id) {
@@ -52,7 +53,7 @@ export class Chromium {
     this.page = await soon(() => Connection.open(made.webSocketDebuggerUrl));
     await this.page.send("Page.bringToFront");
     await soon(async () => {
-      if ((await this.run("document.title")) !== "links") {
+      if ((await this.run("document.title")) !== title) {
         throw new Error("the page is not there");
       }
     });
@@ -100,6 +101,16 @@ export class Chromium {
       // The page can be gone before the answer.
       this.page.send("Input.dispatchMouseEvent", { type, ...mouse }).catch(() => {});
     }
+  }
+
+  /** Writes a picture of the page. */
+  async photograph(file, look) {
+    const features = [{ name: "prefers-color-scheme", value: look }];
+    await this.page.send("Emulation.setEmulatedMedia", { features });
+    const size = { width: 760, height: 640, deviceScaleFactor: 2, mobile: false };
+    await this.page.send("Emulation.setDeviceMetricsOverride", size);
+    const { data } = await this.page.send("Page.captureScreenshot");
+    await writeFile(file, Buffer.from(data, "base64"));
   }
 
   /** Another start of the browser with a link, as another app does it. */
