@@ -16,13 +16,15 @@ Beside the settings there can be `viareto.lock`, which keeps two programs from w
 
 While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
+With `links.on_pages`, each installed browser gets a file that names `viareto-cli`, and Windows gets keys in the registry. [The page about the extension](browser-extension.md#the-program) has the places. The file goes when the option is turned off.
+
 `viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, `browsers.json` among them, and so does their folder. The files of an application that runs stay until it ends.
 
 `memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and for http and https whether Viareto had the links when it looked last and which browser had them before. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
 
 On macOS and Linux only the user can read the files.
 
-Removing the application or its package leaves the settings, so that a later installation has them again. On macOS these are `~/Library/Application Support/Viareto` and `~/Library/Preferences/com.stokaro.viareto.plist`, and `com.stokaro.viareto.safari`, `com.stokaro.viareto.share` and `com.stokaro.viareto.shortcuts` in `~/Library/Containers` when the extensions for Safari, for the share menu and for Shortcuts have run. macOS makes a folder with the same name in `~/Library/Application Scripts` for each. To remove everything, choose "Delete Everything" first. On Windows the installer asks about the settings when it removes Viareto.
+Removing the application or its package leaves the settings, so that a later installation has them again. On macOS these are `~/Library/Application Support/Viareto` and `~/Library/Preferences/com.stokaro.viareto.plist`, and `com.stokaro.viareto.safari`, `com.stokaro.viareto.share` and `com.stokaro.viareto.shortcuts` in `~/Library/Containers` when the extensions for Safari, for the share menu and for Shortcuts have run. macOS makes a folder with the same name in `~/Library/Application Scripts` for each. The files for the browser extension stay too. To remove everything, choose "Delete Everything" first. On Windows the installer asks about the settings when it removes Viareto.
 
 ## Format
 
@@ -99,6 +101,8 @@ Every field but `schema_version` can be left out. [rules.md](rules.md#conditions
 `tray.icon` is `outline`, `filled` or `primary-browser`. With `tray.hidden` there is no icon.
 
 `apps` says where the links of a [service](rules.md#desktop-apps) open, by the service's `key` in `crates/core/src/services/table.rs`: `"app"` for its desktop app, `"off"` for no special treatment, or a destination. A service that is not listed opens in its app when that is installed.
+
+`links.on_pages` lets the browser extension [ask about links that are clicked on a page](browser-extension.md#links-that-are-clicked-on-a-page). It is off by default. The sites are not in this file: they are permissions of the extension, and each browser and each profile has its own.
 
 `clipboard` says what happens to a link [when the user copies it](interface.md#the-clipboard): `clean` removes tracking parameters, `mail` turns a `mailto:` link into the address, and `music` turns the link of a song or an album into one for every service. All three are off by default.
 

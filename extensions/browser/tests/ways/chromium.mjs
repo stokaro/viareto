@@ -84,7 +84,7 @@ export class Chromium {
     }
   }
 
-  async #press(id, { button = 0, key } = {}) {
+  async #press(id, { button = 0, key, count = 1 } = {}) {
     const [x, y] = await this.run(`(() => {
       const box = document.getElementById("${id}").getBoundingClientRect();
       return [box.x + 20, box.y + box.height / 2];
@@ -95,11 +95,13 @@ export class Chromium {
       button: button === 1 ? "middle" : "left",
       buttons: button === 1 ? 4 : 1,
       modifiers: { Control: 2, Shift: 8 }[key] ?? 0,
-      clickCount: 1,
     };
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      // The page can be gone before the answer.
-      this.page.send("Input.dispatchMouseEvent", { type, ...mouse }).catch(() => {});
+    for (let clickCount = 1; clickCount <= count; clickCount += 1) {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        // The page can be gone before the answer.
+        this.page.send("Input.dispatchMouseEvent", { type, ...mouse, clickCount }).catch(() => {});
+      }
+      await sleep(clickCount < count ? 120 : 0);
     }
   }
 

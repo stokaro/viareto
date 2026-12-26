@@ -50,6 +50,9 @@ pub struct Process {
     /// The arguments, with the name that the program was started by.
     pub arguments: Vec<String>,
     pub file: Option<PathBuf>,
+    /// Where the name that it was started with leads. A browser can have
+    /// several names for one start script.
+    pub origin: Option<PathBuf>,
     /// The last part of its control group, which desktops name after the app.
     pub group: String,
 }
@@ -85,7 +88,7 @@ impl Process {
         let status = fs::read_to_string(folder.join("stat")).unwrap_or_default();
         let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
         let uptime = fs::read_to_string("/proc/uptime").unwrap_or_default();
-        Some(Process {
+        let process = Process {
             parent: parent(&status).unwrap_or_default(),
             job: job(&status).unwrap_or_default(),
             age: age(&status, &uptime).unwrap_or_default(),
@@ -95,8 +98,11 @@ impl Process {
                 .filter(|argument| !argument.is_empty())
                 .collect(),
             file: fs::read_link(folder.join("exe")).ok(),
+            origin: None,
             group: last_group(&group),
-        })
+        };
+        let origin = process.programs().first().and_then(|path| real(path));
+        Some(Process { origin, ..process })
     }
 
     /// The names that the program is known by: the one it was started with
@@ -145,11 +151,27 @@ impl Process {
         })
     }
 
+    /// Whether this process was started by another name of the same file, which
+    /// is where the links of the name end.
+    pub fn is_from(&self, file: Option<&Path>) -> bool {
+        file.is_some_and(|file| {
+            let is_shared = file_name(file).is_some_and(|name| SHARED.contains(&name));
+            !is_shared && self.origin.as_deref() == Some(file)
+        })
+    }
+
     /// Whether the desktop started this process, or one that started it, for
     /// the app with this identity.
     pub fn is_in_group_of(&self, id: &str) -> bool {
         group_is_of(&self.group, id)
     }
+}
+
+/// The file that a whole path leads to.
+pub fn real(path: &Path) -> Option<PathBuf> {
+    path.has_root()
+        .then(|| fs::canonicalize(path).ok())
+        .flatten()
 }
 
 /// systemd names the group `app-<launcher>-<id>-<number>.scope` and writes a
@@ -247,6 +269,8 @@ struct Installed {
     id: String,
     entry: Entry,
     program: Option<PathBuf>,
+    /// Where the links of the program end.
+    file: Option<PathBuf>,
 }
 
 impl Installed {
@@ -271,10 +295,12 @@ fn app_of<'a>(process: &Process, apps: &'a [Installed]) -> Option<&'a Installed>
         apps.iter()
             .filter(|app| process.is_program(app.program.as_deref()))
     };
+    let other_name = || apps.iter().find(|app| process.is_from(app.file.as_deref()));
     own()
         .find(|app| process.is_in_group_of(&app.id))
         .or_else(|| own().find(|app| !app.entry.no_display))
         .or_else(|| own().next())
+        .or_else(other_name)
 }
 
 /// Follows the way of the link back. `group` is the control group that the
@@ -352,10 +378,14 @@ impl System {
         self.entries()
             .into_iter()
             .filter(|(_, _, entry)| self.is_installed(entry))
-            .map(|(id, _, entry)| Installed {
-                id,
-                program: entry.exec.first().and_then(|name| self.program(name)),
-                entry,
+            .map(|(id, _, entry)| {
+                let program = entry.exec.first().and_then(|name| self.program(name));
+                Installed {
+                    id,
+                    file: program.as_deref().and_then(real),
+                    program,
+                    entry,
+                }
             })
             .collect()
     }
@@ -524,6 +554,7 @@ mod tests {
                 .exec
                 .first()
                 .map(|name| Path::new("/usr/bin").join(name)),
+            file: None,
             entry,
         }
     }
@@ -629,6 +660,38 @@ mod tests {
         assert_eq!(sender(50, "", vec![(50, mail)]), is("thunderbird"));
         let chat = process(1, "/usr/lib/slack/slack", "/usr/lib/slack/slack");
         assert_eq!(sender(50, "", vec![(50, chat)]), is("slack"));
+    }
+
+    /// `google-chrome` and `google-chrome-stable` lead to one script. The
+    /// entry has the second name, and a terminal can use the first.
+    #[test]
+    fn another_name_of_the_browser_is_the_browser() {
+        let script = Path::new("/opt/google/chrome/google-chrome");
+        let mut chrome = app("google-chrome", "/usr/bin/google-chrome-stable %U");
+        chrome.file = Some(script.to_owned());
+        let mut snap = app("firefox_firefox", "/snap/bin/firefox %u");
+        snap.file = Some("/usr/bin/snap".into());
+        let apps = [snap, chrome];
+        let found = |origin: &str| {
+            let name = "/usr/bin/google-chrome";
+            let mut process = process(1, "/opt/google/chrome/chrome", name);
+            process.origin = Some(origin.into());
+            app_of(&process, &apps).map(|app| app.id.as_str())
+        };
+        assert_eq!(
+            found("/opt/google/chrome/google-chrome"),
+            Some("google-chrome")
+        );
+        assert_eq!(found("/opt/other/google-chrome"), None);
+        assert_eq!(found("/usr/bin/snap"), None);
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("browser");
+        fs::write(&file, "").unwrap();
+        let name = folder.path().join("name");
+        std::os::unix::fs::symlink(&file, &name).unwrap();
+        assert_eq!(real(&name), Some(fs::canonicalize(&file).unwrap()));
+        assert_eq!(real(Path::new("browser")), None);
     }
 
     #[test]
