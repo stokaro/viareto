@@ -788,7 +788,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     with(|state| {
         let opening = state.picker.as_mut().and_then(|it| it.opening.as_mut());
         if let Some(opening) = opening.filter(|_| area.is_none()) {
-            opening.show();
+            opening.show(Instant::now());
         }
     });
 }

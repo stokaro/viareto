@@ -253,7 +253,8 @@ fn cell(entry: &PickerEntry, picker: &Picker, width: i32) -> (gtk::Button, gtk::
         .width_chars(1)
         .hexpand(true)
         .build();
-    let button = gtk::Button::builder().tooltip_text(&entry.label).build();
+    let button = gtk::Button::new();
+    button.set_tooltip_text(picker.tooltip(entry));
     match picker.layout {
         Layout::Row => {
             let face = gtk::Box::builder()

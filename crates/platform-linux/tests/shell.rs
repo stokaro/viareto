@@ -518,6 +518,8 @@ mod linux {
         };
         bench.open(EDITOR, Content::Form(list(None)));
         let sides = |bench: &Bench| bench.probe.bounds(EDITOR, "value").expect("the field");
+        // A busy machine needs longer for the first layout.
+        bench.until("the field has its room", || sides(bench)[2] > 100);
         let before = sides(bench);
         bench.update(list(Some(WHY)), None);
         let lines = bench.lines();

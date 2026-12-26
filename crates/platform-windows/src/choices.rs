@@ -361,8 +361,8 @@ impl Entry {
         // A screen reader says the keys after the name.
         let spoken = text(&keys.join(", "));
         AutomationProperties::SetAcceleratorKey(&button.cast::<DependencyObject>()?, &spoken)?;
-        if entry.label != entry.name || !picker.show_names {
-            tooltip(&button, &entry.label)?;
+        if let Some(words) = picker.tooltip(entry) {
+            tooltip(&button, words)?;
         }
         let key = entry.key.clone();
         keep(

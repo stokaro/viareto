@@ -66,10 +66,17 @@ impl Opening {
         }
     }
 
-    /// The window is on the screen now, which can take a slow computer longer
-    /// than a double click.
-    pub fn show(&mut self) {
-        self.shown = Instant::now();
+    /// The window has come to the screen, which can take a slow computer
+    /// longer than a double click.
+    pub fn show(&mut self, at: Instant) {
+        self.shown = at;
+    }
+
+    /// The same for a window that has learned only later where the pointer
+    /// was.
+    pub fn since(mut self, at: Instant) -> Opening {
+        (self.at, self.shown) = (at, at);
+        self
     }
 
     /// The upper left corner of a window of this size.
@@ -213,8 +220,11 @@ mod tests {
         };
         assert!(is_click(&opening));
         // The window has just come, and nobody can have seen it.
-        opening.show();
+        opening.show(Instant::now());
         assert!(!is_click(&opening));
+        let before = Instant::now().checked_sub(long);
+        let late = before.map(|before| at(2000.0, 500.0).since(before));
+        assert!(late.is_none_or(|late| is_click(&late)));
         assert!(opening.is_at_rest((2001.0, 500.0)));
         assert!(!opening.is_at_rest((2000.0, 503.0)));
     }

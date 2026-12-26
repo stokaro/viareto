@@ -368,7 +368,8 @@ impl Cell {
         }
         button.setIdentifier(Some(&text(entry.key.as_str())));
         button.setAccessibilityLabel(Some(&text(&entry.label)));
-        button.setToolTip(Some(&text(&entry.label)));
+        let tooltip = picker.tooltip(entry).map(text);
+        button.setToolTip(tooltip.as_deref());
         button.setBordered(false);
         button.setFocusRingType(NSFocusRingType::None);
         // What is on it decides its size.

@@ -741,7 +741,7 @@ fn open(frame: Frame) -> Result<bool> {
         with(|state| {
             let opening = state.picker.as_mut().and_then(|it| it.opening.as_mut());
             if let Some(opening) = opening {
-                opening.show();
+                opening.show(Instant::now());
             }
         });
     }

@@ -104,6 +104,8 @@ pub struct Panel {
 /// tells only the place in the window.
 #[derive(Default)]
 struct Pointer {
+    /// When the window came to the screen.
+    came: Option<Instant>,
     /// Where it was when the window came.
     rests: Option<Opening>,
     last: Option<Point>,
@@ -187,6 +189,13 @@ fn window(app: &adw::Application, parts: &gtk::Box) -> (adw::Window, Option<Laye
         }
     });
     window.connect_focus_widget_notify(|_| follow_focus());
+    window.connect_map(|_| {
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.pointer.came = Some(Instant::now());
+            }
+        });
+    });
     let typing = gtk::EventControllerKey::new();
     // Before a button takes Return or Space.
     typing.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -252,10 +261,12 @@ fn pointed(point: Point) {
         let opening = spot.and_then(|spot| spot.opening());
         let pointer = &mut panel.pointer;
         let rests = pointer.rests.get_or_insert_with(|| {
-            let new = || Opening::new(now, Area::default(), 1.0);
+            let came = pointer.came.unwrap_or_else(Instant::now);
+            // Sway tells about the pointer only when it moves, and that can be
+            // much later.
+            let new = || Opening::new(now, Area::default(), 1.0).since(came);
             let mut opening = opening.unwrap_or_else(new);
-            // The window has just come to the pointer.
-            opening.show();
+            opening.show(came);
             opening
         });
         pointer.has_moved |= !rests.is_at_rest(now);
@@ -1168,6 +1179,12 @@ fn place_layer() {
         panel.output = WidgetExt::display(&panel.window).monitor_at_surface(surface);
         let middle = |output| x11::Spot::on(output, None);
         panel.spot = panel.output.as_ref().map(middle);
+    }
+    let content = AdwWindowExt::content(&panel.window);
+    if let Some(content) = content.filter(|_| panel.area.is_none()) {
+        // The place depends on where the usual choice is in the window, and GTK
+        // gives the content its places only with the first picture.
+        content.allocate(size.0, size.1, -1, None);
     }
     let shown = (size.0 - 2 * SHADOW, size.1 - 2 * SHADOW);
     let place = match panel.parts.parent() {
