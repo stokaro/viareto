@@ -4,14 +4,17 @@ use std::fs;
 use std::io::Read as _;
 
 use serde_json::{Value, json};
-use viareto_core::ports::Catalog as _;
+use viareto_core::ports::{
+    Availability, Catalog as _, HeldKeys as _, TitleAccess, WindowTitles as _,
+};
 use viareto_core::rules::Rule;
 use viareto_core::rules::file::{self, FileProblem};
-use viareto_core::rules::review::{self, Check, Finding, Fix};
+use viareto_core::rules::review::{self, Check, Finding, Fix, Local};
 use viareto_core::target::Target;
 use viareto_system::System;
 
 use crate::args::{Failure, Outcome, Parsed};
+use crate::opening::platform;
 use crate::{SCHEMA_VERSION, configuration, pretty};
 
 pub fn list(arguments: &Parsed) -> Outcome {
@@ -34,16 +37,35 @@ pub fn list(arguments: &Parsed) -> Outcome {
 }
 
 pub fn check(arguments: &Parsed) -> Outcome {
-    let rules = configuration::read()?.rules;
+    let settings = configuration::read()?;
     let system = System::default();
+    // Without a desktop, such as over SSH, nobody knows what the desktop tells.
+    let has_desktop = !cfg!(target_os = "linux")
+        || ["DISPLAY", "WAYLAND_DISPLAY"]
+            .map(std::env::var_os)
+            .iter()
+            .any(Option::is_some);
+    let keys = system.held();
+    let local = Local {
+        taken: settings.held_key(platform()?),
+        no_keys: match &keys {
+            Availability::Unavailable(why) if has_desktop => Some(why),
+            _ => None,
+        },
+        no_titles: match system.access() {
+            TitleAccess::Never(why) if has_desktop => Some(why),
+            _ => None,
+        },
+    };
+    let rules = settings.rules;
     let browsers = system.browsers();
     let findings = match &browsers {
         Ok(browsers) => {
             let missing = review::destinations(browsers, |id| system.app(id));
-            review::review(&rules, missing)
+            review::review(&rules, local, missing)
         }
         // What the rules match can still be said.
-        Err(_) => review::review(&rules, |_| None),
+        Err(_) => review::review(&rules, local, |_| None),
     };
     let unknown = browsers.err().map(|error| error.to_string());
     let checked = rules.iter().filter(|rule| rule.enabled).count();
@@ -87,10 +109,15 @@ fn place<'a>(id: &str, rules: &'a [Rule]) -> (usize, &'a str) {
 }
 
 fn value<'a>(finding: &Finding, rules: &'a [Rule]) -> Option<&'a str> {
-    let (matcher, value) = finding.place?;
+    let place = finding.place?;
     let rule = rules.iter().find(|rule| rule.id == finding.rule)?;
-    let values = &rule.matchers.get(matcher)?.values;
-    values.get(value).map(String::as_str)
+    let matchers = if place.in_exceptions {
+        &rule.except.matchers
+    } else {
+        &rule.matchers
+    };
+    let values = &matchers.get(place.matcher)?.values;
+    values.get(place.value).map(String::as_str)
 }
 
 fn entry(finding: &Finding, rules: &[Rule]) -> Value {
@@ -102,8 +129,12 @@ fn entry(finding: &Finding, rules: &[Rule]) -> Value {
         "check": finding.check.id(),
         "text": finding.check.to_string(),
     });
-    if let Some((matcher, _)) = finding.place {
-        entry["matcher"] = json!({ "index": matcher, "value": value(finding, rules) });
+    if let Some(place) = finding.place {
+        entry["matcher"] = json!({
+            "index": place.matcher,
+            "value": value(finding, rules),
+            "in_exceptions": place.in_exceptions,
+        });
     }
     if let Check::Hidden { by: other, .. } | Check::Equal { to: other, .. } = &finding.check {
         entry["other"] = json!(other);
@@ -152,6 +183,8 @@ pub fn import(arguments: &Parsed) -> Outcome {
     let automations = automations
         .filter(|rule| is_automation(&rule.target))
         .count();
+    let later = import.rules.iter();
+    let later = later.filter(|rule| rule.is_of_another_version()).count();
     let mut added = 0;
     configuration::change(|settings| added = file::add(&mut settings.rules, import.rules))?;
 
@@ -171,6 +204,7 @@ pub fn import(arguments: &Parsed) -> Outcome {
             "there_already": there - added,
             "refused": refused,
             "automations_to_confirm": automations,
+            "of_another_version": later,
             "platform": import.platform.map(|platform| platform.key()),
         }))
     } else {
@@ -178,6 +212,11 @@ pub fn import(arguments: &Parsed) -> Outcome {
         if automations > 0 {
             text.push_str(&format!(
                 "\nRules with an automation are off until you confirm them: {automations}."
+            ));
+        }
+        if later > 0 {
+            text.push_str(&format!(
+                "\nRules with a condition that this version does not know are off: {later}."
             ));
         }
         text

@@ -12,6 +12,7 @@
 
 mod asking;
 mod automation;
+mod conditions;
 mod diagnostics;
 mod each;
 mod editor;
@@ -756,8 +757,7 @@ impl<S: Store> App<S> {
             Some(Command::OpenMenu) => self.effects.push(Effect::OpenMenu),
             Some(Command::OpenCopied) => self.open_copied(Availability::Available(Keys::NONE)),
             Some(Command::OpenCopiedAlternative) => {
-                let key = self.settings().alternative_key;
-                let key = key.unwrap_or(settings::default_alternative_key(self.platform));
+                let key = self.settings().held_key(self.platform);
                 self.open_copied(Availability::Available(Keys::NONE.with(key)));
             }
             None => {}
@@ -1044,6 +1044,7 @@ impl<S: Store> App<S> {
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
             options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
+            options::Wish::AskForTitles => self.start(Job::AskForTitles),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),
             options::Wish::EditScript => self.open_script(Owner::EveryLink),
@@ -1208,6 +1209,7 @@ impl<S: Store> App<S> {
             editor::Wish::Save(rule, above) => return self.save_rule(*rule, above),
             editor::Wish::NameApp(path, by) => self.start(Job::NameApp { path, by }),
             editor::Wish::EditScript => self.open_script(Owner::Rule),
+            editor::Wish::AskForTitles => self.start(Job::AskForTitles),
         }
         self.look_for_apps();
         self.look_for_shortcuts();

@@ -17,10 +17,10 @@ use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
 use crate::ports::{App, Availability, NotOpened, Place, Ports};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source};
-use crate::rules::{Hit, Position, Rule, Rules, Subject};
+use crate::rules::{About, Hit, Position, Rule, Rules, Subject};
 use crate::script;
 use crate::services::Service;
-use crate::settings::{Settings, Use, default_alternative_key};
+use crate::settings::{Settings, Use};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target};
 
 /// Where a decided link goes.
@@ -327,6 +327,14 @@ pub fn resolve(
     }
 }
 
+/// A request with what the system says at the moment when it arrives.
+struct Arrival<'a> {
+    request: &'a Request,
+    /// Of the window that the links come from.
+    title: Availability<String>,
+    browsers: Vec<Browser>,
+}
+
 /// Where a link goes before the last checks.
 struct Choosing {
     destination: Destination,
@@ -345,10 +353,16 @@ struct Choosing {
 impl Router<'_> {
     /// Runs every stage but the last for each link of a request.
     pub fn decide(&self, request: &Request) -> Vec<Decision> {
+        // The first of all, because another window can come to the front.
+        let title = self.title(request);
         // An empty list is handled below like a machine without a browser.
         let browsers = self.ports.catalog.browsers();
         let error = browsers.as_ref().err().map(ToString::to_string);
-        let browsers = browsers.unwrap_or_default();
+        let arrival = Arrival {
+            request,
+            title,
+            browsers: browsers.unwrap_or_default(),
+        };
         request
             .links
             .iter()
@@ -366,9 +380,26 @@ impl Router<'_> {
                         error: error.clone(),
                     });
                 }
-                self.decide_one(request, index, link, &browsers, trail)
+                self.decide_one(&arrival, index, link, trail)
             })
             .collect()
+    }
+
+    /// Reads the title of the window that the links come from, if a rule looks
+    /// at it.
+    fn title(&self, request: &Request) -> Availability<String> {
+        if !self.rules.look_at(About::Title) {
+            return Availability::unavailable("no rule looks at it");
+        }
+        let title = self.ports.titles.title(&request.source);
+        if let Availability::Unavailable(why) = &title {
+            self.trail(request.id, 0)
+                .report(|| EventKind::OptionDropped {
+                    option: "title of the window",
+                    why: why.to_string(),
+                });
+        }
+        title
     }
 
     /// Decides and opens.
@@ -387,12 +418,12 @@ impl Router<'_> {
 
     fn decide_one(
         &self,
-        request: &Request,
+        arrival: &Arrival<'_>,
         index: usize,
         arrived: &Link,
-        browsers: &[Browser],
         trail: Trail<'_>,
     ) -> Decision {
+        let request = arrival.request;
         let mut link = arrived.clone();
         let mut protected = false;
         if link.is_web() {
@@ -409,7 +440,7 @@ impl Router<'_> {
             );
         }
 
-        let mut chosen = self.choose(request, arrived, &link, protected, browsers, trail);
+        let mut chosen = self.choose(arrival, arrived, &link, protected, trail);
         // A link with an app's own scheme is of no use to a browser, so the
         // fallback gets the one before it.
         let mut before_app = None;
@@ -571,13 +602,13 @@ impl Router<'_> {
     /// browser while its key is held, a rule, or the primary browser.
     fn choose(
         &self,
-        request: &Request,
+        arrival: &Arrival<'_>,
         arrived: &Link,
         link: &Link,
         protected: bool,
-        browsers: &[Browser],
         trail: Trail<'_>,
     ) -> Choosing {
+        let request = arrival.request;
         let mut options = OpenOptions {
             background: request.force.background,
             new_window: false,
@@ -586,22 +617,12 @@ impl Router<'_> {
             return Choosing::plain(Destination::Prompt, options, Reason::Requested);
         }
         if let Some(target) = &request.force.target {
-            return self.settle(target, options, Reason::Requested, request, browsers, trail);
+            return self.settle(target, options, Reason::Requested, arrival, trail);
         }
         if request.force.prompt {
-            return self.settle(
-                &Target::Prompt,
-                options,
-                Reason::Requested,
-                request,
-                browsers,
-                trail,
-            );
+            return self.settle(&Target::Prompt, options, Reason::Requested, arrival, trail);
         }
-        let key = self
-            .settings
-            .alternative_key
-            .unwrap_or(default_alternative_key(self.platform));
+        let key = self.settings.held_key(self.platform);
         let is_held = match &request.keys {
             Availability::Available(keys) => keys.contains(key),
             Availability::Unavailable(why) => {
@@ -621,12 +642,14 @@ impl Router<'_> {
             is_held.then_some((&self.settings.alternative, Reason::Alternative { key }))
         };
         if let Some((target, reason)) = special {
-            return self.settle(target, options, reason, request, browsers, trail);
+            return self.settle(target, options, reason, arrival, trail);
         }
-        let subject = Subject::new(link, &request.source, request.channel);
+        let subject = Subject::new(link, &request.source, request.channel)
+            .with_keys(request.keys.clone())
+            .with_title(arrival.title.clone());
         for position in [Position::BeforeApps, Position::AfterApps] {
             for (rule, hit) in self.rules.matching(&subject, position) {
-                let resolved = self.resolve(&rule.target, browsers);
+                let resolved = self.resolve(&rule.target, &arrival.browsers);
                 if let Ok(resolved) = &resolved
                     && returns(&resolved.destination, &request.source)
                 {
@@ -648,24 +671,20 @@ impl Router<'_> {
                     id: rule.id.clone(),
                     name: rule.name.clone(),
                 };
-                let mut chosen =
-                    self.settle(&rule.target, options, reason, request, browsers, trail);
+                let mut chosen = self.settle(&rule.target, options, reason, arrival, trail);
                 chosen.script.clone_from(&rule.script);
                 chosen.by_rule = true;
                 return chosen;
             }
             if position == Position::BeforeApps
-                && let Some(chosen) =
-                    self.service(request, link, protected, options, browsers, trail)
+                && let Some(chosen) = self.service(arrival, link, protected, options, trail)
             {
                 return chosen;
             }
         }
         match &self.settings.primary {
-            Some(primary) => {
-                self.settle(primary, options, Reason::Primary, request, browsers, trail)
-            }
-            None => match self.first_browser(browsers, &request.source, None) {
+            Some(primary) => self.settle(primary, options, Reason::Primary, arrival, trail),
+            None => match self.first_browser(&arrival.browsers, &request.source, None) {
                 Some(place) => {
                     Choosing::plain(Destination::Place { place }, options, Reason::Primary)
                 }
@@ -678,13 +697,15 @@ impl Router<'_> {
     /// user sends the service.
     fn service(
         &self,
-        request: &Request,
+        arrival: &Arrival<'_>,
         link: &Link,
         protected: bool,
         options: OpenOptions,
-        browsers: &[Browser],
         trail: Trail<'_>,
     ) -> Option<Choosing> {
+        let Arrival {
+            request, browsers, ..
+        } = arrival;
         for service in Service::of(link) {
             let skip = |why: &str| {
                 trail.report(|| EventKind::ServiceSkipped {
@@ -745,7 +766,7 @@ impl Router<'_> {
                 key: service.key.to_owned(),
                 name: service.name.to_owned(),
             };
-            let mut chosen = self.settle(&target, options, reason, request, browsers, trail);
+            let mut chosen = self.settle(&target, options, reason, arrival, trail);
             chosen.link = converted;
             chosen.by_rule = true;
             return Some(chosen);
@@ -760,10 +781,12 @@ impl Router<'_> {
         target: &Target,
         options: OpenOptions,
         reason: Reason,
-        request: &Request,
-        browsers: &[Browser],
+        arrival: &Arrival<'_>,
         trail: Trail<'_>,
     ) -> Choosing {
+        let Arrival {
+            request, browsers, ..
+        } = arrival;
         let error = match self.resolve(target, browsers) {
             Ok(resolved)
                 if returns(&resolved.destination, &request.source)
@@ -778,12 +801,12 @@ impl Router<'_> {
                 // Asking is better than a guess: the user just sent the link
                 // away from this browser.
                 let reason = Reason::Fallback { from: name, error };
-                return self.prompt(options, reason, request, browsers, trail);
+                return self.prompt(options, reason, arrival, trail);
             }
             Ok(Resolved {
                 destination: Destination::Prompt,
                 ..
-            }) => return self.prompt(options, reason, request, browsers, trail),
+            }) => return self.prompt(options, reason, arrival, trail),
             Ok(resolved) => {
                 let mut chosen = Choosing::plain(resolved.destination, options, reason);
                 if let Some(notice) = resolved.notice {
@@ -829,10 +852,12 @@ impl Router<'_> {
         &self,
         options: OpenOptions,
         reason: Reason,
-        request: &Request,
-        browsers: &[Browser],
+        arrival: &Arrival<'_>,
         trail: Trail<'_>,
     ) -> Choosing {
+        let Arrival {
+            request, browsers, ..
+        } = arrival;
         if browsers.is_empty() {
             return Choosing::plain(nowhere(), options, reason);
         }
@@ -1291,7 +1316,7 @@ fn unwrap_stage(link: &mut Link, trail: Trail<'_>) -> bool {
 
 fn matched_value(rule: &Rule, hit: &Hit) -> Option<String> {
     match hit {
-        Hit::Link { matcher, value } => {
+        Hit::Value { matcher, value } => {
             let matcher = rule.matchers.get(*matcher)?;
             Some(format!(
                 "{} {}",

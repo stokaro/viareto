@@ -4,20 +4,19 @@
 //! table of cases.
 
 pub mod file;
+mod matching;
 pub mod review;
 
 use std::fmt;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::link::{Comparable, HostPattern, Link, TextPattern};
-use crate::request::{Channel, Confidence, Source};
+use crate::link::Link;
 use crate::target::{AppId, Extra, OpenOptions, Target};
 
-/// The largest compiled form of one regular expression. It keeps a pasted
-/// expression from taking the memory of the whole application.
-const REGEX_SIZE_LIMIT: usize = 1 << 20;
+use matching::Pattern;
+pub use matching::{Hit, Miss, Rules, Subject};
 
 /// What a matcher compares.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,18 +31,37 @@ pub enum MatcherKind {
     Contains,
     /// A regular expression.
     Regex,
+    /// The modifier keys that the user holds at the click, and no others.
+    Keys,
+    /// The way the link came.
+    Channel,
+    /// Text in the title of the window that the user clicked in.
+    WindowTitle,
     /// A kind of another version. It never matches.
     Unknown(String),
 }
 
+/// What a condition is about, in the order in which a rule is tested.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum About {
+    Channel,
+    Keys,
+    App,
+    Title,
+    Link,
+}
+
 impl MatcherKind {
     /// The kinds this version knows, in the order an editor offers them.
-    pub const KNOWN: [MatcherKind; 5] = [
+    pub const KNOWN: [MatcherKind; 8] = [
         MatcherKind::Domain,
         MatcherKind::Hostname,
         MatcherKind::Prefix,
         MatcherKind::Contains,
         MatcherKind::Regex,
+        MatcherKind::Keys,
+        MatcherKind::Channel,
+        MatcherKind::WindowTitle,
     ];
 
     pub fn key(&self) -> &str {
@@ -53,7 +71,19 @@ impl MatcherKind {
             MatcherKind::Prefix => "prefix",
             MatcherKind::Contains => "contains",
             MatcherKind::Regex => "regex",
+            MatcherKind::Keys => "keys",
+            MatcherKind::Channel => "channel",
+            MatcherKind::WindowTitle => "window-title",
             MatcherKind::Unknown(key) => key,
+        }
+    }
+
+    pub const fn about(&self) -> About {
+        match self {
+            MatcherKind::Keys => About::Keys,
+            MatcherKind::Channel => About::Channel,
+            MatcherKind::WindowTitle => About::Title,
+            _ => About::Link,
         }
     }
 }
@@ -79,7 +109,7 @@ impl<'de> Deserialize<'de> for MatcherKind {
     }
 }
 
-/// One condition on the link. It holds when one of its values does.
+/// One condition. It holds when one of its values does.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Matcher {
     #[serde(rename = "type")]
@@ -110,6 +140,71 @@ pub struct SourceMatch {
     pub extra: Extra,
 }
 
+/// How the conditions of a rule belong together. The source apps are one
+/// condition, because a click comes from one app.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(from = "String", into = "String")]
+pub enum Join {
+    /// One of the conditions about the link, one of the apps, and one of the
+    /// conditions of every other kind that the rule has.
+    #[default]
+    Each,
+    All,
+    Any,
+    /// A way of another version. The rule never matches.
+    Unknown(String),
+}
+
+impl Join {
+    /// The ways this version knows, in the order an editor offers them.
+    pub const KNOWN: [Join; 3] = [Join::Each, Join::All, Join::Any];
+
+    pub fn key(&self) -> &str {
+        match self {
+            Join::Each => "each",
+            Join::All => "all",
+            Join::Any => "any",
+            Join::Unknown(key) => key,
+        }
+    }
+
+    fn is_each(&self) -> bool {
+        *self == Join::Each
+    }
+}
+
+impl From<String> for Join {
+    fn from(key: String) -> Join {
+        Join::KNOWN
+            .into_iter()
+            .find(|join| join.key() == key)
+            .unwrap_or(Join::Unknown(key))
+    }
+}
+
+impl From<Join> for String {
+    fn from(join: Join) -> String {
+        join.key().to_owned()
+    }
+}
+
+/// What a rule leaves out. One condition or app that fits is enough.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Exceptions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matchers: Vec<Matcher>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceMatch>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Exceptions {
+    pub fn is_empty(&self) -> bool {
+        *self == Exceptions::default()
+    }
+}
+
 /// Where a rule stands relative to the built-in rules for desktop apps.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -121,12 +216,15 @@ pub enum Position {
 
 /// One rule of the user.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(remote = "Self")]
 pub struct Rule {
     /// Stays the same when the rule is renamed or moved.
     pub id: String,
     pub name: String,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub enabled: bool,
+    #[serde(default, rename = "match", skip_serializing_if = "Join::is_each")]
+    pub join: Join,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub matchers: Vec<Matcher>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -134,9 +232,8 @@ pub struct Rule {
     /// Also match when the system only guesses the source app.
     #[serde(default, skip_serializing_if = "is_false")]
     pub accept_likely_source: bool,
-    /// The way the link must have arrived.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub channel: Option<Channel>,
+    #[serde(default, skip_serializing_if = "Exceptions::is_empty")]
+    pub except: Exceptions,
     pub target: Target,
     #[serde(default, skip_serializing_if = "is_false")]
     pub background: bool,
@@ -174,6 +271,24 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+impl Serialize for Rule {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Rule::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Rule {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Rule, D::Error> {
+        let mut rule = Rule::deserialize(deserializer)?;
+        // The way a link came had a field of its own until December 2026.
+        if let Some(Value::String(way)) = rule.extra.remove("channel") {
+            let condition = Matcher::new(MatcherKind::Channel, &[&way]);
+            rule.matchers.push(condition);
+        }
+        Ok(rule)
+    }
+}
+
 impl Rule {
     /// A rule without conditions, to be filled in.
     pub fn new(id: impl Into<String>, name: impl Into<String>, target: Target) -> Rule {
@@ -181,10 +296,11 @@ impl Rule {
             id: id.into(),
             name: name.into(),
             enabled: true,
+            join: Join::Each,
             matchers: Vec::new(),
             sources: Vec::new(),
             accept_likely_source: false,
-            channel: None,
+            except: Exceptions::default(),
             target,
             background: false,
             new_window: false,
@@ -207,6 +323,13 @@ impl Rule {
         matches!(&self.target, Target::Automation(automation) if !automation.confirmed)
     }
 
+    /// Whether a condition comes from another version of Viareto. Such a rule
+    /// never matches here, and is kept for the version that knows it.
+    pub fn is_of_another_version(&self) -> bool {
+        let mut problems = self.problems().into_iter();
+        problems.any(|problem| problem.is_of_another_version())
+    }
+
     /// Everything that is wrong with the rule. An editor and an import refuse
     /// a rule with a problem, so a click never meets one there.
     pub fn problems(&self) -> Vec<RuleProblem> {
@@ -214,30 +337,15 @@ impl Rule {
         if self.name.trim().is_empty() {
             problems.push(RuleProblem::NoName);
         }
-        if self.matchers.is_empty() && self.sources.is_empty() && self.channel.is_none() {
+        if let Join::Unknown(join) = &self.join {
+            problems.push(RuleProblem::UnknownJoin(join.clone()));
+        }
+        if self.matchers.is_empty() && self.sources.is_empty() {
             problems.push(RuleProblem::NoCondition);
         }
-        for (matcher, stored) in self.matchers.iter().enumerate() {
-            if let MatcherKind::Unknown(kind) = &stored.kind {
-                problems.push(RuleProblem::UnknownMatcher {
-                    matcher,
-                    kind: kind.clone(),
-                });
-                continue;
-            }
-            if stored.values.is_empty() {
-                problems.push(RuleProblem::NoValue { matcher });
-            }
-            for (value, text) in stored.values.iter().enumerate() {
-                if let Err(why) = Pattern::compile(&stored.kind, text) {
-                    problems.push(RuleProblem::BadValue {
-                        matcher,
-                        value,
-                        why,
-                    });
-                }
-            }
-        }
+        problems.extend(wrong(&self.matchers));
+        let except = wrong(&self.except.matchers).map(Box::new);
+        problems.extend(except.map(RuleProblem::InException));
         match &self.target {
             Target::Unknown(_) => problems.push(RuleProblem::UnknownTarget),
             Target::Automation(automation) if automation.run.trim().is_empty() => {
@@ -247,6 +355,37 @@ impl Rule {
         }
         problems
     }
+}
+
+impl Matcher {
+    /// Whether the condition can be used as it is.
+    pub fn is_fine(&self) -> bool {
+        wrong(std::slice::from_ref(self)).next().is_none()
+    }
+}
+
+/// What is wrong with these conditions.
+fn wrong(matchers: &[Matcher]) -> impl Iterator<Item = RuleProblem> {
+    matchers.iter().enumerate().flat_map(|(matcher, stored)| {
+        if let MatcherKind::Unknown(kind) = &stored.kind {
+            let kind = kind.clone();
+            return vec![RuleProblem::UnknownMatcher { matcher, kind }];
+        }
+        if stored.values.is_empty() {
+            return vec![RuleProblem::NoValue { matcher }];
+        }
+        let values = stored.values.iter().enumerate();
+        values
+            .filter_map(|(value, text)| {
+                let why = Pattern::compile(&stored.kind, text).err()?;
+                Some(RuleProblem::BadValue {
+                    matcher,
+                    value,
+                    why,
+                })
+            })
+            .collect()
+    })
 }
 
 /// An identity that no rule has yet.
@@ -340,8 +479,7 @@ pub fn host_for_rule(link: &Link) -> Option<&str> {
 pub fn opens_host(rules: &[Rule], host: &str, target: &Target) -> bool {
     rules.iter().any(|rule| {
         rule.enabled
-            && rule.sources.is_empty()
-            && rule.channel.is_none()
+            && takes_every_click(rule)
             && rule.target.is_same(target)
             && rule.matchers.iter().any(|matcher| {
                 matcher.kind == MatcherKind::Domain
@@ -351,6 +489,23 @@ pub fn opens_host(rules: &[Rule], host: &str, target: &Target) -> bool {
                         .any(|value| value.trim().eq_ignore_ascii_case(host))
             })
     })
+}
+
+/// Whether one condition about the link is all that the rule wants.
+fn takes_every_click(rule: &Rule) -> bool {
+    let is_enough = match rule.join {
+        Join::Each => {
+            rule.sources.is_empty()
+                && rule
+                    .matchers
+                    .iter()
+                    .all(|matcher| matcher.kind.about() == About::Link)
+        }
+        Join::All => rule.sources.is_empty() && rule.matchers.len() == 1,
+        Join::Any => true,
+        Join::Unknown(_) => false,
+    };
+    is_enough && rule.except.is_empty()
 }
 
 /// Adds the rule "always open this host here". It goes before the rule that
@@ -393,6 +548,10 @@ pub enum RuleProblem {
         matcher: usize,
         kind: String,
     },
+    /// The conditions belong together in a way of another version.
+    UnknownJoin(String),
+    /// A condition of the exceptions has this problem.
+    InException(Box<RuleProblem>),
     UnknownTarget,
     /// The rule runs an automation and does not say which one.
     NoAutomation,
@@ -407,18 +566,14 @@ impl RuleProblem {
             RuleProblem::NoName | RuleProblem::UnknownTarget | RuleProblem::NoAutomation
         )
     }
-}
 
-impl RuleProblem {
-    /// The matcher and the value that the problem is about, both counted from
-    /// zero.
-    pub const fn place(&self) -> Option<(usize, usize)> {
+    /// Whether a condition is from another version. The rule is fine there,
+    /// and a later version of this program can use it.
+    pub fn is_of_another_version(&self) -> bool {
         match self {
-            RuleProblem::BadValue { matcher, value, .. } => Some((*matcher, *value)),
-            RuleProblem::NoValue { matcher } | RuleProblem::UnknownMatcher { matcher, .. } => {
-                Some((*matcher, 0))
-            }
-            _ => None,
+            RuleProblem::UnknownMatcher { .. } | RuleProblem::UnknownJoin(_) => true,
+            RuleProblem::InException(problem) => problem.is_of_another_version(),
+            _ => false,
         }
     }
 }
@@ -427,9 +582,9 @@ impl fmt::Display for RuleProblem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RuleProblem::NoName => formatter.write_str("the rule has no name"),
-            RuleProblem::NoCondition => formatter.write_str(
-                "the rule has no condition: add a link matcher, a source app or a channel",
-            ),
+            RuleProblem::NoCondition => {
+                formatter.write_str("the rule has no condition: add a matcher or a source app")
+            }
             RuleProblem::NoValue { matcher } => {
                 write!(formatter, "matcher {} has no value", matcher + 1)
             }
@@ -448,6 +603,11 @@ impl fmt::Display for RuleProblem {
                 "matcher {} has the type {kind:?}, which this version does not know",
                 matcher + 1
             ),
+            RuleProblem::UnknownJoin(join) => write!(
+                formatter,
+                "the conditions are joined by {join:?}, which this version does not know"
+            ),
+            RuleProblem::InException(problem) => write!(formatter, "in the exceptions, {problem}"),
             RuleProblem::UnknownTarget => {
                 formatter.write_str("this version does not know the rule's destination")
             }
@@ -458,251 +618,11 @@ impl fmt::Display for RuleProblem {
     }
 }
 
-/// A matcher's value, ready to compare.
-#[derive(Clone, Debug)]
-enum Pattern {
-    Domain(HostPattern),
-    Hostname(HostPattern),
-    Prefix(TextPattern),
-    Contains(TextPattern),
-    Regex(Regex),
-}
-
-impl Pattern {
-    fn compile(kind: &MatcherKind, text: &str) -> Result<Pattern, String> {
-        let host =
-            || HostPattern::parse(text).ok_or_else(|| format!("{text:?} is not a host name"));
-        let empty = || "the text is empty".to_owned();
-        match kind {
-            MatcherKind::Domain => host().map(Pattern::Domain),
-            MatcherKind::Hostname => host().map(Pattern::Hostname),
-            MatcherKind::Prefix => TextPattern::prefix(text)
-                .map(Pattern::Prefix)
-                .ok_or_else(empty),
-            MatcherKind::Contains => TextPattern::any(text)
-                .map(Pattern::Contains)
-                .ok_or_else(empty),
-            MatcherKind::Regex if text.trim().is_empty() => Err(empty()),
-            MatcherKind::Regex => regex::RegexBuilder::new(text)
-                .size_limit(REGEX_SIZE_LIMIT)
-                .build()
-                .map(Pattern::Regex)
-                .map_err(|error| in_words(&error)),
-            MatcherKind::Unknown(kind) => Err(format!("unknown matcher type {kind:?}")),
-        }
-    }
-
-    fn matches(&self, link: &Comparable, scheme: &str) -> bool {
-        match self {
-            Pattern::Domain(host) => host.is_domain_of(link, scheme),
-            Pattern::Hostname(host) => host.is_host_of(link, scheme),
-            Pattern::Prefix(text) => text.starts(link),
-            Pattern::Contains(text) => text.occurs(link),
-            Pattern::Regex(regex) => {
-                regex.is_match(link.ascii())
-                    || (link.unicode() != link.ascii() && regex.is_match(link.unicode()))
-            }
-        }
-    }
-}
-
-/// What is wrong with an expression, in one line. The engine draws the
-/// expression with a mark below it, which needs a font with fixed widths.
-fn in_words(error: &regex::Error) -> String {
-    match error {
-        regex::Error::CompiledTooBig(_) => "the expression is too large".to_owned(),
-        error => {
-            let text = error.to_string();
-            let last = text.lines().last().unwrap_or_default();
-            last.strip_prefix("error: ").unwrap_or(last).to_owned()
-        }
-    }
-}
-
-/// What rules compare.
-#[derive(Clone, Debug)]
-pub struct Subject<'a> {
-    link: Comparable,
-    scheme: &'a str,
-    source: &'a Source,
-    channel: Channel,
-}
-
-impl<'a> Subject<'a> {
-    pub fn new(link: &'a Link, source: &'a Source, channel: Channel) -> Subject<'a> {
-        Subject {
-            link: Comparable::new(link),
-            scheme: link.url().scheme(),
-            source,
-            channel,
-        }
-    }
-}
-
-/// The condition that made a rule match.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Hit {
-    /// This value of this matcher matched, both counted from zero.
-    Link { matcher: usize, value: usize },
-    /// The rule has no matcher, and its source app or channel fits.
-    Origin,
-}
-
-/// Why a rule does not match.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Miss {
-    Disabled,
-    /// The rule has a problem and never matches.
-    Broken(String),
-    /// The link arrived another way.
-    Channel,
-    /// None of the matchers fits the link.
-    Link,
-    /// The click came from another app.
-    Source,
-    /// The system could not name the source app.
-    SourceUnknown,
-    /// The system only guesses the source app, and the rule does not accept
-    /// that.
-    SourceLikely,
-}
-
-impl fmt::Display for Miss {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Miss::Disabled => formatter.write_str("the rule is switched off"),
-            Miss::Broken(why) => write!(formatter, "the rule cannot be used: {why}"),
-            Miss::Channel => formatter.write_str("the link arrived another way"),
-            Miss::Link => formatter.write_str("no matcher fits the link"),
-            Miss::Source => formatter.write_str("the click came from another app"),
-            Miss::SourceUnknown => formatter.write_str("the source app is not known"),
-            Miss::SourceLikely => {
-                formatter.write_str("the source app is a guess, which the rule does not accept")
-            }
-        }
-    }
-}
-
-/// The user's rules in their order, ready to compare. Compile them when the
-/// settings change, not for every click.
-#[derive(Clone, Debug, Default)]
-pub struct Rules {
-    rules: Vec<Compiled>,
-}
-
-#[derive(Clone, Debug)]
-struct Compiled {
-    rule: Rule,
-    /// The patterns of each matcher, or the first problem.
-    matchers: Result<Vec<Vec<Pattern>>, String>,
-}
-
-impl Rules {
-    pub fn compile(rules: &[Rule]) -> Rules {
-        let rules = rules
-            .iter()
-            .map(|rule| {
-                // Only a problem with a condition keeps a rule from matching.
-                // A destination that cannot be used is reported when the rule
-                // matches, and the link opens in the fallback.
-                let mut problems = rule.problems().into_iter();
-                let problem = problems.find(RuleProblem::keeps_from_matching);
-                let matchers = match problem {
-                    Some(problem) => Err(problem.to_string()),
-                    None => rule
-                        .matchers
-                        .iter()
-                        .map(|matcher| {
-                            matcher
-                                .values
-                                .iter()
-                                .map(|value| Pattern::compile(&matcher.kind, value))
-                                .collect()
-                        })
-                        .collect(),
-                };
-                Compiled {
-                    rule: rule.clone(),
-                    matchers,
-                }
-            })
-            .collect();
-        Rules { rules }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rules.is_empty()
-    }
-
-    /// Whether each rule matches, in the user's order.
-    pub fn explain(
-        &self,
-        subject: &Subject<'_>,
-    ) -> impl Iterator<Item = (&Rule, Result<Hit, Miss>)> {
-        self.rules
-            .iter()
-            .map(move |compiled| (&compiled.rule, compiled.test(subject)))
-    }
-
-    /// The rules at this position that match, in the user's order. The first
-    /// one wins; a caller goes on to the next only when its destination
-    /// cannot be used for this link.
-    pub fn matching(
-        &self,
-        subject: &Subject<'_>,
-        position: Position,
-    ) -> impl Iterator<Item = (&Rule, Hit)> {
-        self.rules
-            .iter()
-            .filter(move |compiled| compiled.rule.position == position)
-            .filter_map(move |compiled| Some((&compiled.rule, compiled.test(subject).ok()?)))
-    }
-}
-
-impl Compiled {
-    fn test(&self, subject: &Subject<'_>) -> Result<Hit, Miss> {
-        let rule = &self.rule;
-        if !rule.enabled {
-            return Err(Miss::Disabled);
-        }
-        let matchers = self
-            .matchers
-            .as_ref()
-            .map_err(|problem| Miss::Broken(problem.clone()))?;
-        if rule
-            .channel
-            .is_some_and(|channel| channel != subject.channel)
-        {
-            return Err(Miss::Channel);
-        }
-        if !rule.sources.is_empty() {
-            let app = subject.source.app().ok_or(Miss::SourceUnknown)?;
-            if !rule.sources.iter().any(|source| source.app == app.id) {
-                return Err(Miss::Source);
-            }
-            if app.confidence == Confidence::Likely && !rule.accept_likely_source {
-                return Err(Miss::SourceLikely);
-            }
-        }
-        if matchers.is_empty() {
-            return Ok(Hit::Origin);
-        }
-        for (matcher, patterns) in matchers.iter().enumerate() {
-            let value = patterns
-                .iter()
-                .position(|pattern| pattern.matches(&subject.link, subject.scheme));
-            if let Some(value) = value {
-                return Ok(Hit::Link { matcher, value });
-            }
-        }
-        Err(Miss::Link)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::request::SourceApp;
+    use crate::ports::Availability;
+    use crate::request::{Channel, Confidence, Keys, Source, SourceApp};
     use serde_json::json;
 
     fn unknown() -> Source {
@@ -833,14 +753,14 @@ mod tests {
         let hit = |link| test(&rule, link, &unknown(), Channel::Click);
         assert_eq!(
             hit("https://b.example"),
-            Ok(Hit::Link {
+            Ok(Hit::Value {
                 matcher: 0,
                 value: 1
             })
         );
         assert_eq!(
             hit("https://c.example/ticket"),
-            Ok(Hit::Link {
+            Ok(Hit::Value {
                 matcher: 1,
                 value: 0
             })
@@ -893,19 +813,219 @@ mod tests {
         assert!(test(&rule, "https://x.com", &guess, Channel::Click).is_ok());
     }
 
+    fn apps(ids: &[&str]) -> Vec<SourceMatch> {
+        let app = |id: &&str| SourceMatch {
+            app: (*id).into(),
+            label: None,
+            extra: Extra::new(),
+        };
+        ids.iter().map(app).collect()
+    }
+
+    /// The table in `docs/rules.md`.
     #[test]
-    fn a_channel_is_a_condition_of_its_own() {
-        let mut rule = Rule::new("1", "Test", Target::Prompt);
-        rule.channel = Some(Channel::Airdrop);
-        assert_eq!(rule.problems(), []);
+    fn conditions_belong_together_as_documented() {
+        use MatcherKind::{Contains, Domain, Keys as Held, WindowTitle};
+        type Click = (&'static str, &'static str, &'static str, &'static str);
+        let clicks: [Click; 9] = [
+            // The link, the app, the held keys and the title of the window.
+            ("https://x.com/issues/1", "mail", "shift", "Team Acme"),
+            ("https://x.com/", "mail", "shift", "Team Acme"),
+            ("https://y.com/issues/1", "mail", "shift", "team acme – 3"),
+            ("https://y.com/", "mail", "shift", "Team Acme"),
+            ("https://x.com/issues/1", "chat", "shift", "Team Acme"),
+            ("https://x.com/issues/1", "mail", "none", "Team Acme"),
+            ("https://x.com/issues/1", "mail", "shift+alt", "Team Acme"),
+            ("https://x.com/issues/1", "mail", "shift", "Home"),
+            ("https://y.com/", "chat", "none", "Home"),
+        ];
+        let mut rule = rule(&[
+            (Domain, &["x.com"]),
+            (Contains, &["/issues/"]),
+            (Held, &["shift", "control"]),
+            (WindowTitle, &["Acme"]),
+        ]);
+        rule.sources = apps(&["mail"]);
+        let mut result = |join: Join, (link, app, keys, title): Click| {
+            rule.join = join;
+            let link = Link::parse(link).unwrap();
+            let source = from(app, Confidence::Certain);
+            let rules = Rules::compile(std::slice::from_ref(&rule));
+            let subject = Subject::new(&link, &source, Channel::Click)
+                .with_keys(Availability::Available(Keys::parse(keys).unwrap()))
+                .with_title(Availability::Available(title.to_owned()));
+            let result = rules.explain(&subject).next().unwrap().1;
+            result.err()
+        };
+        let each = [
+            None,
+            None,
+            None,
+            Some(Miss::Link),
+            Some(Miss::Source),
+            Some(Miss::Keys),
+            Some(Miss::Keys),
+            Some(Miss::Title),
+            Some(Miss::Keys),
+        ];
+        let all = [
+            None,
+            Some(Miss::Link),
+            Some(Miss::Link),
+            Some(Miss::Link),
+            Some(Miss::Source),
+            Some(Miss::Keys),
+            Some(Miss::Keys),
+            Some(Miss::Title),
+            Some(Miss::Keys),
+        ];
+        let any = [
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(Miss::Nothing),
+        ];
+        for (join, wanted) in [(Join::Each, each), (Join::All, all), (Join::Any, any)] {
+            for (click, miss) in clicks.into_iter().zip(wanted) {
+                assert_eq!(result(join.clone(), click), miss, "{join:?} {click:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_exception_takes_a_click_out() {
+        use MatcherKind::{Channel as Way, Domain, Prefix};
+        let mut rule = rule(&[(Domain, &["x.com"])]);
+        rule.except.matchers = vec![
+            Matcher::new(Prefix, &["x.com/private/", "x.com/admin/"]),
+            Matcher::new(Way, &["share", "airdrop"]),
+        ];
+        rule.except.sources = apps(&["chat"]);
+        let mail = from("mail", Confidence::Certain);
+        let chat = from("chat", Confidence::Certain);
+        let guess = from("chat", Confidence::Likely);
+        let page = "https://x.com/";
+        for join in Join::KNOWN {
+            rule.join = join;
+            for (link, source, way, fits) in [
+                (page, &mail, Channel::Click, true),
+                (page, &unknown(), Channel::Click, true),
+                ("https://x.com/admin/a", &mail, Channel::Click, false),
+                (page, &mail, Channel::Airdrop, false),
+                (page, &chat, Channel::Click, false),
+                // A guess counts here as little as in the conditions.
+                (page, &guess, Channel::Click, true),
+            ] {
+                let result = test(&rule, link, source, way);
+                let wanted = if fits { None } else { Some(Miss::Exception) };
+                assert_eq!(result.err(), wanted, "{link} {source:?} {way:?}");
+            }
+        }
+        rule.accept_likely_source = true;
+        assert!(test(&rule, page, &guess, Channel::Click).is_err());
+        // An exception alone is no condition.
+        rule.matchers.clear();
+        assert_eq!(rule.problems(), [RuleProblem::NoCondition]);
+    }
+
+    #[test]
+    fn what_nobody_knows_fits_no_condition() {
+        let link = Link::parse("https://x.com/").unwrap();
+        let source = unknown();
+        let subject = Subject::new(&link, &source, Channel::Click)
+            .with_keys(Availability::unavailable("Wayland"))
+            .with_title(Availability::unavailable("GNOME"));
+        for (kind, value, miss) in [
+            (
+                MatcherKind::Keys,
+                "none",
+                Miss::KeysUnknown("Wayland".into()),
+            ),
+            (
+                MatcherKind::WindowTitle,
+                "a",
+                Miss::TitleUnknown("GNOME".into()),
+            ),
+        ] {
+            let mut rule = rule(&[(kind.clone(), &[value])]);
+            let rules = Rules::compile(std::slice::from_ref(&rule));
+            assert_eq!(rules.explain(&subject).next().unwrap().1, Err(miss));
+            assert_eq!(
+                rules.look_at(About::Title),
+                kind == MatcherKind::WindowTitle
+            );
+            // It is no exception either.
+            rule.except.matchers = std::mem::take(&mut rule.matchers);
+            rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["x.com"])];
+            let rules = Rules::compile(std::slice::from_ref(&rule));
+            assert!(rules.explain(&subject).next().unwrap().1.is_ok());
+            assert_eq!(
+                rules.look_at(About::Title),
+                kind == MatcherKind::WindowTitle
+            );
+            rule.enabled = false;
+            assert!(!Rules::compile(&[rule]).look_at(About::Title));
+        }
+    }
+
+    #[test]
+    fn the_way_a_link_came_is_a_condition() {
+        let ways = rule(&[(MatcherKind::Channel, &["airdrop", "handoff"])]);
+        assert_eq!(ways.problems(), []);
+        let page = "https://x.com";
+        let hit = Hit::Value {
+            matcher: 0,
+            value: 1,
+        };
+        assert_eq!(test(&ways, page, &unknown(), Channel::Handoff), Ok(hit));
         assert_eq!(
-            test(&rule, "https://x.com", &unknown(), Channel::Airdrop),
-            Ok(Hit::Origin)
-        );
-        assert_eq!(
-            test(&rule, "https://x.com", &unknown(), Channel::Click),
+            test(&ways, page, &unknown(), Channel::Click),
             Err(Miss::Channel)
         );
+        // This is how it was stored before.
+        let stored = json!({
+            "id": "1",
+            "name": "Old",
+            "matchers": [{ "type": "domain", "values": ["x.com"] }],
+            "channel": "airdrop",
+            "target": { "type": "prompt" },
+        });
+        let old: Rule = serde_json::from_value(stored).unwrap();
+        assert!(test(&old, page, &unknown(), Channel::Airdrop).is_ok());
+        assert!(test(&old, page, &unknown(), Channel::Click).is_err());
+        let written = serde_json::to_value(&old).unwrap();
+        assert_eq!(written.get("channel"), None);
+        assert_eq!(serde_json::from_value::<Rule>(written).unwrap(), old);
+    }
+
+    #[test]
+    fn a_value_of_the_new_conditions_is_checked() {
+        for (kind, value, is_fine) in [
+            (MatcherKind::Keys, "alt + shift", true),
+            (MatcherKind::Keys, "none", true),
+            (MatcherKind::Keys, "hyper", false),
+            (MatcherKind::Channel, "url-scheme", true),
+            (MatcherKind::Channel, "pigeon", false),
+            (MatcherKind::WindowTitle, "a", true),
+            (MatcherKind::WindowTitle, " ", false),
+        ] {
+            let mut rule = rule(&[(kind.clone(), &[value])]);
+            assert_eq!(rule.problems().is_empty(), is_fine, "{kind:?} {value}");
+            rule.except.matchers = rule.matchers.clone();
+            rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["x.com"])];
+            let problems = rule.problems();
+            assert_eq!(problems.is_empty(), is_fine, "{kind:?} {value}");
+            // Without the exception the rule would take links that the user
+            // left out.
+            let result = test(&rule, "https://x.com", &unknown(), Channel::File);
+            let is_broken = matches!(result, Err(Miss::Broken(_)));
+            assert_eq!(is_broken, !is_fine, "{kind:?} {value}");
+        }
     }
 
     #[test]
@@ -956,12 +1076,21 @@ mod tests {
             "position": "before-apps",
             "color": "red",
         });
-        let rule: Rule = serde_json::from_value(stored.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&rule).unwrap(), stored);
-        assert!(matches!(
-            test(&rule, "https://a.example", &unknown(), Channel::Click),
-            Err(Miss::Broken(_))
-        ));
+        let fine = json!([{ "type": "domain", "values": ["a.example"] }]);
+        let mut joined = stored.clone();
+        joined["matchers"] = fine.clone();
+        joined["match"] = json!("most");
+        let mut except = stored.clone();
+        except["except"] = json!({ "matchers": stored["matchers"], "since": 3 });
+        except["matchers"] = fine;
+        for stored in [stored, joined, except] {
+            let rule: Rule = serde_json::from_value(stored.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&rule).unwrap(), stored);
+            assert!(matches!(
+                test(&rule, "https://a.example", &unknown(), Channel::Click),
+                Err(Miss::Broken(_))
+            ));
+        }
     }
 
     #[test]

@@ -35,7 +35,7 @@ mod mac {
     use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app};
     use viareto_core::ports::{Availability, DefaultBrowser, ScriptEngine as _};
     use viareto_core::request::Keys;
-    use viareto_core::rules::{Matcher, MatcherKind, Rule, SourceMatch};
+    use viareto_core::rules::{Join, Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, Use, write};
     use viareto_core::target::{AutomationTarget, Extra, ProfilesUnknown, Target};
     use viareto_platform_macos::MacShell;
@@ -1255,6 +1255,30 @@ mod mac {
         bench.press("rule-add");
         write_doubtful_rule(bench);
         shoot(bench, EDITOR, &folder, "never-matches");
+
+        let mut work = Rule::new("work", "Issues of Acme", Target::browser("safari"));
+        work.join = Join::All;
+        work.matchers = vec![
+            Matcher::new(MatcherKind::Domain, &["tracker.example"]),
+            Matcher::new(MatcherKind::Contains, &["/issues/"]),
+            Matcher::new(MatcherKind::Keys, &["none"]),
+            Matcher::new(MatcherKind::WindowTitle, &["Acme"]),
+        ];
+        work.except.matchers = vec![Matcher::new(MatcherKind::Channel, &["clipboard"])];
+        bench.restart(|settings| settings.rules = vec![work]);
+        add_apps(&bench.system);
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
+        bench.go();
+        bench.press("rule-edit");
+        shoot(bench, EDITOR, &folder, "conditions");
+        assert!(bench.probe.focus(EDITOR, "sample"));
+        bench
+            .probe
+            .write(EDITOR, "https://tracker.example/issues/7");
+        bench.go();
+        shoot(bench, EDITOR, &folder, "exceptions");
 
         let file = Path::new("/Users/me/Rules.viareto-rules");
         bench.restart(|settings| settings.rules = rules()[2..3].to_vec());

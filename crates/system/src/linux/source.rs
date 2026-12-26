@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use rustix::param::clock_ticks_per_second;
 use viareto_core::browsers;
-use viareto_core::ports::{App, Catalog as _, Guesses, SourceApps};
+use viareto_core::ports::{
+    App, Availability, Catalog as _, Guesses, PortError, SourceApps, TitleAccess, WindowTitles,
+};
 use viareto_core::request::{Confidence, Source, SourceApp};
 use viareto_core::target::AppId;
 
@@ -325,6 +327,26 @@ fn trace(
     Sender::Hidden("the program that sent the link belongs to no installed app")
 }
 
+fn is_on_wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
+
+fn app_of_window<'a>(window: &front::Active, apps: &'a [Installed]) -> Option<&'a Installed> {
+    let mut fitting = apps.iter().filter(|app| {
+        let classes = super::window_classes(&AppId::new(app.id.as_str()), &app.entry);
+        window.is_one_of(&classes)
+    });
+    // The same app can be here twice, for example from the system and as a
+    // snap. The process alone is not enough: in a sandbox it has another
+    // number.
+    let by_process = || app_of(&Process::read(window.process?)?, apps);
+    match (fitting.next(), fitting.next()) {
+        (Some(app), None) => Some(app),
+        (Some(app), Some(_)) => by_process().or(Some(app)),
+        (None, _) => by_process(),
+    }
+}
+
 impl System {
     fn apps(&self) -> Vec<Installed> {
         self.entries()
@@ -362,24 +384,11 @@ impl System {
 
     /// The app of the window that the user looks at.
     fn in_front(&self, apps: &[Installed]) -> Option<SourceApp> {
-        let app = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let app = if is_on_wayland() {
             let id = kwin::active_app()?;
             apps.iter().find(|app| app.id == id)?
         } else {
-            let window = front::active()?;
-            let mut fitting = apps.iter().filter(|app| {
-                let classes = super::window_classes(&AppId::new(app.id.as_str()), &app.entry);
-                window.is_one_of(&classes)
-            });
-            // The same app can be here twice, for example from the system and
-            // as a snap. The process alone is not enough: in a sandbox it has
-            // another number.
-            let by_process = || app_of(&Process::read(window.process?)?, apps);
-            match (fitting.next(), fitting.next()) {
-                (Some(app), None) => app,
-                (Some(app), Some(_)) => by_process().unwrap_or(app),
-                (None, _) => by_process()?,
-            }
+            app_of_window(&front::active()?, apps)?
         };
         let Sender::App(id, name) = app.sender() else {
             return None;
@@ -450,11 +459,53 @@ impl SourceApps for System {
     fn guesses(&self) -> Guesses {
         if self.is_plasma {
             Guesses::Mostly
-        } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        } else if is_on_wayland() {
             Guesses::Never
         } else {
             Guesses::Sometimes
         }
+    }
+}
+
+/// The desktop names one window, the one in front. When it belongs to another
+/// app, the click came from somewhere else.
+impl WindowTitles for System {
+    fn title(&self, source: &Source) -> Availability<String> {
+        let Source::Known(app) = source else {
+            return Availability::unavailable("nobody knows the app that the link came from");
+        };
+        if let TitleAccess::Never(why) = self.access() {
+            return Availability::unavailable(why);
+        }
+        let window = if is_on_wayland() {
+            kwin::active_window().map(|window| (AppId::new(window.app), Some(window.title)))
+        } else {
+            front::active().and_then(|window| {
+                let apps = self.apps();
+                let owner = app_of_window(&window, &apps)?;
+                Some((AppId::new(owner.id.as_str()), window.title()))
+            })
+        };
+        match window {
+            Some((owner, title)) if owner == app.id => title.map_or(
+                Availability::unavailable("the window has no title"),
+                Availability::Available,
+            ),
+            Some(_) => Availability::unavailable("a window of another app is in front"),
+            None => Availability::unavailable("the desktop did not name the window in front"),
+        }
+    }
+
+    fn access(&self) -> TitleAccess {
+        if is_on_wayland() && !self.is_plasma {
+            TitleAccess::Never("this desktop does not tell a program which window is in front")
+        } else {
+            TitleAccess::Open
+        }
+    }
+
+    fn ask_for_access(&self) -> Result<(), PortError> {
+        Ok(())
     }
 }
 

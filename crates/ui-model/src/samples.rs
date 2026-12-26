@@ -922,10 +922,24 @@ fn advanced() -> Page {
 fn rule_editor() -> Form {
     let kinds = [
         ("domain", "Domain"),
-        ("hostname", "Host name"),
+        ("hostname", "Exact host"),
         ("prefix", "Start of the link"),
         ("contains", "Text in the link"),
         ("regex", "Regular expression"),
+        ("keys", "Held keys"),
+        ("channel", "Way it came"),
+        ("window-title", "Window title"),
+    ];
+    let joins = [
+        ("each", "One of each kind"),
+        ("all", "All of them"),
+        ("any", "Any of them"),
+    ];
+    let keys = [("none", "No key"), ("shift", "Shift"), ("alt", "Option")];
+    let ways = [
+        ("click", "A click in an app"),
+        ("clipboard", "The clipboard"),
+        ("airdrop", "AirDrop"),
     ];
     let matcher = |index: usize, kind: &str, value: &str, problem: Option<&str>| {
         let key = |name: &str| format!("matcher/{index}{name}");
@@ -938,6 +952,11 @@ fn rule_editor() -> Form {
             TextKind::Line,
         );
         field.problem = problem.map(str::to_owned);
+        match kind {
+            "keys" => field = choice(&key("/value"), "Value", options(&keys), value),
+            "channel" => field = choice(&key("/value"), "Value", options(&ways), value),
+            _ => {}
+        }
         item.rows = vec![choice(&key("/kind"), "Kind", options(&kinds), kind), field];
         item
     };
@@ -1002,6 +1021,7 @@ fn rule_editor() -> Form {
                 switch("allow-automation", "Allow this rule to run it", false),
             ]),
             Section::new(vec![
+                choice("join", "Needed", options(&joins), "each"),
                 Row::new(
                     "matchers",
                     "Conditions",
@@ -1014,8 +1034,10 @@ fn rule_editor() -> Form {
                             "^https://wiki",
                             Some("No link matches: links are compared without https:// and www. at the start."),
                         ),
+                            matcher(2, "keys", "shift", None),
+                            matcher(3, "window-title", "Team Acme", None),
                         ],
-                        "Every link matches.",
+                        "Add a condition, or an app below.",
                         vec![Button::new("matcher-add", "Add Condition").icon(symbol(Symbol::Add))],
                     ),
                 ),
@@ -1029,15 +1051,18 @@ fn rule_editor() -> Form {
                     },
                 ),
             ])
-            .title("Links")
-            .note("One of the conditions must match."),
+            .title("Conditions")
+            .note(
+                "Of the conditions about the link one has to match. Of the held keys, the ways \
+                 and the titles one has to match as well, if there are any.",
+            ),
             Section::new(vec![
                 Row::new(
                     "sources",
                     "Apps",
                     list(
                         vec![chat],
-                        "Links from every app match.",
+                        "A click in any app counts.",
                         vec![
                             Button::new("source-add", "Add App…").icon(symbol(Symbol::Add)),
                             Button::new("source-identity", "Add by Identity…"),
@@ -1053,9 +1078,22 @@ fn rule_editor() -> Form {
                         buttons: Vec::new(),
                     },
                 ),
-                switch("airdrop", "Only links from AirDrop", false),
             ])
-            .title("Clicked in"),
+            .title("Clicked In"),
+            Section::new(vec![Row::new(
+                "exceptions",
+                "Exceptions",
+                list(
+                    vec![matcher(4, "channel", "airdrop", None)],
+                    "There are no exceptions.",
+                    vec![
+                        Button::new("exception-add", "Add Exception").icon(symbol(Symbol::Add)),
+                        Button::new("exception-app", "Add App…"),
+                    ],
+                ),
+            )])
+            .title("Exceptions")
+            .note("A link that matches an exception goes past this rule."),
             Section::new(vec![
                 switch("background", "Open in the background", false),
                 switch("new-window", "Open in a new window", false),
@@ -1075,6 +1113,14 @@ fn rule_editor() -> Form {
                     "Try a link",
                     "https://wiki.example/start",
                     "https://example.com/",
+                    TextKind::Line,
+                ),
+                choice("sample-keys", "Held keys", options(&keys), "shift"),
+                text(
+                    "sample-title",
+                    "Window title",
+                    "Team Acme",
+                    "Team Acme",
                     TextKind::Line,
                 ),
                 Row::new(

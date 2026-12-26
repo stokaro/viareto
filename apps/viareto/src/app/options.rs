@@ -16,7 +16,7 @@ use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
-use viareto_core::settings::{IconSize, Level, Settings, TrayIcon, Use, default_alternative_key};
+use viareto_core::settings::{IconSize, Level, Settings, TrayIcon, Use};
 use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::target::{AppId, Browser, ProfilesUnknown, Target};
 use viareto_ui_model::{
@@ -311,6 +311,8 @@ pub enum Wish {
     /// Opens the system's settings where the user lets Viareto read the data
     /// of the browsers.
     OpenPermissions,
+    /// Lets the system ask whether Viareto may read the titles of windows.
+    AskForTitles,
     /// Shows the window of the first start.
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
@@ -870,6 +872,7 @@ impl Window {
             Some(Fix::MakeDefault) => return Wish::BecomeDefault,
             Some(Fix::StartAtLogin) => return Wish::StartAtLogin(true),
             Some(Fix::OpenPermissions) => return Wish::OpenPermissions,
+            Some(Fix::AllowTitles) => return Wish::AskForTitles,
             Some(Fix::ChooseBrowser) => return self.turn_to(BROWSERS),
             Some(Fix::ShowRules) => return self.turn_to(RULES),
             Some(Fix::ClipboardOptions) => return self.turn_to(LINKS),
@@ -1459,9 +1462,7 @@ fn alternative_key(settings: &Settings, platform: Platform) -> Row {
              the background, Shift a new window, and Alt downloads the link.",
         ),
     };
-    let chosen = settings
-        .alternative_key
-        .unwrap_or_else(|| default_alternative_key(platform));
+    let chosen = settings.held_key(platform);
     let mut options: Vec<Choice> = keys
         .iter()
         .map(|&key| Choice::new(key.key(), key_name(key, platform)))

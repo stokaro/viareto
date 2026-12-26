@@ -12,7 +12,7 @@ use viareto_core::ports::{Catalog as _, Place, Ports, ProcessClock};
 use viareto_core::request::{Channel, Force, Request, Source};
 use viareto_core::route::{Destination, Report, Router, resolve};
 use viareto_core::rules::Rules;
-use viareto_core::settings::{Settings, default_alternative_key};
+use viareto_core::settings::Settings;
 use viareto_core::target::Target;
 use viareto_script::Scripts;
 use viareto_system::handover::{self, Click, Sent};
@@ -71,6 +71,7 @@ fn with_router<T>(
             launcher: &system,
             automations: &system,
             session: &system,
+            titles: &system,
             network: &Web::default(),
             scripts: &Scripts,
             clock: &ProcessClock::default(),
@@ -401,9 +402,7 @@ fn show(which: Which, arguments: &Parsed) -> Outcome {
         _ => None,
     };
     let problem = found.and_then(Result::err);
-    let key = settings
-        .alternative_key
-        .unwrap_or(default_alternative_key(platform()?));
+    let key = settings.held_key(platform()?);
     if arguments.has("--json") {
         let mut document = json!({
             "schema_version": SCHEMA_VERSION,

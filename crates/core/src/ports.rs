@@ -385,6 +385,30 @@ pub enum Guesses {
     Mostly,
 }
 
+/// Whether Viareto can read the titles of other apps' windows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TitleAccess {
+    #[default]
+    Open,
+    /// The user has to allow it first, under this name in the settings of the
+    /// system.
+    Asks(&'static str),
+    /// This system shows them to nobody, with the reason as a clause.
+    Never(&'static str),
+}
+
+/// The titles of windows. They can hold private things, so nobody reads one
+/// unless a rule looks at it, and it goes nowhere.
+pub trait WindowTitles {
+    /// The title of the window that a click in this app comes from.
+    fn title(&self, source: &Source) -> Availability<String>;
+
+    fn access(&self) -> TitleAccess;
+
+    /// Lets the system ask the user for the permission.
+    fn ask_for_access(&self) -> Result<(), PortError>;
+}
+
 /// Reads the modifier keys the user holds now.
 pub trait HeldKeys {
     fn held(&self) -> Availability<Keys>;
@@ -710,6 +734,7 @@ pub struct Ports<'a> {
     pub launcher: &'a dyn Launcher,
     pub automations: &'a dyn Automations,
     pub session: &'a dyn Session,
+    pub titles: &'a dyn WindowTitles,
     pub network: &'a dyn Network,
     pub scripts: &'a dyn ScriptEngine,
     pub clock: &'a dyn Clock,

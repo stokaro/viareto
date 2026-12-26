@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use viareto_core::checks::{self, Finding, Fix, Patient, Verdict};
 use viareto_core::feature::{self, Platform};
-use viareto_core::ports::{Record, Store as _};
+use viareto_core::ports::{Record, Store as _, WindowTitles as _};
 use viareto_core::settings::{self, Settings};
 use viareto_core::{PRODUCT_NAME, VERSION, catalog};
 use viareto_system::{LoginItem, Registrar, Surroundings, System};
@@ -50,6 +50,8 @@ fn look(platform: Platform, sends_link: bool) -> Result<Vec<Finding>, Failure> {
         startup: &LoginItem::new(program),
         sources: &system,
         keys: &system,
+        // On macOS the answer would be about the terminal.
+        titles: (platform != Platform::Macos).then(|| system.access()),
         clipboard: &system,
         surroundings: &surroundings,
         platform,

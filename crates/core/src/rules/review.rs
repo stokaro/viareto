@@ -12,15 +12,38 @@ use std::fmt;
 use regex_syntax::hir::Look;
 use regex_syntax::hir::literal::{ExtractKind, Extractor};
 
-use super::{Matcher, MatcherKind, Position, Rule, RuleProblem};
+use super::matching::groups;
+use super::{About, Matcher, MatcherKind, Position, Rule, RuleProblem, SourceMatch};
 use crate::link::{HostPattern, TextPattern, without_start};
 use crate::ports::App;
-use crate::request::Channel;
+use crate::request::{Channel, Key, Keys};
 use crate::route::{resolve, unusable};
 use crate::target::{AppId, Browser, Target};
 
 /// A shorter text is in many links that have nothing in common.
 const SHORT: usize = 4;
+
+/// What this computer and its settings add to the rules.
+#[derive(Clone, Copy, Debug)]
+pub struct Local<'a> {
+    /// The key for the alternative browser. It comes before every rule.
+    pub taken: Key,
+    /// Why nobody knows the held keys here, if that is so.
+    pub no_keys: Option<&'a str>,
+    /// The same for the titles of windows.
+    pub no_titles: Option<&'a str>,
+}
+
+impl<'a> Local<'a> {
+    /// Why no condition of this kind can match here.
+    pub fn why_not(self, kind: &MatcherKind) -> Option<&'a str> {
+        match kind {
+            MatcherKind::Keys => self.no_keys,
+            MatcherKind::WindowTitle => self.no_titles,
+            _ => None,
+        }
+    }
+}
 
 /// Something about one rule of a list.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -28,9 +51,39 @@ pub struct Finding {
     /// The identity of the rule.
     pub rule: String,
     pub check: Check,
-    /// The matcher and its value, both counted from zero.
-    pub place: Option<(usize, usize)>,
+    pub place: Option<Place>,
     pub fix: Option<Fix>,
+}
+
+/// A value of a rule, counted from zero.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Place {
+    /// It belongs to what the rule leaves out.
+    pub in_exceptions: bool,
+    pub matcher: usize,
+    pub value: usize,
+}
+
+impl Place {
+    /// Where a problem of a rule is.
+    pub fn of(problem: &RuleProblem) -> Option<Place> {
+        let (in_exceptions, problem) = match problem {
+            RuleProblem::InException(problem) => (true, &**problem),
+            problem => (false, problem),
+        };
+        let (matcher, value) = match problem {
+            RuleProblem::BadValue { matcher, value, .. } => (*matcher, *value),
+            RuleProblem::NoValue { matcher } | RuleProblem::UnknownMatcher { matcher, .. } => {
+                (*matcher, 0)
+            }
+            _ => return None,
+        };
+        Some(Place {
+            in_exceptions,
+            matcher,
+            value,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,6 +121,14 @@ pub enum Never {
     Start,
     /// A link that comes this way has no source app.
     NoSource(Channel),
+    /// This key opens the alternative browser, before any rule.
+    TakenKey(Key),
+    /// This computer does not tell what the condition is about.
+    Untold(String),
+    /// The rule wants two things that do not go together.
+    Contradiction,
+    /// The rule leaves out everything that it matches.
+    Excepted,
     Problem(RuleProblem),
 }
 
@@ -122,6 +183,14 @@ impl fmt::Display for Never {
                 };
                 write!(formatter, "a link {way} does not come from an app")
             }
+            Never::TakenKey(key) => write!(
+                formatter,
+                "the {} key opens the alternative browser before any rule",
+                key.key()
+            ),
+            Never::Untold(why) => formatter.write_str(why),
+            Never::Contradiction => formatter.write_str("two conditions exclude each other"),
+            Never::Excepted => formatter.write_str("an exception takes all of its links"),
             Never::Problem(problem) => problem.fmt(formatter),
         }
     }
@@ -192,8 +261,12 @@ pub fn destinations<'a>(
 
 /// The findings about all rules that are switched on, in their order.
 /// `missing` says why a destination cannot be used, if that is so.
-pub fn review(rules: &[Rule], missing: impl Fn(&Rule) -> Option<String>) -> Vec<Finding> {
-    let shapes: Vec<Shape<'_>> = rules.iter().map(Shape::of).collect();
+pub fn review(
+    rules: &[Rule],
+    local: Local<'_>,
+    missing: impl Fn(&Rule) -> Option<String>,
+) -> Vec<Finding> {
+    let shapes: Vec<Shape<'_>> = rules.iter().map(|rule| Shape::of(rule, local)).collect();
     let index = Index::of(&shapes);
     let on = rules.iter().enumerate().filter(|(_, rule)| rule.enabled);
     on.flat_map(|(at, rule)| {
@@ -213,11 +286,11 @@ pub fn review(rules: &[Rule], missing: impl Fn(&Rule) -> Option<String>) -> Vec<
 /// The findings about one rule, also when it is switched off, because an
 /// editor asks before the user switches it on. The destination is not looked
 /// at.
-pub fn review_one(rules: &[Rule], id: &str) -> Vec<Finding> {
+pub fn review_one(rules: &[Rule], id: &str, local: Local<'_>) -> Vec<Finding> {
     let Some(at) = rules.iter().position(|rule| rule.id == id) else {
         return Vec::new();
     };
-    let shapes: Vec<Shape<'_>> = rules.iter().map(Shape::of).collect();
+    let shapes: Vec<Shape<'_>> = rules.iter().map(|rule| Shape::of(rule, local)).collect();
     let mut findings = about(&rules[at], &shapes[at]);
     findings.extend(hidden(rules, &shapes, &Index::of(&shapes), at));
     findings
@@ -229,9 +302,14 @@ pub fn apply(rules: &mut Vec<Rule>, finding: &Finding) -> bool {
         return false;
     };
     match (&finding.fix, finding.place) {
-        (Some(Fix::Text(text)), Some((matcher, value))) => {
-            let matcher = rules[index].matchers.get_mut(matcher);
-            let Some(value) = matcher.and_then(|matcher| matcher.values.get_mut(value)) else {
+        (Some(Fix::Text(text)), Some(place)) => {
+            let matchers = match place.in_exceptions {
+                true => &mut rules[index].except.matchers,
+                false => &mut rules[index].matchers,
+            };
+            let matcher = matchers.get_mut(place.matcher);
+            let value = matcher.and_then(|matcher| matcher.values.get_mut(place.value));
+            let Some(value) = value else {
                 return false;
             };
             value.clone_from(text);
@@ -254,37 +332,39 @@ fn about(rule: &Rule, shape: &Shape<'_>) -> Vec<Finding> {
     };
     if let Some(problem) = &shape.problem {
         let check = Check::CannotMatch(Never::Problem(problem.clone()));
-        return vec![finding(check, problem.place(), None)];
+        return vec![finding(check, Place::of(problem), None)];
     }
-    let no_source = |channel: &Channel| {
-        let has_none = matches!(
-            channel,
-            Channel::Airdrop | Channel::Handoff | Channel::Clipboard
-        );
-        has_none && !rule.sources.is_empty()
-    };
-    if let Some(channel) = rule.channel.filter(no_source) {
-        let check = Check::CannotMatch(Never::NoSource(channel));
-        return vec![finding(check, None, None)];
+    if let Some(why) = &shape.never {
+        return vec![finding(Check::CannotMatch(why.clone()), None, None)];
     }
-    let has_other = shape.values.iter().any(|value| *value != Value::Never);
     let mut findings = Vec::new();
-    let mut values = shape.values.iter();
-    for (matcher, stored) in rule.matchers.iter().enumerate() {
-        for (value, text) in stored.values.iter().enumerate() {
-            let place = Some((matcher, value));
-            if values.next() == Some(&Value::Never) {
-                let check = match has_other {
-                    true => Check::ValueCannotMatch(Never::Start),
-                    false => Check::CannotMatch(Never::Start),
+    let conditions = shape.groups.iter().map(|group| (group, group.is_dead()));
+    for (group, is_dead) in conditions.chain([(&shape.except, false)]) {
+        for atom in &group.0 {
+            let Some(place) = atom.place else { continue };
+            let matchers = match place.in_exceptions {
+                true => &rule.except.matchers,
+                false => &rule.matchers,
+            };
+            let matcher = &matchers[place.matcher];
+            let text = &matcher.values[place.value];
+            if let Value::Never(why) = &atom.value {
+                let check = match is_dead {
+                    true => Check::CannotMatch(why.clone()),
+                    false => Check::ValueCannotMatch(why.clone()),
                 };
-                let fix = without_start_in(text).map(Fix::Text);
-                findings.push(finding(check, place, fix));
-            } else if let Some((check, fix)) = about_text(&stored.kind, text) {
-                findings.push(finding(check, place, fix));
+                let is_start = *why == Never::Start;
+                let fix = is_start.then(|| without_start_in(text)).flatten();
+                findings.push(finding(check, atom.place, fix.map(Fix::Text)));
+            } else if let Some((check, fix)) = about_text(&matcher.kind, text)
+                // An exception that takes much is no surprise.
+                && (!place.in_exceptions || check == Check::OnlyInside)
+            {
+                findings.push(finding(check, atom.place, fix));
             }
         }
     }
+    findings.sort_by_key(|finding| finding.place);
     findings
 }
 
@@ -338,7 +418,7 @@ fn about_text(kind: &MatcherKind, text: &str) -> Option<(Check, Option<Fix>)> {
             let rest = without_start(text);
             is_short(rest).then(|| (Check::ShortText(rest.to_owned()), None))
         }
-        MatcherKind::Hostname | MatcherKind::Regex | MatcherKind::Unknown(_) => None,
+        _ => None,
     }
 }
 
@@ -411,10 +491,21 @@ fn opens_alike(rule: &Rule, other: &Rule) -> bool {
 
 /// The conditions of a rule, ready to compare with those of another one.
 struct Shape<'a> {
-    rule: &'a Rule,
     problem: Option<RuleProblem>,
-    /// The values of all matchers, one after the other.
-    values: Vec<Value<'a>>,
+    /// Why the conditions together match nothing.
+    never: Option<Never>,
+    /// One value of each group has to fit.
+    groups: Vec<Group<'a>>,
+    except: Group<'a>,
+}
+
+#[derive(Default)]
+struct Group<'a>(Vec<Atom<'a>>);
+
+struct Atom<'a> {
+    /// An app has none.
+    place: Option<Place>,
+    value: Value<'a>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -425,90 +516,186 @@ enum Value<'a> {
     Prefix(TextPattern, Option<HostPattern>),
     /// Two of these are compared only as a text.
     Text(&'a MatcherKind, &'a str),
-    Never,
+    Keys(Keys),
+    Channel(Channel),
+    /// In small letters.
+    Title(String),
+    /// With whether a guess is enough.
+    App(&'a AppId, bool),
+    Never(Never),
 }
 
 impl<'a> Shape<'a> {
-    fn of(rule: &'a Rule) -> Shape<'a> {
-        let is_empty =
-            rule.matchers.is_empty() && rule.sources.is_empty() && rule.channel.is_none();
-        let mut problem = is_empty.then_some(RuleProblem::NoCondition);
-        let mut values = Vec::new();
-        for (index, matcher) in rule.matchers.iter().enumerate() {
-            if let Err(wrong) = Value::all(index, matcher, &mut values) {
-                problem = problem.or(Some(wrong));
+    fn of(rule: &'a Rule, local: Local<'_>) -> Shape<'a> {
+        let mut problem = match &rule.join {
+            super::Join::Unknown(join) => Some(RuleProblem::UnknownJoin(join.clone())),
+            _ if rule.matchers.is_empty() && rule.sources.is_empty() => {
+                Some(RuleProblem::NoCondition)
+            }
+            _ => None,
+        };
+        let guess = rule.accept_likely_source;
+        let mut read = |matchers: &'a [Matcher], sources: &'a [SourceMatch], in_exceptions| {
+            let mut conditions: Vec<(About, Vec<Atom<'a>>)> = Vec::new();
+            for (index, matcher) in matchers.iter().enumerate() {
+                match atoms(in_exceptions, index, matcher, local) {
+                    Ok(atoms) => conditions.push((matcher.kind.about(), atoms)),
+                    Err(wrong) if in_exceptions && problem.is_none() => {
+                        problem = Some(RuleProblem::InException(Box::new(wrong)));
+                    }
+                    Err(wrong) => problem = problem.take().or(Some(wrong)),
+                }
+            }
+            if !sources.is_empty() {
+                let apps = sources.iter().map(|source| Atom {
+                    place: None,
+                    value: Value::App(&source.app, guess),
+                });
+                conditions.push((About::App, apps.collect()));
+            }
+            conditions
+        };
+        let conditions = read(&rule.matchers, &rule.sources, false);
+        let except = read(&rule.except.matchers, &rule.except.sources, true);
+        let all = |group: Vec<(About, Vec<Atom<'a>>)>| {
+            Group(group.into_iter().flat_map(|(_, atoms)| atoms).collect())
+        };
+        let mut shape = Shape {
+            problem,
+            never: None,
+            groups: groups(&rule.join, conditions)
+                .into_iter()
+                .map(all)
+                .collect(),
+            except: all(except),
+        };
+        if !shape.groups.iter().any(Group::is_dead) {
+            shape.never = shape.contradiction();
+        }
+        shape
+    }
+
+    /// Why no click has all of what the groups want. Only what is certain
+    /// counts.
+    fn contradiction(&self) -> Option<Never> {
+        if self.groups.iter().any(|group| self.except.covers(group)) {
+            return Some(Never::Excepted);
+        }
+        for (at, one) in self.groups.iter().enumerate() {
+            for other in &self.groups[at + 1..] {
+                if one.alive().all(|a| other.alive().all(|b| a.excludes(b))) {
+                    let mut both = one.alive().chain(other.alive());
+                    let way = both.find_map(|value| match value {
+                        Value::Channel(way) => Some(*way),
+                        _ => None,
+                    });
+                    let mut both = one.alive().chain(other.alive());
+                    let has_app = both.any(|value| matches!(value, Value::App(..)));
+                    return Some(match way {
+                        Some(way) if has_app => Never::NoSource(way),
+                        _ => Never::Contradiction,
+                    });
+                }
             }
         }
-        Shape {
-            rule,
-            problem,
-            values,
-        }
+        None
     }
 
     fn can_match(&self) -> bool {
-        let is_dead = !self.values.is_empty() && self.values.iter().all(|v| *v == Value::Never);
-        self.problem.is_none() && !is_dead
+        self.problem.is_none() && self.never.is_none() && !self.groups.iter().any(Group::is_dead)
     }
 
-    /// Whether every link of the other rule matches this one too.
+    /// Whether every link of the other rule matches this one too: whatever
+    /// this rule wants, the other one wants something that is part of it. And
+    /// what this one leaves out, the other one leaves out as well.
     fn covers(&self, other: &Shape<'_>) -> bool {
-        let (rule, others) = (self.rule, other.rule);
-        if !self.can_match() || rule.channel.is_some_and(|way| others.channel != Some(way)) {
-            return false;
-        }
-        if !rule.sources.is_empty() {
-            let has = |app: &AppId| rule.sources.iter().any(|source| source.app == *app);
-            let is_unsure = others.accept_likely_source && !rule.accept_likely_source;
-            if others.sources.is_empty()
-                || is_unsure
-                || !others.sources.iter().all(|source| has(&source.app))
-            {
-                return false;
-            }
-        }
-        if self.values.is_empty() {
-            return true;
-        }
-        let mut wanted = other.values.iter().filter(|value| **value != Value::Never);
-        !other.values.is_empty()
-            && wanted.all(|value| self.values.iter().any(|own| own.covers(value)))
+        self.can_match()
+            && self
+                .groups
+                .iter()
+                .all(|own| other.groups.iter().any(|group| own.covers(group)))
+            && self
+                .except
+                .alive()
+                .all(|own| other.except.alive().any(|value| value.covers(own)))
+    }
+
+    /// Finds the group that the index has. Its values are all about the link.
+    fn link_groups(&self) -> impl Iterator<Item = &Group<'a>> {
+        self.groups.iter().filter(|group| {
+            let mut values = group.alive();
+            values.all(Value::is_about_link)
+        })
     }
 }
 
-impl<'a> Value<'a> {
-    /// Adds the values of a matcher, or says what is wrong with one of them.
-    fn all(
-        index: usize,
-        matcher: &'a Matcher,
-        values: &mut Vec<Value<'a>>,
-    ) -> Result<(), RuleProblem> {
-        if let MatcherKind::Unknown(kind) = &matcher.kind {
-            let kind = kind.clone();
-            return Err(RuleProblem::UnknownMatcher {
-                matcher: index,
-                kind,
-            });
-        }
-        if matcher.values.is_empty() {
-            return Err(RuleProblem::NoValue { matcher: index });
-        }
-        for (place, text) in matcher.values.iter().enumerate() {
+impl<'a> Group<'a> {
+    /// The values that something can match.
+    fn alive(&self) -> impl Iterator<Item = &Value<'a>> {
+        let values = self.0.iter().map(|atom| &atom.value);
+        values.filter(|value| !matches!(value, Value::Never(_)))
+    }
+
+    fn is_dead(&self) -> bool {
+        self.alive().next().is_none()
+    }
+
+    fn covers(&self, other: &Group<'_>) -> bool {
+        let mut wanted = other.alive();
+        wanted.all(|value| self.alive().any(|own| own.covers(value)))
+    }
+}
+
+/// The values of a matcher, or what is wrong with one of them.
+fn atoms<'a>(
+    in_exceptions: bool,
+    index: usize,
+    matcher: &'a Matcher,
+    local: Local<'_>,
+) -> Result<Vec<Atom<'a>>, RuleProblem> {
+    if let MatcherKind::Unknown(kind) = &matcher.kind {
+        let kind = kind.clone();
+        return Err(RuleProblem::UnknownMatcher {
+            matcher: index,
+            kind,
+        });
+    }
+    if matcher.values.is_empty() {
+        return Err(RuleProblem::NoValue { matcher: index });
+    }
+    let values = matcher.values.iter().enumerate();
+    values
+        .map(|(place, text)| {
             let value = Value::of(&matcher.kind, text).map_err(|why| RuleProblem::BadValue {
                 matcher: index,
                 value: place,
                 why,
             })?;
-            values.push(value);
-        }
-        Ok(())
-    }
+            Ok(Atom {
+                place: Some(Place {
+                    in_exceptions,
+                    matcher: index,
+                    value: place,
+                }),
+                value: match (local.why_not(&matcher.kind), value) {
+                    (Some(why), _) => Value::Never(Never::Untold(why.to_owned())),
+                    (None, Value::Keys(keys)) if keys.contains(local.taken) => {
+                        Value::Never(Never::TakenKey(local.taken))
+                    }
+                    (None, value) => value,
+                },
+            })
+        })
+        .collect()
+}
 
+impl<'a> Value<'a> {
     fn of(kind: &'a MatcherKind, text: &'a str) -> Result<Value<'a>, String> {
         let checked = |value| {
             // The rule itself has the words for what is wrong.
             super::Pattern::compile(kind, text).map(|_| value)
         };
+        let dead = || Value::Never(Never::Start);
         match kind {
             MatcherKind::Domain => HostPattern::parse(text).map(Value::Domain),
             MatcherKind::Hostname => HostPattern::parse(text).map(Value::Hostname),
@@ -518,22 +705,33 @@ impl<'a> Value<'a> {
             }),
             // Building an engine takes longer than all the other checks. Only
             // a counted repetition can make it too large.
-            MatcherKind::Regex if text.contains('{') && checked(Value::Never).is_err() => None,
+            MatcherKind::Regex if text.contains('{') && checked(dead()).is_err() => None,
             MatcherKind::Regex => match regex_syntax::parse(text) {
                 Ok(expression) if !text.trim().is_empty() => Some(match wants_start(&expression) {
-                    true => Value::Never,
+                    true => dead(),
                     false => Value::Text(kind, text),
                 }),
                 _ => None,
             },
             MatcherKind::Contains if text.trim().is_empty() => None,
             MatcherKind::Contains => Some(Value::Text(kind, text.trim())),
+            MatcherKind::Keys => Keys::parse(text).map(Value::Keys),
+            MatcherKind::Channel => Channel::from_key(text).map(Value::Channel),
+            MatcherKind::WindowTitle if text.trim().is_empty() => None,
+            MatcherKind::WindowTitle => Some(Value::Title(text.trim().to_lowercase())),
             MatcherKind::Unknown(_) => None,
         }
-        .map_or_else(|| checked(Value::Never), Ok)
+        .map_or_else(|| checked(dead()), Ok)
     }
 
-    /// Whether every link with the other value has this one too.
+    const fn is_about_link(&self) -> bool {
+        matches!(
+            self,
+            Value::Domain(_) | Value::Hostname(_) | Value::Prefix(..) | Value::Text(..)
+        )
+    }
+
+    /// Whether every click with the other value has this one too.
     fn covers(&self, other: &Value<'_>) -> bool {
         match (self, other) {
             (Value::Domain(own), Value::Domain(other) | Value::Hostname(other)) => {
@@ -546,6 +744,28 @@ impl<'a> Value<'a> {
             (Value::Text(kind, own), Value::Text(other_kind, other)) => {
                 kind == other_kind && own == other
             }
+            (Value::Keys(own), Value::Keys(other)) => own == other,
+            (Value::Channel(own), Value::Channel(other)) => own == other,
+            (Value::Title(own), Value::Title(other)) => other.contains(own.as_str()),
+            (Value::App(own, guess), Value::App(other, other_guess)) => {
+                own == other && (*guess || !other_guess)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether no click has both.
+    fn excludes(&self, other: &Value<'_>) -> bool {
+        match (self, other) {
+            (Value::Keys(one), Value::Keys(other)) => one != other,
+            (Value::Channel(one), Value::Channel(other)) => one != other,
+            (Value::Channel(way), Value::App(..)) | (Value::App(..), Value::Channel(way)) => {
+                !way.has_app()
+            }
+            (
+                Value::Domain(one) | Value::Hostname(one),
+                Value::Domain(other) | Value::Hostname(other),
+            ) => !one.meets(other),
             _ => false,
         }
     }
@@ -555,7 +775,7 @@ impl<'a> Value<'a> {
 /// other one takes too long while the user types.
 struct Index<'a> {
     values: HashMap<(u8, &'a str), Vec<usize>>,
-    /// The rules without a condition for the link.
+    /// The rules that match some links whatever their address is.
     others: Vec<usize>,
 }
 
@@ -568,15 +788,18 @@ impl<'a> Index<'a> {
         let mut values: HashMap<(u8, &str), Vec<usize>> = HashMap::new();
         let mut others = Vec::new();
         for (at, shape) in shapes.iter().enumerate() {
-            if shape.values.is_empty() {
+            // A rule that this one covers has a part of each of its groups, so
+            // one group is enough to find it.
+            let Some(group) = shape.link_groups().next() else {
                 others.push(at);
-            }
-            for value in &shape.values {
+                continue;
+            };
+            for value in group.alive() {
                 let key = match value {
                     Value::Domain(host) | Value::Hostname(host) => (HOST, host.host()),
                     Value::Prefix(text, _) => (PREFIX, text.unicode()),
                     Value::Text(_, text) => (TEXT, *text),
-                    Value::Never => continue,
+                    _ => continue,
                 };
                 values.entry(key).or_default().push(at);
             }
@@ -590,27 +813,28 @@ impl<'a> Index<'a> {
         let mut add = |kind: u8, text: &str| {
             found.extend(self.values.get(&(kind, text)).into_iter().flatten());
         };
-        // A rule that covers this one covers each of its values.
-        let first = shape.values.iter().find(|value| **value != Value::Never);
-        let host = match first {
-            Some(Value::Domain(host) | Value::Hostname(host)) => Some(host),
-            Some(Value::Prefix(text, site)) => {
-                let text = text.unicode();
-                let ends = text.char_indices().skip(1).map(|(end, _)| end);
-                ends.chain([text.len()])
-                    .for_each(|end| add(PREFIX, &text[..end]));
-                site.as_ref()
+        // A group that is covered has each of its values covered.
+        for group in shape.link_groups() {
+            let host = match group.alive().next() {
+                Some(Value::Domain(host) | Value::Hostname(host)) => Some(host),
+                Some(Value::Prefix(text, site)) => {
+                    let text = text.unicode();
+                    let ends = text.char_indices().skip(1).map(|(end, _)| end);
+                    ends.chain([text.len()])
+                        .for_each(|end| add(PREFIX, &text[..end]));
+                    site.as_ref()
+                }
+                Some(Value::Text(_, text)) => {
+                    add(TEXT, text);
+                    None
+                }
+                _ => None,
+            };
+            let mut domain = host.map(HostPattern::host);
+            while let Some(host) = domain {
+                add(HOST, host);
+                domain = host.split_once('.').map(|(_, rest)| rest);
             }
-            Some(Value::Text(_, text)) => {
-                add(TEXT, text);
-                None
-            }
-            Some(Value::Never) | None => None,
-        };
-        let mut domain = host.map(HostPattern::host);
-        while let Some(host) = domain {
-            add(HOST, host);
-            domain = host.split_once('.').map(|(_, rest)| rest);
         }
         found
     }
@@ -647,8 +871,14 @@ mod tests {
     use super::*;
     use crate::link::Link;
     use crate::request::{Confidence, Source, SourceApp};
-    use crate::rules::{Rules, SourceMatch, Subject};
+    use crate::rules::{Join, Rules, SourceMatch, Subject};
     use MatcherKind::{Contains, Domain, Hostname, Prefix, Regex};
+
+    const LOCAL: Local<'_> = Local {
+        taken: Key::Fn,
+        no_keys: None,
+        no_titles: None,
+    };
 
     fn rule(id: &str, kind: MatcherKind, values: &[&str]) -> Rule {
         let mut rule = Rule::new(id, id.to_uppercase(), Target::browser("firefox"));
@@ -671,7 +901,7 @@ mod tests {
 
     /// The rule and the check of each finding.
     fn found(rules: &[Rule]) -> Vec<(String, &'static str)> {
-        let findings = review(rules, |_| None);
+        let findings = review(rules, LOCAL, |_| None);
         let findings = findings.into_iter();
         findings
             .map(|finding| (finding.rule, finding.check.id()))
@@ -680,7 +910,7 @@ mod tests {
 
     /// The check of a rule with this value alone, and the text that it offers.
     fn alone(kind: MatcherKind, value: &str) -> Option<(&'static str, Option<String>)> {
-        let mut findings = review(&[rule("a", kind, &[value])], |_| None).into_iter();
+        let mut findings = review(&[rule("a", kind, &[value])], LOCAL, |_| None).into_iter();
         let first = findings.next()?;
         assert_eq!(findings.next(), None, "{value}");
         let fix = first.fix.map(|fix| match fix {
@@ -765,9 +995,14 @@ mod tests {
     #[test]
     fn a_link_from_airdrop_has_no_app() {
         let mut both = from("a", &["mail"]);
-        both.channel = Some(Channel::Airdrop);
-        assert_eq!(found(&[both.clone()]), [("a".to_owned(), "cannot-match")]);
-        both.channel = Some(Channel::Click);
+        both.matchers = vec![Matcher::new(MatcherKind::Channel, &["airdrop", "handoff"])];
+        let findings = review(&[both.clone()], LOCAL, |_| None);
+        let why = Check::CannotMatch(Never::NoSource(Channel::Airdrop));
+        assert_eq!(findings[0].check, why);
+        both.join = Join::Any;
+        assert_eq!(found(&[both.clone()]), []);
+        both.join = Join::Each;
+        both.matchers[0].values.push("click".to_owned());
         assert_eq!(found(&[both]), []);
     }
 
@@ -818,7 +1053,7 @@ mod tests {
             let first = rule("a", kind, values);
             let mut second = rule("b", other_kind, others);
             second.target = Target::Prompt;
-            let findings = review(&[first, second], |_| None);
+            let findings = review(&[first, second], LOCAL, |_| None);
             let hidden: Vec<&str> = findings.iter().map(|one| one.rule.as_str()).collect();
             let wanted: &[&str] = if is_hidden { &["b"] } else { &[] };
             assert_eq!(hidden, wanted, "{values:?} {others:?}");
@@ -847,7 +1082,9 @@ mod tests {
 
         let mut handoff = all.clone();
         handoff.id = "handoff".to_owned();
-        handoff.channel = Some(Channel::Handoff);
+        handoff
+            .matchers
+            .push(Matcher::new(MatcherKind::Channel, &["handoff"]));
         assert_eq!(ids(&[all.clone(), handoff.clone()]), ["handoff"]);
         assert_eq!(ids(&[handoff, all.clone()]), [""; 0]);
 
@@ -855,6 +1092,204 @@ mod tests {
         let mut back = from("back", &["firefox"]);
         back.matchers = all.matchers.clone();
         assert_eq!(ids(&[all, back]), [""; 0]);
+    }
+
+    #[test]
+    fn conditions_that_exclude_each_other_are_found() {
+        use MatcherKind::{Channel as Way, Keys as Held, WindowTitle};
+        type Conditions = &'static [(MatcherKind, &'static [&'static str])];
+        let taken = || Some(Never::TakenKey(Key::Fn));
+        let never = || Some(Never::Contradiction);
+        let cases: [(Join, Conditions, Conditions, Option<Never>); 16] = [
+            (Join::Each, &[(Held, &["fn"])], &[], taken()),
+            (Join::Each, &[(Held, &["shift+fn"])], &[], taken()),
+            (Join::Each, &[(Held, &["shift"])], &[], None),
+            (
+                Join::Any,
+                &[(Held, &["fn"]), (Domain, &["x.com"])],
+                &[],
+                None,
+            ),
+            (Join::Any, &[(Held, &["fn"])], &[], taken()),
+            (
+                Join::All,
+                &[(Held, &["alt"]), (Held, &["shift"])],
+                &[],
+                never(),
+            ),
+            (
+                Join::Each,
+                &[(Held, &["alt"]), (Held, &["shift"])],
+                &[],
+                None,
+            ),
+            (
+                Join::All,
+                &[(Way, &["share"]), (Way, &["share", "click"])],
+                &[],
+                None,
+            ),
+            (
+                Join::All,
+                &[(Domain, &["x.com"]), (Domain, &["y.com"])],
+                &[],
+                never(),
+            ),
+            (
+                Join::All,
+                &[(Domain, &["x.com"]), (Hostname, &["a.x.com"])],
+                &[],
+                None,
+            ),
+            (
+                Join::All,
+                &[(Domain, &["a.x.com"]), (Domain, &["x.com:81"])],
+                &[],
+                None,
+            ),
+            (
+                Join::All,
+                &[(Domain, &["x.com"]), (Contains, &["y.com"])],
+                &[],
+                None,
+            ),
+            (
+                Join::Each,
+                &[(Domain, &["a.x.com"])],
+                &[(Domain, &["x.com"])],
+                Some(Never::Excepted),
+            ),
+            (
+                Join::Each,
+                &[(Domain, &["x.com"])],
+                &[(Domain, &["a.x.com"])],
+                None,
+            ),
+            (
+                Join::Any,
+                &[(Domain, &["x.com"]), (WindowTitle, &["Acme Inc"])],
+                &[(Domain, &["x.com"])],
+                None,
+            ),
+            (
+                Join::All,
+                &[(Domain, &["x.com"]), (WindowTitle, &["Acme Inc"])],
+                &[(WindowTitle, &["acme"])],
+                Some(Never::Excepted),
+            ),
+        ];
+        let list = |conditions: Conditions| -> Vec<Matcher> {
+            let conditions = conditions.iter();
+            conditions
+                .map(|(kind, values)| Matcher::new(kind.clone(), values))
+                .collect()
+        };
+        for (join, conditions, except, why) in cases {
+            let mut rule = Rule::new("a", "A", Target::Prompt);
+            rule.join = join;
+            rule.matchers = list(conditions);
+            rule.except.matchers = list(except);
+            let findings = review_one(std::slice::from_ref(&rule), "a", LOCAL);
+            let dead = findings.into_iter().find_map(|one| match one.check {
+                Check::CannotMatch(why) => Some(why),
+                _ => None,
+            });
+            assert_eq!(dead, why, "{:?} {:?}", rule.join, rule.matchers);
+        }
+    }
+
+    #[test]
+    fn a_condition_needs_a_computer_that_tells_it() {
+        let wayland = Local {
+            no_keys: Some("nobody tells the keys"),
+            no_titles: Some("nobody tells the title"),
+            ..LOCAL
+        };
+        let check = |rule: &Rule| {
+            let findings = review_one(std::slice::from_ref(rule), "a", wayland);
+            let checks = findings.into_iter().map(|one| one.check);
+            checks.collect::<Vec<_>>()
+        };
+        let keys = Never::Untold("nobody tells the keys".to_owned());
+        let title = Never::Untold("nobody tells the title".to_owned());
+        let mut one = rule("a", MatcherKind::Keys, &["none"]);
+        assert_eq!(check(&one), [Check::CannotMatch(keys.clone())]);
+        one.matchers = vec![Matcher::new(MatcherKind::WindowTitle, &["Acme"])];
+        assert_eq!(check(&one), [Check::CannotMatch(title)]);
+        // Another condition is enough.
+        one.matchers = vec![
+            Matcher::new(Domain, &["x.com"]),
+            Matcher::new(MatcherKind::Keys, &["shift"]),
+        ];
+        one.join = Join::Any;
+        assert_eq!(check(&one), [Check::ValueCannotMatch(keys.clone())]);
+        // What nobody knows leaves no link out.
+        one.except.matchers = vec![one.matchers.pop().unwrap()];
+        assert_eq!(check(&one), [Check::ValueCannotMatch(keys)]);
+    }
+
+    #[test]
+    fn joins_and_exceptions_count_when_rules_are_compared() {
+        use MatcherKind::Keys as Held;
+        let make = |id: &str, join: Join, conditions: &[(MatcherKind, &str)]| {
+            let mut rule = Rule::new(id, id, Target::Prompt);
+            rule.join = join;
+            let one = |(kind, value): &(MatcherKind, &str)| Matcher::new(kind.clone(), &[value]);
+            rule.matchers = conditions.iter().map(one).collect();
+            rule
+        };
+        let hides = |first: &Rule, second: &Rule| {
+            let list = [first.clone(), second.clone()];
+            let findings = review_one(&list, &second.id, LOCAL);
+            let mut checks = findings.iter().map(|one| one.check.id());
+            checks.any(|check| check == "hidden" || check == "equal")
+        };
+        let site = make("site", Join::Each, &[(Domain, "x.com")]);
+        let both = make(
+            "both",
+            Join::All,
+            &[(Contains, "issues"), (Domain, "a.x.com")],
+        );
+        let some = make("some", Join::Any, &[(Held, "shift"), (Domain, "x.com")]);
+        let keys = make("keys", Join::Each, &[(Held, "shift"), (Domain, "x.com")]);
+        assert!(hides(&site, &both) && hides(&site, &keys) && hides(&some, &keys));
+        assert!(hides(&some, &site) && hides(&some, &both));
+        assert!(!hides(&both, &site) && !hides(&site, &some) && !hides(&keys, &site));
+
+        let mut less = site.clone();
+        less.id = "less".to_owned();
+        less.except.matchers = vec![Matcher::new(Domain, &["a.x.com"])];
+        assert!(hides(&site, &less) && !hides(&less, &site));
+        let mut least = less.clone();
+        least.id = "least".to_owned();
+        assert!(hides(&less, &least));
+        least.except.matchers = vec![Matcher::new(Domain, &["b.a.x.com"])];
+        assert!(!hides(&less, &least) && hides(&least, &less));
+    }
+
+    #[test]
+    fn an_exception_with_a_mistake_is_named() {
+        let mut rule = rule("a", Domain, &["x.com"]);
+        rule.except.matchers = vec![
+            Matcher::new(Contains, &["a"]),
+            Matcher::new(Regex, &["^https://x.com/a"]),
+        ];
+        let mut rules = [rule].to_vec();
+        let findings = review(&rules, LOCAL, |_| None);
+        let place = Place {
+            in_exceptions: true,
+            matcher: 1,
+            value: 0,
+        };
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].check, Check::ValueCannotMatch(Never::Start));
+        assert_eq!(findings[0].place, Some(place));
+        assert!(apply(&mut rules, &findings[0]));
+        assert_eq!(rules[0].except.matchers[1].values, ["^x.com/a"]);
+        rules[0].except.matchers[1].values = vec!["(".to_owned()];
+        let findings = review(&rules, LOCAL, |_| None);
+        assert_eq!(findings[0].check.id(), "cannot-match");
+        assert_eq!(findings[0].place, Some(place));
     }
 
     #[test]
@@ -875,7 +1310,7 @@ mod tests {
         assert_eq!(found(&[first.clone(), second]), []);
         // An editor asks about a rule before it is switched on.
         first.matchers = vec![Matcher::new(Domain, &["co.uk"])];
-        assert_eq!(review_one(&[first], "a").len(), 1);
+        assert_eq!(review_one(&[first], "a", LOCAL).len(), 1);
     }
 
     #[test]
@@ -883,7 +1318,7 @@ mod tests {
         let first = rule("a", Domain, &["x.com"]);
         let mut second = rule("b", Domain, &["X.com"]);
         let rules = [first.clone(), second.clone()];
-        let findings = review(&rules, |_| None);
+        let findings = review(&rules, LOCAL, |_| None);
         let to = Check::Equal {
             to: "a".to_owned(),
             name: "A".to_owned(),
@@ -899,7 +1334,7 @@ mod tests {
         late.position = Position::AfterApps;
         let text = rule("c", Contains, &["https://y.com"]);
         let mut rules = vec![rule("a", Domain, &["x.com"]), late, text];
-        for finding in review(&rules, |_| None) {
+        for finding in review(&rules, LOCAL, |_| None) {
             assert!(apply(&mut rules, &finding), "{finding:?}");
         }
         let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
@@ -924,7 +1359,7 @@ mod tests {
             *looked.borrow_mut() += 1;
             None
         };
-        let findings = review(&rules, destinations(&[], look));
+        let findings = review(&rules, LOCAL, destinations(&[], look));
         let ids: Vec<&str> = findings.iter().map(|one| one.rule.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c"]);
         assert_eq!(findings[0].check.id(), "no-destination");
@@ -976,7 +1411,7 @@ mod tests {
                 let mut second = rule("b", other_kind.clone(), &[other]);
                 second.target = Target::Prompt;
                 let list = [first, second];
-                let findings = review(&list, |_| None);
+                let findings = review(&list, LOCAL, |_| None);
                 let rules = Rules::compile(&list);
                 for link in &links {
                     let subject = Subject::new(link, &source, Channel::Click);

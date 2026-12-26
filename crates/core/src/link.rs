@@ -277,6 +277,15 @@ impl HostPattern {
         self.host == other.host && self.takes_port_of(other)
     }
 
+    /// Whether a link can be on both, each with the hosts below it.
+    pub fn meets(&self, other: &HostPattern) -> bool {
+        let is_port_fine = match (self.port, other.port) {
+            (Some(own), Some(other)) => own == other,
+            _ => true,
+        };
+        is_port_fine && (is_below(&self.host, &other.host) || is_below(&other.host, &self.host))
+    }
+
     fn takes_port_of(&self, other: &HostPattern) -> bool {
         self.port.is_none() || self.port == other.port
     }

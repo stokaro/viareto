@@ -1,5 +1,5 @@
-//! The calls into Launch Services, Core Graphics, Service Management and the
-//! Pasteboard Manager.
+//! The calls into Launch Services, Core Graphics, Service Management, the
+//! Pasteboard Manager and the accessibility interface.
 //!
 //! This is the only module of the crate with unsafe code on macOS. The rules
 //! it keeps:
@@ -23,6 +23,7 @@
 
 pub mod launch;
 pub mod pasteboard;
+pub mod window;
 
 use std::path::PathBuf;
 use std::ptr;
