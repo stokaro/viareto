@@ -47,7 +47,7 @@ use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp}
 use viareto_core::role;
 use viareto_core::route::{Lost, Opened, Question};
 use viareto_core::rules::file::{self, Import};
-use viareto_core::rules::{Rule, put};
+use viareto_core::rules::{Rule, move_above, put};
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
@@ -1205,7 +1205,7 @@ impl<S: Store> App<S> {
         match editor.used(key, change, self.file.settings(), &self.seen) {
             editor::Wish::Nothing => {}
             editor::Wish::Close => return self.close_editor(),
-            editor::Wish::Save(rule) => return self.save_rule(*rule),
+            editor::Wish::Save(rule, above) => return self.save_rule(*rule, above),
             editor::Wish::NameApp(path, by) => self.start(Job::NameApp { path, by }),
             editor::Wish::EditScript => self.open_script(Owner::Rule),
         }
@@ -1220,12 +1220,14 @@ impl<S: Store> App<S> {
         }
     }
 
-    fn save_rule(&mut self, rule: Rule) {
+    fn save_rule(&mut self, rule: Rule, above: Option<String>) {
         let mut id = String::new();
-        if let Err(error) = self
-            .file
-            .update(|settings| id = put(&mut settings.rules, rule))
-        {
+        if let Err(error) = self.file.update(|settings| {
+            id = put(&mut settings.rules, rule);
+            if let Some(other) = &above {
+                move_above(&mut settings.rules, &id, other);
+            }
+        }) {
             if let Some((editor, _)) = &mut self.editor {
                 editor.fail(error.to_string());
             }

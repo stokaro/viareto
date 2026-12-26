@@ -4,6 +4,7 @@ use viareto_core::feature::Platform;
 use viareto_core::request::Channel;
 use viareto_core::rules::Rule;
 use viareto_core::rules::file::{self, EXTENSION, Import};
+use viareto_core::rules::review::{Check, Finding, Never, review};
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
@@ -82,11 +83,24 @@ pub fn describe(
     let rules = &settings.rules;
     selected.retain(|key| find(settings, key, None).is_some());
     let symbol = |symbol| Icon::Symbol(symbol);
+    // The line itself knows whether the destination is there.
+    let findings = review(rules, |_| None);
+    let mut findings = findings.iter().peekable();
     let list = Row::new(
         LIST,
         "Rules",
         Control::Items(Items {
-            items: rules.iter().map(|rule| line(rule, seen)).collect(),
+            items: rules
+                .iter()
+                .map(|rule| {
+                    // They have the order of the rules.
+                    let mut own = Vec::new();
+                    while let Some(one) = findings.next_if(|one| one.rule == rule.id) {
+                        own.push(one);
+                    }
+                    line(rule, &own, seen)
+                })
+                .collect(),
             empty: "Every link opens in the primary browser. Add a rule for links that belong \
                     elsewhere."
                 .to_owned(),
@@ -133,14 +147,14 @@ pub fn describe(
     ]
 }
 
-fn line(rule: &Rule, seen: &Seen) -> Item {
+fn line(rule: &Rule, findings: &[&Finding], seen: &Seen) -> Item {
     let own = key(&rule.id);
     let stored = place::stored(&rule.target, seen);
     let mut item = Item::new(own.clone(), short(&rule.name, 80));
     item.detail = Some(summary(rule, &stored.name, seen));
     item.icon = Some(stored.icon.unwrap_or(Icon::Symbol(Symbol::Warning)));
     item.badge = stored.badge;
-    item.problem = problem(rule).or(stored.problem);
+    item.problem = problem(rule, findings).or(stored.problem);
     let mut switch = Row::new(
         own.part(ON),
         format!("Use the rule {}", short(&rule.name, 80)),
@@ -156,16 +170,25 @@ fn line(rule: &Rule, seen: &Seen) -> Item {
     item
 }
 
-/// Why the rule never matches.
-fn problem(rule: &Rule) -> Option<String> {
+/// Why the rule gets no link. A condition that takes too much is not here,
+/// because the user has said yes to it in the editor.
+fn problem(rule: &Rule, findings: &[&Finding]) -> Option<String> {
+    let mut checks = findings.iter().map(|finding| &finding.check);
+    let check = checks.find(|check| {
+        matches!(
+            check,
+            Check::CannotMatch(_) | Check::Hidden { .. } | Check::Equal { .. }
+        )
+    });
+    if let Some(check) = check {
+        return Some(short(&check.to_string(), 240));
+    }
+    // Nobody looks closer at a rule that is off.
     let problems = rule.problems();
-    let first = problems
-        .iter()
-        .find(|problem| problem.keeps_from_matching())?;
-    Some(format!(
-        "No link matches: {}.",
-        short(&first.to_string(), 200)
-    ))
+    let mut problems = problems.iter();
+    let first = problems.find(|problem| problem.keeps_from_matching())?;
+    let why = Check::CannotMatch(Never::Problem(first.clone()));
+    Some(short(&why.to_string(), 240))
 }
 
 /// What the rule does, in one line.
@@ -295,7 +318,7 @@ pub fn preview(
         .take(MOST_SHOWN)
         .enumerate()
         .map(|(index, rule)| {
-            let mut item = line(rule, seen);
+            let mut item = line(rule, &[], seen);
             item.key = Key::from("new").part(&index.to_string());
             item.rows.clear();
             item.menu.clear();
@@ -432,7 +455,7 @@ mod tests {
     #[test]
     fn a_line_says_what_the_rule_does() {
         let mut rule = rule(Target::profile("chrome", "Profile 1"));
-        let detail = |rule: &Rule| line(rule, &seen()).detail.unwrap();
+        let detail = |rule: &Rule| line(rule, &[], &seen()).detail.unwrap();
         assert_eq!(detail(&rule), "wiki.example → Chrome (Work)");
         rule.sources = vec![from("chat", None), from("gone", Some("Old Chat"))];
         rule.script = Some("url".to_owned());
@@ -458,7 +481,7 @@ mod tests {
 
     #[test]
     fn a_line_names_what_does_not_work() {
-        let problem = |rule: &Rule| line(rule, &seen()).problem.unwrap_or_default();
+        let problem = |rule: &Rule| line(rule, &[], &seen()).problem.unwrap_or_default();
         assert_eq!(problem(&rule(Target::app("chat"))), "");
         assert_eq!(
             problem(&rule(Target::app("gone"))),
@@ -481,7 +504,7 @@ mod tests {
             extra: Extra::new(),
         }));
         rule.enabled = false;
-        let item = line(&rule, &seen());
+        let item = line(&rule, &[], &seen());
         assert!(!item.rows[0].enabled);
         assert!(item.problem.unwrap().contains("until you allow it"));
     }

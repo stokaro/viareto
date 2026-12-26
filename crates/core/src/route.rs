@@ -237,6 +237,12 @@ pub struct Resolved {
     pub notice: Option<String>,
 }
 
+/// The sentence for a target that [`resolve`] refuses.
+pub fn unusable(target: &Target, why: &str) -> String {
+    let name = target.label();
+    format!("{name} cannot be used: {why}. The link opens in the primary browser.")
+}
+
 /// Finds a target on this machine, or says why no link can go there. `app`
 /// finds an app that is not in the list of browsers.
 pub fn resolve(

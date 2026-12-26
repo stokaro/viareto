@@ -2671,6 +2671,7 @@ dependencies = [
  "idna",
  "percent-encoding",
  "regex",
+ "regex-syntax",
  "serde",
  "serde_json",
  "url",

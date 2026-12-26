@@ -517,6 +517,59 @@ fn an_import_from_another_platform_says_so() {
 }
 
 #[test]
+fn rules_are_checked() {
+    let settings = |rules: &str| format!(r#"{{"schema_version": 1, "rules": [{rules}]}}"#);
+    let rule = |id: &str, kind: &str, value: &str| {
+        let matcher = serde_json::json!({ "type": kind, "values": [value] });
+        serde_json::json!({
+            "id": id, "name": id, "target": { "type": "prompt" }, "matchers": [matcher],
+        })
+        .to_string()
+    };
+    let check = ["rules", "check", "--json"];
+    let fine = settings(&rule("a", "domain", "example.com"));
+    let document = json(&fine, &check);
+    assert_eq!(document["checked"], 1);
+    assert_eq!(document["findings"], serde_json::json!([]));
+    let text = stdout(&with_settings(&fine, &["rules", "check"]));
+    assert_eq!(text, "Rules checked: 1. Nothing was found.\n");
+
+    let hidden = [
+        rule("a", "domain", "example.com"),
+        rule("b", "hostname", "wiki.example.com"),
+    ];
+    let hidden =
+        settings(&hidden.join(",")).replace(r#""id":"b""#, r#""id":"b","background":true"#);
+    let document = json(&hidden, &check);
+    let finding = &document["findings"][0];
+    assert_eq!(finding["check"], "hidden");
+    assert_eq!(
+        (&finding["rule"], &finding["other"]),
+        (&"b".into(), &"a".into())
+    );
+    assert_eq!(
+        finding["fix"],
+        serde_json::json!({ "id": "move-above", "rule": "a" })
+    );
+
+    let dead = settings(&rule("a", "regex", "^https://example"));
+    let output = with_settings(&dead, &check);
+    assert_eq!(output.status.code(), Some(1));
+    let document: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let finding = &document["findings"][0];
+    assert_eq!(finding["check"], "cannot-match");
+    assert_eq!(finding["number"], 1);
+    assert_eq!(finding["matcher"]["value"], "^https://example");
+    assert_eq!(finding["fix"]["text"], "^example");
+    let text = stdout(&with_settings(&dead, &["rules", "check"]));
+    assert_eq!(
+        text,
+        "1. \"a\" (^https://example): No link matches: links are compared without https:// and \
+         www. at the start. Use ^example instead.\n"
+    );
+}
+
+#[test]
 fn rules_travel_through_a_file() {
     let folder = tempfile::tempdir().unwrap();
     let (here, there) = (folder.path().join("here"), folder.path().join("there"));
@@ -674,7 +727,7 @@ fn completed(shell_name: &str, word: &str, driver: &str) -> Option<Vec<String>> 
 }
 
 /// What the commands of two words begin with, and what follows them.
-const RULES: [&str; 4] = ["list", "test", "export", "import"];
+const RULES: [&str; 5] = ["list", "test", "check", "export", "import"];
 
 #[cfg(unix)]
 #[test]
@@ -684,8 +737,8 @@ fn bash_completes_commands_and_options() {
                   COMP_WORDS=(viareto-cli open https://a.example/ --p); COMP_CWORD=3; _viareto_cli\n\
                   printf '%s\\n' \"${COMPREPLY[@]}\"";
     let found = completed("bash", "bash", driver).expect("every Unix here has bash");
-    assert_eq!(found[..4], RULES);
-    assert_eq!(found[4..], ["--profile", "--private", "--prompt"]);
+    assert_eq!(found[..5], RULES);
+    assert_eq!(found[5..], ["--profile", "--private", "--prompt"]);
 }
 
 #[cfg(unix)]
@@ -706,8 +759,8 @@ fn zsh_completes_commands_and_options() {
         .lines()
         .filter_map(|line| line.split(':').next())
         .collect();
-    assert_eq!(names[..4], RULES);
-    assert_eq!(names[4..], ["--json", "files"]);
+    assert_eq!(names[..5], RULES);
+    assert_eq!(names[5..], ["--json", "files"]);
 }
 
 #[test]
@@ -732,8 +785,8 @@ fn powershell_completes_commands_and_options() {
     for name in ["powershell", "pwsh"] {
         if let Some(found) = completed(name, "powershell", driver) {
             was_there = true;
-            assert_eq!(found[..4], RULES, "{name}");
-            assert_eq!(found[4..], ["--profile", "--private", "--prompt"], "{name}");
+            assert_eq!(found[..5], RULES, "{name}");
+            assert_eq!(found[5..], ["--profile", "--private", "--prompt"], "{name}");
         }
     }
     if !was_there {

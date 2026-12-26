@@ -228,6 +228,7 @@ fn button(finding: &Finding) -> Option<Button> {
         Fix::StartAtLogin => "Start at Login",
         Fix::OpenPermissions => "Open System Settings",
         Fix::ChooseBrowser => "Choose a Browser…",
+        Fix::ShowRules => "Show Rules",
         Fix::ClipboardOptions => "Show Options",
     };
     Some(Button::new(fix_key(finding.check), label))

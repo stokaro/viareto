@@ -11,8 +11,10 @@ use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::ports::{App, Availability, Guesses, Place};
 use viareto_core::request::{Channel, Confidence, Source, SourceApp};
+use viareto_core::rules::review::{Check, Finding, Fix, Never, review_one};
 use viareto_core::rules::{
     Hit, Matcher, MatcherKind, Position, Rule, RuleProblem, Rules, SourceMatch, Subject,
+    move_above, put,
 };
 use viareto_core::senders;
 use viareto_core::settings::{Level, Settings};
@@ -55,6 +57,10 @@ const IDENTITY: &str = "identity";
 const IDENTITY_ADD: &str = "identity-add";
 const DIALOG_CANCEL: &str = "dialog-cancel";
 const SAVE_FIRST: &str = "save-first";
+const SAVE_ANYWAY: &str = "save-anyway";
+const CORRECT: &str = "correct";
+const MOVE_ABOVE: &str = "move-above";
+const KEEP_PLACE: &str = "keep-place";
 const DISCARD: &str = "discard";
 
 /// What the user wants beyond the window itself.
@@ -62,7 +68,8 @@ const DISCARD: &str = "discard";
 pub enum Wish {
     Nothing,
     Close,
-    Save(Box<Rule>),
+    /// Saves the rule, and puts it above the one with this identity.
+    Save(Box<Rule>, Option<String>),
     /// Finds out which app is at this path.
     NameApp(PathBuf, Asker),
     EditScript,
@@ -70,7 +77,7 @@ pub enum Wish {
 
 /// Whether the control ends the work on the rule.
 pub fn ends(key: &Key) -> bool {
-    [CANCEL, DISCARD, SAVE, SAVE_FIRST].contains(&key.as_str())
+    [CANCEL, DISCARD, SAVE, SAVE_FIRST, SAVE_ANYWAY, CORRECT].contains(&key.as_str())
 }
 
 /// What an app from the panel is for.
@@ -88,6 +95,8 @@ enum Open {
     },
     /// The window closes, and there are changes.
     Unsaved,
+    /// The rule can be saved, but the user probably means something else.
+    Doubt(Vec<Finding>),
     Failed {
         title: &'static str,
         text: String,
@@ -153,6 +162,8 @@ struct Draft {
     quiet: bool,
     position: Position,
     script: Option<String>,
+    /// The rule that this one goes above, with the position it had before.
+    above: Option<(String, Position)>,
 }
 
 pub struct Editor {
@@ -224,6 +235,7 @@ impl Editor {
             quiet: rule.quiet,
             position: rule.position,
             script: rule.script.clone(),
+            above: None,
             conditions,
         };
         Editor {
@@ -404,6 +416,32 @@ impl Editor {
         }
     }
 
+    /// The rules as they are after saving, and the identity of this one.
+    fn saved(&self, rule: Rule, settings: &Settings) -> (Vec<Rule>, String) {
+        let mut rules = settings.rules.clone();
+        let id = put(&mut rules, rule);
+        if let Some((above, _)) = &self.draft.above {
+            move_above(&mut rules, &id, above);
+        }
+        (rules, id)
+    }
+
+    /// What the user has to say yes to before the rule is saved. A rule that
+    /// was like that before needs no second yes.
+    fn doubts(&self, rule: &Rule, settings: &Settings) -> Vec<Finding> {
+        let of = |rule: &Rule| {
+            let (rules, id) = self.saved(rule.clone(), settings);
+            review_one(&rules, &id)
+        };
+        let before: Vec<Check> = match self.rule.id.is_empty() {
+            true => Vec::new(),
+            false => of(&self.rule).into_iter().map(|one| one.check).collect(),
+        };
+        let mut found = of(rule);
+        found.retain(|one| one.check.needs_consent() && !before.contains(&one.check));
+        found
+    }
+
     // The description.
 
     pub fn describe(
@@ -412,10 +450,13 @@ impl Editor {
         seen: &Seen,
         platform: Platform,
     ) -> (Content, Option<Dialog>) {
-        let problems = self.result(seen).problems();
+        let result = self.result(seen);
+        let problems = result.problems();
+        let (rules, id) = self.saved(result, settings);
+        let findings = review_one(&rules, &id);
         let sections = vec![
             self.what(settings, seen, &problems),
-            self.links(&problems),
+            self.links(&problems, &findings, &rules),
             self.apps_section(seen, platform),
             self.options(settings, seen),
             self.test(),
@@ -488,13 +529,13 @@ impl Editor {
         Section::new(rows)
     }
 
-    fn links(&self, problems: &[RuleProblem]) -> Section {
+    fn links(&self, problems: &[RuleProblem], findings: &[Finding], rules: &[Rule]) -> Section {
         let items = self
             .draft
             .conditions
             .iter()
             .enumerate()
-            .map(|(index, condition)| self.condition(index, condition, problems))
+            .map(|(index, condition)| self.condition(index, condition, problems, findings))
             .collect();
         let mut row = Row::new(
             MATCHERS,
@@ -520,10 +561,60 @@ impl Editor {
         if self.tried && problems.contains(&RuleProblem::NoCondition) {
             row = row.problem("A rule needs a condition or an app.");
         }
-        Section::new(vec![row]).title("Links").note(self.explain())
+        let mut rows = vec![row];
+        rows.extend(self.order(findings, rules));
+        Section::new(rows).title("Links").note(self.explain())
     }
 
-    fn condition(&self, index: usize, condition: &Condition, problems: &[RuleProblem]) -> Item {
+    /// Notes about the place of the rule among the others.
+    fn order(&self, findings: &[Finding], rules: &[Rule]) -> Vec<Row> {
+        let note = |key: &str, label, tone, text: &str, button: Option<(&str, &str)>| {
+            let mut row = note(key, label, tone, text);
+            if let Control::Note { buttons, .. } = &mut row.control {
+                buttons.extend(button.map(|(key, label)| Button::new(key, label)));
+            }
+            row
+        };
+        let mut rows = Vec::new();
+        for finding in findings {
+            match &finding.check {
+                Check::Hidden { name, .. } => rows.push(note(
+                    "hidden",
+                    format!("“{}” comes first", short(name, 60)),
+                    Tone::Warning,
+                    "It matches the same links, so this rule does not get them.",
+                    Some((MOVE_ABOVE, "Move Above It")),
+                )),
+                Check::Equal { name, .. } => rows.push(note(
+                    "equal",
+                    format!("“{}” does the same", short(name, 60)),
+                    Tone::Info,
+                    "It comes first, so nothing is left for this rule.",
+                    None,
+                )),
+                _ => {}
+            }
+        }
+        let above = self.draft.above.as_ref();
+        if let Some(other) = above.and_then(|(id, _)| rules.iter().find(|rule| rule.id == *id)) {
+            rows.push(note(
+                "above",
+                format!("This rule goes above “{}”", short(&other.name, 60)),
+                Tone::Info,
+                "The order changes when you save the rule.",
+                Some((KEEP_PLACE, "Keep the Order")),
+            ));
+        }
+        rows
+    }
+
+    fn condition(
+        &self,
+        index: usize,
+        condition: &Condition,
+        problems: &[RuleProblem],
+        findings: &[Finding],
+    ) -> Item {
         let key = condition.key();
         let label = format!("Condition {}", index + 1);
         let mut options: Vec<Choice> = MatcherKind::KNOWN
@@ -557,6 +648,20 @@ impl Editor {
             }
             _ => None,
         });
+        // Half of a word is always short, so that waits until the user saves.
+        let is_time = |check: &Check| match check {
+            Check::OnlyInside | Check::CannotMatch(Never::Start) | Check::ValueCannotMatch(_) => {
+                true
+            }
+            Check::PublicSuffix(_) | Check::ShortText(_) => self.tried,
+            _ => false,
+        };
+        let doubt = findings.iter().find(|finding| {
+            finding.place.is_some_and(|(matcher, _)| matcher == index) && is_time(&finding.check)
+        });
+        value.problem = value
+            .problem
+            .or_else(|| doubt.map(|finding| finding.check.to_string()));
         let mut item = Item::new(key.clone(), &label);
         item.rows = vec![
             Row::new(
@@ -832,7 +937,7 @@ impl Editor {
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Wish {
         match change {
-            Change::Pressed(_) => return self.pressed(key.as_str(), seen),
+            Change::Pressed(_) => return self.pressed(key.as_str(), settings, seen),
             Change::Typed(text) => self.typed(key, text),
             Change::Chosen(chosen) => self.choose(key, chosen, settings, seen),
             Change::Switched(on) => match key.as_str() {
@@ -887,10 +992,39 @@ impl Editor {
         Wish::Nothing
     }
 
-    fn pressed(&mut self, key: &str, seen: &Seen) -> Wish {
+    fn pressed(&mut self, key: &str, settings: &Settings, seen: &Seen) -> Wish {
         match key {
             CANCEL | DISCARD => return Wish::Close,
-            SAVE | SAVE_FIRST => return self.save(seen),
+            SAVE | SAVE_FIRST => return self.save(settings, seen, false),
+            SAVE_ANYWAY => return self.save(settings, seen, true),
+            CORRECT => {
+                if let Some(Open::Doubt(findings)) = self.open.take() {
+                    self.correct(&findings);
+                }
+                return self.save(settings, seen, false);
+            }
+            MOVE_ABOVE => {
+                let (rules, id) = self.saved(self.result(seen), settings);
+                let fixes = review_one(&rules, &id).into_iter().map(|one| one.fix);
+                let above = fixes.flatten().find_map(|fix| match fix {
+                    Fix::MoveAbove(above) => Some(above),
+                    Fix::Text(_) => None,
+                });
+                if let Some(other) = above.and_then(|id| rules.iter().find(|rule| rule.id == id)) {
+                    let before = match self.draft.above.take() {
+                        Some((_, before)) => before,
+                        None => self.draft.position,
+                    };
+                    self.draft.above = Some((other.id.clone(), before));
+                    // The window has a control for it.
+                    self.draft.position = other.position;
+                }
+            }
+            KEEP_PLACE => {
+                if let Some((_, before)) = self.draft.above.take() {
+                    self.draft.position = before;
+                }
+            }
             DIALOG_CANCEL | CLOSE => self.open = None,
             MATCHER_ADD => {
                 self.draft.conditions.push(Condition {
@@ -928,12 +1062,31 @@ impl Editor {
         Wish::Nothing
     }
 
-    fn save(&mut self, seen: &Seen) -> Wish {
+    /// Puts the texts that the findings offer into the conditions.
+    fn correct(&mut self, findings: &[Finding]) {
+        for finding in findings {
+            if let (Some(Fix::Text(text)), Some((matcher, _))) = (&finding.fix, finding.place)
+                && let Some(condition) = self.draft.conditions.get_mut(matcher)
+            {
+                text.clone_into(&mut condition.text);
+            }
+        }
+    }
+
+    fn save(&mut self, settings: &Settings, seen: &Seen, is_sure: bool) -> Wish {
         self.open = None;
         let mut rule = self.result(seen);
         if !rule.problems().is_empty() {
             self.tried = true;
             return Wish::Nothing;
+        }
+        if !is_sure {
+            let doubts = self.doubts(&rule, settings);
+            if !doubts.is_empty() {
+                self.tried = true;
+                self.open = Some(Open::Doubt(doubts));
+                return Wish::Nothing;
+            }
         }
         for source in &mut rule.sources {
             // The name helps when the app is gone.
@@ -942,7 +1095,8 @@ impl Editor {
                 source.label = Some(app.name.clone());
             }
         }
-        Wish::Save(Box::new(rule))
+        let above = self.draft.above.take().map(|(above, _)| above);
+        Wish::Save(Box::new(rule), above)
     }
 
     fn typed(&mut self, key: &Key, text: &str) {
@@ -1214,6 +1368,44 @@ fn dialog(open: &Open, name: &str, platform: Platform) -> Dialog {
                 ],
             })
         }
+        Open::Doubt(findings) => Dialog::Alert(doubt(findings)),
         Open::Failed { title, text } => failure(title, text),
+    }
+}
+
+/// Asks before a rule is saved that the user probably means otherwise.
+fn doubt(findings: &[Finding]) -> Alert {
+    let is_dead = |finding: &Finding| matches!(finding.check, Check::CannotMatch(_));
+    let sentences: Vec<String> = findings
+        .iter()
+        .take(3)
+        .map(|finding| {
+            let sentence = short(&finding.check.to_string(), 200);
+            match &finding.fix {
+                Some(Fix::Text(text)) => {
+                    format!("{sentence} Viareto can use “{}” instead.", short(text, 80))
+                }
+                _ => sentence,
+            }
+        })
+        .collect();
+    let can_correct = findings.iter().any(|finding| finding.fix.is_some());
+    let mut buttons = vec![
+        Button::new(SAVE_ANYWAY, "Save Anyway"),
+        Button::new(DIALOG_CANCEL, "Cancel").role(ButtonRole::Cancel),
+    ];
+    if can_correct {
+        let correct = Button::new(CORRECT, "Correct and Save");
+        buttons.insert(0, correct.role(ButtonRole::Default));
+    }
+    Alert {
+        title: if findings.iter().any(is_dead) {
+            "This rule will never match".to_owned()
+        } else {
+            "Do you want to save this rule?".to_owned()
+        },
+        text: sentences.join("\n"),
+        tone: Tone::Warning,
+        buttons,
     }
 }
