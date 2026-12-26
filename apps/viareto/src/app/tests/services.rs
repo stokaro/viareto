@@ -1,9 +1,10 @@
 //! The page Apps of the settings.
 
 use viareto_core::ports::App;
-use viareto_core::ports::fake::app;
+use viareto_core::ports::fake::{app, slack};
 use viareto_core::services::SERVICES;
 use viareto_core::settings::Use;
+use viareto_core::target::{ProfilesUnknown, Workspaces};
 use viareto_ui_model::{FileDialog, FileUse};
 
 use super::*;
@@ -177,6 +178,7 @@ fn any_app_can_take_the_links_of_a_service() {
     bench.find_app("google-meet", "Chat");
     let expected = Use::Target(Target::App(viareto_core::target::AppTarget {
         app: "chat".into(),
+        workspace: None,
         label: Some("Chat".to_owned()),
         extra: viareto_core::target::Extra::new(),
     }));
@@ -241,4 +243,73 @@ fn a_chosen_app_that_is_gone_is_shown_with_the_reason() {
     assert_eq!(bench.offered("youtube").1, "Chat (not installed)");
     let problem = bench.row("app/youtube").problem.as_deref();
     assert!(problem.unwrap().contains("primary browser"), "{problem:?}");
+}
+
+const CHANNEL: &str = "https://acme.slack.com/archives/C07345NC8";
+
+/// Slack is signed in to two workspaces.
+fn with_workspaces() -> Bench {
+    let mut bench = Bench::services(Platform::Macos);
+    let signed_in = slack(&[("T1", "acme", "Acme"), ("T2", "other", "Other")]).workspaces;
+    bench.sign_in(signed_in);
+    bench
+}
+
+impl Bench {
+    fn sign_in(&mut self, workspaces: Workspaces) {
+        let mut apps = self.system.apps.borrow_mut();
+        let slack = apps.iter_mut().find(|app| app.id.as_str() == "com.slack");
+        slack.unwrap().workspaces = workspaces;
+        drop(apps);
+        // The settings look again when they open.
+        self.act(Surface::Settings, Action::Dismissed);
+        self.press(Surface::TrayMenu, "settings", &[]);
+        self.set("apps", Change::Pressed(Vec::new()));
+    }
+}
+
+#[test]
+fn the_row_of_slack_names_its_workspaces() {
+    let mut bench = with_workspaces();
+    let about = |bench: &Bench| {
+        let row = bench.row("app/slack");
+        (row.help.clone(), row.problem.clone())
+    };
+    let help = "Signed in to Acme, Other. Links of other workspaces open in the browser.";
+    assert_eq!(about(&bench), (Some(help.to_owned()), None));
+    let (offered, chosen) = bench.offered("slack");
+    assert_eq!(chosen, "Slack");
+    assert!(offered.contains(&"Slack (Acme)") && offered.contains(&"Slack (Other)"));
+
+    bench.sign_in(Workspaces::Known(Vec::new()));
+    let (help, problem) = about(&bench);
+    assert!(help.unwrap().contains("not signed in") && problem.is_none());
+    bench.sign_in(Workspaces::Unknown(ProfilesUnknown::Unreadable));
+    let (help, problem) = about(&bench);
+    assert_eq!(help, None);
+    assert!(
+        problem
+            .unwrap()
+            .ends_with("the list of its workspaces cannot be read.")
+    );
+}
+
+#[test]
+fn one_workspace_can_take_the_links_of_slack() {
+    let mut bench = with_workspaces();
+    bench.set("app/slack", chosen("workspace:com.slack:T1"));
+    assert_eq!(bench.offered("slack").1, "Slack (Acme)");
+    let elsewhere = "https://other.slack.com/archives/C07345NC8";
+    bench.click(&[CHANNEL]);
+    bench.click(&[elsewhere]);
+    let own = "slack://channel?team=T1&id=C07345NC8";
+    let expected = [to("Slack (Acme)", &[own]), to("Safari", &[elsewhere])];
+    assert_eq!(bench.opened(), expected);
+    // The user signs out, and the choice stays with a reason.
+    bench.sign_in(Workspaces::Known(Vec::new()));
+    let problem = bench.row("app/slack").problem.clone().unwrap();
+    assert!(
+        problem.contains("it is not signed in to this workspace"),
+        "{problem}"
+    );
 }

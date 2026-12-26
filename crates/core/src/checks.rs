@@ -8,17 +8,18 @@ use serde::Serialize;
 
 use crate::feature::Platform;
 use crate::ports::{
-    AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PickerPlace, PortError,
-    Reach, Record, Registered, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess,
-    Trials,
+    App, AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PickerPlace,
+    PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store, Surroundings,
+    TitleAccess, Trials,
 };
 use crate::request::{Confidence, Source};
 use crate::role;
 use crate::route::usable;
 use crate::rules::review::{self, Local};
 use crate::rules::{About, Rules};
+use crate::services::Service;
 use crate::settings::{self, FileState, Settings};
-use crate::target::{AppId, Browser, ProfilesUnknown};
+use crate::target::{AppId, Browser, ProfilesUnknown, Workspaces};
 use crate::trial::PATIENCE;
 
 /// One link of the chain.
@@ -31,6 +32,8 @@ pub enum Check {
     Login,
     Browsers,
     Profiles,
+    /// Only where the app of a service with workspaces is installed.
+    Workspaces,
     Rules,
     SourceApp,
     HeldKeys,
@@ -47,7 +50,7 @@ pub enum Check {
 
 impl Check {
     /// The checks that change nothing, in the order of a link's way.
-    pub const QUIET: [Check; 15] = [
+    pub const QUIET: [Check; 16] = [
         Check::Registration,
         Check::DefaultBrowser,
         Check::Application,
@@ -55,6 +58,7 @@ impl Check {
         Check::Settings,
         Check::Browsers,
         Check::Profiles,
+        Check::Workspaces,
         Check::Rules,
         Check::Picker,
         Check::SourceApp,
@@ -75,6 +79,7 @@ impl Check {
             Check::Login => "login",
             Check::Browsers => "browsers",
             Check::Profiles => "profiles",
+            Check::Workspaces => "workspaces",
             Check::Rules => "rules",
             Check::SourceApp => "source-app",
             Check::HeldKeys => "held-keys",
@@ -96,6 +101,7 @@ impl Check {
             Check::Login => "Start at login",
             Check::Browsers => "Browsers",
             Check::Profiles => "Browser profiles",
+            Check::Workspaces => "Workspaces of Slack",
             Check::Rules => "Rules",
             Check::SourceApp => "App that a link comes from",
             Check::HeldKeys => "Held keys",
@@ -249,6 +255,7 @@ pub const PORTS: &[(&str, Covered)] = &[
         Covered::By(&[
             Check::Browsers,
             Check::Profiles,
+            Check::Workspaces,
             Check::Rules,
             Check::OfficeLinks,
         ]),
@@ -307,9 +314,16 @@ pub const PORTS: &[(&str, Covered)] = &[
 /// Does every check that changes nothing.
 pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
     let browsers = patient.catalog.browsers();
+    let slack = Service::find("slack").and_then(|slack| {
+        slack
+            .apps(patient.platform, patient.catalog)
+            .into_iter()
+            .next()
+    });
     Check::QUIET
         .into_iter()
         .filter(|check| *check != Check::OfficeLinks || patient.platform == Platform::Windows)
+        .filter(|check| *check != Check::Workspaces || slack.is_some())
         .map(|check| match check {
             Check::Settings => settings_file(patient.store),
             Check::Registration => registration(patient),
@@ -318,6 +332,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
             Check::Login => login(patient),
             Check::Browsers => found_browsers(patient, &browsers),
             Check::Profiles => profiles(&browsers, patient.platform),
+            Check::Workspaces => workspaces(slack.as_ref(), patient.platform),
             Check::Rules => rules(patient, &browsers),
             Check::SourceApp => source_app(patient),
             Check::HeldKeys => held_keys(patient.keys),
@@ -675,6 +690,42 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
     )
 }
 
+fn workspaces(slack: Option<&App>, platform: Platform) -> Finding {
+    let finding = |verdict, text: &str| Finding::new(Check::Workspaces, verdict, text);
+    match slack.map(|slack| &slack.workspaces) {
+        Some(Workspaces::Known(all)) if !all.is_empty() => finding(
+            Verdict::Passed,
+            &match all.len() {
+                1 => "Slack is signed in to one workspace, and its links open in the app.".into(),
+                count => format!(
+                    "Slack is signed in to {count} workspaces, and their links open in the app."
+                ),
+            },
+        ),
+        Some(Workspaces::Unknown(ProfilesUnknown::NotPermitted)) => {
+            let refused = finding(
+                Verdict::Failed,
+                "The system does not let Viareto read to which workspaces Slack is signed in. \
+                 Their links open in the browser.",
+            );
+            if platform == Platform::Macos {
+                refused.fix(Fix::OpenPermissions)
+            } else {
+                refused
+            }
+        }
+        Some(Workspaces::Unknown(ProfilesUnknown::Unreadable)) => finding(
+            Verdict::Failed,
+            "Viareto cannot read to which workspaces Slack is signed in. This version of Slack may \
+             keep the list in another way. The links open in the browser.",
+        ),
+        _ => finding(
+            Verdict::NotApplicable,
+            "Slack is not signed in to a workspace, so its links open in the browser.",
+        ),
+    }
+}
+
 fn source_app(patient: Patient<'_>) -> Finding {
     let text = match patient.sources.guesses() {
         Guesses::Sometimes => {
@@ -906,7 +957,7 @@ pub fn send_test_link(
 mod tests {
     use super::*;
     use crate::ports::DefaultBrowser;
-    use crate::ports::fake::{FakeStore, FakeSystem, app, browser};
+    use crate::ports::fake::{FakeStore, FakeSystem, app, browser, slack};
     use crate::request::SourceApp;
     use crate::rules::{Matcher, MatcherKind, Rule};
     use crate::target::{Family, Target};
@@ -973,7 +1024,8 @@ mod tests {
     #[test]
     fn a_computer_without_faults_passes() {
         let findings = examine(Bench::new().patient());
-        assert_eq!(findings.len(), Check::QUIET.len());
+        // There is no Slack here.
+        assert_eq!(findings.len(), Check::QUIET.len() - 1);
         for finding in findings {
             let expected = match finding.check {
                 // The options are off, unless the user wants them, and there
@@ -1183,6 +1235,30 @@ mod tests {
             bench.verdict(Check::Profiles),
             (Verdict::NotApplicable, None)
         );
+    }
+
+    #[test]
+    fn the_workspaces_of_slack_are_looked_at_where_it_is_installed() {
+        let mut bench = Bench::new();
+        let app = slack(&[("T1", "acme", "Acme")]);
+        let taken = ("slack".to_owned(), app.id.clone());
+        bench.system.schemes.borrow_mut().push(taken);
+        bench.system.apps.borrow_mut().push(app);
+        let found = bench.find(Check::Workspaces);
+        assert_eq!((found.verdict, found.fix), (Verdict::Passed, None));
+        // A name of a workspace is nothing for a report.
+        assert!(!found.text.contains("Acme"));
+        let set = |workspaces| bench.system.apps.borrow_mut()[0].workspaces = workspaces;
+        set(Workspaces::Known(Vec::new()));
+        let nobody = (Verdict::NotApplicable, None);
+        assert_eq!(bench.verdict(Check::Workspaces), nobody);
+        set(Workspaces::Unknown(ProfilesUnknown::Unreadable));
+        assert_eq!(bench.verdict(Check::Workspaces), (Verdict::Failed, None));
+        set(Workspaces::Unknown(ProfilesUnknown::NotPermitted));
+        assert_eq!(bench.verdict(Check::Workspaces), (Verdict::Failed, None));
+        bench.platform = Platform::Macos;
+        let refused = (Verdict::Failed, Some(Fix::OpenPermissions));
+        assert_eq!(bench.verdict(Check::Workspaces), refused);
     }
 
     #[test]

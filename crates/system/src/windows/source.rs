@@ -9,7 +9,7 @@ use std::time::Duration;
 use viareto_core::browsers;
 use viareto_core::ports::{App, Availability, PortError, SourceApps, TitleAccess, WindowTitles};
 use viareto_core::request::{Confidence, Source, SourceApp};
-use viareto_core::target::AppId;
+use viareto_core::target::{AppId, Workspaces};
 
 use super::{System, as_app, ffi, web_app};
 use crate::programs::{self, Program};
@@ -143,6 +143,7 @@ impl SourceApps for System {
                 name: item.name,
                 path: path.to_owned(),
                 is_web_app: false,
+                workspaces: Workspaces::None,
             });
         }
         let (id, name) = self.identify(&program);
@@ -151,6 +152,7 @@ impl SourceApps for System {
             name,
             path: program.path,
             is_web_app: false,
+            workspaces: Workspaces::None,
         })
     }
 }

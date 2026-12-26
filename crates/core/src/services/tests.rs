@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::ports::fake::slack;
 
 fn link(text: &str) -> Link {
     Link::parse(text).unwrap()
@@ -8,6 +9,12 @@ fn link(text: &str) -> Link {
 
 fn service(text: &str) -> Option<&'static Service> {
     Service::of(&link(text)).next()
+}
+
+/// What the app of a service without workspaces gets.
+fn own(service: &Service, text: &str) -> Result<String, Refused> {
+    let own = service.own_link(&link(text), &Workspaces::None, None);
+    own.map(|link| link.to_string())
 }
 
 /// A web link, the service and the link for the app.
@@ -259,8 +266,7 @@ fn a_link_becomes_the_link_of_the_app() {
     for (key, web, own) in OPEN_IN_THE_APP {
         let service = service(web).unwrap_or_else(|| panic!("{web} belongs to nobody"));
         assert_eq!(service.key, *key, "{web}");
-        let link = service.own_link(&link(web));
-        assert_eq!(link.map(|link| link.to_string()).as_deref(), Some(*own));
+        assert_eq!(self::own(service, web).as_deref(), Ok(*own));
     }
     for service in SERVICES.iter().filter(|service| service.app.is_some()) {
         let has_case = OPEN_IN_THE_APP.iter().any(|(key, ..)| *key == service.key);
@@ -335,6 +341,10 @@ fn other_pages_of_a_service_stay_links_like_any_other() {
 fn some_links_belong_to_a_service_and_its_app_cannot_open_them() {
     for (key, web) in [
         ("slack", "https://example.slack.com/archives/C07345NC8/p1"),
+        (
+            "slack",
+            "https://example.slack.com/huddle/T06AGC46Q/C07345NC8",
+        ),
         ("slack", "https://app.slack.com/client/T06AGC46Q/later"),
         ("google-meet", "https://meet.google.com/abc-defg-hij"),
         ("webex", "https://example.webex.com/meet/a.name"),
@@ -353,7 +363,7 @@ fn some_links_belong_to_a_service_and_its_app_cannot_open_them() {
     ] {
         let service = service(web).unwrap_or_else(|| panic!("{web} belongs to nobody"));
         assert_eq!(service.key, key, "{web}");
-        assert_eq!(service.own_link(&link(web)), None, "{web}");
+        assert_eq!(own(service, web), Err(Refused::NoLink), "{web}");
     }
 }
 
@@ -378,8 +388,7 @@ fn a_link_cannot_smuggle_anything_into_the_link_of_the_app() {
         ),
     ] {
         let service = service(web).unwrap();
-        let link = service.own_link(&link(web)).unwrap();
-        assert_eq!(link.as_str(), own);
+        assert_eq!(self::own(service, web).as_deref(), Ok(own));
     }
 }
 
@@ -406,8 +415,13 @@ fn the_table_is_complete() {
                 .split('{')
                 .skip(1)
                 .filter_map(|part| part.split('}').next())
-                .filter(|name| !matches!(*name, "host" | "url" | "query"))
+                .filter(|name| !matches!(*name, "host" | "url" | "query" | "signed-in"))
                 .filter(|name| !name.starts_with('?'))
+                // A moment has one point behind its name.
+                .map(|name| match name.strip_suffix('.') {
+                    Some(moment) if !moment.ends_with('.') => moment,
+                    _ => name,
+                })
             {
                 let is_there = [format!("{{{name}}}"), format!("{{{name}:")]
                     .iter()
@@ -419,4 +433,103 @@ fn the_table_is_complete() {
             assert!(service.has_app(platform) <= service.is_offered(platform));
         }
     }
+}
+
+/// A link of the workspace `acme`, and the link for the app.
+const OF_A_WORKSPACE: &[(&str, &str)] = &[
+    // Slack documents these.
+    (
+        "https://acme.slack.com/archives/C07345NC8",
+        "slack://channel?team=T06AGC46Q&id=C07345NC8",
+    ),
+    (
+        "https://acme.slack.com/archives/D07345NC8/",
+        "slack://channel?team=T06AGC46Q&id=D07345NC8",
+    ),
+    (
+        "https://ACME.slack.com/team/U07345NC8",
+        "slack://user?team=T06AGC46Q&id=U07345NC8",
+    ),
+    (
+        "https://acme.slack.com/files/U07345NC8/F08ABCDEF/a%20plan.pdf?origin_team=T1",
+        "slack://file?team=T06AGC46Q&id=F08ABCDEF",
+    ),
+    (
+        "https://acme.slack.com/files/U07345NC8/F08ABCDEF",
+        "slack://file?team=T06AGC46Q&id=F08ABCDEF",
+    ),
+    // And these not.
+    (
+        "https://acme.slack.com/archives/C07345NC8/p1794186944520669",
+        "slack://channel?team=T06AGC46Q&id=C07345NC8&message=1794186944.520669",
+    ),
+    (
+        "https://acme.slack.com/archives/C07345NC8/p1794187000000100?thread_ts=1794186944.520669&cid=C07345NC8",
+        "slack://channel?team=T06AGC46Q&id=C07345NC8&message=1794187000.000100&thread_ts=1794186944.520669",
+    ),
+    (
+        "https://acme.slack.com/docs/T06AGC46Q/F08CANVAS1",
+        "slack://doc?team=T06AGC46Q&id=F08CANVAS1",
+    ),
+];
+
+fn acme() -> Workspaces {
+    slack(&[
+        ("T01OTHER", "other", "Other"),
+        ("T06AGC46Q", "acme", "Acme"),
+    ])
+    .workspaces
+}
+
+#[test]
+fn a_link_opens_in_its_workspace() {
+    let slack = Service::find("slack").unwrap();
+    assert!(slack.has_workspaces());
+    assert!(!Service::find("zoom").unwrap().has_workspaces());
+    for (web, own) in OF_A_WORKSPACE {
+        assert_eq!(service(web).unwrap().key, "slack");
+        let link = slack.own_link(&link(web), &acme(), None);
+        assert_eq!(link.unwrap().as_str(), *own, "{web}");
+    }
+}
+
+#[test]
+fn a_link_of_an_unknown_workspace_is_refused_with_the_reason() {
+    let slack = Service::find("slack").unwrap();
+    let ask = |web: &str, workspaces: &Workspaces| slack.own_link(&link(web), workspaces, None);
+    let channel = "https://acme.slack.com/archives/C07345NC8";
+    for web in [
+        "https://stranger.slack.com/archives/C07345NC8",
+        // Workspaces of an organization and of the US government.
+        "https://acme.enterprise.slack.com/archives/C07345NC8",
+        "https://slack.com/archives/C07345NC8",
+    ] {
+        assert_eq!(ask(web, &acme()), Err(Refused::NotSignedIn), "{web}");
+    }
+    assert_eq!(
+        service("https://acme.slack-gov.com/archives/C1").map(|it| it.key),
+        None
+    );
+    assert_eq!(ask(channel, &Workspaces::None), Err(Refused::NotSignedIn));
+    let why = ProfilesUnknown::Unreadable;
+    assert_eq!(
+        ask(channel, &Workspaces::Unknown(why)),
+        Err(Refused::Unknown(why))
+    );
+    // A link that has the identity itself needs no list.
+    let web = "https://app.slack.com/client/T06AGC46Q/C07345NC8";
+    assert!(ask(web, &Workspaces::Unknown(why)).is_ok());
+}
+
+#[test]
+fn one_workspace_takes_its_own_links_only() {
+    let slack = Service::find("slack").unwrap();
+    let all = acme();
+    let ask = |web: &str, id: &str| slack.own_link(&link(web), &all, all.find(id));
+    let channel = "https://acme.slack.com/archives/C07345NC8";
+    assert!(ask(channel, "T06AGC46Q").is_ok());
+    assert_eq!(ask(channel, "T01OTHER"), Err(Refused::OtherWorkspace));
+    let web = "https://app.slack.com/client/T06AGC46Q/C07345NC8";
+    assert!(ask(web, "T06AGC46Q").is_ok());
+    assert_eq!(ask(web, "T01OTHER"), Err(Refused::OtherWorkspace));
 }

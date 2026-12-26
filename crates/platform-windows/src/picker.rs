@@ -304,6 +304,7 @@ impl Panel {
                     failed(start_focus());
                 } else {
                     come_back();
+                    failed(mark_home());
                 }
                 show_held(&keys::held_now())
             },
@@ -724,6 +725,7 @@ fn open(frame: Frame) -> Result<bool> {
     let Some(mut panel) = with(|state| state.picker.take()) else {
         return Ok(false);
     };
+    let is_new = panel.frame.is_none();
     let result = draw(&mut panel, frame);
     let window = panel.window.clone();
     with(|state| state.picker = Some(panel));
@@ -735,6 +737,14 @@ fn open(frame: Frame) -> Result<bool> {
         window.AppWindow()?.ShowWithActivation(false)?;
     } else if comes_forward {
         present(&window)?;
+    }
+    if is_new {
+        with(|state| {
+            let opening = state.picker.as_mut().and_then(|it| it.opening.as_mut());
+            if let Some(opening) = opening {
+                opening.show(Instant::now());
+            }
+        });
     }
     failed(show_held(&keys::held_now()));
     // The focus comes with the keyboard, and shows what Return chooses.

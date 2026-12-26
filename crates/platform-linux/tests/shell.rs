@@ -152,6 +152,12 @@ mod linux {
             (small(place.0), small(place.1))
         }
 
+        /// The same when something has to come. A busy machine takes longer.
+        fn answer(&mut self) -> Vec<(String, Change)> {
+            self.until("an answer", || !self.signals.borrow().is_empty());
+            self.changes()
+        }
+
         /// What the user did since the last call. Each event passes the check
         /// of the contract.
         fn changes(&mut self) -> Vec<(String, Change)> {
@@ -518,6 +524,8 @@ mod linux {
         };
         bench.open(EDITOR, Content::Form(list(None)));
         let sides = |bench: &Bench| bench.probe.bounds(EDITOR, "value").expect("the field");
+        // A busy machine needs longer for the first layout.
+        bench.until("the field has its room", || sides(bench)[2] > 100);
         let before = sides(bench);
         bench.update(list(Some(WHY)), None);
         let lines = bench.lines();
@@ -1525,6 +1533,7 @@ mod linux {
         };
         open(bench, &quiet);
         assert!(is_quiet(bench));
+        assert_eq!(bench.probe.marked(PICKER), None);
         hand.keys(&[DIGIT_1]);
         hand.keys(&[RETURN]);
         assert_eq!(only_picker(bench), []);
@@ -1533,6 +1542,7 @@ mod linux {
         let small = |number: i32| i16::try_from(number + 5).expect("a place on the screen");
         hand.click((small(left), small(top)), 1);
         bench.until("the keys count", || !is_quiet(bench));
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&first));
         hand.keys(&[DIGIT_1]);
         assert_eq!(only_picker(bench), [pressed(&first)]);
         LinuxShell.hide(PICKER);
@@ -1551,6 +1561,7 @@ mod linux {
         LinuxShell.show(&frame);
         LinuxShell.show(&frame);
         bench.until("the keys count", || !is_quiet(bench));
+        assert_eq!(bench.probe.marked(PICKER).as_ref(), Some(&first));
         hand.keys(&[DIGIT_1]);
         assert_eq!(only_picker(bench), [pressed(&first)]);
         LinuxShell.hide(LOG);
@@ -2266,12 +2277,12 @@ mod linux {
         assert!(lines.contains(&"Quit Viareto".to_owned()), "{lines:?}");
         // The keys next to an entry choose it.
         hand.keys(&[code_of(Modifier::Command), LETTER_Q]);
-        assert_eq!(bench.changes(), [pressed("quit")]);
+        assert_eq!(bench.answer(), [pressed("quit")]);
         bench.until("the menu is gone", || !is_open(bench));
         // The first entry has the focus, and it is the warning.
         open(bench);
         hand.keys(&[RETURN]);
-        assert_eq!(bench.changes(), [pressed("become-default")]);
+        assert_eq!(bench.answer(), [pressed("become-default")]);
         bench.until("the menu is gone", || !is_open(bench));
         open(bench);
         hand.keys(&[ESCAPE]);

@@ -36,7 +36,7 @@ The catalog of services in `crates/core/src/services/table.rs` has the form of s
 | [Raycast script commands](https://github.com/raycast/script-commands) | `9f60fbb4978aab5e772a628c15201f0996b8fe02` | [MIT](licenses/raycast-script-commands-MIT.txt) | Figma: the link of the app |
 | [desktop-deep-link](https://github.com/friedrith/desktop-deep-link) | `2072f9e08ea53a3eeefeb49ce35f1835c0c56026` | [MIT](licenses/desktop-deep-link-MIT.txt) | Asana and Notion: the links of the apps |
 | [Open in Steam](https://github.com/Walshyy15/open-in-steam) | `436e6d5c6ee660f6dc81c228f7bc9d48d630028c` | [MIT](licenses/open-in-steam-MIT.txt) | Steam: the link to a page of the store |
-| [Browsers](https://github.com/Browsers-software/browsers) | `b9264c7f9fbd293a71b2d760d3e7d6dbff7f56b8` | [MIT](licenses/browsers-MIT.txt) (or Apache-2.0) | WorkFlowy: the host and the scheme |
+| [Browsers](https://github.com/Browsers-software/browsers) | `b9264c7f9fbd293a71b2d760d3e7d6dbff7f56b8` | [MIT](licenses/browsers-MIT.txt) (or Apache-2.0) | WorkFlowy: the host and the scheme. Slack: the file with the workspaces and the names of its fields (`crates/system/src/workspaces.rs`), and the links for messages and threads. Viareto reads fewer fields, accepts a changed file, and puts a point into the time of a message |
 
 Record any other adapted source or data set here with its pinned source, the changes and the license text in `licenses/`, before the code that uses it is merged. A catalog of tracking parameters, redirect services or app links taken from another project is such a data set.
 

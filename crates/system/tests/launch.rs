@@ -252,7 +252,7 @@ mod on {
         }
         let app = System::default().app(&id.as_str().into()).unwrap();
         assert!(app.is_web_app);
-        let place = Place::App { app };
+        let place = Place::app(app);
         let sent = links(&AWKWARD[..2]);
 
         // Without its profile the browser would open nothing.

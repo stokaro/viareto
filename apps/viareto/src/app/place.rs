@@ -30,7 +30,11 @@ pub fn key(place: &Place) -> String {
         } => format!("profile:{}:{}", browser.id.as_str(), profile.as_str()),
         Place::Browser { browser, .. } => format!("browser:{}", browser.id.as_str()),
         Place::Private { browser } => format!("private:{}", browser.id.as_str()),
-        Place::App { app } => format!("app:{}", app.id.as_str()),
+        Place::App {
+            app,
+            workspace: Some(workspace),
+        } => format!("workspace:{}:{}", app.id.as_str(), workspace.id),
+        Place::App { app, .. } => format!("app:{}", app.id.as_str()),
     }
 }
 
@@ -41,7 +45,7 @@ pub fn icon(place: &Place) -> Icon {
             id: browser.id.as_str().to_owned(),
             path: browser.path.clone(),
         },
-        Place::App { app } => Icon::App {
+        Place::App { app, .. } => Icon::App {
             id: app.id.as_str().to_owned(),
             path: app.path.clone(),
         },
@@ -183,6 +187,28 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
     stored
 }
 
+/// The workspaces of this app, one place for each.
+pub fn workspaces_of(app: &App) -> impl Iterator<Item = Choice> + '_ {
+    app.workspaces.all().iter().map(|workspace| {
+        let place = Place::App {
+            app: app.clone(),
+            workspace: Some(workspace.clone()),
+        };
+        Choice {
+            name: place.name(),
+            place,
+            letter: None,
+            shown: true,
+        }
+    })
+}
+
+/// The workspaces of every app of a service.
+pub fn workspaces(seen: &Seen) -> impl Iterator<Item = Choice> + '_ {
+    let apps = seen.services.iter().filter_map(|(_, apps)| apps.first());
+    apps.flat_map(workspaces_of)
+}
+
 /// The choices for a destination, and the chosen one.
 pub fn choices(
     list: &[Choice],
@@ -271,6 +297,7 @@ pub fn target_for(app: App, seen: &Seen) -> Result<Target, String> {
     }
     Ok(Target::App(AppTarget {
         app: app.id,
+        workspace: None,
         label: Some(app.name),
         extra: Extra::new(),
     }))

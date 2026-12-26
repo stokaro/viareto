@@ -9,42 +9,29 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    runs-on: windows-2025
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025, windows-11-arm]
-    env:
-      VIARETO_TEST_SCREEN: "1"
-      VIARETO_TEST_CLIPBOARD: "1"
-      RUST_BACKTRACE: "1"
+        include:
+          - part: a
+            ids: Google.Chrome.Beta Google.Chrome.Dev Google.Chrome.Canary Microsoft.Edge.Beta Microsoft.Edge.Dev Microsoft.Edge.Canary Brave.Brave.Beta Brave.Brave.Nightly Brave.BraveOrigin Vivaldi.Vivaldi.Snapshot
+          - part: b
+            ids: Opera.Opera Opera.OperaGX Opera.Opera.Beta Opera.Opera.Dev TheBrowserCompany.Arc eloston.ungoogled-chromium ImputNet.Helium Perplexity.Comet Yandex.Browser Naver.Whale Alex313031.Thorium.AVX2 Hibbiki.Chromium
+          - part: c
+            ids: Mozilla.Firefox.DeveloperEdition Mozilla.Firefox.Nightly Mozilla.Firefox.Beta Mozilla.Firefox.ESR LibreWolf.LibreWolf Waterfox.Waterfox Zen-Team.Zen-Browser Ablaze.Floorp MullvadVPN.MullvadBrowser TorProject.TorBrowser MoonchildProductions.PaleMoon Zen-Team.Zen-Browser.Twilight
+          - part: d
+            ids: DuckDuckGo.DesktopBrowser CocCoc.CocCoc FlashPeak.Slimjet Wavebox.Wavebox SRWare.Iron CentStudio.CentBrowser Maxthon.Maxthon Avast.AvastSecureBrowser AVG.SecureBrowser Comodo.Dragon Epic.EpicPrivacyBrowser uazo.cromite Ladybird.Ladybird Zoho.Ulaa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: probe
-          cache-on-failure: true
-      - run: cargo xtask windows-runtime
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/setup.ps1
-      - run: cargo test -p viareto-platform-windows --all-features --test shell
-        continue-on-error: true
-      - run: cargo test -p viareto-platform-windows --all-features --lib
-        continue-on-error: true
-      - shell: pwsh
-        run: |
-          New-Item pics -ItemType Directory -Force | Out-Null
-          (New-Object -ComObject Shell.Application).MinimizeAll()
-          $colors = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-          foreach ($light in 1, 0) {
-            Set-ItemProperty $colors AppsUseLightTheme $light -Type DWord
-            cargo xtask gui-capture
-          }
-          Copy-Item target/gui-capture/* pics -Recurse -Force
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/regwin.ps1
+        env:
+          IDS: ${{ matrix.ids }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win-${{ matrix.runner }}
+          name: win-${{ matrix.part }}
           path: pics

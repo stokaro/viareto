@@ -222,6 +222,18 @@ impl Picker {
         Some(host.unwrap_or(short))
     }
 
+    /// What the tooltip of an entry says. The window opens with an entry under
+    /// the pointer, so there is one only for a name that nobody can read there:
+    /// a hidden one, and one that may be cut off.
+    pub fn tooltip<'a>(&self, entry: &'a PickerEntry) -> Option<&'a str> {
+        let fitting = match self.layout {
+            Layout::Row if !self.show_names => 0,
+            Layout::Row => 10,
+            Layout::List => 30,
+        };
+        (entry.name.chars().count() > fitting).then_some(&entry.label)
+    }
+
     /// Whether the link has a line of its own. The other line says something
     /// that stays there.
     pub fn has_link_line(&self) -> bool {
@@ -477,6 +489,23 @@ mod tests {
         assert_eq!(found.line(&[], false).1, "2 of 18 found");
         assert!(!found.has_link_line());
         assert!(found.lines().any(|line| line == "2 of 18 found"));
+    }
+
+    #[test]
+    fn a_name_that_can_be_read_needs_no_tooltip() {
+        let mut picker = samples::list();
+        let entry = |name: &str| PickerEntry {
+            name: name.into(),
+            label: format!("Chrome, profile {name}"),
+            ..samples::list().entries[1].clone()
+        };
+        let (short, long) = (entry("Work"), entry("Northwind Traders"));
+        assert_eq!(picker.tooltip(&long), None);
+        picker.layout = Layout::Row;
+        assert_eq!(picker.tooltip(&short), None);
+        assert_eq!(picker.tooltip(&long), Some(&*long.label));
+        picker.show_names = false;
+        assert_eq!(picker.tooltip(&short), Some(&*short.label));
     }
 
     #[test]
