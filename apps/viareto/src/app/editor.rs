@@ -1313,6 +1313,7 @@ fn first_target(settings: &Settings, seen: &Seen) -> Target {
 const fn target_field(target: &Target) -> several::Field<'_> {
     several::Field {
         key: TARGET,
+        label: "Browsers",
         target,
         is_primary: false,
     }

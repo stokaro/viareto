@@ -1495,10 +1495,15 @@ fn destination(
 }
 
 fn several_field<'a>(key: &'static str, target: &'a Target) -> several::Field<'a> {
+    let is_primary = key == PRIMARY;
     several::Field {
         key,
+        label: match is_primary {
+            true => "Primary browsers",
+            false => "Alternative browsers",
+        },
         target,
-        is_primary: key == PRIMARY,
+        is_primary,
     }
 }
 

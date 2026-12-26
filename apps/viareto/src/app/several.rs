@@ -51,6 +51,8 @@ pub const fn icon(way: Way) -> Icon {
 pub struct Field<'a> {
     /// The key of the choice above the rows.
     pub key: &'static str,
+    /// The name of the list. A window can have two of them.
+    pub label: &'static str,
     pub target: &'a Target,
     /// It is the primary browser, so no primary browser can stand in.
     pub is_primary: bool,
@@ -171,7 +173,7 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
              the link at once."
         }
     };
-    let mut among = Row::new(among_key(field.key), "Browsers", Control::Items(items));
+    let mut among = Row::new(among_key(field.key), field.label, Control::Items(items));
     among = among.help(help).words(&["order", "profile"]);
     if way == Way::Shortlist && several.among.is_empty() {
         among = among.problem("A short list needs a browser.");

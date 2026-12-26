@@ -2,6 +2,8 @@
 $ErrorActionPreference = "Continue"
 $title = Get-Content probe\title.ps1 -Raw
 Invoke-Expression $title.Substring(0, $title.IndexOf('New-Item -ItemType Directory -Force C:\trial'))
+Add-Type -Name Front -Namespace Try -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);'
+function Front { $w = [Try.Front]::GetForegroundWindow(); $p = [uint32]0; [void][Try.Front]::GetWindowThreadProcessId($w, [ref]$p); "    in front: $((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName)" }
 New-Item -ItemType Directory -Force C:\trial | Out-Null; $got = "C:\trial\got.txt"; [IO.File]::WriteAllText($got, "", $utf8)
 foreach ($n in "one", "two", "three") {
   Add-Type -OutputType WindowsApplication -ReferencedAssemblies System.Windows.Forms, System.Drawing -OutputAssembly "C:\trial\$n.exe" -TypeDefinition ('using System.Windows.Forms; public class P { [System.STAThread] public static void Main(string[] a) { if (a.Length == 0) { var f = new Form { Text = "Window of ' + $n + '", Width = 600, Height = 300 }; f.Shown += (s, e) => f.Activate(); Application.Run(f); return; } if (a[0] == "hide") { System.Threading.Thread.Sleep(600000); return; } using (var m = new System.Threading.Mutex(false, "Trial")) { m.WaitOne(); System.IO.File.AppendAllText(@"C:\trial\got.txt", "' + $n + ' " + string.Join(" ", a) + "\r\n"); m.ReleaseMutex(); } } }')
@@ -36,11 +38,11 @@ function Shut($n) { Stop-Process -Id (Get-Variable "w_$n" -Scope Script).Value.I
 function Route($want) { "  want $want"; & $cli route "https://real.example/" | Select-Object -Last 1 | ForEach-Object { "  $_" } }
 Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { "  runs already: $($_.Name) $($_.Count)" }
 Route "Test three"
-Start-Process msedge -ArgumentList "--no-startup-window", "--no-first-run"; Start-Sleep 6; "  Edge without a window: $(@(Get-Process msedge -ErrorAction SilentlyContinue).Count) processes"; Route "Test three"
+Start-Process msedge -ArgumentList "--no-startup-window", "--win-session-start", "--no-first-run"; Start-Sleep 6; "  Edge without a window: $(@(Get-Process msedge -ErrorAction SilentlyContinue).Count) processes"; Route "Test three"
 Start-Process msedge -ArgumentList "--no-first-run", "https://a.example/"; Start-Sleep 8; Front; Route "Microsoft Edge"
 Start-Process "$folder\viareto.exe" -ArgumentList "https://reallast.example/1"; Start-Sleep 5
 if ($ids -match "Firefox") { Start-Process firefox -ArgumentList "about:blank"; Start-Sleep 12; Front; Start-Process "$folder\viareto.exe" -ArgumentList "https://reallast.example/2"; Start-Sleep 5 }
-$h = Get-Content "$data\history.json" -Raw | ConvertFrom-Json; $h.entries | Select-Object -First 4 | ForEach-Object { "    " + ($_ | ConvertTo-Json -Compress -Depth 6) }
+$h = Get-Content "$data\history.json" -Raw | ConvertFrom-Json; $h.links | Select-Object -First 3 | ForEach-Object { "    " + ($_ | ConvertTo-Json -Compress -Depth 6) }
 Screen "browsers"; Start-Process "$folder\viareto.exe"; Start-Sleep 5; Click-On "Browsers"; Start-Sleep 2; Screen "settings"
 Get-Content $err -ErrorAction SilentlyContinue
 Quit; Get-Process msedge, firefox, one, two, three -ErrorAction SilentlyContinue | Stop-Process -Force; $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -PassThru; Wait-End $p b
