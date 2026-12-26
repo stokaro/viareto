@@ -145,7 +145,7 @@ impl Links {
     /// The control at a spot, scrolled into view.
     pub fn control(&self, spot: Spot) -> Option<&Retained<NSButton>> {
         match spot {
-            Spot::Entry(_) => None,
+            Spot::Entry(_) | Spot::Filter | Spot::Always => None,
             Spot::Check(0) => Some(&self.all),
             Spot::Check(at) => {
                 let line = self.lines.get(at - 1)?;

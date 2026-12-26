@@ -12,6 +12,7 @@ use viareto_ui_model::{
 
 use crate::work::{self, Desk};
 
+mod choosing;
 mod clipboard;
 mod default_browser;
 mod diagnostics;
@@ -702,9 +703,11 @@ fn a_rule_that_exists_is_named_instead_of_added() {
         // A rule of the user that asks comes first.
         let mut ask = Rule::new("ask", "Ask", Target::Prompt);
         ask.matchers = vec![Matcher::new(MatcherKind::Contains, &["docs"])];
-        settings.rules = vec![ask, rule];
+        settings.rules = vec![rule, ask];
     });
-    bench.click(&["https://docs.example/"]);
+    // The user wants the picker for one link of the site.
+    let ask = "viareto:open?url=https://docs.example/&prompt";
+    bench.click(&[ask]);
     let rule_entry = |bench: &Bench, key: &str| {
         let picker = bench.picker();
         let entry = picker
@@ -723,8 +726,8 @@ fn a_rule_that_exists_is_named_instead_of_added() {
     assert_eq!(bench.app.settings().rules.len(), 2);
     assert!(bench.told[0].contains("already"), "{:?}", bench.told);
 
-    // For another browser there is a new rule, before the one that asked.
-    bench.click(&["https://docs.example/"]);
+    // For another browser there is a new rule, before the one of the user.
+    bench.click(&[ask]);
     bench.choose("browser:safari/rule");
     let ids: Vec<&str> = bench
         .app
@@ -733,7 +736,7 @@ fn a_rule_that_exists_is_named_instead_of_added() {
         .iter()
         .map(|rule| rule.id.as_str())
         .collect();
-    assert_eq!(ids, ["rule-1", "ask", "r"]);
+    assert_eq!(ids, ["rule-1", "r", "ask"]);
     bench.click(&["https://docs.example/"]);
     assert_eq!(bench.opened().last().unwrap().0, "Safari");
 }

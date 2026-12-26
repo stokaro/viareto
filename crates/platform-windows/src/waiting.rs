@@ -118,7 +118,7 @@ impl Links {
 
     pub fn control(&self, spot: Spot) -> Result<Option<Control>> {
         Ok(match spot {
-            Spot::Entry(_) => None,
+            Spot::Entry(_) | Spot::Filter | Spot::Always => None,
             Spot::Check(0) => Some(self.all.cast()?),
             Spot::Check(at) => match self.lines.get(at - 1) {
                 Some(line) => Some(line.check.cast()?),
@@ -186,11 +186,12 @@ pub fn set(check: &CheckBox, on: Option<bool>) -> Result<()> {
     check.SetIsChecked(on)
 }
 
-fn check_box(title: &TextBlock, turn: fn(&Key)) -> Result<CheckBox> {
+/// `turn` gets the key of the check box when the user presses it.
+pub fn check_box(title: &impl Interface, turn: fn(&Key)) -> Result<CheckBox> {
     let check: CheckBox = xaml(
         "<CheckBox MinWidth='0' HorizontalAlignment='Stretch' HorizontalContentAlignment='Left'/>",
     )?;
-    check.SetContent(title)?;
+    check.SetContent(&title.cast::<IInspectable>()?)?;
     keep(check.Click(handler(
         move |sender: &IInspectable, _: &RoutedEventArgs| {
             if let Some(key) = crate::ui::key_of(sender) {

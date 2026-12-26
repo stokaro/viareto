@@ -227,6 +227,10 @@ pub fn say(words: &str, mtm: MainThreadMarker) {
 pub fn surface_of(view: &NSView) -> Option<Surface> {
     let of = view.window()?;
     with(|state| {
+        let picker = state.picker.as_ref().filter(|panel| panel.frame.is_some());
+        if picker.is_some_and(|panel| ***panel.window == *of) {
+            return Some(Surface::Picker);
+        }
         state
             .windows
             .iter()

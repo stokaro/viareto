@@ -205,6 +205,12 @@ impl Probe {
         Some(self.reader.focused()?.key)
     }
 
+    /// The key of the entry that the picker marks as the one for Return.
+    pub fn marked(&self) -> Option<String> {
+        let marked = ask(|| shell::with(|state| state.picker.as_ref()?.marked()));
+        marked.map(|key| key.to_string())
+    }
+
     /// The text in a field.
     pub fn written(&self, surface: Surface, key: &str) -> Option<String> {
         self.find(surface, key)?.value()

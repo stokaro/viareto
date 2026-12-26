@@ -27,6 +27,7 @@ It cannot see links clicked inside a browser, and it cannot override links that 
 ## The prompt
 
 - A horizontal row of browser icons. The author declined vertical and circular layouts (Site).
+- It opens with the marked icon under the pointer, so a second click on the same place opens the link. The icons are 64 points wide and stand 74 points apart. The marked one has a solid background in the accent color. The position stands above an icon and the name below it. The link stands in one line below the icons, without its scheme, and a button with three dots stands after the last icon (App, seen on macOS 27 in December 2026).
 - It shows the browsers the user enabled, in the user's order, including profiles and private windows (Site).
 - Number keys choose by position. A browser can have a letter of its own. Arrow keys or Control+Tab move, Return or Space choose, Escape cancels (Site, App).
 - A modifier key shows copy and share buttons, and a shortcut copies the link. Another modifier opens in the background. A modified click on a browser creates a rule for the link's domain, and reports when that rule exists (Site, App).

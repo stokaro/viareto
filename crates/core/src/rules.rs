@@ -468,6 +468,8 @@ pub fn duplicate(rules: &mut Vec<Rule>, id: &str) -> Option<String> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostRule {
     Added,
+    /// The rule from an earlier choice opens the links here now.
+    Changed,
     /// A rule does the same already.
     Exists,
 }
@@ -483,12 +485,16 @@ pub fn host_for_rule(link: &Link) -> Option<&str> {
     )
 }
 
-/// Whether a rule for this host and nothing else opens its links there.
-pub fn opens_host(rules: &[Rule], host: &str, target: &Target) -> bool {
-    rules.iter().any(|rule| {
+/// The first rule that takes every link of this host in this mode, and says
+/// so by its name. A rule after it does not get one, and neither does one
+/// after the rule that matched the link.
+fn for_host(rules: &[Rule], host: &str, matched: Option<&str>, mode: &str) -> Option<usize> {
+    let rank = |at: usize| (rules[at].position == Position::AfterApps, at);
+    let last = matched.and_then(|id| rules.iter().position(|rule| rule.id == id));
+    let is_for_host = |rule: &Rule| {
         rule.enabled
+            && rule.applies_in(mode)
             && takes_every_click(rule)
-            && rule.target.is_same(target)
             && rule.matchers.iter().any(|matcher| {
                 matcher.kind == MatcherKind::Domain
                     && matcher
@@ -496,7 +502,22 @@ pub fn opens_host(rules: &[Rule], host: &str, target: &Target) -> bool {
                         .iter()
                         .any(|value| value.trim().eq_ignore_ascii_case(host))
             })
-    })
+    };
+    (0..rules.len())
+        .filter(|at| last.is_none_or(|last| rank(*at) <= rank(last)))
+        .filter(|at| is_for_host(&rules[*at]))
+        .min_by_key(|at| rank(*at))
+}
+
+/// Where a rule for this host opens its links in this mode. `matched` is the
+/// rule that sent the link to the picker: one after it does not get the link.
+pub fn opened_by_rule<'a>(
+    rules: &'a [Rule],
+    host: &str,
+    matched: Option<&str>,
+    mode: &str,
+) -> Option<&'a Target> {
+    for_host(rules, host, matched, mode).map(|at| &rules[at].target)
 }
 
 /// Whether one condition about the link is all that the rule wants.
@@ -517,24 +538,47 @@ fn takes_every_click(rule: &Rule) -> bool {
 }
 
 /// Adds the rule "always open this host here". It goes before the rule that
-/// matched the link, if one did, because that one would win otherwise.
+/// matched the link and before another one for the host, because the first rule
+/// wins. A rule that was made in the same way gets the new destination
+/// instead.
 pub fn add_for_host(
     rules: &mut Vec<Rule>,
     host: &str,
     target: Target,
+    new_window: bool,
     matched: Option<&str>,
+    mode: &str,
 ) -> HostRule {
-    if opens_host(rules, host, &target) {
+    let there = for_host(rules, host, matched, mode);
+    let does_it = |rule: &Rule| rule.target.is_same(&target) && (rule.new_window || !new_window);
+    if there.is_some_and(|at| does_it(&rules[at])) {
         return HostRule::Exists;
     }
-    let mut rule = Rule::new(fresh_id(rules), host, target);
-    rule.matchers = vec![Matcher::new(MatcherKind::Domain, &[host])];
+    let made = |target, new_window| {
+        let mut rule = Rule::new("", host, target);
+        rule.matchers = vec![Matcher::new(MatcherKind::Domain, &[host])];
+        rule.new_window = new_window;
+        rule
+    };
     let matched = matched.and_then(|id| rules.iter().position(|rule| rule.id == id));
-    let at = matched.unwrap_or(rules.len());
-    if let Some(matched) = matched {
-        rule.position = rules[matched].position;
+    let first = there.or(matched);
+    if let Some(there) = there {
+        let rule = &mut rules[there];
+        let mut untouched = made(rule.target.clone(), rule.new_window);
+        untouched.id.clone_from(&rule.id);
+        untouched.position = rule.position;
+        if *rule == untouched {
+            rule.target = target;
+            rule.new_window = new_window;
+            return HostRule::Changed;
+        }
     }
-    rules.insert(at, rule);
+    let mut rule = made(target, new_window);
+    rule.id = fresh_id(rules);
+    if let Some(first) = first {
+        rule.position = rules[first].position;
+    }
+    rules.insert(first.unwrap_or(rules.len()), rule);
     HostRule::Added
 }
 
@@ -1142,18 +1186,122 @@ mod tests {
         let mut rules = vec![Rule::new("other", "Other", Target::browser("safari")), ask];
         let firefox = Target::browser("firefox");
 
-        let added = add_for_host(&mut rules, host, firefox.clone(), Some("rule-1"));
+        let home = "default";
+        let added = add_for_host(
+            &mut rules,
+            host,
+            firefox.clone(),
+            false,
+            Some("rule-1"),
+            home,
+        );
         assert_eq!(added, HostRule::Added);
         let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
         assert_eq!(ids, ["other", "rule-2", "rule-1"]);
         assert!(rules[1].problems().is_empty());
 
-        let again = add_for_host(&mut rules, host, firefox, Some("rule-1"));
+        let again = add_for_host(&mut rules, host, firefox, false, Some("rule-1"), home);
         assert_eq!((again, rules.len()), (HostRule::Exists, 3));
-        // Another place is another rule, and it has to win as well.
+        // Another choice changes the rule, also when it did not match the link.
         let safari = Target::browser("safari");
-        add_for_host(&mut rules, host, safari.clone(), Some("rule-2"));
-        assert_eq!(rules[1].target, safari);
+        let changed = add_for_host(&mut rules, host, safari.clone(), false, None, home);
+        assert_eq!((changed, rules.len()), (HostRule::Changed, 3));
+        // So does the wish for a window of its own, but not the other way.
+        for (new_window, expected) in [
+            (true, HostRule::Changed),
+            (true, HostRule::Exists),
+            (false, HostRule::Exists),
+        ] {
+            let result = add_for_host(&mut rules, host, safari.clone(), new_window, None, home);
+            assert_eq!((result, rules.len()), (expected, 3));
+        }
+        assert_eq!(opened_by_rule(&rules, host, None, home), Some(&safari));
+    }
+
+    #[test]
+    fn a_rule_from_a_choice_leaves_the_rules_of_the_user_alone() {
+        let (firefox, safari) = (Target::browser("firefox"), Target::browser("safari"));
+        let mut own = Rule::new("own", "Reading", firefox.clone());
+        own.matchers = vec![Matcher::new(
+            MatcherKind::Domain,
+            &["news.example", "docs.example"],
+        )];
+        own.position = Position::AfterApps;
+        let mut rules = vec![own.clone()];
+        let added = add_for_host(
+            &mut rules,
+            "docs.example",
+            safari.clone(),
+            false,
+            None,
+            "default",
+        );
+        assert_eq!((added, rules.len()), (HostRule::Added, 2));
+        assert_eq!(rules[1], own);
+        assert_eq!(rules[0].position, Position::AfterApps);
+        let opened = |host| opened_by_rule(&rules, host, None, "default");
+        assert_eq!(opened("docs.example"), Some(&safari));
+        assert_eq!(opened("news.example"), Some(&firefox));
+        assert_eq!(opened("other.example"), None);
+    }
+
+    #[test]
+    fn a_rule_that_never_gets_the_link_does_not_count() {
+        let host = "docs.example";
+        let firefox = Target::browser("firefox");
+        let mut ask = Rule::new("ask", "Ask", Target::Prompt);
+        ask.matchers = vec![Matcher::new(MatcherKind::Contains, &["docs"])];
+        let mut late = Rule::new("late", host, firefox.clone());
+        late.matchers = vec![Matcher::new(MatcherKind::Domain, &[host])];
+        let mut rules = vec![ask, late];
+        let of = |rules: &[Rule]| opened_by_rule(rules, host, Some("ask"), "default").cloned();
+        assert_eq!(of(&rules), None);
+        let added = add_for_host(
+            &mut rules,
+            host,
+            firefox.clone(),
+            false,
+            Some("ask"),
+            "default",
+        );
+        assert_eq!((added, rules.len()), (HostRule::Added, 3));
+        assert_eq!(of(&rules), Some(firefox));
+
+        // A rule that asks about the host gets the answer.
+        let mut rules = vec![rules.remove(0)];
+        rules[0].target = Target::Prompt;
+        let id = rules[0].id.clone();
+        let safari = Target::browser("safari");
+        let asked = Some(id.as_str());
+        let changed = add_for_host(&mut rules, host, safari.clone(), false, asked, "default");
+        assert_eq!((changed, rules.len()), (HostRule::Changed, 1));
+        assert_eq!(rules[0].target, safari);
+    }
+
+    #[test]
+    fn a_rule_of_another_mode_does_not_open_the_host_now() {
+        let firefox = Target::browser("firefox");
+        let mut work = Rule::new("work", "docs.example", firefox.clone());
+        work.matchers = vec![Matcher::new(MatcherKind::Domain, &["docs.example"])];
+        work.modes = vec!["work".to_owned()];
+        let mut rules = vec![work];
+        let there = opened_by_rule(&rules, "docs.example", None, "default");
+        assert_eq!(there, None);
+        let safari = Target::browser("safari");
+        let added = add_for_host(
+            &mut rules,
+            "docs.example",
+            safari.clone(),
+            false,
+            None,
+            "default",
+        );
+        assert_eq!((added, rules.len()), (HostRule::Added, 2));
+        let opened = |mode| opened_by_rule(&rules, "docs.example", None, mode);
+        assert_eq!(
+            (opened("work"), opened("default")),
+            (Some(&firefox), Some(&safari))
+        );
     }
 
     #[test]
