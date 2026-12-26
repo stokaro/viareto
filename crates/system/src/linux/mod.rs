@@ -907,7 +907,7 @@ mod tests {
         let system = system(&[("HOME", "/home/me")]);
         let folders = |id: &str, exec: &str| -> Vec<(String, String)> {
             let exec: Vec<String> = exec.split(' ').map(str::to_owned).collect();
-            let known = browsers::known(&id.into(), Platform::Linux).unwrap();
+            let known = browsers::known(&id.into(), Path::new(""), Platform::Linux).unwrap();
             system
                 .data_folders(known, id, &exec)
                 .into_iter()

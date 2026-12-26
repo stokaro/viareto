@@ -41,6 +41,7 @@ pub fn browser(id: &str, name: &str, family: Family) -> Browser {
         profiles: Vec::new(),
         data: None,
         profiles_unknown: None,
+        entry: None,
     }
 }
 

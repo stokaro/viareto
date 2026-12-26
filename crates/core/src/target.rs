@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::browsers::EntryName;
 use crate::choice::Choice;
 
 /// Fields of a stored record that this version does not know. They are kept
@@ -425,6 +426,8 @@ pub struct Browser {
     /// Why the browser's list of profiles could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profiles_unknown: Option<ProfilesUnknown>,
+    /// The entry of the registry of browsers that says all this.
+    pub entry: Option<EntryName>,
 }
 
 /// A workspace that a desktop app is signed in to. Viareto reads nothing else

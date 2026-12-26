@@ -78,6 +78,7 @@ fn stay() -> ExitCode {
 
 fn main() -> ExitCode {
     program();
+    viareto_system::store::read_browsers();
     // A link can have any character, and a text that is not one is passed
     // through as far as it can be read.
     let arguments: Vec<String> = std::env::args_os()

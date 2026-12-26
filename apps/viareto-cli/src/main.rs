@@ -553,7 +553,9 @@ fn run(arguments: &[String]) -> args::Outcome {
     }) {
         return Ok(args::help(command));
     }
-    (command.run)(&args::parse(command, rest)?)
+    let arguments = args::parse(command, rest)?;
+    viareto_system::store::read_browsers();
+    (command.run)(&arguments)
 }
 
 fn pretty(value: &Value) -> String {

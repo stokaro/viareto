@@ -14,12 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: a
-            ids: com.google.Chrome com.google.ChromeDev com.brave.Browser com.microsoft.Edge com.microsoft.EdgeDev com.vivaldi.Vivaldi com.opera.Opera com.opera.opera-gx org.chromium.Chromium
-          - part: b
-            ids: io.github.ungoogled_software.ungoogled_chromium org.mozilla.firefox io.gitlab.librewolf-community net.waterfox.waterfox app.zen_browser.zen one.ablaze.floorp net.mullvad.MullvadBrowser org.garudalinux.firedragon
-          - part: c
-            ids: ru.yandex.Browser com.ulaa.Ulaa org.ecosia.Browser com.flow_browser.flow org.gnome.Epiphany org.kde.falkon snap:chromium snap:brave snap:opera snap:opera-beta snap:opera-developer snap:vivaldi snap:firefox
           - part: d
             debs: "yes"
     timeout-minutes: 60
@@ -32,4 +26,4 @@ jobs:
         env:
           IDS: ${{ matrix.ids }}
       - if: matrix.debs
-        run: bash probe/regdeb.sh
+        run: bash probe/regdeb2.sh
