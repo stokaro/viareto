@@ -16,12 +16,12 @@ jobs:
       matrix:
         include:
           - part: e
-            ids: Google.Chrome.Dev Perplexity.Comet
+            ids: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/regwin2.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/regwin3.ps1
         env:
           IDS: ${{ matrix.ids }}
       - uses: actions/upload-artifact@v4
