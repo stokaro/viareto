@@ -522,7 +522,60 @@ fn general() -> Page {
     )
 }
 
+/// The rows below a choice that names several browsers.
+fn running_browser(key: &str) -> [Row; 3] {
+    let own = |part: &str| format!("{key}/{part}");
+    let line = |of: &str, name: &str, icon: &str| {
+        let mut item = Item::new(own(&format!("among/{of}")).as_str(), name);
+        item.icon = Some(app(icon));
+        item
+    };
+    let mut work = line("chrome:work", "Chrome, Work", "chrome");
+    work.badge = Some(Badge::Initials("W".into()));
+    let mut gone = line("vivaldi", "Vivaldi", "vivaldi");
+    gone.problem = Some("It is not on this computer, so it is left out.".into());
+    let among = Items {
+        items: vec![work, line("firefox", "Firefox", "firefox"), gone],
+        selected: Vec::new(),
+        empty: "Every shown browser counts, until you add one.".into(),
+        remove: Some("Remove".into()),
+        reorder: Some(Reorder {
+            up: "Move Up".into(),
+            down: "Move Down".into(),
+        }),
+        buttons: Vec::new(),
+    };
+    [
+        Row::new(
+            own("among").as_str(),
+            "Alternative browsers",
+            Control::Items(among),
+        )
+        .help("The first one that has a window gets the link."),
+        choice(
+            &own("add"),
+            "Add a browser",
+            options(&[("nothing", "Choose…"), ("safari", "Safari")]),
+            "nothing",
+        ),
+        choice(
+            &own("otherwise"),
+            "Otherwise",
+            options(&[("default", "The primary browser"), ("firefox", "Firefox")]),
+            "default",
+        )
+        .help("Opens the link when none of them has a window."),
+    ]
+}
+
 fn browsers() -> Page {
+    let mut alternatives = destinations();
+    alternatives.extend([
+        Choice::new("running", "The running browser").icon(symbol(Symbol::Browser)),
+        Choice::new("last-used", "The browser used last").icon(symbol(Symbol::History)),
+        Choice::new("shortlist", "Ask with a short list").icon(symbol(Symbol::Ask)),
+    ]);
+    let [among, add, otherwise] = running_browser("alternative");
     let mut firefox = Item::new("shown/firefox", "Firefox");
     firefox.icon = Some(app("firefox"));
     firefox.rows = vec![
@@ -561,10 +614,13 @@ fn browsers() -> Page {
                 choice(
                     "alternative",
                     "Alternative browser",
-                    destinations(),
-                    "prompt",
+                    alternatives,
+                    "running",
                 )
                 .help("Opens the link while the key below is held."),
+                among,
+                add,
+                otherwise,
                 choice(
                     "alternative-key",
                     "Key for the alternative",

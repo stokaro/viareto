@@ -109,8 +109,8 @@ fn a_short_list_begins_with_the_shown_browsers() {
         [
             "Firefox",
             "Chrome",
-            "Chrome – Personal",
-            "Chrome – Work",
+            "Chrome (Home)",
+            "Chrome (Work)",
             "Safari"
         ]
     );
@@ -218,6 +218,8 @@ fn the_user_reads_why_it_was_this_browser() {
         let notice = bench.notices.remove(0);
         format!("{}: {}", notice.title, notice.text)
     };
+    // The log records only while its window is open.
+    bench.press(Surface::TrayMenu, "log", &[]);
     runs(&bench, &["safari"]);
     let text = told(&mut bench);
     assert!(
@@ -231,7 +233,6 @@ fn the_user_reads_why_it_was_this_browser() {
         text.starts_with("Opened in Firefox: a.example, because none of its browsers was running."),
         "{text}"
     );
-    bench.press(Surface::TrayMenu, "log", &[]);
     let lines = bench.cells(Surface::Log);
     let why = "The running browser: Safari, because it was running";
     assert!(lines.iter().flatten().any(|cell| cell == why), "{lines:#?}");

@@ -58,6 +58,6 @@ echo "  the last one is Firefox"; lim 20 /usr/bin/open -g -a $V https://reallast
 lim 20 /usr/bin/open -a Safari; sleep 2; echo "  the last one is Safari"; lim 20 /usr/bin/open -g -a $V https://reallast.example/2; sleep 4
 $CLI history 2>/dev/null | head -5; python3 - "$D/history.json" <<'P'
 import json, sys
-for e in json.load(open(sys.argv[1])).get("entries", [])[:12]: print("   ", json.dumps(e)[:260])
+for e in json.load(open(sys.argv[1])).get("links", [])[:3]: print("   ", json.dumps(e)[:260])
 P
 /usr/bin/open $V; sleep 4; screencapture -x pics/settings.png; cat /tmp/viareto-err.txt; pkill -x viareto

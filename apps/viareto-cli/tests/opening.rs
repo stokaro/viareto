@@ -72,6 +72,10 @@ fn main() {
             the_two_browsers_can_be_changed,
         ),
         (
+            "several_browsers_can_share_a_place",
+            several_browsers_can_share_a_place,
+        ),
+        (
             "a_focus_changes_the_primary_browser_for_a_while",
             a_focus_changes_the_primary_browser_for_a_while,
         ),
@@ -692,6 +696,34 @@ fn the_two_browsers_can_be_changed() {
     assert_eq!(settings["primary"]["type"], "prompt");
     assert_eq!(settings["alternative"]["app"], ID);
     assert_eq!(settings["from_the_future"], 1);
+}
+
+/// The program of the fake browser ends at once, so it never has a window.
+fn several_browsers_can_share_a_place() {
+    let desk = Desk::new(&json!({}));
+    let document = desk.json(&["primary", "set", "--running"]);
+    let wanted = json!({ "type": "running", "otherwise": { "type": "browser", "browser": ID } });
+    assert_eq!(document["target"], wanted);
+    let document = desk.json(&["primary", "set", "--last-used"]);
+    assert_eq!(document["target"]["type"], "last-used");
+    assert_eq!(document["target"]["otherwise"]["browser"], ID);
+    let output = desk.run(&["primary"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains(&format!("When none of them applies: {NAME}.")),
+        "{text}"
+    );
+
+    let link = "https://a.example/";
+    let output = desk.run(&["route", link]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let why = "only the Viareto that stays open sees which browser was in front";
+    assert!(text.contains(why), "{text}");
+    let document = desk.json(&["open", link]);
+    assert_eq!(document["opened"][0]["name"], NAME, "{document}");
+
+    desk.fails(64, &["primary", "set", "--running", "--prompt"]);
+    desk.fails(64, &["alternative", "set", "--running", "--app", ID]);
 }
 
 fn a_focus_changes_the_primary_browser_for_a_while() {
