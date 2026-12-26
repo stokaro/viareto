@@ -323,7 +323,13 @@ mod tests {
             .iter()
             .map(|(name, result)| (name.as_str(), result.is_ok()))
             .collect();
-        let expected = [("Chrome", true), ("Firefox", true), ("Unknown", false)];
+        // Windows has one file for all browsers of a family, so there it does
+        // not matter whether Viareto knows this one.
+        let expected = [
+            ("Chrome", true),
+            ("Firefox", true),
+            ("Unknown", cfg!(windows)),
+        ];
         assert_eq!(names, expected);
         assert_eq!(
             hosts.look(&all),
@@ -347,7 +353,6 @@ mod tests {
             };
             assert!(names.is_string(), "{content}");
         }
-        // The folder of the family is the same for all browsers on Windows.
         assert_eq!(hosts.remove().unwrap().len(), 2);
         assert_eq!(hosts.remove().unwrap(), Vec::<String>::new());
         assert!(!hosts.place(&all[0]).unwrap().parent().unwrap().exists());
