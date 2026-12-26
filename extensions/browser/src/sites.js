@@ -28,6 +28,18 @@ export function sites(origins) {
   return [...new Set(names.filter(Boolean))].sort();
 }
 
+/** Whether the address is on one of the sites. */
+export function isOn(names, address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return false;
+  }
+  const isWeb = url.protocol === "http:" || url.protocol === "https:";
+  return isWeb && names.some((name) => `.${url.hostname}`.endsWith(`.${name}`));
+}
+
 /** What Chromium does with a navigation to one of the sites. */
 export function rules(names, page) {
   return names.map((site, index) => ({

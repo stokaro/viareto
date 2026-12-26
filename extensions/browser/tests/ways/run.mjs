@@ -8,12 +8,12 @@
 // pages with "stay" to the browser itself.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import { Chromium } from "./chromium.mjs";
 import { Firefox } from "./firefox.mjs";
@@ -148,20 +148,26 @@ let failures = 0;
  * Opens a link from a page of its own. `opened` is what the other browser
  * gets, `asked` what the site hears, and `tabs` what is left.
  */
-async function way(name, act, { opened = [], asked = [], tabs = ["other.test/links"], wait = 2500 }) {
+async function way(name, act, { opened = [], asked = [], tabs = ["other.test/links"] }) {
   await browser.only(`${HERE}/links`);
   await rm(log, { force: true });
   seen.length = 0;
   await act();
-  await sleep(wait);
   const short = (address) => address.replace(/^https?:\/\//, "").replace(`:${port}`, "");
-  const result = {
+  const look = async () => ({
     opened: (await got()).map(short),
     asked: seen.filter((line) => line.includes("listed.test") && !line.includes("worker.js")),
     tabs: (await browser.tabs()).map(short).sort(),
-  };
+  });
+  const expected = { opened, asked, tabs: [...tabs].sort() };
+  const isRight = async () => isDeepStrictEqual(await look(), expected);
+  // A busy machine takes longer. What is right has to stay so.
+  for (let left = 60; left > 0 && !(await isRight()); left -= 1) {
+    await sleep(250);
+  }
+  await sleep(700);
   try {
-    assert.deepEqual(result, { opened, asked, tabs: [...tabs].sort() });
+    assert.deepEqual(await look(), expected);
     console.log(`ok   ${name}`);
   } catch (error) {
     failures += 1;
@@ -211,18 +217,25 @@ await way("a link from another app", () => browser.outside(`${THERE}/outside`), 
 await way("a site with a service worker", () => browser.run(`location.href = "${THERE}/stay-register"`), {
   asked: ["GET listed.test/stay-register"],
   tabs: ["listed.test/stay-register"],
-  wait: 4000,
 });
 await way("a page of a service worker", click("offline"), isChromium
   ? { tabs: ["listed.test/offline"] }
   : leaves("offline"));
+
+if (isChromium) {
+  // A page can lead to the page that asks with any address of its own.
+  const page = `chrome-extension://${host.allowed_origins[0].split("/")[2]}/src/hand-over.html`;
+  await way("a trick with another address", () => browser.run(`location.href = "${page}#${HERE}/trick"`), {
+    tabs: ["other.test/trick"],
+  });
+  await way("a trick with a script", () => browser.run(`location.href = "${page}#javascript:alert(1)"`), {});
+}
 
 // Without the program every link opens where it was clicked.
 await rm(join(hosts, `${host.name}.json`));
 await way("no Viareto", click("plain"), {
   asked: ["GET listed.test/plain"],
   tabs: ["listed.test/plain"],
-  wait: 3500,
 });
 
 await browser.stop();
