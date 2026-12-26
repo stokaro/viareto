@@ -89,6 +89,7 @@ fn main() {
             taken: Key::Fn,
             no_keys: None,
             no_titles: None,
+            modes: &[],
         };
         let mut times: Vec<Duration> = (0..REVIEWS)
             .map(|_| {

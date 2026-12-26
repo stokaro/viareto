@@ -37,6 +37,15 @@ pub const fn name(way: Way) -> &'static str {
     }
 }
 
+/// The same inside a sentence.
+pub const fn phrase(way: Way) -> &'static str {
+    match way {
+        Way::Running => "the running browser",
+        Way::LastUsed => "the browser used last",
+        Way::Shortlist => "a short list in the picker",
+    }
+}
+
 pub const fn icon(way: Way) -> Icon {
     Icon::Symbol(match way {
         Way::Running => Symbol::Browser,

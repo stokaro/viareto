@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::link::Link;
+use crate::modes::Why;
 use crate::ports::Clock;
 use crate::request::{Channel, Key, RequestId, Source};
 use crate::route::Picked;
@@ -112,6 +113,11 @@ pub enum EventKind {
         link: Link,
         channel: Channel,
         source: Source,
+    },
+    /// The mode that decides about the link, if the user has any.
+    InMode {
+        name: String,
+        why: Why,
     },
     /// A stage changed the link.
     Changed {

@@ -90,6 +90,31 @@ pub const BEYOND: &[Feature] = &[
         platforms: everywhere(shared(64)),
     },
     Feature {
+        key: "routing.modes",
+        area: Area::Routing,
+        title: "Switch browsers and rules by mode",
+        reference: "The user defines modes such as Work, each with its own primary and alternative browser, and limits rules to modes. One mode is in force. The menu, a shortcut and viareto-cli switch it, and the menu says which one it is and why. The log names the mode of each link. A link cannot switch the mode.",
+        platforms: [
+            built("The filter of a Focus can choose the mode, from macOS 13 on"),
+            built("A focus session can choose the mode, from Windows 11 on"),
+            built(""),
+        ],
+    },
+    Feature {
+        key: "routing.mode-schedule",
+        area: Area::Routing,
+        title: "Switch the mode by the time",
+        reference: "A mode can have times: days of the week with a beginning and an end, also past midnight. What the user switches by hand holds until the next of these times.",
+        platforms: everywhere(shared(54)),
+    },
+    Feature {
+        key: "routing.for-a-while",
+        area: Area::Routing,
+        title: "Use one browser for a while",
+        reference: "The menu and viareto-cli set the primary browser for 30 minutes, two hours or another time. Then it is the one from before again. The menu shows the time that is left and offers more time or the end.",
+        platforms: everywhere(shared(54)),
+    },
+    Feature {
         key: "picker.waiting-links",
         area: Area::Picker,
         title: "Answer all waiting links in one window",
@@ -722,7 +747,9 @@ pub const FEATURES: &[Feature] = &[
         reference: "A Focus filter sets the primary browser while a Focus is active and restores the previous one afterwards.",
         platforms: [
             built("Focus filter, from macOS 13 on"),
-            unavailable("Windows Focus has no interface for an app to change its settings with it"),
+            unavailable(
+                "Windows runs nothing of an app when a focus session begins. A mode can follow the session instead",
+            ),
             unavailable("No desktop has a focus mode that apps can join"),
         ],
     },

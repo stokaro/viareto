@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::feature::Platform;
+use crate::modes::{self, Focus, ForNow, Mode, Switched};
 use crate::ports::{PortError, Record, Stamp, Store};
 use crate::request::Key;
 use crate::rules::{Rule, RuleProblem, fresh_id};
@@ -21,11 +22,28 @@ use crate::target::{Extra, Target};
 /// The version of the file this program writes. Raise it when a field changes
 /// its meaning or goes away, and add the step to [`MIGRATIONS`]. A new field
 /// does not raise it.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// One step per released version: the step at index 0 turns a file of version
 /// 1 into version 2. No version was released before 1.
-const MIGRATIONS: &[fn(&mut Map<String, Value>)] = &[];
+const MIGRATIONS: &[fn(&mut Map<String, Value>)] = &[keep_primary_in_focus];
+
+/// In version 1 a focus put its browser into `primary` and the one of the user
+/// into its own `before`.
+fn keep_primary_in_focus(fields: &mut Map<String, Value>) {
+    let Some(Value::Object(focus)) = fields.get_mut("focus") else {
+        return;
+    };
+    let before = focus.remove("before");
+    if fields.get("primary") != fields["focus"].get("primary") {
+        // The user has chosen another one since then.
+        fields.remove("focus");
+    } else if let Some(before) = before {
+        fields.insert("primary".to_owned(), before);
+    } else {
+        fields.remove("primary");
+    }
+}
 
 /// A browser, profile or private window in the user's list.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -236,6 +254,8 @@ pub struct Shortcuts {
     pub menu: Option<Shortcut>,
     pub open_copied: Option<Shortcut>,
     pub open_copied_alternative: Option<Shortcut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_mode: Option<Shortcut>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -246,6 +266,7 @@ impl Shortcuts {
             Command::OpenMenu => self.menu,
             Command::OpenCopied => self.open_copied,
             Command::OpenCopiedAlternative => self.open_copied_alternative,
+            Command::NextMode => self.next_mode,
         }
     }
 
@@ -254,6 +275,7 @@ impl Shortcuts {
             Command::OpenMenu => self.menu = shortcut,
             Command::OpenCopied => self.open_copied = shortcut,
             Command::OpenCopiedAlternative => self.open_copied_alternative = shortcut,
+            Command::NextMode => self.next_mode = shortcut,
         }
     }
 
@@ -305,18 +327,6 @@ impl<'de> Deserialize<'de> for Use {
     }
 }
 
-/// The primary browser of a focus mode of the system, until it ends.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Focus {
-    /// What the focus made the primary browser.
-    pub primary: Target,
-    /// What it was before, and is again afterwards.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before: Option<Target>,
-    #[serde(flatten)]
-    pub extra: Extra,
-}
-
 /// Everything the user can set.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
@@ -324,11 +334,21 @@ pub struct Settings {
     /// first run chose one; the first shown browser stands in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary: Option<Target>,
-    /// There while a focus has changed the primary browser.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub focus: Option<Focus>,
     /// Where links go while the key is held.
     pub alternative: Target,
+    /// The modes of the user. The default one is not among them: it has the
+    /// two browsers above.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<Mode>,
+    /// There while the user has switched to a mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub switched: Option<Switched>,
+    /// There while a focus of the system lends a browser or a mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
+    /// There since the user has chosen a primary browser for a while.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub for_now: Option<ForNow>,
     /// The key for the alternative browser. Not set until the user chose one;
     /// the platform's default stands in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -357,8 +377,11 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             primary: None,
-            focus: None,
             alternative: Target::Prompt,
+            modes: Vec::new(),
+            switched: None,
+            focus: None,
+            for_now: None,
             alternative_key: None,
             browsers: Vec::new(),
             picker: Picker::default(),
@@ -392,48 +415,22 @@ impl Settings {
             .unwrap_or(default_alternative_key(platform))
     }
 
-    /// Makes this the primary browser until [`Settings::end_focus`]. From one
-    /// focus to the next, the browser from before the first one stays known.
-    pub fn begin_focus(&mut self, primary: Target) {
-        let before = match self.focus.take() {
-            Some(focus) if self.primary.as_ref() == Some(&focus.primary) => focus.before,
-            _ => self.primary.take(),
-        };
-        self.primary = Some(primary.clone());
-        self.focus = Some(Focus {
-            primary,
-            before,
-            extra: Extra::new(),
-        });
-    }
-
-    /// Gives the primary browser from before the focus back. One that the
-    /// user has chosen since then stays.
-    pub fn end_focus(&mut self) {
-        if let Some(focus) = self.focus.take()
-            && self.primary.as_ref() == Some(&focus.primary)
-        {
-            self.primary = focus.before;
-        }
-    }
-
-    /// The focus that has chosen the primary browser of now.
-    pub fn focus(&self) -> Option<&Focus> {
-        let focus = self.focus.as_ref();
-        focus.filter(|focus| self.primary.as_ref() == Some(&focus.primary))
-    }
-
     /// Every destination that the user has chosen somewhere.
     pub fn destinations(&self) -> impl Iterator<Item = &Target> {
         let of_services = self.apps.values().filter_map(|chosen| match chosen {
             Use::Target(target) => Some(target),
             Use::App | Use::Off => None,
         });
-        let before = self.focus().and_then(|focus| focus.before.as_ref());
+        let of_modes = self
+            .modes
+            .iter()
+            .flat_map(|mode| mode.primary.iter().chain(&mode.alternative));
         self.primary
             .iter()
-            .chain(before)
             .chain([&self.alternative])
+            .chain(of_modes)
+            .chain(self.lent())
+            .chain(self.for_now.iter().map(|for_now| &for_now.target))
             .chain(self.browsers.iter().map(|shown| &shown.target))
             .chain(self.rules.iter().map(|rule| &rule.target))
             .chain(of_services)
@@ -449,6 +446,11 @@ impl Settings {
             .map(|rule| &mut rule.target)
             .chain(self.primary.as_mut())
             .chain([&mut self.alternative])
+            .chain(
+                self.modes
+                    .iter_mut()
+                    .flat_map(|mode| mode.primary.iter_mut().chain(&mut mode.alternative)),
+            )
             .chain(self.apps.values_mut().filter_map(|chosen| match chosen {
                 Use::Target(target) => Some(target),
                 Use::App | Use::Off => None,
@@ -546,10 +548,14 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     if let Some(primary) = section(&mut fields, "primary", &mut problems) {
         settings.primary = Some(primary);
     }
-    settings.focus = section(&mut fields, "focus", &mut problems);
     if let Some(alternative) = section(&mut fields, "alternative", &mut problems) {
         settings.alternative = alternative;
     }
+    settings.modes = list(&mut fields, "modes", &mut problems);
+    modes::tell_apart(&mut settings.modes);
+    settings.switched = section(&mut fields, "switched", &mut problems);
+    settings.focus = section(&mut fields, "focus", &mut problems);
+    settings.for_now = section(&mut fields, "for_now", &mut problems);
     if let Some(key) = section(&mut fields, "alternative_key", &mut problems) {
         settings.alternative_key = Some(key);
     }
@@ -641,12 +647,14 @@ pub fn write(settings: &Settings) -> Vec<u8> {
 }
 
 /// The content of an exported file. It names the platform it comes from,
-/// because the identities of browsers and apps differ between platforms. A
-/// focus belongs to this moment, so the file has the primary browser from
-/// before it.
+/// because the identities of browsers and apps differ between platforms. What
+/// belongs to this moment stays out: the mode that is in force and what a focus
+/// or the user has chosen for a while.
 pub fn export(settings: &Settings, platform: Option<Platform>) -> Vec<u8> {
     let mut settings = settings.clone();
-    settings.end_focus();
+    settings.switched = None;
+    settings.focus = None;
+    settings.for_now = None;
     write_for(&settings, platform)
 }
 
@@ -945,7 +953,7 @@ mod tests {
     #[test]
     fn unknown_fields_are_kept_at_every_level() {
         let content = r#"{
-            "schema_version": 1,
+            "schema_version": 2,
             "future": { "a": 1 },
             "picker": { "names": false, "shape": "round" },
             "links": { "strip_color": true },
@@ -1056,7 +1064,7 @@ mod tests {
     #[test]
     fn a_mistake_in_one_part_keeps_the_others() {
         let content = r#"{
-            "schema_version": 1,
+            "schema_version": 2,
             "alternative_key": "hyper",
             "links": { "https": true },
             "rules": [
@@ -1121,48 +1129,25 @@ mod tests {
     }
 
     #[test]
-    fn a_focus_lends_the_primary_browser() {
-        let [firefox, work, home] = ["firefox", "work", "home"].map(Target::browser);
-        let mut settings = Settings {
-            primary: Some(firefox.clone()),
-            ..Settings::default()
+    fn a_focus_of_version_1_gives_the_primary_browser_back() {
+        let [firefox, work] = ["firefox", "work"].map(Target::browser);
+        let read = |fields: Value| {
+            let mut file = json!({ "schema_version": 1 });
+            file.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            let loaded = read(file.to_string().as_bytes());
+            assert_eq!(loaded.state, FileState::Migrated { from: 1 });
+            let lent = loaded.settings.lent().cloned();
+            (loaded.settings.primary, lent)
         };
-        settings.end_focus();
-        assert_eq!(settings.primary, Some(firefox.clone()));
-        // From one focus to the next, without an end between them.
-        settings.begin_focus(work.clone());
-        settings.begin_focus(home.clone());
-        assert_eq!(settings.primary, Some(home));
-        // It is in the file, so a restart changes nothing.
-        settings = read(&write(&settings)).settings;
-        let before = settings.focus().and_then(|focus| focus.before.clone());
-        assert_eq!(before, Some(firefox.clone()));
-        let exported = read(&export(&settings, None)).settings;
-        assert_eq!(
-            (exported.primary, exported.focus),
-            (Some(firefox.clone()), None)
-        );
-        settings.end_focus();
-        assert_eq!((settings.primary, settings.focus), (Some(firefox), None));
-    }
-
-    #[test]
-    fn a_choice_during_a_focus_stays() {
-        let [work, chosen, later] = ["work", "chosen", "later"].map(Target::browser);
-        let mut settings = Settings::default();
-        settings.begin_focus(work.clone());
-        settings.end_focus();
-        assert_eq!(settings.primary, None);
-        settings.begin_focus(work);
-        settings.primary = Some(chosen.clone());
-        assert_eq!(settings.focus(), None);
-        settings.begin_focus(later);
-        settings.end_focus();
-        assert_eq!(settings.primary, Some(chosen.clone()));
-        settings.begin_focus(Target::Prompt);
-        settings.primary = Some(chosen.clone());
-        settings.end_focus();
-        assert_eq!((settings.primary, settings.focus), (Some(chosen), None));
+        let during = json!({ "primary": work, "focus": { "primary": work, "before": firefox } });
+        assert_eq!(read(during), (Some(firefox.clone()), Some(work.clone())));
+        let first = json!({ "primary": work, "focus": { "primary": work } });
+        assert_eq!(read(first), (None, Some(work.clone())));
+        let chosen = json!({ "primary": firefox, "focus": { "primary": work, "before": work } });
+        assert_eq!(read(chosen), (Some(firefox.clone()), None));
+        assert_eq!(read(json!({ "primary": firefox })), (Some(firefox), None));
     }
 
     #[test]

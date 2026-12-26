@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use viareto_ui_model::{
     Button as Description, ButtonLook, ButtonRole, Change, Choice, Control as Kinds, Key, Row,
-    Shortcut, Size as Height, Surface, TextField, TextKind, Tone,
+    Shortcut, Size as Height, Surface, TextField, TextKind, Time, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
 
@@ -297,6 +297,48 @@ impl Switch {
     }
 }
 
+/// A time of day, with the hours the way the system writes them.
+struct Clock {
+    picker: TimePicker,
+    now: Rc<Cell<Option<Time>>>,
+}
+
+impl Clock {
+    /// WinUI counts in tenths of a microsecond.
+    const MINUTE: i64 = 60 * 10_000_000;
+
+    fn new(surface: Surface, key: &Key) -> Result<Clock> {
+        let picker = TimePicker::new()?;
+        mark(&picker, key)?;
+        let now: Rc<Cell<Option<Time>>> = Rc::default();
+        let (known, key) = (now.clone(), key.clone());
+        keep(picker.TimeChanged(handler(
+            move |_: &IInspectable, change_of: &TimePickerValueChangedEventArgs| {
+                let minutes = change_of.NewTime()?.duration / Clock::MINUTE;
+                let part = |part: i64| u8::try_from(part).ok();
+                if let (Some(hour), Some(minute)) = (part(minutes / 60), part(minutes % 60)) {
+                    let time = Time { hour, minute };
+                    if known.replace(Some(time)) != Some(time) {
+                        change(surface, &key, Change::Timed(time));
+                    }
+                }
+                Ok(())
+            },
+        )))?;
+        Ok(Clock { picker, now })
+    }
+
+    fn set(&self, time: Time) -> Result<()> {
+        if self.now.replace(Some(time)) == Some(time) {
+            return Ok(());
+        }
+        let minutes = i64::from(time.hour) * 60 + i64::from(time.minute);
+        let mut span = self.picker.Time()?;
+        span.duration = minutes * Clock::MINUTE;
+        self.picker.SetTime(span)
+    }
+}
+
 /// The texts of WinUI have a carriage return at the end of a line.
 fn read(text: &windows_core::HSTRING) -> String {
     text.to_string_lossy()
@@ -553,6 +595,7 @@ pub enum Kind {
     Switch,
     Choice,
     Text(TextKind),
+    Time,
     Value,
     Buttons,
     Shortcut,
@@ -565,6 +608,7 @@ pub const fn kind(control: &Kinds) -> Kind {
         Kinds::Switch(_) => Kind::Switch,
         Kinds::Choice { .. } => Kind::Choice,
         Kinds::Text(field) => Kind::Text(field.kind),
+        Kinds::Time(_) => Kind::Time,
         Kinds::Value { .. } => Kind::Value,
         Kinds::Buttons(_) => Kind::Buttons,
         Kinds::Shortcut(_) => Kind::Shortcut,
@@ -658,6 +702,7 @@ enum Input {
     Switch(Card, Switch),
     Choice(Card, Options),
     Entry(Card, Entry),
+    Time(Card, Clock),
     Value(Card, TextBlock),
     Buttons(Card, Buttons),
     Shortcut(Card, Recorder),
@@ -687,6 +732,10 @@ impl Field {
                 let entry = Entry::new(surface, key, field.kind)?;
                 let is_tall = matches!(field.kind, TextKind::Lines(_) | TextKind::Code(_));
                 Input::Entry(Card::new(&entry.field.cast()?, is_tall)?, entry)
+            }
+            Kinds::Time(_) => {
+                let clock = Clock::new(surface, key)?;
+                Input::Time(Card::new(&clock.picker.cast()?, false)?, clock)
             }
             Kinds::Value { .. } => {
                 let value = label("", Look::Body, Tone::Plain)?;
@@ -725,6 +774,7 @@ impl Field {
             Input::Switch(card, _)
             | Input::Choice(card, _)
             | Input::Entry(card, _)
+            | Input::Time(card, _)
             | Input::Value(card, _)
             | Input::Buttons(card, _)
             | Input::Shortcut(card, _) => card.root.cast(),
@@ -755,6 +805,13 @@ impl Field {
                 name(&entry.field, &row.label)?;
                 describe(&entry.field, foot(row).unwrap_or_default())?;
                 entry.field.SetIsEnabled(row.enabled)
+            }
+            (Input::Time(card, clock), Kinds::Time(time)) => {
+                card.set(row)?;
+                clock.set(*time)?;
+                name(&clock.picker, &row.label)?;
+                describe(&clock.picker, foot(row).unwrap_or_default())?;
+                clock.picker.SetIsEnabled(row.enabled)
             }
             (
                 Input::Value(card, value),

@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
@@ -6,6 +6,7 @@ use super::*;
 use crate::event::{EventKind, Reason, Recorder};
 use crate::feature::Platform;
 use crate::link::Link;
+use crate::ports::Utc;
 use crate::ports::fake::FakeSystem;
 use crate::request::{Channel, Confidence, Key, Keys, Request, SourceApp};
 use crate::route::{Question, Report};
@@ -66,8 +67,10 @@ impl Bench {
 
     fn with<R>(&self, work: impl FnOnce(Router<'_>) -> R) -> R {
         let rules = Rules::compile(&self.settings.rules);
+        let now = self.settings.in_force(UNIX_EPOCH, &Utc);
         work(Router {
             settings: &self.settings,
+            now: &now,
             rules: &rules,
             ports: self.system.ports(),
             platform: Platform::Macos,

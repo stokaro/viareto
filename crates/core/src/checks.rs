@@ -295,6 +295,7 @@ pub const PORTS: &[(&str, Covered)] = &[
     ),
     ("Clock", Covered::Not("it cannot fail")),
     ("Calendar", Covered::Not("it cannot fail")),
+    ("Zone", Covered::Not("it cannot fail")),
     ("Store", Covered::By(&[Check::Settings])),
     (
         "Surroundings",
@@ -498,10 +499,16 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
             "No browser was found on this computer, so no link can open.".to_owned(),
         );
     }
-    let roles = [
-        ("primary", patient.settings.primary.as_ref()),
-        ("alternative", Some(&patient.settings.alternative)),
+    let settings = patient.settings;
+    let mut roles = vec![
+        ("primary".to_owned(), settings.primary.as_ref()),
+        ("alternative".to_owned(), Some(&settings.alternative)),
     ];
+    for mode in &settings.modes {
+        let name = &mode.name;
+        roles.push((format!("primary ({name})"), mode.primary.as_ref()));
+        roles.push((format!("alternative ({name})"), mode.alternative.as_ref()));
+    }
     let mut gone = Vec::new();
     let mut notices = Vec::new();
     for (role, target) in roles {
@@ -551,6 +558,7 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
             Some(TitleAccess::Never(why)) => Some(why),
             _ => None,
         },
+        modes: &patient.settings.modes,
     };
     let count = rules.iter().filter(|rule| rule.enabled).count();
     if count == 0 {

@@ -81,10 +81,10 @@ Some things need a real screen and a real keyboard: the menu opens in front of e
 `cargo test -p viareto-platform-linux --all-features` draws the samples with GTK and uses them. The windows are on the screen meanwhile and take the keyboard, so it does so only with `VIARETO_TEST_SCREEN` set. A virtual screen keeps them away from yours:
 
 ```sh
-VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" cargo test -p viareto-platform-linux --all-features
+VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" sh -c "openbox & sleep 1; cargo test -p viareto-platform-linux --all-features"
 ```
 
-The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes. One of these tests starts a `sway` without a screen for the [picker on Wayland](decisions/layer-shell.md), and does nothing where Sway is not installed. CI has it.
+The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes. The window manager is there because every desktop has one: without it GTK 4.14 closes a menu that changes its size. One of these tests starts a `sway` without a screen for the [picker on Wayland](decisions/layer-shell.md), and does nothing where Sway is not installed. CI has it.
 
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER linux-gnome` writes a picture of every page and dialog; the last word only goes into the names. With `VIARETO_TEST_CAMERA` a program of yours takes the pictures: it gets the name of the file and has to photograph the screen. `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
 
@@ -233,16 +233,19 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `clean LINK...` | The cleaned links, one per line | `links` with `link`, `cleaned` and `removed` |
 | `expand LINK...` | Where shortened links lead, one per line | `links` with `link`, `expanded`, `steps` and `error` |
 | `browsers` | Name and identity of the installed browsers and their profiles | `choices`, the list of the settings in its order, with `name`, `target` and `shown`; `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable` |
-| `primary`, `alternative`, and both with `set` | The browser, after the change. `--running` and `--last-used` choose [one of several](rules.md#one-of-several-browsers); the application has the rows for their lists | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too. During a focus `primary` has `focus` with the browser from `before` |
-| `focus begin`, `focus end` | The primary browser, after the change. `begin` takes the options of `primary set`, `end` brings the browser from before back | As `primary` |
+| `primary`, `alternative`, and both with `set` | The browser, after the change. `--running` and `--last-used` choose [one of several](rules.md#one-of-several-browsers); the application has the rows for their lists | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too. During a focus `primary` has `focus` with the browser from `before`, and with `--for` it has `until`, in milliseconds since 1970. With [modes](modes.md) both have `mode`, as `mode` prints it |
+| `primary reset` | The primary browser, after a browser for a while has ended | As `primary` |
+| `focus begin`, `focus end` | The primary browser, after the change. `begin` takes the options of `primary set` but `--for`, and `--mode`. `end` brings the browser and the mode from before back | As `primary` |
+| `mode`, and `mode set MODE`, `mode next`, `mode reset` | The [mode](modes.md) in force, after the change. `reset` follows the schedule again | `mode` with `id`, `name`, `because` (`nothing`, `chosen`, `schedule` or `focus`), and `until` in milliseconds since 1970, or `null` |
+| `mode list` | The modes in their order | `modes`, each with `id`, `name`, `in_force`, `primary`, `alternative` and `schedule` |
 | `default-browser` | The app that opens web links | `is_viareto`, `http` and `https` say whether Viareto has the links, `holders` has the identity of the app for each of the two, `current` the one for https, and `name` its name. While it is Viareto, `before` has the identity of the default browser from before |
 | `default-browser set` | What is left to do. On macOS it fails, because the system asks only in the name of the application | `next`: `done`, `consent`, `settings` or `command`, and the `command` |
 | `default-browser remove` | That it was done. On Linux the browser from before is the default one again, or the primary browser when that is gone. On Windows the user chooses another one at the next link. On macOS it fails and names the button in the settings of Viareto | `registered`, and `before` with the identity of the browser from before for `http` and `https` |
 | `rules list` | The rules in their order | `rules` as in the settings |
-| `rules test LINK` | The rule that matches, and why each one before it does not. `--source`, `--keys`, `--channel` and `--window-title` say what is known about the click | `matched`, `tested`, `rules` |
+| `rules test LINK` | The rule that matches, and why each one before it does not. `--source`, `--keys`, `--channel`, `--window-title` and `--mode` say what is known about the click | `matched`, `tested`, `rules` |
 | `rules check` | The rules that are switched on and [do not do what they should](rules.md#rules-that-do-not-do-what-they-should). The exit status is 1 when no link can match a rule | `checked`, the number of rules, and `findings`, each with `rule`, `number`, `name`, `check` and `text`. `matcher` has the `index` and the `value`, and `in_exceptions` when it is one of the exceptions, `other` the rule that comes first, and `fix` an `id`: `use-text` with `text`, or `move-above` with `rule`. `destinations_unknown` is there when the browsers could not be listed |
 | `rules export` | A [rules file](rules.md#rules-in-a-file) | The same. With `--to`, `file` |
-| `rules import FILE` | How many rules were added | `added`, `there_already`, `refused` with `name` and `why`, `automations_to_confirm`, `platform` |
+| `rules import FILE` | How many rules were added | `added`, `there_already`, `refused` with `name` and `why`, `added_modes` with the names, `automations_to_confirm`, `of_another_version`, `platform` |
 | `settings export` | A [settings file](settings.md#moving-settings) | The same. With `--to`, `file` |
 | `settings import FILE` | What came with the file | `rules`, `automations_to_confirm`, `platform` |
 | `settings reset` | What was deleted | `deleted` |

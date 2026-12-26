@@ -35,7 +35,7 @@ mod linux {
         Accepts, Action, Alert, Badge, Button, ButtonRole, Cell, Change, Command, Content, Control,
         Dialog, Entry, Event, Extent, Form, Group, Icon, Item, Items, Key, KeyName, MARK, Modifier,
         Notice, Page, Picker, Record, Recorder, Reorder, Reveal, Row, Screen, Section, Shell as _,
-        Shortcut, Signal, Surface, Table, Taken, TextField, TextKind, Tone, Tray, samples,
+        Shortcut, Signal, Surface, Table, Taken, TextField, TextKind, Time, Tone, Tray, samples,
     };
 
     use x11rb::connection::Connection as _;
@@ -578,6 +578,36 @@ mod linux {
         assert_eq!(bench.probe.written(EDITOR, "one").as_deref(), Some("new"));
     }
 
+    fn a_time_is_typed(bench: &mut Bench) {
+        let hand = Hand::new();
+        let time = |hour, minute| Time { hour, minute };
+        let shown = |time| form(vec![Row::new("from", "From", Control::Time(time))]);
+        let written = |bench: &Bench| bench.probe.written(SETTINGS, "from").unwrap();
+        bench.open(SETTINGS, Content::Form(shown(time(0, 0))));
+        assert_eq!(written(bench), "00:00");
+        bench.update(shown(time(9, 5)), None);
+        assert_eq!(written(bench), "09:05");
+        assert_eq!(bench.changes(), [], "drawing is not using");
+
+        assert!(bench.probe.focus(SETTINGS, "from"));
+        hand.keys(&[UP]);
+        let timed = |hour, minute| ("from".to_owned(), Change::Timed(time(hour, minute)));
+        assert_eq!(bench.changes(), [timed(9, 10)]);
+        // What is no time yet changes nothing.
+        hand.keys(&[CONTROL, LETTER_A]);
+        bench.settle();
+        hand.keys(&[DELETE]);
+        bench.settle();
+        bench.probe.write(SETTINGS, "17:3");
+        assert_eq!(bench.changes(), []);
+        bench.probe.write(SETTINGS, "0");
+        hand.keys(&[TAB]);
+        assert_eq!(bench.changes(), [timed(17, 30)]);
+        bench.update(shown(time(17, 30)), None);
+        assert_eq!(written(bench), "17:30");
+        assert_eq!(bench.changes(), []);
+    }
+
     fn code_is_typed_as_it_is(bench: &mut Bench) {
         let code = Row::new(
             "code",
@@ -944,6 +974,7 @@ mod linux {
     const LETTER_A: u32 = 30;
     const RIGHT: u32 = 106;
     const DOWN: u32 = 108;
+    const UP: u32 = 103;
     const DELETE: u32 = 111;
     const F10: u32 = 68;
     const LETTER_W: u32 = 17;
@@ -2233,7 +2264,8 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 39] = [
+        let tests: [(&str, Test); 40] = [
+            ("a_time_is_typed", a_time_is_typed),
             (
                 "a_notice_is_shown_and_answered",
                 a_notice_is_shown_and_answered,

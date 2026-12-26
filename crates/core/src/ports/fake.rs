@@ -92,6 +92,7 @@ pub struct FakeSystem {
     pub running: RefCell<Availability<Vec<AppId>>>,
     /// The last one first.
     pub last_used: RefCell<Availability<Vec<AppId>>>,
+    pub focus_session: RefCell<Availability<bool>>,
     pub keys: RefCell<Availability<Keys>>,
     pub source: RefCell<Source>,
     pub guesses: Cell<Guesses>,
@@ -146,6 +147,7 @@ impl Default for FakeSystem {
             locked: RefCell::new(Availability::Available(false)),
             running: RefCell::new(Availability::Available(Vec::new())),
             last_used: RefCell::new(Availability::Available(Vec::new())),
+            focus_session: RefCell::new(Availability::unavailable("a fake")),
             keys: RefCell::new(Availability::Available(Keys::NONE)),
             source: RefCell::new(Source::Unknown("a fake".to_owned())),
             guesses: Cell::default(),
@@ -325,6 +327,10 @@ impl Session for FakeSystem {
 
     fn last_used(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
         those_of(&self.last_used.borrow(), apps)
+    }
+
+    fn focus_session(&self) -> Availability<bool> {
+        self.focus_session.borrow().clone()
     }
 }
 

@@ -37,6 +37,7 @@ mod surroundings;
 mod web_app;
 #[cfg(windows)]
 mod windows;
+mod zone;
 
 use viareto_core::feature::Platform;
 #[cfg(not(target_os = "linux"))]
@@ -50,12 +51,19 @@ pub use linux::{
 #[cfg(target_os = "macos")]
 pub use macos::{LoginItem, Registrar, System, came_forward, copies, role_changes, watch_front};
 #[cfg(windows)]
-pub use windows::{LoginItem, Registrar, System, copies, role_changes, watch_front};
+pub use windows::{
+    LoginItem, Registrar, System, copies, role_changes, watch_focus_sessions, watch_front,
+};
 
 pub use files::Disk;
 pub use network::Web;
 pub use role::RoleChanges;
 pub use surroundings::Surroundings;
+
+/// Tells whether a focus session is on, now and whenever that changes. Only
+/// Windows has them.
+#[cfg(not(windows))]
+pub fn watch_focus_sessions(_: impl Fn(bool) + Send + 'static) {}
 
 /// The right to bring a window to the front that came with the click. Only a
 /// Linux desktop hands it over with the start of the program.

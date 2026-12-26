@@ -4,7 +4,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::{Accepts, Choice, Content, Dialog, Items, Key, Modifier, Shortcut, Surface, Table};
+use crate::{
+    Accepts, Choice, Content, Dialog, Items, Key, Modifier, Shortcut, Surface, Table, Time,
+};
 
 /// The number of one description. No two descriptions of a running program
 /// have the same one, not even those of a window that closed and opened again.
@@ -53,6 +55,8 @@ pub enum Change {
     Chosen(Key),
     /// The whole text of a field.
     Typed(String),
+    /// The time of day in a field for one.
+    Timed(Time),
     /// `None` when the user emptied the field.
     Recorded(Option<Shortcut>),
     /// The selected items of a list.
@@ -193,6 +197,7 @@ fn fits(accepts: Accepts<'_>, change: &Change) -> bool {
         | (Accepts::Switch, Change::Switched(_))
         | (Accepts::Text, Change::Typed(_))
         | (Accepts::Shortcut, Change::Recorded(_)) => true,
+        (Accepts::Time, Change::Timed(time)) => time.hour < 24 && time.minute < 60,
         (Accepts::Choice(options), Change::Chosen(key)) => offers(options, key),
         (Accepts::Files, Change::Files(files)) => !files.is_empty(),
         (Accepts::Items(items), change) => fits_items(items, change),

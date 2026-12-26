@@ -22,6 +22,7 @@ pub mod history;
 pub mod link;
 pub mod links;
 pub mod memory;
+pub mod modes;
 pub mod named;
 pub mod ports;
 pub mod request;

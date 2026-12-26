@@ -1,5 +1,8 @@
+use std::time::UNIX_EPOCH;
+
 use super::*;
 use crate::named::NotFound;
+use crate::ports::Utc;
 use crate::ports::fake::{FakeSystem, app, browser, profile};
 use crate::request::{Channel, Request};
 use crate::target::{Family, ProfilesUnknown};
@@ -155,6 +158,11 @@ fn a_command_that_is_not_clear_is_refused() {
             "viareto:open?url=https://example.com/?a=1&b=2".to_owned(),
             Refusal::UnknownParameter("b".to_owned()),
         ),
+        // A page does not choose the mode, not even for its own link.
+        (
+            page("&mode=work"),
+            Refusal::UnknownParameter("mode".to_owned()),
+        ),
         (
             "viareto:open?url=https://example.com/#top".to_owned(),
             Refusal::Fragment,
@@ -178,6 +186,8 @@ fn a_page_cannot_do_more_than_open_links() {
     for text in [
         "viareto:run?program=/bin/sh",
         "viareto:set?primary=firefox",
+        "viareto:mode?name=work",
+        "viareto:mode/set?name=work",
         "viareto:settings",
         "viareto://admin@open:80?url=https://example.com/",
         "viareto:open/../start",
@@ -407,8 +417,10 @@ fn a_request_goes_where_the_command_says() {
     let system = system();
     let rules = crate::rules::Rules::compile(&[]);
     let settings = Settings::default();
+    let now = settings.in_force(UNIX_EPOCH, &Utc);
     let router = crate::route::Router {
         settings: &settings,
+        now: &now,
         rules: &rules,
         ports: system.ports(),
         platform: Platform::Macos,

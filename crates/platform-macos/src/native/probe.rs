@@ -30,7 +30,9 @@ use objc2_foundation::{
     NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange,
     NSRect, NSRunLoop, NSSize, NSString, NSURL, NSUserActivity,
 };
-use viareto_ui_model::{Dialog, Icon, Key, Modifier, Notice, Shortcut, Signal, Surface, Taken};
+use viareto_ui_model::{
+    Dialog, Icon, Key, Modifier, Notice, Shortcut, Signal, Surface, Taken, Time,
+};
 
 use super::{controls, flags, images, list, menu, notices, table, text, with};
 
@@ -496,6 +498,13 @@ impl Probe {
         }
         // SAFETY: the action and its target are the ones of the control.
         unsafe { popup.sendAction_to(popup.action(), popup.target().as_deref()) }
+    }
+
+    /// Sets the time in a field for one.
+    pub fn set_time(&self, surface: Surface, key: &str, time: Time) -> bool {
+        let view = self.view(surface, key);
+        let picker = view.as_ref().and_then(|view| view.downcast_ref());
+        picker.is_some_and(|picker| controls::pick_time(picker, time))
     }
 
     /// Gives the control the focus.
@@ -1029,6 +1038,11 @@ fn read(view: &NSView, lines: &mut Vec<String>) {
         let chosen = popup.titleOfSelectedItem();
         let chosen = chosen.map(|title| title.to_string()).unwrap_or_default();
         lines.push(format!("{label} = {chosen}{end}"));
+        return;
+    }
+    if let Some(picker) = view.downcast_ref() {
+        let Time { hour, minute } = controls::shown_time(picker);
+        lines.push(format!("{label} = {hour:02}:{minute:02}{end}"));
         return;
     }
     if let Some(button) = view.downcast_ref::<NSButton>() {

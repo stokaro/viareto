@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::time::SystemTime;
 
 use viareto_core::event::{Event, EventKind, Stage};
+use viareto_core::modes::Why;
 use viareto_core::ports::Calendar;
 use viareto_core::request::{Channel, Confidence, RequestId, Source};
 use viareto_ui_model::{
@@ -330,6 +331,15 @@ fn tell(event: EventKind) -> Told {
             link: Some(link.to_string()),
             ..told(Filter::Received, "Received", origin(channel, &source))
         },
+        EventKind::InMode { name, why } => {
+            let why = match why {
+                Why::Nothing => "",
+                Why::Chosen => ", as you chose",
+                Why::Schedule => ", by its schedule",
+                Why::Focus => ", while the Focus is on",
+            };
+            told(Filter::Decided, "Mode", format!("{name}{why}"))
+        }
         EventKind::Changed {
             stage,
             before,

@@ -12,7 +12,7 @@ use crate::{
     Control, Dialog, Entry, FileDialog, FileKind, FileUse, Form, Group, Held, Icon, Item, Items,
     Key, KeyName, Modifier, Page, Picker, PickerAction, PickerEntry, Record, Recorder, Reorder,
     Room, Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface, Symbol, Table, TextField,
-    TextKind, Tone, Tray, Waiting, WaitingLink,
+    TextKind, Time, Tone, Tray, Waiting, WaitingLink,
 };
 
 /// The sample of a surface.
@@ -121,7 +121,67 @@ pub fn dialogs() -> Vec<(Surface, Dialog)> {
                 ],
             }),
         ),
+        (Surface::Settings, Dialog::Sheet(mode_sheet())),
     ]
+}
+
+/// The sheet for one mode, with a schedule of its own.
+fn mode_sheet() -> Sheet {
+    let mut browsers = destinations();
+    browsers.insert(0, Choice::new("same", "As in the mode Default"));
+    let days = options(&[
+        ("work-days", "Monday to Friday"),
+        ("weekend", "Saturday and Sunday"),
+        ("every-day", "Every day"),
+        ("some-days", "Some days"),
+    ]);
+    let time = |key: &str, label: &str, hour, minute| {
+        Row::new(key, label, Control::Time(Time { hour, minute }))
+    };
+    let add = Button::new("mode-add-period", "Add a Time").icon(symbol(Symbol::Add));
+    Sheet {
+        title: "Edit Mode".into(),
+        sections: vec![
+            Section::new(vec![
+                text("mode-name", "Name", "Work", "Work", TextKind::Line),
+                choice(
+                    "mode-primary",
+                    "Primary browser",
+                    browsers.clone(),
+                    "chrome:work",
+                )
+                .help("Opens every link that no rule handles."),
+                choice("mode-alternative", "Alternative browser", browsers, "same")
+                    .help("Opens the link while you hold the key for it."),
+            ]),
+            Section::new(vec![
+                choice("mode-period/0/days", "Days", days, "work-days"),
+                time("mode-period/0/from", "From", 9, 0),
+                time("mode-period/0/to", "To", 17, 30),
+                Row::new(
+                    "mode-period/0/this",
+                    "This time",
+                    Control::Buttons(vec![Button::new("mode-period/0/remove", "Remove")]),
+                ),
+            ])
+            .title("Schedule"),
+            Section::new(vec![
+                Row::new(
+                    "mode-schedule-add",
+                    "Another time",
+                    Control::Buttons(vec![add]),
+                )
+                .help(
+                    "At these times the mode is in force by itself, unless you switch to \
+                     another one.",
+                ),
+            ]),
+        ],
+        buttons: vec![
+            Button::new("cancel", "Cancel").role(ButtonRole::Cancel),
+            Button::new("mode-save", "Save").role(ButtonRole::Default),
+        ],
+    }
 }
 
 fn import_preview() -> Sheet {
@@ -254,6 +314,24 @@ fn tray() -> Tray {
             .alternate(Modifier::Alt, "Start Chrome, Work")
             .into(),
         browser("primary/prompt", "Ask Every Time", symbol(Symbol::Ask), '3').into(),
+        Entry::Separator,
+        Entry::Heading("Safari until 14:30, 25 minutes left".into()),
+        Command::new("while/more", "30 More Minutes").into(),
+        Command::new("while/end", "End Now").into(),
+        Entry::Separator,
+        Entry::Submenu(Submenu {
+            label: "Mode: Work".into(),
+            icon: None,
+            enabled: true,
+            entries: vec![
+                Command::new("mode/default", "Default")
+                    .checked(false)
+                    .into(),
+                Command::new("mode/work", "Work").checked(true).into(),
+                Entry::Separator,
+                Entry::Heading("By schedule until 17:30, then Default".into()),
+            ],
+        }),
         Entry::Separator,
         Command::new("open-copied", "Open Copied Link")
             .shortcut(command('v'))
@@ -482,6 +560,7 @@ fn settings() -> Form {
             links().icon(symbol(Symbol::Link)),
             apps().icon(symbol(Symbol::App)),
             rules().icon(symbol(Symbol::Rule)),
+            modes().icon(symbol(Symbol::Mode)),
             shortcuts().icon(symbol(Symbol::Keyboard)),
             diagnostics().icon(symbol(Symbol::Diagnostics)),
             advanced().icon(symbol(Symbol::Advanced)),
@@ -833,6 +912,48 @@ fn rules() -> Page {
     )
 }
 
+fn modes() -> Page {
+    let now = [("mode/default", "Default"), ("mode/work", "Work")];
+    let edit = |key: &str| vec![Command::new(Key::from(key).part("edit"), "Edit…").into()];
+    let mut work = Item::new("own-mode:work", "Work");
+    work.detail = Some("Chrome, Work · Monday to Friday, 09:00 to 17:30".into());
+    work.icon = Some(app("chrome"));
+    work.badge = Some(Badge::Initials("W".into()));
+    work.menu = edit("own-mode:work");
+    let mut home = Item::new("own-mode:home", "Home");
+    home.detail = Some("Vivaldi".into());
+    home.icon = Some(symbol(Symbol::Mode));
+    home.problem = Some("Vivaldi is not installed.".into());
+    home.menu = edit("own-mode:home");
+    let list = Items {
+        items: vec![work, home],
+        selected: vec!["own-mode:work".into()],
+        empty: "With modes, each has browsers of its own.".into(),
+        remove: Some("Delete".into()),
+        reorder: Some(Reorder {
+            up: "Move Up".into(),
+            down: "Move Down".into(),
+        }),
+        buttons: vec![
+            Button::new("mode-add", "Add…").icon(symbol(Symbol::Add)),
+            Button::new("mode-edit", "Edit…").icon(symbol(Symbol::Edit)),
+        ],
+    };
+    Page::new(
+        "modes",
+        "Modes",
+        vec![
+            Section::new(vec![
+                choice("mode", "Mode in force", options(&now), "mode/work")
+                    .help("By schedule until 17:30, then Default."),
+            ]),
+            Section::new(vec![Row::new("mode-list", "Modes", Control::Items(list))])
+                .title("Modes")
+                .note("When the times of two modes overlap, the upper one counts."),
+        ],
+    )
+}
+
 fn shortcuts() -> Page {
     let open = Shortcut::new(&[Modifier::Control, Modifier::Alt], KeyName::Place("KeyO"));
     Page::new(
@@ -851,6 +972,7 @@ fn shortcuts() -> Page {
                 Some(open),
             )
             .problem("Another shortcut of Viareto uses these keys."),
+            recorder("key-next-mode", "Switch to the next mode", None),
         ])],
     )
 }
@@ -1151,6 +1273,12 @@ fn rule_editor() -> Form {
             .title("Exceptions")
             .note("A link that matches an exception goes past this rule."),
             Section::new(vec![
+                switch("in-mode/default", "Default", false),
+                switch("in-mode/work", "Work", true).enabled(false),
+            ])
+            .title("Modes")
+            .note("The rule applies only in the modes that are on."),
+            Section::new(vec![
                 switch("background", "Open in the background", false),
                 switch("new-window", "Open in a new window", false),
                 choice("position", "Order", options(&positions), "after"),
@@ -1346,6 +1474,12 @@ fn log() -> Table {
             "Received",
             "https://go.example/a?utm_source=mail",
             "from Chat Example",
+            Tone::Plain,
+        ),
+        (
+            "Mode",
+            "https://go.example/a?utm_source=mail",
+            "Work, by its schedule",
             Tone::Plain,
         ),
         (

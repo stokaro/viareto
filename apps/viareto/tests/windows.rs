@@ -33,7 +33,9 @@ mod mac {
     use viareto_core::feature::Platform;
     use viareto_core::memory::Memory;
     use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app};
-    use viareto_core::ports::{Availability, DefaultBrowser, ScriptEngine as _};
+    use viareto_core::ports::{
+        Availability, Calendar as _, DefaultBrowser, ScriptEngine as _, Utc,
+    };
     use viareto_core::request::Keys;
     use viareto_core::rules::{Join, Matcher, MatcherKind, Rule, SourceMatch};
     use viareto_core::settings::{Settings, Use, write};
@@ -42,7 +44,7 @@ mod mac {
     use viareto_platform_macos::probe::{Probe, press_for_real};
     use viareto_script::Scripts;
     use viareto_ui_model::{
-        Arrived, KeyName, Modifier, Sender, Shell as _, Shortcut, Signal, Surface, Taken,
+        Arrived, KeyName, Modifier, Sender, Shell as _, Shortcut, Signal, Surface, Taken, Time,
     };
 
     use crate::app::{App, Effect, Message};
@@ -113,7 +115,7 @@ mod mac {
             memory.write(&store).expect("the memory is saved");
             self.calendar = calendar();
             let calendar = Box::new(self.calendar.clone());
-            self.app = App::new(store, calendar, Platform::Macos);
+            self.app = App::new(store, calendar, Box::new(Utc), Platform::Macos);
             self.signals.borrow_mut().push_back(Signal::Started);
             self.go();
         }
@@ -154,6 +156,8 @@ mod mac {
                             surroundings: &self.system,
                             trials: &self.system,
                             platform: Platform::Macos,
+                            now: self.calendar.now(),
+                            zone: &Utc,
                             listener: &events,
                         };
                         outcomes.push(run(job, desk));
@@ -164,7 +168,11 @@ mod mac {
                     Effect::Notify(notice) => MacShell.notify(&notice),
                     Effect::Withdraw(notice) => MacShell.withdraw(&notice),
                     // Nothing changes behind the back of these tests.
-                    Effect::Wake | Effect::Gather | Effect::Tidy(_) | Effect::AskDesktop(_) => {}
+                    Effect::Wake
+                    | Effect::Gather
+                    | Effect::Tick(..)
+                    | Effect::Tidy(_)
+                    | Effect::AskDesktop(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),
@@ -287,6 +295,37 @@ mod mac {
         assert!(bench.lines().is_empty());
         bench.open();
         assert_eq!(bench.probe.read(SETTINGS).0, "Browsers");
+    }
+
+    fn a_mode_is_added_and_used(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        let in_menu = |bench: &Bench| {
+            let mut menu = bench.probe.menu().into_iter();
+            menu.any(|line| line.contains("Mode: "))
+        };
+        assert!(!in_menu(bench));
+        bench.open();
+        bench.page("modes");
+        bench.press("mode-add");
+        assert!(bench.probe.focus(SETTINGS, "mode-name"));
+        bench.probe.write(SETTINGS, "Work");
+        bench.go();
+        assert!(bench.probe.select(SETTINGS, "mode-primary", "Firefox"));
+        bench.go();
+        bench.press("mode-add-period");
+        let from = Time {
+            hour: 9,
+            minute: 45,
+        };
+        assert!(bench.probe.set_time(SETTINGS, "mode-period/0/from", from));
+        bench.go();
+        bench.press("mode-save");
+        let settings = bench.app.settings();
+        let mode = settings.modes.first().expect("the mode is there");
+        assert_eq!(mode.name, "Work");
+        assert_eq!(mode.primary, Some(Target::browser("firefox")));
+        assert_eq!(mode.schedule[0].from.to_string(), "09:45");
+        assert!(in_menu(bench), "{:#?}", bench.probe.menu());
     }
 
     fn a_browser_is_chosen_among_several(bench: &mut Bench) {
@@ -1222,6 +1261,20 @@ mod mac {
             }
         }
 
+        bench.page("modes");
+        bench.press("mode-add");
+        bench.probe.focus(SETTINGS, "mode-name");
+        bench.probe.write(SETTINGS, "Work");
+        bench.go();
+        bench
+            .probe
+            .select(SETTINGS, "mode-primary", "Chrome (Work)");
+        bench.go();
+        bench.press("mode-add-period");
+        shoot(bench, SETTINGS, &folder.join("settings"), "mode");
+        bench.press("mode-save");
+        shoot(bench, SETTINGS, &folder.join("settings"), "modes");
+
         bench.page("browsers");
         for (key, place) in [
             ("primary", "The running browser"),
@@ -1336,7 +1389,7 @@ mod mac {
         let file = Path::new("/Users/me/Rules.viareto-rules");
         bench.restart(|settings| settings.rules = rules()[2..3].to_vec());
         add_apps(&bench.system);
-        let content = viareto_core::rules::file::write(&imported(), Some(Platform::Windows));
+        let content = viareto_core::rules::file::write(&imported(), &[], Some(Platform::Windows));
         let mut files = bench.system.files.borrow_mut();
         files.insert(file.to_owned(), content);
         drop(files);
@@ -1530,7 +1583,12 @@ mod mac {
             signals,
             system: system(),
             calendar: calendar(),
-            app: App::new(FakeStore::default(), Box::new(calendar()), Platform::Macos),
+            app: App::new(
+                FakeStore::default(),
+                Box::new(calendar()),
+                Box::new(Utc),
+                Platform::Macos,
+            ),
             claims: 0,
             given: Vec::new(),
         };
@@ -1555,6 +1613,7 @@ mod mac {
                 "waiting_links_go_to_different_browsers",
                 waiting_links_go_to_different_browsers,
             ),
+            ("a_mode_is_added_and_used", a_mode_is_added_and_used),
             (
                 "a_browser_is_chosen_among_several",
                 a_browser_is_chosen_among_several,

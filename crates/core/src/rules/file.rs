@@ -7,12 +7,13 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{Rule, RuleProblem, fresh_id};
 use crate::feature::Platform;
 use crate::link::Link;
+use crate::modes::{self, DEFAULT, Mode};
 use crate::target::Target;
 
 /// The ending of the file's name, without the dot.
@@ -45,21 +46,38 @@ pub const MOST_RULES: usize = 1000;
 /// The field that names the format, and what it says.
 const FORMAT: (&str, &str) = ("format", "viareto-rules");
 
-/// The content of a file with these rules. It names the platform, because the
-/// identities of browsers and apps differ between platforms.
-pub fn write(rules: &[Rule], platform: Option<Platform>) -> Vec<u8> {
+/// A mode that a rule of the file is limited to. Its browsers and its schedule
+/// stay out, because they are no part of the rules.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+/// The content of a file with these rules, and the names of the modes that
+/// they are limited to. It names the platform, because the identities of
+/// browsers and apps differ between platforms.
+pub fn write(rules: &[Rule], modes: &[Mode], platform: Option<Platform>) -> Vec<u8> {
     #[derive(Serialize)]
     struct File<'a> {
         format: &'static str,
         version: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         platform: Option<&'static str>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        modes: Vec<Named>,
         rules: &'a [Rule],
     }
+    let is_used = |mode: &&Mode| rules.iter().any(|rule| rule.modes.contains(&mode.id));
+    let named = |mode: &Mode| Named {
+        id: mode.id.clone(),
+        name: mode.name.clone(),
+    };
     let file = File {
         format: FORMAT.1,
         version: VERSION,
         platform: platform.map(Platform::key),
+        modes: modes.iter().filter(is_used).map(named).collect(),
         rules,
     };
     let mut content =
@@ -117,6 +135,8 @@ pub struct Import {
     /// does not know is off too, and never matches.
     pub rules: Vec<Rule>,
     pub refused: Vec<Refused>,
+    /// The modes that the file names.
+    pub modes: Vec<Named>,
     /// The platform the file comes from, if it names one.
     pub platform: Option<Platform>,
 }
@@ -147,12 +167,15 @@ pub fn read(content: &[u8]) -> Result<Import, FileProblem> {
     if entries.len() > MOST_RULES {
         return Err(FileProblem::TooMany(entries.len()));
     }
+    let modes = fields.remove("modes").unwrap_or_default();
     let mut import = Import {
         platform,
+        // A rule that needs one that is not here is refused below.
+        modes: serde_json::from_value(modes).unwrap_or_default(),
         ..Import::default()
     };
     for (index, entry) in entries.into_iter().enumerate() {
-        match rule(entry, index) {
+        match rule(entry, index, &import.modes) {
             Ok(rule) => import.rules.push(rule),
             Err(refused) => import.refused.push(refused),
         }
@@ -167,7 +190,7 @@ fn platform(fields: &Map<String, Value>) -> Option<Platform> {
         .find(|platform| platform.key() == key)
 }
 
-fn rule(mut entry: Value, index: usize) -> Result<Rule, Refused> {
+fn rule(mut entry: Value, index: usize, modes: &[Named]) -> Result<Rule, Refused> {
     let name = entry
         .get("name")
         .and_then(Value::as_str)
@@ -193,6 +216,10 @@ fn rule(mut entry: Value, index: usize) -> Result<Rule, Refused> {
         let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
         return Err(refused(problems.join("; ")));
     }
+    let is_known = |id: &String| id == DEFAULT || modes.iter().any(|mode| mode.id == *id);
+    if !rule.modes.iter().all(is_known) {
+        return Err(refused("the file does not say what its mode is".to_owned()));
+    }
     if !later.is_empty() {
         rule.enabled = false;
     }
@@ -201,6 +228,40 @@ fn rule(mut entry: Value, index: usize) -> Result<Rule, Refused> {
         rule.enabled = false;
     }
     Ok(rule)
+}
+
+impl Import {
+    /// Limits the rules to the modes of this user that have the same names,
+    /// whatever their identities are. Returns the modes that are missing here.
+    /// They have the browsers of the default mode until the user gives them
+    /// others.
+    #[must_use]
+    pub fn settle(&mut self, own: &[Mode]) -> Vec<Mode> {
+        let mut all = own.to_vec();
+        for rule in &mut self.rules {
+            for id in rule.modes.iter_mut().filter(|id| *id != DEFAULT) {
+                let mut named = self.modes.iter();
+                let Some(wanted) = named.find(|mode| mode.id == *id) else {
+                    continue;
+                };
+                let name = wanted.name.trim();
+                let same = |mode: &&Mode| mode.name.trim().to_lowercase() == name.to_lowercase();
+                *id = match all.iter().find(same) {
+                    Some(mode) => mode.id.clone(),
+                    None => {
+                        all.push(Mode {
+                            id: modes::fresh_id(&all),
+                            name: name.to_owned(),
+                            ..Mode::default()
+                        });
+                        all[all.len() - 1].id.clone()
+                    }
+                };
+            }
+        }
+        self.modes.clear();
+        all.split_off(own.len())
+    }
 }
 
 /// Whether one of the rules does the same under the same name already. Its
@@ -281,7 +342,7 @@ mod tests {
         full.extra.insert("later".to_owned(), json!([1]));
         let rules = [full, rule("Home", "home.example")];
 
-        let import = read(&write(&rules, Some(Platform::Macos))).unwrap();
+        let import = read(&write(&rules, &[], Some(Platform::Macos))).unwrap();
         assert_eq!(import.platform, Some(Platform::Macos));
         assert_eq!(import.refused, []);
         let mut added = Vec::new();
@@ -311,7 +372,7 @@ mod tests {
         known.enabled = false;
         // The same name with another condition is another rule.
         let other = rule("Work", "other.example");
-        let import = read(&write(&[known, other.clone(), other], None)).unwrap();
+        let import = read(&write(&[known, other.clone(), other], &[], None)).unwrap();
         assert_eq!(add(&mut rules, import.rules), 1);
         assert_eq!(rules.len(), 2);
         assert_eq!(rules[0], rule("Work", "work.example"));
@@ -328,12 +389,50 @@ mod tests {
             confirmed: true,
             extra: Extra::new(),
         });
-        let import = read(&write(&[runs], None)).unwrap();
+        let import = read(&write(&[runs], &[], None)).unwrap();
         assert!(!import.rules[0].enabled);
         assert!(matches!(
             &import.rules[0].target,
             Target::Automation(automation) if !automation.confirmed
         ));
+    }
+
+    #[test]
+    fn a_rule_finds_its_modes_by_their_names() {
+        let mode = |id: &str, name: &str| Mode {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            primary: Some(Target::browser("firefox")),
+            ..Mode::default()
+        };
+        let mut limited = rule("Work", "work.example");
+        limited.modes = ["mode-1", "default", "mode-2"].map(str::to_owned).to_vec();
+        let own = [
+            mode("mode-1", "Work"),
+            mode("mode-2", "Night"),
+            mode("mode-3", "Unused"),
+        ];
+        let content = write(&[limited.clone(), limited], &own, None);
+        let mut import = read(&content).unwrap();
+        let names: Vec<&str> = import.modes.iter().map(|mode| &*mode.name).collect();
+        assert_eq!(names, ["Work", "Night"]);
+
+        let new = import.settle(&[mode("mode-1", "Night"), mode("mode-5", "work ")]);
+        assert_eq!(new, []);
+        for rule in &import.rules {
+            assert_eq!(rule.modes, ["mode-5", "default", "mode-1"]);
+        }
+        let mut import = read(&content).unwrap();
+        let new = import.settle(&[mode("mode-1", "Night")]);
+        assert_eq!(new.len(), 1);
+        assert_eq!((&*new[0].id, &*new[0].name), ("mode-2", "Work"));
+        assert_eq!(new[0].primary, None);
+        assert_eq!(import.rules[1].modes, ["mode-2", "default", "mode-1"]);
+
+        let mut value: Value = serde_json::from_slice(&content).unwrap();
+        value["modes"] = json!([{ "id": "mode-1", "name": "Work" }]);
+        let import = read(value.to_string().as_bytes()).unwrap();
+        assert_eq!((import.rules.len(), import.refused.len()), (0, 2));
     }
 
     #[test]
@@ -381,7 +480,7 @@ mod tests {
         assert_eq!(import.rules.len(), 3);
         assert!(import.rules.iter().all(|rule| !rule.enabled));
         // Another export has all of it, for the version that knows it.
-        let written = read(&write(&import.rules, None)).unwrap();
+        let written = read(&write(&import.rules, &[], None)).unwrap();
         assert_eq!(written.rules, import.rules);
         for (rule, entry) in import.rules.iter().zip(entries.as_array().unwrap()) {
             let rule = serde_json::to_value(rule).unwrap();

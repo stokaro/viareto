@@ -9,7 +9,9 @@ use objc2_app_kit::{
     NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize};
-use viareto_ui_model::{Button, Control, Items, Key, Row, Section, TextField, TextKind, Tone};
+use viareto_ui_model::{
+    Button, Control, Items, Key, Row, Section, TextField, TextKind, Time, Tone,
+};
 
 use super::controls::{self, Late, button, column, control, find, heading, label, note, row};
 use super::text;
@@ -50,6 +52,7 @@ pub fn forget(row: &mut Row) {
         Control::Switch(on) => *on = false,
         Control::Choice { chosen, .. } => *chosen = None,
         Control::Text(TextField { text, .. }) => text.clear(),
+        Control::Time(time) => *time = Time::default(),
         Control::Value { text, tone, .. } => {
             text.clear();
             *tone = Tone::Plain;
