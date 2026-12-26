@@ -50,11 +50,16 @@ export class Chromium {
     }
     this.page?.socket.close();
     this.page = await soon(() => Connection.open(made.webSocketDebuggerUrl));
+    await this.page.send("Page.bringToFront");
     await soon(async () => {
       if ((await this.run("document.title")) !== "links") {
         throw new Error("the page is not there");
       }
     });
+    // A click on a page that has not been drawn yet goes nowhere.
+    const drawn = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))";
+    await this.page.send("Runtime.evaluate", { expression: drawn, awaitPromise: true });
+    await this.run("addEventListener('pointerdown', () => (window.hasClick = true), true)");
   }
 
   async tabs() {
@@ -66,7 +71,19 @@ export class Chromium {
     return result.value;
   }
 
-  async click(id, { button = 0, key } = {}) {
+  async click(id, options) {
+    await this.#press(id, options);
+    await sleep(400);
+    // The page is there and has seen nothing, so the click was too early.
+    if ((await this.run("window.hasClick").catch(() => true)) === undefined) {
+      const isHere = (await this.run("document.title").catch(() => "")) === "links";
+      if (isHere) {
+        await this.#press(id, options);
+      }
+    }
+  }
+
+  async #press(id, { button = 0, key } = {}) {
     const [x, y] = await this.run(`(() => {
       const box = document.getElementById("${id}").getBoundingClientRect();
       return [box.x + 20, box.y + box.height / 2];
