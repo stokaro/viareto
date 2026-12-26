@@ -236,6 +236,22 @@ impl Probe {
         is_open
     }
 
+    /// Takes what the lists of a field for a time show.
+    pub fn accept_time(&self) -> bool {
+        let button = self.anywhere(|seen| seen.key == "AcceptButton");
+        button.is_some_and(|button| Self::use_it(&button))
+    }
+
+    // TRIAL
+    pub fn tell(&self) {
+        let mut waiting = self.reader.windows().unwrap_or_default();
+        while let Some(seen) = waiting.pop() {
+            eprintln!("  {} '{}' '{}' {}", seen.kind.0, seen.name, seen.key, seen.is_enabled);
+            waiting.extend(self.reader.children(&seen));
+        }
+        eprintln!("  focus: {:?}", self.focused());
+    }
+
     /// The first element of all windows for which this is so. A menu and a
     /// list of options need a moment to open.
     fn anywhere(&self, is_it: impl Fn(&Seen) -> bool) -> Option<Seen> {

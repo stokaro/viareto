@@ -2,7 +2,7 @@
 
 Written by `cargo xtask notices-sync` with cargo-about 0.9.3. Do not edit it, see [README.md](README.md).
 
-These 285 crates take part in a build or a test of Viareto for at least one of the targets in `release/targets.json`. A package contains only a part of them. "Offers" is what the manifest of the crate says, "Used" is what Viareto takes of it. The numbers lead to the texts that the crate carries, which can include the license that Viareto does not use and the licenses of code from others.
+These 287 crates take part in a build or a test of Viareto for at least one of the targets in `release/targets.json`. A package contains only a part of them. "Offers" is what the manifest of the crate says, "Used" is what Viareto takes of it. The numbers lead to the texts that the crate carries, which can include the license that Viareto does not use and the licenses of code from others.
 
 | Crate | Version | Offers | Used | Texts |
 | --- | --- | --- | --- | --- |
@@ -124,6 +124,8 @@ These 285 crates take part in a build or a test of Viareto for at least one of t
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT | MIT | [6](#text-6), [63](#text-63) |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [64](#text-64) |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| jiff | 1.1.1 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
+| jiff-core | 1.1.1 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
 | jobserver | 0.1.36 | MIT OR Apache-2.0 | MIT | [6](#text-6), [23](#text-23) |
 | ksni | 0.3.9 | Unlicense | Unlicense | [3](#text-3) |
 | libadwaita | 0.9.2 | MIT | MIT | [5](#text-5) |
@@ -294,7 +296,7 @@ These 285 crates take part in a build or a test of Viareto for at least one of t
 
 ## Text 1
 
-From aho-corasick 1.1.5 `COPYING`, memchr 2.8.4 `COPYING`.
+From aho-corasick 1.1.5 `COPYING`, jiff 1.1.1 `COPYING`, jiff-core 1.1.1 `COPYING`, memchr 2.8.4 `COPYING`.
 
 ````text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -304,7 +306,7 @@ You may use this code under the terms of either license.
 
 ## Text 2
 
-From aho-corasick 1.1.5 `LICENSE-MIT`, memchr 2.8.4 `LICENSE-MIT`.
+From aho-corasick 1.1.5 `LICENSE-MIT`, jiff 1.1.1 `LICENSE-MIT`, jiff-core 1.1.1 `LICENSE-MIT`, memchr 2.8.4 `LICENSE-MIT`.
 
 ````text
 The MIT License (MIT)
@@ -332,7 +334,7 @@ THE SOFTWARE.
 
 ## Text 3
 
-From aho-corasick 1.1.5 `UNLICENSE`, ksni 0.3.9 `UNLICENSE`, memchr 2.8.4 `UNLICENSE`.
+From aho-corasick 1.1.5 `UNLICENSE`, jiff 1.1.1 `UNLICENSE`, jiff-core 1.1.1 `UNLICENSE`, ksni 0.3.9 `UNLICENSE`, memchr 2.8.4 `UNLICENSE`.
 
 ````text
 This is free and unencumbered software released into the public domain.

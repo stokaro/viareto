@@ -32,18 +32,18 @@ function Active { if ($manager) { try { "    active: $($manager.IsFocusActive)" 
 function Press-Like($like) { $kinds = New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Button); foreach ($w in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { foreach ($b in $w.FindAll($Scope::Descendants, $kinds)) { if ($b.Current.Name -match $like) { Write-Host "  pressing '$($b.Current.Name)' in '$($w.Current.Name)'"; Use $b | Out-Host; return } } }; Write-Host "  no button like $like" }
 function Tree { foreach ($w in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { $n = ""; try { $n = (Get-Process -Id $w.Current.ProcessId).ProcessName } catch {}; if ($n -match "ShellExperienceHost|ShellHost|Time") { "  of ${n}:"; All-Of $w "    " | Select-Object -First 120 } } }
 Active
-"== an app starts it"; if ($manager) { try { $s = $manager.TryStartFocusSession(); "    '$($s.Id)'" } catch { "    $($_.Exception.Message)" } }; Start-Sleep 2; Active
-"== do not disturb alone"; Press-Center; Start-Sleep 5; Screen "center"; Tree
-Press-Like "not disturb"; Start-Sleep 3; Active; Press-Like "not disturb"; Start-Sleep 3
-"== from the calendar"; Press-Like "^Focus|Start focus"; Start-Sleep 6; Screen "session"; Active; Tree; Mode; Send two
-if ($manager -and $manager.IsFocusActive) {
+Press-Center; Start-Sleep 5; Screen "center"
+$b = $A::RootElement.FindFirst($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)
+"== from the calendar"; Press-At 959 683 "Focus"; Start-Sleep 6; Screen "session"; Mode; Send two
+if ((& $cli mode) -match "Work") {
   "== Viareto starts again during the session"; Quit; $app = Start-Process "$folder\viareto.exe" -ArgumentList "--resident" -PassThru -RedirectStandardError $err; Start-Sleep 5; Mode; Send two
   "== switched by hand"; & $cli mode set home | Out-Null; Mode; Send three; & $cli mode set work | Out-Null
-  "== it ends"; Press-Center; Start-Sleep 5; Press-Like "End session|Stop focus|End focus|^End"; Start-Sleep 5; Screen "ended"; Active; Mode
+  "== it ends"; Press-Center; Start-Sleep 5; Screen "center2"; Press-At 959 683 "End session"; Start-Sleep 5; Screen "ended"; Mode
 }
 Get-Process WindowsTerminal, wsl -ErrorAction SilentlyContinue | Stop-Process -Force
 "== the windows"; Get-Process Time -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.ProcessName)" }
 Start-Process "$folder\viareto.exe"; Start-Sleep 5; Click-On "Modes"; Start-Sleep 2; Screen "modes"
 Click-On "Home"; Start-Sleep 1; Click-On ("Edit" + [char]0x2026); Start-Sleep 2; Screen "mode"
+"  the switch is there: $([bool]$A::RootElement.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, "Use it during a focus session")))"
 Get-Content $err -ErrorAction SilentlyContinue
 Quit; $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -PassThru; Wait-End $p b

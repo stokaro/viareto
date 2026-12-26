@@ -44,7 +44,7 @@ mod mac {
     use viareto_platform_macos::probe::{Probe, press_for_real};
     use viareto_script::Scripts;
     use viareto_ui_model::{
-        Arrived, KeyName, Modifier, Sender, Shell as _, Shortcut, Signal, Surface, Taken,
+        Arrived, KeyName, Modifier, Sender, Shell as _, Shortcut, Signal, Surface, Taken, Time,
     };
 
     use crate::app::{App, Effect, Message};
@@ -295,6 +295,37 @@ mod mac {
         assert!(bench.lines().is_empty());
         bench.open();
         assert_eq!(bench.probe.read(SETTINGS).0, "Browsers");
+    }
+
+    fn a_mode_is_added_and_used(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        let in_menu = |bench: &Bench| {
+            let mut menu = bench.probe.menu().into_iter();
+            menu.any(|line| line.contains("Mode: "))
+        };
+        assert!(!in_menu(bench));
+        bench.open();
+        bench.page("modes");
+        bench.press("mode-add");
+        assert!(bench.probe.focus(SETTINGS, "mode-name"));
+        bench.probe.write(SETTINGS, "Work");
+        bench.go();
+        assert!(bench.probe.select(SETTINGS, "mode-primary", "Firefox"));
+        bench.go();
+        bench.press("mode-add-period");
+        let from = Time {
+            hour: 9,
+            minute: 45,
+        };
+        assert!(bench.probe.set_time(SETTINGS, "mode-period/0/from", from));
+        bench.go();
+        bench.press("mode-save");
+        let settings = bench.app.settings();
+        let mode = settings.modes.first().expect("the mode is there");
+        assert_eq!(mode.name, "Work");
+        assert_eq!(mode.primary, Some(Target::browser("firefox")));
+        assert_eq!(mode.schedule[0].from.to_string(), "09:45");
+        assert!(in_menu(bench), "{:#?}", bench.probe.menu());
     }
 
     fn a_browser_is_chosen_among_several(bench: &mut Bench) {
@@ -1230,6 +1261,20 @@ mod mac {
             }
         }
 
+        bench.page("modes");
+        bench.press("mode-add");
+        bench.probe.focus(SETTINGS, "mode-name");
+        bench.probe.write(SETTINGS, "Work");
+        bench.go();
+        bench
+            .probe
+            .select(SETTINGS, "mode-primary", "Chrome (Work)");
+        bench.go();
+        bench.press("mode-add-period");
+        shoot(bench, SETTINGS, &folder.join("settings"), "mode");
+        bench.press("mode-save");
+        shoot(bench, SETTINGS, &folder.join("settings"), "modes");
+
         bench.page("browsers");
         for (key, place) in [
             ("primary", "The running browser"),
@@ -1568,6 +1613,7 @@ mod mac {
                 "waiting_links_go_to_different_browsers",
                 waiting_links_go_to_different_browsers,
             ),
+            ("a_mode_is_added_and_used", a_mode_is_added_and_used),
             (
                 "a_browser_is_chosen_among_several",
                 a_browser_is_chosen_among_several,

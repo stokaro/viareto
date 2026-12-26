@@ -788,9 +788,11 @@ mod windows {
         // The hour is the first of the lists, and the arrow key goes to the
         // next one.
         assert!(bench.probe.open_time(SETTINGS, "from"));
+        bench.probe.tell();
         probe::keys(&[DOWN]);
         bench.settle();
-        probe::keys(&[RETURN]);
+        bench.probe.tell();
+        assert!(bench.probe.accept_time());
         let timed = ("from".to_owned(), Change::Timed(time(10, 5)));
         assert_eq!(bench.changes(), [timed]);
         bench.update(shown(time(10, 5)), None);
