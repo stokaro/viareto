@@ -89,6 +89,14 @@ pub enum Symbol {
 pub enum Badge {
     Picture(Icon),
     Initials(String),
+    /// Letters on a color that has a meaning of its own, such as the one of a
+    /// container in Firefox: red, green and blue.
+    Colored(String, [u8; 3]),
+}
+
+/// Whether letters on this color have to be black to be read.
+pub fn is_light([red, green, blue]: [u8; 3]) -> bool {
+    299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) > 150_000
 }
 
 /// A size by name. The shell knows what it means on its platform.

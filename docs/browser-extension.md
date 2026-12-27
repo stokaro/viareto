@@ -66,6 +66,7 @@ sequenceDiagram
 - **Private windows** keep their links.
 - **Other pages.** Any page can lead to the page of the extension that asks, with any address. The extension takes only addresses on the named sites from there, and only those of `http` and `https`.
 - **Snap and Flatpak.** Such a browser cannot start a program of the system. The page Diagnostics names it.
+- **Wayland.** A browser does not tell the extension the [token of the click](reference/platforms.md#the-token-of-a-click). When a rule decides, a browser that runs already opens the link, but on most desktops it stays behind the window with the page. After the picker it comes to the front.
 - **Safari** has no part in this. [The decision](decisions/in-browser-links.md) says why, and what was tried.
 
 ### The program

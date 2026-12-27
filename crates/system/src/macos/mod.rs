@@ -27,6 +27,7 @@ use viareto_core::target::{
 };
 
 use crate::automation;
+use crate::containers;
 use crate::found::{self, Found};
 use crate::fronts::Fronts;
 use crate::role::{Poll, RoleChanges};
@@ -580,6 +581,9 @@ impl Automations for System {
 
 impl Launcher for System {
     fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        if let Some((container, around)) = place.in_container() {
+            return containers::open(self, container, &around, links, options);
+        }
         let bundle: PathBuf = match place {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.path.clone(),
             Place::App { app, .. } => match self.find(&app.id) {

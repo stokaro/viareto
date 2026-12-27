@@ -16,7 +16,7 @@ Beside the settings there can be `viareto.lock`, which keeps two programs from w
 
 While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
-With `links.on_pages`, each installed browser gets a file that names `viareto-cli`, and Windows gets keys in the registry. [The page about the extension](browser-extension.md#the-program) has the places. The file goes when the option is turned off.
+With `links.extension`, each installed browser gets a file that names `viareto-cli`, and Windows gets keys in the registry. [The page about the extension](browser-extension.md#the-program) has the places. The file goes when the option is turned off.
 
 `viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, `browsers.json` among them, and so does their folder. The files of an application that runs stay until it ends.
 
@@ -41,7 +41,7 @@ Removing the application or its package leaves the settings, so that a later ins
   "picker": { "icon_size": "large", "layout": "row", "running_only": false },
   "tray": { "icon": "primary-browser", "hidden": false },
   "apps": { "zoom": "off", "google-meet": { "type": "browser", "browser": "com.google.Chrome" } },
-  "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false, "on_pages": false },
+  "links": { "unwrap": true, "expand": true, "expand_hosts": ["go.example.com"], "clean": true, "https": false, "extension": false },
   "clipboard": { "clean": false, "mail": false, "music": false },
   "shortcuts": {
     "menu": { "modifiers": ["control", "alt"], "key": "KeyM" },
@@ -102,7 +102,7 @@ Every field but `schema_version` can be left out. [rules.md](rules.md#conditions
 
 `apps` says where the links of a [service](rules.md#desktop-apps) open, by the service's `key` in `crates/core/src/services/table.rs`: `"app"` for its desktop app, `"off"` for no special treatment, or a destination. A service that is not listed opens in its app when that is installed.
 
-`links.on_pages` lets the browser extension [ask about links that are clicked on a page](browser-extension.md#links-that-are-clicked-on-a-page). It is off by default. The sites are not in this file: they are permissions of the extension, and each browser and each profile has its own.
+`links.extension` lets the browser extension talk to Viareto: it can [ask about links that are clicked on a page](browser-extension.md#links-that-are-clicked-on-a-page) and [open links in the containers of Firefox](browser-extension.md#the-containers-of-firefox). It is off by default. The sites and the choice of the containers are not in this file: they are permissions of the extension, and each browser and each profile has its own.
 
 `clipboard` says what happens to a link [when the user copies it](interface.md#the-clipboard): `clean` removes tracking parameters, `mail` turns a `mailto:` link into the address, and `music` turns the link of a song or an album into one for every service. All three are off by default.
 

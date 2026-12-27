@@ -8,7 +8,7 @@ use super::*;
 use crate::event::{Event, Recorder};
 use crate::held::{Held, Verdict};
 use crate::modes::Mode;
-use crate::ports::fake::{FakeSystem, Launched, app, slack};
+use crate::ports::fake::{FakeSystem, Launched, app, container, profile, slack};
 use crate::ports::{ScriptError, ScriptInput, ScriptOutput, Utc};
 use crate::request::{Channel, Confidence, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
@@ -653,6 +653,64 @@ fn a_missing_profile_opens_the_browser_without_it() {
     assert!(report.notices[0].contains("The profile Profile 9 of Chrome does not exist"));
 }
 
+/// Firefox with one profile and two containers.
+fn with_containers(bench: &Bench) {
+    let mut browsers = bench.system.browsers.borrow_mut();
+    browsers[0].profiles = vec![
+        profile("a", "default"),
+        container("a", 2, "Work", "orange"),
+        container("a", 3, "Banking", "green"),
+    ];
+}
+
+#[test]
+fn a_link_opens_in_a_container_or_in_the_profile_around_it() {
+    let mut bench = Bench::new();
+    with_containers(&bench);
+    bench.rule(
+        "work",
+        "work.example",
+        Target::profile("firefox", "a#container=2"),
+    );
+    bench.rule(
+        "gone",
+        "gone.example",
+        Target::profile("firefox", "a#container=9"),
+    );
+    // The page can come from Firefox itself.
+    let from_firefox = |link: &str| from(click(&[link]), "firefox", Confidence::Certain);
+    let report = bench.route(&from_firefox("https://work.example/"));
+    assert_eq!(report.notices, [""; 0]);
+    let report = bench.route(&click(&["https://gone.example/"]));
+    assert_eq!(
+        report.notices,
+        [
+            "The container a#container=9 of Firefox does not exist. The link opens in Firefox \
+          without it."
+        ]
+    );
+    // The extension does not answer.
+    bench.system.no_containers.set(true);
+    let report = bench.route(&click(&["https://work.example/1"]));
+    assert_eq!(
+        report.notices,
+        ["Firefox (Work) cannot be used: nobody answered. The link opens in Firefox instead."]
+    );
+    assert_eq!(
+        bench.system.opened(),
+        [
+            opened("Firefox (Work)", &["https://work.example/"]),
+            opened("Firefox", &["https://gone.example/"]),
+            opened("Firefox", &["https://work.example/1"]),
+        ]
+    );
+    // And neither does Firefox.
+    bench.system.broken.borrow_mut().push("firefox".into());
+    let report = bench.route(&click(&["https://work.example/2"]));
+    assert_eq!(report.opened[0].name, "Chrome");
+    assert_eq!(report.lost, []);
+}
+
 #[test]
 fn a_link_does_not_go_back_to_the_app_that_sent_it() {
     let mut bench = Bench::new();
@@ -1250,7 +1308,7 @@ fn on_page(link: &str) -> (Request, std::sync::mpsc::Receiver<Verdict>) {
         name: "Chrome".to_owned(),
         confidence: Confidence::Certain,
     });
-    request.held = Some(Held::new("chrome".into(), None, move |verdict| {
+    request.held = Some(Held::new("chrome".into(), None, None, move |verdict| {
         let _ = say.send(verdict);
     }));
     (request, answer)

@@ -28,6 +28,7 @@ use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions
 use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
 
 use crate::automation;
+use crate::containers;
 use crate::found;
 use crate::fronts::Fronts;
 use crate::profiles::DataFolder;
@@ -373,6 +374,9 @@ fn scheme_of(id: &AppId) -> Option<&str> {
 
 impl Launcher for System {
     fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        if let Some((container, around)) = place.in_container() {
+            return containers::open(self, container, &around, links, options);
+        }
         if let Some(scheme) = scheme_of(place.app_id()) {
             return open_with_scheme(scheme, &place.name(), links);
         }

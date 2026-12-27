@@ -118,6 +118,12 @@ impl Hosts {
         registry::point_to(browser.family, &place)
     }
 
+    /// Whether the extension in this browser can reach a program of Viareto.
+    /// The page Diagnostics looks closer.
+    pub fn is_there(&self, browser: &Browser) -> bool {
+        self.place(browser).is_ok_and(|place| place.is_file())
+    }
+
     /// Every file that Viareto can have written, also for a browser that is
     /// gone.
     fn all(&self) -> Vec<PathBuf> {

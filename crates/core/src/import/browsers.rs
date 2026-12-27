@@ -134,12 +134,11 @@ fn place(id: &str) -> Result<Wanted, String> {
         .next()
         .filter(|profile| !profile.is_empty())
         .map(str::to_owned);
-    match parts.next().filter(|container| !container.is_empty()) {
-        Some(container) => Err(format!(
-            "it opens the container “{container}” of Firefox, and Viareto has no containers yet"
-        )),
-        None => Ok(wanted),
-    }
+    wanted.container = parts
+        .next()
+        .filter(|container| !container.is_empty())
+        .map(str::to_owned);
+    Ok(wanted)
 }
 
 /// The system of the file. It does not say it, but the paths in it do.
