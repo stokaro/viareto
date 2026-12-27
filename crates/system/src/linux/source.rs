@@ -40,6 +40,9 @@ const INTERPRETERS: &[&str] = &["python", "perl", "ruby", "gjs", "bash", "dash",
 /// Programs that start every app of their kind.
 const SHARED: &[&str] = &["flatpak", "snap", "env"];
 
+/// Folders with the programs of many apps.
+const COMMON: &[&str] = &["bin", "sbin", "games", "libexec"];
+
 /// A process of this user.
 #[derive(Clone, Debug, Default)]
 pub struct Process {
@@ -158,6 +161,19 @@ impl Process {
             let is_shared = file_name(file).is_some_and(|name| SHARED.contains(&name));
             !is_shared && self.origin.as_deref() == Some(file)
         })
+    }
+
+    /// Whether this process is the browser that `file` starts. Chrome, Edge and
+    /// Vivaldi replace their arguments with the name of their own file, so the
+    /// name in the entry is lost. The start script is in the same folder.
+    pub fn is_beside(&self, file: Option<&Path>) -> bool {
+        let folder = |path: Option<&Path>| {
+            let folder = path?.parent()?;
+            let is_common = file_name(folder).is_none_or(|name| COMMON.contains(&name));
+            (!is_common).then(|| folder.to_owned())
+        };
+        let own = folder(self.file.as_deref());
+        own.is_some() && own == folder(file)
     }
 
     /// Whether the desktop started this process, or one that started it, for
@@ -291,16 +307,16 @@ impl Installed {
 /// The app of a process: the one whose program it is. Several entries can
 /// start one program, and the group says which of them it was.
 fn app_of<'a>(process: &Process, apps: &'a [Installed]) -> Option<&'a Installed> {
-    let own = || {
-        apps.iter()
-            .filter(|app| process.is_program(app.program.as_deref()))
+    let one_of = |is_own: &dyn Fn(&Installed) -> bool| {
+        let own = || apps.iter().filter(|app| is_own(app));
+        own()
+            .find(|app| process.is_in_group_of(&app.id))
+            .or_else(|| own().find(|app| !app.entry.no_display))
+            .or_else(|| own().next())
     };
-    let other_name = || apps.iter().find(|app| process.is_from(app.file.as_deref()));
-    own()
-        .find(|app| process.is_in_group_of(&app.id))
-        .or_else(|| own().find(|app| !app.entry.no_display))
-        .or_else(|| own().next())
-        .or_else(other_name)
+    one_of(&|app| process.is_program(app.program.as_deref()))
+        .or_else(|| one_of(&|app| process.is_from(app.file.as_deref())))
+        .or_else(|| one_of(&|app| app.is_browser() && process.is_beside(app.file.as_deref())))
 }
 
 /// Follows the way of the link back. `group` is the control group that the
@@ -692,6 +708,39 @@ mod tests {
         std::os::unix::fs::symlink(&file, &name).unwrap();
         assert_eq!(real(&name), Some(fs::canonicalize(&file).unwrap()));
         assert_eq!(real(Path::new("browser")), None);
+    }
+
+    /// Recorded with Chrome 159 on Ubuntu 24.04, without a group of its own.
+    #[test]
+    fn a_browser_that_has_lost_its_name_is_found_by_its_folder() {
+        let entry = |id: &str, file: &str, is_hidden: bool| {
+            let mut app = with(id, "/usr/bin/google-chrome-stable %U", |entry| {
+                entry.mime_types.push(HTTPS.to_owned());
+                entry.no_display = is_hidden;
+            });
+            app.file = Some(file.into());
+            app
+        };
+        let script = "/opt/google/chrome/google-chrome";
+        let mut tool = app("tool", "/usr/bin/tool");
+        tool.file = Some("/opt/tool/start".into());
+        let apps = [
+            tool,
+            entry("com.google.Chrome", script, true),
+            entry("google-chrome", script, false),
+            entry("other", "/usr/bin/other", false),
+        ];
+        let found = |file: &str| {
+            let mut process = process(1, file, "");
+            process.arguments = vec![format!("{file} --no-first-run about:blank")];
+            app_of(&process, &apps).map(|app| app.id.as_str())
+        };
+        assert_eq!(found("/opt/google/chrome/chrome"), Some("google-chrome"));
+        assert_eq!(found("/opt/google/chrome-beta/chrome"), None);
+        // Many programs share a folder like that, and only a browser is known
+        // by its folder.
+        assert_eq!(found("/usr/bin/something"), None);
+        assert_eq!(found("/opt/tool/helper"), None);
     }
 
     #[test]

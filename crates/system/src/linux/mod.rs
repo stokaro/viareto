@@ -645,6 +645,7 @@ impl Session for System {
                         process.is_in_group_of(id)
                             || process.is_program(program.as_deref())
                             || process.is_from(file.as_deref())
+                            || process.is_beside(file.as_deref())
                     })
                 })
         };
