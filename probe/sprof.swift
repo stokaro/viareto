@@ -38,6 +38,24 @@ guard let all = wait(10, entries) else { fail("no entries in the menu") }
 switch words[0] {
 case "list": for e in all { print("  \(e.isPrivate ? "private" : "profile '\(e.profile ?? "")'")\(e.isDefault ? " default" : "") '\(text(e.item, "AXTitle"))'") }
 case "full": for w in windows().prefix(1) { print("  fullscreen: \(AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, (words[1] == "on") as CFBoolean).rawValue)") }
+case "tab":
+  // A tab in the window of the profile that is there already.
+  func profile(_ w: AXUIElement) -> String? {
+    guard let b = find(w, 5, { text($0, "AXIdentifier").hasPrefix("TabGroupPickerButton") }) else { return nil }
+    let id = text(b, "AXIdentifier"); guard let from = id.range(of: "Profile="), let to = id.range(of: "&Icon=", options: .backwards) else { return "" }
+    return String(id[from.upperBound..<to.lowerBound]).removingPercentEncoding
+  }
+  for w in windows() { print("  window '\(text(w, "AXTitle"))' profile \(profile(w).map { "'\($0)'" } ?? "nothing") minimized \(get(w, "AXMinimized").map { "\($0)" } ?? "?")") }
+  guard let window = windows().first(where: { profile($0) == words[1] }) else { fail("no window of \(words[1])") }
+  print("  found after \(ms()) ms")
+  if (get(window, "AXMinimized") as? Bool) == true { AXUIElementSetAttributeValue(window, "AXMinimized" as CFString, false as CFBoolean) }
+  AXUIElementSetAttributeValue(window, "AXMain" as CFString, true as CFBoolean); let raised = AXUIElementPerformAction(window, "AXRaise" as CFString); app.activate()
+  guard wait(3, { (get(window, "AXMain") as? Bool) == true ? true : nil }) != nil else { fail("the window did not come to the front") }
+  print("  raised \(raised.rawValue) after \(ms()) ms")
+  NSWorkspace.shared.open([URL(string: words[2])!], withApplicationAt: place, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+  let there = wait(8) { find(window, 9) { text($0, "AXRole") == "AXWebArea" }.flatMap { area in (get(area, "AXURL") as? URL).flatMap { $0.absoluteString == words[2] ? $0 : nil } } }
+  if there != nil { print("  OPENED in '\(text(window, "AXTitle"))' after \(ms()) ms, \(windows().count) windows") } else { fail("the page is not in that window") }
+case "min": for w in windows() { AXUIElementSetAttributeValue(w, "AXMinimized" as CFString, true as CFBoolean) }; print("  minimized")
 case "open":
   guard let entry = all.first(where: { words[1] == "@private" ? $0.isPrivate : words[1] == "@default" ? $0.isDefault : $0.profile == words[1] && !$0.isPrivate }) else { fail("no profile \(words[1])") }
   let before = Set(windows().map(uuid)); print("  menu after \(ms()) ms, \(before.count) windows")
