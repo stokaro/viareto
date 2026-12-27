@@ -2641,6 +2641,12 @@ mod windows {
             ask(bench, picker);
             bench.probe.picture(PICKER, &place(PICKER, part));
         }
+        ask(bench, samples::with_code(1));
+        bench.probe.wait(Duration::from_millis(600));
+        bench
+            .probe
+            .picture_with(PICKER, 340, &place(PICKER, "code"));
+        audit("picker-code");
         audit("picker-names");
         ask(bench, sample_waiting());
         bench.probe.picture(PICKER, &place(PICKER, "list"));

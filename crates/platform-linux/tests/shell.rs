@@ -2506,6 +2506,7 @@ mod linux {
                 ("found", samples::filtered()),
                 ("edit", samples::editing(None)),
                 ("no-link", samples::editing(Some("Begin with https://"))),
+                ("code", samples::with_code(1)),
             ] {
                 LinuxShell.hide(PICKER);
                 bench.open(PICKER, Content::Picker(picker));

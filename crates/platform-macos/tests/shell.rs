@@ -1684,6 +1684,17 @@ mod mac {
         }
     }
 
+    /// The code is a window of its own.
+    fn picture_of_code(bench: &mut Bench, folder: &Path) {
+        bench.picker(|picker| *picker = samples::with_code(1));
+        for (look, dark) in [("light", false), ("dark", true)] {
+            let file = folder.join(format!("picker/macos-code-{look}.png"));
+            let taken = bench.probe.picture_of_code(&file, dark);
+            taken.expect("the picture is written");
+            println!("{}", file.display());
+        }
+    }
+
     fn time(bench: &mut Bench) {
         if let Content::Picker(picker) = samples::content(Surface::Picker) {
             let start = Instant::now();
@@ -1736,7 +1747,9 @@ mod mac {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         match arguments.first().map(String::as_str) {
             Some("pictures") => {
-                return pictures(&mut bench, Path::new(arguments.get(1).expect("a folder")));
+                let folder = Path::new(arguments.get(1).expect("a folder"));
+                pictures(&mut bench, folder);
+                return picture_of_code(&mut bench, folder);
             }
             Some("time") => return time(&mut bench),
             _ => {}

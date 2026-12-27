@@ -700,6 +700,10 @@ impl Panel {
         actions.find(is).cloned()
     }
 
+    pub fn code_window(&self) -> Option<Retained<objc2_app_kit::NSWindow>> {
+        self.code.as_ref()?.contentViewController()?.view().window()
+    }
+
     pub fn shown_code(&self) -> Option<(String, f64)> {
         let code = self.code.as_ref().filter(|code| code.isShown())?;
         link::read_code(code)
