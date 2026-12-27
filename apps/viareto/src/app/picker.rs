@@ -8,6 +8,8 @@
 use viareto_core::choice::{self, Choice};
 use viareto_core::event::Reason;
 use viareto_core::feature::Platform;
+use viareto_core::link::{Link, LinkError};
+use viareto_core::links::code;
 use viareto_core::memory::Memory;
 use viareto_core::ports::{Calendar, Place};
 use viareto_core::route::Question;
@@ -16,9 +18,9 @@ use viareto_core::settings::{IconSize, Layout as Arrangement, Settings};
 use viareto_core::target::{OpenOptions, Target};
 use viareto_core::waiting::{List, Waiting as Kept};
 use viareto_ui_model::{
-    Always, Button, ButtonLook, Check, Command, Entry, Filter, Held, Icon, Key, KeyName, Layout,
-    Modifier, Picker, PickerAction, PickerEntry, Shortcut, Size, Symbol, Tone, Waiting,
-    WaitingLink,
+    Always, Button, ButtonLook, Check, Code, Command, Edit, Entry, Filter, Held, Icon, Key,
+    KeyName, Layout, Modifier, Picker, PickerAction, PickerEntry, Shortcut, Sign, Size, Symbol,
+    Tone, Waiting, WaitingLink,
 };
 
 use super::modes::Moment;
@@ -26,6 +28,11 @@ use super::place;
 
 const COPY: &str = "copy";
 const SHARE: &str = "share";
+const CODE: &str = "code";
+/// Shows the field with the link, and takes it away again.
+pub const EDIT: &str = "edit-link";
+/// The field with the link.
+pub const LINK: &str = "link";
 const NEW_WINDOW: &str = "new-window";
 const PRIVATE: &str = "private";
 const RULE: &str = "rule";
@@ -47,12 +54,45 @@ pub struct Progress {
     pub text: String,
     /// Whether the choice becomes a rule.
     pub always: bool,
+    /// The link as they have changed it.
+    pub edit: Option<String>,
 }
 
 impl Progress {
     fn is_filtering(&self) -> bool {
         !self.text.trim().is_empty()
     }
+}
+
+/// The link in the text of the field, or why it cannot be opened.
+pub fn read(text: &str) -> Result<Link, String> {
+    const START: &str = "Begin with https://";
+    let link = Link::parse(text).map_err(|error| match error {
+        LinkError::Empty => "Type a link".to_owned(),
+        LinkError::NotALink(_) if !text.contains(':') => START.to_owned(),
+        LinkError::NotALink(_) => "This is not a link".to_owned(),
+        LinkError::RefusedScheme(scheme) => format!("Viareto does not open {scheme}: links"),
+    })?;
+    // `example.com:8080` has the form of a link with a scheme.
+    match link.url().scheme() {
+        scheme if scheme.contains('.') || scheme == "localhost" => Err(START.to_owned()),
+        _ if link.is_own() => Err("This is a command for Viareto and not a link".to_owned()),
+        _ => Ok(link),
+    }
+}
+
+/// What the user has to know about a link that is not encrypted.
+fn sign(link: &Link) -> Option<Sign> {
+    let (symbol, text) = match link.url().scheme() {
+        "https" => return None,
+        "http" => (Symbol::Warning, "Not encrypted"),
+        "file" => (Symbol::Info, "On this computer"),
+        _ => (Symbol::Info, "Not a web page"),
+    };
+    Some(Sign {
+        symbol,
+        text: text.to_owned(),
+    })
 }
 
 /// The key that opens the link in the background, and the one for shortcuts.
@@ -195,6 +235,9 @@ pub fn origin(link: &Kept, calendar: &dyn Calendar) -> String {
         words.push(day);
     }
     words.push(calendar.time(link.came, false));
+    if link.decision.link.url().scheme() == "http" {
+        words.push("not encrypted".to_owned());
+    }
     if link.times > 1 {
         words.push(format!("{} times", link.times));
     }
@@ -360,12 +403,26 @@ pub fn describe(
         last.or(usual)
     };
     let focus = focus.map(|choice| Key::new(place::key(&choice.place)));
-    let texts: Vec<String> = question
-        .decisions
-        .iter()
-        .map(|decision| decision.link.to_string())
-        .collect();
-    let count = texts.len();
+    let count = question.decisions.len();
+    // Only a link that is alone can be changed or stand in a code.
+    let single = match question.decisions.as_slice() {
+        [one] if waiting.is_none() => Some(&one.link),
+        _ => None,
+    };
+    let text = progress.edit.as_deref().filter(|_| single.is_some());
+    let typed = text.map(read);
+    let problem = typed.as_ref().and_then(|typed| typed.as_ref().err());
+    let link = match &typed {
+        Some(typed) => typed.as_ref().ok(),
+        None => single,
+    };
+    let texts: Vec<String> = match link {
+        Some(link) => vec![link.to_string()],
+        None => {
+            let all = question.decisions.iter();
+            all.map(|decision| decision.link.to_string()).collect()
+        }
+    };
     // Something else has the focus than usual, so the window says why.
     let last = last.filter(|last| usual.is_some_and(|usual| usual.place != last.place));
     let note = match (&waiting, count, list.put_away()) {
@@ -390,23 +447,57 @@ pub fn describe(
             label: format!("Always opens {host} there"),
         });
     }
-    let copy = Button::new(COPY, if count > 1 { "Copy Links" } else { "Copy Link" })
-        .icon(Icon::Symbol(Symbol::Copy))
-        .look(ButtonLook::Icon)
-        .shortcut(Shortcut::new(
-            &[main_modifier(platform)],
-            KeyName::Character('c'),
-        ));
-    let mut actions = vec![PickerAction {
-        button: copy,
+    let is_fine = problem.is_none();
+    let icon = |key: &str, label: &str, symbol: Symbol| {
+        Button::new(key, label)
+            .icon(Icon::Symbol(symbol))
+            .look(ButtonLook::Icon)
+            .enabled(is_fine)
+    };
+    let with_main = |key: char| Shortcut::new(&[main_modifier(platform)], KeyName::Character(key));
+    let action = |button: Button| PickerAction {
+        button,
+        before: false,
         share: None,
-    }];
+        code: None,
+    };
+    let mut actions = Vec::new();
+    if waiting.is_none() {
+        let words = match text {
+            Some(_) => "Undo the Changes",
+            None => "Edit Link",
+        };
+        let edit = icon(EDIT, words, Symbol::Edit).shortcut(with_main('l'));
+        actions.push(PickerAction {
+            before: true,
+            ..action(edit.enabled(true))
+        });
+        let code = link.and_then(code::code);
+        let words = match (link, &code) {
+            (Some(_), None) => "Too Long for a QR Code",
+            _ => "Show as QR Code",
+        };
+        let keys = [main_modifier(platform), Modifier::Shift];
+        let show = icon(CODE, words, Symbol::QrCode)
+            .enabled(code.is_some())
+            .shortcut(Shortcut::new(&keys, KeyName::Character('c')));
+        actions.push(PickerAction {
+            before: true,
+            code: code.zip(link).map(|(code, link)| Code {
+                side: code.side,
+                dark: code.dark,
+                text: link.to_string(),
+            }),
+            ..action(show)
+        });
+    }
+    let words = if count > 1 { "Copy Links" } else { "Copy Link" };
+    let copy = icon(COPY, words, Symbol::Copy).shortcut(with_main('c'));
+    actions.push(action(copy));
     if platform != Platform::Linux {
         actions.push(PickerAction {
-            button: Button::new(SHARE, "Share…")
-                .icon(Icon::Symbol(Symbol::Share))
-                .look(ButtonLook::Icon),
             share: Some(texts.clone()),
+            ..action(icon(SHARE, "Share…", Symbol::Share))
         });
     }
     Picker {
@@ -414,6 +505,14 @@ pub fn describe(
         link: (settings.picker.link && waiting.is_none())
             .then(|| texts.first().cloned())
             .flatten(),
+        sign: link.and_then(sign),
+        edit: text.map(|text| Edit {
+            key: LINK.into(),
+            label: "Link".into(),
+            text: text.to_owned(),
+            problem: problem.cloned(),
+            cancel: EDIT.into(),
+        }),
         waiting,
         note: note.map(|text| (Tone::Secondary, text)),
         quiet: (!progress.is_awaited).then(|| QUIET.to_owned()),
@@ -475,12 +574,12 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
         let links: Vec<&str> = question
             .decisions
             .iter()
-            .map(|decision| decision.link.as_str())
+            .map(|decision| decision.wanted().as_str())
             .collect();
         return Some(Wish::Copy(links.join("\n")));
     }
     match key.as_str() {
-        SHARE => return Some(Wish::Nothing),
+        SHARE | CODE => return Some(Wish::Nothing),
         DISCARD => return Some(Wish::Discard),
         EACH => return Some(Wish::Each),
         _ => {}

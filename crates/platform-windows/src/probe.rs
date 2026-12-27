@@ -211,6 +211,15 @@ impl Probe {
         marked.map(|key| key.to_string())
     }
 
+    /// What a screen reader says for the code beside the picker, and how wide
+    /// its picture is.
+    pub fn code(&self) -> Option<(String, f64)> {
+        ask(|| {
+            let code = shell::with(|state| state.picker.as_ref()?.code().cloned())?;
+            crate::link::read_code(&code).ok().flatten()
+        })
+    }
+
     /// The text in a field.
     pub fn written(&self, surface: Surface, key: &str) -> Option<String> {
         self.find(surface, key)?.value()

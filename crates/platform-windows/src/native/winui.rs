@@ -750,6 +750,17 @@ impl AutoSuggestBox {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -1069,6 +1080,17 @@ impl AutoSuggestBox {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -1583,6 +1605,16 @@ impl AutomationPeer {
             .map(|| core::mem::transmute(result__))
         }
     }
+    pub fn GetName(&self) -> windows_core::Result<windows_core::HSTRING> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetName)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
     pub fn SetFocus(&self) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetFocus)(windows_core::Interface::as_raw(self))
@@ -1706,6 +1738,20 @@ impl AutomationProperties {
                 core::mem::transmute_copy(value),
             )
             .ok()
+        })
+    }
+    pub fn GetName<P0>(element: P0) -> windows_core::Result<windows_core::HSTRING>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IAutomationPropertiesStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).GetName)(
+                windows_core::Interface::as_raw(this),
+                element.param().abi(),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
         })
     }
     pub fn SetName<P0>(element: P0, value: &windows_core::HSTRING) -> windows_core::Result<()>
@@ -1910,6 +1956,17 @@ impl Border {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -2211,6 +2268,17 @@ impl Border {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -2774,6 +2842,17 @@ impl Button {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -3069,6 +3148,17 @@ impl Button {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -3579,6 +3669,17 @@ impl ButtonBase {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -3874,6 +3975,17 @@ impl ButtonBase {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -4381,6 +4493,17 @@ impl CheckBox {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -4697,6 +4820,17 @@ impl CheckBox {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -5051,6 +5185,16 @@ impl ColumnDefinition {
             windows_core::imp::IGenericFactory,
         > = windows_core::imp::FactoryCache::new();
         SHARED.call(callback)
+    }
+    pub fn Width(&self) -> windows_core::Result<GridLength> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Width)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
     }
     pub fn SetWidth(&self, value: GridLength) -> windows_core::Result<()> {
         unsafe {
@@ -5411,6 +5555,17 @@ impl ComboBox {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -5813,6 +5968,17 @@ impl ComboBox {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -6318,6 +6484,17 @@ impl ComboBoxItem {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -6624,6 +6801,17 @@ impl ComboBoxItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -7434,6 +7622,17 @@ impl ContentDialog {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -7729,6 +7928,17 @@ impl ContentDialog {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -8382,6 +8592,17 @@ impl Control {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -8677,6 +8898,17 @@ impl Control {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -9998,6 +10230,291 @@ unsafe impl Send for FindNextElementOptions {}
 unsafe impl Sync for FindNextElementOptions {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Flyout(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(Flyout, windows_core::IUnknown, windows_core::IInspectable);
+windows_core::imp::required_hierarchy!(Flyout, FlyoutBase, DependencyObject);
+impl Flyout {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn Content(&self) -> windows_core::Result<UIElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Content)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetContent<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetContent)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetPlacement(&self, value: FlyoutPlacementMode) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetPlacement)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetAllowFocusOnInteraction(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetAllowFocusOnInteraction)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetShouldConstrainToRootBounds(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetShouldConstrainToRootBounds)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn IsOpen(&self) -> windows_core::Result<bool> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IsOpen)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).XamlRoot)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetXamlRoot<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<XamlRoot>,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetXamlRoot)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn Opened<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<windows_core::IInspectable>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(this).Opened)(
+                windows_core::Interface::as_raw(this),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                this.clone(),
+                token__,
+                windows_core::Interface::vtable(this).RemoveOpened,
+            ))
+        }
+    }
+    pub fn Closed<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<windows_core::IInspectable>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(this).Closed)(
+                windows_core::Interface::as_raw(this),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                this.clone(),
+                token__,
+                windows_core::Interface::vtable(this).RemoveClosed,
+            ))
+        }
+    }
+    pub fn Opening<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<windows_core::IInspectable>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(this).Opening)(
+                windows_core::Interface::as_raw(this),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                this.clone(),
+                token__,
+                windows_core::Interface::vtable(this).RemoveOpening,
+            ))
+        }
+    }
+    pub fn Closing<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<FlyoutBase>, windows_core::Ref<FlyoutBaseClosingEventArgs>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        let handler =
+            <TypedEventHandler<FlyoutBase, FlyoutBaseClosingEventArgs>>::new(move |a0, a1| {
+                handler(a0, a1);
+                Ok(())
+            });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(this).Closing)(
+                windows_core::Interface::as_raw(this),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                this.clone(),
+                token__,
+                windows_core::Interface::vtable(this).RemoveClosing,
+            ))
+        }
+    }
+    pub fn ShowAt<P0>(&self, placementtarget: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<FrameworkElement>,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ShowAt)(
+                windows_core::Interface::as_raw(this),
+                placementtarget.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn ShowAtWithOptions<P0, P1>(
+        &self,
+        placementtarget: P0,
+        showoptions: P1,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<DependencyObject>,
+        P1: windows_core::Param<FlyoutShowOptions>,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ShowAtWithOptions)(
+                windows_core::Interface::as_raw(this),
+                placementtarget.param().abi(),
+                showoptions.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn Hide(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).Hide)(windows_core::Interface::as_raw(this)).ok()
+        }
+    }
+    pub fn SetSystemBackdrop<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<SystemBackdrop>,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase2>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetSystemBackdrop)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for Flyout {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IFlyout>();
+}
+unsafe impl windows_core::Interface for Flyout {
+    type Vtable = <IFlyout as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IFlyout as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for Flyout {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Flyout";
+}
+unsafe impl Send for Flyout {}
+unsafe impl Sync for Flyout {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FlyoutBase(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     FlyoutBase,
@@ -10005,6 +10522,236 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 windows_core::imp::required_hierarchy!(FlyoutBase, DependencyObject);
+impl FlyoutBase {
+    pub fn DispatcherQueue(&self) -> windows_core::Result<DispatcherQueue> {
+        let this = &windows_core::Interface::cast::<IDependencyObject>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).DispatcherQueue)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetPlacement(&self, value: FlyoutPlacementMode) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPlacement)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetAllowFocusOnInteraction(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetAllowFocusOnInteraction)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetShouldConstrainToRootBounds(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetShouldConstrainToRootBounds)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn IsOpen(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsOpen)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).XamlRoot)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetXamlRoot<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<XamlRoot>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetXamlRoot)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn Opened<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<windows_core::IInspectable>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).Opened)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveOpened,
+            ))
+        }
+    }
+    pub fn Closed<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<windows_core::IInspectable>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).Closed)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveClosed,
+            ))
+        }
+    }
+    pub fn Opening<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<windows_core::IInspectable>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <EventHandler<windows_core::IInspectable>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).Opening)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveOpening,
+            ))
+        }
+    }
+    pub fn Closing<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<Self>, windows_core::Ref<FlyoutBaseClosingEventArgs>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <TypedEventHandler<Self, FlyoutBaseClosingEventArgs>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).Closing)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveClosing,
+            ))
+        }
+    }
+    pub fn ShowAt<P0>(&self, placementtarget: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<FrameworkElement>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).ShowAt)(
+                windows_core::Interface::as_raw(self),
+                placementtarget.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn ShowAtWithOptions<P0, P1>(
+        &self,
+        placementtarget: P0,
+        showoptions: P1,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<DependencyObject>,
+        P1: windows_core::Param<FlyoutShowOptions>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).ShowAtWithOptions)(
+                windows_core::Interface::as_raw(self),
+                placementtarget.param().abi(),
+                showoptions.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn Hide(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Hide)(windows_core::Interface::as_raw(self)).ok()
+        }
+    }
+    pub fn SetSystemBackdrop<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<SystemBackdrop>,
+    {
+        let this = &windows_core::Interface::cast::<IFlyoutBase2>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetSystemBackdrop)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+}
 impl windows_core::RuntimeType for FlyoutBase {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, IFlyoutBase>();
@@ -10538,6 +11285,17 @@ impl FontIcon {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -10833,6 +11591,17 @@ impl FontIcon {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -11216,6 +11985,16 @@ impl FrameworkElement {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Width)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetWidth)(
@@ -11496,6 +12275,17 @@ impl FrameworkElement {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -11834,6 +12624,17 @@ impl FrameworkElementAutomationPeer {
             .map(|| core::mem::transmute(result__))
         }
     }
+    pub fn GetName(&self) -> windows_core::Result<windows_core::HSTRING> {
+        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).GetName)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
     pub fn SetFocus(&self) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
         unsafe {
@@ -12039,6 +12840,17 @@ impl Grid {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -12461,6 +13273,17 @@ impl Grid {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -13033,6 +13856,17 @@ impl HyperlinkButton {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -13328,6 +14162,17 @@ impl HyperlinkButton {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -14020,7 +14865,10 @@ pub struct IAutomationPeer_Vtbl {
     GetItemType: usize,
     GetLabeledBy: usize,
     GetLocalizedControlType: usize,
-    GetName: usize,
+    pub GetName: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     GetOrientation: usize,
     HasKeyboardFocus: usize,
     IsContentElement: usize,
@@ -14122,7 +14970,11 @@ pub struct IAutomationPropertiesStatics_Vtbl {
     GetLabeledBy: usize,
     SetLabeledBy: usize,
     NameProperty: usize,
-    GetName: usize,
+    pub GetName: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub SetName: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -14399,7 +15251,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IColumnDefinition_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    Width: usize,
+    pub Width:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut GridLength) -> windows_core::HRESULT,
     pub SetWidth:
         unsafe extern "system" fn(*mut core::ffi::c_void, GridLength) -> windows_core::HRESULT,
     MaxWidth: usize,
@@ -14971,6 +15824,24 @@ pub struct IFindNextElementOptions_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IFlyout,
+    IFlyout_Vtbl,
+    0xd4a1eb7d_59b8_5df9_87c3_bd5e3856923f,
+    b"Microsoft.UI.Xaml.Controls.IFlyout"
+);
+#[repr(C)]
+pub struct IFlyout_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Content: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SetContent: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IFlyoutBase,
     IFlyoutBase_Vtbl,
     0xbb6603bf_744d_5c31_a87d_744394634d77,
@@ -15005,7 +15876,8 @@ pub struct IFlyoutBase_Vtbl {
     SetElementSoundMode: usize,
     OverlayInputPassThroughElement: usize,
     SetOverlayInputPassThroughElement: usize,
-    IsOpen: usize,
+    pub IsOpen:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     pub XamlRoot: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -15282,7 +16154,7 @@ pub struct IFrameworkElement_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
     pub ActualHeight:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
-    Width: usize,
+    pub Width: unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
     pub SetWidth: unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     pub Height:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
@@ -15575,7 +16447,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IInfoBar_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    IsOpen: usize,
+    pub IsOpen:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     SetIsOpen: usize,
     pub Title: unsafe extern "system" fn(
         *mut core::ffi::c_void,
@@ -17512,7 +18385,8 @@ pub struct IUIElement_Vtbl {
     ) -> windows_core::HRESULT,
     Shadow: usize,
     SetShadow: usize,
-    RasterizationScale: usize,
+    pub RasterizationScale:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
     SetRasterizationScale: usize,
     pub FocusState:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut FocusState) -> windows_core::HRESULT,
@@ -18206,6 +19080,8 @@ pub struct IXamlRoot_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     pub Size: unsafe extern "system" fn(*mut core::ffi::c_void, *mut Size) -> windows_core::HRESULT,
+    pub RasterizationScale:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IXamlType,
@@ -18558,6 +19434,17 @@ impl IconElement {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -18853,6 +19740,17 @@ impl IconElement {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -19242,6 +20140,17 @@ impl Image {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -19549,6 +20458,17 @@ impl Image {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -19935,6 +20855,17 @@ impl ImageIcon {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -20272,6 +21203,17 @@ impl ImageIcon {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -20757,6 +21699,17 @@ impl InfoBar {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -20927,6 +21880,16 @@ impl InfoBar {
                 token__,
                 windows_core::Interface::vtable(this).RemoveLoaded,
             ))
+        }
+    }
+    pub fn IsOpen(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsOpen)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn Title(&self) -> windows_core::Result<windows_core::HSTRING> {
@@ -21201,6 +22164,17 @@ impl InfoBar {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -22397,6 +23371,17 @@ impl ListView {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -22904,6 +23889,17 @@ impl ListView {
             .ok()
         }
     }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -23340,6 +24336,17 @@ impl ListViewBase {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -23846,6 +24853,17 @@ impl ListViewBase {
             .ok()
         }
     }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -24312,6 +25330,17 @@ impl ListViewItem {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -24648,6 +25677,17 @@ impl ListViewItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -25017,6 +26057,17 @@ impl MenuFlyout {
                 value,
             )
             .ok()
+        }
+    }
+    pub fn IsOpen(&self) -> windows_core::Result<bool> {
+        let this = &windows_core::Interface::cast::<IFlyoutBase>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IsOpen)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
@@ -25395,6 +26446,17 @@ impl MenuFlyoutItem {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -25805,6 +26867,17 @@ impl MenuFlyoutItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -26254,6 +27327,17 @@ impl MenuFlyoutItemBase {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -26549,6 +27633,17 @@ impl MenuFlyoutItemBase {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -26992,6 +28087,17 @@ impl MenuFlyoutPresenter {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -27324,6 +28430,17 @@ impl MenuFlyoutPresenter {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -27767,6 +28884,17 @@ impl MenuFlyoutSeparator {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -28092,6 +29220,17 @@ impl MenuFlyoutSeparator {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -28562,6 +29701,17 @@ impl MenuFlyoutSubItem {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -28898,6 +30048,17 @@ impl MenuFlyoutSubItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -29432,6 +30593,17 @@ impl NavigationView {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -29988,6 +31160,17 @@ impl NavigationView {
             .ok()
         }
     }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -30537,6 +31720,17 @@ impl NavigationViewItem {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -30898,6 +32092,17 @@ impl NavigationViewItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -31555,6 +32760,17 @@ impl Panel {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -31890,6 +33106,17 @@ impl Panel {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -32937,6 +34164,17 @@ impl ScrollViewer {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -33277,6 +34515,17 @@ impl ScrollViewer {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -33948,6 +35197,17 @@ impl StackPanel {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -34311,6 +35571,17 @@ impl StackPanel {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -34807,6 +36078,17 @@ impl TextBlock {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -35282,6 +36564,17 @@ impl TextBlock {
             .ok()
         }
     }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -35716,6 +37009,17 @@ impl TextBox {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -36244,6 +37548,17 @@ impl TextBox {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -36895,6 +38210,17 @@ impl Thumb {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -37216,6 +38542,17 @@ impl Thumb {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -37658,6 +38995,17 @@ impl TimePicker {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -38030,6 +39378,17 @@ impl TimePicker {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -38514,6 +39873,17 @@ impl TitleBar {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -38927,6 +40297,17 @@ impl TitleBar {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -39409,6 +40790,17 @@ impl ToggleMenuFlyoutItem {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -39828,6 +41220,17 @@ impl ToggleMenuFlyoutItem {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -40282,6 +41685,17 @@ impl ToggleSwitch {
             .map(|| result__)
         }
     }
+    pub fn Width(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).Width)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -40622,6 +42036,17 @@ impl ToggleSwitch {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).RasterizationScale)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -41296,6 +42721,16 @@ impl UIElement {
                 value.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).RasterizationScale)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn FocusState(&self) -> windows_core::Result<FocusState> {
@@ -42882,6 +44317,16 @@ impl XamlRoot {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(self).Size)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn RasterizationScale(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).RasterizationScale)(
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )

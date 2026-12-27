@@ -231,8 +231,8 @@ pub enum Job {
         keys: Availability<Keys>,
         logged: bool,
     },
-    /// Starts a browser without a link.
-    Start(Place),
+    /// Starts a browser without a link, with the arguments of the user.
+    Start(Place, Vec<String>),
     Copy(String),
     /// Opens the system's settings where the user lets Viareto read the data
     /// of the browsers.
@@ -289,7 +289,7 @@ impl Job {
     pub const fn starts_a_program(&self) -> bool {
         matches!(
             self,
-            Job::Route { .. } | Job::Answer { .. } | Job::OpenCopied { .. } | Job::Start(_)
+            Job::Route { .. } | Job::Answer { .. } | Job::OpenCopied { .. } | Job::Start(..)
         )
     }
 }
@@ -501,11 +501,12 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 listener(logged),
             ))
         }
-        Job::Start(place) => {
-            let result = desk
-                .ports
-                .launcher
-                .open(&place, &[], &OpenOptions::default());
+        Job::Start(place, arguments) => {
+            let options = OpenOptions {
+                arguments,
+                ..OpenOptions::default()
+            };
+            let result = desk.ports.launcher.open(&place, &[], &options);
             Outcome::Done(
                 result.map_err(|failure| {
                     format!("{} did not start: {}", place.name(), failure.error)

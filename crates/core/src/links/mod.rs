@@ -5,6 +5,7 @@
 //! each step is a table of its own with a source per entry.
 
 pub mod clean;
+pub mod code;
 pub mod expand;
 pub mod https;
 pub mod music;

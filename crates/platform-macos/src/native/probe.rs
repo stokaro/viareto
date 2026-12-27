@@ -293,6 +293,22 @@ impl Probe {
         with(|state| state.picker.as_ref()?.link())
     }
 
+    /// Clicks a button beside the line of the picker.
+    pub fn click_action(&self, key: &str) -> bool {
+        let button = with(|state| state.picker.as_ref()?.action(key));
+        // SAFETY: no sender is passed.
+        button.is_some_and(|button| unsafe {
+            button.performClick(None);
+            true
+        })
+    }
+
+    /// What a screen reader says for the code beside the picker, and how wide
+    /// its picture is.
+    pub fn code(&self) -> Option<(String, f64)> {
+        with(|state| state.picker.as_ref()?.shown_code())
+    }
+
     /// The label of the entry that the picker marks as the one for Return.
     pub fn marked(&self) -> Option<String> {
         with(|state| state.picker.as_ref()?.choices().marked())

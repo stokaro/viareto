@@ -1,6 +1,6 @@
 //! The window that asks which browser opens a link.
 
-use crate::{Badge, Button, Entry, Icon, Key, Modifier, Size, Tone};
+use crate::{Badge, Button, Entry, Icon, Key, Modifier, Size, Symbol, Tone};
 
 /// The picker. Return and Space choose the entry with the focus, the arrow
 /// keys move it, and Escape dismisses the window. These keys are the same on
@@ -12,6 +12,12 @@ pub struct Picker {
     /// The link, when the user wants to see it and no other one waits. It
     /// stands below the entries, see [`Picker::link_text`].
     pub link: Option<String>,
+    /// What the user has to know about the kind of the link, with a sign: that
+    /// it is not encrypted. It stands before the link.
+    pub sign: Option<Sign>,
+    /// The link in a field, while the user changes it. It takes the place of
+    /// the link.
+    pub edit: Option<Edit>,
     /// The links to answer, when there are several. They stand below the
     /// browsers, so that a further link moves no browser away from under the
     /// pointer.
@@ -39,6 +45,28 @@ pub struct Picker {
     /// What the held keys do.
     pub held: Vec<Held>,
     pub actions: Vec<PickerAction>,
+}
+
+/// A sign with a word, so that nobody has to know a color.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Sign {
+    pub symbol: Symbol,
+    pub text: String,
+}
+
+/// The field with the link. It gets the keyboard when it comes, with the
+/// cursor at the end. What the user types there chooses nothing. Return opens
+/// the entry for Return, and Escape presses the button `cancel`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Edit {
+    pub key: Key,
+    /// Its name for a screen reader.
+    pub label: String,
+    pub text: String,
+    /// Why the text cannot be opened. No entry can be chosen then.
+    pub problem: Option<String>,
+    /// The action that takes the field away and brings the link back.
+    pub cancel: Key,
 }
 
 /// How the entries stand.
@@ -149,9 +177,52 @@ pub struct Held {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PickerAction {
     pub button: Button,
+    /// It stands before the line, and the others after it. So there is about
+    /// the same at both sides, and the line is in the middle.
+    pub before: bool,
     /// The links for the system's share menu. The shell opens that menu
     /// itself, and reports the press as well.
     pub share: Option<Vec<String>>,
+    /// What the button shows beside it, in a popover of the platform. The
+    /// shell opens that itself too, and reports the press.
+    pub code: Option<Code>,
+}
+
+/// A code of squares that the camera of a phone reads. It is black on white
+/// with a white edge of four squares, in a dark window too.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Code {
+    /// How many squares stand side by side.
+    pub side: usize,
+    /// Whether each square is black, row by row.
+    pub dark: Vec<bool>,
+    /// What the code says, below it and for a screen reader.
+    pub text: String,
+}
+
+impl Code {
+    /// The white edge, in squares.
+    pub const EDGE: usize = 4;
+
+    /// The size of a square in the picture, for a side of about `wanted`.
+    pub fn square(&self, wanted: usize) -> usize {
+        (wanted / (self.side + 2 * Code::EDGE)).max(2)
+    }
+
+    /// The picture with this size of a square: its side, and whether each
+    /// point is black.
+    pub fn points(&self, square: usize) -> (usize, Vec<bool>) {
+        let side = (self.side + 2 * Code::EDGE) * square;
+        let at = |place: usize| (place / square).checked_sub(Code::EDGE);
+        let is_dark = |row: usize, column: usize| {
+            let (Some(row), Some(column)) = (at(row), at(column)) else {
+                return false;
+            };
+            column < self.side && self.dark.get(row * self.side + column) == Some(&true)
+        };
+        let points = (0..side * side).map(|index| is_dark(index / side, index % side));
+        (side, points.collect())
+    }
 }
 
 /// Where the keyboard is in the picker.
@@ -160,6 +231,8 @@ pub enum Spot {
     Entry(usize),
     /// The field that finds an entry.
     Filter,
+    /// The field with the link.
+    Link,
     /// The check box that makes a rule.
     Always,
     /// A check box. The one for all links comes first.
@@ -202,7 +275,8 @@ impl Picker {
     /// letter that the user gave to an entry, if one has it. `typed` is what
     /// the field has now, which can be newer than this description.
     pub fn is_filtering(&self, focus: Spot, typed: &str) -> bool {
-        self.filter.is_some() && (focus == Spot::Filter || !typed.is_empty())
+        let is_typing = focus == Spot::Filter || !typed.is_empty();
+        self.filter.is_some() && focus != Spot::Link && is_typing
     }
 
     /// Whether the entries are those for this text. The answer to a key takes
@@ -210,6 +284,15 @@ impl Picker {
     pub fn has_found(&self, typed: &str) -> bool {
         let filter = self.filter.as_ref();
         filter.is_none_or(|filter| filter.text == typed)
+    }
+
+    /// Whether no entry can be chosen, because the link is none.
+    pub fn is_blocked(&self) -> bool {
+        self.problem().is_some()
+    }
+
+    fn problem(&self) -> Option<&str> {
+        self.edit.as_ref()?.problem.as_deref()
     }
 
     /// The link as the window shows it: without the scheme that nearly all
@@ -234,10 +317,12 @@ impl Picker {
         (entry.name.chars().count() > fitting).then_some(&entry.label)
     }
 
-    /// Whether the link has a line of its own. The other line says something
-    /// that stays there.
+    /// Whether the link has a line of its own. It has one when the other line
+    /// says something that stays there, and when it is more than a text. The
+    /// line has the sign, and after it the field or the link.
     pub fn has_link_line(&self) -> bool {
-        self.link.is_some() && (self.note.is_some() || self.quiet.is_some())
+        let is_more = self.sign.is_some() || self.edit.is_some();
+        is_more || self.link.is_some() && (self.note.is_some() || self.quiet.is_some())
     }
 
     /// The line below the entries. `is_quiet` says that the window has opened
@@ -254,6 +339,9 @@ impl Picker {
             note.map(|(tone, note)| (*tone, note.as_str()))
         };
         let link = || self.link_text().filter(|_| !self.has_link_line());
+        if let Some(problem) = self.problem() {
+            return (Tone::Error, problem);
+        }
         active
             .map(|active| active.label.as_str())
             .or(quiet)
@@ -271,12 +359,13 @@ impl Picker {
         let note = self.note.as_ref().map(|(_, note)| note.as_str());
         let filter = self.filter.as_ref();
         let found = filter.and_then(|filter| filter.found.as_deref());
-        held.chain(note).chain(self.quiet.as_deref()).chain(found)
+        let rest = self.quiet.as_deref().into_iter().chain(self.problem());
+        held.chain(note).chain(rest).chain(found)
     }
 
     /// Whether Return opens the marked entry while the focus is here.
     pub fn is_for_return(&self, focus: Spot) -> bool {
-        !matches!(focus, Spot::Button(_))
+        !matches!(focus, Spot::Button(_)) && !self.is_blocked()
     }
 
     /// How many entries the window has room for.
@@ -290,6 +379,7 @@ impl Picker {
     fn tab(&self, from: Spot, is_back: bool, home: usize) -> Spot {
         let groups = [
             (!self.entries.is_empty()).then_some(Spot::Entry(home)),
+            self.edit.as_ref().map(|_| Spot::Link),
             self.always.as_ref().map(|_| Spot::Always),
             (self.checks() > 0).then_some(Spot::Check(0)),
             (!self.buttons().is_empty()).then_some(Spot::Button(0)),
@@ -297,10 +387,11 @@ impl Picker {
         ];
         let at = match from {
             Spot::Entry(_) => 0,
-            Spot::Always => 1,
-            Spot::Check(_) => 2,
-            Spot::Button(_) => 3,
-            Spot::Filter => 4,
+            Spot::Link => 1,
+            Spot::Always => 2,
+            Spot::Check(_) => 3,
+            Spot::Button(_) => 4,
+            Spot::Filter => 5,
         };
         let count = groups.len();
         let by = if is_back { count - 1 } else { 1 };
@@ -319,13 +410,15 @@ impl Picker {
         let entry = (entries > 0).then_some(Spot::Entry(home));
         let always = self.always.as_ref().map(|_| Spot::Always);
         let list = (checks > 0).then_some(Spot::Check(0));
+        // The field with the link stands between the entries and the rest.
+        let link = self.edit.as_ref().map(|_| Spot::Link);
         match (from, step) {
             (Spot::Entry(at), Step::Right) if at < last => Spot::Entry(at + 1),
             (Spot::Entry(_), Step::Right) => Spot::Entry(0),
             (Spot::Entry(at), Step::Left) => Spot::Entry(at.checked_sub(1).unwrap_or(last)),
             (Spot::Entry(at), Step::Up) => Spot::Entry(at.checked_sub(in_row).unwrap_or(at)),
             (Spot::Entry(at), Step::Down) if at + in_row < entries => Spot::Entry(at + in_row),
-            (Spot::Entry(_), Step::Down) => always.or(list).unwrap_or(from),
+            (Spot::Entry(_), Step::Down) => link.or(always).or(list).unwrap_or(from),
             // Without a list of links Tab goes through the entries.
             (Spot::Entry(at), Step::Next) if checks == 0 && at < last => Spot::Entry(at + 1),
             (Spot::Entry(at), Step::Previous) if checks == 0 && at > 0 => Spot::Entry(at - 1),
@@ -342,11 +435,16 @@ impl Picker {
             (Spot::Filter, Step::Up | Step::Down | Step::Left | Step::Right) if entries > 0 => {
                 self.step(Spot::Entry(home), step, in_row, home)
             }
-            (Spot::Filter, Step::Down) => always.or(list).unwrap_or(from),
-            (Spot::Always, Step::Up) => entry.unwrap_or(from),
+            (Spot::Filter, Step::Down) => link.or(always).or(list).unwrap_or(from),
+            (Spot::Link, Step::Up) => entry.unwrap_or(from),
+            (Spot::Link, Step::Down) => always.or(list).unwrap_or(from),
+            (Spot::Always, Step::Up) => link.or(entry).unwrap_or(from),
             (Spot::Always, Step::Down) => list.unwrap_or(from),
-            (Spot::Always, Step::Previous) if checks == 0 && entries > 0 => Spot::Entry(last),
-            (Spot::Check(0), Step::Up) => always.or(entry).unwrap_or(from),
+            (Spot::Always, Step::Previous) if link.is_some() => Spot::Link,
+            (Spot::Link | Spot::Always, Step::Previous) if checks == 0 && entries > 0 => {
+                Spot::Entry(last)
+            }
+            (Spot::Check(0), Step::Up) => always.or(link).or(entry).unwrap_or(from),
             (Spot::Check(at), Step::Up) => Spot::Check(at - 1),
             (Spot::Check(at), Step::Down) => Spot::Check((at + 1).min(checks.max(1) - 1)),
             (Spot::Button(at), Step::Right) => Spot::Button((at + 1) % buttons),
@@ -354,14 +452,16 @@ impl Picker {
             (Spot::Button(_), Step::Up) => Spot::Check(checks.max(1) - 1),
             (_, Step::Next) => self.tab(from, false, home),
             (_, Step::Previous) => self.tab(from, true, home),
-            (Spot::Filter | Spot::Always | Spot::Check(_) | Spot::Button(_), _) => from,
+            (Spot::Filter | Spot::Link | Spot::Always | Spot::Check(_) | Spot::Button(_), _) => {
+                from
+            }
         }
     }
 
     /// Where the focus is after an update of the open picker, and the entry
     /// for Return: where the user put them. Only another text in the filter
-    /// starts again with its first find. `focus` is `None` when nothing in the
-    /// window had it.
+    /// starts again with its first find, and a field for the link that has just
+    /// come has the focus. `focus` is `None` when nothing in the window had it.
     pub fn after(&self, old: &Picker, focus: Option<Spot>, home: usize) -> (Spot, usize) {
         let text = |picker: &Picker| {
             let filter = picker.filter.as_ref();
@@ -374,6 +474,9 @@ impl Picker {
         };
         let had_home = (text(old) == text(self)).then(|| place(Spot::Entry(home)));
         let home = entry(had_home.flatten()).unwrap_or_else(|| self.start());
+        if self.edit.is_some() && old.edit.is_none() {
+            return (Spot::Link, home);
+        }
         let focus = focus.and_then(place).filter(|spot| {
             // The entry with the focus is the one for Return.
             !matches!(spot, Spot::Entry(_))
@@ -395,6 +498,7 @@ impl Picker {
         match spot {
             Spot::Entry(at) => self.entries.get(at).map(|entry| &entry.key),
             Spot::Filter => self.filter.as_ref().map(|filter| &filter.key),
+            Spot::Link => self.edit.as_ref().map(|edit| &edit.key),
             Spot::Always => self.always.as_ref().map(|always| &always.check.key),
             Spot::Check(at) => self.check_at(at).map(|check| &check.key),
             Spot::Button(at) => self.buttons().get(at).map(|button| &button.key),
@@ -420,6 +524,7 @@ impl Picker {
         entry
             .map(Spot::Entry)
             .or_else(|| single(Spot::Filter))
+            .or_else(|| single(Spot::Link))
             .or_else(|| single(Spot::Always))
             .or_else(|| check().map(Spot::Check))
             .or_else(|| button().map(Spot::Button))

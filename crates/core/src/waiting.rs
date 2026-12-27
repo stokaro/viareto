@@ -79,6 +79,14 @@ impl List {
         }
     }
 
+    /// Takes these links out of the way, or asks about them again.
+    pub fn put_away_these(&mut self, ids: &[u64], put_away: bool) {
+        for link in self.links.iter_mut().filter(|link| ids.contains(&link.id)) {
+            link.put_away = put_away;
+            link.checked = true;
+        }
+    }
+
     /// Asks about every link again.
     pub fn bring_back(&mut self) {
         for link in &mut self.links {

@@ -72,6 +72,8 @@ pub enum Symbol {
     Mode,
     Script,
     Link,
+    /// A code of squares for a camera.
+    QrCode,
     Keyboard,
     History,
     Log,
@@ -82,6 +84,8 @@ pub enum Symbol {
     Success,
     Warning,
     Error,
+    /// Nothing happens here.
+    Nothing,
 }
 
 /// What is shown on an icon to tell two profiles of a browser apart.

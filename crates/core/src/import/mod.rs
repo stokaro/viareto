@@ -186,6 +186,7 @@ impl Draft {
     fn open_in(&mut self, found: Found) {
         self.rule.enabled &= found.is_here;
         self.rule.target = found.target;
+        self.rule.launch = found.launch;
         self.notes.extend(found.note);
         if !found.is_here {
             self.notes.push("The rule is switched off.".to_owned());

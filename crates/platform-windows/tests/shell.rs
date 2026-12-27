@@ -169,6 +169,16 @@ mod windows {
             a_browser_is_found_by_typing,
         ),
         (
+            "the link is changed in a field",
+            Uses::Hands,
+            the_link_is_changed_in_a_field,
+        ),
+        (
+            "the link is shown as a code",
+            Uses::Hands,
+            the_link_is_shown_as_a_code,
+        ),
+        (
             "the check box makes a rule of the choice",
             Uses::Hands,
             the_check_box_makes_a_rule_of_the_choice,
@@ -1182,14 +1192,20 @@ mod windows {
         }
     }
 
-    /// The sample, with the shortcut that the application gives it on
+    /// The sample, with the shortcuts that the application gives it on
     /// Windows.
     fn sample_picker() -> Picker {
         let Content::Picker(mut picker) = samples::content(PICKER) else {
             unreachable!("the sample of the picker");
         };
-        let copy = Shortcut::new(&[Modifier::Control], KeyName::Character('c'));
-        picker.actions[0].button.shortcut = Some(copy);
+        let actions = picker.actions.iter_mut();
+        for shortcut in actions.filter_map(|action| action.button.shortcut.as_mut()) {
+            for modifier in &mut shortcut.modifiers {
+                if *modifier == Modifier::Command {
+                    *modifier = Modifier::Control;
+                }
+            }
+        }
         picker
     }
 
@@ -1739,6 +1755,103 @@ mod windows {
             let actions = bench.events().into_iter().map(|event| event.action);
             assert_eq!(actions.collect::<Vec<_>>(), [Action::Dismissed]);
         }
+    }
+
+    fn the_link_is_changed_in_a_field(bench: &mut Bench) {
+        let edited = |text: &str| ("link".to_owned(), Change::Typed(text.to_owned()));
+        let all = sample_picker();
+        let first = all.focus.clone().expect("an entry").to_string();
+        let editing = |problem| {
+            let mut picker = samples::editing(problem);
+            picker.actions.clone_from(&all.actions);
+            picker
+        };
+        ask(bench, all.clone());
+        probe::keys(&[CONTROL, LETTER_L]);
+        let control = Change::Pressed(vec![Modifier::Control]);
+        assert_eq!(bench.changes(), [("edit-link".to_owned(), control)]);
+        redraw(bench, &|picker| *picker = editing(None));
+        // It has the keyboard, behind the text.
+        assert_eq!(bench.probe.focused().as_deref(), Some("link"));
+        let link = "http://links.example/page?id=2";
+        assert_eq!(bench.probe.written(PICKER, "link").as_deref(), Some(link));
+        assert!(bench.says("Not encrypted"), "{:?}", bench.lines());
+        // A digit, a letter and the space are a part of it.
+        for (key, text) in [(DIGIT_1, "1"), (LETTER_F, "1f"), (SPACE, "1f ")] {
+            probe::keys(&[key]);
+            bench.settle();
+            assert_eq!(bench.changes(), [edited(&format!("{link}{text}"))]);
+        }
+        // The answer to a key does not take away what came after it.
+        redraw(bench, &|picker| {
+            picker.edit.as_mut().unwrap().text = format!("{link}1");
+        });
+        let there = bench.probe.written(PICKER, "link");
+        assert_eq!(there, Some(format!("{link}1f ")));
+        assert_eq!(bench.probe.marked(), Some(first.clone()));
+        probe::keys(&[RETURN]);
+        bench.settle();
+        assert_eq!(bench.changes(), [pressed(&first)]);
+        // Up and down go out of the text.
+        for (key, at) in [
+            (UP, first.as_str()),
+            (DOWN, "link"),
+            (DOWN, "always"),
+            (UP, "link"),
+        ] {
+            probe::keys(&[key]);
+            bench.settle();
+            assert_eq!(bench.probe.focused().as_deref(), Some(at));
+        }
+        probe::keys(&[LETTER_F]);
+        bench.settle();
+        assert_eq!(bench.changes(), [edited(&format!("{link}1f f"))]);
+
+        // Nothing can be chosen for a text that is no link.
+        let problem = "Begin with https://";
+        redraw(bench, &|picker| *picker = editing(Some(problem)));
+        assert!(bench.says(problem), "{:?}", bench.lines());
+        let spoken = bench.probe.description(PICKER, "link");
+        assert_eq!(spoken.as_deref(), Some(problem));
+        assert_eq!(bench.probe.marked(), None);
+        bench.probe.press(PICKER, &first);
+        assert_eq!(bench.changes(), [], "it is switched off");
+        assert_eq!(bench.probe.focused().as_deref(), Some("link"));
+        // Escape brings the link back, and the entries get the keyboard.
+        probe::keys(&[ESCAPE]);
+        bench.settle();
+        assert_eq!(bench.changes(), [pressed("edit-link")]);
+        redraw(bench, &|picker| *picker = all.clone());
+        assert_eq!(bench.probe.focused(), Some(first));
+        assert!(!bench.probe.has(PICKER, "link"));
+    }
+
+    fn the_link_is_shown_as_a_code(bench: &mut Bench) {
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry").to_string();
+        ask(bench, picker);
+        assert_eq!(bench.probe.code(), None);
+        probe::keys(&[CONTROL, SHIFT, LETTER_C]);
+        bench.probe.wait(Duration::from_millis(600));
+        assert_eq!(bench.changes(), [pressed("code")]);
+        let (words, width) = bench.probe.code().expect("the code is there");
+        assert_eq!(words, "https://links.example/page?id=1");
+        assert!((200.0..=290.0).contains(&width), "{width}");
+        // Escape closes the code and not the picker.
+        probe::keys(&[ESCAPE]);
+        bench.probe.wait(Duration::from_millis(600));
+        assert_eq!(bench.probe.code(), None);
+        assert!(bench.events().is_empty());
+        probe::keys(&[RETURN]);
+        bench.settle();
+        assert_eq!(bench.changes(), [pressed(&first)]);
+        // It goes with the picker, and the button opens it too.
+        assert!(bench.probe.press(PICKER, "code"));
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(bench.probe.code().is_some());
+        WindowsShell.hide(PICKER);
+        bench.probe.wait(Duration::from_millis(600));
+        assert_eq!(bench.probe.code(), None);
     }
 
     fn the_check_box_makes_a_rule_of_the_choice(bench: &mut Bench) {
@@ -2472,6 +2585,27 @@ mod windows {
         bench.update(form, None);
         bench.probe.wait(Duration::from_millis(400));
         bench.probe.picture(EDITOR, &place(EDITOR, "conditions"));
+        for (surface, page, rows, part) in [
+            (EDITOR, None, ["app-window", "position"], "options"),
+            (
+                SETTINGS,
+                Some("browsers"),
+                ["shown", "profiles-hidden"],
+                "browsers-list",
+            ),
+        ] {
+            bench.open(surface, samples::content(surface));
+            let mut form = bench.form();
+            form.page = page.map_or(form.page, Into::into);
+            bench.update(form.clone(), None);
+            form.reveal = Some(Reveal {
+                rows: rows.map(Into::into).to_vec(),
+                turn: 1,
+            });
+            bench.update(form, None);
+            bench.probe.wait(Duration::from_millis(600));
+            bench.probe.picture(surface, &place(surface, part));
+        }
         bench.open(SETTINGS, samples::content(SETTINGS));
         probe::keys(&[CONTROL, LETTER_F]);
         bench.settle();
@@ -2492,7 +2626,12 @@ mod windows {
             let size = format!("{size:?}").to_lowercase();
             bench.probe.picture(PICKER, &place(PICKER, &size));
         }
-        for (part, picker) in [("names", samples::list()), ("found", samples::filtered())] {
+        for (part, picker) in [
+            ("names", samples::list()),
+            ("found", samples::filtered()),
+            ("edit", samples::editing(None)),
+            ("no-link", samples::editing(Some("Begin with https://"))),
+        ] {
             ask(bench, picker);
             bench.probe.picture(PICKER, &place(PICKER, part));
         }

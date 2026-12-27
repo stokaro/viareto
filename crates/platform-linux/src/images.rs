@@ -45,12 +45,13 @@ window.viareto-layer { background: none; }
 window.viareto-nothing { background: alpha(currentColor, 0.01); box-shadow: none; }
 ";
 
-/// The signs of Viareto for the panel, by their names.
+/// The signs of Viareto for the panel, by their names, and the symbols that
+/// it brings itself.
 ///
 /// `-symbolic` is the only hyphen in a name. KDE looks into its theme first,
 /// and for a name that is not there it cuts the name at the last hyphen: from
 /// `viareto-filled-symbolic` it comes to the icon that the package installs.
-const SIGNS: [(&str, &str); 4] = [
+const SIGNS: [(&str, &str); 5] = [
     (
         "com.stokaro.viareto.outline-symbolic",
         include_str!("../icons/com.stokaro.viareto.outline-symbolic.svg"),
@@ -66,6 +67,11 @@ const SIGNS: [(&str, &str); 4] = [
     (
         "com.stokaro.viareto.filled.marked-symbolic",
         include_str!("../icons/com.stokaro.viareto.filled.marked-symbolic.svg"),
+    ),
+    // No icon theme has one.
+    (
+        "com.stokaro.viareto.code-symbolic",
+        include_str!("../icons/com.stokaro.viareto.code-symbolic.svg"),
     ),
 ];
 
@@ -131,6 +137,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Mode => "view-dual-symbolic",
         Symbol::Script => "utilities-terminal-symbolic",
         Symbol::Link => "insert-link-symbolic",
+        Symbol::QrCode => "com.stokaro.viareto.code-symbolic",
         Symbol::Keyboard => "input-keyboard-symbolic",
         Symbol::History => "document-open-recent-symbolic",
         Symbol::Log => "text-x-generic-symbolic",
@@ -141,6 +148,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Success => "object-select-symbolic",
         Symbol::Warning => "dialog-warning-symbolic",
         Symbol::Error => "dialog-error-symbolic",
+        Symbol::Nothing => "action-unavailable-symbolic",
     }
 }
 

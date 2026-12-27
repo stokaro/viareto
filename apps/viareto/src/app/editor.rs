@@ -310,8 +310,12 @@ impl Editor {
 
     /// A rule that opens every clicked link where this one does and leaves
     /// the link as it is.
-    pub fn opener(&self, seen: &Seen) -> Rule {
+    /// `None` for one that opens nothing.
+    pub fn opener(&self, seen: &Seen) -> Option<Rule> {
         let rule = self.result(seen);
+        if matches!(rule.target, Target::Nothing | Target::Copy) {
+            return None;
+        }
         let mut opener = Rule::new("", "", rule.target);
         opener.background = rule.background;
         opener.new_window = rule.new_window;
@@ -319,7 +323,7 @@ impl Editor {
         opener.launch = rule.launch;
         let click = Matcher::new(MatcherKind::Channel, &[Channel::Click.key()]);
         opener.matchers = vec![click];
-        opener
+        Some(opener)
     }
 
     pub fn fail(&mut self, problem: String) {
@@ -503,7 +507,7 @@ impl Editor {
         options.push(place::another_app());
         options.push(automation::choice(self.platform));
         options.push(Choice::new(COPY, "Copy the link").icon(Icon::Symbol(Symbol::Copy)));
-        options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Remove)));
+        options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Nothing)));
         match target {
             Target::Nothing => chosen = Some(NOTHING.into()),
             Target::Copy => chosen = Some(COPY.into()),

@@ -179,6 +179,21 @@ impl Probe {
         form::Focus::of(&self.window(surface)?).map(form::Focus::into_parts)
     }
 
+    /// The line of the picker with the link, and the one below it.
+    pub fn link(&self) -> (Option<String>, String) {
+        shell::with(|state| {
+            let panel = state.picker.as_ref()?;
+            Some(panel.lines())
+        })
+        .unwrap_or_default()
+    }
+
+    /// What a screen reader says for the code beside the picker, and how wide
+    /// its picture is.
+    pub fn code(&self) -> Option<(String, i32)> {
+        shell::with(|state| state.picker.as_ref()?.shown_code())
+    }
+
     /// The key of the entry that the picker marks as the one for Return.
     pub fn marked(&self, surface: Surface) -> Option<String> {
         fn marked(widget: &gtk::Widget) -> Option<String> {

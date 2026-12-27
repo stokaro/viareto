@@ -53,8 +53,8 @@ pub use form::{
 pub use menu::{Alternate, Command, Entry, MARK, Mark, Submenu, Tray};
 pub use part::{Accepts, Part};
 pub use picker::{
-    Always, Check, Filter, Held, Layout, Picker, PickerAction, PickerEntry, Spot, Step, Waiting,
-    WaitingLink,
+    Always, Check, Code, Edit, Filter, Held, Layout, Picker, PickerAction, PickerEntry, Sign, Spot,
+    Step, Waiting, WaitingLink,
 };
 pub use place::{Area, Opening, Point};
 pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};

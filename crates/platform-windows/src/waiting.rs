@@ -118,7 +118,7 @@ impl Links {
 
     pub fn control(&self, spot: Spot) -> Result<Option<Control>> {
         Ok(match spot {
-            Spot::Entry(_) | Spot::Filter | Spot::Always => None,
+            Spot::Entry(_) | Spot::Filter | Spot::Link | Spot::Always => None,
             Spot::Check(0) => Some(self.all.cast()?),
             Spot::Check(at) => match self.lines.get(at - 1) {
                 Some(line) => Some(line.check.cast()?),

@@ -74,7 +74,7 @@ sequenceDiagram
 
 The stages and their order are the reference application's. A stage reports an event to the log when it changed the link or failed, so a user can see why a link went where it went. Two rules hold for the whole pipeline:
 
-- **A link always opens.** A failing stage is skipped with an event, and a failing target falls back to the default browser. A slow stage has a deadline.
+- **A link always opens.** A failing stage is skipped with an event, and a failing target falls back to the default browser. A slow stage has a deadline. The one exception is a rule in which the user chose ["Do not open" or "Copy the link"](rules.md#links-that-do-not-open). Nothing else can have these destinations: from the primary browser, a mode or a command they count as a destination that cannot be used.
 - **A link opens once.** A request has an identity from entry to target, and Viareto never routes a link to itself.
 
 A request carries what the system knows about the click: the app it came from, the modifier keys held, and the channel (a click, a hand-over from another device, a share, the clipboard command, the extension, the URL scheme, the CLI). Rules can test all of them, and the title of the window of the source app. The title is no part of the request: the core asks for it when a rule needs it. [url-scheme.md](url-scheme.md) describes the links with which other programs give commands.

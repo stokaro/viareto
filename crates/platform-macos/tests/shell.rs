@@ -140,7 +140,7 @@ mod mac {
     fn held_keys_explain_themselves(bench: &mut Bench) {
         bench.picker(|_| {});
         let link = "links.example/page?id=1";
-        assert_eq!(bench.probe.line(), (link.to_owned(), 2));
+        assert_eq!(bench.probe.line(), (link.to_owned(), 4));
         assert_eq!(bench.probe.link(), None);
         let is_in_the_middle = |bench: &Bench| bench.probe.line_offset().abs() <= 1.0;
         assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
@@ -152,7 +152,7 @@ mod mac {
         assert_eq!(bench.probe.layout().1, size);
         assert!(is_in_the_middle(bench), "{}", bench.probe.line_offset());
         bench.probe.hold(&[]);
-        assert_eq!(bench.probe.line(), (link.to_owned(), 2));
+        assert_eq!(bench.probe.line(), (link.to_owned(), 4));
         bench.wait();
         assert_eq!(bench.probe.layout().1, size);
 
@@ -265,6 +265,86 @@ mod mac {
             assert_eq!(bench.key(3, "f", &[]), pressed("firefox", &[]));
             assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("dismissed", &[]));
         }
+    }
+
+    fn the_link_is_changed_in_a_field(bench: &mut Bench) {
+        let edited = |text: &str| vec![("link".to_owned(), Change::Typed(text.to_owned()))];
+        bench.picker(|_| {});
+        let l = bench.key(37, "l", &[Modifier::Command]);
+        assert_eq!(l, pressed("edit-link", &[]));
+        let (_, before) = bench.probe.layout();
+        let editing = samples::editing(None);
+        bench.redraw(|picker| *picker = editing);
+        // It has the keyboard, behind the text.
+        assert_eq!(bench.focus(), "link");
+        assert_eq!(
+            bench.probe.link().as_deref(),
+            Some("Not encrypted http://links.example/page?id=2")
+        );
+        assert!(bench.probe.layout().1[1] > before[1], "a line more");
+        // A digit, the letter of an entry and the space are a part of it.
+        for (code, typed, text) in [
+            (18, "1", "http://links.example/page?id=21"),
+            (3, "f", "http://links.example/page?id=21f"),
+            (SPACE, " ", "http://links.example/page?id=21f "),
+        ] {
+            bench.probe.key(code, typed, &[], false);
+            assert_eq!(bench.changes(), edited(text));
+        }
+        // The answer to a key does not take away what came after it.
+        bench.redraw(|picker| {
+            picker.edit.as_mut().unwrap().text = "http://links.example/page?id=21".into();
+        });
+        let line = bench.probe.link().unwrap();
+        assert!(line.ends_with("id=21f "), "{line}");
+        assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+
+        // The arrows go through the text, and up and down out of it.
+        assert_eq!(bench.key(LEFT, "\u{f702}", &[]), []);
+        assert_eq!(bench.focus(), "link");
+        bench.key(UP, "\u{f700}", &[]);
+        assert_eq!(bench.focus(), "Firefox");
+        bench.key(DOWN, "\u{f701}", &[]);
+        assert_eq!(bench.focus(), "link");
+        bench.key(DOWN, "\u{f701}", &[]);
+        assert_eq!(bench.focus(), "always");
+        bench.key(UP, "\u{f700}", &[]);
+
+        // Nothing can be chosen for a text that is no link.
+        let refused = samples::editing(Some("Begin with https://"));
+        bench.redraw(|picker| *picker = refused);
+        assert_eq!(bench.focus(), "link");
+        assert_eq!(bench.probe.line().0, "Begin with https://");
+        assert_eq!(bench.probe.marked(), None);
+        assert!(!bench.probe.click("Firefox") || bench.used().is_empty());
+
+        // Escape brings the link back, and the entries get the keyboard.
+        assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("edit-link", &[]));
+        bench.picker(|_| {});
+        assert_eq!(bench.focus(), "Firefox");
+        assert_eq!(bench.probe.link(), None);
+    }
+
+    fn the_link_is_shown_as_a_code(bench: &mut Bench) {
+        bench.picker(|_| {});
+        assert_eq!(bench.probe.code(), None);
+        assert!(bench.probe.click_action("code"));
+        assert_eq!(bench.used(), pressed("code", &[]));
+        let (words, width) = bench.probe.code().expect("the code is there");
+        assert_eq!(words, "https://links.example/page?id=1");
+        assert!((200.0..=280.0).contains(&width), "{width}");
+        // Escape closes the code and not the picker.
+        assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), []);
+        assert_eq!(bench.probe.code(), None);
+        assert!(bench.probe.is_open());
+        assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("dismissed", &[]));
+        // It goes with the picker.
+        bench.probe.click_action("code");
+        bench.used();
+        MacShell.hide(Surface::Picker);
+        bench.wait();
+        assert_eq!(bench.probe.code(), None);
     }
 
     fn the_check_box_makes_a_rule_of_the_choice(bench: &mut Bench) {
@@ -1567,8 +1647,13 @@ mod mac {
                 println!("{}", file.display());
             }
         }
-        for part in ["", "quiet-", "names-", "found-"] {
+        for part in ["", "quiet-", "names-", "found-", "edit-", "no-link-"] {
             bench.picker(|picker| match part {
+                "edit-" | "no-link-" => {
+                    let problem = (part == "no-link-").then_some("Begin with https://");
+                    *picker = samples::editing(problem);
+                    six(picker);
+                }
                 "names-" | "found-" => {
                     let list = if part == "names-" {
                         samples::list()
@@ -1681,6 +1766,11 @@ mod mac {
                 a_double_click_on_a_link_chooses_nothing,
             ),
             ("a_browser_is_found_by_typing", a_browser_is_found_by_typing),
+            (
+                "the_link_is_changed_in_a_field",
+                the_link_is_changed_in_a_field,
+            ),
+            ("the_link_is_shown_as_a_code", the_link_is_shown_as_a_code),
             (
                 "the_check_box_makes_a_rule_of_the_choice",
                 the_check_box_makes_a_rule_of_the_choice,

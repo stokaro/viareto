@@ -647,24 +647,39 @@ impl Window {
                 "Drag a browser to change the order, or press Alt and an arrow key."
             }
         };
+        let takes = |item: &Key| {
+            let one = list.iter().find(|one| line_key(one) == *item);
+            one.is_some_and(|one| one.place.takes().arguments)
+        };
+        let mut edit = Button::new(LAUNCH, "Launch Arguments…");
+        edit.enabled = matches!(self.selected(SHOWN).as_slice(), [one] if takes(one));
+        let lines = list.iter().map(|choice| self.line(choice, settings));
         let shown = Row::new(
             SHOWN,
             "Shown browsers",
             Control::Items(Items {
-                items: list
-                    .iter()
-                    .map(|choice| self.line(choice, settings))
-                    .collect(),
+                items: lines.collect(),
                 selected: self.selected(SHOWN),
                 empty: "No browser was found.".to_owned(),
                 reorder: Some(Reorder {
                     up: "Move Up".to_owned(),
                     down: "Move Down".to_owned(),
                 }),
+                buttons: vec![edit],
                 ..Items::default()
             }),
         )
-        .words(&["order", "hide", "letter", "profile", "private"]);
+        .words(&[
+            "order",
+            "hide",
+            "letter",
+            "profile",
+            "private",
+            "command line",
+            "switch",
+            "option",
+            "flag",
+        ]);
         sections.push(
             Section::new(vec![shown])
                 .title("In the Picker and the Menu")
@@ -695,7 +710,7 @@ impl Window {
     fn line(&self, listed: &Listed, settings: &Settings) -> Item {
         let place = place::key(&listed.place);
         let refused = self.refused.iter().find(|(key, ..)| *key == place);
-        let key = Key::from(SHOWN).part(&place);
+        let key = line_key(listed);
         let letter = match refused {
             Some((_, typed, _)) => typed.clone(),
             None => listed.letter.map(String::from).unwrap_or_default(),
@@ -1119,7 +1134,11 @@ impl Window {
 
     /// Opens the arguments of a browser. `false` for the key of anything else.
     fn launch_pressed(&mut self, key: &Key, settings: &Settings, seen: &Seen) -> bool {
-        let Some(choice) = listed(key, Some(LAUNCH), settings, seen) else {
+        let of_selected = match self.selected(SHOWN).as_slice() {
+            [one] if key.as_str() == LAUNCH => listed(one, None, settings, seen),
+            _ => None,
+        };
+        let Some(choice) = of_selected.or_else(|| listed(key, Some(LAUNCH), settings, seen)) else {
             return false;
         };
         let target = choice.place.target();
@@ -1848,12 +1867,17 @@ fn host_key(index: usize) -> Key {
     Key::from(EXPAND_HOSTS).part(&index.to_string())
 }
 
+/// The line of a browser in the list of the shown ones.
+fn line_key(listed: &Listed) -> Key {
+    Key::from(SHOWN).part(&place::key(&listed.place))
+}
+
 /// The browser behind an item of the list, or behind a control in its line.
 fn listed(key: &Key, part: Option<&str>, settings: &Settings, seen: &Seen) -> Option<Listed> {
     choice::all(settings, &seen.browsers)
         .into_iter()
         .find(|choice| {
-            let item = Key::from(SHOWN).part(&place::key(&choice.place));
+            let item = line_key(choice);
             match part {
                 Some(part) => *key == item.part(part),
                 None => *key == item,

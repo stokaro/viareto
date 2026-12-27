@@ -23,6 +23,7 @@ mod front;
 mod images;
 mod keys;
 mod layer;
+mod link;
 mod list;
 mod menu;
 mod native;

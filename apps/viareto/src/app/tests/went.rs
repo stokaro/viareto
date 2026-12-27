@@ -374,3 +374,106 @@ fn the_notice_goes_with_the_program_and_an_old_one_opens_the_history() {
     assert!(bench.history.is_some());
     assert!(bench.picker.is_none());
 }
+
+#[test]
+fn a_link_that_a_rule_keeps_closed_is_told_and_can_be_opened() {
+    // Without a word it would look as if Viareto had lost the link.
+    for level in [Level::Failures, Level::Rules] {
+        let mut bench = Bench::new(|settings| {
+            settings.primary = Some(Target::browser("safari"));
+            settings.notices.links = level;
+            settings.rules = vec![rule("no ads", "ads.example", "x")];
+            settings.rules[0].target = Target::Nothing;
+        });
+        bench.click(&["https://ads.example/a"]);
+        assert!(bench.opened().is_empty() && bench.told.is_empty());
+        bench.send(Message::Gathered);
+        let shown = notice(&bench);
+        assert_eq!(shown.title, "A rule kept a link closed");
+        assert_eq!(shown.text, "ads.example, by the rule “no ads”.");
+        assert_eq!(labels(shown), ["Open Elsewhere…", "Edit Rule…"]);
+        assert_eq!(
+            recent(&bench)[0],
+            (
+                "ads.example, kept closed".to_owned(),
+                [
+                    "Kept closed by the rule “no ads”",
+                    "recent/1/elsewhere",
+                    "recent/1/origin"
+                ]
+                .map(str::to_owned)
+                .to_vec()
+            )
+        );
+
+        // The user wants it all the same, and from now on.
+        pressed(&mut bench, Some("elsewhere"));
+        assert_eq!(bench.picker().note, None, "it is open nowhere");
+        let always = Action::Used("always".into(), Change::Switched(true));
+        bench.act(Surface::Picker, always);
+        bench.choose("browser:chrome");
+        bench.click(&["https://ads.example/b"]);
+        let chrome = |link| to("Chrome", &[link]);
+        assert_eq!(
+            bench.opened(),
+            [
+                chrome("https://ads.example/a"),
+                chrome("https://ads.example/b")
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_rule_that_says_nothing_keeps_links_closed_in_silence() {
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::browser("safari"));
+        settings.rules = vec![rule("no ads", "ads.example", "x")];
+        settings.rules[0].target = Target::Nothing;
+        settings.rules[0].quiet = true;
+    });
+    bench.click(&["https://ads.example/a"]);
+    assert_eq!(bench.gathers, 0);
+    assert_eq!(recent(&bench).len(), 1, "the menu knows it");
+}
+
+#[test]
+fn links_that_opened_and_links_that_did_not_are_counted_apart() {
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::browser("safari"));
+        settings.notices.links = Level::Every;
+        settings.rules = vec![
+            rule("no ads", "ads.example", "x"),
+            rule("calls", "call.example", "x"),
+        ];
+        settings.rules[0].target = Target::Nothing;
+        settings.rules[1].target = Target::Copy;
+    });
+    let calls = ["https://call.example/1", "https://call.example/2"];
+    bench.click(&calls);
+    bench.send(Message::Gathered);
+    assert_eq!(notice(&bench).title, "Your rules copied 2 links");
+    assert_eq!(
+        bench.system.clipboard.borrow().as_deref(),
+        Some(calls.join("\n").as_str())
+    );
+
+    bench.notices.clear();
+    bench.calendar.pass(Duration::from_secs(60));
+    bench.click(&[
+        "https://a.example/",
+        "https://ads.example/",
+        "https://call.example/3",
+        "https://b.example/",
+    ]);
+    bench.send(Message::Gathered);
+    let shown = notice(&bench);
+    assert_eq!(shown.title, "2 of 4 links opened");
+    assert!(
+        shown
+            .text
+            .starts_with("Copied: 1. Kept closed by a rule: 1. Opened: 2 in Safari."),
+        "{}",
+        shown.text
+    );
+}

@@ -17,6 +17,15 @@ use crate::args::{Failure, Outcome, Parsed};
 use crate::opening::platform;
 use crate::{SCHEMA_VERSION, configuration, pretty};
 
+/// What a rule with this destination does.
+pub fn does(target: &Target) -> String {
+    match target {
+        Target::Nothing => "keeps its links closed".to_owned(),
+        Target::Copy => "copies its links".to_owned(),
+        _ => format!("opens {}", target.label()),
+    }
+}
+
 pub fn list(arguments: &Parsed) -> Outcome {
     let rules = configuration::read()?.rules;
     if arguments.has("--json") {
@@ -30,8 +39,8 @@ pub fn list(arguments: &Parsed) -> Outcome {
     }
     let lines = rules.iter().enumerate().map(|(index, rule)| {
         let off = if rule.enabled { "" } else { " (off)" };
-        let place = rule.target.label();
-        format!("{}. \"{}\" opens {place}{off}", index + 1, rule.name)
+        let what = does(&rule.target);
+        format!("{}. \"{}\" {what}{off}", index + 1, rule.name)
     });
     Ok(lines.collect::<Vec<_>>().join("\n"))
 }
@@ -179,12 +188,9 @@ pub fn import(arguments: &Parsed) -> Outcome {
         .and_then(|file| file.take(limit).read_to_end(&mut content))
         .map_err(|error| failed(error.to_string()))?;
     let mut import = file::read(&content).map_err(|why: FileProblem| failed(why.to_string()))?;
-    let is_automation = |target: &Target| matches!(target, Target::Automation(_));
     let there = import.rules.len();
     let automations = import.rules.iter();
-    let automations = automations
-        .filter(|rule| is_automation(&rule.target))
-        .count();
+    let automations = automations.filter(|rule| rule.waits_for_consent()).count();
     let later = import.rules.iter();
     let later = later.filter(|rule| rule.is_of_another_version()).count();
     let mut added = 0;
@@ -226,7 +232,8 @@ pub fn import(arguments: &Parsed) -> Outcome {
         }
         if automations > 0 {
             text.push_str(&format!(
-                "\nRules with an automation are off until you confirm them: {automations}."
+                "\nRules with an automation or launch arguments are off until you confirm them: \
+                 {automations}."
             ));
         }
         if later > 0 {

@@ -36,6 +36,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Mode => "\u{E821}",
         Symbol::Script => "\u{E943}",
         Symbol::Link => "\u{E71B}",
+        Symbol::QrCode => "\u{ED14}",
         Symbol::Keyboard => "\u{E765}",
         Symbol::History => "\u{E81C}",
         Symbol::Log => "\u{E9F9}",
@@ -46,6 +47,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Success => "\u{E930}",
         Symbol::Warning => "\u{E7BA}",
         Symbol::Error => "\u{EA39}",
+        Symbol::Nothing => "\u{ECE4}",
     }
 }
 

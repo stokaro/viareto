@@ -606,6 +606,28 @@ pub struct OpenOptions {
     pub arguments: Vec<String>,
 }
 
+impl OpenOptions {
+    /// The options in words, for the end of "opens in Chrome". Each one begins
+    /// with a comma.
+    pub fn in_words(&self) -> String {
+        let mut words = String::new();
+        for (is_on, option) in [
+            (self.background, ", in the background"),
+            (self.new_window, ", in a new window"),
+            (self.app_window, ", as an app window"),
+        ] {
+            if is_on {
+                words.push_str(option);
+            }
+        }
+        if !self.arguments.is_empty() {
+            words.push_str(", with ");
+            words.push_str(&self.arguments.join(" "));
+        }
+        words
+    }
+}
+
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde passes a reference"

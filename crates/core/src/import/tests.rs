@@ -66,10 +66,19 @@ fn lines(import: &Import) -> Vec<String> {
             Target::Prompt => "ask".to_owned(),
             other => format!("{other:?}"),
         };
-        for (is_on, name) in [(rule.background, "behind"), (rule.new_window, "new")] {
+        let options = [
+            (rule.background, "behind"),
+            (rule.new_window, "new"),
+            (rule.app_window, "app window"),
+        ];
+        for (is_on, name) in options {
             if is_on {
                 target.push_str(&format!(" {name}"));
             }
+        }
+        if !rule.launch.is_empty() {
+            assert!(rule.waits_for_consent() && !rule.enabled);
+            target.push_str(&format!(" with {:?}", rule.launch.arguments));
         }
         format!("{sign} {} -> {target}", parts.join(", "))
     };
@@ -123,7 +132,8 @@ fn a_configuration_of_finicky_is_read_and_not_run() {
             "+ hostname e.example -> app com.tinyspeck.slackmacgap",
             "- hostname f.example -> Orion",
             "+ hostname g.example -> private com.google.Chrome",
-            "- hostname h.example -> com.google.Chrome",
+            r#"- hostname h.example -> com.google.Chrome with ["--app=x"]"#,
+            "+ hostname i.example -> Nothing",
             "- hostname k.example -> com.google.Chrome/Nobody",
             "+ domain l.example -> org.mozilla.firefox",
         ]
@@ -136,20 +146,18 @@ fn a_configuration_of_finicky_is_read_and_not_run() {
         [
             "Rewrite 1 (line 7)",
             "Rule 4 (lines 12 to 15)",
-            "Rule 9 (line 20)",
             "Rule 10 (line 21)",
             "Rule 13 (line 24)",
         ]
     );
     assert_eq!(refused[1].1, "the match in line 13 is a function");
-    assert!(refused[2].1.contains("drops no link"), "{refused:?}");
-    assert!(refused[3].1.contains("is a function"), "{refused:?}");
+    assert!(refused[2].1.contains("is a function"), "{refused:?}");
     let noted: Vec<_> = import.notes.keys().copied().collect();
-    assert_eq!(noted, [3, 4, 6, 7, 8]);
+    assert_eq!(noted, [3, 4, 6, 8, 9]);
     assert!(import.notes[&3][0].contains("the match in line 16 is a function"));
     assert!(import.notes[&4][0].contains("not on this computer"));
     assert!(import.notes[&6][0].contains("--app=x"));
-    assert!(import.notes[&7][0].contains("no profile “Nobody”"));
+    assert!(import.notes[&8][0].contains("no profile “Nobody”"));
     let primary = import.primary.unwrap();
     assert_eq!(primary.name, "Safari");
     assert!(primary.target.is_same(&Target::browser("com.apple.Safari")));
@@ -169,7 +177,7 @@ fn the_rules_of_finickys_window_come_after_its_configuration() {
     let both = import(Tool::Finicky, &[FINICKY, window]).unwrap();
     assert_eq!(lines(&both).last().unwrap(), expected);
     assert_eq!(both.primary.unwrap().name, "Safari");
-    assert!(both.notes.contains_key(&8) && !both.notes.contains_key(&9));
+    assert!(both.notes.contains_key(&9) && !both.notes.contains_key(&10));
 }
 
 #[test]
@@ -281,6 +289,9 @@ fn the_settings_of_browser_picker_are_read() {
             { "Type": "Hostname", "Pattern": "c.example", "Browser": "x", "Action": "ShowPicker" },
             { "Type": "Hostname", "Pattern": "d.example", "Browser": "x", "Action": "DoNothing" },
             { "Type": "Hostname", "Pattern": "e.example", "Browser": "Google Chrome", "Arguments": "--app=" },
+            { "Type": "Hostname", "Pattern": "g.example", "Browser": "Google Chrome",
+              "Arguments": "--lang=cs --user-agent=\"A \\ B\" --app=" },
+            { "Type": "Hostname", "Pattern": "h.example", "Browser": "Mozilla Firefox", "Arguments": "--search=" },
             { "Type": "Hostname", "Pattern": "f.example", "Browser": "Mozilla Firefox", "Profile": "profile:Work/container:Bank" },
             { "Type": "Regex", "Pattern": "(?!a)b", "Browser": "Google Chrome" },
         ],
@@ -295,7 +306,10 @@ fn the_settings_of_browser_picker_are_read() {
             r"+ prefix C:\Reports\ -> com.google.Chrome",
             "+ domain a.example -> com.google.Chrome/Profile 1",
             "+ domain c.example -> ask",
-            "- domain e.example -> com.google.Chrome",
+            "+ domain d.example -> Nothing",
+            "+ domain e.example -> com.google.Chrome app window",
+            r#"- domain g.example -> com.google.Chrome app window with ["--lang=cs", "--user-agent=A \\ B"]"#,
+            r#"- domain h.example -> org.mozilla.firefox with ["--search={link}"]"#,
             "- domain f.example -> org.mozilla.firefox/Profiles/a.work",
             "+ contains /wiki/ -> org.mozilla.firefox/Profiles/a.work",
         ]
@@ -303,8 +317,8 @@ fn the_settings_of_browser_picker_are_read() {
     assert!(import.rules[0].accept_likely_source);
     let refused = refused(&import);
     let names: Vec<_> = refused.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names, ["d.example", "(?!a)b"]);
-    assert!(refused[1].1.contains("look-around"), "{refused:?}");
+    assert_eq!(names, ["(?!a)b"]);
+    assert!(refused[0].1.contains("look-around"), "{refused:?}");
     assert_eq!(import.remarks.len(), 1);
     assert_eq!(import.primary.unwrap().name, "Firefox");
     let list: Vec<_> = import
@@ -372,7 +386,7 @@ fn a_file_says_which_router_it_is_of() {
 fn the_same_import_adds_nothing_the_second_time() {
     let import = import(Tool::Finicky, &[FINICKY]).unwrap();
     let mut rules = Vec::new();
-    assert_eq!(file::add(&mut rules, import.rules.clone()), 9);
+    assert_eq!(file::add(&mut rules, import.rules.clone()), 10);
     assert_eq!(file::add(&mut rules, import.rules), 0);
 }
 

@@ -751,6 +751,15 @@ fn a_rule_gives_the_browser_arguments_and_an_app_window() {
     bench.route(&request);
     assert_eq!(options(&bench), [(false, vec![both[0].clone()])]);
 
+    // A start without a link has them too.
+    let chrome = bench.system.browsers.borrow()[1].clone();
+    let place = Place::Browser {
+        browser: chrome,
+        profile: None,
+    };
+    bench.with(|router| router.start_in(place)).unwrap();
+    assert_eq!(options(&bench), [(false, vec![both[0].clone()])]);
+
     // Nothing from a file counts before the user has seen it.
     bench.settings.distrust();
     bench.events();

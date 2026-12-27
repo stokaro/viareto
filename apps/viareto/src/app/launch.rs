@@ -31,9 +31,18 @@ pub fn rows(launch: &Launch, needs_consent: bool, whose: &str) -> Vec<Row> {
                 "Allow these arguments",
                 Control::Switch(launch.confirmed),
             )
+            // Empty lines can hide what is below them.
             .help(format!(
-                "{whose} from a file, and an argument can make a browser run a program. Look at \
-                 them before you allow them."
+                "{whose} from a file, and an argument can make a browser run a program. Read \
+                 {} before you allow {}.",
+                match launch.arguments.len() {
+                    1 => "it".to_owned(),
+                    count => format!("all {count}"),
+                },
+                match launch.arguments.len() {
+                    1 => "it",
+                    _ => "them",
+                }
             )),
         );
     }

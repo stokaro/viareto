@@ -26,6 +26,7 @@ use windows_time::TimeSpan;
 
 use crate::choices::Choices;
 use crate::field;
+use crate::link::{self, LinkLine};
 use crate::list::glass;
 use crate::native::win32::{self, Area};
 use crate::native::winui::*;
@@ -67,8 +68,10 @@ pub struct Panel {
     search: SearchField,
     choices: Choices,
     line_above: Border,
-    /// The link, when the line says something else.
-    link: TextBlock,
+    /// The link, when it is more than a text or the line says something else.
+    link: LinkLine,
+    /// The code of the link, once it was open.
+    code: Option<FlyoutBase>,
     always: Always,
     links: Option<Links>,
     /// The entry that Return chooses.
@@ -335,10 +338,6 @@ impl Panel {
         let line_above: Border = xaml(
             "<Border Height='1' Background='{ThemeResource DividerStrokeColorDefaultBrush}'/>",
         )?;
-        let link = label("", Look::Caption, Tone::Secondary)?;
-        link.SetTextWrapping(TextWrapping::NoWrap)?;
-        link.SetTextTrimming(TextTrimming::CharacterEllipsis)?;
-        link.SetHorizontalAlignment(HorizontalAlignment::Center)?;
         Ok(Panel {
             window,
             frame: None,
@@ -347,7 +346,8 @@ impl Panel {
             search: SearchField::new()?,
             choices: Choices::new()?,
             line_above,
-            link,
+            link: LinkLine::new(SURFACE)?,
+            code: None,
             always: Always::new()?,
             links: None,
             home: 0,
@@ -371,6 +371,11 @@ impl Panel {
         self.choices.marked()
     }
 
+    #[cfg(feature = "probe")]
+    pub fn code(&self) -> Option<&FlyoutBase> {
+        self.code.as_ref()
+    }
+
     /// The question in it.
     fn picker(&self) -> Option<&Picker> {
         match &self.frame.as_ref()?.content {
@@ -389,6 +394,9 @@ impl Panel {
     fn focused(&self) -> Option<Spot> {
         if has_focus(&self.search.field) {
             return Some(Spot::Filter);
+        }
+        if self.link.is_edited() {
+            return Some(Spot::Link);
         }
         if has_focus(&self.always.check) {
             return Some(Spot::Always);
@@ -442,12 +450,8 @@ impl Panel {
         }
         set_visible(&self.search.field, self.search.is_shown(picker))?;
         self.choices.fill(picker, before, space, pointed)?;
-        self.link
-            .SetText(&text(picker.link_text().unwrap_or_default()))?;
-        if let Some(link) = &picker.link {
-            tooltip(&self.link, link)?;
-        }
-        set_visible(&self.link, picker.has_link_line())?;
+        self.choices.enable(!picker.is_blocked())?;
+        self.link.fill(picker, before, within(NARROWEST))?;
         self.always.show(picker)?;
         let foot = self.foot(picker)?;
         self.parts.SetMinWidth(within(NARROWEST))?;
@@ -455,7 +459,7 @@ impl Panel {
             self.search.field.cast()?,
             self.choices.view.cast()?,
             self.line_above.cast()?,
-            self.link.cast()?,
+            self.link.view.cast()?,
             foot.cast()?,
             self.always.check.cast()?,
         ];
@@ -478,7 +482,9 @@ impl Panel {
     /// The line below the entries, with the buttons for the link.
     fn foot(&mut self, picker: &Picker) -> Result<Grid> {
         // The line is in the middle.
-        let side = ACTION * picker.actions.len() as f64;
+        let before = picker.actions.iter().filter(|action| action.before);
+        let before = before.count();
+        let side = ACTION * before.max(picker.actions.len() - before) as f64;
         let foot: Grid = xaml(&format!(
             "<Grid ColumnSpacing='8'><Grid.ColumnDefinitions>\
              <ColumnDefinition Width='*' MinWidth='{side}'/><ColumnDefinition Width='Auto'/>\
@@ -505,13 +511,20 @@ impl Panel {
         }
         self.line = block("")?;
         foot.Children()?.Append(&self.line)?;
-        let actions = field::line(0.0)?;
-        actions.SetHorizontalAlignment(HorizontalAlignment::Right)?;
-        Grid::SetColumn(&actions, 2)?;
-        for description in &picker.actions {
-            actions.Children()?.Append(&action(description)?)?;
+        for (is_before, place, column) in [
+            (true, HorizontalAlignment::Left, 0),
+            (false, HorizontalAlignment::Right, 2),
+        ] {
+            let side = field::line(0.0)?;
+            side.SetHorizontalAlignment(place)?;
+            Grid::SetColumn(&side, column)?;
+            for description in &picker.actions {
+                if description.before == is_before {
+                    side.Children()?.Append(&action(description)?)?;
+                }
+            }
+            foot.Children()?.Append(&side)?;
         }
-        foot.Children()?.Append(&actions)?;
         Ok(foot)
     }
 
@@ -750,7 +763,7 @@ fn open(frame: Frame) -> Result<bool> {
     // The focus comes with the keyboard, and shows what Return chooses.
     let focus = focus.filter(|_| !is_quiet);
     if let Some(control) = focus {
-        failed(control.Focus(FocusState::Keyboard).map(drop));
+        failed(focus_on(&control));
     }
     failed(mark_home());
     if let Some((key, held)) = chosen {
@@ -823,6 +836,7 @@ impl Panel {
                 button.map(Interface::cast).transpose()
             }
             (Spot::Filter, _) => Ok(Some(self.search.field.cast()?)),
+            (Spot::Link, _) => Ok(Some(self.link.field.cast()?)),
             (Spot::Always, _) => Ok(Some(self.always.check.cast()?)),
             (spot, Some(links)) => links.control(spot),
             (_, None) => Ok(None),
@@ -920,6 +934,7 @@ fn present(window: &Window) -> Result<()> {
 
 pub fn hide() {
     tray::told();
+    close_code();
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         if panel.frame.take().is_some() {
@@ -975,7 +990,36 @@ fn action(description: &PickerAction) -> Result<ButtonBase> {
             })),
         )?;
     }
+    if let Some(code) = description.code.clone() {
+        keep(button.Click(handler(
+            move |button: &IInspectable, _: &RoutedEventArgs| {
+                let shown = link::show_code(&code, &button.cast()?)?;
+                with(|state| {
+                    if let Some(panel) = &mut state.picker {
+                        panel.code = Some(shown);
+                    }
+                });
+                Ok(())
+            },
+        )))?;
+    }
     Ok(button)
+}
+
+/// Takes the code off the screen.
+fn close_code() {
+    if let Some(code) = with(|state| state.picker.as_mut()?.code.take()) {
+        failed(code.Hide());
+    }
+}
+
+/// Gives the keyboard to a control. A field for the link has its cursor behind
+/// the text, because a letter would take the place of a selected one.
+fn focus_on(control: &Control) -> Result<()> {
+    match control.cast::<TextBox>() {
+        Ok(field) => LinkLine::enter(&field),
+        Err(_) => control.Focus(FocusState::Keyboard).map(drop),
+    }
 }
 
 /// Opens the dialog of Windows to share something, over the picker.
@@ -1020,6 +1064,8 @@ enum Meaning {
     Close,
     /// Takes the text out of the field.
     Clear,
+    /// Brings the link back as it was.
+    GiveUp,
     /// Goes into the field.
     Find,
     Move(Step),
@@ -1057,10 +1103,13 @@ fn meaning(pressed: &Pressed<'_>, picker: &Picker) -> Option<Meaning> {
         focus,
         text,
     } = pressed;
-    let in_field = focus == Spot::Filter;
+    let in_field = matches!(focus, Spot::Filter | Spot::Link);
     let is_filtering = picker.is_filtering(focus, text);
     let back = held.contains(&Modifier::Shift);
     match key {
+        VirtualKey::Escape if focus == Spot::Link => return Some(Meaning::GiveUp),
+        // The text is a link there, and the arrows go through it.
+        VirtualKey::Left | VirtualKey::Right if focus == Spot::Link => return None,
         VirtualKey::Escape if !text.is_empty() => return Some(Meaning::Clear),
         VirtualKey::Escape => return Some(Meaning::Close),
         VirtualKey::Enter => return Some(Meaning::ChooseFocused),
@@ -1099,8 +1148,17 @@ fn meaning(pressed: &Pressed<'_>, picker: &Picker) -> Option<Meaning> {
         .actions
         .iter()
         .position(|action| action.button.shortcut.as_ref().is_some_and(is_pressed));
-    if let Some(action) = action {
+    // A selected part of the link can be copied.
+    let is_native = |at: usize| {
+        let shortcut = picker.actions[at].button.shortcut.as_ref();
+        focus == Spot::Link && shortcut == Some(&control('c'))
+    };
+    if let Some(action) = action.filter(|at| !is_native(*at)) {
         return Some(Meaning::Action(action));
+    }
+    if focus == Spot::Link {
+        let is_find = picker.filter.is_some() && is_pressed(&control('f'));
+        return is_find.then_some(Meaning::Find);
     }
     // In the field these keys change the text.
     if let Some(waiting) = picker.waiting.as_ref().filter(|_| !in_field) {
@@ -1203,7 +1261,8 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
             text: &text,
         };
         let Some(meaning) = meaning(&pressed, picker) else {
-            let is_elsewhere = focus != Spot::Filter && picker.filter.is_some();
+            let in_field = matches!(focus, Spot::Filter | Spot::Link);
+            let is_elsewhere = !in_field && picker.filter.is_some();
             is_for_field = is_elsewhere && is_text(key, &letters, &held, &text);
             return None;
         };
@@ -1211,6 +1270,10 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
         let doing = match (meaning, focus) {
             (Meaning::Close, _) => Some(Doing::Close),
             (Meaning::Clear, _) => Some(Doing::Clear),
+            (Meaning::GiveUp, _) => {
+                let edit = picker.edit.as_ref();
+                edit.map(|edit| Doing::Press(edit.cancel.clone()))
+            }
             (Meaning::Find, _) => Some(Doing::Enter),
             (Meaning::Move(step), focus) => {
                 let in_row = panel.choices.in_row();
@@ -1221,7 +1284,10 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
             (Meaning::Action(at), _) => {
                 let action = picker.actions.get(at);
                 let action = action.filter(|action| action.button.enabled);
-                action.map(|action| Doing::Press(action.button.key.clone()))
+                action.map(|action| match action.code {
+                    Some(_) => Doing::Show(action.button.key.clone()),
+                    None => Doing::Press(action.button.key.clone()),
+                })
             }
             (Meaning::CheckAll, _) => {
                 let all = picker.key_at(Spot::Check(0)).cloned();
@@ -1233,7 +1299,7 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
             }
             (Meaning::ChooseFocused, _) if !picker.has_found(&text) => Some(Doing::Wait),
             // The links are checked, and Return opens them.
-            (Meaning::ChooseFocused, Spot::Filter | Spot::Always | Spot::Check(_)) => {
+            (Meaning::ChooseFocused, Spot::Filter | Spot::Link | Spot::Always | Spot::Check(_)) => {
                 press(Spot::Entry(panel.home))
             }
             (Meaning::ChooseFocused | Meaning::UseFocused, spot) => press(spot),
@@ -1265,6 +1331,7 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
             });
         }
         Some(Doing::Press(key)) => act(SURFACE, Action::Used(key, Change::Pressed(held))),
+        Some(Doing::Show(key)) => return show_code_of(&key),
         Some(Doing::Turn(key, on)) => turn(&key, on),
         None => {}
     }
@@ -1286,6 +1353,32 @@ fn clear() -> Result<()> {
     go(Spot::Entry(home))
 }
 
+/// The keys of a button that shows a code.
+fn show_code_of(key: &Key) -> Result<()> {
+    let found = with(|state| {
+        let panel = state.picker.as_ref()?;
+        let mut actions = panel.picker()?.actions.iter();
+        let code = actions
+            .find(|action| action.button.key == *key)?
+            .code
+            .clone()?;
+        Some((code, panel.line.clone()))
+    });
+    if let Some((code, line)) = found {
+        act(
+            SURFACE,
+            Action::Used(key.clone(), Change::Pressed(Vec::new())),
+        );
+        let shown = link::show_code(&code, &line.cast()?)?;
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.code = Some(shown);
+            }
+        });
+    }
+    Ok(())
+}
+
 /// What the picker does for a key.
 enum Doing {
     Close,
@@ -1296,6 +1389,8 @@ enum Doing {
     Wait,
     Go(Spot),
     Press(Key),
+    /// Shows the code of the button with this key.
+    Show(Key),
     /// `None` turns a check box to its other state.
     Turn(Key, Option<bool>),
 }
@@ -1312,7 +1407,7 @@ fn go(spot: Spot) -> Result<()> {
         Some(panel.control(spot))
     });
     if let Some(control) = control.transpose()?.flatten() {
-        control.Focus(FocusState::Keyboard)?;
+        focus_on(&control)?;
     }
     mark_home()
 }
