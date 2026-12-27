@@ -20,21 +20,25 @@ use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::managed::POLICIES;
 use viareto_core::ports::{
     App, Automations, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher,
-    NextStep, NotOpened, PickerPlace, Place, PortError, Registered, Registration, Session,
-    SourceApps, TitleAccess, WindowTitles,
+    NextStep, NotOpened, PickerPlace, Place, PortError, Record, Registered, Registration, Session,
+    SourceApps, Store as _, TitleAccess, WindowTitles,
 };
 use viareto_core::request::{Confidence, Key, Keys, Source, SourceApp};
 use viareto_core::target::{
-    AppId, AutomationTarget, Browser, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
+    AppId, AutomationTarget, Browser, Family, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
 };
 
 use crate::automation;
 use crate::containers;
 use crate::found::{self, Found};
 use crate::fronts::Fronts;
+use crate::patience::Patience;
 use crate::role::{Poll, RoleChanges};
+use crate::safari::{self, Goal, Note, Part};
+use crate::store::FileStore;
 use crate::{web_app, workspaces};
 
+use ffi::element::Element;
 pub use login::LoginItem;
 pub use pasteboard::copies;
 
@@ -140,6 +144,19 @@ pub fn version() -> Option<String> {
         read("ProductName")?,
         read("ProductVersion")?
     ))
+}
+
+/// The page of the system's settings where the user allows an ordinary app to
+/// use the accessibility interface. From 27.3 on, the page "Accessibility" is
+/// for assistive apps only.
+fn control_page(version: &str) -> &'static str {
+    let number = version.rsplit(' ').next().unwrap_or_default();
+    let mut parts = number.split('.').map(|part| part.parse().unwrap_or(0));
+    match (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) {
+        (0..=26, _) => "Accessibility",
+        (27, 0..=2) => "Device Control and Data Access",
+        (_, _) => "System & App Protection Override",
+    }
 }
 
 /// The services of this Mac.
@@ -349,7 +366,13 @@ impl Catalog for System {
                 .filter_map(|folder| Some(support.as_ref()?.join(folder).into()))
                 .collect()
         };
-        Ok(found::list(found, Platform::Macos, !self.sandboxed, &data))
+        let mut browsers = found::list(found, Platform::Macos, !self.sandboxed, &data);
+        for browser in &mut browsers {
+            if browser.family == Family::Safari && !self.sandboxed {
+                safari::complete(browser, note().as_ref(), ffi::element::is_allowed());
+            }
+        }
+        Ok(browsers)
     }
 
     fn app(&self, id: &AppId) -> Option<App> {
@@ -364,6 +387,37 @@ impl Catalog for System {
 
     fn open_permissions(&self) -> Result<(), PortError> {
         run_open(&[PERMISSIONS.to_owned()])
+    }
+
+    fn use_menus(&self) -> Result<(), PortError> {
+        if self.sandboxed {
+            return Err(PortError::new(
+                "an app in the App Sandbox cannot use the menu of another one",
+            ));
+        }
+        if note().is_none() {
+            keep(&Note::default())?;
+        }
+        if ffi::element::is_allowed() {
+            self.look_into_menus();
+        } else {
+            ffi::element::ask();
+        }
+        Ok(())
+    }
+
+    fn look_into_menus(&self) {
+        let Some(before) = note() else { return };
+        if self.sandboxed || !ffi::element::is_allowed() {
+            return;
+        }
+        let bundle = ffi::apps_with_id(SAFARI).into_iter().next();
+        let app = bundle.and_then(|bundle| process_of(&bundle));
+        let now = app.and_then(|process| safari::look(&Element::app(process, SAFARI_PATIENCE)));
+        if let Some(now) = now.filter(|now| *now != before) {
+            // The old names stay, and the next look tries again.
+            let _ = keep(&now);
+        }
     }
 
     fn apps_for(&self, scheme: &str) -> Vec<App> {
@@ -393,6 +447,82 @@ impl SourceApps for System {
     }
 }
 
+const SAFARI: &str = "com.apple.Safari";
+
+/// How long Safari may take for one answer, in seconds. It opens a window in
+/// that time.
+const SAFARI_PATIENCE: f32 = 2.0;
+
+impl Part for Element {
+    fn text(&self, attribute: &str) -> Option<String> {
+        Element::text(self, attribute)
+    }
+
+    fn is(&self, attribute: &str) -> bool {
+        Element::is(self, attribute)
+    }
+
+    fn parts(&self, attribute: &str) -> Vec<Element> {
+        Element::parts(self, attribute)
+    }
+
+    fn set(&self, attribute: &str, on: bool) -> bool {
+        Element::set(self, attribute, on)
+    }
+
+    fn act(&self, action: &str) -> bool {
+        Element::act(self, action)
+    }
+}
+
+/// What Viareto knows about the profiles of Safari. Without it the user does
+/// not want them.
+fn note() -> Option<Note> {
+    let content = FileStore::standard().ok()?.read(Record::Safari).ok()??;
+    // Whoever has damaged the file has not taken the wish back.
+    Some(serde_json::from_slice(&content).unwrap_or_default())
+}
+
+fn keep(note: &Note) -> Result<(), PortError> {
+    let content = serde_json::to_vec_pretty(note).map_err(|why| PortError::new(why.to_string()))?;
+    FileStore::standard()?.replace(Record::Safari, &content)
+}
+
+fn process_of(bundle: &Path) -> Option<i32> {
+    let processes = processes()?;
+    let mut own = of_app(bundle, &processes);
+    own.next().map(|process| process.id)
+}
+
+/// Opens links in a profile or a private window of Safari: brings a window of
+/// it to the front of the others, and hands the links over as always.
+fn open_in_safari(
+    bundle: &Path,
+    goal: Goal<'_>,
+    links: &[Link],
+    background: bool,
+) -> Result<(), PortError> {
+    /// The windows that Viareto has opened itself, by their identities.
+    static PRIVATE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    if !ffi::element::is_allowed() {
+        return Err(PortError::new("macOS does not let Viareto use its menu"));
+    }
+    // Another link for Safari must not come between the window and this one.
+    let starts = starts_of(bundle);
+    let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process = process_of(bundle);
+    let is_new = process.is_none();
+    if is_new {
+        start_now(bundle, &[], None, background)?;
+        process = safari::until(safari::LIMITS.start, || process_of(bundle));
+    }
+    let process = process.ok_or_else(|| PortError::new("it did not start"))?;
+    let app = Element::app(process, SAFARI_PATIENCE);
+    let mut private = PRIVATE.lock().unwrap_or_else(PoisonError::into_inner);
+    safari::bring(&app, goal, is_new, &mut private, &safari::LIMITS).map_err(PortError::new)?;
+    start_now(bundle, links, None, background)
+}
+
 /// The title in the window of the app that the link came from. macOS makes
 /// Viareto the active app before it hands the link over, so the window in
 /// front says nothing.
@@ -401,7 +531,7 @@ impl WindowTitles for System {
         let Source::Known(app) = source else {
             return Availability::unavailable("nobody knows the app that the link came from");
         };
-        if !ffi::window::is_allowed() {
+        if !ffi::element::is_allowed() {
             return Availability::unavailable("macOS does not let Viareto read it yet");
         }
         let Some(processes) = processes() else {
@@ -409,23 +539,26 @@ impl WindowTitles for System {
         };
         let bundles = ffi::apps_with_id(app.id.as_str());
         let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));
-        own.find_map(|process| ffi::window::title(process.id))
+        own.find_map(|process| ffi::element::title(process.id))
             .map_or(
-                Availability::unavailable("the app has no window with a title"),
+                // From macOS 27.3 on, the user can allow it for some apps.
+                Availability::unavailable(
+                    "the app has no window with a title, or macOS does not let Viareto read it",
+                ),
                 Availability::Available,
             )
     }
 
     fn access(&self) -> TitleAccess {
-        if ffi::window::is_allowed() {
+        if ffi::element::is_allowed() {
             TitleAccess::Open
         } else {
-            TitleAccess::Asks("Accessibility")
+            TitleAccess::Asks(control_page(&version().unwrap_or_default()))
         }
     }
 
     fn ask_for_access(&self) -> Result<(), PortError> {
-        ffi::window::ask();
+        ffi::element::ask();
         Ok(())
     }
 }
@@ -698,6 +831,13 @@ impl Launcher for System {
         if !bundle.exists() {
             return Err(PortError::new(format!("{} does not exist", bundle.display())).into());
         }
+        if let Some(goal) = Goal::of(place) {
+            return open_in_safari(&bundle, goal, links, options.background).map_err(|error| {
+                // Maybe the profile is gone. Then the settings say so.
+                self.look_into_menus();
+                error.into()
+            });
+        }
         if let Place::App { .. } = place
             && !links.is_empty()
             && links.iter().all(Link::is_web)
@@ -739,6 +879,16 @@ fn start(
     // never ends after a refusal. So each app starts once at a time.
     let starts = starts_of(bundle);
     let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
+    start_now(bundle, links, arguments, background)
+}
+
+/// The same for somebody who has the turn already.
+fn start_now(
+    bundle: &Path,
+    links: &[Link],
+    arguments: Option<Vec<String>>,
+    background: bool,
+) -> Result<(), PortError> {
     // The arguments of a program that runs already are lost. A second one
     // hands them to the first and ends. After `open -n` the Dock keeps an
     // icon for each of them. The other way hides a refusal of the user to
@@ -835,9 +985,21 @@ fn keys(flags: CGEventFlags, is_fn_down: bool) -> Keys {
     .collect()
 }
 
+/// How long a link waits for the keys. The window server answers within a few
+/// milliseconds, or something is wrong with it.
+const KEYS_LIMIT: Duration = Duration::from_millis(500);
+
 impl HeldKeys for System {
     fn held(&self) -> Availability<Keys> {
-        Availability::Available(keys(ffi::held_flags(), ffi::is_fn_down()))
+        // The call has been seen to wait forever for a lock of the system.
+        // A link must open all the same.
+        static KEYBOARD: Patience = Patience::new();
+        KEYBOARD
+            .ask(KEYS_LIMIT, || keys(ffi::held_flags(), ffi::is_fn_down()))
+            .map_or_else(
+                || Availability::unavailable("macOS does not say which keys are held"),
+                Availability::Available,
+            )
     }
 }
 
@@ -925,6 +1087,23 @@ mod tests {
     use super::*;
     use viareto_core::ports::fake::browser;
     use viareto_core::target::{Family, ProfileId};
+
+    #[test]
+    fn the_permission_has_the_name_of_this_macos() {
+        for (version, page) in [
+            ("macOS 12.7.6", "Accessibility"),
+            ("macOS 26.7.3", "Accessibility"),
+            ("macOS 27.0.1", "Device Control and Data Access"),
+            ("macOS 27.2.1", "Device Control and Data Access"),
+            ("macOS 27.3", "System & App Protection Override"),
+            ("macOS 28.0", "System & App Protection Override"),
+            // Nobody knows the version.
+            ("", "Accessibility"),
+        ] {
+            assert_eq!(control_page(version), page, "{version}");
+        }
+        assert!(version().is_some_and(|version| version.starts_with("macOS ")));
+    }
 
     fn info(body: &str) -> Dictionary {
         let text = format!(

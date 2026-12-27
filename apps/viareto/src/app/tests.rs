@@ -577,7 +577,8 @@ fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
             Control::Note { text, buttons, .. } => (text.clone(), buttons.len()),
             other => panic!("{other:?}"),
         };
-        let safari = "Safari has no way to open a link in a chosen profile.";
+        let safari = "Safari has its profiles only in its menu, and this edition of Viareto cannot \
+                      use that.";
         assert_eq!(note(&bench, "no-profiles"), (safari.to_owned(), 0));
         let (text, buttons) = note(&bench, "profiles-refused");
         assert!(
@@ -591,6 +592,52 @@ fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
             assert_eq!(bench.system.permissions.get(), 1);
         }
     }
+}
+
+#[test]
+fn the_menu_of_safari_is_used_when_the_user_wants_it() {
+    use viareto_core::ports::TitleAccess;
+    use viareto_core::ports::fake::profile;
+    use viareto_core::target::ProfilesUnknown;
+
+    let prepare = |system: &FakeSystem| {
+        system.titles.set(TitleAccess::Asks("Accessibility"));
+        *system.menu.borrow_mut() = (Vec::new(), false);
+        let mut browsers = system.browsers.borrow_mut();
+        let safari = browsers.iter_mut().find(|browser| browser.name == "Safari");
+        safari.unwrap().profiles_unknown = Some(ProfilesUnknown::MenuUnused);
+    };
+    let mut bench = Bench::started(Platform::Macos, true, prepare, |_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let note = |bench: &Bench| match &bench.row("menu-profiles").control {
+        Control::Note { text, buttons, .. } => (text.clone(), buttons[0].label.clone()),
+        other => panic!("{other:?}"),
+    };
+    let (text, button) = note(&bench);
+    assert!(text.contains("the permission “Accessibility”"), "{text}");
+    assert_eq!(button, "Use the Menu of Safari…");
+    // The system asks, and nobody has said yes so far.
+    bench.press(Surface::Settings, "use-menus", &[]);
+    let (text, button) = note(&bench);
+    assert!(text.contains("“Privacy & Security”"), "{text}");
+    assert_eq!(button, "Allow…");
+    let names = |bench: &Bench| {
+        let settings = bench.app.settings();
+        let choices = viareto_core::choice::all(settings, &bench.system.browsers.borrow());
+        let names = choices.iter().map(|choice| choice.place.name());
+        names
+            .filter(|name| name.contains("Safari"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&bench), ["Safari"]);
+    let profiles = vec![
+        profile("DefaultProfile", "Personal"),
+        profile("Work", "Work"),
+    ];
+    *bench.system.menu.borrow_mut() = (profiles, true);
+    bench.press(Surface::Settings, "use-menus", &[]);
+    assert!(find_row(bench.form(), "menu-profiles").is_none());
+    assert_eq!(names(&bench).len(), 4, "{:?}", names(&bench));
 }
 
 #[test]

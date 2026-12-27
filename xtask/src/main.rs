@@ -10,7 +10,6 @@ mod package;
 mod policies;
 mod runtime;
 mod shortcuts;
-mod skills;
 mod suffixes;
 
 use std::ffi::OsString;
@@ -28,8 +27,7 @@ const HELP: &str = "Viareto workspace tooling
 Usage: cargo xtask <command> [options]
 
   check        Check formatting, dependency layers, the parity page, the templates for
-               administrators, the skills for agents, the licenses of the dependencies,
-               Clippy, tests and builds
+               administrators, the licenses of the dependencies, Clippy, tests and builds
   layers       Check workspace layering, licenses and headless core/CLI dependencies
   parity       Check that docs/parity.md matches the feature ledger
   parity-sync  Regenerate docs/parity.md from the feature ledger
@@ -37,8 +35,6 @@ Usage: cargo xtask <command> [options]
                the policies
   policies-sync
                Regenerate them
-  skills       Check the skills for coding agents and their entry points
-  skills-sync  Write the entry points of the skills
   notices      Check that licenses/dependencies.md matches the dependencies
   notices-sync Regenerate licenses/dependencies.md (needs cargo-about)
   suffixes-sync Take over a downloaded Public Suffix List
@@ -110,8 +106,6 @@ fn execute() -> Result<()> {
         "parity-sync" => parity(&root, true),
         "policies" => policies::policies(&root, false),
         "policies-sync" => policies::policies(&root, true),
-        "skills" => skills::skills(&root, false),
-        "skills-sync" => skills::skills(&root, true),
         "notices" => notices::check(&root),
         "notices-sync" => notices::sync(&root),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
@@ -165,7 +159,6 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     layers::check(root)?;
     parity(root, false)?;
     policies::policies(root, false)?;
-    skills::skills(root, false)?;
     notices::check(root)?;
     // Without the features the shells are as the user gets them, and what only
     // the tests need is not there.

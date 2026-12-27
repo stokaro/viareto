@@ -163,6 +163,8 @@ pub enum Fix {
     /// The system asks the user whether Viareto may read the titles of
     /// windows.
     AllowTitles,
+    /// Lets the system ask whether Viareto may use the menu of a browser.
+    AllowMenus,
     /// The page of the settings with the browsers.
     ChooseBrowser,
     /// The page of the settings with the rules.
@@ -178,6 +180,7 @@ impl Fix {
             Fix::StartAtLogin => "start-at-login",
             Fix::OpenPermissions => "open-permissions",
             Fix::AllowTitles => "allow-titles",
+            Fix::AllowMenus => "allow-menus",
             Fix::ChooseBrowser => "choose-browser",
             Fix::ShowRules => "show-rules",
             Fix::ClipboardOptions => "clipboard-options",
@@ -198,8 +201,12 @@ impl Fix {
                 "Allow it in System Settings, under Privacy & Security and Full Disk Access, and \
                  start Viareto again."
             }
+            (Fix::AllowMenus, _) => {
+                "Open Viareto and choose “Allow…” on the page Browsers of its settings."
+            }
             (Fix::AllowTitles, _) => {
-                "Allow it in System Settings, under Privacy & Security and Accessibility."
+                "Allow it in System Settings, under Privacy & Security, on the page that the \
+                 message names."
             }
             (Fix::ChooseBrowser, _) => "Open Viareto and choose another browser in its settings.",
             (Fix::ShowRules, _) => "Run: viareto-cli rules check",
@@ -877,6 +884,28 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
             ),
         );
     }
+    let menus = names(Some(ProfilesUnknown::MenuNotPermitted));
+    if !menus.is_empty() {
+        return finding(
+            Verdict::Failed,
+            format!(
+                "The system does not let Viareto use the menu of {}. Links still open there, but \
+                 not in a profile or a private window that you choose.",
+                menus.join(", ")
+            ),
+        )
+        .fix(Fix::AllowMenus);
+    }
+    let unseen = names(Some(ProfilesUnknown::MenuNotSeen));
+    if !unseen.is_empty() {
+        return finding(
+            Verdict::Unknown,
+            format!(
+                "Viareto reads the profiles of {} from its menu. Open it once.",
+                unseen.join(", ")
+            ),
+        );
+    }
     if names(None).is_empty() {
         return finding(
             Verdict::NotApplicable,
@@ -974,7 +1003,7 @@ fn window_titles(patient: Patient<'_>) -> Finding {
             Verdict::Failed,
             format!(
                 "A rule looks at the title of a window, and the system does not let Viareto read \
-                 it. The permission has the name {name}."
+                 it. The permission has the name “{name}”."
             ),
         )
         .fix(Fix::AllowTitles),

@@ -32,7 +32,6 @@ The catalog of services in `crates/core/src/services/table.rs` has the form of s
 
 | Project | Revision | License | Taken from it |
 | --- | --- | --- | --- |
-| [ArcForge](https://github.com/stokaro/arcforge) | `069ea705dc1a0fbe908cb0dd568d2aa8250f71b4` | [MIT](LICENSE), of the same owner | The way in which `xtask/src/skills.rs` checks the skills for coding agents. Their texts are Viareto's own |
 | [Yojam](https://github.com/fluffypony/yojam) | `8ec8c335052b0cc0c45381a480e335f53bafbbeb` | [BSD-3-Clause](licenses/yojam-BSD-3-Clause.txt) | Discord: the hosts and the link of the app |
 | [Raycast script commands](https://github.com/raycast/script-commands) | `9f60fbb4978aab5e772a628c15201f0996b8fe02` | [MIT](licenses/raycast-script-commands-MIT.txt) | Figma: the link of the app |
 | [desktop-deep-link](https://github.com/friedrith/desktop-deep-link) | `2072f9e08ea53a3eeefeb49ce35f1835c0c56026` | [MIT](licenses/desktop-deep-link-MIT.txt) | Asana and Notion: the links of the apps |

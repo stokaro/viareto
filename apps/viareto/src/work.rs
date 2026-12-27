@@ -241,6 +241,11 @@ pub enum Job {
     OpenPermissions,
     /// Lets the system ask whether Viareto may read the titles of windows.
     AskForTitles,
+    /// The user wants the profiles that Safari has in its menu. The system may
+    /// ask then. Afterward it looks at everything again.
+    UseMenus {
+        apps: Vec<AppId>,
+    },
     /// Asks the system to make Viareto the default browser.
     Register,
     /// Takes Viareto out of the system's list of browsers. These get the
@@ -552,6 +557,10 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .ask_for_access()
                 .map_err(|error| format!("The system did not ask: {error}")),
         ),
+        Job::UseMenus { apps } => match desk.ports.catalog.use_menus() {
+            Ok(()) => Outcome::Seen(look(apps, desk)),
+            Err(error) => Outcome::Done(Err(format!("That did not work: {error}."))),
+        },
         Job::Register => Outcome::Registered(
             desk.registration
                 .request()
@@ -677,6 +686,7 @@ fn standing(desk: Desk<'_>) -> Standing {
 }
 
 fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
+    desk.ports.catalog.look_into_menus();
     let (browsers, problem) = match desk.ports.catalog.browsers() {
         Ok(browsers) => (browsers, None),
         Err(error) => (

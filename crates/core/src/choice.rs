@@ -170,9 +170,18 @@ pub fn why_no_profiles(browser: &Browser) -> Option<String> {
         Some(ProfilesUnknown::Unreadable) => {
             format!("The list of profiles of {name} cannot be read.")
         }
+        // They have a row of their own, with a button.
+        Some(
+            ProfilesUnknown::MenuUnused
+            | ProfilesUnknown::MenuNotPermitted
+            | ProfilesUnknown::MenuNotSeen,
+        ) => return None,
         None if browser.capabilities.profiles => return None,
         None => match browser.family {
-            Family::Safari => format!("{name} has no way to open a link in a chosen profile."),
+            Family::Safari => format!(
+                "{name} has its profiles only in its menu, and this edition of Viareto cannot use \
+                 that."
+            ),
             Family::Chromium | Family::Firefox => {
                 format!("Viareto was not tried with the profiles of {name}.")
             }

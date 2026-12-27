@@ -19,15 +19,11 @@ The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their developmen
 `cargo xtask` runs the same commands locally and in CI.
 
 ```sh
-cargo xtask check                 # formatting, layers, generated pages, licenses, Clippy, tests, build
+cargo xtask check                 # formatting, layers, parity page, licenses, Clippy, tests, build
 cargo xtask check --target aarch64-pc-windows-msvc
 cargo xtask layers                # dependency and license boundaries only
 cargo xtask parity                # docs/parity.md matches the feature ledger
 cargo xtask parity-sync           # regenerate docs/parity.md
-cargo xtask policies              # release/policies and the table match the list of policies
-cargo xtask policies-sync         # regenerate them, see docs/managed-settings.md
-cargo xtask skills                # the skills for coding agents are complete, and their links lead somewhere
-cargo xtask skills-sync           # write their entry points in .claude/skills
 cargo xtask notices               # licenses/dependencies.md matches the dependencies
 cargo xtask notices-sync          # regenerate it, see licenses/README.md
 cargo xtask build --release

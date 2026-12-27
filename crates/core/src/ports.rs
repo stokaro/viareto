@@ -17,7 +17,7 @@ use crate::import::Setup;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
 use crate::target::{
-    AppId, AutomationTarget, Browser, Container, OpenOptions, ProfileId, Target, Workspace,
+    AppId, AutomationTarget, Browser, Container, Family, OpenOptions, ProfileId, Target, Workspace,
     Workspaces,
 };
 use crate::trial::{Receipt, Trial};
@@ -109,6 +109,17 @@ pub trait Catalog {
     fn open_permissions(&self) -> Result<(), PortError> {
         Err(PortError::new("this system has no settings for that"))
     }
+
+    /// The user wants the profiles that a browser shows only in its menu. The
+    /// system may ask for a permission then, and nobody tells the answer. See
+    /// [`ProfilesUnknown::MenuUnused`](crate::target::ProfilesUnknown).
+    fn use_menus(&self) -> Result<(), PortError> {
+        Err(PortError::new("no browser here has its profiles in a menu"))
+    }
+
+    /// Looks into the menus of the browsers that run, if the user wants that.
+    /// It waits for these browsers, so it is not for the way of a link.
+    fn look_into_menus(&self) {}
 }
 
 /// A destination that was found on this machine.
@@ -180,6 +191,25 @@ impl Place {
             browser: browser.clone(),
         };
         Some((container, around))
+    }
+
+    /// Where a link opens when this place does not take it: the profile around
+    /// a container, and Safari without the profile. A link for a private window
+    /// does not go into an ordinary one of the same browser.
+    pub fn around(&self) -> Option<Place> {
+        if let Some((_, around)) = self.in_container() {
+            return Some(around);
+        }
+        match self {
+            Place::Browser {
+                browser,
+                profile: Some(_),
+            } if browser.family == Family::Safari => Some(Place::Browser {
+                browser: browser.clone(),
+                profile: None,
+            }),
+            _ => None,
+        }
     }
 
     /// The options that have an effect here.
@@ -746,6 +776,9 @@ pub enum Record {
     Managed,
     /// Where Viareto has made a mistake, see [`crate::report::Crash`].
     Crash,
+    /// The profiles that Safari had in its menu the last time. It is there
+    /// when the user wants them.
+    Safari,
     /// Browsers that Viareto does not know, see
     /// [`add_local`](crate::browsers::add_local). Only the user writes it.
     Browsers,
@@ -753,13 +786,14 @@ pub enum Record {
 
 impl Record {
     /// The files that Viareto writes.
-    pub const ALL: [Record; 6] = [
+    pub const ALL: [Record; 7] = [
         Record::Settings,
         Record::History,
         Record::Memory,
         Record::Waiting,
         Record::Shared,
         Record::Crash,
+        Record::Safari,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -771,6 +805,7 @@ impl Record {
             Record::Shared => "shared.json",
             Record::Managed => "managed.json",
             Record::Crash => "crash.json",
+            Record::Safari => "safari.json",
             Record::Browsers => "browsers.json",
         }
     }

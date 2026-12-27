@@ -81,9 +81,8 @@ impl fmt::Display for Refused {
             Refused::Unknown(ProfilesUnknown::NotPermitted) => {
                 "the system does not let Viareto read which workspaces it is signed in to"
             }
-            Refused::Unknown(ProfilesUnknown::Unreadable) => {
-                "the list of its workspaces cannot be read"
-            }
+            // An app has no such thing in its menu.
+            Refused::Unknown(_) => "the list of its workspaces cannot be read",
         })
     }
 }
