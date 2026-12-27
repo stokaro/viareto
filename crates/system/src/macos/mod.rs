@@ -143,6 +143,19 @@ pub fn version() -> Option<String> {
     ))
 }
 
+/// The page of the system's settings where the user allows an ordinary app to
+/// use the accessibility interface. From 27.3 on, the page "Accessibility" is
+/// for assistive apps only.
+fn control_page(version: &str) -> &'static str {
+    let number = version.rsplit(' ').next().unwrap_or_default();
+    let mut parts = number.split('.').map(|part| part.parse().unwrap_or(0));
+    match (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) {
+        (0..=26, _) => "Accessibility",
+        (27, 0..=2) => "Device Control and Data Access",
+        (_, _) => "System & App Protection Override",
+    }
+}
+
 /// The services of this Mac.
 #[derive(Clone, Debug)]
 pub struct System {
@@ -412,7 +425,10 @@ impl WindowTitles for System {
         let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));
         own.find_map(|process| ffi::window::title(process.id))
             .map_or(
-                Availability::unavailable("the app has no window with a title"),
+                // From macOS 27.3 on, the user can allow it for some apps.
+                Availability::unavailable(
+                    "the app has no window with a title, or macOS does not let Viareto read it",
+                ),
                 Availability::Available,
             )
     }
@@ -421,7 +437,7 @@ impl WindowTitles for System {
         if ffi::window::is_allowed() {
             TitleAccess::Open
         } else {
-            TitleAccess::Asks("Accessibility")
+            TitleAccess::Asks(control_page(&version().unwrap_or_default()))
         }
     }
 
@@ -938,6 +954,23 @@ mod tests {
     use super::*;
     use viareto_core::ports::fake::browser;
     use viareto_core::target::{Family, ProfileId};
+
+    #[test]
+    fn the_permission_has_the_name_of_this_macos() {
+        for (version, page) in [
+            ("macOS 12.7.6", "Accessibility"),
+            ("macOS 26.7.3", "Accessibility"),
+            ("macOS 27.0.1", "Device Control and Data Access"),
+            ("macOS 27.2.1", "Device Control and Data Access"),
+            ("macOS 27.3", "System & App Protection Override"),
+            ("macOS 28.0", "System & App Protection Override"),
+            // Nobody knows the version.
+            ("", "Accessibility"),
+        ] {
+            assert_eq!(control_page(version), page, "{version}");
+        }
+        assert!(version().is_some_and(|version| version.starts_with("macOS ")));
+    }
 
     fn info(body: &str) -> Dictionary {
         let text = format!(

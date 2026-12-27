@@ -106,7 +106,7 @@ Viareto knows the keys at the moment when it gets the link, not at the moment of
 
 Viareto reads the title when a link comes and a rule that is switched on asks for it, once per link. It does not store the title, and neither the history nor the log has it. The title is unknown when the app of the click is unknown.
 
-- **macOS** shows the titles of other windows only to an app with the permission Accessibility. The editor has the button that lets macOS ask, and Viareto never asks without it. The question of macOS speaks of controlling the computer, because there is no smaller permission for this. Viareto uses it for the title and for nothing else. Without the permission the condition does not match.
+- **macOS** shows the titles of other windows only to an app with a permission that is under Privacy & Security in the settings of the system. Its name is "Accessibility" up to macOS 26, "Device Control and Data Access" from 27.0 to 27.2, and "System & App Protection Override" from 27.3 on. The page "Accessibility" of 27.3 is for assistive apps only. There the user can also choose the apps that Viareto may read. The editor has the button that lets macOS ask, and Viareto never asks without it. The question of macOS speaks of controlling the computer, because there is no smaller permission for this. Viareto uses it for the title and for nothing else. Without the permission the condition does not match.
 - **Windows** needs no permission. The window is the one in front when it belongs to the app, and the next one of the app otherwise.
 - **Linux** tells the title of the active window on X11 and on Plasma. No other desktop on Wayland tells it, and the editor does not offer the condition there.
 

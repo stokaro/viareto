@@ -199,7 +199,8 @@ impl Fix {
                  start Viareto again."
             }
             (Fix::AllowTitles, _) => {
-                "Allow it in System Settings, under Privacy & Security and Accessibility."
+                "Allow it in System Settings, under Privacy & Security, on the page that the \
+                 message names."
             }
             (Fix::ChooseBrowser, _) => "Open Viareto and choose another browser in its settings.",
             (Fix::ShowRules, _) => "Run: viareto-cli rules check",
@@ -974,7 +975,7 @@ fn window_titles(patient: Patient<'_>) -> Finding {
             Verdict::Failed,
             format!(
                 "A rule looks at the title of a window, and the system does not let Viareto read \
-                 it. The permission has the name {name}."
+                 it. The permission has the name “{name}”."
             ),
         )
         .fix(Fix::AllowTitles),
