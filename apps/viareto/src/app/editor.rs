@@ -681,8 +681,8 @@ impl Editor {
             Control::Note {
                 tone: Tone::Warning,
                 text: format!(
-                    "Allow it in System Settings, under Privacy & Security and {name}. Viareto \
-                     reads the title only when a link comes, and stores it nowhere."
+                    "Allow it in System Settings, under “Privacy & Security” and “{name}”. \
+                     Viareto reads the title only when a link comes, and stores it nowhere."
                 ),
                 buttons: vec![Button::new(ALLOW_TITLES, "Allow…")],
             },
