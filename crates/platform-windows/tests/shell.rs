@@ -2654,7 +2654,7 @@ mod windows {
         bench.probe.wait(Duration::from_millis(600));
         bench
             .probe
-            .picture_with(PICKER, 340, &place(PICKER, "code"));
+            .picture_with(PICKER, [100, 340], &place(PICKER, "code"));
         audit("picker-code");
         audit("picker-names");
         ask(bench, sample_waiting());
