@@ -30,7 +30,9 @@ export class Firefox {
     browser.command = [program, ["--profile", profile], { env, stdio: "ignore" }];
     const [name, args, options] = browser.command;
     browser.process = spawn(name, [...args, `--remote-debugging-port=${PORT}`], options);
-    browser.session = await soon(() => Connection.open(`ws://127.0.0.1:${PORT}/session`));
+    // The first start on a new machine takes half a minute.
+    const address = `ws://127.0.0.1:${PORT}/session`;
+    browser.session = await soon(() => Connection.open(address), 120);
     await browser.session.send("session.new", { capabilities: {} });
     await browser.session.send("webExtension.install", {
       extensionData: { type: "path", path: extension },

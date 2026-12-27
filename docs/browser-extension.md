@@ -94,7 +94,7 @@ It needs the extension, because Firefox has no other way to open a container:
 The containers are then in the list of browsers at the next look. Without these steps they are not there, and the page Browsers says what is missing. [The decision](decisions/firefox-containers.md) describes the way of a link.
 
 - **Names.** "Firefox (Work)" is the container Work of a Firefox with one profile, and "Firefox (Home, Work)" the one in the profile Home. The first four containers have English names here until the user changes them, because Firefox translates them itself.
-- **A container that is gone**, or an extension that does not answer within 15 seconds, or 30 when Firefox has to start: the link opens in the profile without naming a container, and a message says so.
+- **A container that is gone**, or an extension that does not answer within 15 seconds, or a minute when Firefox has to start: the link opens in the profile without naming a container, and a message says so.
 - **Without a container** Firefox decides. It opens a link from outside in the container where the most tabs of the same site are. `browser.link.force_default_user_context_id_for_external_opens` in `about:config` turns that off.
 - **A click on a page** in a container stays in its tab when the rule names this container. The place "Firefox" counts as any of them.
 - **Other browsers.** Firefox and the browsers made from it have containers. The extension was tried in Firefox only.
