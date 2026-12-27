@@ -7,7 +7,7 @@
 //! whatever the settings say about notices.
 
 use viareto_core::event::Reason;
-use viareto_core::route::Picked;
+use viareto_core::route::{Closed, Deed, Picked};
 use viareto_core::settings::{Level, Settings};
 use viareto_core::went::{Kind, Trace, Went};
 use viareto_ui_model::{Alert, Button, ButtonRole, Command, Entry, Key, Notice, Submenu, Tone};
@@ -144,7 +144,11 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
             match (&link.place, &link.problem) {
                 (Some(place), Some(_)) => format!("Opened in {place} instead"),
                 (Some(place), None) => format!("Opened in {place}"),
-                (None, _) => "A link did not open".to_owned(),
+                (None, _) => match link.deed {
+                    Some(Deed::Dropped) => "A rule kept a link closed".to_owned(),
+                    Some(Deed::Copied) => "A rule copied a link".to_owned(),
+                    None => "A link did not open".to_owned(),
+                },
             }
         }
         _ => {
@@ -155,8 +159,19 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
             let problems = counted(failed.iter().copied());
             sentences.extend(problems.iter().map(|(problem, _)| with_end(problem)));
             let places = counted(links.iter().filter_map(|link| link.place.as_deref()));
+            let count = |deed| links.iter().filter(|link| link.deed == Some(deed)).count();
+            let (dropped, copied) = (count(Deed::Dropped), count(Deed::Copied));
+            for (count, what) in [(copied, "Copied"), (dropped, "Kept closed by a rule")] {
+                if count > 0 {
+                    sentences.push(format!("{what}: {count}."));
+                }
+            }
             match (places.as_slice(), problems.as_slice()) {
-                ([(place, count)], []) => format!("{count} links opened in {place}"),
+                _ if dropped == links.len() => format!("Your rules kept {dropped} links closed"),
+                _ if copied == links.len() => format!("Your rules copied {copied} links"),
+                ([(place, count)], []) if dropped + copied == 0 => {
+                    format!("{count} links opened in {place}")
+                }
                 (places, _) => {
                     let places = places
                         .iter()
@@ -166,7 +181,10 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
                         sentences.push(format!("Opened: {}.", places.join(", ")));
                     }
                     match (failed.len(), links.len()) {
-                        (0, all) => format!("{all} links opened"),
+                        (0, all) if dropped + copied == 0 => format!("{all} links opened"),
+                        (0, all) => {
+                            format!("{} of {all} links opened", all - dropped - copied)
+                        }
                         (1, all) => format!("1 of {all} links did not go where it should"),
                         (failed, all) if failed == all => {
                             format!("{all} links did not go where they should")
@@ -235,11 +253,20 @@ pub fn recent(trace: &Trace, settings: &Settings, platform: Platform) -> Option<
         let address = short(&link.address(settings.notices.full_address));
         let label = match &link.place {
             Some(place) => format!("{address} in {place}"),
-            None => format!("{address}, not opened"),
+            None => match link.deed {
+                Some(Deed::Dropped) => format!("{address}, kept closed"),
+                Some(Deed::Copied) => format!("{address}, copied"),
+                None => format!("{address}, not opened"),
+            },
+        };
+        let what = match link.deed {
+            Some(Deed::Dropped) => "Kept closed",
+            Some(Deed::Copied) => "Copied",
+            None => "Opened",
         };
         let why = match (&link.problem, reason(&link.by, platform)) {
             (Some(problem), _) => Some(problem.clone()),
-            (None, Some(reason)) => Some(format!("Opened {reason}")),
+            (None, Some(reason)) => Some(format!("{what} {reason}")),
             (None, None) => None,
         };
         let mut entries: Vec<Entry> = Vec::new();
@@ -270,11 +297,14 @@ pub fn recent(trace: &Trace, settings: &Settings, platform: Platform) -> Option<
 
 impl<S: Store> App<S> {
     /// Notes where the links went, and says it soon if the user wants that.
-    pub(super) fn trace(&mut self, opened: Vec<Opened>, lost: Vec<Lost>) {
+    pub(super) fn trace(&mut self, opened: Vec<Opened>, closed: Vec<Closed>, lost: Vec<Lost>) {
         let now = self.calendar.now();
         let settings = self.file.settings();
         for link in opened {
             self.trace.opened(link, settings, now);
+        }
+        for link in closed {
+            self.trace.closed(link, settings, now);
         }
         for link in lost {
             self.trace.lost(link, settings, now);

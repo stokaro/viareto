@@ -87,8 +87,11 @@ Every field but `schema_version` can be left out. [rules.md](rules.md#conditions
 | `private` | `app`: the browser |
 | `app` | `app`, and `workspace` for one workspace of an app that has several, by its identity |
 | `prompt` | none |
+| `nothing`, `copy` | none. Only a rule can [keep its links closed or copy them](rules.md#links-that-do-not-open) |
 | `automation` | `run`, `arguments`, `confirmed` |
 | `running`, `last-used`, `shortlist` | `among`, a list of destinations, and `otherwise`, a destination. [Rules](rules.md#one-of-several-browsers) has their meaning. Both can be left out, but a `shortlist` needs an entry in `among` |
+
+A rule can have `background`, `new_window`, `app_window` and `quiet`, which are `true` or `false`. `launch` has the [launch arguments](rules.md#app-windows-and-launch-arguments) of a rule, or of an entry in `browsers`: `arguments`, a list of texts, and `confirmed`, which says that the user has allowed them.
 
 `picker.for_extension` shows the picker for every link of the [browser extension](browser-extension.md#asking-for-every-link-of-the-extension). It is off by default.
 
@@ -212,6 +215,7 @@ Every browser opens links. For profiles, private windows and new windows Viareto
 | `data` | The folder with `Local State` (Chromium) or `profiles.ini` (Firefox), relative to `~/Library/Application Support` on macOS, and to the folder for configuration on Linux, or to the home folder when it begins with `~/`. On Windows it is relative to `%LOCALAPPDATA%` for Chromium and to `%APPDATA%` for Firefox. The first folder that has the file counts |
 | `profiles`, `private-window` | `false` when the browser does not have them |
 | `private` | The switch for a private window of a Chromium browser that has its own, such as `--inprivate` |
+| `app-window` | `true` when the switch `--app=` of a Chromium browser opens a page in a window without tabs. Try it first: a browser without the switch opens nothing |
 
 A field that Viareto does not know is a mistake here, so that a typing error shows. With a mistake nothing in the file counts. The page Diagnostics and `viareto-cli doctor` say what the mistake is, and otherwise which entries the file adds and replaces. The application reads the file when it starts, so start it again after a change. Viareto never writes this file, and it is not part of an export.
 

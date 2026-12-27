@@ -73,7 +73,7 @@ pub fn open(
     container: &Container,
     around: &Place,
     links: &[Link],
-    options: OpenOptions,
+    options: &OpenOptions,
 ) -> Result<(), NotOpened> {
     let parcel = Parcel {
         links: links.iter().map(ToString::to_string).collect(),

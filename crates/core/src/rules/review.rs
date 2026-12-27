@@ -270,6 +270,10 @@ pub fn destinations<'a>(
             let found = looked.entry(id.clone()).or_insert_with(|| app(id));
             found.clone()
         };
+        // These need nothing on this computer.
+        if matches!(rule.target, Target::Nothing | Target::Copy) {
+            return None;
+        }
         match usable(&rule.target, browsers, app) {
             Ok(notice) => notice,
             Err(why) => Some(unusable(&rule.target, &why)),
@@ -492,7 +496,11 @@ fn goes_back(earlier: &Rule, rule: &Rule) -> bool {
                 None => return !rule.sources.is_empty(),
             }
         }
-        Target::Prompt | Target::Automation(_) | Target::Unknown(_) => return false,
+        Target::Prompt
+        | Target::Nothing
+        | Target::Copy
+        | Target::Automation(_)
+        | Target::Unknown(_) => return false,
     };
     rule.sources.iter().any(|source| source.app == *app)
 }

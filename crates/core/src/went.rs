@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use crate::event::Reason;
 use crate::link::Link;
 use crate::request::Source;
-use crate::route::{Decision, Lost, Opened, Picked};
+use crate::route::{Closed, Decision, Deed, Lost, Opened, Picked};
 use crate::rules::host_for_rule;
 use crate::settings::{Level, Settings};
 use crate::target::Target;
@@ -37,6 +37,8 @@ pub struct Went {
     pub picked: Option<Picked>,
     /// The name of the place. `None` when the link has not opened.
     pub place: Option<String>,
+    /// What a rule did with it in place of opening it.
+    pub deed: Option<Deed>,
     pub problem: Option<String>,
     /// It opened in a private window, which the user chose to leave no trace.
     pub is_private: bool,
@@ -73,6 +75,7 @@ impl Went {
             by: opened.by,
             picked: opened.picked,
             place: Some(opened.name),
+            deed: None,
             problem: opened.problem,
             is_private: matches!(opened.target, Some(Target::Private(_))),
         }
@@ -87,7 +90,23 @@ impl Went {
             by: lost.by,
             picked: None,
             place: None,
+            deed: None,
             problem: Some(lost.error),
+            is_private: false,
+        }
+    }
+
+    fn closed(id: u64, closed: Closed) -> Went {
+        Went {
+            id,
+            arrived: closed.arrived,
+            link: closed.link,
+            source: closed.source,
+            by: closed.by,
+            picked: None,
+            place: None,
+            deed: Some(closed.deed),
+            problem: None,
             is_private: false,
         }
     }
@@ -125,6 +144,8 @@ impl Went {
         match (settings.notices.links, &self.problem) {
             (Level::Never, _) => false,
             (_, Some(_)) => true,
+            // Without a word it would look as if nothing had happened.
+            _ if self.deed.is_some() => !is_quiet(),
             (Level::Failures, None) => false,
             (Level::Rules, None) => {
                 let by_rule = matches!(self.by, Reason::Rule { .. } | Reason::Service { .. });
@@ -182,6 +203,11 @@ impl Trace {
     pub fn opened(&mut self, opened: Opened, settings: &Settings, now: SystemTime) {
         self.last += 1;
         self.add(Went::opened(self.last, opened), settings, now);
+    }
+
+    pub fn closed(&mut self, closed: Closed, settings: &Settings, now: SystemTime) {
+        self.last += 1;
+        self.add(Went::closed(self.last, closed), settings, now);
     }
 
     pub fn lost(&mut self, lost: Lost, settings: &Settings, now: SystemTime) {

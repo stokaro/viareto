@@ -10,6 +10,7 @@
 //! window needs belongs in that platform's shell crate instead.
 
 mod automation;
+mod brief;
 pub mod containers;
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
@@ -58,6 +59,7 @@ pub use windows::{
     LoginItem, Registrar, System, copies, role_changes, watch_focus_sessions, watch_front,
 };
 
+pub use brief::BriefClipboard;
 pub use files::Disk;
 pub use hosts::Hosts;
 pub use network::Web;

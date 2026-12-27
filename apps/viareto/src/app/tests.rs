@@ -852,6 +852,7 @@ fn the_look_of_the_picker_follows_the_settings_at_once() {
         target: Target::browser("safari"),
         shown: true,
         letter: Some('s'),
+        launch: Default::default(),
         extra: Default::default(),
     }];
     // The command-line program writes the same file.
@@ -1369,6 +1370,98 @@ fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
 }
 
 #[test]
+fn a_browser_gets_arguments_with_every_link() {
+    let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("chrome")));
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let is_offered = |bench: &Bench| match &bench.row("shown").control {
+        Control::Items(items) => items.buttons[0].enabled,
+        other => panic!("{other:?}"),
+    };
+    assert!(!is_offered(&bench), "no browser is selected");
+    for (browser, takes) in [("safari", false), ("chrome", true)] {
+        let line = format!("shown/browser:{browser}");
+        bench.set("shown", Change::Selected(vec![line.as_str().into()]));
+        assert_eq!(is_offered(&bench), takes, "{browser}");
+    }
+    let detail = |bench: &Bench| {
+        let items = bench.items("shown");
+        let chrome = items.iter().find(|item| item.label == "Chrome").unwrap();
+        chrome.detail.clone()
+    };
+    assert_eq!(detail(&bench), None);
+
+    bench.set("arguments", Change::Pressed(Vec::new()));
+    let Some(Dialog::Sheet(sheet)) = bench.dialog() else {
+        panic!("{:?}", bench.dialog());
+    };
+    assert_eq!(sheet.title, "Launch Arguments for Chrome");
+    bench.set("launch-arguments", Change::Typed("--mute-audio\n\n".into()));
+    assert_eq!(detail(&bench), None, "nothing is saved yet");
+    bench.set("save-arguments", Change::Pressed(Vec::new()));
+    assert_eq!(bench.dialog(), None);
+    assert_eq!(detail(&bench).as_deref(), Some("--mute-audio"));
+
+    bench.click(&["https://a.example/"]);
+    let options = bench.system.launched.borrow()[0].options.clone();
+    assert_eq!(options.arguments, ["--mute-audio"]);
+
+    // The menu of the line opens the same dialog. Without a line nothing
+    // stays of it.
+    bench.set(
+        "shown/browser:chrome/arguments",
+        Change::Pressed(Vec::new()),
+    );
+    bench.set("launch-arguments", Change::Typed("\n".into()));
+    bench.set("save-arguments", Change::Pressed(Vec::new()));
+    let settings = bench.app.settings();
+    assert!(
+        settings
+            .browsers
+            .iter()
+            .all(|shown| shown.launch.is_empty())
+    );
+}
+
+#[test]
+fn arguments_of_a_browser_from_a_file_wait_for_the_user() {
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::browser("chrome"));
+        settings.browsers = vec![viareto_core::settings::Shown {
+            target: Target::browser("chrome"),
+            shown: true,
+            letter: None,
+            launch: viareto_core::target::Launch {
+                arguments: vec!["--mute-audio".to_owned()],
+                ..Default::default()
+            },
+            extra: Default::default(),
+        }];
+    });
+    bench.click(&["https://a.example/"]);
+    assert!(
+        bench.system.launched.borrow()[0]
+            .options
+            .arguments
+            .is_empty()
+    );
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let detail = bench.items("shown")[0].detail.clone();
+    assert_eq!(
+        detail.as_deref(),
+        Some("Has launch arguments that wait for you")
+    );
+    bench.set(
+        "shown/browser:chrome/arguments",
+        Change::Pressed(Vec::new()),
+    );
+    bench.set("allow-arguments", Change::Switched(true));
+    bench.set("save-arguments", Change::Pressed(Vec::new()));
+    bench.click(&["https://a.example/"]);
+    let options = bench.system.launched.borrow()[1].options.clone();
+    assert_eq!(options.arguments, ["--mute-audio"]);
+}
+
+#[test]
 fn no_key_is_offered_where_nobody_can_tell_which_one_is_held() {
     for is_known in [true, false] {
         let prepare = |system: &FakeSystem| {
@@ -1405,6 +1498,7 @@ fn browsers_of_another_computer_are_named_and_can_be_removed() {
                 target: target.clone(),
                 shown: true,
                 letter: Some('g'),
+                launch: Default::default(),
                 extra: viareto_core::target::Extra::new(),
             })
             .collect();

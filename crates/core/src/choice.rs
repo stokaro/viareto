@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::ports::Place;
 use crate::settings::{Settings, Shown};
-use crate::target::{Browser, Extra, Family, Profile, ProfilesUnknown, Target};
+use crate::target::{Browser, Extra, Family, Launch, Profile, ProfilesUnknown, Target};
 
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -194,6 +194,7 @@ fn settle(settings: &mut Settings, browsers: &[Browser]) {
                 target,
                 shown: choice.shown,
                 letter: None,
+                launch: Launch::default(),
                 extra: Extra::new(),
             });
         }
@@ -316,6 +317,14 @@ pub fn set_letter(
     }
 }
 
+/// Sets the arguments that a browser gets with every link.
+pub fn set_launch(settings: &mut Settings, browsers: &[Browser], target: &Target, launch: Launch) {
+    settle(settings, browsers);
+    if let Some(entry) = entry(settings, target) {
+        entry.launch = launch;
+    }
+}
+
 /// The position of a target in the user's list, for a message or a check
 /// mark.
 pub fn find<'a>(choices: &'a [Choice], target: &Target) -> Option<&'a Choice> {
@@ -335,6 +344,7 @@ mod tests {
             target,
             shown,
             letter,
+            launch: Launch::default(),
             extra: Extra::new(),
         }
     }

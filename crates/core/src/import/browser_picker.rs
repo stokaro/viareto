@@ -10,7 +10,7 @@ use crate::feature::Platform;
 use crate::rules::SourceMatch;
 use crate::rules::file::{Import, Refused};
 use crate::settings::Shown;
-use crate::target::{AppId, Extra, Target};
+use crate::target::{AppId, Extra, LINK, Launch, Target};
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     if config.get("Defaults").is_none() && config.get("BrowserList").is_none() {
@@ -71,9 +71,6 @@ fn rule(item: &Item, index: usize, config: &Item, here: Here<'_>, import: &mut I
         import.refused.push(Refused { name, why });
     };
     let action = item.text_of("Action").unwrap_or("Open");
-    if action.eq_ignore_ascii_case("DoNothing") {
-        return refuse("Browser Picker opens nothing here, and Viareto drops no link".to_owned());
-    }
     let mut draft = Draft::new(text.map_or_else(|| format!("Rule {}", index + 1), str::to_owned));
     if let Some(text) = text {
         draft.add(if is_type(item, "Prefix") {
@@ -104,12 +101,15 @@ fn rule(item: &Item, index: usize, config: &Item, here: Here<'_>, import: &mut I
             "It is for links from {name}. If nothing matches, choose the app again in the editor."
         ));
     }
-    if !action.eq_ignore_ascii_case("ShowPicker") {
+    if action.eq_ignore_ascii_case("DoNothing") {
+        draft.rule.target = Target::Nothing;
+    } else if !action.eq_ignore_ascii_case("ShowPicker") {
         let wanted = match destination(item, config) {
             Ok(wanted) => wanted,
             Err(why) => return refuse(why),
         };
         draft.rule.new_window = wanted.new_window;
+        draft.rule.app_window = wanted.app_window;
         draft.open_in(wanted.find(here));
     }
     draft.finish(import);
@@ -140,9 +140,29 @@ fn destination(rule: &Item, config: &Item) -> Result<Wanted, String> {
         wanted.private = true;
     }
     if let Some(text) = rule.text_of("Arguments") {
-        wanted.take(text.split_whitespace().map(str::to_owned));
+        let mut all = split(text);
+        // The address follows such an argument without a space.
+        if let Some(last) = all.pop_if(|last| last.ends_with('=')) {
+            match last.as_str() {
+                "--app=" => wanted.app_window = true,
+                _ => all.push(format!("{last}{LINK}")),
+            }
+        }
+        wanted.take(all);
     }
     Ok(wanted)
+}
+
+/// The arguments of a command line. Quotation marks keep the spaces between
+/// them.
+fn split(text: &str) -> Vec<String> {
+    let mut is_quoted = false;
+    let parts = text.split(|sign: char| {
+        is_quoted ^= sign == '"';
+        !is_quoted && sign.is_whitespace()
+    });
+    let parts = parts.map(|part| part.replace('"', ""));
+    parts.filter(|part| !part.is_empty()).collect()
 }
 
 /// The program of a browser when it is a path. A name says more otherwise.
@@ -185,6 +205,7 @@ fn list(config: &Item, here: Here<'_>) -> Vec<Shown> {
                 target: without_label(found.target),
                 shown: !item.get("Disabled").is_some_and(|it| it.is(true)),
                 letter: None,
+                launch: Launch::default(),
                 extra: Extra::new(),
             });
         }

@@ -142,6 +142,16 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
             stored.icon = Some(Icon::Symbol(Symbol::Ask));
             return stored;
         }
+        Target::Nothing => {
+            stored.name = "Do not open".to_owned();
+            stored.icon = Some(Icon::Symbol(Symbol::Nothing));
+            return stored;
+        }
+        Target::Copy => {
+            stored.name = "Copy the link".to_owned();
+            stored.icon = Some(Icon::Symbol(Symbol::Copy));
+            return stored;
+        }
         Target::Automation(automation) => {
             stored.name = format!("the automation “{}”", short(&automation.run, 40));
             stored.icon = Some(Icon::Symbol(Symbol::Script));

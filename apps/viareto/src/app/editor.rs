@@ -9,7 +9,7 @@ use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
-use viareto_core::ports::{App, Availability, Guesses, Place, TitleAccess};
+use viareto_core::ports::{App, Availability, Guesses, Place, Takes, TitleAccess};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::rules::review::{Check, Finding, Fix, Never, review_one};
 use viareto_core::rules::{
@@ -18,7 +18,7 @@ use viareto_core::rules::{
 };
 use viareto_core::senders;
 use viareto_core::settings::{Level, Settings};
-use viareto_core::target::{AppId, AutomationTarget, Extra, OpenOptions, Target};
+use viareto_core::target::{AppId, AutomationTarget, Extra, Launch, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon, Item, Items,
     Key, Page, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
@@ -29,7 +29,7 @@ use super::conditions::{self, Condition, Doubts, Here};
 use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, apps_of};
-use super::{modes, several};
+use super::{launch, modes, several};
 use crate::work::{Asker, Seen};
 
 const NAME: &str = "name";
@@ -50,6 +50,10 @@ const EXCEPTION_APP: &str = "exception-app";
 const ALLOW_TITLES: &str = "allow-titles";
 const BACKGROUND: &str = "background";
 const NEW_WINDOW: &str = "new-window";
+const APP_WINDOW: &str = "app-window";
+/// The two choices that open nothing.
+const NOTHING: &str = "nothing";
+const COPY: &str = "copy";
 const NOTICE: &str = "notice";
 const POSITION: &str = "position";
 const EDIT_SCRIPT: &str = "edit-script";
@@ -144,6 +148,8 @@ struct Draft {
     except_sources: Vec<SourceMatch>,
     background: bool,
     new_window: bool,
+    app_window: bool,
+    launch: Launch,
     quiet: bool,
     position: Position,
     /// The modes that the rule is limited to.
@@ -217,6 +223,8 @@ impl Editor {
             except_sources: rule.except.sources.clone(),
             background: rule.background,
             new_window: rule.new_window,
+            app_window: rule.app_window,
+            launch: rule.launch.clone(),
             quiet: rule.quiet,
             position: rule.position,
             modes: rule.modes.clone(),
@@ -302,14 +310,20 @@ impl Editor {
 
     /// A rule that opens every clicked link where this one does and leaves
     /// the link as it is.
-    pub fn opener(&self, seen: &Seen) -> Rule {
+    /// `None` for one that opens nothing.
+    pub fn opener(&self, seen: &Seen) -> Option<Rule> {
         let rule = self.result(seen);
+        if matches!(rule.target, Target::Nothing | Target::Copy) {
+            return None;
+        }
         let mut opener = Rule::new("", "", rule.target);
         opener.background = rule.background;
         opener.new_window = rule.new_window;
+        opener.app_window = rule.app_window;
+        opener.launch = rule.launch;
         let click = Matcher::new(MatcherKind::Channel, &[Channel::Click.key()]);
         opener.matchers = vec![click];
-        opener
+        Some(opener)
     }
 
     pub fn fail(&mut self, problem: String) {
@@ -389,6 +403,11 @@ impl Editor {
             },
             background: draft.background && takes.background,
             new_window: draft.new_window && takes.new_window,
+            app_window: draft.app_window && takes.app_window,
+            launch: match takes.arguments {
+                true => launch::finished(&draft.launch),
+                false => Launch::default(),
+            },
             quiet: draft.quiet,
             position: draft.position,
             modes: draft.modes.clone(),
@@ -480,10 +499,20 @@ impl Editor {
             Target::Automation(automation) => Some(automation),
             _ => None,
         };
-        let (mut options, mut chosen) =
-            several::choices(&places, runs.is_none().then_some(target), seen);
+        let is_place = !matches!(
+            target,
+            Target::Automation(_) | Target::Nothing | Target::Copy
+        );
+        let (mut options, mut chosen) = several::choices(&places, is_place.then_some(target), seen);
         options.push(place::another_app());
         options.push(automation::choice(self.platform));
+        options.push(Choice::new(COPY, "Copy the link").icon(Icon::Symbol(Symbol::Copy)));
+        options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Nothing)));
+        match target {
+            Target::Nothing => chosen = Some(NOTHING.into()),
+            Target::Copy => chosen = Some(COPY.into()),
+            _ => {}
+        }
         if let Some(runs) = runs {
             chosen = Some(automation::CHOICE.into());
             let row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
@@ -825,6 +854,13 @@ impl Editor {
             let control = Control::Switch(self.draft.new_window);
             rows.push(Row::new(NEW_WINDOW, "Open in a new window", control));
         }
+        if takes.app_window {
+            let control = Control::Switch(self.draft.app_window);
+            rows.push(
+                Row::new(APP_WINDOW, "Open as an app window", control)
+                    .help("A window without tabs and an address bar."),
+            );
+        }
         // The user knows where a link goes that asks.
         if is_built("routing.notices", self.platform) && self.draft.target != Target::Prompt {
             let control = Control::Switch(!self.draft.quiet);
@@ -855,6 +891,14 @@ impl Editor {
                  links has to come before that.",
             ),
         );
+        if takes.arguments {
+            let needs_consent = self.rule.launch.waits_for_consent();
+            rows.extend(launch::rows(
+                &self.draft.launch,
+                needs_consent,
+                "The rule comes",
+            ));
+        }
         let mut buttons = vec![Button::new(
             EDIT_SCRIPT,
             if self.draft.script.is_some() {
@@ -1072,6 +1116,8 @@ impl Editor {
                 BACKGROUND => self.draft.background = *on,
                 automation::ALLOW => self.run(|runs| runs.confirmed = *on),
                 NEW_WINDOW => self.draft.new_window = *on,
+                APP_WINDOW => self.draft.app_window = *on,
+                launch::ALLOW => self.draft.launch.confirmed = *on,
                 NOTICE => self.draft.quiet = !*on,
                 _ => {
                     let limited = modes::limited(key, *on, &self.draft.modes, settings);
@@ -1244,6 +1290,10 @@ impl Editor {
             automation::ARGUMENTS => {
                 self.run(|runs| runs.arguments = automation::split(text));
             }
+            launch::ARGUMENTS => {
+                let needs_consent = self.rule.launch.waits_for_consent();
+                launch::typed(&mut self.draft.launch, text, needs_consent);
+            }
             IDENTITY => {
                 self.open = Some(Open::Identity {
                     typed: text.to_owned(),
@@ -1275,6 +1325,10 @@ impl Editor {
         if key.as_str() == TARGET {
             if chosen.as_str() == CHOOSE_APP {
                 self.open = Some(Open::App(Use::Target));
+            } else if chosen.as_str() == NOTHING {
+                self.draft.target = Target::Nothing;
+            } else if chosen.as_str() == COPY {
+                self.draft.target = Target::Copy;
             } else if chosen.as_str() == automation::CHOICE {
                 if !matches!(self.draft.target, Target::Automation(_)) {
                     self.draft.target = Target::Automation(automation::new(self.platform));
@@ -1338,17 +1392,24 @@ const fn target_field(target: &Target) -> several::Field<'_> {
 
 /// The options that the destination has. Where that is not known, all of
 /// them can be set, and the ones without an effect are left out later.
-fn takes(target: &Target, seen: &Seen) -> OpenOptions {
-    if matches!(target, Target::Automation(_)) {
-        return OpenOptions::default();
+fn takes(target: &Target, seen: &Seen) -> Takes {
+    if matches!(
+        target,
+        Target::Automation(_) | Target::Nothing | Target::Copy
+    ) {
+        return Takes::default();
     }
     match place::stored(target, seen).place {
         Some(place) => place.takes(),
-        None => OpenOptions {
-            background: true,
-            new_window: matches!(target, Target::Browser(_) | Target::Prompt)
-                || target.several().is_some(),
-        },
+        None => {
+            let is_browser =
+                matches!(target, Target::Browser(_) | Target::Prompt) || target.several().is_some();
+            Takes {
+                background: true,
+                new_window: is_browser,
+                ..Takes::default()
+            }
+        }
     }
 }
 

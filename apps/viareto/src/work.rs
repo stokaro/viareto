@@ -19,7 +19,7 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
-use viareto_core::route::{Lost, Opened, Question, Report, Router};
+use viareto_core::route::{Closed, Lost, Opened, Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
 use viareto_core::scheme::{Command, Refusal};
@@ -50,6 +50,8 @@ pub struct Arrival {
 pub struct Routed {
     /// The links that opened.
     pub opened: Vec<Opened>,
+    /// The links that a rule kept from opening.
+    pub closed: Vec<Closed>,
     /// The links that did not open, and do not wait in the question either.
     pub lost: Vec<Lost>,
     /// How many texts and commands did nothing.
@@ -68,6 +70,7 @@ impl Routed {
 
     fn add(&mut self, mut report: Report) {
         self.opened.append(&mut report.opened);
+        self.closed.append(&mut report.closed);
         self.lost.append(&mut report.lost);
         for notice in report.notices.drain(..) {
             if !self.messages.contains(&notice) {
@@ -228,8 +231,8 @@ pub enum Job {
         keys: Availability<Keys>,
         logged: bool,
     },
-    /// Starts a browser without a link.
-    Start(Place),
+    /// Starts a browser without a link, with the arguments of the user.
+    Start(Place, Vec<String>),
     Copy(String),
     /// Opens the system's settings where the user lets Viareto read the data
     /// of the browsers.
@@ -286,7 +289,7 @@ impl Job {
     pub const fn starts_a_program(&self) -> bool {
         matches!(
             self,
-            Job::Route { .. } | Job::Answer { .. } | Job::OpenCopied { .. } | Job::Start(_)
+            Job::Route { .. } | Job::Answer { .. } | Job::OpenCopied { .. } | Job::Start(..)
         )
     }
 }
@@ -455,7 +458,9 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             settings,
             logged,
         } => {
-            let chosen = chosen.as_ref().map(|(target, options)| (target, *options));
+            let chosen = chosen
+                .as_ref()
+                .map(|(target, options)| (target, options.clone()));
             Outcome::Routed(answer(
                 question,
                 chosen,
@@ -496,11 +501,12 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 listener(logged),
             ))
         }
-        Job::Start(place) => {
-            let result = desk
-                .ports
-                .launcher
-                .open(&place, &[], OpenOptions::default());
+        Job::Start(place, arguments) => {
+            let options = OpenOptions {
+                arguments,
+                ..OpenOptions::default()
+            };
+            let result = desk.ports.launcher.open(&place, &[], &options);
             Outcome::Done(
                 result.map_err(|failure| {
                     format!("{} did not start: {}", place.name(), failure.error)

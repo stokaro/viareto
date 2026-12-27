@@ -247,6 +247,26 @@ pub const BEYOND: &[Feature] = &[
         platforms: everywhere(shared(61)),
     },
     Feature {
+        key: "rules.closed",
+        area: Area::Rules,
+        title: "Keep a link closed, or copy it",
+        reference: "A rule can have \"Do not open\" or \"Copy the link\" as its destination. A notice names the rule and can open the link all the same, and the menu has the link too. Nothing but a rule can keep a link from opening. When a link cannot be copied, it opens.",
+        platforms: [
+            built(""),
+            built(""),
+            built(
+                "The command-line program cannot copy, because the copy would go with it, and opens the link",
+            ),
+        ],
+    },
+    Feature {
+        key: "rules.launch-arguments",
+        area: Area::Rules,
+        title: "Launch arguments and app windows",
+        reference: "A rule or a browser in the list has arguments for the start of the browser, each passed as it is. A rule can show a page in a window without tabs, in the browsers that have such windows. Arguments from a file do not count before the user has allowed them.",
+        platforms: everywhere(shared(69)),
+    },
+    Feature {
         key: "rules.import-routers",
         area: Area::Rules,
         title: "Take over the rules of another link router",

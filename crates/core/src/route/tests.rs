@@ -12,7 +12,8 @@ use crate::ports::fake::{FakeSystem, Launched, app, container, profile, slack};
 use crate::ports::{ScriptError, ScriptInput, ScriptOutput, Utc};
 use crate::request::{Channel, Confidence, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
-use crate::target::ProfilesUnknown;
+use crate::settings::Shown;
+use crate::target::{Launch, ProfilesUnknown};
 
 /// A machine with settings, for one test.
 struct Bench {
@@ -617,6 +618,179 @@ fn an_automation_gets_what_is_known_about_the_click() {
 }
 
 #[test]
+fn a_rule_can_keep_a_link_closed() {
+    let mut bench = Bench::new();
+    bench.settings.links.clean = true;
+    let rule = bench.rule("no ads", "ads.example", Target::Nothing);
+    (rule.background, rule.app_window) = (true, true);
+    let report = bench.route(&click(&[
+        "https://ads.example/?utm_source=x",
+        "https://example.com/",
+        "https://ads.example/2",
+    ]));
+    // Nothing opens in another place either.
+    assert_eq!(
+        bench.system.opened(),
+        [opened("Firefox", &["https://example.com/"])]
+    );
+    assert!(report.lost.is_empty() && report.question.is_none());
+    assert!(report.notices.is_empty());
+    let closed: Vec<_> = report.closed.iter().map(|it| it.link.as_str()).collect();
+    assert_eq!(closed, ["https://ads.example/", "https://ads.example/2"]);
+    assert_eq!(
+        report.closed[0].arrived.as_str(),
+        "https://ads.example/?utm_source=x"
+    );
+    assert_eq!(report.closed[0].deed, Deed::Dropped);
+    assert!(matches!(&report.closed[0].by, Reason::Rule { name, .. } if name == "no ads"));
+    let events = bench.events();
+    assert_eq!(events.iter().filter(|it| *it == "dropped").count(), 2);
+    assert!(!events.contains(&"option-dropped".to_owned()));
+
+    // A key that asks for something else counts more than the rule.
+    let mut request = click(&["https://ads.example/"]);
+    request.force.target = Some(Target::browser("chrome"));
+    assert!(bench.route(&request).closed.is_empty());
+}
+
+#[test]
+fn a_rule_can_copy_links_in_place_of_opening_them() {
+    let mut bench = Bench::new();
+    bench.settings.links.clean = true;
+    bench.rule("calls", "call.example", Target::Copy);
+    let links = [
+        "https://call.example/1?utm_source=x",
+        "https://call.example/2",
+    ];
+    let report = bench.route(&click(&links));
+    assert!(bench.system.opened().is_empty());
+    assert_eq!(
+        bench.system.clipboard.borrow().as_deref(),
+        Some("https://call.example/1\nhttps://call.example/2")
+    );
+    assert_eq!(report.closed.len(), 2);
+    assert_eq!(report.closed[1].deed, Deed::Copied);
+    assert!(bench.events().contains(&"copied".to_owned()));
+
+    // A link that nobody could copy is not gone.
+    bench.system.clipboard_shut.set(Some("it is locked"));
+    let report = bench.route(&click(&links[1..]));
+    assert_eq!(bench.system.opened(), [opened("Firefox", &links[1..])]);
+    assert!(report.closed.is_empty());
+    assert_eq!(
+        report.notices,
+        ["the clipboard cannot be used: it is locked. The link opens in Firefox instead."]
+    );
+}
+
+#[test]
+fn only_a_rule_keeps_a_link_from_opening() {
+    for target in [Target::Nothing, Target::Copy] {
+        let mut bench = Bench::new();
+        bench.settings.primary = Some(target.clone());
+        let report = bench.route(&click(&["https://example.com/"]));
+        assert_eq!(bench.system.opened().len(), 1, "{target:?}");
+        assert!(report.closed.is_empty());
+        assert!(report.notices[0].contains("only a rule can do that"));
+
+        let bench = Bench::new();
+        let mut request = click(&["https://example.com/"]);
+        request.force.target = Some(target);
+        assert!(bench.route(&request).closed.is_empty());
+        assert_eq!(bench.system.opened().len(), 1);
+    }
+}
+
+#[test]
+fn a_page_keeps_its_tab_when_a_rule_keeps_the_link_closed() {
+    let mut bench = Bench::new();
+    bench.rule("no ads", "ads.example", Target::Nothing);
+    let (say, answer) = std::sync::mpsc::channel();
+    let mut request = click(&["https://ads.example/"]);
+    request.held = Some(Held::new("firefox".into(), None, None, move |verdict| {
+        say.send(verdict).unwrap();
+    }));
+    bench.route(&request);
+    drop(request);
+    assert_eq!(answer.recv(), Ok(Verdict::Leave));
+}
+
+#[test]
+fn a_rule_gives_the_browser_arguments_and_an_app_window() {
+    let mut bench = Bench::new();
+    let list = |arguments: &[&str]| Launch {
+        arguments: arguments.iter().map(|&it| it.to_owned()).collect(),
+        confirmed: true,
+        extra: Default::default(),
+    };
+    let rule = bench.rule("app", "app.example", Target::browser("chrome"));
+    rule.app_window = true;
+    rule.launch = list(&["--mute-audio"]);
+    bench.settings.browsers = vec![Shown {
+        target: Target::browser("chrome"),
+        shown: true,
+        letter: None,
+        launch: list(&["--start-maximized"]),
+        extra: Default::default(),
+    }];
+    let options = |bench: &Bench| {
+        let launched = bench.system.launched.take();
+        let options = launched.into_iter().map(|launched| launched.options);
+        options
+            .map(|options| (options.app_window, options.arguments))
+            .collect::<Vec<_>>()
+    };
+    bench.route(&click(&["https://app.example/"]));
+    // Those of the browser come first, so the rule has the last word.
+    let both = ["--start-maximized", "--mute-audio"].map(str::to_owned);
+    assert_eq!(options(&bench), [(true, both.to_vec())]);
+
+    // A click with another place in mind has only those of that place.
+    let mut request = click(&["https://app.example/"]);
+    request.force.target = Some(Target::browser("chrome"));
+    bench.route(&request);
+    assert_eq!(options(&bench), [(false, vec![both[0].clone()])]);
+
+    // A start without a link has them too.
+    let chrome = bench.system.browsers.borrow()[1].clone();
+    let place = Place::Browser {
+        browser: chrome,
+        profile: None,
+    };
+    bench.with(|router| router.start_in(place)).unwrap();
+    assert_eq!(options(&bench), [(false, vec![both[0].clone()])]);
+
+    // Nothing from a file counts before the user has seen it.
+    bench.settings.distrust();
+    bench.events();
+    bench.route(&click(&["https://app.example/"]));
+    assert_eq!(options(&bench), [(true, Vec::new())]);
+    assert!(bench.events().contains(&"option-dropped".to_owned()));
+}
+
+#[test]
+fn a_place_without_arguments_does_not_get_any() {
+    let mut bench = Bench::new();
+    let rule = bench.rule("app", "app.example", Target::browser("safari"));
+    rule.app_window = true;
+    rule.launch = Launch {
+        arguments: vec!["--mute-audio".to_owned()],
+        confirmed: true,
+        extra: Default::default(),
+    };
+    bench.route(&click(&["https://app.example/"]));
+    let launched = bench.system.launched.take();
+    assert_eq!(launched[0].place, "Safari");
+    assert_eq!(launched[0].options, OpenOptions::default());
+    let events = bench.events();
+    assert_eq!(
+        events.iter().filter(|it| *it == "option-dropped").count(),
+        2,
+        "{events:?}"
+    );
+}
+
+#[test]
 fn a_link_opens_in_the_browser_when_the_automation_fails() {
     let mut bench = Bench::new();
     bench.rule("later", "example.com", automation("Save"));
@@ -802,7 +976,7 @@ fn the_sender_can_name_the_destination_or_the_picker() {
             links: vec!["https://example.com/".to_owned()],
             options: OpenOptions {
                 background: true,
-                new_window: false
+                ..OpenOptions::default()
             },
         }]
     );
@@ -826,8 +1000,8 @@ fn the_picker_asks_once_for_several_links() {
     assert_eq!(question.choices.len(), 5);
 
     let options = OpenOptions {
-        background: false,
         new_window: true,
+        ..OpenOptions::default()
     };
     let report = bench
         .with(|router| router.answer(question, &Target::profile("chrome", "Default"), options));

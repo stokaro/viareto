@@ -2360,6 +2360,28 @@ mod linux {
                     shoot(bench, surface, &place(surface, part));
                 }
             }
+            // These rows are below the edge of the window.
+            for (surface, page, rows, part) in [
+                (EDITOR, None, ["app-window", "position"], "options"),
+                (
+                    SETTINGS,
+                    Some("browsers"),
+                    ["shown", "profiles-hidden"],
+                    "browsers-list",
+                ),
+            ] {
+                bench.open(surface, samples::content(surface));
+                let mut form = bench.form();
+                form.page = page.map_or(form.page, Into::into);
+                bench.update(form.clone(), None);
+                form.reveal = Some(Reveal {
+                    rows: rows.map(Into::into).to_vec(),
+                    turn: 1,
+                });
+                bench.update(form, None);
+                bench.probe.wait(Duration::from_millis(600));
+                shoot(bench, surface, &place(surface, part));
+            }
             for surface in OTHERS {
                 bench.open(surface, samples::content(surface));
                 bench.probe.wait(Duration::from_millis(300));
