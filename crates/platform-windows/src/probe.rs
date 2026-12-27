@@ -211,6 +211,15 @@ impl Probe {
         marked.map(|key| key.to_string())
     }
 
+    /// What a screen reader says for the code beside the picker, and how wide
+    /// its picture is.
+    pub fn code(&self) -> Option<(String, f64)> {
+        ask(|| {
+            let code = shell::with(|state| state.picker.as_ref()?.code().cloned())?;
+            crate::link::read_code(&code).ok().flatten()
+        })
+    }
+
     /// The text in a field.
     pub fn written(&self, surface: Surface, key: &str) -> Option<String> {
         self.find(surface, key)?.value()
@@ -475,7 +484,13 @@ impl Probe {
 
     /// Writes a picture of a window, with what stands in front of it.
     pub fn picture(&self, surface: Surface, file: &Path) {
-        let frame = self.frame(surface).expect("the window is there");
+        self.picture_with(surface, 0, file);
+    }
+
+    /// The window with this much of the screen below it.
+    pub fn picture_with(&self, surface: Surface, below: i32, file: &Path) {
+        let [left, top, right, bottom] = self.frame(surface).expect("the window is there");
+        let frame = [left, top, right, bottom + below];
         hand::picture(frame, file).expect("the picture is written");
     }
 }

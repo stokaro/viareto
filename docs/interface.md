@@ -50,7 +50,7 @@ No platform has a control for the picker, so each shell composes it.
 - **Linux.** An `AdwWindow` without a header bar, with a flat `GtkButton` for each entry. The marked one has the accent color of the desktop. The digits work by the place of the key there too. Under X11 the window appears at the pointer, stays above the other windows and is not in the task bar; GTK 4 can do none of that, so the shell asks the X server itself. On Wayland it is a surface of [layer-shell](decisions/layer-shell.md) with the same place and the same behavior, also above a window that fills the screen. Sway and COSMIC do not tell where the pointer is until it moves, and there the picker opens in the middle of the screen. The shell draws the round corners and the shadow itself, with the colors of the theme. When the screen with the picker is unplugged, the picker appears on another one. GNOME has no layer-shell. There the picker is a normal window: the compositor puts it in the middle of the screen, gives it the keyboard and shows it in the task switcher. GNOME lets a browser come to the front only while the window that the user clicked in has the keyboard. So the picker stays there after a choice, invisible, until the browser has the keyboard or 1.5 seconds have passed. [The page about the platforms](reference/platforms.md#picker-placement-on-wayland) has the behavior of each compositor. There is no button to share, because Linux has no share menu.
 - **Windows.** A window without a title bar, with the material of a flyout and a subtle `Button` for each entry. The marked one has the look of the default button of a dialog. It stays above the other windows and is not in the task bar or in Alt+Tab, and it is where the one of macOS is. The shell makes it at the start and only hides it after an answer, so that a question is there at once. The digits work by the place of the key there too, and on the number pad, and a letter of a non-Latin layout also by the Latin letter of its key. The button to share opens the dialog of Windows, and the question stays until the user answers it.
 
-Below the entries stand the link, the buttons to copy and to share it, and the check box for [a rule](#a-rule-from-a-choice). The link has no `https://` there, and its tooltip has all of it. While a key such as Shift is held, this line says what the key does. An entry in the row has its keys above the icon and its name below. A name leaves out the maker, such as "Chrome" for "Google Chrome", and a screen reader says the whole one. Only a name that may not fit has a tooltip, because the window opens with an entry under the pointer.
+Below the entries stand the link, the buttons for it, and the check box for [a rule](#a-rule-from-a-choice). The buttons to [change the link](#changing-the-link) and to show it [as a code](#the-link-as-a-code) are before it, those to copy and to share it after it. The link has no `https://` there, and its tooltip has all of it. A link that is not encrypted has a line of its own with a sign and the words "Not encrypted". A page on this computer and a link that is no web page are marked in the same way. While a key such as Shift is held, this line says what the key does. An entry in the row has its keys above the icon and its name below. A name leaves out the maker, such as "Chrome" for "Google Chrome", and a screen reader says the whole one. Only a name that may not fit has a tooltip, because the window opens with an entry under the pointer.
 
 Return and Space choose the marked entry. The arrow keys, Tab and Control+Tab move the mark. Escape closes the window and opens nothing. A key that is held down chooses once. When the browser of the first link takes the keyboard from the next question, the picker takes it back. On macOS an app that [shares a link](share-menu.md) takes the keyboard when its sheet closes. For two seconds after it has opened, the picker takes the keyboard back there, unless a mouse button is down.
 
@@ -87,6 +87,23 @@ The field is the search field of the platform: `NSSearchField`, `AutoSuggestBox`
 So a letter of the user keeps its meaning, and somebody who wants to type a word with that letter first goes into the field, or begins with another letter. On a keyboard whose digit keys type letters without Shift, such as the Czech one, these keys choose only while nothing is typed.
 
 The answer of the application takes a moment. Return in that moment waits for the entries of the new text and then opens the first one.
+
+### Changing the link
+
+The pencil, or Control+L (Command+L on macOS), puts the link into a text field: an `NSTextField`, a `TextBox` or a `GtkEntry`. The field gets the keyboard with the cursor behind the text. It is there for a single link.
+
+- **Typing** changes the link. A digit, a letter of a browser and the space are a part of it, and nothing is filtered or chosen. Left and Right move the cursor.
+- **Return** opens the changed link in the marked browser, and a click in any other one. The link opens as it was typed: no rule and no script sees it again. The history and the log have the link as it arrived too.
+- **Escape**, or the pencil once more, brings the link back as it was. A second Escape closes the picker as always.
+- **A text that is no link** opens nowhere. The line below says why, a screen reader hears it, and the browsers are switched off until the text is a link again.
+- **Copying, sharing and the code** take the changed link. Control+C in the field copies the selected text.
+- **A link that arrives meanwhile** does not take the field away. It waits, the picker says so, and it is the next question.
+
+"Always use my choice" stays with the site of the link that arrived, because the rule is for the next link of that kind.
+
+### The link as a code
+
+The button with the squares, or Control+Shift+C (Command+Shift+C on macOS), shows the link as a QR code for the camera of a phone, in an `NSPopover`, a `Flyout` or a `GtkPopover`. Escape or a click elsewhere closes it, and the question stays. Viareto draws the code itself, and the link goes to no service. A screen reader reads the link. The code is black on white in a dark window too, because cameras expect that. It has the address in its ASCII form, so a phone reads the same page from it. A link with more than 1200 characters has too many squares for a small picture, and the button is switched off.
 
 ### A rule from a choice
 

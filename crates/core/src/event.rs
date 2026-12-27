@@ -33,13 +33,15 @@ pub enum Stage {
     RuleScript,
     /// Upgrade http to https.
     Https,
+    /// The user has changed the link in the picker.
+    Edit,
     /// Hand the link to its destination.
     Open,
 }
 
 impl Stage {
     /// The order of the pipeline.
-    pub const ORDER: [Stage; 8] = [
+    pub const ORDER: [Stage; 9] = [
         Stage::Unwrap,
         Stage::Expand,
         Stage::Clean,
@@ -47,6 +49,7 @@ impl Stage {
         Stage::Rules,
         Stage::RuleScript,
         Stage::Https,
+        Stage::Edit,
         Stage::Open,
     ];
 
@@ -59,6 +62,7 @@ impl Stage {
             Stage::Script => "changed by the script",
             Stage::RuleScript => "changed by the rule's script",
             Stage::Https => "moved to HTTPS",
+            Stage::Edit => "changed by you in the picker",
             Stage::Rules | Stage::Open => "changed",
         }
     }

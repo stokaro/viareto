@@ -47,7 +47,13 @@ impl Frame {
                 if let Some(filter) = &picker.filter {
                     walk.add(&filter.key, &filter.label, true, Accepts::Text);
                 }
-                picker.entries.iter().for_each(|entry| walk.entry(entry));
+                let can_choose = !picker.is_blocked();
+                for entry in &picker.entries {
+                    walk.entry(entry, can_choose);
+                }
+                if let Some(edit) = &picker.edit {
+                    walk.add(&edit.key, &edit.label, true, Accepts::Text);
+                }
                 if let Some(always) = &picker.always {
                     let check = &always.check;
                     walk.add(&check.key, &check.label, true, Accepts::Switch);
@@ -134,9 +140,9 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn entry(&mut self, entry: &'a PickerEntry) {
-        self.add(&entry.key, &entry.label, true, Accepts::Press);
-        self.menu(&entry.menu, true);
+    fn entry(&mut self, entry: &'a PickerEntry, enabled: bool) {
+        self.add(&entry.key, &entry.label, enabled, Accepts::Press);
+        self.menu(&entry.menu, enabled);
     }
 
     fn form(&mut self, form: &'a Form) {

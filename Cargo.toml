@@ -43,6 +43,7 @@ objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, 
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 percent-encoding = "2.3"
+qrcodegen = "1.8.0"
 pkg-config = "0.3"
 plist = { version = "1.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }

@@ -474,6 +474,7 @@ const fn failed(stage: Stage) -> &'static str {
         Stage::RuleScript => "rule's script skipped",
         Stage::Rules => "rules skipped",
         Stage::Https => "not moved to HTTPS",
+        Stage::Edit => "not changed",
         Stage::Open => "not opened",
     }
 }
@@ -519,6 +520,7 @@ mod tests {
             (Stage::Script, "Changed by the script"),
             (Stage::RuleScript, "Changed by the rule's script"),
             (Stage::Https, "Moved to HTTPS"),
+            (Stage::Edit, "Changed by you in the picker"),
         ] {
             let changed = |how: &str| EventKind::Changed {
                 stage,

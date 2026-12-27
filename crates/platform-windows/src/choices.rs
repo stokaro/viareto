@@ -189,6 +189,14 @@ impl Choices {
         scroll.SetHeight(height)
     }
 
+    /// Whether the user can choose any of them.
+    pub fn enable(&self, on: bool) -> Result<()> {
+        for entry in &self.entries {
+            entry.button.SetIsEnabled(on)?;
+        }
+        Ok(())
+    }
+
     /// Marks the entry that Return opens.
     pub fn mark(&self, home: Option<usize>) -> Result<()> {
         for (at, entry) in self.entries.iter().enumerate() {

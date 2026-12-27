@@ -72,6 +72,8 @@ pub enum Symbol {
     Mode,
     Script,
     Link,
+    /// A code of squares for a camera.
+    QrCode,
     Keyboard,
     History,
     Log,
