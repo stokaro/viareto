@@ -49,25 +49,27 @@ Keys "{DOWN}"; Keys "a"; Shoot "1-templates"
 Keys "{RIGHT}" 8000; Shoot "2-open"
 Keys "viareto" 3000; Shoot "3-viareto"
 Keys "{TAB}" 1500; Keys "{DOWN}" 1000; Shoot "4-list"
-function Policy($title, $choice, $text) {
-  $short = $title -replace "\W", ""
-  Keys "{HOME}" 1500; Keys $title 1500; Shoot "4-$short"; Keys "%a" 1500; Keys "e" 6000; Shoot "5-$short"
-  $dialog = $null; Keys $choice 1500
-  if ($text) { Set-Clipboard $text; $n = 0
-    $dialog = $A::FocusedElement
-    $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-    while ($dialog -and $dialog.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) { $dialog = $walk.GetParent($dialog) }
-    "dialog '$($dialog.Current.Name)'"
-    $edits = $dialog.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Edit)))
-    foreach ($e in $edits) { $r = $e.Current.BoundingRectangle; "  edit '$($e.Current.Name)' id $($e.Current.AutomationId) at $($r.X),$($r.Y) enabled $($e.Current.IsEnabled)"
-      if ($e.Current.IsEnabled -and $r.Y -gt 280 -and $n -eq 0) { $e.SetFocus(); Start-Sleep 1; Keys "^a"; Keys "^v" 1500; $n = 1 } } }
-  Shoot "6-$short"
-  Keys "%a" 2500; Shoot "7-$short"; Keys "%{F4}" 2500
-}
-Policy "Allow scripts" "%d"
-Policy "Name of the organization" "%e" "Example Corp"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); } }
+"@
+function Dialog { $d = $A::FocusedElement; $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  while ($d -and $d.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) { $d = $walk.GetParent($d) }; $d }
 $rules = (ConvertTo-Json @($json.Rules) -Depth 9) -replace "(?<!`r)`n", "`r`n"
-Policy "Rules of the organization" "%e" $rules
+Keys "%a" 1500; Keys "e" 6000
+for ($n = 0; $n -lt 10; $n++) {
+  $d = Dialog; $title = $d.Current.Name; $short = $title -replace "\W", ""; "dialog '$title'"
+  if ($title -eq "Allow scripts") { Keys "%d" 1000; Shoot "5-$short"; Keys "%a" 2000 }
+  $text = if ($title -like "Name of*") { "Example Corp" } elseif ($title -like "Rules of*") { $rules } else { $null }
+  if ($text) {
+    Keys "%e" 1500; Shoot "5-$short"
+    $r = $d.Current.BoundingRectangle
+    foreach ($y in 300, 320, 340) { [Mouse]::Click([int]$r.X + 120, [int]$r.Y + $y); Start-Sleep -Milliseconds 300 }
+    Set-Clipboard $text; Keys "^a"; Keys "^v" 2000; Shoot "6-$short"; Keys "%a" 2500; Shoot "7-$short"
+  }
+  Keys "%n" 2500
+}
 Shoot "8-after"
 Say "what the editor has written"; reg query "HKLM\Software\Policies\Stokaro\Viareto" /s
 & $c policies; "exit $LASTEXITCODE"
