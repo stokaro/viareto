@@ -21,6 +21,22 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 - Respect the [license split](docs/decisions/licensing.md): `crates/platform-macos` and `crates/platform-windows` are under PolyForm Strict, everything else under MIT. Code that Linux or the CLI also needs goes into an MIT crate.
 - Viareto reproduces what Velja does, not how it looks or how it is written. Describe reference behavior in your own words. Do not copy its text, icons, catalogs or code.
 
+## Skills for a task
+
+Read the one that fits when its task comes up, and not all of them before. They say how to work here; they give no permission and add no step of approval.
+
+| Task | Skill |
+| --- | --- |
+| Design or change something that somebody sees, and its pictures | [viareto-design](.agents/skills/viareto-design/SKILL.md) |
+| Add a port, a system call, unsafe code, a job or a dependency | [viareto-rust](.agents/skills/viareto-rust/SKILL.md) |
+| Touch links, commands, scripts, consent or what comes from a file | [viareto-link-safety](.agents/skills/viareto-link-safety/SKILL.md) |
+| Change behavior or fix a bug: the test for it | [viareto-tests](.agents/skills/viareto-tests/SKILL.md) |
+| Find out how a system or a browser really behaves | [viareto-trials](.agents/skills/viareto-trials/SKILL.md) |
+| Review a finished change | [viareto-review](.agents/skills/viareto-review/SKILL.md) |
+| Verify a change and describe it in a pull request | [viareto-verify](.agents/skills/viareto-verify/SKILL.md) |
+
+After a change of a skill run `cargo xtask skills-sync`, which writes the entry points for Claude Code in `.claude/skills`.
+
 ## Update the affected contract
 
 | Change | Contract to inspect and update |
