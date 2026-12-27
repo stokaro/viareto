@@ -801,6 +801,33 @@ mod linux {
         assert_eq!(bench.changes(), []);
     }
 
+    fn a_managed_row_has_a_lock_and_the_others_no_gap(bench: &mut Bench) {
+        let row = |is_managed: bool| {
+            let mut row = Row::new("one", "One", Control::Switch(true)).help("Of the user");
+            if is_managed {
+                row.manage("Managed by Example Corp.");
+            }
+            let other = Row::new("two", "Two", Control::Switch(false)).help("Another");
+            form(vec![row, other])
+        };
+        bench.open(EDITOR, Content::Form(row(false)));
+        let left = |bench: &Bench, text: &str| {
+            let left = bench.probe.left_of_text(EDITOR, text);
+            left.unwrap_or_else(|| panic!("there is no {text}"))
+        };
+        let label = left(bench, "One");
+        assert_eq!(left(bench, "Of the user"), label);
+        assert_eq!((left(bench, "Two"), left(bench, "Another")), (label, label));
+        bench.update(row(true), None);
+        assert!(left(bench, "Managed by Example Corp.") > label + 8);
+        assert_eq!((left(bench, "Two"), left(bench, "Another")), (label, label));
+        bench.update(row(false), None);
+        assert_eq!(
+            (left(bench, "One"), left(bench, "Of the user")),
+            (label, label)
+        );
+    }
+
     fn dialogs_are_answered(bench: &mut Bench) {
         let content = form(vec![text("one", "ab")]);
         bench.open(EDITOR, Content::Form(content.clone()));
@@ -2696,7 +2723,11 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 48] = [
+        let tests: [(&str, Test); 49] = [
+            (
+                "a managed row has a lock and the others no gap",
+                a_managed_row_has_a_lock_and_the_others_no_gap,
+            ),
             ("a_time_is_typed", a_time_is_typed),
             (
                 "a_notice_is_shown_and_answered",

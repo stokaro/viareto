@@ -662,10 +662,14 @@ impl Card {
         let foot = label("", Look::Caption, Tone::Secondary)?;
         let lock = images::symbol_icon(Symbol::Managed, 12.0)?;
         lock.SetVerticalAlignment(VerticalAlignment::Center)?;
+        lock.SetMargin(Thickness {
+            Right: 6.0,
+            ..Thickness::default()
+        })?;
         show(&lock, false)?;
         // Beside it the words still break into lines.
         let below: Grid = xaml(
-            "<Grid ColumnSpacing='6'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/>\
+            "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/>\
              <ColumnDefinition Width='*'/></Grid.ColumnDefinitions></Grid>",
         )?;
         Grid::SetColumn(&foot, 1)?;
