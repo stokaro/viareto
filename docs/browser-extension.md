@@ -19,6 +19,7 @@ The extension reads no page. It has these permissions:
 - `storage` keeps the number of the profile, see [below](#links-that-are-clicked-on-a-page), and nothing else.
 - `declarativeNetRequestWithHostAccess` in Chromium, `webRequest` and `webRequestBlocking` in Firefox hold a link to a named site. They show nothing without the next two.
 - The user gives the rest with the list of sites: `nativeMessaging`, and the permission for each site.
+- `cookies` comes with "Open links in containers", in Firefox only. Without it an extension cannot choose the container of a tab. The extension reads no cookies.
 
 It sends nothing over the network. The address goes to Viareto on the same computer as a [`viareto:` link](url-scheme.md), with `from=extension`.
 
@@ -28,7 +29,7 @@ The browser asks whether the extension may open Viareto. The question has a box 
 
 A browser opens the links on its pages itself. The extension can ask Viareto first, for the sites that the user names. This is off at first, and it needs two steps:
 
-1. The option "Decide about links that are clicked on web pages" on the page Links of the settings, `links.on_pages` in the [settings file](settings.md#format). Viareto then tells each installed browser which program answers.
+1. The option "Answer the browser extension" on the page Links of the settings, `links.extension` in the [settings file](settings.md#format). Viareto then tells each installed browser which program answers.
 2. The options of the extension, with the list of sites. The page proposes the sites that the rules of Viareto send to another place than this browser. The browser asks for the permission for each site. The list is the list of these permissions, so it is also right when the user takes one away in the browser.
 
 A click, a click with a key or the middle button, a new window, a redirect by a server and a form that only asks for a page: whatever leads to one of these sites goes to Viareto, and the [rules](rules.md) decide. Their channel is `page`, and the browser is the source app.
@@ -81,6 +82,23 @@ The browser starts `viareto-cli`, which talks over standard input and output, ea
 
 Viareto writes them when the option is turned on and at each start while it is on, and removes them when it is turned off, with "Delete Everything" and on Windows with the program. Removing the application on macOS or a package on Linux leaves them. A browser that finds no program opens its links itself. With `VIARETO_DATA_DIR` the files are in that folder and no browser finds them.
 
+## The containers of Firefox
+
+Firefox can keep the cookies of its tabs apart in containers. Viareto offers each container of a profile as a place of its own, like a profile: in the picker, in the menu and in rules. The badge on its icon has the color of the container.
+
+It needs the extension, because Firefox has no other way to open a container:
+
+1. Turn on "Answer the browser extension" on the page Links of the settings.
+2. In each profile, open the options of the extension and choose "Open links in containers". Firefox asks for a permission. The one for cookies comes with it without a question, and the extension reads no cookie.
+
+The containers are then in the list of browsers at the next look. Without these steps they are not there, and the page Browsers says what is missing. [The decision](decisions/firefox-containers.md) describes the way of a link.
+
+- **Names.** "Firefox (Work)" is the container Work of a Firefox with one profile, and "Firefox (Home, Work)" the one in the profile Home. The first four containers have English names here until the user changes them, because Firefox translates them itself.
+- **A container that is gone**, or an extension that does not answer within 15 seconds, or 30 when Firefox has to start: the link opens in the profile without naming a container, and a message says so.
+- **Without a container** Firefox decides. It opens a link from outside in the container where the most tabs of the same site are. `browser.link.force_default_user_context_id_for_external_opens` in `about:config` turns that off.
+- **A click on a page** in a container stays in its tab when the rule names this container. The place "Firefox" counts as any of them.
+- **Other browsers.** Firefox and the browsers made from it have containers. The extension was tried in Firefox only.
+
 ## Asking for every link of the extension
 
 The page Picker of the settings has the option "Always ask for links from the browser extension", `picker.for_extension` in the [settings file](settings.md#format).
@@ -130,6 +148,7 @@ The extension is not in a store yet. Publishing needs the accounts of the owner.
 | Reason for `storage` | A random number, by which Viareto tells the profiles of a browser apart. |
 | Reason for `declarativeNetRequestWithHostAccess`, `webRequest`, `webRequestBlocking` | Holds a click on a link to a site that the user has named until Viareto has said where it opens. |
 | Reason for `nativeMessaging` | Asks the Viareto application on the same computer. It is asked for only when the user names a site. |
+| Reason for `cookies` (Firefox) | Opens a tab in the container that the user has chosen in Viareto. `cookieStoreId` of `tabs.create` needs it. No cookie is read. It is asked for only when the user chooses "Open links in containers". |
 | Reason for the sites | The user names each one. The extension sees the address of a page only there. |
 | Data | None is collected. For the sites that the user has named, the address of a clicked link goes to the Viareto application on the same computer. That is browsing activity by the rules of the stores (`browsingActivity` in Firefox). Nothing leaves the computer. |
 
@@ -140,6 +159,8 @@ Description:
 > Click the button to send the page. Right-click a link and choose "Open Link with Viareto" to send the link.
 >
 > Name the sites that belong in another browser, and a click on a link to one of them opens it there, without a further step. This is off until you turn it on.
+>
+> In Firefox, Viareto can also open links in your containers, when you allow it in the options.
 >
 > The extension needs the Viareto application. It reads no page, collects nothing and uses no network.
 

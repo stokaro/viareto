@@ -545,7 +545,7 @@ fn the_settings_say_how_containers_get_into_the_list() {
     bench.press(Surface::TrayMenu, "settings", &[]);
     let has_note = |bench: &Bench| find_row(bench.form(), "containers").is_some();
     assert!(!has_note(&bench));
-    bench.set("extension", Change::Switched(true));
+    bench.set("answer-extension", Change::Switched(true));
     assert!(has_note(&bench));
 }
 

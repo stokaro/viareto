@@ -935,7 +935,7 @@ fn links() -> Page {
                 switch("clean", "Remove tracking parameters", true),
                 switch("https", "Prefer HTTPS", false)
                     .help("For links that no rule handles, except local addresses."),
-                switch("extension", "Answer the browser extension", false)
+                switch("answer-extension", "Answer the browser extension", false)
                     .help("For links that you click on a page, and for the containers of Firefox."),
             ]),
             Section::new(vec![
