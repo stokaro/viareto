@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 use rusqlite::{Connection, OpenFlags};
 use viareto_core::browsers::{self, GROUPS, Known, Member};
-use viareto_core::target::{Browser, Family, Profile, ProfilesUnknown};
+use viareto_core::target::{Browser, Family, Profile, ProfileId, ProfilesUnknown};
 
 use crate::containers;
 
@@ -188,33 +188,38 @@ pub fn separate(browsers: &mut [Browser], installed: &[Installed]) {
 
 /// Puts the containers of Firefox beside their profiles, where the extension
 /// can open them. `answers` says whether this browser can start the program
-/// that the extension talks to.
+/// that the extension talks to. An error means that it never can.
 pub fn add_containers(
     browsers: &mut [Browser],
     installed: &[Installed],
-    answers: &dyn Fn(&Browser) -> bool,
+    answers: &dyn Fn(&Browser) -> Result<bool, String>,
 ) {
     for (browser, installed) in browsers.iter_mut().zip(installed) {
         let (Family::Firefox, Some(data)) = (browser.family, &installed.data) else {
             continue;
         };
-        let mut is_closed = false;
-        let found = std::mem::take(&mut browser.profiles);
-        browser.profiles = browsers::with_containers(found, |profile| {
+        let read = |profile: &ProfileId| {
             let folder = data.join(profile.as_str());
             let file = contents(&folder.join("containers.json")).unwrap_or_default();
-            let mut all = browsers::containers(&file);
-            if !all.is_empty() && !containers::are_open(&folder) {
-                is_closed = true;
-                all.clear();
+            (browsers::containers(&file), containers::are_open(&folder))
+        };
+        let has_some = browser
+            .profiles
+            .iter()
+            .any(|profile| !read(&profile.id).0.is_empty());
+        let Some(answers) = has_some.then(|| answers(browser)).and_then(Result::ok) else {
+            continue;
+        };
+        let found = std::mem::take(&mut browser.profiles);
+        let is_closed = &mut browser.closed_containers;
+        browser.profiles = browsers::with_containers(found, |profile| {
+            let (all, are_open) = read(profile);
+            if all.is_empty() || are_open && answers {
+                return all;
             }
-            all
+            *is_closed = true;
+            Vec::new()
         });
-        if browser.profiles.iter().any(|it| it.container.is_some()) && !answers(browser) {
-            browser.profiles.retain(|it| it.container.is_none());
-            is_closed = true;
-        }
-        browser.closed_containers = is_closed;
     }
 }
 
@@ -460,22 +465,22 @@ mod tests {
             program: None,
             data: Some(folder.path().to_owned()),
         }];
-        let names = |answers: bool| -> (Vec<String>, bool) {
+        let names = |answers: Result<bool, String>| -> (Vec<String>, bool) {
             let mut firefox = browser("firefox", "Firefox", Family::Firefox);
             firefox.profiles = vec![profile("a", "default")];
             let mut listed = [firefox];
-            add_containers(&mut listed, &installed, &|_| answers);
+            add_containers(&mut listed, &installed, &|_| answers.clone());
             let [firefox] = listed;
             let names = firefox.profiles.into_iter().map(|it| it.name);
             (names.collect(), firefox.closed_containers)
         };
         let only = |is_closed| (vec!["default".to_owned()], is_closed);
-        assert_eq!(names(true), only(false));
+        assert_eq!(names(Ok(true)), only(false));
         put(
             "containers.json",
             r#"{"identities":[{"userContextId":2,"public":true,"color":"orange"}]}"#,
         );
-        assert_eq!(names(true), only(true));
+        assert_eq!(names(Ok(true)), only(true));
         let allowed = |permissions: &str| {
             format!(
                 r#"{{"{}":{{"permissions":[{permissions}]}}}}"#,
@@ -486,15 +491,16 @@ mod tests {
             "extension-preferences.json",
             &allowed(r#""nativeMessaging""#),
         );
-        assert_eq!(names(true), only(true));
+        assert_eq!(names(Ok(true)), only(true));
         put(
             "extension-preferences.json",
             &allowed(r#""cookies","nativeMessaging""#),
         );
         let both = (vec!["default".to_owned(), "Work".to_owned()], false);
-        assert_eq!(names(true), both);
-        // The file for the program is not there, or a sandbox is around it.
-        assert_eq!(names(false), only(true));
+        assert_eq!(names(Ok(true)), both);
+        // The file for the program is not there yet, or a sandbox is around it.
+        assert_eq!(names(Ok(false)), only(true));
+        assert_eq!(names(Err("a sandbox".to_owned())), only(false));
         let addon = |active| {
             format!(
                 r#"{{"addons":[{{"id":"{}","active":{active}}}]}}"#,
@@ -502,8 +508,8 @@ mod tests {
             )
         };
         put("extensions.json", &addon(true));
-        assert_eq!(names(true), both);
+        assert_eq!(names(Ok(true)), both);
         put("extensions.json", &addon(false));
-        assert_eq!(names(true), only(true));
+        assert_eq!(names(Ok(true)), only(true));
     }
 }
