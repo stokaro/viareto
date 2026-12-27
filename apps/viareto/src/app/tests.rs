@@ -577,8 +577,7 @@ fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
             Control::Note { text, buttons, .. } => (text.clone(), buttons.len()),
             other => panic!("{other:?}"),
         };
-        let safari = "Safari has its profiles only in its menu, and this edition of Viareto cannot \
-                      use that.";
+        let safari = "Safari has its profiles only in its menu, and Viareto cannot use that here.";
         assert_eq!(note(&bench, "no-profiles"), (safari.to_owned(), 0));
         let (text, buttons) = note(&bench, "profiles-refused");
         assert!(

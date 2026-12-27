@@ -179,8 +179,7 @@ pub fn why_no_profiles(browser: &Browser) -> Option<String> {
         None if browser.capabilities.profiles => return None,
         None => match browser.family {
             Family::Safari => format!(
-                "{name} has its profiles only in its menu, and this edition of Viareto cannot use \
-                 that."
+                "{name} has its profiles only in its menu, and Viareto cannot use that here."
             ),
             Family::Chromium | Family::Firefox => {
                 format!("Viareto was not tried with the profiles of {name}.")

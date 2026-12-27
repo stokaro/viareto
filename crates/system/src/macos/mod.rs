@@ -25,7 +25,7 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Confidence, Key, Keys, Source, SourceApp};
 use viareto_core::target::{
-    AppId, AutomationTarget, Browser, Family, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
+    AppId, AutomationTarget, Browser, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
 };
 
 use crate::automation;
@@ -368,7 +368,8 @@ impl Catalog for System {
         };
         let mut browsers = found::list(found, Platform::Macos, !self.sandboxed, &data);
         for browser in &mut browsers {
-            if browser.family == Family::Safari && !self.sandboxed {
+            // The preview of Safari has profiles of its own.
+            if browser.id.as_str() == SAFARI && !self.sandboxed {
                 safari::complete(browser, note().as_ref(), ffi::element::is_allowed());
             }
         }
@@ -494,6 +495,21 @@ fn process_of(bundle: &Path) -> Option<i32> {
     own.next().map(|process| process.id)
 }
 
+/// The private windows that Viareto has opened itself, by their identities.
+static PRIVATE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// See [`safari::leave_private`].
+fn leave_private_window(bundle: &Path) {
+    let private = PRIVATE.lock().unwrap_or_else(PoisonError::into_inner);
+    if private.is_empty() || !ffi::element::is_allowed() {
+        return;
+    }
+    if let Some(process) = process_of(bundle) {
+        let app = Element::app(process, SAFARI_PATIENCE);
+        safari::leave_private(&app, &private, &safari::LIMITS);
+    }
+}
+
 /// Opens links in a profile or a private window of Safari: brings a window of
 /// it to the front of the others, and hands the links over as always.
 fn open_in_safari(
@@ -502,8 +518,6 @@ fn open_in_safari(
     links: &[Link],
     background: bool,
 ) -> Result<(), PortError> {
-    /// The windows that Viareto has opened itself, by their identities.
-    static PRIVATE: Mutex<Vec<String>> = Mutex::new(Vec::new());
     if !ffi::element::is_allowed() {
         return Err(PortError::new("macOS does not let Viareto use its menu"));
     }
@@ -879,6 +893,9 @@ fn start(
     // never ends after a refusal. So each app starts once at a time.
     let starts = starts_of(bundle);
     let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
+    if !links.is_empty() && bundle.ends_with("Safari.app") {
+        leave_private_window(bundle);
+    }
     start_now(bundle, links, arguments, background)
 }
 

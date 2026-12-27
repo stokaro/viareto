@@ -254,6 +254,12 @@ A setting that [an organization](managed-settings.md) has locked is off, with a 
 
 "Answer the browser extension" on the page Links is one half of two options. The other half is in the [extension](browser-extension.md#links-that-are-clicked-on-a-page), where the user names the sites and allows the containers of Firefox, because only the browser can ask for the permissions. The picker for such a link looks as always. When the browser of the page is chosen, the page opens in its tab.
 
+### Profiles of Safari
+
+Safari has its profiles and its private window only in its menu. A row below the list says so and has the button "Use the Menu of Safari…". Nothing happens before that: Viareto does not ask macOS for the permission, and does not look into the menu. The row then says what is missing. That is the permission, with the name that this version of macOS gives it, or the names of the profiles, which the menu shows only while Safari runs. When nothing is missing the row goes, and the list has the profiles and the private window.
+
+A link opens in a tab of a window of the profile, also in a minimized one, and in a new window when there is none. A private link goes into a private window that Viareto has opened itself, or into a new one, because Safari does not say in the same way in every language which windows are private. Safari opens an ordinary link in its front window. After a private link Viareto therefore brings an ordinary window to the front first. In which profile that link opens is up to Safari, and a rule or the primary browser can name one. When a step fails, a link for a profile opens in Safari without it, and a link for a private window in the primary browser or the first one of the list. A message says why. [The decision](decisions/safari-profiles.md) has the reasons and what was tried.
+
 ## The diagnostics
 
 "Show Report…" on the page Advanced opens a sheet with [a report](privacy.md#the-report) about the computer. The user reads it and copies it. "Send Feedback" opens the page for a new issue in the browser, with nothing filled in. After a crash the menu has one message that leads to both.

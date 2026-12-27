@@ -170,15 +170,21 @@ fn windows<P: Part>(app: &P) -> Vec<(String, P)> {
         .collect()
 }
 
-/// The profile that a window shows in its toolbar. A private window shows
-/// none.
+/// The profile that a window shows in its toolbar.
 fn profile_of<P: Part>(window: &P) -> Option<String> {
+    let button = button(window)?;
+    let rest = button.strip_prefix("Profile=")?;
+    // A name can have these signs in it too.
+    decoded(rest.rsplit_once("&Icon=").map_or(rest, |(name, _)| name))
+}
+
+/// What the button for profiles and tab groups of a window says. A private
+/// window has no such button, and neither has one without its toolbar.
+fn button<P: Part>(window: &P) -> Option<String> {
     /// The button is in the toolbar, or in a group there.
     fn find<P: Part>(part: &P, depth: usize) -> Option<String> {
-        let name = identifier(part);
-        if let Some(rest) = name.strip_prefix("TabGroupPickerButton?Profile=") {
-            // A name can have these signs in it too.
-            return decoded(rest.rsplit_once("&Icon=").map_or(rest, |(name, _)| name));
+        if let Some(rest) = identifier(part).strip_prefix("TabGroupPickerButton?") {
+            return Some(rest.to_owned());
         }
         let mut parts = part.parts("AXChildren").into_iter();
         (depth > 0).then(|| parts.find_map(|part| find(&part, depth - 1)))?
@@ -260,6 +266,37 @@ pub fn bring<P: Part>(
     window.act("AXRaise");
     until(limits.front, || window.is("AXMain").then_some(()))
         .ok_or_else(|| "its window did not come to the front".to_owned())
+}
+
+/// Makes an ordinary window the main one when a private window is, which
+/// Viareto has opened for an earlier link. Otherwise the next ordinary link
+/// would open there. When it does not work, Safari decides as always.
+pub fn leave_private<P: Part>(app: &P, private: &[String], limits: &Limits) {
+    let before = windows(app);
+    let is_private = |identity: &String| private.contains(identity);
+    let mut main = before.iter().filter(|(_, window)| window.is("AXMain"));
+    if !main.any(|(identity, _)| is_private(identity)) {
+        return;
+    }
+    // Every ordinary window has this button, also without profiles.
+    let mut ordinary = before
+        .iter()
+        .filter(|(identity, window)| !is_private(identity) && !window.is("AXMinimized"));
+    if let Some((_, window)) = ordinary.find(|(_, window)| button(window).is_some()) {
+        window.set("AXMain", true);
+        window.act("AXRaise");
+        until(limits.front, || window.is("AXMain").then_some(()));
+        return;
+    }
+    let Some(menu) = Menu::of(app) else { return };
+    if menu.profiles[0].1.act("AXPress") {
+        until(limits.window, || {
+            let windows = windows(app);
+            let mut main = windows.iter().filter(|(_, window)| window.is("AXMain"));
+            main.any(|(identity, _)| !is_private(identity))
+                .then_some(())
+        });
+    }
 }
 
 /// Asks again and again until there is an answer.
@@ -452,10 +489,15 @@ mod tests {
                 if !self.0.opens_nothing.get() {
                     let mut windows = self.0.windows.borrow_mut();
                     let identity = format!("new-{}", windows.len());
+                    let main = !self.0.stays_behind.get();
+                    if main {
+                        windows.iter_mut().for_each(|window| window.main = false);
+                    }
                     let window = Shown {
                         identity,
                         button,
-                        ..Shown::default()
+                        main,
+                        minimized: false,
                     };
                     windows.insert(0, window);
                 }
@@ -538,6 +580,31 @@ mod tests {
         safari.bring(Goal::Private, &mut private).unwrap();
         assert_eq!(safari.0.pressed.borrow().len(), 2);
         assert_eq!(private.len(), 1);
+    }
+
+    #[test]
+    fn an_ordinary_link_does_not_follow_a_private_one() {
+        let windows = [("x", ""), ("w", WORK_BUTTON), ("p", PERSONAL_BUTTON)];
+        let safari = Fake::new(&[PERSONAL, WORK, PRIVATE], &windows);
+        let mut private = Vec::new();
+        safari.bring(Goal::Private, &mut private).unwrap();
+        assert_eq!(safari.main().as_deref(), Some("new-3"));
+        leave_private(&safari, &private, &LIMITS);
+        // Nobody knows what "x" is.
+        assert_eq!(safari.main().as_deref(), Some("w"));
+        // The user went to another window, and that one stays.
+        safari
+            .part(Node::Window("x".to_owned()))
+            .set("AXMain", true);
+        leave_private(&safari, &private, &LIMITS);
+        assert_eq!(safari.main().as_deref(), Some("x"));
+        // Without an ordinary window a new one opens.
+        let alone = Fake::new(&["NewWindow?isDefaultProfile=true", PRIVATE], &[]);
+        let mut private = Vec::new();
+        alone.bring(Goal::Private, &mut private).unwrap();
+        leave_private(&alone, &private, &LIMITS);
+        assert_eq!(alone.0.pressed.borrow().len(), 2);
+        assert_eq!(alone.main().as_deref(), Some("new-1"));
     }
 
     #[test]

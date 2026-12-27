@@ -18,6 +18,7 @@ http.server.ThreadingHTTPServer(('127.0.0.1',8123),H).serve_forever()
 PY
 W=http://127.0.0.1:8123; P="Work Ä/ß?"
 hits() { sort hits.txt 2>/dev/null | uniq -c | sed 's/^/  hit /'; : > hits.txt; }
+front() { open -a Safari; }
 key() { osascript -e "tell application \"System Events\" to tell process \"Safari\" to $1"; }
 quit() { key 'keystroke "q" using command down'; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Safari > /dev/null || break; sleep 1; done; }
 python3 - "$P" <<'PY'
