@@ -215,19 +215,6 @@ const TOGGLES: [Toggle; 19] = [
     },
     Toggle {
         page: LINKS,
-        // As above.
-        feature: "integration.url-scheme",
-        key: ON_PAGES,
-        label: "Decide about links that are clicked on web pages",
-        help: Some(
-            "A browser opens the links on its pages itself. Its extension of Viareto can ask here first, for the sites that you name in the options of the extension.",
-        ),
-        words: &["browser", "extension", "add-on", "page", "inside"],
-        get: |settings| settings.links.on_pages,
-        set: |settings, on| settings.links.on_pages = on,
-    },
-    Toggle {
-        page: LINKS,
         feature: "links.unwrap",
         key: "unwrap",
         label: "Take links out of redirect pages",
@@ -279,6 +266,19 @@ const TOGGLES: [Toggle; 19] = [
         words: &["secure", "http", "encryption"],
         get: |settings| settings.links.https,
         set: |settings, on| settings.links.https = on,
+    },
+    Toggle {
+        page: LINKS,
+        // The extension is a part of the scheme, as above.
+        feature: "integration.url-scheme",
+        key: ON_PAGES,
+        label: "Decide about links that are clicked on web pages",
+        help: Some(
+            "A browser opens the links on its pages itself. Its extension of Viareto can ask here first, for the sites that you name in the options of the extension.",
+        ),
+        words: &["browser", "extension", "add-on", "page", "inside"],
+        get: |settings| settings.links.on_pages,
+        set: |settings, on| settings.links.on_pages = on,
     },
     Toggle {
         page: COPIED,
