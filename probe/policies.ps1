@@ -48,19 +48,21 @@ function Keys($keys, $wait = 700) { [System.Windows.Forms.SendKeys]::SendWait($k
 Keys "{DOWN}"; Keys "a"; Shoot "1-templates"
 Keys "{RIGHT}" 8000; Shoot "2-open"
 Keys "viareto" 3000; Shoot "3-viareto"
-Keys "{TAB}" 1500; Shoot "4-list"
+Keys "{TAB}" 1500; Keys "{DOWN}" 1000; Shoot "4-list"
 function Policy($title, $choice, $text) {
   $short = $title -replace "\W", ""
-  Keys "{HOME}"; Keys $title 1000; Keys "{ENTER}" 5000; Shoot "5-$short"
-  Keys $choice 1000
+  Keys "{HOME}" 1500; Keys $title 1500; Shoot "4-$short"; Keys "%a" 1500; Keys "e" 6000; Shoot "5-$short"
+  $dialog = $null; Keys $choice 1500
   if ($text) { Set-Clipboard $text; $n = 0
-    # The field for the value comes after the comment.
-    foreach ($e in $root.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name -eq $title) { $dialog = $e } }
+    $dialog = $A::FocusedElement
+    $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    while ($dialog -and $dialog.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) { $dialog = $walk.GetParent($dialog) }
+    "dialog '$($dialog.Current.Name)'"
     $edits = $dialog.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Edit)))
     foreach ($e in $edits) { $r = $e.Current.BoundingRectangle; "  edit '$($e.Current.Name)' id $($e.Current.AutomationId) at $($r.X),$($r.Y) enabled $($e.Current.IsEnabled)"
       if ($e.Current.IsEnabled -and $r.Y -gt 280 -and $n -eq 0) { $e.SetFocus(); Start-Sleep 1; Keys "^a"; Keys "^v" 1500; $n = 1 } } }
   Shoot "6-$short"
-  Keys "%a" 2500; Shoot "7-$short"; Keys "{ESC}" 2500
+  Keys "%a" 2500; Shoot "7-$short"; Keys "%{F4}" 2500
 }
 Policy "Allow scripts" "%d"
 Policy "Name of the organization" "%e" "Example Corp"
