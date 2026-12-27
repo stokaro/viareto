@@ -46,7 +46,7 @@ mod windows {
         Hands,
     }
 
-    const CASES: [(&str, Uses, Case); 47] = [
+    const CASES: [(&str, Uses, Case); 48] = [
         ("no key stays down", Uses::Reader, no_key_stays_down),
         ("the samples are drawn", Uses::Reader, the_samples_are_drawn),
         ("a page is chosen", Uses::Reader, a_page_is_chosen),
@@ -60,6 +60,11 @@ mod windows {
             "a window keeps its size",
             Uses::Reader,
             a_window_keeps_its_size,
+        ),
+        (
+            "a managed row has a lock and the others no gap",
+            Uses::Reader,
+            a_managed_row_has_a_lock_and_the_others_no_gap,
         ),
         (
             "a switch goes back when nothing changed",
@@ -1053,7 +1058,7 @@ mod windows {
             assert!(bench.probe.sees(&title, false), "{title} stays");
             titles.push(title);
         }
-        assert_eq!(titles.len(), 2);
+        assert_eq!(titles.len(), 3);
         // One that is not wanted any more before it has come.
         let (_, dialog) = samples::dialogs().remove(2);
         bench.update(content.clone(), Some(dialog));
@@ -1062,6 +1067,33 @@ mod windows {
         assert!(bench.probe.sees(&titles[0], false), "{} came", titles[0]);
         // Nobody has chosen a file.
         assert_eq!(bench.changes(), []);
+    }
+
+    fn a_managed_row_has_a_lock_and_the_others_no_gap(bench: &mut Bench) {
+        let row = |is_managed: bool| {
+            let mut row = Row::new("one", "One", Control::Switch(true)).help("Of the user");
+            if is_managed {
+                row.manage("Managed by Example Corp.");
+            }
+            let other = Row::new("two", "Two", Control::Switch(false)).help("Another");
+            form(vec![row, other])
+        };
+        bench.open(EDITOR, Content::Form(row(false)));
+        let left = |bench: &Bench, text: &str| {
+            let bounds = bench.probe.bounds_of_text(EDITOR, text);
+            bounds.unwrap_or_else(|| panic!("there is no {text}"))[0]
+        };
+        let label = left(bench, "One");
+        assert_eq!(left(bench, "Of the user"), label);
+        assert_eq!((left(bench, "Two"), left(bench, "Another")), (label, label));
+        bench.update(row(true), None);
+        assert!(left(bench, "Managed by Example Corp.") > label + 8);
+        assert_eq!((left(bench, "Two"), left(bench, "Another")), (label, label));
+        bench.update(row(false), None);
+        assert_eq!(
+            (left(bench, "One"), left(bench, "Of the user")),
+            (label, label)
+        );
     }
 
     fn dialogs_are_answered(bench: &mut Bench) {
@@ -2648,11 +2680,13 @@ mod windows {
             ask(bench, picker);
             bench.probe.picture(PICKER, &place(PICKER, part));
         }
-        ask(bench, samples::with_code(1));
+        // The code belongs to a picker that is there already.
+        ask(bench, sample_picker());
+        redraw(bench, &|picker| picker.code = samples::with_code(1).code);
         bench.probe.wait(Duration::from_millis(600));
         bench
             .probe
-            .picture_with(PICKER, 340, &place(PICKER, "code"));
+            .picture_with(PICKER, [100, 340], &place(PICKER, "code"));
         audit("picker-code");
         audit("picker-names");
         ask(bench, sample_waiting());

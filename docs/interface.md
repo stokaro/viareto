@@ -244,6 +244,14 @@ Viareto has no place in the Dock and so no visible menu bar on macOS. It has a m
 
 A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top. After "Run" in the script editor, the answer can be below the edge of the window. The description then names the rows of the answer in `reveal`, and the shell scrolls as little as it takes to show them. The keyboard stays where it is.
 
+A setting that [an organization](managed-settings.md) has locked is off, with a lock and "Managed by Example Corp." below its label. A managed rule stands before the others in the list, and its line says the same. Its switch is off, it has no "Edit…", and its place cannot change. "Duplicate" makes a copy that belongs to the user. While the primary browser is locked, the entries for the browsers in the menu are off, and "Start a Browser" has them for a start without a link.
+
+- **macOS.** The symbol `lock` before the words. The settings of the system say it in words only.
+- **Linux.** The icon `changes-prevent-symbolic` before the label, which GNOME has for this.
+- **Windows.** A lock from Segoe Fluent Icons before the words.
+
+"Settings for several computers" on the page Advanced chooses [a folder](settings.md#several-computers) in the panel of the system. A folder that has settings already brings a question with "Use Them", "Use Them and Add My Rules" and "Cancel". From then on the row names the folder, says when it cannot be used, and has "Stop Using the Folder". What another computer has changed shows in the open windows without a word. A conflict between two computers is a message in the menu.
+
 "Answer the browser extension" on the page Links is one half of two options. The other half is in the [extension](browser-extension.md#links-that-are-clicked-on-a-page), where the user names the sites and allows the containers of Firefox, because only the browser can ask for the permissions. The picker for such a link looks as always. When the browser of the page is chosen, the page opens in its tab.
 
 ## The diagnostics
@@ -324,9 +332,9 @@ An app comes from the system's own panel, as a destination and as the source of 
 
 The destination can be an app made from a web page. The editor warns then that such an app takes only links of its own site. A shortcut on macOS and a program elsewhere has rows of its own: the list of the user's shortcuts, or a field for the program and one for its arguments. For one that came from a file there is a switch that [allows it to run](automation.md#who-may-add-one). "Copy the link" and "Do not open" are the last choices, and they have no options for a start. "Open as an app window" is there for the browsers that have such windows, and "Launch arguments" for those that take [more arguments](rules.md#app-windows-and-launch-arguments), with a switch for arguments that came from a file. The row "Order" decides whether the rule comes before the desktop apps of the services or after them. A script of the rule has [its own window](#the-script-editor). A link from AirDrop comes from no app, so a rule that needs both matches nothing, and a note says it. What a rule has and the editor has no row for stays as it is.
 
-- **macOS.** The panels for a file and for an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
-- **Linux.** The panel for a file is a `GtkFileDialog`, which shows the one of the desktop. There is no panel for an app: GTK 4 only has one that chooses an app for a given file, and it is deprecated. The shell has a dialog with the installed apps in a boxed list and a search above them.
-- **Windows.** The panel for a file is the file dialog of Windows. The one for an app is the same dialog. It opens in the folder of all apps, which has what the start menu shows, web apps and apps from the Store included. A program or a shortcut in another folder can be chosen too.
+- **macOS.** The panels for a file, a folder and an app are `NSOpenPanel` and `NSSavePanel` as sheets. The one for an app starts in the folder Applications and lets the user choose applications only.
+- **Linux.** The panel for a file or a folder is a `GtkFileDialog`, which shows the one of the desktop. There is no panel for an app: GTK 4 only has one that chooses an app for a given file, and it is deprecated. The shell has a dialog with the installed apps in a boxed list and a search above them.
+- **Windows.** The panel for a file or a folder is the file dialog of Windows. The one for an app is the same dialog. It opens in the folder of all apps, which has what the start menu shows, web apps and apps from the Store included. A program or a shortcut in another folder can be chosen too.
 
 ## The modes
 

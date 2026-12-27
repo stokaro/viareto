@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use viareto_core::checks::{self, Finding, Fix, Patient, Verdict};
 use viareto_core::feature::{self, Platform};
-use viareto_core::ports::{Record, Store as _, WindowTitles as _};
+use viareto_core::ports::WindowTitles as _;
 use viareto_core::settings::{self, Settings};
 use viareto_core::{PRODUCT_NAME, VERSION, catalog};
 use viareto_system::{Hosts, LoginItem, Registrar, Surroundings, System};
@@ -38,8 +38,8 @@ fn look(platform: Platform, sends_link: bool) -> Result<Vec<Finding>, Failure> {
     let program = default_browser::program()?;
     let store = configuration::store()?;
     // What is wrong with the file is a finding of its own.
-    let settings = store.read(Record::Settings).ok().flatten();
-    let settings = settings.map_or_else(Settings::default, |file| settings::read(&file).settings);
+    let settings =
+        settings::load(&store).map_or_else(|_| Settings::default(), |(loaded, _)| loaded.settings);
     let surroundings = Surroundings::standard();
     let system = System::default();
     let patient = Patient {

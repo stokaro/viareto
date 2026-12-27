@@ -484,13 +484,14 @@ impl Probe {
 
     /// Writes a picture of a window, with what stands in front of it.
     pub fn picture(&self, surface: Surface, file: &Path) {
-        self.picture_with(surface, 0, file);
+        self.picture_with(surface, [0, 0], file);
     }
 
-    /// The window with this much of the screen below it.
-    pub fn picture_with(&self, surface: Surface, below: i32, file: &Path) {
+    /// The window with this much of the screen beside it on the left, and
+    /// below it.
+    pub fn picture_with(&self, surface: Surface, [beside, below]: [i32; 2], file: &Path) {
         let [left, top, right, bottom] = self.frame(surface).expect("the window is there");
-        let frame = [left, top, right, bottom + below];
+        let frame = [left - beside, top, right, bottom + below];
         hand::picture(frame, file).expect("the picture is written");
     }
 }

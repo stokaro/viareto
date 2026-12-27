@@ -48,6 +48,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Warning => "\u{E7BA}",
         Symbol::Error => "\u{EA39}",
         Symbol::Nothing => "\u{ECE4}",
+        Symbol::Managed => "\u{E72E}",
     }
 }
 

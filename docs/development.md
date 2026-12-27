@@ -265,7 +265,9 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `import [FILE...]` | What came from [another link router](import.md). `--from` names it: `finicky`, `browsers` or `browser-picker`. With `--dry-run` nothing changes | `from`, `platform`, `dry_run`, `added`, `there_already`, `rules`, each with the `rule` as in the settings and `notes`; `refused` with `name` and `why`; `remarks` about the whole file; `primary` with `target`, `name` and `taken`, or `null`; `list`, the browsers in the order of the other router |
 | `settings export` | A [settings file](settings.md#moving-settings) | The same. With `--to`, `file` |
 | `settings import FILE` | What came with the file | `rules`, `automations_to_confirm` as above, with the browsers that have launch arguments, `platform` |
+| `settings folder [FOLDER]` | The [folder for several computers](settings.md#several-computers), after the change. A folder with settings needs `--take` or `--add`. `--off` ends it | `folder` or `null`, `problem` when it cannot be used, and `kept`, the copy of the settings from before |
 | `settings reset` | What was deleted | `deleted` |
+| `policies` | What [an organization](managed-settings.md) has set. `--template` prints a file for administrators | `organization`, `rules`, `settings` and `recommended` with the options by their paths, `forbidden` with the names of the policies that say no, `unknown` with what this version does not know. Each is `null` when nobody manages the computer, and `rules` is empty |
 | `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
 | `features` | See below | `features` and `beyond` |

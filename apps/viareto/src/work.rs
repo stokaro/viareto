@@ -13,9 +13,9 @@ use viareto_core::import::{self, Here, Setup, Tool};
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
-    App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Guesses, HeldKeys, NextStep,
-    PageHosts, Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess,
-    Trials, Zone,
+    App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Folders, Guesses, HeldKeys,
+    NextStep, PageHosts, Place, Ports, Registration, SourceApps, Startup, Store, Surroundings,
+    TitleAccess, Trials, Zone,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
@@ -26,6 +26,7 @@ use viareto_core::scheme::{Command, Refusal};
 use viareto_core::script::{self, Ran};
 use viareto_core::services::{SERVICES, Service};
 use viareto_core::settings::Settings;
+use viareto_core::sync::{self, Exchanged, Found, Start};
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_core::trial;
 
@@ -275,6 +276,15 @@ pub enum Job {
         files: Vec<PathBuf>,
         tool: Option<Tool>,
     },
+    /// Brings the settings in the folder and those of this computer together.
+    Exchange,
+    /// Looks what is in a folder before the settings go there.
+    LookIntoFolder(PathBuf),
+    /// Keeps the settings in this folder from now on.
+    UseFolder {
+        folder: PathBuf,
+        start: Start,
+    },
     /// Writes the rules into a file.
     WriteRules {
         path: PathBuf,
@@ -320,6 +330,13 @@ pub enum Outcome {
     Tested(Finding),
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
+    Exchanged(Result<Exchanged, String>),
+    FolderSeen {
+        folder: PathBuf,
+        found: Result<Found, String>,
+    },
+    /// Where the settings from before are, if others took their place.
+    FolderUsed(Result<Option<String>, String>),
     /// Nothing to report but a problem.
     Done(Result<(), String>),
 }
@@ -401,6 +418,7 @@ pub struct Desk<'a> {
     pub keys: &'a dyn HeldKeys,
     pub source_apps: &'a dyn SourceApps,
     pub store: &'a dyn Store,
+    pub folders: &'a dyn Folders,
     pub surroundings: &'a dyn Surroundings,
     pub trials: &'a dyn Trials,
     pub page_hosts: &'a dyn PageHosts,
@@ -576,6 +594,20 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
         )),
         Job::LetPagesAsk(on) => Outcome::Done(let_pages_ask(on, desk)),
         Job::ReadRules { files, tool } => Outcome::RulesRead(read_rules(&files, tool, desk)),
+        Job::Exchange => {
+            let exchanged = sync::exchange(desk.store, desk.folders, desk.now);
+            Outcome::Exchanged(exchanged.map_err(|error| error.to_string()))
+        }
+        Job::LookIntoFolder(folder) => {
+            let found = sync::look(desk.folders, &folder);
+            let found = found.map_err(|error| format!("{error}."));
+            Outcome::FolderSeen { folder, found }
+        }
+        Job::UseFolder { folder, start } => {
+            let (store, platform) = (desk.store, desk.platform);
+            let kept = sync::begin(store, desk.folders, &folder, platform, start, desk.now);
+            Outcome::FolderUsed(kept.map_err(|error| format!("{error}.")))
+        }
         Job::WriteRules { path, rules, modes } => Outcome::RulesWritten(
             desk.files
                 .write(&path, &file::write(&rules, &modes, Some(desk.platform)))

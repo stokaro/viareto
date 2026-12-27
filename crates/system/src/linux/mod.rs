@@ -91,6 +91,15 @@ fn from_start(environment: &[u8], name: &str) -> Option<String> {
         .map(|(_, value)| value.to_owned())
 }
 
+/// Where a management tool puts the files with policies. Only an administrator
+/// can write there.
+const POLICIES: &str = "/etc/viareto/policies";
+
+/// What an organization has set.
+pub fn policies() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
+    crate::policies::from_folder(Path::new(POLICIES))
+}
+
 /// The services of this desktop session.
 #[derive(Clone, Debug)]
 pub struct System {

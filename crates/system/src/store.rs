@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use viareto_core::browsers::{self, OWN_IDS};
-use viareto_core::ports::{PortError, Record, Stamp, Store};
+use viareto_core::ports::{Aside, Folders, PortError, Record, Stamp, Store};
+use viareto_core::sync;
 
-use crate::handover;
+use crate::{handover, policies};
 
 /// Puts every file into one folder. For tests, for a portable installation
 /// and for trying a build without touching the real settings.
@@ -23,7 +24,6 @@ const LOCK: &str = "viareto.lock";
 
 /// The part of a name that marks a file as unfinished or set aside.
 const TEMPORARY: &str = ".tmp-";
-const DAMAGED: &str = ".damaged-";
 
 /// Files in the folders the system reserves for application data.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -36,6 +36,9 @@ pub struct FileStore {
     /// Whether the preferences that macOS keeps for the application belong to
     /// these files.
     has_preferences: bool,
+    /// Whether what an organization has set on this computer counts. In a
+    /// folder of its own, `managed.json` stands in for it.
+    is_managed: bool,
 }
 
 impl FileStore {
@@ -52,6 +55,7 @@ impl FileStore {
             run: Some(folder.join("run")),
             state: folder,
             has_preferences: false,
+            is_managed: false,
         }
     }
 
@@ -66,6 +70,7 @@ impl FileStore {
             let roaming = variable("APPDATA").ok_or_else(|| missing("APPDATA"))?;
             return Ok(FileStore {
                 run,
+                is_managed: true,
                 ..FileStore::in_folder(Path::new(&roaming).join("Viareto"))
             });
         }
@@ -74,6 +79,7 @@ impl FileStore {
             return Ok(FileStore {
                 run,
                 has_preferences: true,
+                is_managed: true,
                 ..FileStore::in_folder(
                     Path::new(&home?).join("Library/Application Support/Viareto"),
                 )
@@ -92,13 +98,14 @@ impl FileStore {
             state: base("XDG_STATE_HOME", ".local/state")?.join("viareto"),
             run,
             has_preferences: false,
+            is_managed: true,
         })
     }
 
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
-            Record::Settings | Record::Browsers => &self.settings,
-            Record::History | Record::Memory | Record::Waiting => &self.state,
+            Record::Settings | Record::Browsers | Record::Managed => &self.settings,
+            Record::History | Record::Memory | Record::Waiting | Record::Shared => &self.state,
         };
         folder.join(record.file_name())
     }
@@ -137,6 +144,59 @@ fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
     options
 }
 
+/// Who may read a file that is written.
+#[derive(Clone, Copy, Debug)]
+enum Rights {
+    /// Only the user.
+    Private,
+    /// Those who may read the old one. A new one is a file like any other.
+    AsBefore,
+}
+
+/// Replaces a file in one step: a reader sees the old content or the new one.
+fn replace_file(path: &Path, content: &[u8], rights: Rights) -> Result<(), PortError> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let folder = path
+        .parent()
+        .ok_or_else(|| PortError::new(format!("{} has no folder", path.display())))?;
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(
+        "{TEMPORARY}{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let temporary = folder.join(name);
+    let mut options = OpenOptions::new();
+    options.write(true);
+    let mut before = None;
+    match rights {
+        Rights::Private => _ = private_file(&mut options),
+        Rights::AsBefore => before = fs::metadata(path).ok().map(|old| old.permissions()),
+    }
+    let written = options
+        .create_new(true)
+        .open(&temporary)
+        .and_then(|mut file| {
+            file.write_all(content)?;
+            if let Some(rights) = before {
+                file.set_permissions(rights)?;
+            }
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&temporary, path));
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temporary);
+        return Err(at(path)(error));
+    }
+    // The rename itself has to survive a power failure too. Windows has
+    // no such call for a folder.
+    #[cfg(unix)]
+    if let Ok(folder) = fs::File::open(folder) {
+        let _ = folder.sync_all();
+    }
+    Ok(())
+}
+
 /// Adds the browsers from the file of the user to the ones that Viareto knows.
 /// A program does it once at its start, before it looks for browsers.
 pub fn read_browsers() {
@@ -148,6 +208,9 @@ pub fn read_browsers() {
 
 impl Store for FileStore {
     fn read(&self, record: Record) -> Result<Option<Vec<u8>>, PortError> {
+        if record == Record::Managed && self.is_managed {
+            return policies::read();
+        }
         let path = self.path(record);
         match fs::read(&path) {
             Ok(content) => Ok(Some(content)),
@@ -157,7 +220,6 @@ impl Store for FileStore {
     }
 
     fn replace(&self, record: Record, content: &[u8]) -> Result<(), PortError> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = self.path(record);
         // A user may keep the file elsewhere and link to it. The link stays,
         // and the file it names is replaced.
@@ -165,46 +227,22 @@ impl Store for FileStore {
             Ok(found) if found.is_symlink() => fs::canonicalize(&path).map_err(at(&path))?,
             _ => path,
         };
-        let folder = path
-            .parent()
-            .ok_or_else(|| PortError::new(format!("{} has no folder", path.display())))?;
-        create_folder(folder)?;
-        let mut name = path.file_name().unwrap_or_default().to_owned();
-        name.push(format!(
-            "{TEMPORARY}{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let temporary = folder.join(name);
-        let written = private_file(OpenOptions::new().write(true).create_new(true))
-            .open(&temporary)
-            .and_then(|mut file| {
-                file.write_all(content)?;
-                file.sync_all()
-            })
-            .and_then(|()| fs::rename(&temporary, &path));
-        if let Err(error) = written {
-            let _ = fs::remove_file(&temporary);
-            return Err(at(&path)(error));
+        if let Some(folder) = path.parent() {
+            create_folder(folder)?;
         }
-        // The rename itself has to survive a power failure too. Windows has
-        // no such call for a folder.
-        #[cfg(unix)]
-        if let Ok(folder) = fs::File::open(folder) {
-            let _ = folder.sync_all();
-        }
-        Ok(())
+        replace_file(&path, content, Rights::Private)
     }
 
-    fn set_aside(&self, record: Record) -> Result<String, PortError> {
+    fn set_aside(&self, record: Record, why: Aside) -> Result<String, PortError> {
         let path = self.path(record);
         let seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |time| time.as_secs());
         for attempt in 0..100 {
             let kept = path.with_file_name(format!(
-                "{}{DAMAGED}{}",
+                "{}{}{}",
                 record.file_name(),
+                why.suffix(),
                 seconds + attempt
             ));
             if !kept.exists() {
@@ -213,12 +251,20 @@ impl Store for FileStore {
             }
         }
         Err(PortError::new(format!(
-            "{} has too many damaged copies",
+            "{} has too many old copies",
             path.display()
         )))
     }
 
     fn stamp(&self, record: Record) -> Option<Stamp> {
+        if record == Record::Managed && self.is_managed {
+            // There is no file to look at, and it is short.
+            let content = policies::read().transpose()?;
+            return Some(Stamp(match content {
+                Ok(content) => String::from_utf8_lossy(&content).into_owned(),
+                Err(error) => error.to_string(),
+            }));
+        }
         let found = fs::metadata(self.path(record)).ok()?;
         let changed = found
             .modified()
@@ -245,6 +291,14 @@ impl Store for FileStore {
         // The lock ends with the handle, also when the process dies.
         lock.lock().map_err(at(&path))?;
         work()
+    }
+
+    fn remove(&self, record: Record) -> Result<(), PortError> {
+        let path = self.path(record);
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(at(&path)(error)),
+            _ => Ok(()),
+        }
     }
 
     fn remove_all(&self) -> Result<Vec<String>, PortError> {
@@ -278,6 +332,43 @@ impl Store for FileStore {
     }
 }
 
+/// Folders of the user, which a sync tool may keep in step.
+#[derive(Clone, Copy, Debug)]
+pub struct Shared;
+
+impl Folders for Shared {
+    fn read(&self, folder: &Path) -> Result<Option<Vec<u8>>, PortError> {
+        let path = folder.join(sync::FILE_NAME);
+        match fs::read(&path) {
+            Ok(content) => Ok(Some(content)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => match folder.is_dir() {
+                true => Ok(None),
+                // It can be on a disk that comes later.
+                false => Err(PortError::new(format!(
+                    "there is no folder {}",
+                    folder.display()
+                ))),
+            },
+            Err(error) => Err(at(&path)(error)),
+        }
+    }
+
+    /// The file gets the rights that files in this folder have: it can be
+    /// shared with other people on purpose.
+    fn replace(&self, folder: &Path, content: &[u8]) -> Result<(), PortError> {
+        let path = folder.join(sync::FILE_NAME);
+        // Somebody can link to the file, as with dotfiles.
+        let path = fs::canonicalize(&path).unwrap_or(path);
+        replace_file(&path, content, Rights::AsBefore)
+    }
+
+    fn new_computer(&self) -> Result<String, PortError> {
+        let mut bytes = [0; 4];
+        getrandom::fill(&mut bytes).map_err(|error| PortError::new(error.to_string()))?;
+        Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+}
+
 /// Removes what macOS keeps for an application, such as the places of its
 /// windows, and returns whether there was something.
 fn remove_preferences(application: &str) -> bool {
@@ -299,7 +390,10 @@ fn is_own(path: &Path) -> bool {
     name == LOCK
         || Record::ALL.iter().any(|record| {
             name.strip_prefix(record.file_name()).is_some_and(|rest| {
-                rest.is_empty() || rest.starts_with(TEMPORARY) || rest.starts_with(DAMAGED)
+                rest.is_empty()
+                    || rest.starts_with(TEMPORARY)
+                    || rest.starts_with(Aside::Damaged.suffix())
+                    || rest.starts_with(Aside::Replaced.suffix())
             })
         })
 }
@@ -309,7 +403,9 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    use viareto_core::feature::Platform;
     use viareto_core::settings::SettingsFile;
+    use viareto_core::sync::Start;
 
     fn folder() -> tempfile::TempDir {
         tempfile::tempdir().expect("a temporary folder")
@@ -461,7 +557,7 @@ mod tests {
             .unwrap()
             .filter(|entry| {
                 let name = entry.as_ref().unwrap().file_name();
-                name.to_string_lossy().contains(DAMAGED)
+                name.to_string_lossy().contains(Aside::Damaged.suffix())
             })
             .count();
         assert_eq!(kept, 2);
@@ -481,6 +577,7 @@ mod tests {
         fs::write(home.join("run/links.sock"), b"").unwrap();
         fs::write(home.join("run/links.lock"), b"").unwrap();
         fs::write(home.join("settings.json.damaged-1"), b"").unwrap();
+        fs::write(home.join("settings.json.before-1"), b"").unwrap();
         fs::write(home.join("history.json.tmp-1-1"), b"").unwrap();
         fs::write(home.join("notes.txt"), b"mine").unwrap();
         fs::write(home.join("settings.json.mine"), b"mine").unwrap();
@@ -499,7 +596,9 @@ mod tests {
             "run/links.lock",
             "run/links.sock",
             "settings.json",
+            "settings.json.before-1",
             "settings.json.damaged-1",
+            "shared.json",
             "viareto.lock",
             "waiting.json",
         ];
@@ -517,6 +616,76 @@ mod tests {
         store.remove_all().unwrap();
         assert!(!home.exists());
         assert_eq!(store.remove_all(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn several_computers_share_a_folder() {
+        let place = folder();
+        let shared = place.path().join("with a space");
+        let computer = |name: &str| FileStore::in_folder(place.path().join(name));
+        let (one, two) = (computer("one"), computer("two"));
+        let system = Platform::Macos;
+        let begin = |store: &FileStore| {
+            let (start, now) = (Start::Take, SystemTime::now());
+            sync::begin(store, &Shared, &shared, system, start, now)
+        };
+        // Nobody makes the folder: it can be a disk that is not there.
+        let why = begin(&one).unwrap_err().to_string();
+        assert!(why.contains("with a space"), "{why}");
+        fs::create_dir(&shared).unwrap();
+        let (mut file, _) = SettingsFile::open(one.clone());
+        file.update(|settings| settings.links.https = true).unwrap();
+        assert_eq!(begin(&one), Ok(None));
+        assert!(!one.path(Record::Settings).exists());
+        begin(&two).unwrap();
+        assert!(SettingsFile::open(two.clone()).0.settings().links.https);
+
+        file.refresh();
+        file.update(|settings| settings.links.clean = false)
+            .unwrap();
+        let exchange =
+            |store: &FileStore| sync::exchange(store, &Shared, SystemTime::now()).unwrap();
+        exchange(&one);
+        assert!(exchange(&two).has_news);
+        assert!(!SettingsFile::open(two.clone()).0.settings().links.clean);
+        let numbers = [&one, &two].map(|store| sync::local(store).unwrap().unwrap().computer);
+        assert_ne!(numbers[0], numbers[1]);
+
+        // Nothing else is left in the folder, and it goes and comes.
+        let there = || fs::read_dir(&shared).unwrap().count();
+        assert_eq!(there(), 1);
+        let away = place.path().join("away");
+        fs::rename(&shared, &away).unwrap();
+        file.refresh();
+        file.update(|settings| settings.links.unwrap = false)
+            .unwrap();
+        let trouble = exchange(&one).trouble.unwrap();
+        assert!(trouble.starts_with("there is no folder"), "{trouble}");
+        assert!(!shared.exists());
+        fs::rename(&away, &shared).unwrap();
+        assert_eq!(exchange(&one).trouble, None);
+        exchange(&two);
+        assert!(!SettingsFile::open(two).0.settings().links.unwrap);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shared_file_keeps_its_place_and_its_rights() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let place = folder();
+        let (dotfiles, shared) = (place.path().join("dotfiles"), place.path().join("shared"));
+        fs::create_dir(&dotfiles).unwrap();
+        fs::create_dir(&shared).unwrap();
+        let real = dotfiles.join("viareto.json");
+        fs::write(&real, b"old").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o664)).unwrap();
+        let link = shared.join(sync::FILE_NAME);
+        symlink(&real, &link).unwrap();
+        Shared.replace(&shared, b"new").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read(&real).unwrap(), b"new");
+        let mode = fs::metadata(&real).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o664);
     }
 
     #[test]

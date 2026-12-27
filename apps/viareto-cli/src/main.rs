@@ -16,6 +16,7 @@ mod links;
 mod modes;
 mod opening;
 mod pages;
+mod policies;
 mod rules;
 
 use std::io::Write as _;
@@ -38,6 +39,7 @@ const USAGE: u8 = 64;
 
 /// The name of a value that is a file. The shells complete it.
 const FILE: &str = "FILE";
+const FOLDER: &str = "FOLDER";
 
 const JSON: Opt = Opt {
     name: "--json",
@@ -462,6 +464,32 @@ const COMMANDS: &[Command] = &[
         run: configuration::import,
     },
     Command {
+        name: "settings folder",
+        about: "Show or choose the folder with the settings for several computers",
+        details: "A sync tool of yours keeps the folder in step. Viareto sends nothing itself. Without\n\
+                  a folder the command shows the one in use.",
+        operands: Operands::Any(FOLDER),
+        options: &[
+            Opt {
+                name: "--take",
+                value: None,
+                about: "Use the settings that are in the folder in place of yours",
+            },
+            Opt {
+                name: "--add",
+                value: None,
+                about: "The same, and put your rules behind the ones that are there",
+            },
+            Opt {
+                name: "--off",
+                value: None,
+                about: "Keep the settings on this computer only. The folder stays as it is",
+            },
+            JSON,
+        ],
+        run: configuration::folder,
+    },
+    Command {
         name: "settings reset",
         about: "Delete the settings, the rules and the history",
         details: "Files that Viareto did not create stay.",
@@ -475,6 +503,22 @@ const COMMANDS: &[Command] = &[
             JSON,
         ],
         run: configuration::reset,
+    },
+    Command {
+        name: "policies",
+        about: "Show what an organization has set on this computer",
+        details: "--template prints a file for administrators: admx and adml for the group policies\n\
+                  of Windows, mobileconfig for macOS, json for Linux.",
+        operands: Operands::None,
+        options: &[
+            Opt {
+                name: "--template",
+                value: Some("KIND"),
+                about: "Print a template or an example: admx, adml, mobileconfig or json",
+            },
+            JSON,
+        ],
+        run: policies::print,
     },
     Command {
         name: "context",

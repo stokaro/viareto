@@ -414,6 +414,7 @@ impl Opens {
                 match file.purpose {
                     FileUse::Save { .. } => panel.save(window, Some(&stop), answer),
                     FileUse::Open | FileUse::App => panel.open(window, Some(&stop), answer),
+                    FileUse::Folder => panel.select_folder(window, Some(&stop), answer),
                 }
             }
         }

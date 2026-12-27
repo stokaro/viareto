@@ -24,7 +24,7 @@ use viareto_core::settings;
 use viareto_core::went::GATHER;
 use viareto_script::Scripts;
 use viareto_system::handover::{About, Click, Door, Resident};
-use viareto_system::store::FileStore;
+use viareto_system::store::{FileStore, Shared};
 use viareto_system::{Disk, Hosts, LoginItem, Registrar, Surroundings, System, Web};
 use viareto_ui_model::{self as ui, Shell, Signal};
 
@@ -35,6 +35,10 @@ use crate::work::{self, Arrival, Desk, Job, Outcome};
 
 /// How long a change that the user makes in the system may take to show.
 const WAKE: Duration = Duration::from_secs(2);
+
+/// How long a change on another computer may take to show, once it is in the
+/// folder.
+const LOOK: Duration = Duration::from_secs(15);
 
 /// How long a click that was on its way may take when the application ends.
 const LAST: Duration = Duration::from_millis(100);
@@ -312,6 +316,13 @@ fn serve<S: Shell>(
                         let _ = sender.send(Message::Gathered);
                     });
                 }
+                Effect::LookLater => {
+                    let sender = sender.clone();
+                    thread::spawn(move || {
+                        thread::sleep(LOOK);
+                        let _ = sender.send(Message::Look);
+                    });
+                }
                 Effect::Tick(number, wait) => {
                     let sender = sender.clone();
                     thread::spawn(move || {
@@ -542,6 +553,7 @@ fn run(
         keys: system,
         source_apps: system,
         store,
+        folders: &Shared,
         surroundings: &surroundings,
         trials: &surroundings,
         page_hosts: &Hosts::new(&program),

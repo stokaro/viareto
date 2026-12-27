@@ -151,7 +151,9 @@ pub fn entries(
     moment: Moment<'_>,
 ) -> Vec<Entry> {
     let mut entries = Vec::new();
-    if let Some((name, until)) = for_a_while(settings, seen, moment) {
+    if settings.is_locked("primary") {
+        // Nobody can put another browser in its place.
+    } else if let Some((name, until)) = for_a_while(settings, seen, moment) {
         let time = moment.time(until);
         let left = left(until, moment.at);
         entries.push(Entry::Separator);

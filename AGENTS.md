@@ -40,6 +40,7 @@ The repository currently has the link pipeline, the rules, the settings, the sys
 | What a script gets, and its limits | [docs/scripts.md](docs/scripts.md) and the cases in `crates/script/tests` |
 | What an automation gets, and when it has failed | [docs/automation.md](docs/automation.md); raise `SCHEMA_VERSION` in `crates/core/src/automation.rs` when a field changes its meaning |
 | The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |
+| A policy for organizations | `POLICIES` in `crates/core/src/managed`, then `cargo xtask policies-sync`; [docs/managed-settings.md](docs/managed-settings.md) |
 | The CLI's commands or JSON | The contract in [docs/development.md](docs/development.md#command-line-contract) and `schema_version` |
 
 ## Verification and pull requests

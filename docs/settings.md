@@ -1,6 +1,6 @@
 # Settings file
 
-Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too. A file with [browsers of your own](#browsers-of-your-own) can be beside it.
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too. A file with [browsers of your own](#browsers-of-your-own) can be beside it. The settings can also be in [a folder for several computers](#several-computers). [Settings of an organization](managed-settings.md) lie over all of this and never get into these files.
 
 ## Locations
 
@@ -12,7 +12,7 @@ Viareto keeps the settings and the rules in one JSON file, `settings.json`. The 
 
 `VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
 
-Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below.
+Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below. While the settings are in a folder for several computers, `shared.json` is there instead of `settings.json`, on Linux beside the history.
 
 While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived, and links for a [container of Firefox](decisions/firefox-containers.md) are in a file `container-…` until the extension has them. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
@@ -96,6 +96,8 @@ A rule can have `background`, `new_window`, `app_window` and `quiet`, which are 
 `picker.for_extension` shows the picker for every link of the [browser extension](browser-extension.md#asking-for-every-link-of-the-extension). It is off by default.
 
 `picker.layout` is `row`, the icons side by side, or `list`, a line for each browser. [The page about the interface](interface.md#a-row-or-a-list) has both.
+
+`chosen` is there only on a computer that [an organization](managed-settings.md) manages. It lists the options, such as `links.clean`, for which the user has changed what the organization recommends.
 
 `picker.last_choice` marks the browser that the user chose the last time for a site. It is off by default. While it is on, `memory.json` has the choices in `chosen`: the host and the destination, for the 300 hosts with the latest ones. They are not part of an export, and they go when the option is turned off or the history is cleared.
 
@@ -221,6 +223,65 @@ A field that Viareto does not know is a mistake here, so that a typing error sho
 
 An entry in Viareto's own list also has `verified`: for each system, how its identity and its folder were checked. That is an installation with its version and the day, or the documentation of the vendor. Without it, the entry is off on that system, and the browser only opens links. `origin` names the project that an entry was taken from. An entry of yours needs neither. `viareto-cli browsers --json` says which entry an installed browser was found by. If it works, please send it as an issue, so that the next version has it.
 
+## Several computers
+
+"Settings for several computers" on the page Advanced puts the settings and the rules into a folder that you choose. `viareto-cli settings folder FOLDER` does the same. A tool of yours keeps the folder in step, such as iCloud Drive, Dropbox, Syncthing or Git. Viareto itself sends nothing and asks no server.
+
+The folder gets one file, `viareto.json`. When it has one already, Viareto asks: its settings take the place of yours, and your rules can come behind the ones that are there. A copy of your old settings is kept as `settings.json.before-<time>`.
+
+Each computer keeps a copy of what it knows in `shared.json`, and links open by that copy. They never wait for the folder. The application looks into the folder when it starts, every 15 seconds, and after each change. While the folder is away or the file cannot be read, the last good state goes on, and your changes wait. The page Advanced and the page Diagnostics say so, and after a minute the menu does too. [The decision](decisions/shared-settings.md) has the reasons.
+
+| Where | What |
+| --- | --- |
+| For all computers | The options, the name and the conditions of a rule, its script, its position and whether it is on, the name and the times of a mode, the order of the rules and of the modes |
+| For each system | What names a browser or an app: the primary and the alternative browser with its key, the list of browsers, the shortcuts, the choices for desktop apps, and of a rule its destination, its source apps and its launch arguments |
+| On one computer only | The history and whether it is kept, the mode that you have switched to, a browser for a while, the browser from before a focus, and what you have [allowed to run](automation.md#who-may-add-one) |
+
+A rule that was made on one system goes on with its destination on another one when it means the same there: "Ask every time", "Do not open", "Copy the link", and a browser without a profile that Viareto knows on both. A rule with source apps does not, because the apps have other identities. Without a destination [the rule is passed over](rules.md#rules-from-another-system) until you choose one there. The other systems keep theirs.
+
+When two computers change different things while they do not know of each other, both changes stay. When they change the same rule, the later change counts, and the other one is a rule of its own right below it, switched off, with "(other computer)" in its name. Of a mode or an option only the later change stays. Viareto tells you of rules and modes.
+
+The file is JSON with one line for each value, always in the same order, so a version control system shows what has changed. You can edit it. Leave `changes` alone: there Viareto counts who has changed what. A change by hand has no count, and Viareto adds it.
+
+```json
+{
+  "schema_version": 2,
+  "links": {
+    "clean": true
+  },
+  "systems": {
+    "macos": {
+      "primary": { "type": "browser", "browser": "com.google.Chrome" }
+    }
+  },
+  "rules": [
+    {
+      "id": "rule-1",
+      "name": "Work",
+      "enabled": true,
+      "matchers": [{ "type": "domain", "values": ["example.com"] }],
+      "systems": {
+        "macos": { "target": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" } },
+        "windows": { "target": { "type": "browser", "browser": "Google Chrome", "profile": "Default" } }
+      }
+    }
+  ],
+  "changes": {
+    "links/clean": { "at": 1798361443000, "by": { "3f9a01c2": 1 } },
+    "rules/rule-1": { "at": 1798361443000, "by": { "3f9a01c2": 1, "b07e55d1": 2 } }
+  }
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `systems` | The parts for `macos`, `windows` and `linux`, for the settings, in a mode and in a rule. `except_sources` of a rule has the source apps of its exceptions |
+| `changes` | For each entry the time of the last change in milliseconds since 1970, and how often each computer has changed it. A computer has a random number, which says nothing about it. An entry without a value was deleted; it goes after 400 days |
+
+`viareto.json` never has the history, the links that wait or `memory.json`. Its rights are those of any new file in the folder, so whoever can read the folder can read your rules. Whoever can write into it can change them. An automation or launch arguments that arrive this way do not run before you have allowed them on this computer.
+
+"Stop Using the Folder", or `viareto-cli settings folder --off`, puts the settings back into `settings.json` and leaves the folder as it is. "Delete Everything" leaves it too.
+
 ## Guarantees
 
 - A write replaces the file in one step. After a crash the file has the old content or the new one.
@@ -241,6 +302,8 @@ Raise `SCHEMA_VERSION` in `crates/core/src/settings.rs` when a field changes its
 ## Moving settings
 
 This moves all settings. To carry only the rules to another machine, use a [rules file](rules.md#rules-in-a-file).
+
+This is for one time. For settings that stay the same on several computers, use [a folder](#several-computers).
 
 `viareto-cli settings export` prints the file with the name of its platform, and `settings import FILE` replaces the settings with it. A file that cannot be read completely changes nothing.
 

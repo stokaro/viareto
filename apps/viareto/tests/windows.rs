@@ -33,9 +33,9 @@ mod mac {
     use viareto_core::feature::Platform;
     use viareto_core::import::{Setup, Tool};
     use viareto_core::memory::Memory;
-    use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem, app, slack};
+    use viareto_core::ports::fake::{FakeCalendar, FakeFolder, FakeStore, FakeSystem, app, slack};
     use viareto_core::ports::{
-        Availability, Calendar as _, DefaultBrowser, ScriptEngine as _, Utc,
+        Availability, Calendar as _, DefaultBrowser, Record, ScriptEngine as _, Store as _, Utc,
     };
     use viareto_core::request::Keys;
     use viareto_core::rules::{Join, Matcher, MatcherKind, Rule, SourceMatch};
@@ -81,6 +81,9 @@ mod mac {
         system: FakeSystem,
         calendar: FakeCalendar,
         app: App<FakeStore>,
+        store: FakeStore,
+        /// The folder for the settings of several computers.
+        folder: FakeFolder,
         /// How often the application asked to become the default browser.
         claims: usize,
         /// The browsers that the links went back to.
@@ -109,6 +112,8 @@ mod mac {
             let content = String::from_utf8(write(&settings)).expect("settings are text");
             self.system = system();
             let store = FakeStore::with_settings(&content);
+            self.store = store.clone();
+            self.folder = FakeFolder::default();
             let memory = Memory {
                 welcomed,
                 ..Memory::default()
@@ -144,7 +149,6 @@ mod mac {
                     Effect::Hide(surface) => MacShell.hide(surface),
                     Effect::Prepare(picker) => MacShell.prepare(&picker),
                     Effect::Do(job) => {
-                        let store = FakeStore::default();
                         let desk = Desk {
                             ports: self.system.ports(),
                             clipboard: &self.system,
@@ -153,7 +157,8 @@ mod mac {
                             startup: &self.system,
                             keys: &self.system,
                             source_apps: &self.system,
-                            store: &store,
+                            store: &self.store,
+                            folders: &self.folder,
                             surroundings: &self.system,
                             trials: &self.system,
                             page_hosts: &self.system,
@@ -172,6 +177,7 @@ mod mac {
                     // Nothing changes behind the back of these tests.
                     Effect::Wake
                     | Effect::Gather
+                    | Effect::LookLater
                     | Effect::Tick(..)
                     | Effect::Tidy(_)
                     | Effect::AskDesktop(_) => {}
@@ -472,6 +478,69 @@ mod mac {
         assert!(bench.probe.answer(SETTINGS, 0));
         bench.go();
         assert_eq!(bench.app.settings(), &Settings::default());
+    }
+
+    fn the_settings_go_into_a_folder(bench: &mut Bench) {
+        bench.restart(|settings| settings.links.https = true);
+        bench.open();
+        bench.page("advanced");
+        bench.press("choose-folder");
+        let [_, accept, _] = bench.probe.file_panel(SETTINGS).expect("the panel is open");
+        assert_eq!(accept, "Use This Folder");
+        assert!(bench.probe.chooses_folders(SETTINGS));
+        assert!(bench.probe.pick(SETTINGS, None));
+        bench.go();
+        assert_eq!(*bench.folder.content.borrow(), None);
+        bench.press("choose-folder");
+        let folder = Path::new("/Users/me/Sync");
+        assert!(bench.probe.pick(SETTINGS, Some(folder)));
+        bench.go();
+        assert!(bench.folder.content.borrow().is_some());
+        let lines = bench.lines();
+        let is_there = |text: &str| lines.iter().any(|line| line.contains(text));
+        assert!(is_there("/Users/me/Sync"), "{lines:#?}");
+        bench.press("leave-folder");
+        assert!(bench.has("(Choose a Folder…)"), "{:#?}", bench.lines());
+        assert!(bench.app.settings().links.https);
+        // Now the folder has settings, and Return takes them.
+        bench.press("choose-folder");
+        assert!(bench.probe.pick(SETTINGS, Some(folder)));
+        bench.go();
+        let (title, buttons) = bench.probe.alert(SETTINGS).expect("the question is open");
+        assert_eq!(title, "Use the settings that are in this folder?");
+        assert_eq!(buttons[0], ("Use Them".to_owned(), "\r".to_owned()));
+        assert!(bench.probe.answer(SETTINGS, 0));
+        bench.go();
+        assert!(bench.app.settings().links.https);
+    }
+
+    fn a_managed_setting_is_off_and_says_who_manages_it(bench: &mut Bench) {
+        bench.restart(|_| {});
+        bench.open();
+        bench.page("links");
+        assert!(
+            bench.has("[x] Remove tracking parameters"),
+            "{:#?}",
+            bench.lines()
+        );
+        let policies =
+            br#"{"Organization": "Example Corp", "Settings": {"links": {"clean": true}}}"#;
+        let store = bench.store.clone();
+        store
+            .replace(Record::Managed, policies)
+            .expect("the policies are there");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+        assert!(
+            bench.has("[x] Remove tracking parameters (disabled)"),
+            "{:#?}",
+            bench.lines()
+        );
+        assert!(bench.has("Managed by Example Corp."));
+        store.remove(Record::Managed).expect("the policies go");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+        assert!(bench.has("[x] Remove tracking parameters"));
     }
 
     fn the_first_start_leads_to_the_default_browser(bench: &mut Bench) {
@@ -1295,6 +1364,24 @@ mod mac {
             }
         }
 
+        let policies = br#"{"Organization": "Example Corp",
+            "Settings": {"links": {"open_protected": true, "expand": false}},
+            "Rules": [{"name": "Intranet", "target": {"type": "browser", "browser": "firefox"},
+                "matchers": [{"type": "domain", "values": ["corp.example"]}]}]}"#;
+        let store = bench.store.clone();
+        store
+            .replace(Record::Managed, policies)
+            .expect("the policies are there");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+        bench.page("links");
+        shoot(bench, SETTINGS, &folder.join("settings"), "managed");
+        bench.page("rules");
+        shoot(bench, SETTINGS, &folder.join("settings"), "managed-rules");
+        store.remove(Record::Managed).expect("the policies go");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+
         bench.page("modes");
         bench.press("mode-add");
         bench.probe.focus(SETTINGS, "mode-name");
@@ -1679,6 +1766,8 @@ mod mac {
             signals,
             system: system(),
             calendar: calendar(),
+            store: FakeStore::default(),
+            folder: FakeFolder::default(),
             app: App::new(
                 FakeStore::default(),
                 Box::new(calendar()),
@@ -1764,6 +1853,14 @@ mod mac {
             (
                 "a_sheet_adds_a_service_and_an_alert_deletes_everything",
                 a_sheet_adds_a_service_and_an_alert_deletes_everything,
+            ),
+            (
+                "the_settings_go_into_a_folder",
+                the_settings_go_into_a_folder,
+            ),
+            (
+                "a_managed_setting_is_off_and_says_who_manages_it",
+                a_managed_setting_is_off_and_says_who_manages_it,
             ),
         ] {
             test(&mut bench);

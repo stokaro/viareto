@@ -738,6 +738,12 @@ pub enum Record {
     Memory,
     /// See [`crate::waiting`].
     Waiting,
+    /// What this computer knows of settings in a folder, see [`crate::sync`].
+    /// While it is there, it takes the place of [`Record::Settings`].
+    Shared,
+    /// What an organization has set, see [`crate::managed`]. Viareto only
+    /// reads it, from where the system keeps such things.
+    Managed,
     /// Browsers that Viareto does not know, see
     /// [`add_local`](crate::browsers::add_local). Only the user writes it.
     Browsers,
@@ -745,11 +751,12 @@ pub enum Record {
 
 impl Record {
     /// The files that Viareto writes.
-    pub const ALL: [Record; 4] = [
+    pub const ALL: [Record; 5] = [
         Record::Settings,
         Record::History,
         Record::Memory,
         Record::Waiting,
+        Record::Shared,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -758,7 +765,28 @@ impl Record {
             Record::History => "history.json",
             Record::Memory => "memory.json",
             Record::Waiting => "waiting.json",
+            Record::Shared => "shared.json",
+            Record::Managed => "managed.json",
             Record::Browsers => "browsers.json",
+        }
+    }
+}
+
+/// Why a file is kept beside the one that takes its place.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Aside {
+    /// It cannot be read.
+    Damaged,
+    /// The settings in a folder count from now on.
+    Replaced,
+}
+
+impl Aside {
+    /// What the name of the file gets, before the time.
+    pub const fn suffix(self) -> &'static str {
+        match self {
+            Aside::Damaged => ".damaged-",
+            Aside::Replaced => ".before-",
         }
     }
 }
@@ -819,9 +847,8 @@ pub trait Store {
     /// new one, also after a crash.
     fn replace(&self, record: Record, content: &[u8]) -> Result<(), PortError>;
 
-    /// Moves a file that cannot be read out of the way and returns its new
-    /// location.
-    fn set_aside(&self, record: Record) -> Result<String, PortError>;
+    /// Moves a file out of the way and returns its new location.
+    fn set_aside(&self, record: Record, why: Aside) -> Result<String, PortError>;
 
     /// Whether and when the file changed. `None` when it does not exist.
     fn stamp(&self, record: Record) -> Option<Stamp>;
@@ -829,8 +856,26 @@ pub trait Store {
     /// Runs the work while no other process of Viareto changes a file.
     fn exclusive(&self, work: &mut dyn FnMut() -> Result<(), PortError>) -> Result<(), PortError>;
 
+    /// Deletes one file, if it is there.
+    fn remove(&self, record: Record) -> Result<(), PortError>;
+
     /// Deletes every file Viareto created and returns what was deleted.
     fn remove_all(&self) -> Result<Vec<String>, PortError>;
+}
+
+/// The folders for settings that several computers share, see
+/// [`crate::sync`].
+pub trait Folders {
+    /// The content of the file, or `None` when the folder has none. A folder
+    /// that is not there is an error.
+    fn read(&self, folder: &Path) -> Result<Option<Vec<u8>>, PortError>;
+
+    /// Replaces the file in one step, as [`Store::replace`] does.
+    fn replace(&self, folder: &Path, content: &[u8]) -> Result<(), PortError>;
+
+    /// A new number that tells this computer from the others with the same
+    /// settings. It is random and says nothing about the computer.
+    fn new_computer(&self) -> Result<String, PortError>;
 }
 
 /// The ports a route needs.

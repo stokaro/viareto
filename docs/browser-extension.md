@@ -138,6 +138,8 @@ Safari takes an extension only from an application. `cargo xtask bundle` puts th
 
 The extension is not in a store yet. Publishing needs the accounts of the owner. Once there is a page in a store, the settings link to it.
 
+Chrome and Edge give the extension an identity of their own, and a browser starts Viareto only for identities that are in `hosts::CHROMIUM` in `crates/system`. Without them the clicks on named sites stay in the browser, and nobody says why. So the order is: upload a draft to both stores, add the two identities, release Viareto, and then send the extension to review. In Firefox the identity is part of the package.
+
 | Field | Text |
 | --- | --- |
 | Name | Viareto |
@@ -151,7 +153,7 @@ The extension is not in a store yet. Publishing needs the accounts of the owner.
 | Reason for `nativeMessaging` | Asks the Viareto application on the same computer. It is asked for only when the user names a site. |
 | Reason for `cookies` (Firefox) | Opens a tab in the container that the user has chosen in Viareto. `cookieStoreId` of `tabs.create` needs it. No cookie is read. It is asked for only when the user chooses "Open links in containers". |
 | Reason for the sites | The user names each one. The extension sees the address of a page only there. |
-| Data | None is collected. For the sites that the user has named, the address of a clicked link goes to the Viareto application on the same computer. That is browsing activity by the rules of the stores (`browsingActivity` in Firefox). Nothing leaves the computer. |
+| Data | None is collected. For the sites that the user has named, the address of a clicked link goes to the Viareto application on the same computer. That is browsing activity by the rules of the stores (`browsingActivity` in Firefox). Nothing leaves the computer. Chrome and Edge want it declared all the same, with the address of a [privacy policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). |
 
 Description:
 

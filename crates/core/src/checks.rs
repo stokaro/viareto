@@ -4,10 +4,13 @@
 //! A check asks and changes nothing, and it starts no browser. Every port of
 //! the core has a check here, or [`PORTS`] says why it has none.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 
 use crate::browsers::read_local;
 use crate::feature::Platform;
+use crate::managed::{self, Managed};
 use crate::ports::{
     App, AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PageHosts,
     PickerPlace, PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store,
@@ -17,9 +20,10 @@ use crate::request::{Confidence, Source};
 use crate::role;
 use crate::route::usable;
 use crate::rules::review::{self, Local};
-use crate::rules::{About, Rules};
+use crate::rules::{About, RuleProblem, Rules};
 use crate::services::Service;
 use crate::settings::{self, FileState, Settings};
+use crate::sync;
 use crate::target::{AppId, Browser, ProfilesUnknown, Workspaces};
 use crate::trial::PATIENCE;
 
@@ -34,6 +38,10 @@ pub enum Check {
     Browsers,
     /// Only when the user has a file with browsers.
     BrowserFile,
+    /// The folder with settings for several computers, if the user has one.
+    Folder,
+    /// What an organization has set, if it has.
+    Managed,
     /// Only while the browser extension may ask about links on pages.
     Extension,
     Profiles,
@@ -55,7 +63,7 @@ pub enum Check {
 
 impl Check {
     /// The checks that change nothing, in the order of a link's way.
-    pub const QUIET: [Check; 18] = [
+    pub const QUIET: [Check; 20] = [
         Check::Registration,
         Check::DefaultBrowser,
         Check::Application,
@@ -63,6 +71,8 @@ impl Check {
         Check::Settings,
         Check::Browsers,
         Check::BrowserFile,
+        Check::Folder,
+        Check::Managed,
         Check::Extension,
         Check::Profiles,
         Check::Workspaces,
@@ -86,6 +96,8 @@ impl Check {
             Check::Login => "login",
             Check::Browsers => "browsers",
             Check::BrowserFile => "browser-file",
+            Check::Folder => "folder",
+            Check::Managed => "managed",
             Check::Extension => "extension",
             Check::Profiles => "profiles",
             Check::Workspaces => "workspaces",
@@ -110,6 +122,8 @@ impl Check {
             Check::Login => "Start at login",
             Check::Browsers => "Browsers",
             Check::BrowserFile => "Your file with browsers",
+            Check::Folder => "Folder with the settings",
+            Check::Managed => "Settings of your organization",
             Check::Extension => "The browser extension",
             Check::Profiles => "Browser profiles",
             Check::Workspaces => "Workspaces of Slack",
@@ -315,7 +329,11 @@ pub const PORTS: &[(&str, Covered)] = &[
     ("Clock", Covered::Not("it cannot fail")),
     ("Calendar", Covered::Not("it cannot fail")),
     ("Zone", Covered::Not("it cannot fail")),
-    ("Store", Covered::By(&[Check::Settings, Check::BrowserFile])),
+    (
+        "Store",
+        Covered::By(&[Check::Settings, Check::BrowserFile, Check::Managed]),
+    ),
+    ("Folders", Covered::By(&[Check::Folder])),
     (
         "Surroundings",
         Covered::By(&[Check::Application, Check::Picker]),
@@ -328,6 +346,8 @@ pub const PORTS: &[(&str, Covered)] = &[
 pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
     let browsers = patient.catalog.browsers();
     let own_browsers = patient.store.read(Record::Browsers);
+    let shared = sync::local(patient.store).ok().flatten();
+    let managed = managed::read(patient.store);
     let slack = Service::find("slack").and_then(|slack| {
         slack
             .apps(patient.platform, patient.catalog)
@@ -339,6 +359,8 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
         .filter(|check| *check != Check::OfficeLinks || patient.platform == Platform::Windows)
         .filter(|check| *check != Check::Workspaces || slack.is_some())
         .filter(|check| *check != Check::BrowserFile || !matches!(own_browsers, Ok(None)))
+        .filter(|check| *check != Check::Folder || shared.is_some())
+        .filter(|check| *check != Check::Managed || !matches!(managed, Ok(None)))
         .filter(|check| *check != Check::Extension || patient.settings.links.extension)
         .map(|check| match check {
             Check::Settings => settings_file(patient.store),
@@ -348,6 +370,8 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
             Check::Login => login(patient),
             Check::Browsers => found_browsers(patient, &browsers),
             Check::BrowserFile => browser_file(&own_browsers),
+            Check::Folder => folder(shared.as_ref()),
+            Check::Managed => organization(&managed),
             Check::Extension => extension(&browsers, patient.page_hosts),
             Check::Profiles => profiles(&browsers, patient.platform),
             Check::Workspaces => workspaces(slack.as_ref(), patient.platform),
@@ -365,8 +389,8 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
 
 fn settings_file(store: &dyn Store) -> Finding {
     let finding = |verdict, text: &str| Finding::new(Check::Settings, verdict, text);
-    let content = match store.read(Record::Settings) {
-        Ok(content) => content,
+    let state = match settings::load(store) {
+        Ok((loaded, _)) => loaded.state,
         Err(error) => {
             return finding(
                 Verdict::Failed,
@@ -374,7 +398,6 @@ fn settings_file(store: &dyn Store) -> Finding {
             );
         }
     };
-    let state = content.map_or(FileState::Missing, |content| settings::read(&content).state);
     match state {
         FileState::Missing => finding(
             Verdict::Passed,
@@ -617,7 +640,18 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
         0..=4 => names.join(", "),
         count => format!("{} and {} more", names[..3].join(", "), count - 3),
     };
-    let dead = named(|check| matches!(check, review::Check::CannotMatch(_)));
+    let absent = named(|check| {
+        let review::Check::CannotMatch(why) = check else {
+            return false;
+        };
+        *why == review::Never::Problem(RuleProblem::NoTarget)
+    });
+    let dead = named(|check| {
+        let review::Check::CannotMatch(why) = check else {
+            return false;
+        };
+        *why != review::Never::Problem(RuleProblem::NoTarget)
+    });
     let gone = named(|check| matches!(check, review::Check::NoDestination(_)));
     let mut texts = Vec::new();
     match gone.len() {
@@ -630,6 +664,19 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
             "The links of {count} rules open elsewhere, because their destinations cannot be \
              used: {}.",
             some(&gone)
+        )),
+    }
+    match absent.len() {
+        0 => {}
+        1 => texts.push(format!(
+            "One rule from another system has no destination on this one yet, so it is passed \
+             over: {}.",
+            some(&absent)
+        )),
+        count => texts.push(format!(
+            "{count} rules from another system have no destination on this one yet, so they are \
+             passed over: {}.",
+            some(&absent)
         )),
     }
     match dead.len() {
@@ -684,6 +731,71 @@ fn extension(browsers: &Result<Vec<Browser>, PortError>, hosts: &dyn PageHosts) 
         Verdict::Passed
     };
     finding(verdict, text)
+}
+
+/// Whether what the organization has set can be read, and what this version
+/// does not know of it.
+fn organization(managed: &Result<Option<Arc<Managed>>, String>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Managed, verdict, text);
+    let managed = match managed {
+        Ok(Some(managed)) => managed,
+        Ok(None) => {
+            let text = "No organization manages Viareto here.".to_owned();
+            return finding(Verdict::NotApplicable, text);
+        }
+        Err(why) => {
+            return finding(
+                Verdict::Failed,
+                format!(
+                    "What your organization has set has a mistake, so nothing of it counts: \
+                     {why}. Tell it to whoever manages this computer."
+                ),
+            );
+        }
+    };
+    let count = |count: usize, one: &str, many: &str| match count {
+        1 => format!("one {one}"),
+        count => format!("{count} {many}"),
+    };
+    let text = format!(
+        "Managed by {}: {} and {} that you cannot change.",
+        managed.organization(),
+        count(managed.rules().len(), "rule", "rules"),
+        count(managed.locked(), "setting", "settings"),
+    );
+    if managed.unknown.is_empty() {
+        return finding(Verdict::Passed, text);
+    }
+    finding(
+        Verdict::Failed,
+        format!(
+            "{text} This version of Viareto does not know the following: {}.",
+            managed.unknown.join("; ")
+        ),
+    )
+}
+
+/// What the last look at the folder has found.
+fn folder(shared: Option<&sync::Local>) -> Finding {
+    let finding = |verdict, text: String| Finding::new(Check::Folder, verdict, text);
+    let Some(shared) = shared else {
+        let text = "Your settings are on this computer only.".to_owned();
+        return finding(Verdict::NotApplicable, text);
+    };
+    let place = shared.folder.path.display();
+    match &shared.folder.trouble {
+        Some(why) => finding(
+            Verdict::Failed,
+            format!(
+                "Viareto uses the settings that it knows, because those in {place} cannot be \
+                 used: {why}. Your changes wait on this computer."
+            ),
+        ),
+        None => finding(
+            Verdict::Passed,
+            format!("Your settings are in {place}, for all your computers."),
+        ),
+    }
 }
 
 fn browser_file(content: &Result<Option<Vec<u8>>, PortError>) -> Finding {
@@ -1112,9 +1224,9 @@ mod tests {
     #[test]
     fn a_computer_without_faults_passes() {
         let findings = examine(Bench::new().patient());
-        // There is no Slack here, no file with browsers, and the extension
-        // does not ask.
-        assert_eq!(findings.len(), Check::QUIET.len() - 3);
+        // There is no Slack here, no file with browsers, no folder and no
+        // organization, and the extension does not ask.
+        assert_eq!(findings.len(), Check::QUIET.len() - 5);
         for finding in findings {
             let expected = match finding.check {
                 // The options are off, unless the user wants them, and there

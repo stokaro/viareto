@@ -10,7 +10,7 @@ use viareto_ui_model::{Choice, Signal, Surface};
 
 use crate::picker::Panel;
 use crate::window::Inside;
-use crate::{NoDisplay, field, form, shell, table, tray_menu};
+use crate::{NoDisplay, field, form, link, shell, table, tray_menu};
 
 pub struct Probe(());
 
@@ -188,6 +188,11 @@ impl Probe {
         .unwrap_or_default()
     }
 
+    /// From now on the code beside the picker stays without a click.
+    pub fn nobody_clicks(&self) {
+        link::NOBODY_CLICKS.set(true);
+    }
+
     /// What a screen reader says for the code beside the picker, and how wide
     /// its picture is.
     pub fn code(&self) -> Option<(String, i32)> {
@@ -318,6 +323,29 @@ impl Probe {
         widget
             .is_mapped()
             .then(|| sides.map(|side| side.round() as i32))
+    }
+
+    /// The left edge of a label with these words.
+    pub fn left_of_text(&self, surface: Surface, text: &str) -> Option<i32> {
+        fn find(widget: &gtk::Widget, text: &str) -> Option<gtk::Label> {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>()
+                && label.is_mapped()
+                && label.text() == text
+            {
+                return Some(label.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                if let Some(found) = find(&widget, text) {
+                    return Some(found);
+                }
+                child = widget.next_sibling();
+            }
+            None
+        }
+        let window = self.window(surface)?;
+        let label = find(&self.front(surface)?, text)?;
+        Some(label.compute_bounds(&window)?.x().round() as i32)
     }
 
     /// The entries in the menu of a line, by section.

@@ -571,6 +571,130 @@ fn settings_travel_through_a_file_and_can_be_deleted() {
 }
 
 #[test]
+fn two_computers_share_a_folder() {
+    let place = tempfile::tempdir().unwrap();
+    let (one, two) = (place.path().join("one"), place.path().join("two"));
+    let shared = place.path().join("shared");
+    let folder = shared.to_str().unwrap();
+    std::fs::create_dir(&one).unwrap();
+    std::fs::write(one.join("settings.json"), SETTINGS).unwrap();
+    let ok = |data: &std::path::Path, args: &[&str]| {
+        let output = in_folder(data, args);
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output)
+    };
+    // Viareto makes no folder: it can be a disk that is not there.
+    let choose = ["settings", "folder", folder];
+    assert_eq!(in_folder(&one, &choose).status.code(), Some(1));
+    assert!(one.join("settings.json").exists());
+    std::fs::create_dir(&shared).unwrap();
+    assert!(ok(&one, &choose).contains(folder));
+    assert!(shared.join("viareto.json").exists() && !one.join("settings.json").exists());
+
+    // The second one has to say what happens to its own settings.
+    let refused = in_folder(&two, &choose);
+    assert_eq!(refused.status.code(), Some(1));
+    let why = String::from_utf8(refused.stderr).unwrap();
+    assert!(why.contains("3 rules") && why.contains("--take"), "{why}");
+    for wrong in [
+        &["settings", "folder", folder, "--off"][..],
+        &["settings", "folder", folder, "--take", "--add"],
+        &["settings", "folder", "--take"],
+    ] {
+        assert_eq!(in_folder(&two, wrong).status.code(), Some(64), "{wrong:?}");
+    }
+    ok(&two, &["settings", "folder", folder, "--take"]);
+    let rules = ["rules", "list"];
+    assert_eq!(ok(&two, &rules), ok(&one, &rules));
+
+    // A change is there at once, and a command that only looks sees it too.
+    ok(&two, &["alternative", "set", "--prompt"]);
+    ok(&one, &["mode", "list"]);
+    std::fs::rename(&shared, place.path().join("away")).unwrap();
+    assert_eq!(
+        in_folder(&two, &rules).status.code(),
+        Some(0),
+        "without the folder"
+    );
+    let state: serde_json::Value =
+        serde_json::from_str(&ok(&two, &["settings", "folder", "--json"])).unwrap();
+    assert_eq!(state["folder"], folder);
+    std::fs::rename(place.path().join("away"), &shared).unwrap();
+
+    let before = std::fs::read(shared.join("viareto.json")).unwrap();
+    ok(&one, &["settings", "folder", "--off"]);
+    ok(&two, &["settings", "reset", "--yes"]);
+    assert_eq!(std::fs::read(shared.join("viareto.json")).unwrap(), before);
+    assert!(one.join("settings.json").exists());
+    assert_eq!(ok(&one, &rules).lines().count(), 3);
+}
+
+#[test]
+fn an_organization_sets_rules_and_settings() {
+    let place = tempfile::tempdir().unwrap();
+    let home = place.path();
+    let ok = |args: &[&str]| {
+        let output = in_folder(home, args);
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output)
+    };
+    let fails = |args: &[&str]| {
+        let output = in_folder(home, args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    assert!(ok(&["policies"]).contains("No organization"));
+    // The example for Linux is a file as it is.
+    let example = ok(&["policies", "--template", "json"]);
+    std::fs::write(home.join("settings.json"), SETTINGS).unwrap();
+    std::fs::write(home.join("managed.json"), &example).unwrap();
+    assert!(ok(&["policies"]).contains("Managed by Example Corp."));
+    let state: serde_json::Value = serde_json::from_str(&ok(&["policies", "--json"])).unwrap();
+    assert_eq!(state["settings"]["links.open_protected"], true);
+    assert_eq!(state["forbidden"], serde_json::json!(["AllowScripts"]));
+
+    let rules = ok(&["rules", "list"]);
+    assert!(rules.starts_with("1. \"Intranet\"") && rules.contains("(managed by Example Corp)"));
+    assert_eq!(rules.lines().count(), 4);
+    let tested = ok(&["rules", "test", "https://wiki.corp.example/"]);
+    assert!(tested.contains("managed by Example Corp"), "{tested}");
+    // An export has the own ones only, and an import replaces no others.
+    for what in ["rules", "settings"] {
+        assert!(!ok(&[what, "export"]).contains("Intranet"));
+    }
+    let export = home.join("export.json");
+    let export = export.to_str().unwrap();
+    ok(&["settings", "export", "--to", export]);
+    ok(&["settings", "import", export]);
+    assert_eq!(ok(&["rules", "list"]), rules);
+    let own = std::fs::read_to_string(home.join("settings.json")).unwrap();
+    assert!(
+        !own.contains("Intranet") && !own.contains("Example Corp"),
+        "{own}"
+    );
+
+    let locked = r#"{"Settings": {"primary": {"type": "prompt"}}, "AllowSettingsFolder": 0}"#;
+    std::fs::write(home.join("managed.json"), locked).unwrap();
+    let why = fails(&["primary", "set", "--running"]);
+    assert!(why.contains("managed by your organization"), "{why}");
+    let why = fails(&["settings", "folder", home.to_str().unwrap()]);
+    assert!(why.contains("does not allow"), "{why}");
+    std::fs::write(home.join("managed.json"), "{").unwrap();
+    assert!(fails(&["policies"]).contains("does not count"));
+    assert_eq!(ok(&["rules", "list"]).lines().count(), 3);
+
+    for (kind, begin) in [
+        ("admx", "<?xml"),
+        ("adml", "<?xml"),
+        ("mobileconfig", "<?xml"),
+    ] {
+        assert!(ok(&["policies", "--template", kind]).starts_with(begin));
+    }
+    let wrong = in_folder(home, &["policies", "--template", "msi"]);
+    assert_eq!(wrong.status.code(), Some(64));
+}
+
+#[test]
 fn an_import_that_cannot_be_read_changes_nothing() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("settings.json");

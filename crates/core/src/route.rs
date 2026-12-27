@@ -9,13 +9,14 @@
 use serde::Serialize;
 
 use crate::automation::{Context, RuleName};
-use crate::browsers::is_router;
+use crate::browsers::{self as known, is_router};
 use crate::choice::{self, Choice};
 use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
 use crate::held::{Held, Verdict};
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
+use crate::managed::Permission;
 use crate::modes::InForce;
 use crate::ports::{App, Availability, NotOpened, Place, Ports, Takes};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source, sender};
@@ -369,14 +370,18 @@ pub fn resolve(
     browsers: &[Browser],
     app: impl FnOnce(&AppId) -> Option<App>,
 ) -> Result<Resolved, String> {
-    let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
+    let find = |id: &AppId| known::find(browsers, id).map(|(browser, _)| browser);
     let found = |destination| Ok(Resolved::plain(destination));
     let missing = || Err("it is not installed".to_owned());
     match target {
         Target::Browser(target) => {
-            let Some(browser) = find(&target.browser) else {
+            let Some((browser, is_exact)) = known::find(browsers, &target.browser) else {
                 return missing();
             };
+            // The profile of another system says nothing here.
+            if target.profile.is_some() && !is_exact {
+                return missing();
+            }
             let mut profile = target.profile.clone();
             let mut notice = None;
             if let Some(id) = &profile
@@ -445,6 +450,7 @@ pub fn resolve(
         Target::Prompt => found(Destination::Prompt),
         // Everything else has to open a link, whatever a file says.
         Target::Nothing | Target::Copy => Err("only a rule can do that".to_owned()),
+        Target::Absent => Err("it has no destination on this system".to_owned()),
         Target::Automation(automation) if automation.run.trim().is_empty() => {
             Err("it has no name".to_owned())
         }
@@ -754,6 +760,12 @@ impl Router<'_> {
         }
     }
 
+    /// Why the user cannot have something.
+    fn not_allowed(&self) -> String {
+        let by = self.settings.managed_by().unwrap_or("your organization");
+        format!("{by} does not allow it")
+    }
+
     /// Finds the destination: what the sender asked for, the alternative
     /// browser while its key is held, a rule, or the primary browser.
     fn choose(
@@ -824,12 +836,25 @@ impl Router<'_> {
                 trail.report(|| EventKind::RuleMatched {
                     id: rule.id.clone(),
                     name: rule.name.clone(),
+                    managed_by: self
+                        .settings
+                        .managed_by()
+                        .filter(|_| rule.managed)
+                        .map(str::to_owned),
                     value: matched_value(rule, &hit),
                 });
-                let options = OpenOptions {
+                let mut options = OpenOptions {
                     background: options.background || rule.background,
                     ..rule.options()
                 };
+                let is_allowed = |permission| rule.managed || self.settings.allows(permission);
+                if !options.arguments.is_empty() && !is_allowed(Permission::LaunchArguments) {
+                    options.arguments.clear();
+                    trail.report(|| EventKind::OptionDropped {
+                        option: ARGUMENTS,
+                        why: self.not_allowed(),
+                    });
+                }
                 if rule.launch.waits_for_consent() {
                     trail.report(|| EventKind::OptionDropped {
                         option: ARGUMENTS,
@@ -844,10 +869,20 @@ impl Router<'_> {
                 let resolved = match target {
                     Target::Nothing => Ok(Resolved::plain(Destination::Nothing)),
                     Target::Copy => Ok(Resolved::plain(Destination::Copy)),
+                    Target::Automation(_) if !is_allowed(Permission::Automations) => {
+                        Err(self.not_allowed())
+                    }
                     _ => resolved,
                 };
                 let mut chosen = self.settle_as(target, resolved, options, reason, arrival, trail);
-                chosen.script.clone_from(&rule.script);
+                if is_allowed(Permission::Scripts) {
+                    chosen.script.clone_from(&rule.script);
+                } else if rule.script.is_some() {
+                    trail.report(|| EventKind::OptionDropped {
+                        option: "script",
+                        why: self.not_allowed(),
+                    });
+                }
                 chosen.by_rule = true;
                 return chosen;
             }

@@ -8,11 +8,11 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
-    Answer, App, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock, Copies,
-    DefaultBrowser, Files, Guesses, HeldKeys, Launcher, Network, NetworkError, NextStep, NotOpened,
-    PageHosts, PickerPlace, Place, PortError, Ports, Reach, Record, Registered, Registration,
-    ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session, SourceApps, Stamp, Startup,
-    Store, Surroundings, TitleAccess, Trials, WindowTitles,
+    Answer, App, Aside, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock,
+    Copies, DefaultBrowser, Files, Folders, Guesses, HeldKeys, Launcher, Network, NetworkError,
+    NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError, Ports, Reach, Record,
+    Registered, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session,
+    SourceApps, Stamp, Startup, Store, Surroundings, TitleAccess, Trials, WindowTitles,
 };
 use crate::automation::Context;
 use crate::import::Setup;
@@ -621,13 +621,13 @@ impl Startup for FakeSystem {
     }
 }
 
-/// Files in memory.
-#[derive(Default)]
+/// Files in memory. A copy has the same files.
+#[derive(Clone, Default)]
 pub struct FakeStore {
-    pub files: RefCell<BTreeMap<String, Vec<u8>>>,
-    pub writes: Cell<u32>,
+    pub files: Rc<RefCell<BTreeMap<String, Vec<u8>>>>,
+    pub writes: Rc<Cell<u32>>,
     /// Every write fails with this.
-    pub refuse_writes: RefCell<Option<String>>,
+    pub refuse_writes: Rc<RefCell<Option<String>>>,
 }
 
 impl FakeStore {
@@ -663,8 +663,9 @@ impl Store for FakeStore {
         Ok(())
     }
 
-    fn set_aside(&self, record: Record) -> Result<String, PortError> {
-        let name = format!("{}.damaged", record.file_name());
+    fn set_aside(&self, record: Record, why: Aside) -> Result<String, PortError> {
+        let suffix = why.suffix().trim_end_matches('-');
+        let name = format!("{}{suffix}", record.file_name());
         let mut files = self.files.borrow_mut();
         if let Some(content) = files.remove(record.file_name()) {
             files.insert(name.clone(), content);
@@ -682,9 +683,47 @@ impl Store for FakeStore {
         work()
     }
 
+    fn remove(&self, record: Record) -> Result<(), PortError> {
+        self.files.borrow_mut().remove(record.file_name());
+        Ok(())
+    }
+
     fn remove_all(&self) -> Result<Vec<String>, PortError> {
         let files = std::mem::take(&mut *self.files.borrow_mut());
         Ok(files.into_keys().collect())
+    }
+}
+
+/// A folder that several stores share. A copy is the same folder.
+#[derive(Clone, Default)]
+pub struct FakeFolder {
+    pub content: Rc<RefCell<Option<Vec<u8>>>>,
+    /// Why nobody can get to it.
+    pub gone: Rc<RefCell<Option<String>>>,
+    pub writes: Rc<Cell<u32>>,
+    /// The number of the computer that asks for one.
+    pub computer: Rc<RefCell<String>>,
+}
+
+impl Folders for FakeFolder {
+    fn read(&self, _: &Path) -> Result<Option<Vec<u8>>, PortError> {
+        match &*self.gone.borrow() {
+            Some(why) => Err(PortError::new(why.clone())),
+            None => Ok(self.content.borrow().clone()),
+        }
+    }
+
+    fn replace(&self, _: &Path, content: &[u8]) -> Result<(), PortError> {
+        if let Some(why) = &*self.gone.borrow() {
+            return Err(PortError::new(why.clone()));
+        }
+        self.writes.set(self.writes.get() + 1);
+        *self.content.borrow_mut() = Some(content.to_vec());
+        Ok(())
+    }
+
+    fn new_computer(&self) -> Result<String, PortError> {
+        Ok(self.computer.borrow().clone())
     }
 }
 
@@ -733,8 +772,8 @@ impl<S: Store> Store for &S {
         (**self).replace(record, content)
     }
 
-    fn set_aside(&self, record: Record) -> Result<String, PortError> {
-        (**self).set_aside(record)
+    fn set_aside(&self, record: Record, why: Aside) -> Result<String, PortError> {
+        (**self).set_aside(record, why)
     }
 
     fn stamp(&self, record: Record) -> Option<Stamp> {
@@ -743,6 +782,10 @@ impl<S: Store> Store for &S {
 
     fn exclusive(&self, work: &mut dyn FnMut() -> Result<(), PortError>) -> Result<(), PortError> {
         (**self).exclusive(work)
+    }
+
+    fn remove(&self, record: Record) -> Result<(), PortError> {
+        (**self).remove(record)
     }
 
     fn remove_all(&self) -> Result<Vec<String>, PortError> {
