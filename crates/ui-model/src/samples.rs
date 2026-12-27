@@ -348,6 +348,8 @@ fn destinations() -> Vec<Choice> {
             .group("Private windows"),
         Choice::new("other", "Another app").group("Other"),
         Choice::new("automation", "A shortcut").group("Other"),
+        Choice::new("copy", "Copy the link").icon(symbol(Symbol::Copy)),
+        Choice::new("nothing", "Do not open").icon(symbol(Symbol::Remove)),
     ]
 }
 
@@ -871,7 +873,7 @@ fn browsers() -> Page {
                         up: "Move Up".into(),
                         down: "Move Down".into(),
                     }),
-                    buttons: Vec::new(),
+                    buttons: vec![Button::new("arguments", "Launch Arguments…")],
                 }),
             )])
             .title("In the picker and the menu")
@@ -1436,6 +1438,15 @@ fn rule_editor() -> Form {
             Section::new(vec![
                 switch("background", "Open in the background", false),
                 switch("new-window", "Open in a new window", false),
+                switch("app-window", "Open as an app window", true),
+                text(
+                    "launch-arguments",
+                    "Launch arguments",
+                    "--mute-audio\n--lang=cs",
+                    "--start-maximized",
+                    TextKind::Lines(Size::Small),
+                ),
+                switch("allow-arguments", "Allow these arguments", false),
                 choice("position", "Order", options(&positions), "after"),
                 switch("rule-script-on", "Change the link with a script", false),
                 Row::new(

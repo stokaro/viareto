@@ -16,6 +16,6 @@ else
   sudo apt-get update -qq 2>&1 | tail -2; echo "opera-stable opera-stable/add-deb-source boolean false" | sudo debconf-set-selections
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq brave-browser vivaldi-stable opera-stable openbox xvfb dbus-x11 2>&1 | tail -1
   cargo build -q -p viareto-cli && cargo build -q -p viareto-system --example open || exit 1
-  google-chrome --version; microsoft-edge --version; brave-browser --version; vivaldi --version; ONLY=google-chrome,microsoft-edge EXTRA=--no-sandbox timeout 1500 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" dbus-run-session -- sh -c "openbox & sleep 1; node probe/appwin.mjs"
+  google-chrome --version; microsoft-edge --version; brave-browser --version; vivaldi --version; mkdir -p ~/.config/google-chrome; touch "$HOME/.config/google-chrome/First Run"; ONLY=google-chrome EXTRA=--no-sandbox timeout 1500 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" dbus-run-session -- sh -c "openbox & sleep 1; node probe/appwin.mjs"
 fi
 exit 0

@@ -607,7 +607,9 @@ impl Launcher for System {
         {
             return app.open(links, options.background);
         }
-        let launches = program_arguments(place, links, options);
+        // A browser that runs would open another window for its arguments.
+        let is_there = links.is_empty() && place.is_any_window() && runs(&bundle);
+        let launches = program_arguments(place, links, options).filter(|_| !is_there);
         let Some(launches) = launches else {
             return Ok(start(&bundle, links, None, options.background)?);
         };
@@ -621,6 +623,10 @@ impl Launcher for System {
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
         run_open(&[link.to_string()])
     }
+}
+
+fn runs(bundle: &Path) -> bool {
+    processes().is_some_and(|list| of_app(bundle, &list).next().is_some())
 }
 
 /// Starts an app with links or with arguments.
@@ -640,7 +646,7 @@ fn start(
     // icon for each of them. The other way hides a refusal of the user to
     // open an app for the first time, so it is only for one that runs.
     if let Some(arguments) = &arguments
-        && processes().is_some_and(|list| of_app(bundle, &list).next().is_some())
+        && runs(bundle)
     {
         return ffi::launch::another_instance(bundle, arguments, background)
             .map_err(PortError::new);

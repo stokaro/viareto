@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::feature::Platform;
 use crate::modes::{self, Focus, ForNow, Mode, Switched};
-use crate::ports::{PortError, Record, Stamp, Store};
+use crate::ports::{Place, PortError, Record, Stamp, Store};
 use crate::request::Key;
 use crate::rules::{Rule, RuleProblem, fresh_id};
 use crate::shortcuts::{Command, Shortcut};
@@ -499,6 +499,13 @@ impl Settings {
         let mut browsers = self.browsers.iter();
         let shown = browsers.find(|shown| shown.target.is_same(target))?;
         Some(&shown.launch)
+    }
+
+    /// Those that a place gets whenever it starts.
+    pub fn arguments_of(&self, place: &Place) -> Vec<String> {
+        let own = self.launch_of(&place.target());
+        let own = own.filter(|_| place.takes().arguments);
+        own.map_or_else(Vec::new, |own| own.allowed().to_vec())
     }
 
     /// The problems of the rules, with the rule each belongs to.

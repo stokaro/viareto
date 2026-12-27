@@ -46,6 +46,10 @@ fn main() {
             links_open_where_the_rules_say,
         ),
         (
+            "a_link_that_a_rule_keeps_closed_is_no_failure",
+            a_link_that_a_rule_keeps_closed_is_no_failure,
+        ),
+        (
             "an_automation_gets_the_link_or_the_browser_does",
             an_automation_gets_the_link_or_the_browser_does,
         ),
@@ -386,6 +390,45 @@ fn links_open_where_the_rules_say() {
         format!("https://b.example/ opened in {NAME}")
     );
     assert_eq!(desk.history()[0]["link"], "https://b.example/");
+}
+
+/// The clipboard belongs to the user of the computer, so no test copies.
+fn a_link_that_a_rule_keeps_closed_is_no_failure() {
+    let desk = Desk::new(&json!({
+        "links": { "expand": false },
+        "rules": [
+            { "id": "a", "name": "No ads",
+              "matchers": [{ "type": "domain", "values": ["a.example"] }],
+              "target": { "type": "nothing" } },
+            { "id": "b", "name": "Quiet",
+              "matchers": [{ "type": "domain", "values": ["b.example"] }],
+              "target": { "type": "private", "app": ID },
+              "launch": { "arguments": ["--name=a \"b\" $(id)"], "confirmed": true } },
+        ],
+    }));
+    let link = "https://a.example/?utm_source=x";
+    let document = desk.json(&["open", link]);
+    assert_eq!(
+        document["closed"],
+        json!([{ "link": link, "deed": "dropped" }])
+    );
+    for empty in ["opened", "asked", "not_opened", "messages"] {
+        assert_eq!(document[empty], json!([]), "{empty}");
+    }
+    let output = desk.run(&["open", link]);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let expected = format!("{link} was not opened, because the rule \"No ads\" matches");
+    assert_eq!(text.trim_end(), expected);
+    assert_eq!(desk.history(), [] as [Value; 0]);
+
+    // The first thing that the browser gets is from the next rule.
+    let link = "https://b.example/";
+    desk.json(&["open", link]);
+    assert_eq!(
+        desk.got(3),
+        ["--name=a \"b\" $(id)", "--private-window", link]
+    );
 }
 
 /// The program of the automation is the fake browser again. A test cannot make

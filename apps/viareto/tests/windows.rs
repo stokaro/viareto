@@ -1293,6 +1293,15 @@ mod mac {
             bench.go();
         }
         shoot(bench, SETTINGS, &folder.join("settings"), "running");
+        assert!(bench.probe.select_line(SETTINGS, "shown", 1));
+        bench.go();
+        bench.press("arguments");
+        assert!(bench.probe.focus(SETTINGS, "launch-arguments"));
+        bench.probe.write(SETTINGS, "--start-maximized");
+        bench.go();
+        shoot(bench, SETTINGS, &folder.join("settings"), "arguments");
+        bench.press("save-arguments");
+        shoot(bench, SETTINGS, &folder.join("settings"), "arguments-list");
 
         bench.page("links");
         bench.press("edit-script");
@@ -1454,6 +1463,29 @@ mod mac {
         bench.go();
         bench.press("rule-edit");
         shoot(bench, EDITOR, &folder, "automation");
+
+        // This one came from a file too.
+        let mut call = Rule::new("call", "Calls", Target::browser("chrome"));
+        call.matchers = vec![Matcher::new(MatcherKind::Domain, &["call.example"])];
+        call.app_window = true;
+        call.launch.arguments = ["--mute-audio", "--lang=cs"].map(str::to_owned).to_vec();
+        call.enabled = false;
+        let mut closed = Rule::new("closed", "No advertising", Target::Nothing);
+        closed.matchers = vec![Matcher::new(MatcherKind::Domain, &["ads.example"])];
+        bench.restart(|settings| settings.rules = vec![call, closed]);
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
+        bench.go();
+        bench.press("rule-edit");
+        bench.probe.scroll(EDITOR, 10_000.0);
+        shoot(bench, EDITOR, &folder, "arguments");
+        assert!(bench.probe.press(EDITOR, "cancel"));
+        bench.go();
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 1));
+        bench.go();
+        bench.press("rule-edit");
+        shoot(bench, EDITOR, &folder, "closed");
         println!("scale {}", bench.probe.scale());
     }
 

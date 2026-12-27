@@ -1373,8 +1373,8 @@ fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
 fn a_browser_gets_arguments_with_every_link() {
     let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("chrome")));
     bench.press(Surface::TrayMenu, "settings", &[]);
-    let is_offered = |bench: &Bench| match &bench.row("shown-actions").control {
-        Control::Buttons(buttons) => buttons[0].enabled,
+    let is_offered = |bench: &Bench| match &bench.row("shown").control {
+        Control::Items(items) => items.buttons[0].enabled,
         other => panic!("{other:?}"),
     };
     assert!(!is_offered(&bench), "no browser is selected");

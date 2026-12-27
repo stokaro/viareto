@@ -647,38 +647,41 @@ impl Window {
                 "Drag a browser to change the order, or press Alt and an arrow key."
             }
         };
-        let shown = Row::new(
-            SHOWN,
-            "Shown browsers",
-            Control::Items(Items {
-                items: list
-                    .iter()
-                    .map(|choice| self.line(choice, settings))
-                    .collect(),
-                selected: self.selected(SHOWN),
-                empty: "No browser was found.".to_owned(),
-                reorder: Some(Reorder {
-                    up: "Move Up".to_owned(),
-                    down: "Move Down".to_owned(),
-                }),
-                ..Items::default()
-            }),
-        )
-        .words(&["order", "hide", "letter", "profile", "private"]);
         let takes = |item: &Key| {
             let one = list.iter().find(|one| line_key(one) == *item);
             one.is_some_and(|one| one.place.takes().arguments)
         };
         let mut edit = Button::new(LAUNCH, "Launch Arguments…");
         edit.enabled = matches!(self.selected(SHOWN).as_slice(), [one] if takes(one));
-        let edit = Row::new(
-            "shown-actions",
-            "Selected browser",
-            Control::Buttons(vec![edit]),
+        let lines = list.iter().map(|choice| self.line(choice, settings));
+        let shown = Row::new(
+            SHOWN,
+            "Shown browsers",
+            Control::Items(Items {
+                items: lines.collect(),
+                selected: self.selected(SHOWN),
+                empty: "No browser was found.".to_owned(),
+                reorder: Some(Reorder {
+                    up: "Move Up".to_owned(),
+                    down: "Move Down".to_owned(),
+                }),
+                buttons: vec![edit],
+                ..Items::default()
+            }),
         )
-        .words(&["command line", "switch", "option", "flag", "parameter"]);
+        .words(&[
+            "order",
+            "hide",
+            "letter",
+            "profile",
+            "private",
+            "command line",
+            "switch",
+            "option",
+            "flag",
+        ]);
         sections.push(
-            Section::new(vec![shown, edit])
+            Section::new(vec![shown])
                 .title("In the Picker and the Menu")
                 .note(format!(
                     "A letter chooses the browser in the picker. {reorder}"

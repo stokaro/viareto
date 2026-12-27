@@ -1255,15 +1255,10 @@ impl Router<'_> {
             options.arguments = Vec::new();
         }
         if let Destination::Place { place } = destination {
-            options.arguments.splice(..0, self.arguments_of(place));
+            options
+                .arguments
+                .splice(..0, self.settings.arguments_of(place));
         }
-    }
-
-    /// The arguments that the user has given this place for every start.
-    fn arguments_of(&self, place: &Place) -> Vec<String> {
-        let own = self.settings.launch_of(&place.target());
-        let own = own.filter(|_| place.takes().arguments);
-        own.map_or_else(Vec::new, |own| own.allowed().to_vec())
     }
 
     /// Starts the primary browser without a link. While that is the picker or
@@ -1293,7 +1288,7 @@ impl Router<'_> {
     /// Starts a browser, a profile, a private window or an app without a link.
     pub fn start_in(&self, place: Place) -> Result<Place, String> {
         let options = OpenOptions {
-            arguments: self.arguments_of(&place),
+            arguments: self.settings.arguments_of(&place),
             ..OpenOptions::default()
         };
         match self.ports.launcher.open(&place, &[], &options) {
