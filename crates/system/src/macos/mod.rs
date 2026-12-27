@@ -32,6 +32,7 @@ use crate::automation;
 use crate::containers;
 use crate::found::{self, Found};
 use crate::fronts::Fronts;
+use crate::patience::Patience;
 use crate::role::{Poll, RoleChanges};
 use crate::{web_app, workspaces};
 
@@ -835,9 +836,21 @@ fn keys(flags: CGEventFlags, is_fn_down: bool) -> Keys {
     .collect()
 }
 
+/// How long a link waits for the keys. The window server answers within a few
+/// milliseconds, or something is wrong with it.
+const KEYS_LIMIT: Duration = Duration::from_millis(500);
+
 impl HeldKeys for System {
     fn held(&self) -> Availability<Keys> {
-        Availability::Available(keys(ffi::held_flags(), ffi::is_fn_down()))
+        // The call has been seen to wait forever for a lock of the system.
+        // A link must open all the same.
+        static KEYBOARD: Patience = Patience::new();
+        KEYBOARD
+            .ask(KEYS_LIMIT, || keys(ffi::held_flags(), ffi::is_fn_down()))
+            .map_or_else(
+                || Availability::unavailable("macOS does not say which keys are held"),
+                Availability::Available,
+            )
     }
 }
 

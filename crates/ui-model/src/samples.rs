@@ -133,7 +133,50 @@ pub fn dialogs() -> Vec<(Surface, Dialog)> {
                 kinds: Vec::new(),
             }),
         ),
+        (Surface::Settings, Dialog::Sheet(report_sheet())),
     ]
+}
+
+/// A long text with lines of its own.
+fn report_sheet() -> Sheet {
+    let text = "Viareto 0.1.0\nSystem: Example System 1, aarch64\nDefault browser: Viareto\n\
+                Starts at login: yes\n\nBrowsers\n- chrome (com.google.Chrome), profiles: 3\n\
+                - firefox (org.mozilla.firefox), profiles: 1\n- safari (com.apple.Safari), profiles: 0\n\
+                - others: 1\n\nSettings\n- on: picker.badges, picker.link, picker.names, links.clean, \
+                links.expand, links.unwrap\n- off: picker.last_choice, picker.running_only, \
+                notices.full_address, links.https, clipboard.clean, history.keep\n- primary: a profile\n\
+                - alternative: ask every time\n- picker.layout: row\n- tray.icon: outline\n- rules: 12\n\
+                - modes: 2\n\nChecks\n- failed: profiles\n- passed: registration, default-browser, \
+                application, settings, browsers, rules, source-app\n- not applicable: window-titles\n\n\
+                Last mistake of the program\n- version 0.1.0, on 2026-12-24\n- crates/core/src/route.rs:7\n";
+    Sheet {
+        title: "Report About This Computer".into(),
+        sections: vec![
+            Section::new(vec![Row::new(
+                "report-note",
+                "Nothing is sent",
+                Control::Note {
+                    text: "Read the report, copy it, and paste it into your message or issue."
+                        .into(),
+                    tone: Tone::Info,
+                    buttons: Vec::new(),
+                },
+            )]),
+            Section::new(vec![Row::new(
+                "report",
+                "Report",
+                Control::Value {
+                    text: text.into(),
+                    tone: Tone::Plain,
+                    code: true,
+                },
+            )]),
+        ],
+        buttons: vec![
+            Button::new("cancel", "Close").role(ButtonRole::Cancel),
+            Button::new("copy-report", "Copy").role(ButtonRole::Default),
+        ],
+    }
 }
 
 /// The sheet for one mode, with a schedule of its own.

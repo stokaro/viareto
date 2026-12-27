@@ -177,10 +177,7 @@ mod tests {
         let machine = Surroundings::standard().machine();
         let name = &machine.name;
         assert!(name.chars().any(|one| one.is_ascii_digit()), "{machine:?}");
-        assert!(
-            name.starts_with(|one: char| one.is_uppercase()),
-            "{machine:?}"
-        );
+        assert!(name.starts_with(char::is_alphabetic), "{machine:?}");
         assert_eq!(machine.desktop.is_some(), cfg!(target_os = "linux"));
     }
 

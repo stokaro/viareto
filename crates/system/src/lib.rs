@@ -28,6 +28,8 @@ mod macos;
 #[cfg(any(test, target_os = "linux"))]
 mod mimeapps;
 mod network;
+#[cfg(any(test, target_os = "macos"))]
+mod patience;
 mod policies;
 mod profiles;
 #[cfg(any(test, windows))]
