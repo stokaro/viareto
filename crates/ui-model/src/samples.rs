@@ -924,6 +924,8 @@ fn links() -> Page {
                 switch("clean", "Remove tracking parameters", true),
                 switch("https", "Prefer HTTPS", false)
                     .help("For links that no rule handles, except local addresses."),
+                switch("on-pages", "Decide about links that are clicked on web pages", false)
+                    .help("The extension of a browser asks here first, for the sites that you name there."),
             ]),
             Section::new(vec![
                 switch("run-script", "Change every link with a script", false),

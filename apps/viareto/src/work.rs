@@ -8,13 +8,14 @@ use viareto_core::checks::{self, Finding, Patient};
 use viareto_core::copied;
 use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
+use viareto_core::held::Held;
 use viareto_core::import::{self, Here, Setup, Tool};
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Guesses, HeldKeys, NextStep,
-    Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess, Trials,
-    Zone,
+    PageHosts, Place, Ports, Registration, SourceApps, Startup, Store, Surroundings, TitleAccess,
+    Trials, Zone,
 };
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
@@ -40,6 +41,8 @@ pub struct Arrival {
     pub force: Force,
     /// The user has just asked for it, as far as anybody can tell.
     pub clicked: bool,
+    /// The page that waits for the answer. It has one link.
+    pub held: Option<Held>,
 }
 
 /// What came of an arrival.
@@ -131,6 +134,7 @@ pub fn route(
         let mut request = Request::new(channel, links);
         request.keys = arrival.keys.clone();
         request.source = arrival.source.clone();
+        request.held = arrival.held.clone();
         request.force = force;
         routed.add(router.route(&request));
     };
@@ -260,6 +264,8 @@ pub enum Job {
     },
     /// Opens a link the way other apps do, and waits until it comes back.
     SendTestLink(Box<Settings>),
+    /// Lets the browser extension ask, or not any more.
+    LetPagesAsk(bool),
     /// Reads files with rules. Without a tool, one file says itself where it
     /// comes from.
     ReadRules {
@@ -394,6 +400,7 @@ pub struct Desk<'a> {
     pub store: &'a dyn Store,
     pub surroundings: &'a dyn Surroundings,
     pub trials: &'a dyn Trials,
+    pub page_hosts: &'a dyn PageHosts,
     pub platform: Platform,
     /// The moment of the job, which decides about the mode.
     pub now: SystemTime,
@@ -415,6 +422,7 @@ impl<'a> Desk<'a> {
             titles: Some(self.ports.titles.access()),
             clipboard: self.clipboard,
             surroundings: self.surroundings,
+            page_hosts: self.page_hosts,
             platform: self.platform,
         }
     }
@@ -477,6 +485,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 source: Source::Unknown("the link came from the clipboard".to_owned()),
                 force: Force::default(),
                 clicked: true,
+                held: None,
             };
             Outcome::Routed(route(
                 arrival,
@@ -559,6 +568,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             desk.ports.launcher,
             desk.trials,
         )),
+        Job::LetPagesAsk(on) => Outcome::Done(let_pages_ask(on, desk)),
         Job::ReadRules { files, tool } => Outcome::RulesRead(read_rules(&files, tool, desk)),
         Job::WriteRules { path, rules, modes } => Outcome::RulesWritten(
             desk.files
@@ -566,6 +576,18 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .map_err(|error| format!("{} was not written: {error}.", path.display())),
         ),
     }
+}
+
+fn let_pages_ask(on: bool, desk: Desk<'_>) -> Result<(), String> {
+    if !on {
+        let removed = desk.page_hosts.remove();
+        return removed.map(drop).map_err(|error| error.to_string());
+    }
+    let browsers = desk.ports.catalog.browsers();
+    let browsers = browsers.map_err(|error| error.to_string())?;
+    // The diagnostics say which browser cannot, and why.
+    desk.page_hosts.set(&browsers);
+    Ok(())
 }
 
 fn read_rules(paths: &[PathBuf], tool: Option<Tool>, desk: Desk<'_>) -> Result<Import, String> {

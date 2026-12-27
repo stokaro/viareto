@@ -40,6 +40,9 @@ const INTERPRETERS: &[&str] = &["python", "perl", "ruby", "gjs", "bash", "dash",
 /// Programs that start every app of their kind.
 const SHARED: &[&str] = &["flatpak", "snap", "env"];
 
+/// Folders with the programs of many apps.
+const COMMON: &[&str] = &["bin", "sbin", "games", "libexec"];
+
 /// A process of this user.
 #[derive(Clone, Debug, Default)]
 pub struct Process {
@@ -50,6 +53,9 @@ pub struct Process {
     /// The arguments, with the name that the program was started by.
     pub arguments: Vec<String>,
     pub file: Option<PathBuf>,
+    /// Where the name that it was started with leads. A browser can have
+    /// several names for one start script.
+    pub origin: Option<PathBuf>,
     /// The last part of its control group, which desktops name after the app.
     pub group: String,
 }
@@ -85,7 +91,7 @@ impl Process {
         let status = fs::read_to_string(folder.join("stat")).unwrap_or_default();
         let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
         let uptime = fs::read_to_string("/proc/uptime").unwrap_or_default();
-        Some(Process {
+        let process = Process {
             parent: parent(&status).unwrap_or_default(),
             job: job(&status).unwrap_or_default(),
             age: age(&status, &uptime).unwrap_or_default(),
@@ -95,8 +101,11 @@ impl Process {
                 .filter(|argument| !argument.is_empty())
                 .collect(),
             file: fs::read_link(folder.join("exe")).ok(),
+            origin: None,
             group: last_group(&group),
-        })
+        };
+        let origin = process.programs().first().and_then(|path| real(path));
+        Some(Process { origin, ..process })
     }
 
     /// The names that the program is known by: the one it was started with
@@ -145,11 +154,40 @@ impl Process {
         })
     }
 
+    /// Whether this process was started by another name of the same file, which
+    /// is where the links of the name end.
+    pub fn is_from(&self, file: Option<&Path>) -> bool {
+        file.is_some_and(|file| {
+            let is_shared = file_name(file).is_some_and(|name| SHARED.contains(&name));
+            !is_shared && self.origin.as_deref() == Some(file)
+        })
+    }
+
+    /// Whether this process is the browser that `file` starts. Chrome, Edge and
+    /// Vivaldi replace their arguments with the name of their own file, so the
+    /// name in the entry is lost. The start script is in the same folder.
+    pub fn is_beside(&self, file: Option<&Path>) -> bool {
+        let folder = |path: Option<&Path>| {
+            let folder = path?.parent()?;
+            let is_common = file_name(folder).is_none_or(|name| COMMON.contains(&name));
+            (!is_common).then(|| folder.to_owned())
+        };
+        let own = folder(self.file.as_deref());
+        own.is_some() && own == folder(file)
+    }
+
     /// Whether the desktop started this process, or one that started it, for
     /// the app with this identity.
     pub fn is_in_group_of(&self, id: &str) -> bool {
         group_is_of(&self.group, id)
     }
+}
+
+/// The file that a whole path leads to.
+pub fn real(path: &Path) -> Option<PathBuf> {
+    path.has_root()
+        .then(|| fs::canonicalize(path).ok())
+        .flatten()
 }
 
 /// systemd names the group `app-<launcher>-<id>-<number>.scope` and writes a
@@ -247,6 +285,8 @@ struct Installed {
     id: String,
     entry: Entry,
     program: Option<PathBuf>,
+    /// Where the links of the program end.
+    file: Option<PathBuf>,
 }
 
 impl Installed {
@@ -267,14 +307,16 @@ impl Installed {
 /// The app of a process: the one whose program it is. Several entries can
 /// start one program, and the group says which of them it was.
 fn app_of<'a>(process: &Process, apps: &'a [Installed]) -> Option<&'a Installed> {
-    let own = || {
-        apps.iter()
-            .filter(|app| process.is_program(app.program.as_deref()))
+    let one_of = |is_own: &dyn Fn(&Installed) -> bool| {
+        let own = || apps.iter().filter(|app| is_own(app));
+        own()
+            .find(|app| process.is_in_group_of(&app.id))
+            .or_else(|| own().find(|app| !app.entry.no_display))
+            .or_else(|| own().next())
     };
-    own()
-        .find(|app| process.is_in_group_of(&app.id))
-        .or_else(|| own().find(|app| !app.entry.no_display))
-        .or_else(|| own().next())
+    one_of(&|app| process.is_program(app.program.as_deref()))
+        .or_else(|| one_of(&|app| process.is_from(app.file.as_deref())))
+        .or_else(|| one_of(&|app| app.is_browser() && process.is_beside(app.file.as_deref())))
 }
 
 /// Follows the way of the link back. `group` is the control group that the
@@ -352,10 +394,14 @@ impl System {
         self.entries()
             .into_iter()
             .filter(|(_, _, entry)| self.is_installed(entry))
-            .map(|(id, _, entry)| Installed {
-                id,
-                program: entry.exec.first().and_then(|name| self.program(name)),
-                entry,
+            .map(|(id, _, entry)| {
+                let program = entry.exec.first().and_then(|name| self.program(name));
+                Installed {
+                    id,
+                    file: program.as_deref().and_then(real),
+                    program,
+                    entry,
+                }
             })
             .collect()
     }
@@ -524,6 +570,7 @@ mod tests {
                 .exec
                 .first()
                 .map(|name| Path::new("/usr/bin").join(name)),
+            file: None,
             entry,
         }
     }
@@ -629,6 +676,71 @@ mod tests {
         assert_eq!(sender(50, "", vec![(50, mail)]), is("thunderbird"));
         let chat = process(1, "/usr/lib/slack/slack", "/usr/lib/slack/slack");
         assert_eq!(sender(50, "", vec![(50, chat)]), is("slack"));
+    }
+
+    /// `google-chrome` and `google-chrome-stable` lead to one script. The
+    /// entry has the second name, and a terminal can use the first.
+    #[test]
+    fn another_name_of_the_browser_is_the_browser() {
+        let script = Path::new("/opt/google/chrome/google-chrome");
+        let mut chrome = app("google-chrome", "/usr/bin/google-chrome-stable %U");
+        chrome.file = Some(script.to_owned());
+        let mut snap = app("firefox_firefox", "/snap/bin/firefox %u");
+        snap.file = Some("/usr/bin/snap".into());
+        let apps = [snap, chrome];
+        let found = |origin: &str| {
+            let name = "/usr/bin/google-chrome";
+            let mut process = process(1, "/opt/google/chrome/chrome", name);
+            process.origin = Some(origin.into());
+            app_of(&process, &apps).map(|app| app.id.as_str())
+        };
+        assert_eq!(
+            found("/opt/google/chrome/google-chrome"),
+            Some("google-chrome")
+        );
+        assert_eq!(found("/opt/other/google-chrome"), None);
+        assert_eq!(found("/usr/bin/snap"), None);
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("browser");
+        fs::write(&file, "").unwrap();
+        let name = folder.path().join("name");
+        std::os::unix::fs::symlink(&file, &name).unwrap();
+        assert_eq!(real(&name), Some(fs::canonicalize(&file).unwrap()));
+        assert_eq!(real(Path::new("browser")), None);
+    }
+
+    /// Recorded with Chrome 159 on Ubuntu 24.04, without a group of its own.
+    #[test]
+    fn a_browser_that_has_lost_its_name_is_found_by_its_folder() {
+        let entry = |id: &str, file: &str, is_hidden: bool| {
+            let mut app = with(id, "/usr/bin/google-chrome-stable %U", |entry| {
+                entry.mime_types.push(HTTPS.to_owned());
+                entry.no_display = is_hidden;
+            });
+            app.file = Some(file.into());
+            app
+        };
+        let script = "/opt/google/chrome/google-chrome";
+        let mut tool = app("tool", "/usr/bin/tool");
+        tool.file = Some("/opt/tool/start".into());
+        let apps = [
+            tool,
+            entry("com.google.Chrome", script, true),
+            entry("google-chrome", script, false),
+            entry("other", "/usr/bin/other", false),
+        ];
+        let found = |file: &str| {
+            let mut process = process(1, file, "");
+            process.arguments = vec![format!("{file} --no-first-run about:blank")];
+            app_of(&process, &apps).map(|app| app.id.as_str())
+        };
+        assert_eq!(found("/opt/google/chrome/chrome"), Some("google-chrome"));
+        assert_eq!(found("/opt/google/chrome-beta/chrome"), None);
+        // Many programs share a folder like that, and only a browser is known
+        // by its folder.
+        assert_eq!(found("/usr/bin/something"), None);
+        assert_eq!(found("/opt/tool/helper"), None);
     }
 
     #[test]

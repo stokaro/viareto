@@ -6,10 +6,11 @@ use serde_json::json;
 
 use super::*;
 use crate::event::{Event, Recorder};
+use crate::held::{Held, Verdict};
 use crate::modes::Mode;
 use crate::ports::fake::{FakeSystem, Launched, app, slack};
 use crate::ports::{ScriptError, ScriptInput, ScriptOutput, Utc};
-use crate::request::{Channel, Key, Keys, SourceApp};
+use crate::request::{Channel, Confidence, Key, Keys, SourceApp};
 use crate::rules::{Matcher, MatcherKind};
 use crate::target::ProfilesUnknown;
 
@@ -1237,4 +1238,88 @@ fn the_mode_decides_about_the_browsers_and_the_rules() {
     bench.settings.modes.clear();
     bench.decide(wiki);
     assert_eq!(in_mode(&bench), json!(null));
+}
+
+/// A click on a page of Chrome, with the answers that the page gets.
+fn on_page(link: &str) -> (Request, std::sync::mpsc::Receiver<Verdict>) {
+    let (say, answer) = std::sync::mpsc::channel();
+    let mut request = click(&[link]);
+    request.channel = Channel::Page;
+    request.source = Source::Known(SourceApp {
+        id: "chrome".into(),
+        name: "Chrome".to_owned(),
+        confidence: Confidence::Certain,
+    });
+    request.held = Some(Held::new("chrome".into(), None, move |verdict| {
+        let _ = say.send(verdict);
+    }));
+    (request, answer)
+}
+
+#[test]
+fn a_page_gets_its_link_when_it_belongs_there() {
+    let mut bench = Bench::new();
+    bench.rule("here", "here.example", Target::browser("chrome"));
+    bench.rule("there", "there.example", Target::browser("firefox"));
+    bench.rule(
+        "work",
+        "work.example",
+        Target::profile("chrome", "Profile 1"),
+    );
+    bench.settings.links.clean = true;
+
+    let (request, answer) = on_page("https://here.example/x?utm_source=a");
+    let report = bench.route(&request);
+    drop(request);
+    assert_eq!(report, Report::default());
+    let cleaned = Link::parse("https://here.example/x").unwrap();
+    assert_eq!(answer.recv(), Ok(Verdict::Stay(cleaned)));
+    assert_eq!(bench.system.opened(), []);
+    assert_eq!(bench.events().last().map(String::as_str), Some("stayed"));
+
+    // Nobody knows the profile of the page, and Chrome has two.
+    for link in ["https://there.example/", "https://work.example/"] {
+        let (request, answer) = on_page(link);
+        let report = bench.route(&request);
+        assert_eq!(report.opened.len(), 1);
+        drop(request);
+        assert_eq!(answer.recv(), Ok(Verdict::Leave), "{link}");
+    }
+    let opened: Vec<String> = bench
+        .system
+        .opened()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(opened, ["Firefox", "Chrome (Work)"]);
+}
+
+#[test]
+fn a_page_opens_what_nobody_else_can() {
+    let mut bench = Bench::new();
+    bench.rule("there", "there.example", Target::browser("firefox"));
+    bench.settings.primary = Some(Target::browser("chrome"));
+    bench.system.broken.borrow_mut().push("firefox".into());
+    // The place that stands in is the browser of the page.
+    let (request, answer) = on_page("https://there.example/");
+    let report = bench.route(&request);
+    let link = Link::parse("https://there.example/").unwrap();
+    assert_eq!(answer.recv(), Ok(Verdict::Stay(link.clone())));
+    assert_eq!((report.opened.len(), report.lost.len()), (0, 0));
+
+    // Without the page, a link never goes back to its sender.
+    let (mut request, _) = on_page("https://there.example/");
+    request.held = None;
+    bench.system.broken.borrow_mut().clear();
+    bench.settings.rules[0].target = Target::browser("chrome");
+    assert!(bench.route(&request).question.is_some());
+
+    bench.settings.primary = Some(Target::Prompt);
+    bench.settings.rules.clear();
+    let (request, answer) = on_page("https://there.example/");
+    let question = bench.route(&request).question.unwrap();
+    drop(request);
+    assert!(answer.try_recv().is_err(), "the page waits");
+    question.stay();
+    assert_eq!(answer.recv(), Ok(Verdict::Stay(link)));
 }

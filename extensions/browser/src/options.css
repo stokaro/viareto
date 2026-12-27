@@ -1,0 +1,50 @@
+body {
+  font: message-box;
+  font-size: 1rem;
+  line-height: 1.5;
+  margin: 2rem auto;
+  max-width: 40rem;
+  padding: 0 1rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin-top: 2rem;
+}
+
+input,
+button {
+  font: inherit;
+}
+
+form {
+  align-items: baseline;
+  display: flex;
+  gap: 0.5rem;
+}
+
+input {
+  flex: 1;
+}
+
+#sites,
+#proposed {
+  list-style: none;
+  padding: 0;
+}
+
+#sites li {
+  align-items: baseline;
+  display: flex;
+  justify-content: space-between;
+  padding: 0.25rem 0;
+}
+
+#problem:empty,
+#state:empty {
+  display: none;
+}

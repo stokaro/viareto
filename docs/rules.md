@@ -65,9 +65,9 @@ Viareto knows the keys at the moment when it gets the link, not at the moment of
 
 ### The way a link came
 
-`channel` is one of `click`, `file`, `handoff`, `airdrop`, `share`, `services`, `clipboard`, `extension`, `url-scheme`, `automation` and `command-line`. The editor offers those that the system has: `handoff`, `airdrop`, `services` and `automation` are on macOS only, and `share` is not on Windows.
+`channel` is one of `click`, `file`, `handoff`, `airdrop`, `share`, `services`, `clipboard`, `extension`, `page`, `url-scheme`, `automation` and `command-line`. The editor offers those that the system has: `handoff`, `airdrop`, `services` and `automation` are on macOS only, and `share` is not on Windows.
 
-A link from AirDrop, from Handoff or from the clipboard has no source app, so a rule that needs one of these channels and an app matches nothing. For a link from the Services menu the app in front is a guess.
+`page` is a link that was [clicked on a page](browser-extension.md#links-that-are-clicked-on-a-page) of a browser with the extension. A link from AirDrop, from Handoff or from the clipboard has no source app, so a rule that needs one of these channels and an app matches nothing. For a link from the Services menu the app in front is a guess.
 
 ### The title of the window
 
@@ -174,7 +174,7 @@ To add a service, add an entry to the table with a source for every form, and it
 
 ## Links do not go in circles
 
-A link never goes back to the app it came from. A rule whose destination is the sender is passed over. When the sender is the primary browser, the picker asks. For a browser this only holds when the system is certain about the sender. Viareto and other link routers are never offered as a destination. A rule that names one anyway, because the user picked it as an app or edited the file, is refused like a destination that is not installed: the link opens in the primary browser with a message.
+A link never goes back to the app it came from. A link from a page is the exception: when it belongs in the browser of the page, it opens in its tab. A rule whose destination is the sender is passed over. When the sender is the primary browser, the picker asks. For a browser this only holds when the system is certain about the sender. Viareto and other link routers are never offered as a destination. A rule that names one anyway, because the user picked it as an app or edited the file, is refused like a destination that is not installed: the link opens in the primary browser with a message.
 
 ## Rules that do not do what they should
 

@@ -5,8 +5,9 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal as _, Write as _};
 
 use serde_json::json;
-use viareto_core::ports::{PortError, Record, Store as _};
+use viareto_core::ports::{PageHosts as _, PortError, Record, Store as _};
 use viareto_core::settings::{self, FileState, Settings, SettingsFile};
+use viareto_system::Hosts;
 use viareto_system::handover;
 use viareto_system::store::FileStore;
 
@@ -173,7 +174,9 @@ pub fn reset(arguments: &Parsed) -> Outcome {
             return Err(failed("nothing was deleted"));
         }
     }
-    let removed = store.remove_all().map_err(failed)?;
+    let mut removed = store.remove_all().map_err(failed)?;
+    let program = std::env::current_exe().map_err(failed)?;
+    removed.extend(Hosts::new(&program).remove().map_err(failed)?);
     announce();
     if arguments.has("--json") {
         return Ok(pretty(&json!({
