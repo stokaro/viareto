@@ -970,6 +970,7 @@ mod tests {
         let ask = Ask::Link {
             link: "https://a.example/".to_owned(),
             install: "one".to_owned(),
+            until: 0,
         };
         let nobody = Source::Unknown("nobody".to_owned());
         let asked = Question::new(ask.clone(), nobody);

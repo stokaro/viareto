@@ -6,7 +6,7 @@
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -141,6 +141,9 @@ pub enum Ask {
         /// The number of the installation in the profile, which it made up.
         #[serde(default)]
         install: String,
+        /// When the page gives up and opens its link itself, in milliseconds
+        /// since 1970.
+        until: u64,
     },
     /// This link came from outside of a page and stays.
     Arrived {
@@ -150,6 +153,22 @@ pub enum Ask {
     },
     /// Which sites do the rules send elsewhere?
     Sites,
+}
+
+/// An answer needs this long at most to reach the page.
+const WAY_BACK: Duration = Duration::from_millis(300);
+
+impl Ask {
+    /// How long an answer can take, or nothing when it would come too late.
+    /// Then nobody may open the link, because the page does it itself.
+    pub fn time_left(&self, now: SystemTime) -> Option<Duration> {
+        let Ask::Link { until, .. } = self else {
+            return Some(Duration::MAX);
+        };
+        let until = UNIX_EPOCH.checked_add(Duration::from_millis(*until))?;
+        let left = until.duration_since(now).ok()?;
+        left.checked_sub(WAY_BACK).filter(|left| !left.is_zero())
+    }
 }
 
 /// What the extension gets.
@@ -322,13 +341,19 @@ mod tests {
 
     #[test]
     fn the_messages_have_the_form_that_the_extension_knows() {
-        let ask: Ask =
-            serde_json::from_str(r#"{ "ask": "link", "link": "https://a.example/" }"#).unwrap();
+        let ask = r#"{ "ask": "link", "link": "https://a.example/", "until": 5000 }"#;
+        let ask: Ask = serde_json::from_str(ask).unwrap();
         let expected = Ask::Link {
             link: "https://a.example/".to_owned(),
             install: String::new(),
+            until: 5000,
         };
         assert_eq!(ask, expected);
+        let at = |time| UNIX_EPOCH + Duration::from_millis(time);
+        assert_eq!(ask.time_left(at(3000)), Some(Duration::from_millis(1700)));
+        for late in [4700, 5000, 9000] {
+            assert_eq!(ask.time_left(at(late)), None, "{late}");
+        }
         let ask: Ask = serde_json::from_str(r#"{ "ask": "sites" }"#).unwrap();
         assert_eq!(ask, Ask::Sites);
         assert!(serde_json::from_str::<Ask>(r#"{ "ask": "other" }"#).is_err());

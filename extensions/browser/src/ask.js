@@ -55,7 +55,11 @@ export function call(message, connect = (name) => chrome.runtime.connectNative(n
  * null when it keeps what it has.
  */
 export async function ask(link) {
-  const answer = await call({ ask: "link", link, install: await install() });
+  const id = await install();
+  // The program can start late. When the page has given up, it opens its link
+  // itself, and nobody else may.
+  const until = Date.now() + PATIENCE;
+  const answer = await call({ ask: "link", link, install: id, until });
   switch (answer.answer) {
     case "leave":
       return null;

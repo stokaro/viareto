@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{LazyLock, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use viareto_core::held::{Ask, Held, Reply, Sent, Verdict};
 use viareto_core::link::Link;
@@ -17,8 +17,8 @@ use viareto_system::handover::{Asker, Question};
 use crate::app::Message;
 use crate::work::Arrival;
 
-/// After this time the page hears that it has to wait for the user. It opens
-/// its link after two seconds without a word.
+/// After this time the page hears that it has to wait for the user. Without a
+/// word it opens its link itself.
 const A_MOMENT: Duration = Duration::from_millis(800);
 
 /// What is known about the pages, for every thread.
@@ -70,7 +70,7 @@ impl Pages {
             });
         };
         let (text, install, is_arrival) = match &question.ask {
-            Ask::Link { link, install } => (link, install, false),
+            Ask::Link { link, install, .. } => (link, install, false),
             Ask::Arrived { link, install } => (link, install, true),
             Ask::Sites => return failed("viareto-cli knows the sites"),
         };
@@ -86,6 +86,9 @@ impl Pages {
         if self.has_sent(&browser.id, &link, install) || is_arrival {
             return asker.say(&stay);
         }
+        let Some(left) = question.ask.time_left(SystemTime::now()) else {
+            return asker.say(&stay);
+        };
         let (say, verdict) = channel();
         let held = Held::new(
             browser.id.clone(),
@@ -99,7 +102,7 @@ impl Pages {
         if inbox.send(Message::Arrived(arrival)).is_err() {
             return failed("Viareto is ending");
         }
-        let verdict = match verdict.recv_timeout(A_MOMENT) {
+        let verdict = match verdict.recv_timeout(A_MOMENT.min(left)) {
             Err(RecvTimeoutError::Timeout) => {
                 asker.say(&Reply::Wait);
                 verdict.recv().ok()

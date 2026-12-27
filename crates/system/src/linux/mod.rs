@@ -640,8 +640,12 @@ impl Session for System {
                 .find(|(found, _, _)| id == &AppId::new(found.as_str()))
                 .is_some_and(|(id, _, entry)| {
                     let program = entry.exec.first().and_then(|name| self.program(name));
+                    let file = program.as_deref().and_then(source::real);
                     processes.iter().any(|process| {
-                        process.is_in_group_of(id) || process.is_program(program.as_deref())
+                        process.is_in_group_of(id)
+                            || process.is_program(program.as_deref())
+                            || process.is_from(file.as_deref())
+                            || process.is_beside(file.as_deref())
                     })
                 })
         };
