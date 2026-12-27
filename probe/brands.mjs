@@ -1,7 +1,7 @@
 // The extension in the browsers of several makers, on a disposable machine of GitHub Actions. It is loaded over the DevTools pipe,
 // because Google Chrome does not take --load-extension. A click on a page belongs in Firefox, another one stays.
 import { spawn, execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, writeFile, stat } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, writeFile, stat } from "node:fs/promises";
 import http from "node:http"; import { homedir, tmpdir } from "node:os"; import { join, resolve } from "node:path"; import { setTimeout as sleep } from "node:timers/promises";
 if (!process.env.GITHUB_ACTIONS) process.exit(1);
 const root = resolve("."); const { Chromium } = await import("file://" + join(root, "extensions/browser/tests/ways/chromium.mjs").replaceAll("\\", "/")); const { soon } = await import("file://" + join(root, "extensions/browser/tests/ways/connection.mjs").replaceAll("\\", "/"));
@@ -19,13 +19,13 @@ const rule = (n, type, value, browser) => ({ id: n, name: n, matchers: [{ type, 
 const pf = "C:\\Program Files", la = process.env.LOCALAPPDATA;
 const makers = win ? [["Chrome", `${pf}\\Google\\Chrome\\Application\\chrome.exe`], ["Edge", `${pf} (x86)\\Microsoft\\Edge\\Application\\msedge.exe`], ["Brave", `${la}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`], ["Vivaldi", `${la}\\Vivaldi\\Application\\vivaldi.exe`]]
   : mac ? [["Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "Google/Chrome"], ["Edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Microsoft Edge"], ["Brave", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "BraveSoftware/Brave-Browser"], ["Vivaldi", "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi", "Vivaldi"]]
-  : [["Chrome", "/usr/bin/google-chrome", "google-chrome"], ["Edge", "/usr/bin/microsoft-edge", "microsoft-edge"], ["Brave", "/usr/bin/brave-browser", "BraveSoftware/Brave-Browser"], ["Vivaldi", "/usr/bin/vivaldi", "vivaldi"], ["Chrome", "/usr/bin/google-chrome-stable", "google-chrome"], ["Vivaldi", "/usr/bin/vivaldi-stable", "vivaldi"]];
+  : [["Chrome", "/usr/bin/google-chrome-stable", "google-chrome"], ["Edge", "/usr/bin/microsoft-edge", "microsoft-edge"], ["Brave", "/usr/bin/brave-browser", "BraveSoftware/Brave-Browser"], ["Vivaldi", "/usr/bin/vivaldi", "vivaldi"]];
 const limit = (work, ms, what) => Promise.race([work, sleep(ms).then(() => { throw new Error(`${what} takes too long`); })]);
 const temp = await mkdtemp(join(tmpdir(), "brands-")); const extension = join(temp, "extension"); await cp(join(root, "extensions/browser"), extension, { recursive: true });
 const manifest = JSON.parse(await readFile(join(root, "extensions/browser/manifest.json"), "utf8")); manifest.host_permissions = ["*://*.localhost/*"]; manifest.permissions.push("nativeMessaging"); delete manifest.optional_permissions; await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
 const settings = (own) => JSON.stringify({ schema_version: 2, primary: { type: "browser", browser: own }, links: { on_pages: true, expand: false }, picker: { skip_when_locked: false }, rules: [rule("stay", "contains", "/stay", own), rule("listed", "hostname", "localhost", firefox.id)] });
 // The window of Vivaldi is a page of its own, which has to stay.
-const real = globalThis.fetch; globalThis.fetch = async (url, options) => { const answer = await real(url, options); if (!String(url).endsWith("/json/list")) return answer; const all = await answer.json(); return { json: async () => all.filter((t) => !/^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli|^chrome:\/\/vivaldi-webui|^devtools:/.test(t.url)) }; };
+const real = globalThis.fetch; globalThis.fetch = async (url, options) => { const answer = await real(url, options); if (os === "linux" || !String(url).endsWith("/json/list")) return answer; const all = await answer.json(); return { json: async () => all.filter((t) => !/^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli|^chrome:\/\/vivaldi-webui|^devtools:/.test(t.url)) }; };
 let running;
 for (const [name, program, folder] of makers) {
   console.log(`\n== ${name} ${program}`); if (!(await stat(program).catch(() => null))) { console.log("  not there:", program); continue; }
@@ -33,8 +33,10 @@ for (const [name, program, folder] of makers) {
   await writeFile(join(data, "settings.json"), settings(own.id)); running?.kill(); await sleep(1500); running = spawn(app, [], { stdio: "ignore" }); await sleep(6000);
   try { console.log("  " + execFileSync(cli, ["doctor", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter((l) => /can ask|cannot ask/.test(l)).join("")); } catch (e) { console.log("  " + String(e.stdout ?? e).split("\n").filter((l) => /can ask|cannot ask|Error/.test(l)).join("")); }
   const profile = join(temp, name); await mkdir(profile, { recursive: true });
-  if (folder) { const from = join(homedir(), mac ? "Library/Application Support" : ".config", folder, "NativeMessagingHosts"); const is = await stat(join(from, "com.stokaro.viareto.json")).catch(() => null); console.log(`  the file is ${is ? "" : "NOT "}in ${folder}/NativeMessagingHosts`); await cp(from, join(profile, "NativeMessagingHosts"), { recursive: true }).catch(() => {}); }
-  const browser = new Chromium(); const args = [`--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=9333", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", ...(os === "linux" ? ["--no-sandbox"] : []), "about:blank"];
+  if (folder) { const from = join(homedir(), mac ? "Library/Application Support" : ".config", folder, "NativeMessagingHosts"); const is = await stat(join(from, "com.stokaro.viareto.json")).catch(() => null); console.log(`  the file is ${is ? "" : "NOT "}in ${folder}/NativeMessagingHosts`); await cp(from, join(profile, "NativeMessagingHosts"), { recursive: true }).catch(() => {}); 
+    if (os === "linux") { const w = join(temp, "wrapper"); await writeFile(w, `#!/bin/bash\n{ echo "--- $1"; p=$PPID; for i in 1 2 3 4 5 6; do [ "$p" -gt 1 ] || break; echo "$p exe=$(readlink /proc/$p/exe) comm=$(cat /proc/$p/comm) args=$(tr '\\0' '|' < /proc/$p/cmdline | cut -c1-160)"; p=$(awk '/^PPid/{print $2}' /proc/$p/status); done; env | grep -E "^(XDG|PATH|HOME|CHROME)" ; } >> ${join(temp, "chain")} 2>&1\nexec ${cli} "$@"\n`); await chmod(w, 0o755); const f = join(profile, "NativeMessagingHosts/com.stokaro.viareto.json"); const m = JSON.parse(await readFile(f, "utf8")); m.path = w; await writeFile(f, JSON.stringify(m)); } }
+  const browser = new Chromium(); if (name === "Vivaldi" && os !== "linux") browser.only = async function (address, title = "links") { const made = await (await real(`http://127.0.0.1:9333/json/new?${address}`, { method: "PUT" })).json(); this.page?.socket.close(); const { Connection } = await import("file://" + join(root, "extensions/browser/tests/ways/connection.mjs").replaceAll("\\", "/")); this.page = await soon(() => Connection.open(made.webSocketDebuggerUrl)); await soon(async () => { if ((await this.run("document.title")) !== title) throw new Error("the page is not there"); }); await sleep(1500); await this.run("addEventListener('pointerdown', () => (window.hasClick = true), true)"); };
+  const args = [`--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=9333", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", ...(os === "linux" ? ["--no-sandbox"] : []), "about:blank"];
   browser.command = [program, args, {}]; browser.process = spawn(program, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   const [to, from] = [browser.process.stdio[3], browser.process.stdio[4]]; let text = ""; const answers = []; from.on("data", (d) => { text += d; let at; while ((at = text.indexOf("\0")) >= 0) { answers.push(JSON.parse(text.slice(0, at))); text = text.slice(at + 1); } }); to.on("error", () => {}); from.on("error", () => {});
   try {
@@ -50,6 +52,7 @@ for (const [name, program, folder] of makers) {
       console.log(`  ${right ? "ok  " : "FAIL"} ${link}${options ? " with the middle button" : ""} after ${took} ms: ${JSON.stringify(got)}; tabs ${JSON.stringify(tabs)}`);
     }
   } catch (e) { console.log("  failed:", e.message); try { console.log("  targets:", JSON.stringify((await (await real("http://127.0.0.1:9333/json/list")).json()).map((t) => [t.type, t.url.slice(0, 90)]))); } catch {} }
+  if (os === "linux") { const t = await readFile(join(temp, "chain"), "utf8").catch(() => "none"); console.log(t.split("--- ")[1]?.split("\n").map((l) => "  chain " + l).join("\n")); await writeFile(join(temp, "chain"), ""); }
   browser.process.kill(); await sleep(2500);
 }
 running?.kill(); process.exit(0);
