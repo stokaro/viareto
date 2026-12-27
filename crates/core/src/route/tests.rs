@@ -886,6 +886,45 @@ fn a_link_opens_in_a_container_or_in_the_profile_around_it() {
 }
 
 #[test]
+fn a_profile_of_safari_that_does_not_open_leaves_safari() {
+    use crate::ports::Catalog as _;
+
+    let mut bench = Bench::new();
+    let names = vec![
+        profile("DefaultProfile", "Personal"),
+        profile("Work", "Work"),
+    ];
+    *bench.system.menu.borrow_mut() = (names, true);
+    bench.system.use_menus().unwrap();
+    bench.rule("work", "work.example", Target::profile("safari", "Work"));
+    bench.rule("quiet", "quiet.example", Target::private("safari"));
+    let report = bench.route(&click(&[
+        "https://work.example/1",
+        "https://quiet.example/1",
+    ]));
+    assert_eq!(report.notices, [""; 0]);
+    bench.system.no_menu.set(true);
+    let report = bench.route(&click(&["https://work.example/2"]));
+    assert_eq!(
+        report.notices,
+        [
+            "Safari (Work) cannot be used: its menu does not answer. The link opens in Safari instead."
+        ]
+    );
+    // Nobody wants a private link in an ordinary window of the same browser.
+    let report = bench.route(&click(&["https://quiet.example/2"]));
+    assert_ne!(report.opened[0].name, "Safari");
+    assert_eq!(report.opened.len(), 1);
+    let opened = bench.system.opened();
+    let names: Vec<&str> = opened.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names[..3],
+        ["Safari (Work)", "Safari (private window)", "Safari"]
+    );
+    assert_eq!(names.len(), 4);
+}
+
+#[test]
 fn a_link_does_not_go_back_to_the_app_that_sent_it() {
     let mut bench = Bench::new();
     bench.system.apps.borrow_mut().push(app("chat", "Chat"));

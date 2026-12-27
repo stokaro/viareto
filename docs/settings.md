@@ -20,6 +20,8 @@ With `links.extension`, each installed browser gets a file that names `viareto-c
 
 `viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, `browsers.json` among them, and so does their folder. The files of an application that runs stay until it ends.
 
+`safari.json` is beside the history on a Mac whose user has asked for the profiles of Safari. It has their names, because Safari shows them only while it runs. Without the file Viareto does not touch the menu of Safari.
+
 `crash.json` is beside the history when Viareto has made a mistake. It is a [note for a report](privacy.md#a-crash) and has no link in it.
 
 `memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and for http and https whether Viareto had the links when it looked last and which browser had them before. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
@@ -212,7 +214,7 @@ Every browser opens links. For profiles, private windows and new windows Viareto
 | Field | Value |
 | --- | --- |
 | `key` | The name of the entry. An entry with the name of one in Viareto's list replaces it as a whole, on every system |
-| `family` | `chromium` or `firefox`. `safari` and `other` have no profiles and no private window |
+| `family` | `chromium` or `firefox`. `safari` and `other` have no profiles and no private window. The [profiles of Safari itself](interface.md#profiles-of-safari) come from its menu |
 | `macos`, `windows`, `linux` | The identities of the browser on each system, as `viareto-cli browsers` prints them. On Windows leave out the part that an installation adds, such as `-F0DC299D809B9700` |
 | `programs` | Only for Windows, and only when two browsers register under one name: the file names of the program, such as `zen.exe` |
 | `second-start` | Only for Windows: the exit status with which the program ends when the browser runs already and got the link from it. Leave it out when that is 0. Without it, a link for a browser that says 1 there opens a second time in the default browser |

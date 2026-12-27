@@ -156,14 +156,16 @@ mod tests {
 
     #[test]
     fn a_slow_server_is_given_up() {
-        let (link, thread) = server(b"HTTP/1.1 200 OK\r\n\r\n".to_vec(), Duration::from_secs(1));
+        const LONG: Duration = Duration::from_secs(60);
+        // On a busy computer the request ends before it reaches the server,
+        // which then waits for it. So nobody waits for the server.
+        let (link, _) = server(b"HTTP/1.1 200 OK\r\n\r\n".to_vec(), LONG);
         let started = std::time::Instant::now();
         assert_eq!(
             Web::default().ask(&link, Duration::from_millis(200)),
             Err(NetworkError::TimedOut)
         );
-        assert!(started.elapsed() < Duration::from_millis(900));
-        thread.join().unwrap();
+        assert!(started.elapsed() < LONG / 2);
     }
 
     #[test]

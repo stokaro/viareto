@@ -205,6 +205,19 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "browsers.safari-profiles",
+        area: Area::Browsers,
+        title: "Open links in profiles and private windows of Safari",
+        reference: "A profile of Safari and its private window are destinations like those of other browsers. A link opens in a tab of a window of the profile, or in a new window. Viareto uses the menu of Safari for that, after the user has asked for it and macOS has allowed it. When a step fails before Safari has the link, it opens in Safari without the profile, with a message.",
+        platforms: [
+            built(
+                "The accessibility interface; the identifiers of Safari's menu are the same in every language, and a new version of Safari can change them. An edition in the App Sandbox cannot do it",
+            ),
+            unavailable("There is no Safari"),
+            unavailable("There is no Safari"),
+        ],
+    },
+    Feature {
         key: "rules.checks",
         area: Area::Rules,
         title: "Find rules that do not do what they should",
@@ -1014,7 +1027,8 @@ mod tests {
         assert_eq!(feature::problem(BEYOND), None);
         for own in BEYOND {
             assert!(FEATURES.iter().all(|record| record.key != own.key));
-            assert!(is_built(own.key, Platform::Linux), "{}", own.key);
+            let is_somewhere = Platform::ALL.into_iter().any(|one| is_built(own.key, one));
+            assert!(is_somewhere, "{}", own.key);
         }
     }
 

@@ -37,6 +37,8 @@ mod programs;
 #[cfg(any(test, windows))]
 mod registered;
 mod role;
+#[cfg(any(test, target_os = "macos"))]
+mod safari;
 pub mod store;
 mod surroundings;
 #[cfg(any(test, windows, target_os = "macos"))]

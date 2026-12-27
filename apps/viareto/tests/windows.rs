@@ -33,9 +33,12 @@ mod mac {
     use viareto_core::feature::Platform;
     use viareto_core::import::{Setup, Tool};
     use viareto_core::memory::Memory;
-    use viareto_core::ports::fake::{FakeCalendar, FakeFolder, FakeStore, FakeSystem, app, slack};
+    use viareto_core::ports::fake::{
+        FakeCalendar, FakeFolder, FakeStore, FakeSystem, app, profile, slack,
+    };
     use viareto_core::ports::{
-        Availability, Calendar as _, DefaultBrowser, Record, ScriptEngine as _, Store as _, Utc,
+        Availability, Calendar as _, DefaultBrowser, Record, ScriptEngine as _, Store as _,
+        TitleAccess, Utc,
     };
     use viareto_core::request::Keys;
     use viareto_core::rules::{Join, Matcher, MatcherKind, Rule, SourceMatch};
@@ -1339,6 +1342,11 @@ mod mac {
         });
         bench.system.browsers.borrow_mut()[0].profiles_unknown =
             Some(ProfilesUnknown::NotPermitted);
+        for safari in bench.system.browsers.borrow_mut().iter_mut().skip(2) {
+            safari.profiles_unknown = Some(ProfilesUnknown::MenuUnused);
+        }
+        let page = "System & App Protection Override";
+        bench.system.titles.set(TitleAccess::Asks(page));
         add_services(&bench.system);
         bench.open();
         bench.page("browsers");
@@ -1363,6 +1371,16 @@ mod mac {
                 }
             }
         }
+
+        // The user has allowed it, and Safari has shown its menu.
+        let names = [("DefaultProfile", "Personal"), ("Family", "Family")];
+        let names = names.map(|(id, name)| profile(id, name));
+        *bench.system.menu.borrow_mut() = (names.to_vec(), true);
+        bench.system.titles.set(TitleAccess::Open);
+        bench.page("browsers");
+        bench.press("use-menus");
+        bench.go();
+        shoot(bench, SETTINGS, &folder.join("settings"), "browsers-safari");
 
         let policies = br#"{"Organization": "Example Corp",
             "Settings": {"links": {"open_protected": true, "expand": false}},

@@ -1625,8 +1625,9 @@ impl Router<'_> {
             Destination::Place { place } => Some(place),
             _ => None,
         };
-        // The profile around a container opens links all the same.
-        let around = failed.and_then(Place::in_container).map(|(_, place)| place);
+        // The profile around a container opens links all the same, and Safari
+        // does without a profile.
+        let around = failed.and_then(Place::around);
         let is_last = around.is_none();
         let destination = around
             .or_else(|| {

@@ -23,6 +23,7 @@ Other things leave your computer only because you ask for them:
 | The last 100 links | `history.json`, only while "Keep a history of opened links" is on. Links in private windows are left out | With "Clear History…" or "Delete Everything" |
 | The last choice for a site | `memory.json`, only while "Mark the last choice for a site" is on | When you turn it off, or with the history |
 | Links that wait for your answer | `waiting.json` | When you have answered |
+| The names of the profiles in the menu of Safari | `safari.json`, only on macOS and only after "Use the Menu of Safari…" on the page Browsers | With "Delete Everything" |
 | A note about a crash | `crash.json`, see below | With "Delete Everything" |
 
 On macOS and Linux only your account can read these files. The log shows links while its window is open and is never written to a file.

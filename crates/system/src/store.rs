@@ -105,9 +105,12 @@ impl FileStore {
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
             Record::Settings | Record::Browsers | Record::Managed => &self.settings,
-            Record::History | Record::Memory | Record::Waiting | Record::Shared | Record::Crash => {
-                &self.state
-            }
+            Record::History
+            | Record::Memory
+            | Record::Waiting
+            | Record::Shared
+            | Record::Crash
+            | Record::Safari => &self.state,
         };
         folder.join(record.file_name())
     }
@@ -598,6 +601,7 @@ mod tests {
             "run",
             "run/links.lock",
             "run/links.sock",
+            "safari.json",
             "settings.json",
             "settings.json.before-1",
             "settings.json.damaged-1",

@@ -552,6 +552,14 @@ pub enum ProfilesUnknown {
     /// allows it.
     NotPermitted,
     Unreadable,
+    /// The browser shows its profiles only in its menu, and the user has not
+    /// said that Viareto shall use that.
+    MenuUnused,
+    /// The user has said it, and the system does not let Viareto use the menu.
+    MenuNotPermitted,
+    /// The browser has not run since then, and only shows its menu while it
+    /// runs.
+    MenuNotSeen,
 }
 
 impl Browser {
