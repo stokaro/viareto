@@ -506,6 +506,50 @@ fn the_menu_marks_the_profiles_unless_the_user_turns_it_off() {
 }
 
 #[test]
+fn a_container_is_a_place_with_the_color_of_its_tabs() {
+    use viareto_core::ports::fake::{container, profile};
+
+    let prepare = |system: &FakeSystem| {
+        system.browsers.borrow_mut()[0].profiles = vec![
+            profile("Profiles/a", "default"),
+            container("Profiles/a", 2, "Work", "orange"),
+        ];
+    };
+    let mut bench = Bench::started(Platform::Macos, true, prepare, |settings| {
+        settings.primary = Some(Target::Prompt);
+    });
+    bench.click(&["https://a.example/"]);
+    let key = "profile:firefox:Profiles/a#container=2";
+    let entries = &bench.picker().entries;
+    let entry = entries.iter().find(|entry| entry.key == key.into());
+    let entry = entry.expect("the container is in the picker");
+    assert_eq!(
+        (entry.name.as_str(), entry.detail.as_deref()),
+        ("Work", Some("Firefox"))
+    );
+    let orange = viareto_ui_model::Badge::Colored("W".into(), [0xff, 0x9f, 0x00]);
+    assert_eq!(entry.badge, Some(orange));
+    bench.choose(key);
+    assert_eq!(
+        bench.opened(),
+        [to("Firefox (Work)", &["https://a.example/"])]
+    );
+}
+
+#[test]
+fn the_settings_say_how_containers_get_into_the_list() {
+    let prepare = |system: &FakeSystem| {
+        system.browsers.borrow_mut()[0].closed_containers = true;
+    };
+    let mut bench = Bench::started(Platform::Macos, true, prepare, |_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let has_note = |bench: &Bench| find_row(bench.form(), "containers").is_some();
+    assert!(!has_note(&bench));
+    bench.set("answer-extension", Change::Switched(true));
+    assert!(has_note(&bench));
+}
+
+#[test]
 fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
     use viareto_core::target::ProfilesUnknown;
 
@@ -879,9 +923,14 @@ fn on_page(link: &str) -> (Message, std::sync::mpsc::Receiver<held::Verdict>) {
         }),
         force: Force::default(),
         clicked: true,
-        held: Some(held::Held::new("firefox".into(), None, move |verdict| {
-            let _ = say.send(verdict);
-        })),
+        held: Some(held::Held::new(
+            "firefox".into(),
+            None,
+            None,
+            move |verdict| {
+                let _ = say.send(verdict);
+            },
+        )),
     };
     (Message::Arrived(arrival), answer)
 }
@@ -889,7 +938,7 @@ fn on_page(link: &str) -> (Message, std::sync::mpsc::Receiver<held::Verdict>) {
 #[test]
 fn a_page_waits_for_the_choice_of_the_user() {
     let mut bench = Bench::asking();
-    bench.app.change(|settings| settings.links.on_pages = true);
+    bench.app.change(|settings| settings.links.extension = true);
     bench.click(&[]);
     assert_eq!(bench.system.page_hosts.borrow().len(), 3);
     let link = "https://a.example/";
@@ -912,7 +961,9 @@ fn a_page_waits_for_the_choice_of_the_user() {
     assert_eq!(bench.opened(), [to("Safari", &[link])]);
 
     // The extension does not know at once that the option is off.
-    bench.app.change(|settings| settings.links.on_pages = false);
+    bench
+        .app
+        .change(|settings| settings.links.extension = false);
     let (message, answer) = on_page(link);
     bench.send(message);
     assert_eq!(answer.recv(), Ok(stay));

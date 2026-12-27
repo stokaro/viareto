@@ -2,12 +2,13 @@
 //! on every platform.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use viareto_core::browsers::{self, Known};
 use viareto_core::feature::Platform;
 use viareto_core::target::{AppId, Browser, Capabilities};
 
+use crate::hosts::Hosts;
 use crate::profiles::{self, DataFolder, Installed};
 
 /// An app that handles web links, as the system describes it.
@@ -63,6 +64,7 @@ pub fn list(
                 profiles: profiles.list,
                 data: profiles.data.as_ref().map(|folder| folder.inside.clone()),
                 profiles_unknown: profiles.unknown,
+                closed_containers: false,
             };
             let installed = Installed {
                 program: found.program,
@@ -72,6 +74,8 @@ pub fn list(
         })
         .unzip();
     profiles::separate(&mut listed, &installed);
+    let hosts = Hosts::new(Path::new(""));
+    profiles::add_containers(&mut listed, &installed, &|browser| hosts.is_there(browser));
     listed.sort_by_cached_key(|browser| (browser.name.to_lowercase(), browser.id.to_string()));
     listed
 }
@@ -79,7 +83,6 @@ pub fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
     use viareto_core::target::Family;
 
     fn found(id: &str, name: &str, is_browser: bool) -> Found {

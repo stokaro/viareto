@@ -1,6 +1,6 @@
 use super::*;
 use crate::browsers::{EntryName, Origin};
-use crate::ports::fake::{FakeSystem, app, browser, profile};
+use crate::ports::fake::{FakeSystem, app, browser, container, profile};
 use crate::rules::file;
 use crate::target::Family;
 
@@ -20,7 +20,10 @@ fn system() -> FakeSystem {
     let mut firefox = browser("org.mozilla.firefox", "Firefox", Family::Firefox);
     firefox.entry = known("firefox");
     firefox.data = Some("/Users/me/Library/Application Support/Firefox".into());
-    firefox.profiles = vec![profile("Profiles/a.work", "Work")];
+    firefox.profiles = vec![
+        profile("Profiles/a.work", "Work"),
+        container("Profiles/a.work", 7, "Banking", "green"),
+    ];
     let safari = browser("com.apple.Safari", "Safari", Family::Safari);
     // Nobody has started it yet.
     let edge = browser("com.microsoft.edgemac", "Microsoft Edge", Family::Chromium);
@@ -199,15 +202,15 @@ fn the_settings_of_browsers_are_read() {
             "+ domain a.example -> com.google.Chrome/Profile 1",
             "+ from com.tinyspeck.slackmacgap -> private org.mozilla.firefox",
             r"+ regex (?i)^b\.example(?::\d+)?/x/[^/?#]*(?:\?[^#]*)?(?:#.*)?$ -> ask",
+            "+ hostname c.example -> org.mozilla.firefox/Profiles/a.work#container=7",
         ]
     );
     assert_eq!(import.rules[1].name, "Links from Slack");
     assert_eq!(import.rules[2].name, "b.example/x/*");
     let refused = refused(&import);
-    assert_eq!(refused.len(), 3);
-    assert!(refused[0].1.contains("container “Banking”"), "{refused:?}");
-    assert!(refused[1].1.contains("ftp:"), "{refused:?}");
-    assert_eq!(refused[2], ("Rule 6", "it has no condition"));
+    assert_eq!(refused.len(), 2);
+    assert!(refused[0].1.contains("ftp:"), "{refused:?}");
+    assert_eq!(refused[1], ("Rule 6", "it has no condition"));
     assert_eq!(import.primary.unwrap().target, Target::Prompt);
     assert_eq!(import.platform, Some(Platform::Macos));
 
@@ -293,15 +296,15 @@ fn the_settings_of_browser_picker_are_read() {
             "+ domain a.example -> com.google.Chrome/Profile 1",
             "+ domain c.example -> ask",
             "- domain e.example -> com.google.Chrome",
+            "- domain f.example -> org.mozilla.firefox/Profiles/a.work",
             "+ contains /wiki/ -> org.mozilla.firefox/Profiles/a.work",
         ]
     );
     assert!(import.rules[0].accept_likely_source);
     let refused = refused(&import);
     let names: Vec<_> = refused.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names, ["d.example", "f.example", "(?!a)b"]);
-    assert!(refused[1].1.contains("container “Bank”"), "{refused:?}");
-    assert!(refused[2].1.contains("look-around"), "{refused:?}");
+    assert_eq!(names, ["d.example", "(?!a)b"]);
+    assert!(refused[1].1.contains("look-around"), "{refused:?}");
     assert_eq!(import.remarks.len(), 1);
     assert_eq!(import.primary.unwrap().name, "Firefox");
     let list: Vec<_> = import

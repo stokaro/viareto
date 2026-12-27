@@ -9,7 +9,9 @@ use std::time::SystemTime;
 
 use rusqlite::{Connection, OpenFlags};
 use viareto_core::browsers::{self, GROUPS, Known, Member};
-use viareto_core::target::{Browser, Family, Profile, ProfilesUnknown};
+use viareto_core::target::{Browser, Family, Profile, ProfileId, ProfilesUnknown};
+
+use crate::containers;
 
 /// More than any of these files needs. A larger one is not read.
 const LIMIT: u64 = 64 * 1024 * 1024;
@@ -70,7 +72,7 @@ pub fn read(known: &Known, folders: Vec<DataFolder>) -> Profiles {
     Profiles::default()
 }
 
-fn contents(file: &Path) -> io::Result<Vec<u8>> {
+pub(crate) fn contents(file: &Path) -> io::Result<Vec<u8>> {
     if fs::metadata(file)?.len() > LIMIT {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
@@ -180,6 +182,43 @@ pub fn separate(browsers: &mut [Browser], installed: &[Installed]) {
             let last = lower(&last);
             own.as_ref().is_some_and(|own| last.starts_with(own))
                 || !others.iter().any(|other| last.starts_with(other))
+        });
+    }
+}
+
+/// Puts the containers of Firefox beside their profiles, where the extension
+/// can open them. `answers` says whether this browser can start the program
+/// that the extension talks to. An error means that it never can.
+pub fn add_containers(
+    browsers: &mut [Browser],
+    installed: &[Installed],
+    answers: &dyn Fn(&Browser) -> Result<bool, String>,
+) {
+    for (browser, installed) in browsers.iter_mut().zip(installed) {
+        let (Family::Firefox, Some(data)) = (browser.family, &installed.data) else {
+            continue;
+        };
+        let read = |profile: &ProfileId| {
+            let folder = data.join(profile.as_str());
+            let file = contents(&folder.join("containers.json")).unwrap_or_default();
+            (browsers::containers(&file), containers::are_open(&folder))
+        };
+        let has_some = browser
+            .profiles
+            .iter()
+            .any(|profile| !read(&profile.id).0.is_empty());
+        let Some(answers) = has_some.then(|| answers(browser)).and_then(Result::ok) else {
+            continue;
+        };
+        let found = std::mem::take(&mut browser.profiles);
+        let is_closed = &mut browser.closed_containers;
+        browser.profiles = browsers::with_containers(found, |profile| {
+            let (all, are_open) = read(profile);
+            if all.is_empty() || are_open && answers {
+                return all;
+            }
+            *is_closed = true;
+            Vec::new()
         });
     }
 }
@@ -412,5 +451,65 @@ mod tests {
         assert_eq!(left(&listed[0]), ["release", "gone", "new"]);
         assert_eq!(left(&listed[1]), ["dev", "gone", "new"]);
         assert_eq!(left(&listed[2]), ["release", "dev", "gone", "new"]);
+    }
+
+    #[test]
+    fn containers_are_offered_where_the_extension_can_open_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let put = |name: &str, content: &str| {
+            let file = folder.path().join("a").join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        };
+        let installed = [Installed {
+            program: None,
+            data: Some(folder.path().to_owned()),
+        }];
+        let names = |answers: Result<bool, String>| -> (Vec<String>, bool) {
+            let mut firefox = browser("firefox", "Firefox", Family::Firefox);
+            firefox.profiles = vec![profile("a", "default")];
+            let mut listed = [firefox];
+            add_containers(&mut listed, &installed, &|_| answers.clone());
+            let [firefox] = listed;
+            let names = firefox.profiles.into_iter().map(|it| it.name);
+            (names.collect(), firefox.closed_containers)
+        };
+        let only = |is_closed| (vec!["default".to_owned()], is_closed);
+        assert_eq!(names(Ok(true)), only(false));
+        put(
+            "containers.json",
+            r#"{"identities":[{"userContextId":2,"public":true,"color":"orange"}]}"#,
+        );
+        assert_eq!(names(Ok(true)), only(true));
+        let allowed = |permissions: &str| {
+            format!(
+                r#"{{"{}":{{"permissions":[{permissions}]}}}}"#,
+                crate::hosts::FIREFOX
+            )
+        };
+        put(
+            "extension-preferences.json",
+            &allowed(r#""nativeMessaging""#),
+        );
+        assert_eq!(names(Ok(true)), only(true));
+        put(
+            "extension-preferences.json",
+            &allowed(r#""cookies","nativeMessaging""#),
+        );
+        let both = (vec!["default".to_owned(), "Work".to_owned()], false);
+        assert_eq!(names(Ok(true)), both);
+        // The file for the program is not there yet, or a sandbox is around it.
+        assert_eq!(names(Ok(false)), only(true));
+        assert_eq!(names(Err("a sandbox".to_owned())), only(false));
+        let addon = |active| {
+            format!(
+                r#"{{"addons":[{{"id":"{}","active":{active}}}]}}"#,
+                crate::hosts::FIREFOX
+            )
+        };
+        put("extensions.json", &addon(true));
+        assert_eq!(names(Ok(true)), both);
+        put("extensions.json", &addon(false));
+        assert_eq!(names(Ok(true)), only(true));
     }
 }

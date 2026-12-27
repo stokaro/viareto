@@ -64,7 +64,7 @@ const LAYOUT: &str = "layout";
 const NAMES: &str = "names";
 const SHOWN: &str = "shown";
 const EXPAND_HOSTS: &str = "expand-hosts";
-const ON_PAGES: &str = "on-pages";
+const EXTENSION: &str = "answer-extension";
 const FOR_EXTENSION: &str = "for-extension";
 const FORGET_MISSING: &str = "forget-missing";
 const OPEN_PERMISSIONS: &str = "open-permissions";
@@ -271,14 +271,14 @@ const TOGGLES: [Toggle; 19] = [
         page: LINKS,
         // The extension is a part of the scheme, as above.
         feature: "integration.url-scheme",
-        key: ON_PAGES,
-        label: "Decide about links that are clicked on web pages",
+        key: EXTENSION,
+        label: "Answer the browser extension",
         help: Some(
-            "A browser opens the links on its pages itself. Its extension of Viareto can ask here first, for the sites that you name in the options of the extension.",
+            "It can then ask where a link opens that you click on a web page, and open links in the containers of Firefox. You choose both in its options.",
         ),
-        words: &["browser", "extension", "add-on", "page", "inside"],
-        get: |settings| settings.links.on_pages,
-        set: |settings, on| settings.links.on_pages = on,
+        words: &["browser", "add-on", "page", "click", "inside", "container"],
+        get: |settings| settings.links.extension,
+        set: |settings, on| settings.links.extension = on,
     },
     Toggle {
         page: COPIED,
@@ -672,6 +672,7 @@ impl Window {
             notes.extend(missing(settings, seen));
         }
         notes.extend(without_profiles(seen, platform));
+        notes.extend(closed_containers(seen, settings));
         if !notes.is_empty() {
             sections.push(Section::new(notes));
         }
@@ -1553,6 +1554,20 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
         ));
     }
     rows
+}
+
+/// Says how the containers of Firefox get into the list. Nearly every Firefox
+/// has some that the user never made, so this is only for somebody who has
+/// switched the extension on.
+fn closed_containers(seen: &Seen, settings: &Settings) -> Option<Row> {
+    let mut browsers = seen.browsers.iter();
+    let closed = browsers.find(|browser| browser.closed_containers && settings.links.extension)?;
+    let text = format!(
+        "Links can open in the containers of {} too. Add the extension of Viareto there, and \
+         choose “Open links in containers” in its options.",
+        closed.name
+    );
+    Some(note("containers", "Containers", Tone::Plain, &text))
 }
 
 fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {

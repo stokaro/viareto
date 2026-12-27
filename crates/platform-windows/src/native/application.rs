@@ -144,6 +144,13 @@ pub fn run(launch: impl FnOnce() -> Result<()> + 'static) -> Result<()> {
     result
 }
 
+/// Gives the thread of a test COM, which drawing needs.
+#[cfg(test)]
+pub fn prepare_thread() -> Result<()> {
+    // SAFETY: as in `run`.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()
+}
+
 /// Looks whether WinUI can start on this thread.
 pub fn look() -> Result<()> {
     if !win32::has_desktop() {

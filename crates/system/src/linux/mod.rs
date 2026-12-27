@@ -43,6 +43,7 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
 
 use crate::automation;
+use crate::containers;
 use crate::desktop::{self, Entry};
 use crate::found::{self, Found};
 use crate::mimeapps;
@@ -530,6 +531,9 @@ impl Catalog for System {
 
 impl Launcher for System {
     fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+        if let Some((container, around)) = place.in_container() {
+            return containers::open(self, container, &around, links, options);
+        }
         let entry = self
             .entry(place.app_id())
             .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;

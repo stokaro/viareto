@@ -52,14 +52,16 @@ export function call(message, connect = (name) => chrome.runtime.connectNative(n
 
 /**
  * Asks where a link goes. Returns the address that the tab has to open, or
- * null when it keeps what it has.
+ * null when it keeps what it has. `container` is the number of the one in
+ * Firefox that the page is in.
  */
-export async function ask(link) {
+export async function ask(link, container) {
   const id = await install();
   // The program can start late. When the page has given up, it opens its link
   // itself, and nobody else may.
   const until = Date.now() + PATIENCE;
-  const answer = await call({ ask: "link", link, install: id, until });
+  const place = container ? { container: Number(container) } : {};
+  const answer = await call({ ask: "link", link, install: id, until, ...place });
   switch (answer.answer) {
     case "leave":
       return null;

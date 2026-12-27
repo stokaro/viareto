@@ -381,8 +381,8 @@ impl<S: Store> App<S> {
             self.effects.push(Effect::Tidy(self.tidy.clone()));
         }
         // A browser that comes later gets its file at the next start.
-        if self.settings().links.on_pages != self.pages_ask {
-            self.pages_ask = self.settings().links.on_pages;
+        if self.settings().links.extension != self.pages_ask {
+            self.pages_ask = self.settings().links.extension;
             self.start(Job::LetPagesAsk(self.pages_ask));
         }
         if let Some(wanted) = self.shortcuts.tell(self.file.settings()) {
@@ -782,7 +782,7 @@ impl<S: Store> App<S> {
         }
         self.refresh();
         // The extension can still ask after the option is off.
-        if let Some(held) = arrival.held.take_if(|_| !self.settings().links.on_pages) {
+        if let Some(held) = arrival.held.take_if(|_| !self.settings().links.extension) {
             let link = arrival
                 .texts
                 .first()

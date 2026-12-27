@@ -1,10 +1,12 @@
 //! Pictures: app icons, symbols of the icon theme and the badge of a profile.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use adw::prelude::*;
 use gtk::{Align, gdk, gio, glib, pango};
-use viareto_ui_model::{Badge, Icon, MARK, Symbol, Tone};
+use viareto_ui_model::{Badge, Icon, MARK, Symbol, Tone, is_light};
 
 /// The size of a picture in a line of a list.
 pub const LINE: i32 = 32;
@@ -86,13 +88,7 @@ pub fn prepare() {
     let Some(display) = gdk::Display::default() else {
         return;
     };
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(STYLE);
-    gtk::style_context_add_provider_for_display(
-        &display,
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+    add_style(STYLE);
     if let Err(error) = write_signs() {
         eprintln!("viareto: the icon for the tray was not written: {error}");
     }
@@ -361,10 +357,15 @@ fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
                     face.snapshot(&snapshot, f64::from(small), f64::from(small));
                 }
             }
-            Badge::Initials(letters) => {
+            Badge::Initials(letters) | Badge::Colored(letters, _) => {
                 // The blue of libadwaita. The menu is not a window, so there
                 // is no style to ask.
-                snapshot.append_color(&gdk::RGBA::new(0.21, 0.52, 0.89, 1.0), &corner);
+                let blue = gdk::RGBA::new(0.21, 0.52, 0.89, 1.0);
+                let (under, ink) = match badge {
+                    Badge::Colored(_, color) => colors(*color),
+                    _ => (blue, gdk::RGBA::WHITE),
+                };
+                snapshot.append_color(&under, &corner);
                 let text = gtk::Label::new(None).create_pango_layout(Some(letters));
                 let mut font = pango::FontDescription::new();
                 font.set_family("sans");
@@ -374,12 +375,52 @@ fn draw(icon: &Icon, badge: Option<&Badge>) -> Option<Vec<u8>> {
                 let (width, height) = text.pixel_size();
                 let middle = |size: i32| side - small + (small - size as f32) / 2.0;
                 snapshot.translate(&Point::new(middle(width), middle(height)));
-                snapshot.append_layout(&text, &gdk::RGBA::WHITE);
+                snapshot.append_layout(&text, &ink);
             }
         }
         snapshot.pop();
     }
     Some(render(snapshot, side)?.save_to_png_bytes().to_vec())
+}
+
+/// A color with meaning and the one of letters on it.
+fn colors(color: [u8; 3]) -> (gdk::RGBA, gdk::RGBA) {
+    let [red, green, blue] = color.map(|part| f32::from(part) / 255.0);
+    let ink = if is_light(color) {
+        gdk::RGBA::BLACK
+    } else {
+        gdk::RGBA::WHITE
+    };
+    (gdk::RGBA::new(red, green, blue, 1.0), ink)
+}
+
+/// The class for letters on this color. GTK takes colors from styles only.
+fn style_of(color: [u8; 3]) -> String {
+    thread_local! {
+        static KNOWN: RefCell<BTreeSet<[u8; 3]>> = const { RefCell::new(BTreeSet::new()) };
+    }
+    let [red, green, blue] = color;
+    let class = format!("viareto-{red:02x}{green:02x}{blue:02x}");
+    if KNOWN.with_borrow_mut(|known| known.insert(color)) {
+        let (under, ink) = colors(color);
+        add_style(&format!(
+            ".viareto-badge.{class} {{ background-color: {under}; color: {ink}; }}"
+        ));
+    }
+    class
+}
+
+fn add_style(style: &str) {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let provider = gtk::CssProvider::new();
+    provider.load_from_string(style);
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
 }
 
 /// A picture of this size, or one that says what it stands for.
@@ -419,11 +460,14 @@ pub fn picture(icon: &Icon, badge: Option<&Badge>, size: i32) -> gtk::Widget {
             face.add_css_class("viareto-face");
             face.upcast()
         }
-        Badge::Initials(letters) => {
+        Badge::Initials(letters) | Badge::Colored(letters, _) => {
             let sign = gtk::Label::builder()
                 .label(letters)
                 .css_classes(["viareto-badge"])
                 .build();
+            if let Badge::Colored(_, color) = badge {
+                sign.add_css_class(&style_of(*color));
+            }
             if size > LINE {
                 sign.add_css_class("viareto-large");
             }

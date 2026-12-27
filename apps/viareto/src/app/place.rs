@@ -80,6 +80,9 @@ pub fn badge(place: &Place) -> Option<Badge> {
                 return Some(Badge::Picture(Icon::File(picture.clone())));
             }
             let letters = choice::initials(profile);
+            if let Some(container) = &profile.container {
+                return Some(Badge::Colored(letters, container.rgb()));
+            }
             (!letters.is_empty()).then_some(Badge::Initials(letters))
         }
         Place::Private { .. } => Some(Badge::Picture(Icon::Symbol(Symbol::PrivateWindow))),

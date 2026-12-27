@@ -11,7 +11,7 @@ use objc2_app_kit::{
     NSImageSymbolConfiguration, NSStringDrawing as _, NSWindingRule, NSWorkspace,
 };
 use objc2_foundation::{NSDictionary, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
-use viareto_ui_model::{Badge, Icon, MARK, Symbol, Tone};
+use viareto_ui_model::{Badge, Icon, MARK, Symbol, Tone, is_light};
 
 use super::text;
 
@@ -248,7 +248,8 @@ pub fn with_badge(icon: Retained<NSImage>, badge: &Badge) -> Retained<NSImage> {
             },
             None => return icon,
         },
-        Badge::Initials(letters) => Sticker::Letters(text(letters)),
+        Badge::Initials(letters) => Sticker::Letters(text(letters), None),
+        Badge::Colored(letters, color) => Sticker::Letters(text(letters), Some(*color)),
     };
     let draw = RcBlock::new(move |area: NSRect| {
         icon.drawInRect(area);
@@ -267,7 +268,19 @@ pub fn with_badge(icon: Retained<NSImage>, badge: &Badge) -> Retained<NSImage> {
             Sticker::Picture(image, false) => {
                 image.drawInRect(fitted(image, place, side * 0.7));
             }
-            Sticker::Letters(letters) => draw_letters(letters, place),
+            Sticker::Letters(letters, None) => {
+                draw_letters(letters, place, &NSColor::labelColor());
+            }
+            Sticker::Letters(letters, Some(color)) => {
+                let [red, green, blue] = color.map(|part| f64::from(part) / 255.0);
+                NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0).set();
+                disc.fill();
+                let ink = match is_light(*color) {
+                    true => NSColor::blackColor(),
+                    false => NSColor::whiteColor(),
+                };
+                draw_letters(letters, place, &ink);
+            }
         }
         Bool::YES
     });
@@ -285,7 +298,8 @@ fn in_text_color(symbol: Retained<NSImage>) -> Retained<NSImage> {
 enum Sticker {
     /// `true` for a picture that fills the disc.
     Picture(Retained<NSImage>, bool),
-    Letters(Retained<NSString>),
+    /// With a color of its own under them, or the one of the window.
+    Letters(Retained<NSString>, Option<[u8; 3]>),
 }
 
 /// The place of a symbol with this longest side. It keeps its proportions.
@@ -303,9 +317,8 @@ fn centered(area: NSRect, size: NSSize) -> NSRect {
     NSRect::new(corner, size)
 }
 
-fn draw_letters(letters: &NSString, place: NSRect) {
+fn draw_letters(letters: &NSString, place: NSRect, color: &NSColor) {
     let font = NSFont::boldSystemFontOfSize(place.size.height * 0.48);
-    let color = NSColor::labelColor();
     // SAFETY: both names are constants of the system, and each value has the
     // type that its name asks for.
     unsafe {
@@ -313,7 +326,7 @@ fn draw_letters(letters: &NSString, place: NSRect) {
             &[NSFontAttributeName, NSForegroundColorAttributeName],
             &[
                 &*font as &objc2::runtime::AnyObject,
-                &*color as &objc2::runtime::AnyObject,
+                color as &objc2::runtime::AnyObject,
             ],
         );
         let size = letters.sizeWithAttributes(Some(&attributes));

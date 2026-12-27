@@ -75,7 +75,29 @@ impl ProfileId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// A container of Firefox in this profile, by the number that Firefox
+    /// gives it. The number stays when the user renames the container.
+    pub fn with_container(&self, number: u32) -> ProfileId {
+        ProfileId(format!("{}{CONTAINER}{number}", self.itself()))
+    }
+
+    /// The number of the container, if this is one.
+    pub fn container(&self) -> Option<u32> {
+        self.0.rsplit_once(CONTAINER)?.1.parse().ok()
+    }
+
+    /// The profile that a container is in, or the profile itself.
+    pub fn itself(&self) -> ProfileId {
+        match self.0.rsplit_once(CONTAINER) {
+            Some((profile, _)) if self.container().is_some() => ProfileId::new(profile),
+            _ => self.clone(),
+        }
+    }
 }
+
+/// Stands between the identity of a profile and the number of a container.
+const CONTAINER: &str = "#container=";
 
 impl fmt::Display for ProfileId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -395,14 +417,48 @@ pub struct Capabilities {
     pub background: bool,
 }
 
-/// A profile of a browser.
+/// A profile of a browser, or a container of Firefox in one of its profiles.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Profile {
     pub id: ProfileId,
+    /// For a container the profile comes first, when the browser has several.
     pub name: String,
     /// The picture the browser shows for it, if it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container: Option<Container>,
+}
+
+/// A container of Firefox: tabs with cookies of their own.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Container {
+    pub number: u32,
+    pub name: String,
+    /// The names that Firefox uses, such as `orange` and `briefcase`.
+    pub color: String,
+    pub icon: String,
+}
+
+impl Container {
+    /// The color of the tabs in Firefox: red, green and blue.
+    /// <https://github.com/mozilla-firefox/firefox/blob/main/browser/components/contextualidentity/content/usercontext.css>
+    pub fn rgb(&self) -> [u8; 3] {
+        match self.color.as_str() {
+            "blue" => [0x37, 0xad, 0xff],
+            // The second name is the one of Firefox 153 and before.
+            "cyan" | "turquoise" => [0x00, 0xc7, 0x9a],
+            "green" => [0x51, 0xcd, 0x00],
+            "yellow" => [0xff, 0xcb, 0x00],
+            "orange" => [0xff, 0x9f, 0x00],
+            "red" => [0xff, 0x61, 0x3d],
+            "pink" => [0xff, 0x4b, 0xda],
+            "purple" => [0xaf, 0x51, 0xf5],
+            "violet" => [0x76, 0x4e, 0xdd],
+            // Firefox takes the color of the text, which is no color here.
+            _ => [0x7c, 0x7c, 0x7d],
+        }
+    }
 }
 
 /// An installed browser.
@@ -426,6 +482,10 @@ pub struct Browser {
     /// Why the browser's list of profiles could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profiles_unknown: Option<ProfilesUnknown>,
+    /// Firefox has containers in a profile where the extension of Viareto
+    /// cannot open them, so they are not in the list.
+    #[serde(skip)]
+    pub closed_containers: bool,
     /// The entry of the registry of browsers that says all this.
     pub entry: Option<EntryName>,
 }
@@ -478,13 +538,34 @@ impl Browser {
         self.profiles.iter().find(|profile| &profile.id == id)
     }
 
+    /// The profiles without their containers.
+    pub fn own_profiles(&self) -> impl Iterator<Item = &Profile> {
+        let profiles = self.profiles.iter();
+        profiles.filter(|profile| profile.container.is_none())
+    }
+
+    pub fn has_several_profiles(&self) -> bool {
+        self.own_profiles().nth(1).is_some()
+    }
+
     /// Whether a link can be sent to this profile. While the list is unknown,
     /// the user's earlier choice counts, unless it leads out of the browser's
-    /// data.
+    /// data. A container does not count then, because the same files say
+    /// whether it can be opened.
     pub fn takes_profile(&self, id: &ProfileId) -> bool {
         self.capabilities.profiles
             && (self.profile(id).is_some()
-                || (self.profiles_unknown.is_some() && is_below(id.as_str())))
+                || (self.profiles_unknown.is_some()
+                    && id.container().is_none()
+                    && is_below(id.as_str())))
+    }
+
+    /// The profile for a container that is not there. A browser with one
+    /// profile starts without naming it.
+    pub fn without_container(&self, id: &ProfileId) -> Option<ProfileId> {
+        let profile = id.itself();
+        let is_needed = self.has_several_profiles() || self.profiles_unknown.is_some();
+        (is_needed && self.takes_profile(&profile)).then_some(profile)
     }
 }
 
@@ -513,6 +594,25 @@ mod tests {
     fn identities_ignore_case() {
         assert_eq!(AppId::from("com.Google.Chrome"), "com.google.chrome".into());
         assert_ne!(AppId::from("a"), "b".into());
+    }
+
+    #[test]
+    fn a_container_is_a_part_of_its_profile() {
+        let profile = ProfileId::new("Profiles/ab#c.default");
+        assert_eq!(
+            (profile.container(), profile.itself()),
+            (None, profile.clone())
+        );
+        let work = profile.with_container(2);
+        assert_eq!(work.as_str(), "Profiles/ab#c.default#container=2");
+        assert_eq!(
+            (work.container(), work.itself()),
+            (Some(2), profile.clone())
+        );
+        assert_eq!(work.with_container(7), profile.with_container(7));
+        // A folder can have any name.
+        let odd = ProfileId::new("a#container=b");
+        assert_eq!((odd.container(), odd.itself()), (None, odd.clone()));
     }
 
     #[test]

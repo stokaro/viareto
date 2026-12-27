@@ -181,7 +181,8 @@ pub fn bitmap(icon: &Icon, badge: Option<&Badge>, size: f64) -> Option<ImageSour
     let mut files = vec![from];
     let sign = badge.and_then(|badge| match badge {
         Badge::Picture(icon) => source(icon).map(Sign::Picture),
-        Badge::Initials(letters) => Some(Sign::Initials(letters)),
+        Badge::Initials(letters) => Some(Sign::Initials(letters, None)),
+        Badge::Colored(letters, color) => Some(Sign::Initials(letters, Some(*color))),
     });
     if let Some(Sign::Picture(face)) = sign {
         files.push(face);
@@ -285,6 +286,25 @@ mod tests {
             assert_eq!(at(0.5, y), [0xFF; 4], "{side}");
             let ring = f64::midpoint(MARK.radius, MARK.free);
             assert!(at(x - ring, y)[3] < 0xA0, "{side}: {:?}", at(x - ring, y));
+        }
+    }
+
+    /// The letters are in the middle of the badge, so its edge has the color.
+    #[test]
+    fn a_container_has_its_own_color_under_its_letter() {
+        let program = std::env::var_os("SystemRoot").expect("the folder of Windows");
+        let program = Path::new(&program).join("explorer.exe");
+        crate::native::application::prepare_thread().expect("COM starts");
+        let side = 64_u32;
+        let (accent, pink) = ([0x00, 0x5f, 0xb8], [0xff, 0x4b, 0xda]);
+        for (own, [red, green, blue]) in [(None, accent), (Some(pink), pink)] {
+            let sign = Sign::Initials("S", own);
+            let picture = draw::draw(Source::App(&program), Some(sign), side, accent);
+            let bytes = picture.expect("a picture").bytes;
+            // The badge takes nine sixteenths of the side, at the corner.
+            let (x, y) = (side - 4, side - side * 9 / 32);
+            let at = (y * side + x) as usize * 4;
+            assert_eq!(bytes[at..at + 4], [blue, green, red, 0xff], "{own:?}");
         }
     }
 

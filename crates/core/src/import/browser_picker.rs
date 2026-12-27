@@ -127,18 +127,15 @@ fn folder(text: &str) -> Result<pattern::Fit, String> {
 fn destination(rule: &Item, config: &Item) -> Result<Wanted, String> {
     let id = rule.text_of("Browser").ok_or("it names no browser")?;
     let mut wanted = Wanted::new(program(config, id).unwrap_or(id));
-    match rule.text_of("Profile") {
-        Some(id) if id.contains("container:") => {
-            let name = id.rsplit("container:").next().unwrap_or_default();
-            return Err(format!(
-                "it opens the container “{name}” of Firefox, and Viareto has no containers yet"
-            ));
-        }
-        profile => {
-            let name = profile.map(|id| id.strip_prefix("profile:").unwrap_or(id));
-            wanted.profile = name.map(str::to_owned);
-        }
-    }
+    // `profile:Work`, `container:Bank`, or both with a slash between them.
+    let text = rule.text_of("Profile").unwrap_or_default();
+    let (profile, container) = match text.split_once("container:") {
+        Some((profile, container)) => (profile.trim_end_matches('/'), Some(container)),
+        None => (text, None),
+    };
+    let profile = profile.strip_prefix("profile:").unwrap_or(profile);
+    wanted.profile = Some(profile.to_owned()).filter(|name| !name.is_empty());
+    wanted.container = container.map(str::to_owned);
     if rule.get("PrivateMode").is_some_and(|it| it.is(true)) {
         wanted.private = true;
     }

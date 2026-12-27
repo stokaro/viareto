@@ -109,8 +109,8 @@ pub fn matching(choices: &[Choice], text: &str) -> Vec<Choice> {
 }
 
 /// The destinations of one browser and whether each is shown until the user
-/// decides: the browser itself, its profiles when it has several, and its
-/// private window, which is hidden at first.
+/// decides: the browser itself, its profiles when it has several, the
+/// containers of Firefox, and its private window, which is hidden at first.
 fn places(browser: &Browser) -> Vec<(Place, bool)> {
     let mut places = vec![(
         Place::Browser {
@@ -119,8 +119,11 @@ fn places(browser: &Browser) -> Vec<(Place, bool)> {
         },
         browser.is_browser,
     )];
-    if browser.capabilities.profiles && browser.profiles.len() > 1 {
-        places.extend(browser.profiles.iter().map(|profile| {
+    if browser.capabilities.profiles {
+        let are_several = browser.has_several_profiles();
+        let profiles = browser.profiles.iter();
+        let profiles = profiles.filter(|it| are_several || it.container.is_some());
+        places.extend(profiles.map(|profile| {
             let place = Place::Browser {
                 browser: browser.clone(),
                 profile: Some(profile.id.clone()),
@@ -139,10 +142,12 @@ fn places(browser: &Browser) -> Vec<(Place, bool)> {
     places
 }
 
-/// Up to two letters that stand for a profile without a picture.
+/// Up to two letters that stand for a profile without a picture. A container
+/// has a color too, so its own name is enough.
 pub fn initials(profile: &Profile) -> String {
-    let mut words = profile
-        .name
+    let container = profile.container.as_ref();
+    let name = container.map_or(&profile.name, |container| &container.name);
+    let mut words = name
         .split_whitespace()
         .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()));
     let first = words.next();
@@ -323,7 +328,7 @@ pub fn find<'a>(choices: &'a [Choice], target: &Target) -> Option<&'a Choice> {
 mod tests {
     use super::*;
     use crate::ports::Catalog as _;
-    use crate::ports::fake::{FakeSystem, profile};
+    use crate::ports::fake::{FakeSystem, container, profile};
 
     fn placed(target: Target, shown: bool, letter: Option<char>) -> Shown {
         Shown {
@@ -545,6 +550,34 @@ mod tests {
         browsers.retain(|browser| browser.name == "Chrome");
         browsers[0].profiles.truncate(1);
         assert_eq!(names(&shown(&Settings::default(), &browsers)), ["Chrome"]);
+    }
+
+    #[test]
+    fn containers_are_beside_their_profile() {
+        let mut browsers = FakeSystem::with_browsers().browsers().unwrap();
+        browsers.truncate(1);
+        browsers[0].profiles = vec![profile("a", "default"), container("a", 2, "Work", "orange")];
+        let settings = Settings::default();
+        let choices = shown(&settings, &browsers);
+        assert_eq!(names(&choices), ["Firefox", "Firefox (Work)"]);
+        assert_eq!(initials(&browsers[0].profiles[1]), "W");
+        let (found, around) = choices[1].place.in_container().unwrap();
+        assert_eq!((found.number, around), (2, choices[0].place.clone()));
+
+        // With another profile each one has its own name.
+        browsers[0].profiles.push(profile("b", "Other"));
+        browsers[0].profiles[1].name = "default, Work".to_owned();
+        let choices = shown(&settings, &browsers);
+        let expected = [
+            "Firefox",
+            "Firefox (default)",
+            "Firefox (default, Work)",
+            "Firefox (Other)",
+        ];
+        assert_eq!(names(&choices), expected);
+        assert_eq!(initials(&browsers[0].profiles[1]), "W");
+        let (_, around) = choices[2].place.in_container().unwrap();
+        assert_eq!(around, choices[1].place);
     }
 
     #[test]

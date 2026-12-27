@@ -3,11 +3,16 @@
 //   node run.mjs chromium /usr/bin/chromium /path/to/viareto-cli
 //   node run.mjs firefox /usr/bin/firefox /path/to/viareto-cli
 //
+// A browser made from Firefox needs its identity and its folder too:
+//
+//   node run.mjs firefox /usr/bin/librewolf /path/to/viareto-cli librewolf .librewolf
+//
 // It needs Linux, a display and Node 22. Two sites are on this computer. The
 // rules send one of them to a program that writes down what it gets, and its
 // pages with "stay" to the browser itself.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -18,7 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Chromium } from "./chromium.mjs";
 import { Firefox } from "./firefox.mjs";
 
-const [family, program, cli] = process.argv.slice(2);
+const [family, program, cli, id = family, own = ".mozilla/firefox"] = process.argv.slice(2);
 const isChromium = family === "chromium";
 const folder = await mkdtemp(join(tmpdir(), "viareto-ways-"));
 const seen = [];
@@ -61,6 +66,7 @@ const server = http.createServer((request, response) => {
       ${link("stay", `${there}/stay`)} ${link("redirect", "/to/redirected")}
       ${link("script", `javascript:location.href='${there}/script'`)}
       ${link("marks", `${there}/marks?a=1%202&b=x+y&u=%C3%A9#part=1&z`)}
+      ${link("box", `${there}/box`)}
       ${link("other", "/other")} ${link("offline", `${there}/offline`)}
       ${link("auto", "/auto")} ${link("clean", `${there}/stay-clean?utm_source=x&a=1`)}
       <button id="window" onclick="window.open('${there}/window')">window</button>
@@ -86,18 +92,25 @@ await mkdir(applications, { recursive: true });
 const entry = (name, exec) =>
   `[Desktop Entry]\nType=Application\nName=${name}\nExec=${exec} %U\nMimeType=x-scheme-handler/https;x-scheme-handler/http;\nCategories=WebBrowser;\n`;
 await writeFile(join(applications, "other-browser.desktop"), entry("Other", fake));
-await writeFile(join(applications, `${family}.desktop`), entry("Browser", program));
+await writeFile(join(applications, `${id}.desktop`), entry("Browser", program));
 const rule = (id, type, value, browser) => ({
   id,
   name: id,
   matchers: [{ type, values: [value] }],
   target: { type: "browser", browser },
 });
+/** A rule for the container with the name Work, which each Firefox has. */
+function containers() {
+  const box = rule("box", "contains", "/box", id);
+  box.target.profile = "run#container=2";
+  return box;
+}
 const settings = {
   schema_version: 2,
-  links: { on_pages: true, expand: false, clean: true },
+  links: { extension: true, expand: false, clean: true },
   rules: [
-    rule("stay", "contains", "/stay", family),
+    rule("stay", "contains", "/stay", id),
+    ...(isChromium ? [] : [containers()]),
     rule("listed", "domain", "listed.test", "other-browser"),
     rule("docs", "domain", "docs.example", "other-browser"),
   ],
@@ -115,6 +128,7 @@ manifest.permissions.push("nativeMessaging");
 delete manifest.optional_permissions;
 if (!isChromium) {
   delete manifest.incognito;
+  manifest.permissions.push("cookies");
 }
 await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
 
@@ -141,7 +155,14 @@ const env = {
   XDG_DATA_HOME: join(folder, "home/share"),
 };
 const Browser = isChromium ? Chromium : Firefox;
-const browser = await Browser.start({ program, extension, port, env, profile: join(folder, "profile") });
+// Viareto finds the profile of Firefox where Firefox keeps its list.
+const data = join(home, own);
+const profile = isChromium ? join(folder, "profile") : join(data, "run");
+if (!isChromium) {
+  await mkdir(profile, { recursive: true });
+  await writeFile(join(data, "profiles.ini"), "[Profile0]\nName=run\nIsRelative=1\nPath=run\n");
+}
+const browser = await Browser.start({ program, extension, port, env, profile });
 
 const got = async () => {
   const text = await readFile(log, "utf8").catch(() => "");
@@ -247,7 +268,7 @@ await way("a page of a service worker", click("offline"), isChromium
 if (isChromium) {
   // The list has the site with a permission, and proposes the one of a rule.
   const options = `chrome-extension://${host.allowed_origins[0].split("/")[2]}/src/options.html`;
-  await browser.only(options, "Viareto: links on pages");
+  await browser.only(options, "Viareto: options");
   const lines = `JSON.stringify(["sites", "proposed"].map((id) =>
     [...document.getElementById(id).querySelectorAll("span")].map((line) => line.textContent)))`;
   const right = JSON.stringify([["listed.test"], ["docs.example"]]);
@@ -282,6 +303,63 @@ await way("a program that is late", async () => {
   await browser.click("plain");
   await sleep(5000);
 }, { asked: ["GET listed.test/plain"], tabs: ["listed.test/plain"] });
+await writeFile(join(hosts, `${host.name}.json`), JSON.stringify(host));
+
+if (!isChromium) {
+  // The copy of the extension has its permissions from the start, and Firefox
+  // writes only those that the user gives later.
+  const given = { "extension@viareto.stokaro.com": { permissions: ["cookies", "nativeMessaging"] } };
+  await writeFile(join(profile, "extension-preferences.json"), JSON.stringify(given));
+  // A trial of Viareto keeps the files for the browsers in its own folder.
+  const own = join(folder, "data/.mozilla/native-messaging-hosts");
+  await mkdir(own, { recursive: true });
+  await writeFile(join(own, `${host.name}.json`), JSON.stringify(host));
+  const viareto = (...links) =>
+    new Promise((done) => {
+      execFile(cli, ["open", ...links], { env }, (error, output, problem) => {
+        done(`${error?.code ?? 0} ${output}${problem}`.trim());
+      });
+    });
+  const work = (await browser.containers())[2];
+  const inWork = async () => {
+    const all = await browser.tabs(work);
+    return all.map((address) => address.replace(`http://listed.test:${port}/`, "")).sort();
+  };
+  const box = async (name, act, { tabs, boxes, asked }) => {
+    await way(name, act, { tabs, asked });
+    const found = await inWork();
+    failures += isDeepStrictEqual(found, boxes) ? 0 : 1;
+    console.log(`${isDeepStrictEqual(found, boxes) ? "ok  " : "FAIL"} in the container: ${found}`);
+  };
+  const marks = "box?a=1%202&b=x+y&u=%C3%A9#part=1&z";
+  await box("a link for a container", () => viareto(`${THERE}/${marks}`), {
+    tabs: [...both, `listed.test/${marks}`],
+    asked: [`GET listed.test/${marks.split("#")[0]}`],
+    boxes: [marks],
+  });
+  await box("two links for a container", () => viareto(`${THERE}/box1`, `${THERE}/box2`), {
+    tabs: [...both, "listed.test/box1", "listed.test/box2"],
+    asked: ["GET listed.test/box1", "GET listed.test/box2"],
+    boxes: ["box1", "box2"],
+  });
+  await box("a click that belongs in a container", click("box"), {
+    tabs: [...both, "listed.test/box"],
+    asked: ["GET listed.test/box"],
+    boxes: ["box"],
+  });
+  await box("a click in the container", async () => {
+    await browser.only(`${HERE}/links`, "links", work);
+    await browser.click("box");
+  }, { tabs: ["listed.test/box"], asked: ["GET listed.test/box"], boxes: ["box"] });
+  await box("a number of a stranger", async () => {
+    await browser.outside(`ext+viareto:${"0".repeat(32)}`);
+    await sleep(4000);
+  }, {
+    tabs: both,
+    asked: [],
+    boxes: [],
+  });
+}
 
 // Without the program every link opens where it was clicked.
 await rm(join(hosts, `${host.name}.json`));
@@ -293,6 +371,7 @@ await way("no Viareto", click("plain"), {
 await browser.stop();
 server.close();
 server.closeAllConnections();
-await rm(folder, { recursive: true, force: true });
+// The browser may still be writing.
+await rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 console.log(failures === 0 ? "every way is right" : `${failures} ways are wrong`);
 process.exit(failures === 0 ? 0 : 1);

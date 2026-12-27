@@ -543,7 +543,18 @@ pub fn list() -> Picker {
         "Volunteers",
     ];
     let more = names.iter().enumerate().map(|(at, name)| profile(at, name));
-    picker.entries = [firefox, work.clone()].into_iter().chain(more).collect();
+    picker.entries = [firefox.clone(), work.clone()]
+        .into_iter()
+        .chain(more)
+        .collect();
+    let shopping = picker.entries.iter_mut().find(|it| it.name == "Shopping");
+    if let Some(shopping) = shopping {
+        // A container of Firefox.
+        shopping.label = "Firefox, container Shopping".into();
+        shopping.detail = Some("Firefox".into());
+        shopping.icon = firefox.icon;
+        shopping.badge = Some(Badge::Colored("S".into(), [0xff, 0x4b, 0xda]));
+    }
     for (at, entry) in picker.entries.iter_mut().enumerate().take(9) {
         entry.digit = char::from_digit(at as u32 + 1, 10);
     }
@@ -924,8 +935,8 @@ fn links() -> Page {
                 switch("clean", "Remove tracking parameters", true),
                 switch("https", "Prefer HTTPS", false)
                     .help("For links that no rule handles, except local addresses."),
-                switch("on-pages", "Decide about links that are clicked on web pages", false)
-                    .help("The extension of a browser asks here first, for the sites that you name there."),
+                switch("answer-extension", "Answer the browser extension", false)
+                    .help("For links that you click on a page, and for the containers of Firefox."),
             ]),
             Section::new(vec![
                 switch("run-script", "Change every link with a script", false),

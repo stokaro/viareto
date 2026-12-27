@@ -106,7 +106,7 @@ What Viareto does not know counts as not fitting, in the conditions and in the e
 
 ## Destinations
 
-A browser, a browser profile, a private window, any app, a [workspace of Slack](#workspaces-of-slack), the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
+A browser, a browser profile, a [container of Firefox](browser-extension.md#the-containers-of-firefox), a private window, any app, a [workspace of Slack](#workspaces-of-slack), the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
 The user can have [a notice](interface.md#where-a-link-went) for each link that a rule opened. "Say where its links went" takes a single rule out of that. The editor has it for every destination but the picker, because a link that asks has no such notice.
 

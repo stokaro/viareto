@@ -20,6 +20,7 @@ export class Firefox {
       "browser.aboutwelcome.enabled": false,
       "datareporting.policy.dataSubmissionEnabled": false,
       "dom.security.https_first": false,
+      "dom.security.https_only_mode": false,
       "dom.disable_open_during_load": false,
       "dom.serviceWorkers.testing.enabled": true,
     };
@@ -30,7 +31,9 @@ export class Firefox {
     browser.command = [program, ["--profile", profile], { env, stdio: "ignore" }];
     const [name, args, options] = browser.command;
     browser.process = spawn(name, [...args, `--remote-debugging-port=${PORT}`], options);
-    browser.session = await soon(() => Connection.open(`ws://127.0.0.1:${PORT}/session`));
+    // The first start on a new machine takes half a minute.
+    const address = `ws://127.0.0.1:${PORT}/session`;
+    browser.session = await soon(() => Connection.open(address), 120);
     await browser.session.send("session.new", { capabilities: {} });
     await browser.session.send("webExtension.install", {
       extensionData: { type: "path", path: extension },
@@ -43,9 +46,19 @@ export class Firefox {
     return (await this.session.send("browsingContext.getTree", { maxDepth: 0 })).contexts;
   }
 
+  /**
+   * The containers, as the protocol calls them: the tabs outside of one come
+   * first, and then those that every Firefox has, in their order.
+   */
+  async containers() {
+    const { userContexts } = await this.session.send("browser.getUserContexts", {});
+    return userContexts.map((one) => one.userContext);
+  }
+
   /** Opens an address in a tab and closes all others. */
-  async only(address) {
-    const { context } = await this.session.send("browsingContext.create", { type: "tab" });
+  async only(address, title, userContext) {
+    const place = userContext ? { userContext } : {};
+    const { context } = await this.session.send("browsingContext.create", { type: "tab", ...place });
     for (const other of await this.#contexts()) {
       if (other.context !== context) {
         await this.session.send("browsingContext.close", { context: other.context });
@@ -59,8 +72,10 @@ export class Firefox {
     });
   }
 
-  async tabs() {
-    return (await this.#contexts()).map((context) => context.url);
+  async tabs(userContext) {
+    const all = await this.#contexts();
+    const wanted = all.filter((one) => !userContext || one.userContext === userContext);
+    return wanted.map((context) => context.url);
   }
 
   async run(expression) {
