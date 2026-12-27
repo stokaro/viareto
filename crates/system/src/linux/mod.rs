@@ -530,7 +530,7 @@ impl Catalog for System {
 }
 
 impl Launcher for System {
-    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+    fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened> {
         if let Some((container, around)) = place.in_container() {
             return containers::open(self, container, &around, links, options);
         }
@@ -549,8 +549,12 @@ impl Launcher for System {
         {
             return Ok(());
         }
-        let arguments = browsers::arguments(place, links, options, Platform::Linux);
-        let commands = entry.commands(&arguments, family != Family::Other);
+        let launches = browsers::launches(place, links, options, Platform::Linux);
+        let takes_all = family != Family::Other;
+        let commands: Vec<_> = launches
+            .iter()
+            .flat_map(|arguments| entry.commands(arguments, takes_all))
+            .collect();
         for (opened, command) in commands.iter().enumerate() {
             self.start(command, options.background)
                 .map_err(|error| NotOpened { opened, error })?;

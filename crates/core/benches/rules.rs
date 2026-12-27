@@ -24,6 +24,8 @@ fn rules(kind: Option<&MatcherKind>) -> Vec<Rule> {
     let kinds = [
         MatcherKind::Domain,
         MatcherKind::Hostname,
+        MatcherKind::Site,
+        MatcherKind::Parameter,
         MatcherKind::Prefix,
         MatcherKind::Contains,
         MatcherKind::Regex,
@@ -33,6 +35,8 @@ fn rules(kind: Option<&MatcherKind>) -> Vec<Rule> {
             let kind = kind.unwrap_or(&kinds[number % kinds.len()]);
             let value = match kind {
                 MatcherKind::Regex => format!(r"^host{number}\.example/(issues|pull)/\d+$"),
+                MatcherKind::Site => format!("host{number}"),
+                MatcherKind::Parameter => format!("query{number}=host"),
                 _ => format!("host{number}.example"),
             };
             let mut rule = Rule::new(
@@ -56,7 +60,7 @@ fn report(what: &str, times: &mut [Duration]) -> Duration {
 
 fn main() {
     let link = Link::parse(
-        "https://www.other.example/a/long/path/with/many/parts?and=a&query=with&several=parameters",
+        "https://www.other.co.uk/a/long/path/with/many/parts?and=a&query=with&several=parameters",
     )
     .expect("a link");
     let source = Source::Unknown("a benchmark".to_owned());
@@ -65,6 +69,8 @@ fn main() {
         ("mixed", None),
         ("domain", Some(MatcherKind::Domain)),
         ("hostname", Some(MatcherKind::Hostname)),
+        ("site", Some(MatcherKind::Site)),
+        ("parameter", Some(MatcherKind::Parameter)),
         ("prefix", Some(MatcherKind::Prefix)),
         ("contains", Some(MatcherKind::Contains)),
         ("regex", Some(MatcherKind::Regex)),
@@ -90,6 +96,7 @@ fn main() {
             no_keys: None,
             no_titles: None,
             modes: &[],
+            cleans: true,
         };
         let mut times: Vec<Duration> = (0..REVIEWS)
             .map(|_| {

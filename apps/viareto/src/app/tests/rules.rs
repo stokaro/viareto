@@ -351,6 +351,7 @@ fn every_kind_of_condition_is_explained() {
             note.contains("example.com")
                 || note.contains("example\\.com")
                 || note.contains("/issues/")
+                || note.contains("account=work")
                 || note.contains("Fn is not in the list")
                 || note.contains("another way to Viareto")
                 || note.contains("Team Acme"),

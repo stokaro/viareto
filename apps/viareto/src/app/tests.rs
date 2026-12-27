@@ -852,6 +852,7 @@ fn the_look_of_the_picker_follows_the_settings_at_once() {
         target: Target::browser("safari"),
         shown: true,
         letter: Some('s'),
+        launch: Default::default(),
         extra: Default::default(),
     }];
     // The command-line program writes the same file.
@@ -1405,6 +1406,7 @@ fn browsers_of_another_computer_are_named_and_can_be_removed() {
                 target: target.clone(),
                 shown: true,
                 letter: Some('g'),
+                launch: Default::default(),
                 extra: viareto_core::target::Extra::new(),
             })
             .collect();

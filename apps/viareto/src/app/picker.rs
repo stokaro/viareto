@@ -487,7 +487,7 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
     }
     let mut options = OpenOptions {
         background: held.contains(&main_modifier(platform)),
-        new_window: false,
+        ..OpenOptions::default()
     };
     question.choices.iter().find_map(|choice| {
         let entry = Key::new(place::key(&choice.place));
@@ -506,7 +506,7 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
         }
         Some(Wish::Open {
             target,
-            options,
+            options: options.clone(),
             always,
         })
     })

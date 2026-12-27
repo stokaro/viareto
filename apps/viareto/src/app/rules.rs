@@ -697,6 +697,7 @@ mod tests {
                 no_keys: seen.keys_unknown.as_deref(),
                 no_titles: None,
                 modes: &[],
+                cleans: false,
             },
         }
     }

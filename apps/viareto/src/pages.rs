@@ -147,7 +147,7 @@ pub struct Noting<'a> {
 }
 
 impl Launcher for Noting<'_> {
-    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+    fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened> {
         self.pages
             .with(|known| known.sent.note(place, links, Instant::now()));
         self.launcher.open(place, links, options)
@@ -188,7 +188,9 @@ mod tests {
             pages: &pages,
         };
         let links = std::slice::from_ref(&link);
-        noting.open(&work(), links, OpenOptions::default()).unwrap();
+        noting
+            .open(&work(), links, &OpenOptions::default())
+            .unwrap();
         assert_eq!(system.opened().len(), 1);
         assert!(pages.has_sent(&chrome, &link, "one"));
         assert!(

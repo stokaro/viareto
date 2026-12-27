@@ -10,7 +10,7 @@ use crate::feature::Platform;
 use crate::rules::SourceMatch;
 use crate::rules::file::{Import, Refused};
 use crate::settings::Shown;
-use crate::target::{AppId, Extra, Target};
+use crate::target::{AppId, Extra, Launch, Target};
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     if config.get("Defaults").is_none() && config.get("BrowserList").is_none() {
@@ -185,6 +185,7 @@ fn list(config: &Item, here: Here<'_>) -> Vec<Shown> {
                 target: without_label(found.target),
                 shown: !item.get("Disabled").is_some_and(|it| it.is(true)),
                 letter: None,
+                launch: Launch::default(),
                 extra: Extra::new(),
             });
         }

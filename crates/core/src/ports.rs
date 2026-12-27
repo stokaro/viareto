@@ -183,19 +183,22 @@ impl Place {
     }
 
     /// The options that have an effect here.
-    pub fn takes(&self) -> OpenOptions {
+    pub fn takes(&self) -> Takes {
         match self {
-            Place::Browser { browser, .. } => OpenOptions {
+            Place::Browser { browser, .. } => Takes {
                 background: browser.capabilities.background,
                 new_window: browser.capabilities.new_window,
+                app_window: browser.capabilities.app_window,
+                arguments: browser.capabilities.arguments,
             },
-            Place::Private { browser } => OpenOptions {
+            Place::Private { browser } => Takes {
                 background: browser.capabilities.background,
-                new_window: false,
+                arguments: browser.capabilities.arguments,
+                ..Takes::default()
             },
-            Place::App { .. } => OpenOptions {
+            Place::App { .. } => Takes {
                 background: true,
-                new_window: false,
+                ..Takes::default()
             },
         }
     }
@@ -228,6 +231,15 @@ impl Place {
     }
 }
 
+/// The options that have an effect at a destination.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Takes {
+    pub background: bool,
+    pub new_window: bool,
+    pub app_window: bool,
+    pub arguments: bool,
+}
+
 /// A launch that did not open every link.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NotOpened {
@@ -252,7 +264,7 @@ pub trait Launcher {
     /// links it starts the browser or app, or brings it forward when it runs.
     /// A link is passed as data: no part of it can become a switch or a
     /// second argument.
-    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened>;
+    fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened>;
 
     /// Opens a link with a scheme of its own in the app that handles it.
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError>;
@@ -827,6 +839,7 @@ pub struct Ports<'a> {
     pub catalog: &'a dyn Catalog,
     pub launcher: &'a dyn Launcher,
     pub automations: &'a dyn Automations,
+    pub clipboard: &'a dyn Clipboard,
     pub session: &'a dyn Session,
     pub titles: &'a dyn WindowTitles,
     pub network: &'a dyn Network,

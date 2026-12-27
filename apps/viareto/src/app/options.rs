@@ -19,7 +19,7 @@ use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
 use viareto_core::settings::{IconSize, Layout, Level, Settings, TrayIcon, Use};
 use viareto_core::shortcuts::{Command, Shortcut};
-use viareto_core::target::{AppId, Browser, ProfilesUnknown, Target};
+use viareto_core::target::{AppId, Browser, Launch, ProfilesUnknown, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
     Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
@@ -32,7 +32,7 @@ use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES, Taken};
 use super::services::{self, APPS};
 use super::shortcuts::{self, Shortcuts};
-use super::{place, several};
+use super::{launch, place, several};
 use crate::work::Seen;
 
 pub const GENERAL: &str = "general";
@@ -69,6 +69,9 @@ const FOR_EXTENSION: &str = "for-extension";
 const FORGET_MISSING: &str = "forget-missing";
 const OPEN_PERMISSIONS: &str = "open-permissions";
 const ADD_HOST: &str = "add-host";
+/// In the menu of a browser.
+const LAUNCH: &str = "arguments";
+const SAVE_LAUNCH: &str = "save-arguments";
 const RUN_SCRIPT: &str = "run-script";
 const EDIT_SCRIPT: &str = "edit-script";
 /// See [`Window::ask_about_history`].
@@ -385,6 +388,13 @@ enum Open {
         typed: String,
         problem: Option<&'static str>,
     },
+    /// The arguments for a browser of the list, while the user types them.
+    Launch {
+        target: Target,
+        name: String,
+        launch: Launch,
+        needs_consent: bool,
+    },
     RemoveRules,
     ImportFile,
     ExportFile,
@@ -641,7 +651,10 @@ impl Window {
             SHOWN,
             "Shown browsers",
             Control::Items(Items {
-                items: list.iter().map(|choice| self.line(choice)).collect(),
+                items: list
+                    .iter()
+                    .map(|choice| self.line(choice, settings))
+                    .collect(),
                 selected: self.selected(SHOWN),
                 empty: "No browser was found.".to_owned(),
                 reorder: Some(Reorder {
@@ -679,7 +692,7 @@ impl Window {
         sections
     }
 
-    fn line(&self, listed: &Listed) -> Item {
+    fn line(&self, listed: &Listed, settings: &Settings) -> Item {
         let place = place::key(&listed.place);
         let refused = self.refused.iter().find(|(key, ..)| *key == place);
         let key = Key::from(SHOWN).part(&place);
@@ -691,6 +704,16 @@ impl Window {
         item.icon = Some(place::icon(&listed.place));
         item.badge = place::badge(&listed.place);
         item.problem = refused.map(|(.., problem)| problem.to_string());
+        if listed.place.takes().arguments {
+            let edit = viareto_ui_model::Command::new(key.part(LAUNCH), "Launch Arguments…");
+            item.menu = vec![edit.into()];
+            let launch = settings.launch_of(&listed.place.target());
+            let launch = launch.filter(|launch| !launch.arguments.is_empty());
+            item.detail = launch.map(|launch| match launch.confirmed {
+                true => place::short(&launch.arguments.join(" "), 60),
+                false => "Has launch arguments that wait for you".to_owned(),
+            });
+        }
         item.rows = vec![
             Row::new(
                 key.part("on"),
@@ -866,6 +889,8 @@ impl Window {
             }
             Change::Pressed(_) => match rules::setup(key, seen) {
                 Some(wish) => wish,
+                None if self.launch_pressed(key, settings, seen) => Wish::Nothing,
+                None if key.as_str() == SAVE_LAUNCH => self.save_launch(seen),
                 None => self.pressed(key.as_str(), settings),
             },
             Change::Switched(on)
@@ -876,6 +901,12 @@ impl Window {
                         rules::TAKE_PRIMARY => taken.primary = *on,
                         _ => taken.list = *on,
                     }
+                }
+                Wish::Nothing
+            }
+            Change::Switched(on) if key.as_str() == launch::ALLOW => {
+                if let Some(Open::Launch { launch, .. }) = &mut self.open {
+                    launch.confirmed = *on;
                 }
                 Wish::Nothing
             }
@@ -1086,6 +1117,30 @@ impl Window {
         Wish::Nothing
     }
 
+    /// Opens the arguments of a browser. `false` for the key of anything else.
+    fn launch_pressed(&mut self, key: &Key, settings: &Settings, seen: &Seen) -> bool {
+        let Some(choice) = listed(key, Some(LAUNCH), settings, seen) else {
+            return false;
+        };
+        let target = choice.place.target();
+        let launch = settings.launch_of(&target).cloned().unwrap_or_default();
+        self.open = Some(Open::Launch {
+            needs_consent: launch.waits_for_consent(),
+            name: choice.name,
+            target,
+            launch,
+        });
+        true
+    }
+
+    fn save_launch(&mut self, seen: &Seen) -> Wish {
+        let Some(Open::Launch { target, launch, .. }) = self.open.take() else {
+            return Wish::Nothing;
+        };
+        let (browsers, launch) = (seen.browsers.clone(), launch::finished(&launch));
+        self::change(move |settings| choice::set_launch(settings, &browsers, &target, launch))
+    }
+
     pub fn turn_to(&mut self, page: &str) -> Wish {
         let is_new = self.page.as_str() != page;
         self.page = page.into();
@@ -1119,6 +1174,16 @@ impl Window {
                 typed: text.to_owned(),
                 problem: None,
             });
+            return Wish::Nothing;
+        }
+        if key.as_str() == launch::ARGUMENTS
+            && let Some(Open::Launch {
+                launch,
+                needs_consent,
+                ..
+            }) = &mut self.open
+        {
+            launch::typed(launch, text, *needs_consent);
             return Wish::Nothing;
         }
         let Some(choice) = listed(key, Some("letter"), settings, seen) else {
@@ -1413,6 +1478,23 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
                 buttons: vec![cancel(), Button::new(ADD, "Add").role(ButtonRole::Default)],
             })
         }
+        Open::Launch {
+            name,
+            launch,
+            needs_consent,
+            ..
+        } => Dialog::Sheet(Sheet {
+            title: format!("Launch Arguments for {name}"),
+            sections: vec![Section::new(launch::rows(
+                launch,
+                *needs_consent,
+                "They come",
+            ))],
+            buttons: vec![
+                cancel(),
+                Button::new(SAVE_LAUNCH, "Save").role(ButtonRole::Default),
+            ],
+        }),
         Open::RemoveRules => {
             let count = settings.rules.len();
             Dialog::Alert(Alert {

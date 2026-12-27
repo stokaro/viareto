@@ -289,6 +289,25 @@ mod tests {
         }
     }
 
+    /// The letters are in the middle of the badge, so its edge has the color.
+    #[test]
+    fn a_container_has_its_own_color_under_its_letter() {
+        let program = std::env::var_os("SystemRoot").expect("the folder of Windows");
+        let program = Path::new(&program).join("explorer.exe");
+        crate::native::application::prepare_thread().expect("COM starts");
+        let side = 64_u32;
+        let (accent, pink) = ([0x00, 0x5f, 0xb8], [0xff, 0x4b, 0xda]);
+        for (own, [red, green, blue]) in [(None, accent), (Some(pink), pink)] {
+            let sign = Sign::Initials("S", own);
+            let picture = draw::draw(Source::App(&program), Some(sign), side, accent);
+            let bytes = picture.expect("a picture").bytes;
+            // The badge takes nine sixteenths of the side, at the corner.
+            let (x, y) = (side - 4, side - side * 9 / 32);
+            let at = (y * side + x) as usize * 4;
+            assert_eq!(bytes[at..at + 4], [blue, green, red, 0xff], "{own:?}");
+        }
+    }
+
     #[test]
     fn a_sign_has_its_figures_inside_the_square() {
         // The filled one has the fork as a hole in the square.

@@ -401,12 +401,16 @@ fn of_app<'a>(bundle: &Path, processes: &'a [Process]) -> impl Iterator<Item = &
     processes.iter().filter(is_own)
 }
 
-/// What the browser has to get as its arguments. `None` when it needs only the
-/// links, which the system hands over as events.
-fn program_arguments(place: &Place, links: &[Link], options: OpenOptions) -> Option<Vec<String>> {
-    let arguments = browsers::arguments(place, links, options, Platform::Macos);
-    let only_links = arguments.iter().eq(links.iter().map(Link::as_str));
-    (!only_links).then_some(arguments)
+/// What the browser has to get as its arguments, for each start. `None` when it
+/// needs only the links, which the system hands over as events.
+fn program_arguments(
+    place: &Place,
+    links: &[Link],
+    options: &OpenOptions,
+) -> Option<Vec<Vec<String>>> {
+    let launches = browsers::launches(place, links, options, Platform::Macos);
+    let only_links = launches.iter().flatten().eq(links.iter().map(Link::as_str));
+    (!only_links).then_some(launches)
 }
 
 /// The arguments of `open`. A link starts with its scheme, so `open` cannot
@@ -580,7 +584,7 @@ impl Automations for System {
 }
 
 impl Launcher for System {
-    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+    fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened> {
         if let Some((container, around)) = place.in_container() {
             return containers::open(self, container, &around, links, options);
         }
@@ -603,8 +607,15 @@ impl Launcher for System {
         {
             return app.open(links, options.background);
         }
-        let arguments = program_arguments(place, links, options);
-        Ok(start(&bundle, links, arguments, options.background)?)
+        let launches = program_arguments(place, links, options);
+        let Some(launches) = launches else {
+            return Ok(start(&bundle, links, None, options.background)?);
+        };
+        for (opened, arguments) in launches.into_iter().enumerate() {
+            start(&bundle, links, Some(arguments), options.background)
+                .map_err(|error| NotOpened { opened, error })?;
+        }
+        Ok(())
     }
 
     fn open_with_handler(&self, link: &Link) -> Result<(), PortError> {
@@ -953,14 +964,18 @@ mod tests {
         let plain = OpenOptions::default();
         let behind = OpenOptions {
             background: true,
-            new_window: false,
+            ..OpenOptions::default()
         };
-        let open = |place: &Place, links: &[Link], options: OpenOptions| {
+        let open = |place: &Place, links: &[Link], options: &OpenOptions| {
             let arguments = program_arguments(place, links, options);
+            let arguments = arguments.map(|mut starts| {
+                assert_eq!(starts.len(), 1);
+                starts.remove(0)
+            });
             open_arguments(bundle, links, arguments, options.background)
         };
         assert_eq!(
-            open(&place(None), &links, plain),
+            open(&place(None), &links, &plain),
             [
                 "-a",
                 "/Applications/C D.app",
@@ -968,11 +983,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            open(&place(None), &[], behind),
+            open(&place(None), &[], &behind),
             ["-g", "-a", "/Applications/C D.app"]
         );
         assert_eq!(
-            open(&place(Some("Profile 1")), &links, behind),
+            open(&place(Some("Profile 1")), &links, &behind),
             [
                 "-g",
                 "-n",
@@ -1064,7 +1079,7 @@ mod tests {
             profile: None,
         };
         let error = System::default()
-            .open(&place, &[], OpenOptions::default())
+            .open(&place, &[], &OpenOptions::default())
             .unwrap_err();
         assert!(error.error.0.contains("does not exist"), "{error:?}");
         let place = Place::app(App {
@@ -1075,7 +1090,7 @@ mod tests {
             workspaces: Workspaces::None,
         });
         assert_eq!(
-            System::default().open(&place, &[], OpenOptions::default()),
+            System::default().open(&place, &[], &OpenOptions::default()),
             Err(PortError::new("Gone is not installed").into())
         );
     }

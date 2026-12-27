@@ -7,7 +7,7 @@ use crate::feature::Platform;
 use crate::rules::SourceMatch;
 use crate::rules::file::{Import, Refused};
 use crate::settings::Shown;
-use crate::target::{AppId, Extra, Target};
+use crate::target::{AppId, Extra, Launch, Target};
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     let names = ["rules", "default_profile", "profile_order", "hidden_apps"];
@@ -91,6 +91,7 @@ fn list(config: &Item, here: Here<'_>) -> Vec<Shown> {
                 target: without_label(found.target),
                 shown: !is_hidden(id),
                 letter: None,
+                launch: Launch::default(),
                 extra: Extra::new(),
             });
         }

@@ -30,7 +30,7 @@ export class Chromium {
     ];
     const [name, args, options] = browser.command;
     browser.process = spawn(name, [...args, "about:blank"], options);
-    await soon(() => fetch(at("/version")));
+    await soon(() => fetch(at("/version")), 120);
     // The extension sets its rules after it has been installed.
     await sleep(3000);
     return browser;

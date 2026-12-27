@@ -592,6 +592,7 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
             _ => None,
         },
         modes: &patient.settings.modes,
+        cleans: patient.settings.links.clean,
     };
     let count = rules.iter().filter(|rule| rule.enabled).count();
     if count == 0 {

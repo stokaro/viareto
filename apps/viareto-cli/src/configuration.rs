@@ -122,7 +122,7 @@ pub fn import(arguments: &Parsed) -> Outcome {
         FileState::Missing | FileState::Current | FileState::Migrated { .. } => {}
     }
     let mut imported = loaded.settings;
-    let automations = imported.distrust_automations();
+    let automations = imported.distrust();
     let rules = imported.rules.len();
     change(|settings| *settings = imported)?;
 
@@ -146,7 +146,7 @@ pub fn import(arguments: &Parsed) -> Outcome {
     }
     if automations > 0 {
         text.push_str(&format!(
-            "\nAutomations to confirm before they run: {automations}."
+            "\nAutomations and launch arguments to confirm before they count: {automations}."
         ));
     }
     Ok(text)

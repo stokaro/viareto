@@ -73,6 +73,31 @@ impl System {
     }
 }
 
+/// The clipboard for a program that ends when its links are open.
+///
+/// A Linux desktop keeps no copy: the program that has made it hands it out,
+/// and with the program the copy is gone.
+pub struct BriefClipboard;
+
+impl viareto_core::ports::Clipboard for BriefClipboard {
+    fn text(&self) -> Result<Option<String>, PortError> {
+        viareto_core::ports::Clipboard::text(&System::default())
+    }
+
+    fn set_text(&self, text: &str) -> Result<(), PortError> {
+        if cfg!(target_os = "linux") {
+            return Err(PortError::new(
+                "the copy would be gone at once, because Viareto does not run",
+            ));
+        }
+        viareto_core::ports::Clipboard::set_text(&System::default(), text)
+    }
+
+    fn shows_copies(&self) -> viareto_core::ports::Availability<()> {
+        viareto_core::ports::Clipboard::shows_copies(&System::default())
+    }
+}
+
 /// Tells whether a focus session is on, now and whenever that changes. Only
 /// Windows has them.
 #[cfg(not(windows))]
