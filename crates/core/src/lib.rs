@@ -23,6 +23,7 @@ pub mod history;
 pub mod import;
 pub mod link;
 pub mod links;
+pub mod managed;
 pub mod memory;
 pub mod modes;
 pub mod named;

@@ -73,6 +73,8 @@ pub struct Here<'a> {
     pub platform: Platform,
     pub seen: &'a Seen,
     pub local: Local<'a>,
+    /// The organization, if there is one.
+    pub managed_by: Option<&'a str>,
 }
 
 impl<'a> Here<'a> {
@@ -90,6 +92,7 @@ impl<'a> Here<'a> {
                 modes: &settings.modes,
                 cleans: settings.links.clean,
             },
+            managed_by: settings.managed_by(),
         }
     }
 

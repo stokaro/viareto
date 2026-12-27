@@ -9,6 +9,7 @@ use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
+use viareto_core::managed::Permission;
 use viareto_core::ports::{App, Availability, Guesses, Place, Takes, TitleAccess};
 use viareto_core::request::{Channel, Confidence, Keys, Source, SourceApp};
 use viareto_core::rules::review::{Check, Finding, Fix, Never, review_one};
@@ -29,7 +30,7 @@ use super::conditions::{self, Condition, Doubts, Here};
 use super::options::{CLOSE, failure};
 use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
 use super::rules::{app_name, apps_of};
-use super::{launch, modes, several};
+use super::{launch, managed, modes, several};
 use crate::work::{Asker, Seen};
 
 const NAME: &str = "name";
@@ -505,7 +506,8 @@ impl Editor {
         );
         let (mut options, mut chosen) = several::choices(&places, is_place.then_some(target), seen);
         options.push(place::another_app());
-        options.push(automation::choice(self.platform));
+        let can_run = settings.allows(Permission::Automations);
+        options.push(automation::choice(self.platform).enabled(can_run));
         options.push(Choice::new(COPY, "Copy the link").icon(Icon::Symbol(Symbol::Copy)));
         options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Nothing)));
         match target {
@@ -517,13 +519,15 @@ impl Editor {
             chosen = Some(automation::CHOICE.into());
             let row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
             let mut rows = vec![name, row];
-            rows.extend(automation::rows(
+            let mut own = automation::rows(
                 runs,
                 &self.shortcuts,
                 self.needs_consent(),
                 self.tried,
                 self.platform,
-            ));
+            );
+            managed::forbid(&mut own, Permission::Automations, settings);
+            rows.extend(own);
             return Section::new(rows);
         }
         let mut row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
@@ -893,11 +897,9 @@ impl Editor {
         );
         if takes.arguments {
             let needs_consent = self.rule.launch.waits_for_consent();
-            rows.extend(launch::rows(
-                &self.draft.launch,
-                needs_consent,
-                "The rule comes",
-            ));
+            let mut own = launch::rows(&self.draft.launch, needs_consent, "The rule comes");
+            managed::forbid(&mut own, Permission::LaunchArguments, settings);
+            rows.extend(own);
         }
         let mut buttons = vec![Button::new(
             EDIT_SCRIPT,
@@ -910,10 +912,10 @@ impl Editor {
         if self.draft.script.is_some() {
             buttons.push(Button::new(REMOVE_SCRIPT, "Remove Script"));
         }
-        rows.push(
-            Row::new("script", "Script", Control::Buttons(buttons))
-                .help("It changes the link after the rule has matched."),
-        );
+        let mut script = [Row::new("script", "Script", Control::Buttons(buttons))
+            .help("It changes the link after the rule has matched.")];
+        managed::forbid(&mut script, Permission::Scripts, settings);
+        rows.extend(script);
         Section::new(rows).title("Options")
     }
 

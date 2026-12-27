@@ -52,6 +52,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::Warning => "exclamationmark.triangle",
         Symbol::Error => "xmark.octagon",
         Symbol::Nothing => "nosign",
+        Symbol::Managed => "lock",
     }
 }
 

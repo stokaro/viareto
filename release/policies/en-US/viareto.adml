@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Viareto</displayName>
+  <description>Rules and settings of Viareto that an organization manages</description>
+  <resources>
+    <stringTable>
+      <string id="Viareto">Viareto</string>
+      <string id="Windows10">Windows 10, version 1809, and later</string>
+      <string id="Organization">Name of the organization</string>
+      <string id="Organization_Help">Viareto shows this name beside everything that the organization has set.</string>
+      <string id="Rules">Rules of the organization</string>
+      <string id="Rules_Help">A list of rules in the format of the settings file. They come before the rules of the user, who sees them and cannot change them. A rule needs no &quot;id&quot;.
+
+Example:
+
+[
+  {
+    &quot;matchers&quot;: [
+      {
+        &quot;type&quot;: &quot;domain&quot;,
+        &quot;values&quot;: [
+          &quot;corp.example&quot;,
+          &quot;wiki.example&quot;
+        ]
+      }
+    ],
+    &quot;name&quot;: &quot;Intranet&quot;,
+    &quot;target&quot;: {
+      &quot;browser&quot;: &quot;Google Chrome&quot;,
+      &quot;profile&quot;: &quot;Default&quot;,
+      &quot;type&quot;: &quot;browser&quot;
+    }
+  }
+]</string>
+      <string id="Settings">Settings that the user cannot change</string>
+      <string id="Settings_Help">An object with parts of the settings file, such as {&quot;links&quot;: {&quot;open_protected&quot;: true}}. Every option in it is locked. The other options stay with the user.
+
+Example:
+
+{
+  &quot;links&quot;: {
+    &quot;open_protected&quot;: true
+  }
+}</string>
+      <string id="Recommended">Settings that the user can change</string>
+      <string id="Recommended_Help">An object like the one for locked settings. It takes the place of Viareto's own defaults, until the user chooses something else.
+
+Example:
+
+{
+  &quot;picker&quot;: {
+    &quot;last_choice&quot;: true
+  }
+}</string>
+      <string id="AllowScripts">Allow scripts</string>
+      <string id="AllowScripts_Help">When this is off, the script for every link and the scripts in rules of the user do not run.</string>
+      <string id="AllowAutomations">Allow automations</string>
+      <string id="AllowAutomations_Help">When this is off, a rule of the user cannot run a program, a script file or a shortcut. Its links open in the primary browser.</string>
+      <string id="AllowLaunchArguments">Allow launch arguments</string>
+      <string id="AllowLaunchArguments_Help">When this is off, browsers start without the arguments that the user has given them, and without those in rules of the user.</string>
+      <string id="AllowExpansion">Allow the expansion of shortened links</string>
+      <string id="AllowExpansion_Help">When this is off, Viareto asks no shortening service where a link leads. It then makes no network request at all.</string>
+      <string id="AllowHistory">Allow the history</string>
+      <string id="AllowHistory_Help">When this is off, Viareto keeps no history of opened links and does not remember the last choice for a site.</string>
+      <string id="AllowSettingsFolder">Allow settings in a shared folder</string>
+      <string id="AllowSettingsFolder_Help">When this is off, the user cannot keep the settings in a folder for several computers.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="Organization">
+        <textBox refId="Organization">
+          <label>Name of the organization:</label>
+        </textBox>
+      </presentation>
+      <presentation id="Rules">
+        <multiTextBox refId="Rules" defaultHeight="10">Rules of the organization (JSON):</multiTextBox>
+      </presentation>
+      <presentation id="Settings">
+        <multiTextBox refId="Settings" defaultHeight="10">Settings that the user cannot change (JSON):</multiTextBox>
+      </presentation>
+      <presentation id="Recommended">
+        <multiTextBox refId="Recommended" defaultHeight="10">Settings that the user can change (JSON):</multiTextBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

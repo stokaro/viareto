@@ -9,6 +9,7 @@ use viareto_ui_model::{
     Button, ButtonRole, Content, Control, Dialog, Form, Page, Row, Section, Tone,
 };
 
+use super::managed;
 use super::options;
 use super::registration::{self, Attempt};
 use super::rules;
@@ -55,6 +56,9 @@ pub fn describe(
         seen.at_login
             .map(|state| options::start_at_login(state, platform)),
     );
+    let mut choices = [Section::new(choices)];
+    managed::lock(&mut choices, settings);
+    let [choices] = choices;
     let mut page = Page::new(
         "welcome",
         "Welcome",
@@ -67,7 +71,7 @@ pub fn describe(
                     .to_owned(),
             )]),
             Section::new(registration::rows(seen, attempt, platform)),
-            Section::new(choices),
+            choices,
             Section::new(rules::setups(seen)),
             Section::new(vec![note(
                 "inside-browsers",

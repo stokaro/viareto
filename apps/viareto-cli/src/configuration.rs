@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
+use viareto_core::managed::{self, Managed, Permission};
 use viareto_core::ports::{PageHosts as _, Record, Store as _};
 use viareto_core::settings::{self, FileState, Settings, SettingsFile};
 use viareto_core::sync::{self, Folder, Found, Start};
@@ -29,8 +30,21 @@ pub fn store() -> Result<FileStore, Failure> {
 /// The settings of the desktop application, for a command that only looks. A
 /// file with a mistake is reported and stays as it is.
 pub fn read() -> Result<Settings, Failure> {
+    let own = read_own()?;
+    match managed::read(&store()?) {
+        Ok(Some(managed)) => Ok(managed.over(&own)),
+        Ok(None) => Ok(own),
+        Err(why) => {
+            eprintln!("viareto-cli: what your organization has set does not count: {why}");
+            Ok(own)
+        }
+    }
+}
+
+/// The settings of the user alone, without those of an organization.
+pub fn read_own() -> Result<Settings, Failure> {
     let store = store()?;
-    let (known, shared) = settings::load(&store).map_err(failed)?;
+    let (known, shared) = settings::load_own(&store).map_err(failed)?;
     let own = store.clone();
     let there = move || sync::peek(&own, &Shared, SystemTime::now());
     let shared = match shared.map(|folder| (in_time(there), folder)) {
@@ -84,6 +98,10 @@ pub fn change(work: impl FnOnce(&mut Settings)) -> Result<(), Failure> {
 /// Brings the folder with the settings up to date, if there is one. Without it
 /// the change waits on this computer.
 fn exchange(store: &FileStore) {
+    let is_allowed = |managed: &Managed| managed.allows(Permission::SettingsFolder);
+    if matches!(managed::read(store), Ok(Some(managed)) if !is_allowed(&managed)) {
+        return;
+    }
     let store = store.clone();
     match in_time(move || sync::exchange(&store, &Shared, SystemTime::now())) {
         None => eprintln!("viareto-cli: {NO_ANSWER}. The change waits on this computer."),
@@ -116,7 +134,7 @@ fn announce() {
 }
 
 pub fn export(arguments: &Parsed) -> Outcome {
-    let content = settings::export(&read()?, viareto_system::host());
+    let content = settings::export(&read_own()?, viareto_system::host());
     print_or_write(arguments, content, "The settings are")
 }
 
@@ -171,7 +189,13 @@ pub fn import(arguments: &Parsed) -> Outcome {
     let mut imported = loaded.settings;
     let automations = imported.distrust();
     let rules = imported.rules.len();
-    change(|settings| *settings = imported)?;
+    change(|settings| {
+        // What the organization has set is no part of what is replaced.
+        *settings = match settings.managed.take() {
+            Some(managed) => managed.over(&imported),
+            None => imported,
+        };
+    })?;
 
     let origin = settings::exported_from(&content);
     if arguments.has("--json") {
@@ -250,6 +274,12 @@ pub fn folder(arguments: &Parsed) -> Outcome {
             announce();
         }
         ([folder], false) if !(take && add) => {
+            if let Ok(Some(managed)) = managed::read(&store)
+                && !managed.allows(Permission::SettingsFolder)
+            {
+                let by = managed.organization();
+                return Err(failed(format!("{by} does not allow settings in a folder")));
+            }
             let folder = std::path::absolute(folder).map_err(failed)?;
             let found = sync::look(&Shared, &folder).map_err(failed)?;
             let start = match (found, take, add) {

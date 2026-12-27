@@ -5,6 +5,7 @@ mod login;
 mod pasteboard;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,9 +14,10 @@ use std::time::{Duration, SystemTime};
 use objc2_core_graphics::CGEventFlags;
 use plist::{Dictionary, Value};
 use viareto_core::automation::{Context, DEADLINE};
-use viareto_core::browsers::{self, Known, WEB_APP, WEB_APP_PAGE};
+use viareto_core::browsers::{self, Known, OWN_IDS, WEB_APP, WEB_APP_PAGE};
 use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
+use viareto_core::managed::POLICIES;
 use viareto_core::ports::{
     App, Automations, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher,
     NextStep, NotOpened, PickerPlace, Place, PortError, Registered, Registration, Session,
@@ -43,6 +45,90 @@ const WEB_LINK: &str = "https://example.com/";
 /// page above it, Privacy & Security.
 const PERMISSIONS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+
+/// A property list has a few kinds of values more than JSON. No policy has one
+/// of them.
+fn as_json(value: Value) -> Result<serde_json::Value, String> {
+    Ok(match value {
+        Value::Array(values) => values
+            .into_iter()
+            .map(as_json)
+            .collect::<Result<Vec<_>, _>>()?
+            .into(),
+        Value::Dictionary(fields) => {
+            let fields = fields.into_iter();
+            let fields = fields.map(|(name, value)| Ok((name, as_json(value)?)));
+            serde_json::Value::Object(fields.collect::<Result<_, String>>()?)
+        }
+        Value::Boolean(value) => value.into(),
+        Value::Integer(value) => value.as_signed().ok_or("a number is too large")?.into(),
+        Value::Real(value) => value.into(),
+        Value::String(value) => value.into(),
+        _ => return Err("a value is neither a text, a number, a list nor yes or no".to_owned()),
+    })
+}
+
+/// Where macOS keeps what the profiles have set. Only the system writes there.
+const MANAGED: &str = "/Library/Managed Preferences";
+
+/// What a configuration profile has set for the application. The command-line
+/// program asks for the same ones.
+///
+/// The interface for preferences remembers its first answer: a program that
+/// runs already would not see a new profile. So the files come first, and the
+/// interface stands in for a file that cannot be read.
+pub fn policies() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
+    let user = std::env::var_os("USER").filter(|user| !user.is_empty());
+    let user = user.or_else(|| Some(std::env::home_dir()?.file_name()?.to_owned()));
+    policies_in(Path::new(MANAGED), user.as_deref())
+}
+
+fn policies_in(
+    folder: &Path,
+    user: Option<&OsStr>,
+) -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
+    let name = format!("{}.plist", OWN_IDS[0]);
+    // As in the search of the system, a value for the user comes before the
+    // same one for the computer.
+    let of_user = user.map(|user| folder.join(user).join(&name));
+    let mut policies = serde_json::Map::new();
+    for path in of_user.into_iter().chain([folder.join(&name)]) {
+        let content = match std::fs::read(&path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return forced(),
+        };
+        let failed =
+            |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", path.display()));
+        let value = Value::from_reader(std::io::Cursor::new(content));
+        let Value::Dictionary(fields) = value.map_err(|error| failed(&error))? else {
+            return Err(failed(&"it is no dictionary"));
+        };
+        // The profile has fields of its own, such as `PayloadUUID`.
+        let is_ours = |name: &String| !name.starts_with("Payload");
+        for (name, value) in fields.into_iter().filter(|(name, _)| is_ours(name)) {
+            let value = as_json(value).map_err(|why| failed(&format!("{name}: {why}")))?;
+            policies.entry(name).or_insert(value);
+        }
+    }
+    Ok(policies)
+}
+
+/// The same from the interface for preferences.
+fn forced() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
+    let mut policies = serde_json::Map::new();
+    for policy in &POLICIES {
+        let Some(content) = ffi::forced_preference(policy.name, OWN_IDS[0]) else {
+            continue;
+        };
+        let value = Value::from_reader(std::io::Cursor::new(content))
+            .map_err(|error| error.to_string())
+            .and_then(as_json)
+            .map_err(|why| PortError::new(format!("{}: {why}", policy.name)))?;
+        policies.insert(policy.name.to_owned(), value);
+    }
+    Ok(policies)
+}
 
 /// The services of this Mac.
 #[derive(Clone, Debug)]
@@ -845,6 +931,68 @@ mod tests {
     const HANDOFF: &str = "<key>NSUserActivityTypes</key><array>\
         <string>NSUserActivityTypeBrowsingWeb</string></array>";
     const ID: &str = "<key>CFBundleIdentifier</key><string>com.example.app</string>";
+
+    #[test]
+    fn a_profile_has_the_format_of_the_settings() {
+        let profile = br#"<?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict>
+                <key>Organization</key><string>Example Corp</string>
+                <key>AllowScripts</key><false/>
+                <key>Rules</key><array><dict>
+                    <key>name</key><string>Intranet</string>
+                    <key>matchers</key><array><dict>
+                        <key>type</key><string>domain</string>
+                        <key>values</key><array><string>corp.example</string></array>
+                    </dict></array>
+                    <key>target</key><dict><key>type</key><string>prompt</string></dict>
+                </dict></array>
+            </dict></plist>"#;
+        let value = Value::from_reader(std::io::Cursor::new(profile)).unwrap();
+        let policies = as_json(value).unwrap().to_string();
+        let managed = viareto_core::managed::Managed::parse(policies.as_bytes()).unwrap();
+        assert_eq!(managed.organization(), "Example Corp");
+        assert_eq!((managed.rules().len(), managed.locked()), (1, 1));
+        assert!(as_json(Value::Data(vec![1])).is_err());
+    }
+
+    #[test]
+    fn the_files_of_the_system_are_read_each_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |place: &Path, name: &str, fields: &str| {
+            std::fs::create_dir_all(place).unwrap();
+            let content = format!("<plist version=\"1.0\"><dict>{fields}</dict></plist>");
+            std::fs::write(place.join(name), content).unwrap();
+        };
+        let look = || policies_in(folder.path(), Some(OsStr::new("me")));
+        assert!(look().unwrap().is_empty());
+        let own = format!("{}.plist", OWN_IDS[0]);
+        let of_computer = "<key>PayloadUUID</key><string>1</string><key>Organization</key>\
+                           <string>Computer</string><key>AllowScripts</key><false/>";
+        write(folder.path(), &own, of_computer);
+        write(
+            folder.path(),
+            "com.example.other.plist",
+            "<key>A</key><true/>",
+        );
+        let of_user = "<key>Organization</key><string>User</string>";
+        write(&folder.path().join("me"), &own, of_user);
+        let expected = serde_json::json!({ "Organization": "User", "AllowScripts": false });
+        assert_eq!(serde_json::Value::Object(look().unwrap()), expected);
+        write(folder.path(), &own, "<key>Rules</key>");
+        assert!(look().is_err());
+    }
+
+    #[test]
+    fn what_the_user_has_written_is_no_policy() {
+        let application = format!("com.example.viareto-policy-{}", std::process::id());
+        let defaults = |arguments: &[&str]| {
+            let status = Command::new("/usr/bin/defaults").args(arguments).status();
+            assert!(status.unwrap().success());
+        };
+        defaults(&["write", &application, "Organization", "Mine"]);
+        assert_eq!(ffi::forced_preference("Organization", &application), None);
+        defaults(&["delete", &application]);
+    }
 
     #[test]
     fn a_browser_declares_html_files_and_handoff() {

@@ -28,7 +28,8 @@ pub fn does(target: &Target) -> String {
 }
 
 pub fn list(arguments: &Parsed) -> Outcome {
-    let rules = configuration::read()?.rules;
+    let settings = configuration::read()?;
+    let rules = &settings.rules;
     if arguments.has("--json") {
         return Ok(pretty(&json!({
             "schema_version": SCHEMA_VERSION,
@@ -41,7 +42,10 @@ pub fn list(arguments: &Parsed) -> Outcome {
     let lines = rules.iter().enumerate().map(|(index, rule)| {
         let off = if rule.enabled { "" } else { " (off)" };
         let what = does(&rule.target);
-        format!("{}. \"{}\" {what}{off}", index + 1, rule.name)
+        let managed = settings.managed_by().filter(|_| rule.managed);
+        let managed = managed.map(|by| format!(" (managed by {by})"));
+        let managed = managed.unwrap_or_default();
+        format!("{}. \"{}\" {what}{off}{managed}", index + 1, rule.name)
     });
     Ok(lines.collect::<Vec<_>>().join("\n"))
 }
@@ -174,7 +178,7 @@ fn line(finding: &Finding, rules: &[Rule]) -> String {
 }
 
 pub fn export(arguments: &Parsed) -> Outcome {
-    let settings = configuration::read()?;
+    let settings = configuration::read_own()?;
     let content = file::write(&settings.rules, &settings.modes, viareto_system::host());
     configuration::print_or_write(arguments, content, "The rules are")
 }

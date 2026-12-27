@@ -1,6 +1,6 @@
 # Settings file
 
-Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too. A file with [browsers of your own](#browsers-of-your-own) can be beside it. The settings can also be in [a folder for several computers](#several-computers).
+Viareto keeps the settings and the rules in one JSON file, `settings.json`. The desktop application and `viareto-cli` use the same file. The history has a file of its own, and so has what the application remembers without being asked, such as the page of the settings window that was open last and that the welcome window was there. Links that wait for an answer have one too. A file with [browsers of your own](#browsers-of-your-own) can be beside it. The settings can also be in [a folder for several computers](#several-computers). [Settings of an organization](managed-settings.md) lie over all of this and never get into these files.
 
 ## Locations
 
@@ -96,6 +96,8 @@ A rule can have `background`, `new_window`, `app_window` and `quiet`, which are 
 `picker.for_extension` shows the picker for every link of the [browser extension](browser-extension.md#asking-for-every-link-of-the-extension). It is off by default.
 
 `picker.layout` is `row`, the icons side by side, or `list`, a line for each browser. [The page about the interface](interface.md#a-row-or-a-list) has both.
+
+`chosen` is there only on a computer that [an organization](managed-settings.md) manages. It lists the options, such as `links.clean`, for which the user has changed what the organization recommends.
 
 `picker.last_choice` marks the browser that the user chose the last time for a site. It is off by default. While it is on, `memory.json` has the choices in `chosen`: the host and the destination, for the 300 hosts with the latest ones. They are not part of an export, and they go when the option is turned off or the history is cleared.
 

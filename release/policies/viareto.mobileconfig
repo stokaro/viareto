@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowScripts</key>
+			<false/>
+			<key>Organization</key>
+			<string>Example Corp</string>
+			<key>PayloadDisplayName</key>
+			<string>Viareto</string>
+			<key>PayloadIdentifier</key>
+			<string>com.example.viareto.settings</string>
+			<key>PayloadType</key>
+			<string>com.stokaro.viareto</string>
+			<key>PayloadUUID</key>
+			<string>6B1E8E0B-2D0A-4C55-9C1B-0D5E3B7C1A02</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>Recommended</key>
+			<dict>
+				<key>picker</key>
+				<dict>
+					<key>last_choice</key>
+					<true/>
+				</dict>
+			</dict>
+			<key>Rules</key>
+			<array>
+				<dict>
+					<key>matchers</key>
+					<array>
+						<dict>
+							<key>type</key>
+							<string>domain</string>
+							<key>values</key>
+							<array>
+								<string>corp.example</string>
+								<string>wiki.example</string>
+							</array>
+						</dict>
+					</array>
+					<key>name</key>
+					<string>Intranet</string>
+					<key>target</key>
+					<dict>
+						<key>browser</key>
+						<string>com.google.Chrome</string>
+						<key>profile</key>
+						<string>Default</string>
+						<key>type</key>
+						<string>browser</string>
+					</dict>
+				</dict>
+			</array>
+			<key>Settings</key>
+			<dict>
+				<key>links</key>
+				<dict>
+					<key>open_protected</key>
+					<true/>
+				</dict>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDisplayName</key>
+	<string>Viareto</string>
+	<key>PayloadIdentifier</key>
+	<string>com.example.viareto</string>
+	<key>PayloadOrganization</key>
+	<string>Example Corp</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>0B7F0B3C-6C55-4E3B-8F39-5A0C6E7B9D01</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

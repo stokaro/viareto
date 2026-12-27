@@ -28,6 +28,7 @@ mod macos;
 #[cfg(any(test, target_os = "linux"))]
 mod mimeapps;
 mod network;
+mod policies;
 mod profiles;
 #[cfg(any(test, windows))]
 mod programs;
@@ -58,6 +59,13 @@ pub use macos::{LoginItem, Registrar, System, came_forward, copies, role_changes
 pub use windows::{
     LoginItem, Registrar, System, copies, role_changes, watch_focus_sessions, watch_front,
 };
+
+#[cfg(target_os = "linux")]
+use linux::policies as platform_policies;
+#[cfg(target_os = "macos")]
+use macos::policies as platform_policies;
+#[cfg(windows)]
+use windows::policies as platform_policies;
 
 pub use brief::BriefClipboard;
 pub use files::Disk;

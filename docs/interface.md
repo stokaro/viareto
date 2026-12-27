@@ -244,6 +244,12 @@ Viareto has no place in the Dock and so no visible menu bar on macOS. It has a m
 
 A long page of the settings scrolls, and so does an editor that is taller than the screen. The buttons at the bottom do not, so they are always in reach. A shell keeps the place when rows come and go, and starts another page at its top. After "Run" in the script editor, the answer can be below the edge of the window. The description then names the rows of the answer in `reveal`, and the shell scrolls as little as it takes to show them. The keyboard stays where it is.
 
+A setting that [an organization](managed-settings.md) has locked is off, with a lock and "Managed by Example Corp." below its label. A managed rule stands before the others in the list, and its line says the same. Its switch is off, it has no "Edit…", and its place cannot change. "Duplicate" makes a copy that belongs to the user. While the primary browser is locked, the entries for the browsers in the menu are off, and "Start a Browser" has them for a start without a link.
+
+- **macOS.** The symbol `lock` before the words. The settings of the system say it in words only.
+- **Linux.** The icon `changes-prevent-symbolic` before the label, which GNOME has for this.
+- **Windows.** A lock from Segoe Fluent Icons before the words.
+
 "Settings for several computers" on the page Advanced chooses [a folder](settings.md#several-computers) in the panel of the system. A folder that has settings already brings a question with "Use Them", "Use Them and Add My Rules" and "Cancel". From then on the row names the folder, says when it cannot be used, and has "Stop Using the Folder". What another computer has changed shows in the open windows without a word. A conflict between two computers is a message in the menu.
 
 "Answer the browser extension" on the page Links is one half of two options. The other half is in the [extension](browser-extension.md#links-that-are-clicked-on-a-page), where the user names the sites and allows the containers of Firefox, because only the browser can ask for the permissions. The picker for such a link looks as always. When the browser of the page is chosen, the page opens in its tab.

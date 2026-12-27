@@ -1009,6 +1009,12 @@ fn picker_page() -> Page {
     )
 }
 
+/// A row that the user cannot change.
+fn managed(mut row: Row) -> Row {
+    row.manage("Managed by Example Corp.");
+    row
+}
+
 fn links() -> Page {
     let host = |key: &str, label: &str| Item::new(key, label);
     Page::new(
@@ -1034,8 +1040,11 @@ fn links() -> Page {
                 switch("clean", "Remove tracking parameters", true),
                 switch("https", "Prefer HTTPS", false)
                     .help("For links that no rule handles, except local addresses."),
-                switch("answer-extension", "Answer the browser extension", false)
-                    .help("For links that you click on a page, and for the containers of Firefox."),
+                managed(switch(
+                    "answer-extension",
+                    "Answer the browser extension",
+                    true,
+                )),
             ]),
             Section::new(vec![
                 switch("run-script", "Change every link with a script", false),

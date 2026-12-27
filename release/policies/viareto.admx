@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="viareto" namespace="Stokaro.Policies.Viareto" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="Windows10" displayName="$(string.Windows10)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="Viareto" displayName="$(string.Viareto)" />
+  </categories>
+  <policies>
+    <policy name="Organization" class="Both" displayName="$(string.Organization)" explainText="$(string.Organization_Help)" presentation="$(presentation.Organization)" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <elements>
+        <text id="Organization" valueName="Organization" required="true" />
+      </elements>
+    </policy>
+    <policy name="Rules" class="Both" displayName="$(string.Rules)" explainText="$(string.Rules_Help)" presentation="$(presentation.Rules)" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <elements>
+        <multiText id="Rules" valueName="Rules" required="true" maxLength="16383" />
+      </elements>
+    </policy>
+    <policy name="Settings" class="Both" displayName="$(string.Settings)" explainText="$(string.Settings_Help)" presentation="$(presentation.Settings)" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <elements>
+        <multiText id="Settings" valueName="Settings" required="true" maxLength="16383" />
+      </elements>
+    </policy>
+    <policy name="Recommended" class="Both" displayName="$(string.Recommended)" explainText="$(string.Recommended_Help)" presentation="$(presentation.Recommended)" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <elements>
+        <multiText id="Recommended" valueName="Recommended" required="true" maxLength="16383" />
+      </elements>
+    </policy>
+    <policy name="AllowScripts" class="Both" displayName="$(string.AllowScripts)" explainText="$(string.AllowScripts_Help)" valueName="AllowScripts" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="AllowAutomations" class="Both" displayName="$(string.AllowAutomations)" explainText="$(string.AllowAutomations_Help)" valueName="AllowAutomations" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="AllowLaunchArguments" class="Both" displayName="$(string.AllowLaunchArguments)" explainText="$(string.AllowLaunchArguments_Help)" valueName="AllowLaunchArguments" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="AllowExpansion" class="Both" displayName="$(string.AllowExpansion)" explainText="$(string.AllowExpansion_Help)" valueName="AllowExpansion" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="AllowHistory" class="Both" displayName="$(string.AllowHistory)" explainText="$(string.AllowHistory_Help)" valueName="AllowHistory" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="AllowSettingsFolder" class="Both" displayName="$(string.AllowSettingsFolder)" explainText="$(string.AllowSettingsFolder_Help)" valueName="AllowSettingsFolder" key="Software\Policies\Stokaro\Viareto">
+      <parentCategory ref="Viareto" />
+      <supportedOn ref="Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

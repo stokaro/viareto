@@ -20,6 +20,7 @@ mod diagnostics;
 mod folder;
 mod history;
 mod log;
+mod managed;
 mod modes;
 mod rules;
 mod script;

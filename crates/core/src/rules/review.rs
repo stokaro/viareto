@@ -466,7 +466,8 @@ fn hidden(rules: &[Rule], shapes: &[Shape<'_>], index: &Index<'_>, at: usize) ->
         && opens_alike(rule, &rules[other]);
     Some(Finding {
         rule: rule.id.clone(),
-        fix: (!is_equal).then(|| Fix::MoveAbove(by.clone())),
+        // Nothing comes before a rule of the organization.
+        fix: (!is_equal && !rules[other].managed).then(|| Fix::MoveAbove(by.clone())),
         check: match is_equal {
             true => Check::Equal { to: by, name },
             false => Check::Hidden { by, name },

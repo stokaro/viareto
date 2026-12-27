@@ -149,6 +149,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Warning => "dialog-warning-symbolic",
         Symbol::Error => "dialog-error-symbolic",
         Symbol::Nothing => "action-unavailable-symbolic",
+        Symbol::Managed => "changes-prevent-symbolic",
     }
 }
 

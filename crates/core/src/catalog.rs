@@ -325,6 +325,17 @@ pub const BEYOND: &[Feature] = &[
         reference: "The settings and the rules are in a folder that a tool of the user keeps in step, also between different systems. Changes on two computers are merged, and of two changes of one rule the later one counts and the other one is kept. A rule has a destination for each system. Links never wait for the folder.",
         platforms: everywhere(shared(57)),
     },
+    Feature {
+        key: "settings.managed",
+        area: Area::Settings,
+        title: "Apply rules that an organization manages",
+        reference: "Rules and settings come from the place that the system has for policies. Managed rules come before those of the user, and a managed setting is locked and says who manages it. Other settings are only recommended. The organization can turn off scripts, automations, launch arguments, the expansion of links, the history and the shared folder. Without policies nothing of this is there.",
+        platforms: [
+            built("A configuration profile"),
+            built("Group policies in the registry, with a template"),
+            built("Files in /etc/viareto/policies"),
+        ],
+    },
 ];
 
 pub const FEATURES: &[Feature] = &[

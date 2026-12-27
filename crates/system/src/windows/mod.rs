@@ -6,6 +6,7 @@ mod clipboard;
 mod ffi;
 mod focus;
 mod login;
+mod policies;
 mod registration;
 mod source;
 
@@ -48,6 +49,7 @@ pub use clipboard::copies;
 pub(crate) use ffi::{Job, ahead_of_utc, give_foreground};
 pub use focus::watch_focus_sessions;
 pub use login::LoginItem;
+pub use policies::policies;
 pub use registration::{Registrar, role_changes};
 
 /// The services of this Windows session.
