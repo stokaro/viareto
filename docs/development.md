@@ -76,6 +76,18 @@ The first command signs the bundle for this machine only. The second one starts 
 
 Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
 
+### The endings of sites
+
+`crates/core/data/public_suffix_list.dat` is the part of the registries from the [Public Suffix List](https://publicsuffix.org), without its comments. Renew it from time to time, and before a release:
+
+```sh
+curl -o target/public_suffix_list.dat https://publicsuffix.org/list/public_suffix_list.dat
+cargo xtask suffixes-sync
+cargo test -p viareto-core
+```
+
+The file names the version and the commit of the list. Write both into [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) as well. The task itself makes no request.
+
 ### The extension in real browsers
 
 `extensions/browser/tests/ways/run.mjs` loads the extension into Chromium or Firefox, clicks on links in every way there is, and compares where each one opened. [The page about the extension](browser-extension.md#working-on-it) has the commands. It needs Linux and a display, and uses a folder of its own for the settings and the profile. CI runs it with both browsers. A folder in `PICTURES` gets pictures of the page with the sites.

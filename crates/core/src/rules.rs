@@ -5,6 +5,7 @@
 
 pub mod file;
 mod matching;
+mod parameter;
 pub mod review;
 
 use std::fmt;
@@ -25,10 +26,14 @@ pub enum MatcherKind {
     Domain,
     /// Exactly the host.
     Hostname,
+    /// The name of a site, whatever its ending is.
+    Site,
     /// The start of the link.
     Prefix,
     /// Any place in the link.
     Contains,
+    /// A parameter in the query, with any value or with a certain one.
+    Parameter,
     /// A regular expression.
     Regex,
     /// The modifier keys that the user holds at the click, and no others.
@@ -49,15 +54,18 @@ pub enum About {
     App,
     Title,
     Link,
+    Parameter,
 }
 
 impl MatcherKind {
     /// The kinds this version knows, in the order an editor offers them.
-    pub const KNOWN: [MatcherKind; 8] = [
+    pub const KNOWN: [MatcherKind; 10] = [
         MatcherKind::Domain,
         MatcherKind::Hostname,
+        MatcherKind::Site,
         MatcherKind::Prefix,
         MatcherKind::Contains,
+        MatcherKind::Parameter,
         MatcherKind::Regex,
         MatcherKind::Keys,
         MatcherKind::Channel,
@@ -68,8 +76,10 @@ impl MatcherKind {
         match self {
             MatcherKind::Domain => "domain",
             MatcherKind::Hostname => "hostname",
+            MatcherKind::Site => "site",
             MatcherKind::Prefix => "prefix",
             MatcherKind::Contains => "contains",
+            MatcherKind::Parameter => "parameter",
             MatcherKind::Regex => "regex",
             MatcherKind::Keys => "keys",
             MatcherKind::Channel => "channel",
@@ -83,6 +93,7 @@ impl MatcherKind {
             MatcherKind::Keys => About::Keys,
             MatcherKind::Channel => About::Channel,
             MatcherKind::WindowTitle => About::Title,
+            MatcherKind::Parameter => About::Parameter,
             _ => About::Link,
         }
     }
@@ -706,9 +717,75 @@ mod tests {
     }
 
     #[test]
+    fn a_parameter_comes_on_top_of_the_address() {
+        let mut both = rule(&[
+            (MatcherKind::Domain, &["x.com"]),
+            (MatcherKind::Contains, &["/app"]),
+            (MatcherKind::Parameter, &["account=work", "account=team-*"]),
+        ]);
+        let result = |rule: &Rule, link: &str| test(rule, link, &unknown(), Channel::Click);
+        // The address is what the rule is about, so it is what fitted.
+        let domain = Ok(Hit::Value {
+            matcher: 0,
+            value: 0,
+        });
+        assert_eq!(result(&both, "https://x.com/?account=work"), domain);
+        assert_eq!(result(&both, "https://x.com/?b=1&account=team-7"), domain);
+        let other = "https://x.com/?account=home";
+        assert_eq!(result(&both, other), Err(Miss::Parameter));
+        let other = "https://y.com/?account=work";
+        assert_eq!(result(&both, other), Err(Miss::Link));
+        both.join = Join::All;
+        let other = "https://x.com/?account=work";
+        assert_eq!(result(&both, other), Err(Miss::Link));
+        let alone = rule(&[(MatcherKind::Parameter, &["b", "account=work"])]);
+        let second = Hit::Value {
+            matcher: 0,
+            value: 1,
+        };
+        assert_eq!(result(&alone, "https://y.com/?account=work"), Ok(second));
+    }
+
+    #[test]
+    fn a_site_is_a_name_without_its_ending() {
+        for (value, wrong) in [
+            ("youtube", None),
+            ("www.youtube.co.uk", Some("such as youtube")),
+            ("bücher.de", Some("such as bücher")),
+            ("localhost:3000", Some("without its ending")),
+            ("[::1]", Some("without its ending")),
+            ("you tube", Some("is not a name")),
+        ] {
+            let problems = rule(&[(MatcherKind::Site, &[value])]).problems();
+            let problem = problems.first().map(ToString::to_string);
+            match (wrong, &problem) {
+                (None, None) => {}
+                (Some(part), Some(text)) => assert!(text.contains(part), "{text}"),
+                _ => panic!("{value}: {problem:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn matchers_follow_the_documented_table() {
-        use MatcherKind::{Contains, Domain, Hostname, Prefix, Regex};
+        use MatcherKind::{Contains, Domain, Hostname, Parameter, Prefix, Regex, Site};
         for (kind, value, link, expected) in [
+            // A site has the same name under every ending of a registry.
+            (Site, "youtube", "https://youtube.com/watch", true),
+            (Site, "youtube", "https://www.youtube.co.uk/", true),
+            (Site, "YouTube", "https://m.youtube.de/", true),
+            (Site, "youtube", "https://youtube.example.com/", false),
+            (Site, "youtube", "https://notyoutube.com/", false),
+            (Site, "youtube", "https://youtube.github.io/", false),
+            (Site, "youtube", "https://youtube.local/", false),
+            (Site, "bücher", "https://shop.xn--bcher-kva.de/", true),
+            (Site, "example", "https://example.中国/", true),
+            // A parameter can stand anywhere in the query.
+            (Parameter, "a", "https://x.com/?b=1&a=2", true),
+            (Parameter, "a=2", "https://x.com/?a=1&a=2", true),
+            (Parameter, "a=2", "https://x.com/?a=1", false),
+            (Parameter, "a=x*", "https://x.com/?a=x%20y", true),
+            (Parameter, "a", "https://x.com/a", false),
             // A domain covers itself and everything below it.
             (Domain, "x.com", "https://x.com/", true),
             (Domain, "x.com", "https://blog.x.com/a", true),
