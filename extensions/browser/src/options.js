@@ -50,7 +50,31 @@ function removal(name) {
   return button;
 }
 
+/** What the containers of Firefox need. The cookies themselves stay unread. */
+const CONTAINERS = { permissions: [PROGRAM, "cookies"] };
+
+async function drawContainers() {
+  if (!chrome.runtime.getURL("").startsWith("moz-extension:")) {
+    return;
+  }
+  const isOpen = await chrome.permissions.contains(CONTAINERS);
+  part("containers").hidden = false;
+  part("containers-state").textContent = isOpen
+    ? "Links can open in the containers of this profile."
+    : "Firefox lets an extension choose a container only with the permission for cookies. Viareto does not read them.";
+  const button = part("containers-switch");
+  button.textContent = isOpen ? "Stop opening links in containers" : "Open links in containers";
+  button.onclick = async () => {
+    // The browser asks the user, so nothing may come before this.
+    await (isOpen
+      ? chrome.permissions.remove({ permissions: ["cookies"] })
+      : chrome.permissions.request(CONTAINERS));
+    await draw();
+  };
+}
+
 async function draw() {
+  await drawContainers();
   const names = await listed();
   part("sites").replaceChildren(...names.map((name) => line(name, removal(name))));
   const { permissions } = await chrome.permissions.getAll();
@@ -60,7 +84,7 @@ async function draw() {
     names.length === 0
       ? "No site is here yet, so every link on a page opens in this browser."
       : rules === null
-        ? "Viareto does not answer. Turn on “Decide about links that are clicked on web pages” in its settings, on the page Links."
+        ? "Viareto does not answer. Turn on “Answer the browser extension” in its settings, on the page Links."
         : "";
   offers = (rules ?? []).filter((name) => !names.includes(name));
   part("proposal").hidden = offers.length === 0;

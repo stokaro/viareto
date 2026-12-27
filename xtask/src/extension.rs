@@ -28,6 +28,9 @@ const FAMILIES: [(&str, Foreign); 2] = [
             ("", "key"),
             ("/permissions", "webRequest"),
             ("/permissions", "webRequestBlocking"),
+            // Only Firefox has containers.
+            ("/optional_permissions", "cookies"),
+            ("", "protocol_handlers"),
         ],
     ),
     (
@@ -54,6 +57,7 @@ const SAFARI: Foreign = &[
     ("", "incognito"),
     ("", "options_ui"),
     ("", "optional_permissions"),
+    ("", "protocol_handlers"),
     ("", "optional_host_permissions"),
     ("", "web_accessible_resources"),
     ("/permissions", "declarativeNetRequestWithHostAccess"),
@@ -214,14 +218,22 @@ mod tests {
         assert!(chromium["background"]["service_worker"].is_string());
         assert!(chromium["background"]["scripts"].is_null());
         assert!(chromium["browser_specific_settings"].is_null());
+        assert!(chromium["protocol_handlers"].is_null());
+        assert_eq!(
+            chromium["optional_permissions"],
+            serde_json::json!(["nativeMessaging"])
+        );
         let (firefox, _) = package("firefox");
         assert!(firefox["background"]["scripts"].is_array());
         assert!(firefox["background"]["service_worker"].is_null());
         assert!(firefox["browser_specific_settings"]["gecko"]["id"].is_string());
         assert!(firefox["browser_specific_settings"]["safari"].is_null());
+        let handler = &firefox["protocol_handlers"][0]["protocol"];
+        assert_eq!(handler, "ext+viareto");
         let (safari, _) = package("safari");
         assert!(safari["background"]["service_worker"].is_string());
         assert!(safari["browser_specific_settings"]["gecko"].is_null());
+        assert!(safari["protocol_handlers"].is_null());
         for manifest in [chromium, firefox, safari] {
             // The click brings the address of the page, and nothing reads it.
             let permissions = manifest["permissions"].as_array().unwrap();

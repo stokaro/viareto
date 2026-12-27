@@ -17,7 +17,9 @@ use serde_json::Value;
 use crate::feature::Platform;
 use crate::link::Link;
 use crate::ports::Place;
-use crate::target::{AppId, Capabilities, Family, OpenOptions, Profile, ProfileId, is_below};
+use crate::target::{
+    AppId, Capabilities, Container, Family, OpenOptions, Profile, ProfileId, is_below,
+};
 
 /// Viareto's own identities. It is never listed as a browser and never gets a
 /// link from itself.
@@ -339,6 +341,9 @@ pub fn arguments(
         Place::Private { browser } => (browser, None, true),
         Place::App { .. } => return links.collect(),
     };
+    // Firefox has no switch for a container. See `Place::without_container`.
+    let itself = profile.map(ProfileId::itself);
+    let profile = itself.as_ref();
     let mut arguments = Vec::new();
     match browser.family {
         Family::Chromium => {
@@ -426,6 +431,7 @@ pub fn chromium_profiles(local_state: &[u8], data: &Path) -> Vec<Profile> {
                 id: ProfileId::new(folder.as_str()),
                 name: text("name").unwrap_or(folder).to_owned(),
                 picture,
+                container: None,
             }
         })
         .collect();
@@ -519,6 +525,7 @@ pub fn firefox_profiles(profiles_ini: &str) -> Vec<Listed> {
                         .unwrap_or_else(|| path.clone()),
                     id: ProfileId::new(path),
                     picture: None,
+                    container: None,
                 },
                 group: section.remove("storeid").filter(|id| is_plain_name(id)),
             })
@@ -555,6 +562,7 @@ pub fn with_groups(
                 id: ProfileId::new(member.path),
                 picture: is_plain_name(&member.avatar)
                     .then(|| data.join(GROUPS).join("avatars").join(member.avatar)),
+                container: None,
             })
             .collect();
         let entries = if members.is_empty() {
@@ -569,6 +577,100 @@ pub fn with_groups(
         }
     }
     profiles
+}
+
+/// The containers in the `containers.json` of a Firefox profile, in its order.
+/// Firefox keeps some for itself, and those are left out.
+///
+/// The first four have no name until the user changes it, because Firefox
+/// translates it. Versions up to 153 have the key of the translation instead.
+pub fn containers(containers_json: &[u8]) -> Vec<Container> {
+    const FIRST: [&str; 4] = ["Personal", "Work", "Banking", "Shopping"];
+    let Ok(state) = serde_json::from_slice::<Value>(containers_json) else {
+        return Vec::new();
+    };
+    let all = state["identities"].as_array().into_iter().flatten();
+    all.filter(|entry| entry["public"] == true)
+        .filter_map(|entry| {
+            let text = |name: &str| entry[name].as_str().unwrap_or_default().trim();
+            let number = u32::try_from(entry["userContextId"].as_u64()?).ok()?;
+            let own = FIRST.get(usize::try_from(number).ok()?.checked_sub(1)?);
+            let name = match text("name") {
+                "" => own.map_or_else(|| format!("Container {number}"), |&name| name.to_owned()),
+                name => name.to_owned(),
+            };
+            Some(Container {
+                number,
+                name,
+                color: text("color").to_owned(),
+                icon: text("icon").to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The permissions that the user has given an extension of Firefox, from
+/// `extension-preferences.json` in the profile.
+pub fn permissions(extension_preferences: &[u8], extension: &str) -> Vec<String> {
+    let state = serde_json::from_slice::<Value>(extension_preferences).unwrap_or_default();
+    permissions_of(&state[extension])
+}
+
+/// The same from `extension-store-permissions/data.safe.bin`, which Firefox
+/// Nightly has instead. It is a list of keys and values, each with its length
+/// before it, and a value is the same JSON.
+pub fn stored_permissions(store: &[u8], extension: &str) -> Vec<String> {
+    let key = format!("id-{extension}");
+    let at = store
+        .windows(key.len())
+        .position(|part| part == key.as_bytes());
+    // The length of the value, its kind and the length of the text.
+    let Some(rest) = at.and_then(|at| store.get(at + key.len() + 17..)) else {
+        return Vec::new();
+    };
+    let mut values = serde_json::Deserializer::from_slice(rest).into_iter::<Value>();
+    let value = values.next().and_then(Result::ok).unwrap_or_default();
+    permissions_of(&value)
+}
+
+fn permissions_of(entry: &Value) -> Vec<String> {
+    let all = entry["permissions"].as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// Whether an extension is switched off or gone, from the `extensions.json` of
+/// a Firefox profile. One that a developer has loaded until Firefox ends is
+/// not in the file.
+pub fn is_extension_off(extensions_json: &[u8], extension: &str) -> bool {
+    let state = serde_json::from_slice::<Value>(extensions_json).unwrap_or_default();
+    let mut all = state["addons"].as_array().into_iter().flatten();
+    all.find(|entry| entry["id"] == extension)
+        .is_some_and(|entry| entry["active"] == false)
+}
+
+/// Puts the containers of each profile behind it. Their names have the one of
+/// the profile only when there are several.
+pub fn with_containers(
+    profiles: Vec<Profile>,
+    mut read: impl FnMut(&ProfileId) -> Vec<Container>,
+) -> Vec<Profile> {
+    let is_one = profiles.len() < 2;
+    let mut all = Vec::with_capacity(profiles.len());
+    for profile in profiles {
+        let containers = read(&profile.id).into_iter().map(|container| Profile {
+            id: profile.id.with_container(container.number),
+            name: match is_one {
+                true => container.name.clone(),
+                false => format!("{}, {}", profile.name, container.name),
+            },
+            picture: None,
+            container: Some(container),
+        });
+        let containers: Vec<Profile> = containers.collect();
+        all.push(profile);
+        all.extend(containers);
+    }
+    all
 }
 
 /// The folder of a Firefox browser's data with a database per profile group.
@@ -981,6 +1083,111 @@ mod tests {
         assert_eq!(
             profiles[1].picture.as_deref(),
             Some(Path::new("/data/Profile Groups/avatars/0b7f-picture"))
+        );
+    }
+
+    /// From Firefox 153 ESR and Firefox 162, with containers of a user.
+    #[test]
+    fn the_containers_of_both_formats_are_read() {
+        let old = br#"{"version":6,"lastUserContextId":6,"identities":[
+            {"icon":"fingerprint","color":"blue","l10nId":"user-context-personal","public":true,"userContextId":1},
+            {"icon":"briefcase","color":"orange","name":"Office","public":true,"userContextId":2},
+            {"public":false,"icon":"","color":"","name":"userContextIdInternal.thumbnail","accessKey":"","userContextId":5},
+            {"userContextId":6,"public":true,"icon":"cart","color":"turquoise","name":" Shops "}]}"#;
+        let new = br#"{"version":9,"lastUserContextId":6,"identities":[
+            {"userContextId":1,"public":true,"icon":"fingerprint","color":"blue"},
+            {"userContextId":2,"public":true,"icon":"briefcase","color":"orange","name":"Office"},
+            {"userContextId":4294967295,"public":false,"icon":"","color":"","name":"userContextIdInternal.webextStorageLocal"},
+            {"userContextId":6,"public":true,"icon":"cart","color":"cyan","name":"Shops"},
+            {"userContextId":7,"public":true},
+            {"userContextId":-1,"public":true}],"siteAssociations":{}}"#;
+        let read = |file: &[u8]| -> Vec<(u32, String, [u8; 3])> {
+            let all = containers(file).into_iter();
+            all.map(|it| (it.number, it.name.clone(), it.rgb()))
+                .collect()
+        };
+        let known = [
+            (1, "Personal".to_owned(), [0x37, 0xad, 0xff]),
+            (2, "Office".to_owned(), [0xff, 0x9f, 0x00]),
+            (6, "Shops".to_owned(), [0x00, 0xc7, 0x9a]),
+        ];
+        assert_eq!(read(old), known);
+        let new = read(new);
+        assert_eq!(new[..3], known);
+        assert_eq!(new[3].1, "Container 7");
+        assert_eq!(new.len(), 4);
+        for broken in [&b""[..], b"[]", b"{", br#"{"identities":[1]}"#] {
+            assert_eq!(containers(broken), []);
+        }
+    }
+
+    #[test]
+    fn what_the_user_has_allowed_an_extension_is_read() {
+        let file = br#"{"newtab@mozilla.org":{"permissions":["internal:x"],"origins":[]},
+            "a@b.example":{"permissions":["cookies","nativeMessaging"],"origins":[],"data_collection":[]}}"#;
+        assert_eq!(
+            permissions(file, "a@b.example"),
+            ["cookies", "nativeMessaging"]
+        );
+        assert!(permissions(file, "b.example").is_empty());
+        assert!(permissions(b"", "a@b.example").is_empty());
+
+        // As Firefox Nightly 164 writes it.
+        let mut store = Vec::new();
+        for (key, value) in [
+            ("id-newtab@mozilla.org", r#"{"permissions":["internal:x"]}"#),
+            (
+                "id-a@b.example",
+                r#"{"permissions":["cookies"],"origins":[]}"#,
+            ),
+        ] {
+            store.extend((key.len() as u64).to_le_bytes());
+            store.extend(key.bytes());
+            store.extend((value.len() as u64 + 9).to_le_bytes());
+            store.push(7);
+            store.extend((value.len() as u64).to_le_bytes());
+            store.extend(value.bytes());
+        }
+        assert_eq!(stored_permissions(&store, "a@b.example"), ["cookies"]);
+        assert!(stored_permissions(&store, "c@b.example").is_empty());
+        store.truncate(store.len() - 5);
+        assert!(stored_permissions(&store, "a@b.example").is_empty());
+
+        let addons =
+            br#"{"addons":[{"id":"a@b.example","active":false},{"id":"c","active":true}]}"#;
+        assert!(is_extension_off(addons, "a@b.example"));
+        assert!(!is_extension_off(addons, "c") && !is_extension_off(addons, "gone"));
+    }
+
+    #[test]
+    fn a_container_has_the_name_of_its_profile_only_among_several() {
+        let work = Container {
+            number: 2,
+            name: "Work".to_owned(),
+            color: "orange".to_owned(),
+            icon: "briefcase".to_owned(),
+        };
+        let profile = crate::ports::fake::profile;
+        let read = |id: &ProfileId| match id.as_str() {
+            "a" => vec![work.clone()],
+            _ => Vec::new(),
+        };
+        let names = |profiles| -> Vec<(String, String)> {
+            let all = with_containers(profiles, read).into_iter();
+            all.map(|it| (it.id.to_string(), it.name)).collect()
+        };
+        let is = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        assert_eq!(
+            names(vec![profile("a", "default")]),
+            [is("a", "default"), is("a#container=2", "Work")]
+        );
+        assert_eq!(
+            names(vec![profile("a", "Home"), profile("b", "Other")]),
+            [
+                is("a", "Home"),
+                is("a#container=2", "Home, Work"),
+                is("b", "Other")
+            ]
         );
     }
 

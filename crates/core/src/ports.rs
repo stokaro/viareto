@@ -17,7 +17,8 @@ use crate::import::Setup;
 use crate::link::Link;
 use crate::request::{Keys, Source, SourceApp};
 use crate::target::{
-    AppId, AutomationTarget, Browser, OpenOptions, ProfileId, Target, Workspace, Workspaces,
+    AppId, AutomationTarget, Browser, Container, OpenOptions, ProfileId, Target, Workspace,
+    Workspaces,
 };
 use crate::trial::{Receipt, Trial};
 
@@ -167,6 +168,20 @@ impl Place {
         }
     }
 
+    /// The container of Firefox that this is, and the place around it.
+    pub fn in_container(&self) -> Option<(&Container, Place)> {
+        let Place::Browser { browser, profile } = self else {
+            return None;
+        };
+        let id = profile.as_ref()?;
+        let container = browser.profile(id)?.container.as_ref()?;
+        let around = Place::Browser {
+            profile: browser.without_container(id),
+            browser: browser.clone(),
+        };
+        Some((container, around))
+    }
+
     /// The options that have an effect here.
     pub fn takes(&self) -> OpenOptions {
         match self {
@@ -231,7 +246,9 @@ impl From<PortError> for NotOpened {
 
 /// Starts browsers and apps.
 pub trait Launcher {
-    /// Opens the links, in one launch where the app takes several. Without
+    /// Opens the links, in one launch where the app takes several. A
+    /// container that does not take them is an error, and the links can then
+    /// open in the profile around it. Without
     /// links it starts the browser or app, or brings it forward when it runs.
     /// A link is passed as data: no part of it can become a switch or a
     /// second argument.

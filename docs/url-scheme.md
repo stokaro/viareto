@@ -23,7 +23,7 @@ Start-Process 'viareto:open?url=https%3A%2F%2Fexample.com%2F'             # Powe
 | --- | --- |
 | `url` | A link with `http`, `https` or `file`. It is there once for each link, at most 50 times |
 | `app` | The browser or app to open it in, by its identity or by its name. The rules are not asked |
-| `profile` | A profile of that browser, by its identity or by its name |
+| `profile` | A profile of that browser, or a container of Firefox, by its identity or by its name |
 | `private` | A private window of that browser. It has no profile |
 | `prompt` | The picker asks. It cannot stand beside `app` |
 | `background` | The browser stays behind, where it can |

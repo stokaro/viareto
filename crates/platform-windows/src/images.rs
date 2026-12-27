@@ -181,7 +181,8 @@ pub fn bitmap(icon: &Icon, badge: Option<&Badge>, size: f64) -> Option<ImageSour
     let mut files = vec![from];
     let sign = badge.and_then(|badge| match badge {
         Badge::Picture(icon) => source(icon).map(Sign::Picture),
-        Badge::Initials(letters) => Some(Sign::Initials(letters)),
+        Badge::Initials(letters) => Some(Sign::Initials(letters, None)),
+        Badge::Colored(letters, color) => Some(Sign::Initials(letters, Some(*color))),
     });
     if let Some(Sign::Picture(face)) = sign {
         files.push(face);

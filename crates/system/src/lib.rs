@@ -10,6 +10,7 @@
 //! window needs belongs in that platform's shell crate instead.
 
 mod automation;
+pub mod containers;
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
 mod files;

@@ -339,7 +339,7 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
         .filter(|check| *check != Check::OfficeLinks || patient.platform == Platform::Windows)
         .filter(|check| *check != Check::Workspaces || slack.is_some())
         .filter(|check| *check != Check::BrowserFile || !matches!(own_browsers, Ok(None)))
-        .filter(|check| *check != Check::Extension || patient.settings.links.on_pages)
+        .filter(|check| *check != Check::Extension || patient.settings.links.extension)
         .map(|check| match check {
             Check::Settings => settings_file(patient.store),
             Check::Registration => registration(patient),
@@ -1328,7 +1328,7 @@ mod tests {
     #[test]
     fn a_browser_whose_extension_cannot_ask_is_named() {
         let mut bench = Bench::new();
-        bench.settings.links.on_pages = true;
+        bench.settings.links.extension = true;
         let found = bench.find(Check::Extension);
         assert_eq!(found.verdict, Verdict::Failed);
         let browsers = bench.system.browsers.borrow().clone();

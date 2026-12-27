@@ -19,8 +19,8 @@ use crate::import::Setup;
 use crate::link::Link;
 use crate::request::{Keys, Source};
 use crate::target::{
-    AppId, AutomationTarget, Browser, Capabilities, Family, OpenOptions, Profile, ProfileId,
-    Workspace, Workspaces,
+    AppId, AutomationTarget, Browser, Capabilities, Container, Family, OpenOptions, Profile,
+    ProfileId, Workspace, Workspaces,
 };
 use crate::trial::{Receipt, Trial};
 
@@ -42,6 +42,7 @@ pub fn browser(id: &str, name: &str, family: Family) -> Browser {
         profiles: Vec::new(),
         data: None,
         profiles_unknown: None,
+        closed_containers: false,
         entry: None,
     }
 }
@@ -74,6 +75,22 @@ pub fn profile(id: &str, name: &str) -> Profile {
         id: ProfileId::new(id),
         name: name.to_owned(),
         picture: None,
+        container: None,
+    }
+}
+
+/// A container of Firefox in this profile.
+pub fn container(profile: &str, number: u32, name: &str, color: &str) -> Profile {
+    Profile {
+        id: ProfileId::new(profile).with_container(number),
+        name: name.to_owned(),
+        picture: None,
+        container: Some(Container {
+            number,
+            name: name.to_owned(),
+            color: color.to_owned(),
+            icon: "briefcase".to_owned(),
+        }),
     }
 }
 
@@ -95,6 +112,8 @@ pub struct FakeSystem {
     pub schemes: RefCell<Vec<(String, AppId)>>,
     /// Browsers and apps that are installed and do not start.
     pub broken: RefCell<Vec<AppId>>,
+    /// The extension opens no container, although it is there.
+    pub no_containers: Cell<bool>,
     /// Apps that fail after this many links.
     pub breaks_after: RefCell<Vec<(AppId, usize)>>,
     pub launched: RefCell<Vec<Launched>>,
@@ -161,6 +180,7 @@ impl Default for FakeSystem {
             apps: RefCell::default(),
             schemes: RefCell::default(),
             broken: RefCell::default(),
+            no_containers: Cell::default(),
             breaks_after: RefCell::default(),
             launched: RefCell::default(),
             handed_over: RefCell::default(),
@@ -282,6 +302,9 @@ impl Launcher for FakeSystem {
     fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
         if self.broken.borrow().contains(place.app_id()) {
             return Err(PortError::new("it does not start").into());
+        }
+        if self.no_containers.get() && place.in_container().is_some() {
+            return Err(PortError::new("nobody answered").into());
         }
         let limit = self
             .breaks_after
