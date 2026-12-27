@@ -22,3 +22,10 @@ rustc-ice-*.txt
 
 # macOS Finder metadata
 .DS_Store
+
+# Many people have these in a list of their own. Here they belong to the
+# repository.
+!/.agents/
+!/.claude/
+/.claude/*
+!/.claude/skills/

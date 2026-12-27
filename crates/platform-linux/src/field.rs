@@ -789,17 +789,6 @@ impl Field {
             Control::Items(_) => return None,
         };
         let lock = images::image(&Icon::Symbol(Symbol::Managed), 16);
-        lock.set_visible(false);
-        match &input {
-            Input::Lines(tall, _) | Input::Value(tall, _) => tall.head.prepend(&lock),
-            Input::Switch(row) => row.add_prefix(&lock),
-            Input::Choice(row, _) => row.add_prefix(&lock),
-            Input::Entry(row, _)
-            | Input::Time(row, _)
-            | Input::Buttons(row, _)
-            | Input::Shortcut(row, _)
-            | Input::Note(row, _, _) => row.add_prefix(&lock),
-        }
         Some(Field { input, lock })
     }
 
@@ -816,10 +805,29 @@ impl Field {
         }
     }
 
+    /// The lock is in the row only while it is needed: a row keeps room for a
+    /// picture that nobody sees.
+    fn show_lock(&self, is_managed: bool) {
+        if self.lock.parent().is_some() == is_managed {
+            return;
+        }
+        if let Input::Lines(tall, _) | Input::Value(tall, _) = &self.input {
+            match is_managed {
+                true => tall.head.prepend(&self.lock),
+                false => tall.head.remove(&self.lock),
+            }
+        } else if let Some(row) = self.widget().downcast_ref::<adw::ActionRow>() {
+            match is_managed {
+                true => row.add_prefix(&self.lock),
+                false => row.remove(&self.lock),
+            }
+        }
+    }
+
     /// Brings the row to the state of the description.
     pub fn set(&mut self, row: &Row, late: &mut Late) {
         let widget = self.widget().clone();
-        self.lock.set_visible(row.is_managed);
+        self.show_lock(row.is_managed);
         match &mut self.input {
             Input::Lines(tall, _) | Input::Value(tall, _) => tall.set(row),
             _ => {

@@ -52,6 +52,23 @@ pub use login::LoginItem;
 pub use policies::policies;
 pub use registration::{Registrar, role_changes};
 
+/// The name and the version of the system. The registry calls Windows 11
+/// "Windows 10" to this day, and only the build tells them apart.
+pub fn version() -> Option<String> {
+    let key = LOCAL_MACHINE
+        .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .ok()?;
+    let build = key.get_string("CurrentBuild").ok()?;
+    let name = key.get_string("ProductName").ok()?;
+    let name = match build.parse::<u32>().is_ok_and(|build| build >= 22_000) {
+        true => name.replacen("Windows 10", "Windows 11", 1),
+        false => name,
+    };
+    let release = key.get_string("DisplayVersion").unwrap_or_default();
+    let revision = key.get_u32("UBR").unwrap_or_default();
+    Some(format!("{name} {release} (build {build}.{revision})"))
+}
+
 /// The services of this Windows session.
 #[derive(Clone, Debug, Default)]
 pub struct System {

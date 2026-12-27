@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use viareto_core::ports::{self, Availability, PickerPlace, PortError, Reach};
+use viareto_core::ports::{self, Availability, Machine, PickerPlace, PortError, Reach};
 use viareto_core::trial::{Receipt, Trial};
 
 use crate::handover;
@@ -51,6 +51,22 @@ impl ports::Surroundings for Surroundings {
         match &self.folder {
             Ok(folder) => handover::look(folder),
             Err(error) => Reach::Silent(error.to_string()),
+        }
+    }
+
+    fn machine(&self) -> Machine {
+        #[cfg(target_os = "linux")]
+        let (name, desktop) = crate::linux::machine();
+        #[cfg(target_os = "macos")]
+        let (name, desktop) = (crate::macos::version(), None);
+        #[cfg(windows)]
+        let (name, desktop) = (crate::windows::version(), None);
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        let (name, desktop) = (None, None);
+        Machine {
+            name: name.unwrap_or_else(|| std::env::consts::OS.to_owned()),
+            architecture: std::env::consts::ARCH.to_owned(),
+            desktop,
         }
     }
 
@@ -154,6 +170,18 @@ mod tests {
         Receipt {
             source: Source::Unknown(why.to_owned()),
         }
+    }
+
+    #[test]
+    fn the_system_has_a_name_and_a_version() {
+        let machine = Surroundings::standard().machine();
+        let name = &machine.name;
+        assert!(name.chars().any(|one| one.is_ascii_digit()), "{machine:?}");
+        assert!(
+            name.starts_with(|one: char| one.is_uppercase()),
+            "{machine:?}"
+        );
+        assert_eq!(machine.desktop.is_some(), cfg!(target_os = "linux"));
     }
 
     #[test]

@@ -561,6 +561,15 @@ const COMMANDS: &[Command] = &[
         run: ledger::features,
     },
     Command {
+        name: "report",
+        about: "Print a report about this computer for somebody who helps you",
+        details: "It has no link, no rule, no name of yours and no path in it. Nothing is sent. Read it, and\n\
+                  paste it into your issue.",
+        operands: Operands::None,
+        options: &[TO, FORCE, JSON],
+        run: doctor::report,
+    },
+    Command {
         name: "doctor",
         about: "Find out why links do not arrive or do not open as they should",
         details: "Looks at everything that a link needs on its way, changes nothing and opens no browser.\n\

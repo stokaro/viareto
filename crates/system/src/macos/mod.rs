@@ -130,6 +130,18 @@ fn forced() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
     Ok(policies)
 }
 
+/// The name and the version of the system.
+pub fn version() -> Option<String> {
+    let path = "/System/Library/CoreServices/SystemVersion.plist";
+    let fields = Value::from_file(path).ok()?.into_dictionary()?;
+    let read = |name: &str| fields.get(name)?.as_string();
+    Some(format!(
+        "{} {}",
+        read("ProductName")?,
+        read("ProductVersion")?
+    ))
+}
+
 /// The services of this Mac.
 #[derive(Clone, Debug)]
 pub struct System {

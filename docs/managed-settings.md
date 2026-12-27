@@ -102,3 +102,10 @@ No system lets a program do this behind the back of the user, and Viareto does n
 
 ## What was checked
 
+On 27 December 2026:
+
+- **Windows Server 2025.** The template in the local editor for group policies: the ten policies with their descriptions, "Disabled" for the scripts, a name, and rules that were typed as JSON. `viareto-cli policies` and `viareto-cli rules test` then had them from the registry. Values that were written into the registry directly, also on Windows 11 for ARM64.
+- **macOS 15 and 26.** The payload of the example, copied to the place where macOS keeps what a profile has set. The same preference written by the user did not count.
+- **Debian 13.** The example in `/etc/viareto/policies`, read by an ordinary user.
+
+Not tried: a management tool (a domain, Intune, Jamf), the template in Intune, and the file with default associations for a Viareto that is installed for one user. A report about any of them is welcome.

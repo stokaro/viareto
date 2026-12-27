@@ -6,9 +6,9 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 
 | Platform | Built | Planned | Not available |
 | --- | ---: | ---: | ---: |
-| macOS | 66 | 5 | 0 |
-| Windows | 61 | 5 | 5 |
-| Linux | 62 | 4 | 5 |
+| macOS | 67 | 4 | 0 |
+| Windows | 62 | 4 | 5 |
+| Linux | 63 | 3 | 5 |
 
 ## Routing links
 
@@ -136,7 +136,7 @@ Each row is one behavior of the [reference application](reference/velja.md). "Pl
 | Keep, back up and reset settings<br>`settings.store` | Settings survive updates and a change of edition, can be exported and restored as a whole from the command line, and can be deleted with all data. | Built | Built | Built |
 | Record global shortcuts<br>`settings.shortcuts` | Global shortcuts are recorded in the settings. A shortcut the system already uses is refused with the reason. | Built: System hot keys with a native recorder | Built: System hot keys with a native recorder | Built: X11: keys grabbed from the server, with a native recorder. Wayland: the desktop assigns the keys through the GlobalShortcuts portal, where it has one |
 | Guide the first run<br>`settings.first-run` | A welcome window explains the app, offers start at login and asks to become the default browser. | Built | Built | Built |
-| Help with a support request<br>`settings.support` | A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service. | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) | Planned ([#49](https://github.com/stokaro/viareto/issues/49)) |
+| Help with a support request<br>`settings.support` | A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service. | Built: Report in the settings and viareto-cli report. A crash is noted on the computer, and nothing is sent | Built: Report in the settings and viareto-cli report. A crash is noted on the computer, and nothing is sent | Built: Report in the settings and viareto-cli report. A crash is noted on the computer, and nothing is sent |
 
 ## Distribution and licensing
 

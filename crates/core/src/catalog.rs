@@ -963,7 +963,9 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Settings,
         title: "Help with a support request",
         reference: "A feedback command and a debug report collect what support needs. Crash reports go to a crash reporting service.",
-        platforms: shared(49),
+        platforms: [built(
+            "Report in the settings and viareto-cli report. A crash is noted on the computer, and nothing is sent",
+        ); 3],
     },
     Feature {
         key: "distribution.packages",
@@ -1089,6 +1091,7 @@ mod tests {
                     "settings.store",
                     "settings.shortcuts",
                     "settings.first-run",
+                    "settings.support",
                 ],
             ),
             (
@@ -1154,6 +1157,7 @@ mod tests {
                     "settings.store",
                     "settings.shortcuts",
                     "settings.first-run",
+                    "settings.support",
                     "distribution.packages",
                 ],
             ),
@@ -1221,6 +1225,7 @@ mod tests {
                     "settings.store",
                     "settings.shortcuts",
                     "settings.first-run",
+                    "settings.support",
                     "distribution.packages",
                 ],
             ),

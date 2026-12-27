@@ -53,6 +53,7 @@ use viareto_core::modes::from_millis;
 use viareto_core::ports::{
     AtLogin, Availability, Calendar, DefaultBrowser, NextStep, Place, PortError, Store, Zone,
 };
+use viareto_core::report::Crash;
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::role;
 use viareto_core::route::{Lost, Opened, Question};
@@ -84,6 +85,7 @@ pub use shortcuts::{KeysWish, Said};
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
+const PRIVACY_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/privacy.md";
 /// Everything that a script gets, with examples.
 const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/scripts.md";
 
@@ -422,6 +424,7 @@ impl<S: Store> App<S> {
                 self.look();
                 self.look_for_keys();
                 self.look_into_folder();
+                self.look_for_crash();
             }
             Signal::Arrived(arrived) => {
                 let source = source(arrived.sender);
@@ -561,6 +564,12 @@ impl<S: Store> App<S> {
             Outcome::RulesRead(result) => self.rules_read(result),
             Outcome::Examined { findings, number } => self.examined(number, findings),
             Outcome::Tested(finding) => self.tested(finding),
+            Outcome::Reported(text) => {
+                if let Some((window, _)) = &mut self.options {
+                    window.show_report(text);
+                }
+                self.draw_options();
+            }
             Outcome::RulesWritten(Ok(())) => {}
             Outcome::Exchanged(result) => self.exchanged(result),
             Outcome::FolderSeen { folder, found } => self.folder_seen(folder, found),
@@ -571,6 +580,23 @@ impl<S: Store> App<S> {
             Outcome::Done(Ok(())) => self.draw_tray(),
             Outcome::Done(Err(problem)) => self.tell(problem),
         }
+    }
+
+    /// Tells once that Viareto has made a mistake the last time.
+    fn look_for_crash(&mut self) {
+        let store = self.file.store();
+        let Some(mut crash) = Crash::read(store).filter(|crash| !crash.told) else {
+            return;
+        };
+        crash.told = true;
+        // Otherwise the message comes again, which is better than never.
+        let _ = crash.write(store);
+        self.tell(
+            "Viareto made a mistake the last time, and may have ended. “Show Report…” on the page \
+             Advanced of the settings has a note about it. It would help to get it with “Send \
+             Feedback”. Nothing is sent by itself."
+                .to_owned(),
+        );
     }
 
     fn start(&mut self, job: Job) {
@@ -1247,6 +1273,11 @@ impl<S: Store> App<S> {
             }
             options::Wish::StartAtLogin(on) => self.start_at_login(on),
             options::Wish::Feedback => self.open_page(FEEDBACK_PAGE),
+            options::Wish::Privacy => self.open_page(PRIVACY_PAGE),
+            options::Wish::Report => {
+                let settings = Box::new(self.settings().clone());
+                self.start(Job::Report(settings));
+            }
             options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
             options::Wish::AskForTitles => self.start(Job::AskForTitles),
             options::Wish::Mode(wish) => self.mode_used(wish),

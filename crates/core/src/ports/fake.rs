@@ -9,10 +9,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     Answer, App, Aside, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock,
-    Copies, DefaultBrowser, Files, Folders, Guesses, HeldKeys, Launcher, Network, NetworkError,
-    NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError, Ports, Reach, Record,
-    Registered, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput, Session,
-    SourceApps, Stamp, Startup, Store, Surroundings, TitleAccess, Trials, WindowTitles,
+    Copies, DefaultBrowser, Files, Folders, Guesses, HeldKeys, Launcher, Machine, Network,
+    NetworkError, NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError, Ports, Reach,
+    Record, Registered, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
+    Session, SourceApps, Stamp, Startup, Store, Surroundings, TitleAccess, Trials, WindowTitles,
 };
 use crate::automation::Context;
 use crate::import::Setup;
@@ -546,6 +546,14 @@ impl Registration for FakeSystem {
 impl Surroundings for FakeSystem {
     fn resident(&self) -> Reach {
         self.reach.borrow().clone()
+    }
+
+    fn machine(&self) -> Machine {
+        Machine {
+            name: "Test System 1".to_owned(),
+            architecture: "none".to_owned(),
+            desktop: None,
+        }
     }
 
     fn picker(&self) -> Availability<PickerPlace> {
