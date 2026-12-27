@@ -22,6 +22,13 @@ pub fn describe(wanted: &FileDialog, mtm: MainThreadMarker) -> Retained<NSSavePa
             panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&text(APPS))));
             panel.into_super()
         }
+        FileUse::Folder => {
+            let panel = open(mtm);
+            panel.setCanChooseFiles(false);
+            panel.setCanChooseDirectories(true);
+            panel.setCanCreateDirectories(true);
+            panel.into_super()
+        }
         FileUse::Save { name } => {
             let panel = NSSavePanel::savePanel(mtm);
             panel.setNameFieldStringValue(&text(name));

@@ -318,6 +318,13 @@ pub const BEYOND: &[Feature] = &[
         reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the rules, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
         platforms: everywhere(shared(55)),
     },
+    Feature {
+        key: "settings.several-computers",
+        area: Area::Settings,
+        title: "Keep the settings of several computers in step",
+        reference: "The settings and the rules are in a folder that a tool of the user keeps in step, also between different systems. Changes on two computers are merged, and of two changes of one rule the later one counts and the other one is kept. A rule has a destination for each system. Links never wait for the folder.",
+        platforms: everywhere(shared(57)),
+    },
 ];
 
 pub const FEATURES: &[Feature] = &[

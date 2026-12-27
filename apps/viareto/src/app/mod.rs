@@ -16,6 +16,7 @@ mod conditions;
 mod diagnostics;
 mod each;
 mod editor;
+mod folder;
 mod history;
 mod launch;
 mod log;
@@ -113,6 +114,8 @@ pub enum Message {
     Woke,
     /// The time of [`Effect::Gather`] is over.
     Gathered,
+    /// The time of [`Effect::LookLater`] is over.
+    Look,
     /// The time of the [`Effect::Tick`] with this number is over.
     Ticked(usize),
     /// A focus session of the system has begun or ended.
@@ -152,6 +155,8 @@ pub enum Effect {
     Wake,
     /// Sends [`Message::Gathered`] after [`viareto_core::went::GATHER`].
     Gather,
+    /// Sends [`Message::Look`] after 15 seconds or so.
+    LookLater,
     /// Sends [`Message::Ticked`] with this number after this time.
     Tick(usize, Duration),
     /// From now on this happens to a link when the user copies it.
@@ -253,6 +258,8 @@ pub struct App<S> {
     tick: (usize, Option<SystemTime>),
     /// A focus session of the system is on.
     in_session: bool,
+    /// The looks into the folder with the settings, if there is one.
+    looks: folder::Looks,
     /// Jobs without an answer yet.
     jobs: usize,
     leaving: bool,
@@ -313,6 +320,7 @@ impl<S: Store> App<S> {
             told_of: Vec::new(),
             tick: (0, None),
             in_session: false,
+            looks: folder::Looks::default(),
             jobs: 0,
             leaving: false,
             effects: Vec::new(),
@@ -354,6 +362,9 @@ impl<S: Store> App<S> {
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
             Message::Logged(events) => self.logged(events),
+            // Nobody counts these, see [`folder`].
+            Message::Done(Outcome::Exchanged(result)) => self.exchanged(result),
+            Message::Look => self.time_to_look(),
             Message::Done(outcome) => {
                 self.jobs = self.jobs.saturating_sub(1);
                 self.done(outcome);
@@ -391,6 +402,7 @@ impl<S: Store> App<S> {
         }
         self.keep_waiting();
         self.keep_time();
+        self.keep_in_step();
         if !self.settings().picker.last_choice {
             self.forget_choices();
         }
@@ -408,6 +420,7 @@ impl<S: Store> App<S> {
                 self.draw_tray();
                 self.look();
                 self.look_for_keys();
+                self.look_into_folder();
             }
             Signal::Arrived(arrived) => {
                 let source = source(arrived.sender);
@@ -548,6 +561,9 @@ impl<S: Store> App<S> {
             Outcome::Examined { findings, number } => self.examined(number, findings),
             Outcome::Tested(finding) => self.tested(finding),
             Outcome::RulesWritten(Ok(())) => {}
+            Outcome::Exchanged(result) => self.exchanged(result),
+            Outcome::FolderSeen { folder, found } => self.folder_seen(folder, found),
+            Outcome::FolderUsed(result) => self.folder_used(result),
             Outcome::RulesWritten(Err(problem)) => {
                 self.rules_failed("The rules were not exported", problem);
             }
@@ -1058,6 +1074,7 @@ impl<S: Store> App<S> {
                     platform: self.platform,
                     has_tray: self.has_tray,
                     no_notices: self.no_notices.as_deref(),
+                    folder: self.file.folder(),
                 },
                 self.moment(),
             );
@@ -1112,9 +1129,11 @@ impl<S: Store> App<S> {
     /// Draws the window if something in it has changed. Returns whether it
     /// had.
     fn draw_options(&mut self) -> bool {
+        let renamed = self.file.take_renamed();
         let Some((window, screen)) = &mut self.options else {
             return false;
         };
+        window.follow(&renamed);
         let (content, dialog) = window.describe(
             self.file.settings(),
             &self.seen,
@@ -1124,6 +1143,7 @@ impl<S: Store> App<S> {
                 platform: self.platform,
                 has_tray: self.has_tray,
                 no_notices: self.no_notices.as_deref(),
+                folder: self.file.folder(),
             },
             Moment {
                 at: self.calendar.now(),
@@ -1239,6 +1259,8 @@ impl<S: Store> App<S> {
             options::Wish::ReadRules { files, tool } => {
                 self.start(Job::ReadRules { files, tool });
             }
+            options::Wish::Job(job) => self.start(job),
+            options::Wish::LeaveFolder => self.leave_folder(),
             options::Wish::WriteRules(path) => {
                 let rules = self.settings().rules.clone();
                 let modes = self.settings().modes.clone();

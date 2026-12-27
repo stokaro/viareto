@@ -2501,16 +2501,21 @@ mod linux {
             bench.open(PICKER, Content::Picker(sample_waiting()));
             bench.probe.wait(Duration::from_millis(300));
             shoot(bench, PICKER, &place(PICKER, "list"));
+            bench.probe.nobody_clicks();
             for (part, picker) in [
                 ("names", samples::list()),
                 ("found", samples::filtered()),
                 ("edit", samples::editing(None)),
                 ("no-link", samples::editing(Some("Begin with https://"))),
-                ("code", samples::with_code(1)),
+                ("code", sample_picker()),
             ] {
                 LinuxShell.hide(PICKER);
                 bench.open(PICKER, Content::Picker(picker));
                 bench.probe.wait(Duration::from_millis(300));
+                if part == "code" {
+                    // The button has its place by now.
+                    redraw(bench, &|picker| picker.code = samples::with_code(1).code);
+                }
                 shoot(bench, PICKER, &place(PICKER, part));
             }
             let mut quiet = sample_picker();

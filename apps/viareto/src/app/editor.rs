@@ -313,7 +313,7 @@ impl Editor {
     /// `None` for one that opens nothing.
     pub fn opener(&self, seen: &Seen) -> Option<Rule> {
         let rule = self.result(seen);
-        if matches!(rule.target, Target::Nothing | Target::Copy) {
+        if matches!(rule.target, Target::Nothing | Target::Copy | Target::Absent) {
             return None;
         }
         let mut opener = Rule::new("", "", rule.target);
@@ -501,7 +501,7 @@ impl Editor {
         };
         let is_place = !matches!(
             target,
-            Target::Automation(_) | Target::Nothing | Target::Copy
+            Target::Automation(_) | Target::Nothing | Target::Copy | Target::Absent
         );
         let (mut options, mut chosen) = several::choices(&places, is_place.then_some(target), seen);
         options.push(place::another_app());
@@ -1258,7 +1258,12 @@ impl Editor {
     fn save(&mut self, settings: &Settings, seen: &Seen, is_sure: bool) -> Wish {
         self.open = None;
         let mut rule = self.result(seen);
-        if !rule.problems().is_empty() {
+        // A rule from another system can stay without a destination here.
+        let problems = rule.problems();
+        if problems
+            .iter()
+            .any(|problem| *problem != RuleProblem::NoTarget)
+        {
             self.tried = true;
             return Wish::Nothing;
         }
@@ -1395,7 +1400,7 @@ const fn target_field(target: &Target) -> several::Field<'_> {
 fn takes(target: &Target, seen: &Seen) -> Takes {
     if matches!(
         target,
-        Target::Automation(_) | Target::Nothing | Target::Copy
+        Target::Automation(_) | Target::Nothing | Target::Copy | Target::Absent
     ) {
         return Takes::default();
     }

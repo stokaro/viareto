@@ -1053,7 +1053,7 @@ mod windows {
             assert!(bench.probe.sees(&title, false), "{title} stays");
             titles.push(title);
         }
-        assert_eq!(titles.len(), 2);
+        assert_eq!(titles.len(), 3);
         // One that is not wanted any more before it has come.
         let (_, dialog) = samples::dialogs().remove(2);
         bench.update(content.clone(), Some(dialog));
@@ -2648,11 +2648,13 @@ mod windows {
             ask(bench, picker);
             bench.probe.picture(PICKER, &place(PICKER, part));
         }
-        ask(bench, samples::with_code(1));
+        // The code belongs to a picker that is there already.
+        ask(bench, sample_picker());
+        redraw(bench, &|picker| picker.code = samples::with_code(1).code);
         bench.probe.wait(Duration::from_millis(600));
         bench
             .probe
-            .picture_with(PICKER, 340, &place(PICKER, "code"));
+            .picture_with(PICKER, [100, 340], &place(PICKER, "code"));
         audit("picker-code");
         audit("picker-names");
         ask(bench, sample_waiting());

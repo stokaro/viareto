@@ -2,7 +2,7 @@ use super::*;
 use std::time::Duration;
 use viareto_core::event::Recorder;
 use viareto_core::held;
-use viareto_core::ports::fake::{FakeCalendar, FakeStore, FakeSystem};
+use viareto_core::ports::fake::{FakeCalendar, FakeFolder, FakeStore, FakeSystem};
 use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError, Utc};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
@@ -17,6 +17,7 @@ mod choosing;
 mod clipboard;
 mod default_browser;
 mod diagnostics;
+mod folder;
 mod history;
 mod log;
 mod modes;
@@ -56,6 +57,10 @@ struct Bench {
     system: FakeSystem,
     calendar: FakeCalendar,
     app: App<FakeStore>,
+    /// The folder for the settings of several computers.
+    folder: FakeFolder,
+    /// How often the application wants to look there later.
+    looks: usize,
     /// What the shell shows now.
     tray: Option<Frame>,
     picker: Option<Frame>,
@@ -147,6 +152,8 @@ impl Bench {
             system,
             app: App::new(store, Box::new(calendar.clone()), Box::new(Utc), platform),
             calendar,
+            folder: FakeFolder::default(),
+            looks: 0,
             tray: None,
             picker: None,
             each: None,
@@ -251,6 +258,7 @@ impl Bench {
                 },
                 Effect::Wake => self.wakes += 1,
                 Effect::Gather => self.gathers += 1,
+                Effect::LookLater => self.looks += 1,
                 Effect::Tick(number, wait) => self.ticks.push((number, wait)),
                 Effect::Tidy(options) => self.tidy = options,
                 Effect::Listen(shortcuts) => listened = Some(shortcuts),
@@ -287,6 +295,7 @@ impl Bench {
             keys: &self.system,
             source_apps: &self.system,
             store: self.app.file.store(),
+            folders: &self.folder,
             surroundings: &self.system,
             trials: &self.system,
             page_hosts: &self.system,

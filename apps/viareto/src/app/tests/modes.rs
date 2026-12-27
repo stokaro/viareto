@@ -267,11 +267,7 @@ fn the_menu_the_page_and_the_shortcut_switch_the_mode() {
     assert!(bench.ticks.is_empty(), "nothing changes by itself");
 
     // It is the same after a restart.
-    let files = bench.app.file.store().files.borrow().clone();
-    let store = FakeStore {
-        files: files.into(),
-        ..FakeStore::default()
-    };
+    let store = bench.app.file.store().clone();
     let mut bench = Bench::with(store, Platform::Macos, |_| {});
     assert_eq!(bench.used_browser(), "Chrome");
 

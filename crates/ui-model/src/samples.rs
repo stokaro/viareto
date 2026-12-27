@@ -123,6 +123,16 @@ pub fn dialogs() -> Vec<(Surface, Dialog)> {
             }),
         ),
         (Surface::Settings, Dialog::Sheet(mode_sheet())),
+        (
+            Surface::Settings,
+            Dialog::File(FileDialog {
+                key: "folder".into(),
+                title: "Choose a Folder".into(),
+                accept: "Use This Folder".into(),
+                purpose: FileUse::Folder,
+                kinds: Vec::new(),
+            }),
+        ),
     ]
 }
 
@@ -1304,6 +1314,15 @@ fn advanced() -> Page {
                 .help("Sends a page from inside a browser to Viareto."),
                 switch("crash-reports", "Send crash reports", false),
             ]),
+            Section::new(vec![Row::new(
+                "several-computers",
+                "Settings for several computers",
+                Control::Note {
+                    tone: Tone::Plain,
+                    text: "Your settings and rules are in /home/me/Sync.".into(),
+                    buttons: vec![Button::new("leave-folder", "Stop Using the Folder")],
+                },
+            )]),
             Section::new(vec![Row::new(
                 "data",
                 "Settings and data",
