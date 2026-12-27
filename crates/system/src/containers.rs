@@ -31,9 +31,9 @@ use crate::store::create_folder;
 pub const SCHEME: &str = "ext+viareto";
 
 /// How long a Firefox that runs may take to fetch a parcel, and one that has
-/// to start first.
+/// to start first. The first start on a slow computer took half a minute.
 const RUNNING: Duration = Duration::from_secs(15);
-const STARTING: Duration = Duration::from_secs(30);
+const STARTING: Duration = Duration::from_secs(60);
 
 /// How long the extension may take to open the tabs.
 const OPENING: Duration = Duration::from_secs(5);
@@ -73,7 +73,7 @@ pub fn open(
     container: &Container,
     around: &Place,
     links: &[Link],
-    options: OpenOptions,
+    options: &OpenOptions,
 ) -> Result<(), NotOpened> {
     let parcel = Parcel {
         links: links.iter().map(ToString::to_string).collect(),

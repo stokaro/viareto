@@ -545,7 +545,7 @@ fn the_settings_say_how_containers_get_into_the_list() {
     bench.press(Surface::TrayMenu, "settings", &[]);
     let has_note = |bench: &Bench| find_row(bench.form(), "containers").is_some();
     assert!(!has_note(&bench));
-    bench.set("extension", Change::Switched(true));
+    bench.set("answer-extension", Change::Switched(true));
     assert!(has_note(&bench));
 }
 
@@ -852,6 +852,7 @@ fn the_look_of_the_picker_follows_the_settings_at_once() {
         target: Target::browser("safari"),
         shown: true,
         letter: Some('s'),
+        launch: Default::default(),
         extra: Default::default(),
     }];
     // The command-line program writes the same file.
@@ -1405,6 +1406,7 @@ fn browsers_of_another_computer_are_named_and_can_be_removed() {
                 target: target.clone(),
                 shown: true,
                 letter: Some('g'),
+                launch: Default::default(),
                 extra: viareto_core::target::Extra::new(),
             })
             .collect();

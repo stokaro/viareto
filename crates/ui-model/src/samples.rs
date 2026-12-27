@@ -935,7 +935,7 @@ fn links() -> Page {
                 switch("clean", "Remove tracking parameters", true),
                 switch("https", "Prefer HTTPS", false)
                     .help("For links that no rule handles, except local addresses."),
-                switch("extension", "Answer the browser extension", false)
+                switch("answer-extension", "Answer the browser extension", false)
                     .help("For links that you click on a page, and for the containers of Firefox."),
             ]),
             Section::new(vec![
@@ -1254,8 +1254,10 @@ fn rule_editor() -> Form {
     let kinds = [
         ("domain", "Domain"),
         ("hostname", "Exact host"),
+        ("site", "Site in any country"),
         ("prefix", "Start of the link"),
         ("contains", "Text in the link"),
+        ("parameter", "Parameter"),
         ("regex", "Regular expression"),
         ("keys", "Held keys"),
         ("channel", "Way it came"),

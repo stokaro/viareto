@@ -46,6 +46,8 @@ pub fn list(
                     profiles: false,
                     private_window: false,
                     new_window: false,
+                    app_window: false,
+                    arguments: false,
                     ..capabilities
                 };
             }

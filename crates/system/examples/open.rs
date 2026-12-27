@@ -2,8 +2,9 @@
 //! platform: `cargo run -p viareto-system --example open -- APP LINK...`
 //!
 //! `viareto-cli browsers` prints the identities. `--private`,
-//! `--profile=IDENTITY`, `--new-window` and `--background` come before the
-//! app. Without links the browser only starts.
+//! `--profile=IDENTITY`, `--new-window`, `--app-window`, `--background` and
+//! `--argument=ARGUMENT` come before the app. Without links the browser only
+//! starts.
 
 use std::process::ExitCode;
 
@@ -18,7 +19,8 @@ fn main() -> ExitCode {
         .partition(|argument| argument.starts_with("--"));
     let Some((app, links)) = rest.split_first() else {
         eprintln!(
-            "usage: open [--private] [--profile=IDENTITY] [--new-window] [--background] APP [LINK...]"
+            "usage: open [--private] [--profile=IDENTITY] [--new-window] [--app-window] \
+             [--background] [--argument=ARGUMENT]... APP [LINK...]"
         );
         return ExitCode::FAILURE;
     };
@@ -60,8 +62,14 @@ fn main() -> ExitCode {
     let options = OpenOptions {
         background: has("--background"),
         new_window: has("--new-window"),
+        app_window: has("--app-window"),
+        arguments: switches
+            .iter()
+            .filter_map(|switch| switch.strip_prefix("--argument="))
+            .map(str::to_owned)
+            .collect(),
     };
-    match system.open(&place, &links, options) {
+    match system.open(&place, &links, &options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("{} after {} links", failure.error, failure.opened);

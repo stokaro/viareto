@@ -50,8 +50,10 @@ The patterns of Finicky and Browsers were compared with the answers of their own
 ## What stays behind
 
 - **Finicky.** Functions, the browser as well as the condition. `rewrite`, because it changes links; a [script](scripts.md) does that in Viareto. A rule that opens nothing, because Viareto never drops a link. The options.
-- **Browsers.** Containers of Firefox. The look of its window.
-- **Browser Picker.** Containers of Firefox, rules that do nothing, keys and the look of its window. It takes the rule with the longest match, so Viareto gets the rules in this order: those for one app first, then by the length of the pattern. A regular expression has no fixed length, and the report asks to check the order. A rule for an app names the program, such as `ms-teams.exe`. An app from the Microsoft Store has another identity, and the user has to choose it again.
+- **Browsers.** The look of its window.
+- **Browser Picker.** Rules that do nothing, keys and the look of its window. It takes the rule with the longest match, so Viareto gets the rules in this order: those for one app first, then by the length of the pattern. A regular expression has no fixed length, and the report asks to check the order. A rule for an app names the program, such as `ms-teams.exe`. An app from the Microsoft Store has another identity, and the user has to choose it again.
+
+A rule for a container of Firefox is taken over when Viareto [can open containers](browser-extension.md#the-containers-of-firefox) there. Otherwise it is switched off, and the report names the container.
 
 The export of Velja is not supported yet, see [Rules in a file](rules.md#rules-in-a-file).
 

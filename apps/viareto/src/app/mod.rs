@@ -17,6 +17,7 @@ mod diagnostics;
 mod each;
 mod editor;
 mod history;
+mod launch;
 mod log;
 mod menu;
 mod modes;
@@ -805,7 +806,7 @@ impl<S: Store> App<S> {
         for message in routed.messages {
             self.tell(message);
         }
-        self.trace(routed.opened, routed.lost);
+        self.trace(routed.opened, routed.closed, routed.lost);
         self.draw_tray();
         if let Some(question) = routed.question {
             self.ask(question, routed.clicked);

@@ -18,7 +18,7 @@ use viareto_core::route::{Decision, Destination, Router};
 use viareto_core::rules::{Hit, Miss, Rule, Rules, Subject};
 use viareto_core::target::AppId;
 use viareto_script::Scripts;
-use viareto_system::{System, Web};
+use viareto_system::{BriefClipboard, System, Web};
 
 use crate::args::{Failure, Outcome, Parsed};
 use crate::opening::platform;
@@ -118,6 +118,7 @@ pub fn route(arguments: &Parsed) -> Outcome {
             catalog: &system,
             launcher: &system,
             automations: &NoAutomations,
+            clipboard: &BriefClipboard,
             session: &system,
             titles: &NamedTitle::of(arguments),
             network: &Web::default(),

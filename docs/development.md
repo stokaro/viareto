@@ -76,6 +76,18 @@ The first command signs the bundle for this machine only. The second one starts 
 
 Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
 
+### The endings of sites
+
+`crates/core/data/public_suffix_list.dat` is the part of the registries from the [Public Suffix List](https://publicsuffix.org), without its comments. Renew it from time to time, and before a release:
+
+```sh
+curl -o target/public_suffix_list.dat https://publicsuffix.org/list/public_suffix_list.dat
+cargo xtask suffixes-sync
+cargo test -p viareto-core
+```
+
+The file names the version and the commit of the list. Write both into [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) as well. The task itself makes no request.
+
 ### The extension in real browsers
 
 `extensions/browser/tests/ways/run.mjs` loads the extension into Chromium or Firefox, clicks on links in every way there is, and compares where each one opened. [The page about the extension](browser-extension.md#working-on-it) has the commands. It needs Linux and a display, and uses a folder of its own for the settings and the profile. CI runs it with both browsers. A folder in `PICTURES` gets pictures of the page with the sites.
@@ -236,7 +248,7 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `route LINK...` | Where each link would go, what changed it and why | `decisions`, one per link in the order given, and `events` |
 | `clean LINK...` | The cleaned links, one per line | `links` with `link`, `cleaned` and `removed` |
 | `expand LINK...` | Where shortened links lead, one per line | `links` with `link`, `expanded`, `steps` and `error` |
-| `browsers` | Name and identity of the installed browsers and their profiles | `choices`, the list of the settings in its order, with `name`, `target` and `shown`; `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser`, `entry` and `profiles`, each with `id`, `name` and an optional `picture`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable`. `entry` is `null` for a browser that Viareto does not know. Otherwise it has the `key` of the entry, `from` (`viareto`, or `user` for the [file of the user](settings.md#browsers-of-your-own)), and `verified`, which is `false` when nobody has checked the entry on this system and it is off |
+| `browsers` | Name and identity of the installed browsers and their profiles | `choices`, the list of the settings in its order, with `name`, `target` and `shown`; `browsers` with `id`, `name`, `family`, `capabilities`, `path`, `is_browser`, `entry` and `profiles`, each with `id`, `name` and an optional `picture`. A container of Firefox is in the list behind its profile, and has `container` with its `number`, `name`, `color` and `icon`. `profiles_unknown` is there when the list could not be read: `not-permitted` or `unreadable`. `entry` is `null` for a browser that Viareto does not know. Otherwise it has the `key` of the entry, `from` (`viareto`, or `user` for the [file of the user](settings.md#browsers-of-your-own)), and `verified`, which is `false` when nobody has checked the entry on this system and it is off |
 | `primary`, `alternative`, and both with `set` | The browser, after the change. `--running` and `--last-used` choose [one of several](rules.md#one-of-several-browsers); the application has the rows for their lists | `target` as in the settings, `name`, and `problem` when it cannot be used. `alternative` has the `key` too. During a focus `primary` has `focus` with the browser from `before`, and with `--for` it has `until`, in milliseconds since 1970. With [modes](modes.md) both have `mode`, as `mode` prints it |
 | `primary reset` | The primary browser, after a browser for a while has ended | As `primary` |
 | `focus begin`, `focus end` | The primary browser, after the change. `begin` takes the options of `primary set` but `--for`, and `--mode`. `end` brings the browser and the mode from before back | As `primary` |

@@ -238,6 +238,11 @@ pub enum Target {
     App(AppTarget),
     /// The picker asks.
     Prompt,
+    /// The link does not open. Only a rule can say so.
+    Nothing,
+    /// The link goes to the clipboard and does not open. Only a rule can say
+    /// so.
+    Copy,
     Automation(AutomationTarget),
     Running(Several),
     LastUsed(Several),
@@ -304,7 +309,9 @@ impl Target {
             (Target::Private(one), Target::Private(two)) | (Target::App(one), Target::App(two)) => {
                 one.app == two.app && one.workspace == two.workspace
             }
-            (Target::Prompt, Target::Prompt) => true,
+            (Target::Prompt, Target::Prompt)
+            | (Target::Nothing, Target::Nothing)
+            | (Target::Copy, Target::Copy) => true,
             (Target::Automation(one), Target::Automation(two)) => {
                 one.run == two.run && one.arguments == two.arguments
             }
@@ -330,6 +337,8 @@ impl Target {
             Target::Browser(target) => Some(&target.browser),
             Target::Private(target) | Target::App(target) => Some(&target.app),
             Target::Prompt
+            | Target::Nothing
+            | Target::Copy
             | Target::Automation(_)
             | Target::Running(_)
             | Target::LastUsed(_)
@@ -387,6 +396,8 @@ impl Target {
                 .clone()
                 .unwrap_or_else(|| target.app.to_string()),
             Target::Prompt => "the picker".to_owned(),
+            Target::Nothing => "nothing".to_owned(),
+            Target::Copy => "the clipboard".to_owned(),
             Target::Automation(target) => target.run.clone(),
             Target::Running(_) => "the running browser".to_owned(),
             Target::LastUsed(_) => "the browser used last".to_owned(),
@@ -415,6 +426,10 @@ pub struct Capabilities {
     pub new_window: bool,
     /// Opens a link without coming to the front.
     pub background: bool,
+    /// Shows a page in a window without tabs and an address bar.
+    pub app_window: bool,
+    /// Takes more arguments from the user.
+    pub arguments: bool,
 }
 
 /// A profile of a browser, or a container of Firefox in one of its profiles.
@@ -578,11 +593,62 @@ pub(crate) fn is_below(path: &str) -> bool {
 }
 
 /// How a link is opened, beside where.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct OpenOptions {
     /// Leave the browser behind the current app.
     pub background: bool,
     pub new_window: bool,
+    /// Show the page in a window without tabs and an address bar.
+    #[serde(skip_serializing_if = "is_false")]
+    pub app_window: bool,
+    /// What the browser gets on top. See [`Launch`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<String>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Stands for the link in an argument.
+pub const LINK: &str = "{link}";
+
+/// Arguments that the user adds to the start of a browser. Each one is passed
+/// as it is, and no shell reads it.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Launch {
+    /// `{link}` stands for the link. Without it the link comes after them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<String>,
+    /// The user has seen them and allowed them. An argument can make a browser
+    /// run a program, so what comes from an import has not been.
+    #[serde(default)]
+    pub confirmed: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Launch {
+    /// Whether there is nothing to store.
+    pub fn is_empty(&self) -> bool {
+        self.arguments.is_empty() && self.extra.is_empty()
+    }
+
+    pub fn waits_for_consent(&self) -> bool {
+        !self.arguments.is_empty() && !self.confirmed
+    }
+
+    /// The arguments that count.
+    pub fn allowed(&self) -> &[String] {
+        match self.confirmed {
+            true => &self.arguments,
+            false => &[],
+        }
+    }
 }
 
 #[cfg(test)]

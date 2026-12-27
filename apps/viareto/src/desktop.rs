@@ -528,6 +528,7 @@ fn run(
                 pages: &PAGES,
             },
             automations: system,
+            clipboard: system,
             session: system,
             titles: system,
             network: &Web::default(),

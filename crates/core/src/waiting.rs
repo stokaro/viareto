@@ -419,6 +419,7 @@ mod tests {
             picked: None,
             place: Some("Firefox".to_owned()),
             problem: None,
+            deed: None,
             is_private: false,
         };
         let mut list = List::default();

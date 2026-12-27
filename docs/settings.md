@@ -14,7 +14,7 @@ Viareto keeps the settings and the rules in one JSON file, `settings.json`. The 
 
 Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below.
 
-While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
+While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived, and links for a [container of Firefox](decisions/firefox-containers.md) are in a file `container-…` until the extension has them. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
 With `links.extension`, each installed browser gets a file that names `viareto-cli`, and Windows gets keys in the registry. [The page about the extension](browser-extension.md#the-program) has the places. The file goes when the option is turned off.
 
@@ -130,7 +130,7 @@ The start at login is not in this file. The system has the list of programs that
 
 `label` can keep the name the user saw, for the message when the destination is gone.
 
-An identity is the bundle identifier on macOS, the name under which the browser is registered on Windows, and the name of the desktop entry without `.desktop` on Linux. The identity of a profile is its folder below the browser's data, so it stays when the profile gets another name.
+An identity is the bundle identifier on macOS, the name under which the browser is registered on Windows, and the name of the desktop entry without `.desktop` on Linux. The identity of a profile is its folder below the browser's data, so it stays when the profile gets another name. A [container of Firefox](browser-extension.md#the-containers-of-firefox) is a `profile` too: the identity of its profile, then `#container=` and the number that Firefox gives it, such as `Profiles/ab12.default-release#container=2`.
 
 ## The history
 

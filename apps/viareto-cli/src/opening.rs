@@ -11,13 +11,13 @@ use viareto_core::modes::from_millis;
 use viareto_core::named::{Named, NotFound};
 use viareto_core::ports::{Catalog as _, Place, Ports, ProcessClock};
 use viareto_core::request::{Channel, Force, Request, Source};
-use viareto_core::route::{Destination, Report, Router, resolve, usable};
+use viareto_core::route::{Deed, Destination, Report, Router, resolve, usable};
 use viareto_core::rules::Rules;
 use viareto_core::settings::Settings;
 use viareto_core::target::{Target, Way};
 use viareto_script::Scripts;
 use viareto_system::handover::{self, Click, Sent};
-use viareto_system::{System, Web};
+use viareto_system::{BriefClipboard, System, Web};
 
 use crate::args::{Failure, Outcome, Parsed};
 use crate::{SCHEMA_VERSION, configuration, modes, pretty};
@@ -73,6 +73,7 @@ pub fn with_router<T>(
             catalog: &system,
             launcher: &system,
             automations: &system,
+            clipboard: &BriefClipboard,
             session: &system,
             titles: &system,
             network: &Web::default(),
@@ -163,7 +164,9 @@ fn open_or_ask(router: &Router<'_>, request: &Request) -> Opened {
         }
     }
     let mut lost = request.links.clone();
-    for done in report.opened.iter().map(|link| &link.arrived).chain(&asked) {
+    let opened = report.opened.iter().map(|link| &link.arrived);
+    let closed = report.closed.iter().map(|link| &link.arrived);
+    for done in opened.chain(closed).chain(&asked) {
         if let Some(index) = lost.iter().position(|link| link == done) {
             lost.remove(index);
         }
@@ -188,6 +191,7 @@ fn open_or_ask(router: &Router<'_>, request: &Request) -> Opened {
 
 fn add(report: &mut Report, more: Report) {
     report.opened.extend(more.opened);
+    report.closed.extend(more.closed);
     for notice in more.notices {
         if !report.notices.contains(&notice) {
             report.notices.push(notice);
@@ -231,7 +235,15 @@ impl Opened {
             });
             let asked = self.asked.iter();
             let asked = asked.map(|link| format!("{link} waits in the picker"));
-            opened.chain(asked).collect::<Vec<_>>().join("\n")
+            let closed = self.report.closed.iter().map(|link| {
+                let what = match link.deed {
+                    Deed::Dropped => "was not opened",
+                    Deed::Copied => "was copied",
+                };
+                format!("{} {what}, because {}", link.arrived, link.by)
+            });
+            let lines = opened.chain(closed).chain(asked);
+            lines.collect::<Vec<_>>().join("\n")
         };
         let lost = self.lost.iter();
         let lost = lost.map(|link| format!("{link} did not open"));
@@ -261,9 +273,22 @@ impl Opened {
                 })
             })
             .collect();
+        let closed = self.report.closed.iter();
+        let closed: Vec<Value> = closed
+            .map(|link| {
+                json!({
+                    "link": link.arrived,
+                    "deed": match link.deed {
+                        Deed::Dropped => "dropped",
+                        Deed::Copied => "copied",
+                    },
+                })
+            })
+            .collect();
         json!({
             "schema_version": SCHEMA_VERSION,
             "opened": opened,
+            "closed": closed,
             "asked": self.asked,
             "not_opened": self.lost,
             "messages": self.report.notices,

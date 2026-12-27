@@ -17,7 +17,7 @@ use crate::ports::{PortError, Record, Stamp, Store};
 use crate::request::Key;
 use crate::rules::{Rule, RuleProblem, fresh_id};
 use crate::shortcuts::{Command, Shortcut};
-use crate::target::{Extra, Target};
+use crate::target::{Extra, Launch, Target};
 
 /// The version of the file this program writes. Raise it when a field changes
 /// its meaning or goes away, and add the step to [`MIGRATIONS`]. A new field
@@ -55,6 +55,9 @@ pub struct Shown {
     /// The key that chooses it in the picker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub letter: Option<char>,
+    /// Arguments that the browser gets with every link, also without a rule.
+    #[serde(default, skip_serializing_if = "Launch::is_empty")]
+    pub launch: Launch,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -458,14 +461,20 @@ impl Settings {
             .flat_map(Target::with_parts)
     }
 
-    /// Marks every automation as not confirmed, because the rules come from
-    /// somewhere else. Returns how many there are.
-    pub fn distrust_automations(&mut self) -> usize {
+    /// Marks everything that runs something as not confirmed, because the
+    /// settings come from somewhere else. Returns how much there is.
+    pub fn distrust(&mut self) -> usize {
+        let mut count = 0;
+        for rule in &mut self.rules {
+            count += usize::from(rule.distrust());
+        }
+        for shown in &mut self.browsers {
+            shown.launch.confirmed = false;
+            count += usize::from(shown.launch.waits_for_consent());
+        }
         let targets = self
-            .rules
+            .primary
             .iter_mut()
-            .map(|rule| &mut rule.target)
-            .chain(self.primary.as_mut())
             .chain([&mut self.alternative])
             .chain(
                 self.modes
@@ -476,7 +485,6 @@ impl Settings {
                 Use::Target(target) => Some(target),
                 Use::App | Use::Off => None,
             }));
-        let mut count = 0;
         for target in targets {
             if let Target::Automation(automation) = target {
                 automation.confirmed = false;
@@ -484,6 +492,13 @@ impl Settings {
             }
         }
         count
+    }
+
+    /// The arguments that the user has given a browser of the list.
+    pub fn launch_of(&self, target: &Target) -> Option<&Launch> {
+        let mut browsers = self.browsers.iter();
+        let shown = browsers.find(|shown| shown.target.is_same(target))?;
+        Some(&shown.launch)
     }
 
     /// The problems of the rules, with the rule each belongs to.
@@ -928,6 +943,7 @@ mod tests {
             target: Target::private("firefox"),
             shown: false,
             letter: Some('p'),
+            launch: Launch::default(),
             extra: Extra::new(),
         });
         settings.links.expand_hosts.push("s.example".to_owned());
@@ -1196,7 +1212,7 @@ mod tests {
     }
 
     #[test]
-    fn automations_from_elsewhere_are_not_trusted() {
+    fn automations_and_arguments_from_elsewhere_are_not_trusted() {
         let mut settings = sample();
         let target = json!({ "type": "automation", "run": "x", "confirmed": true });
         settings
@@ -1204,7 +1220,16 @@ mod tests {
             .push(Rule::new("a", "A", serde_json::from_value(target).unwrap()));
         let target = settings.rules[1].target.clone();
         settings.apps.insert("zoom".to_owned(), Use::Target(target));
-        assert_eq!(settings.distrust_automations(), 2);
+        let launch = Launch {
+            arguments: vec!["--kiosk".to_owned()],
+            confirmed: true,
+            extra: Extra::new(),
+        };
+        settings.rules[0].launch = launch.clone();
+        settings.browsers[0].launch = launch;
+        assert_eq!(settings.distrust(), 4);
+        assert!(settings.rules[0].launch.waits_for_consent());
+        assert!(settings.browsers[0].launch.waits_for_consent());
         assert!(matches!(
             &settings.rules[1].target,
             Target::Automation(automation) if !automation.confirmed

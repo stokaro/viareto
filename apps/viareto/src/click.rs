@@ -14,7 +14,7 @@ use viareto_core::trial;
 use viareto_script::Scripts;
 use viareto_system::handover::{self, About, Click, Resident, Sent};
 use viareto_system::store::FileStore;
-use viareto_system::{Surroundings, System, Web};
+use viareto_system::{BriefClipboard, Surroundings, System, Web};
 
 use crate::work::{self, Arrival};
 
@@ -110,6 +110,7 @@ fn open(click: &Click) -> Outcome {
         catalog: &system,
         launcher: &system,
         automations: &system,
+        clipboard: &BriefClipboard,
         session: &system,
         titles: &system,
         network: &Web::default(),

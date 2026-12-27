@@ -432,6 +432,12 @@ fn tell(event: EventKind) -> Told {
             "Automation ended",
             format!("{name}, without an error"),
         ),
+        EventKind::Dropped => told(
+            Filter::Opened,
+            "Not opened",
+            "The rule keeps the link closed".to_owned(),
+        ),
+        EventKind::Copied => told(Filter::Opened, "Copied", "to the clipboard".to_owned()),
         EventKind::TargetFailed { name, error } => told(
             Filter::Problems,
             "Cannot be used",
@@ -603,6 +609,7 @@ mod tests {
                 options: OpenOptions {
                     background: true,
                     new_window: true,
+                    ..OpenOptions::default()
                 },
                 reason: Reason::Chosen,
             },

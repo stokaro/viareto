@@ -373,7 +373,7 @@ fn scheme_of(id: &AppId) -> Option<&str> {
 }
 
 impl Launcher for System {
-    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+    fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened> {
         if let Some((container, around)) = place.in_container() {
             return containers::open(self, container, &around, links, options);
         }
@@ -397,8 +397,12 @@ impl Launcher for System {
             return Ok(());
         }
         if family != Family::Other || links.is_empty() {
-            let arguments = browsers::arguments(place, links, options, Platform::Windows);
-            return Ok(start(program, &arguments, options.background, second)?);
+            let launches = browsers::launches(place, links, options, Platform::Windows);
+            for (opened, arguments) in launches.iter().enumerate() {
+                start(program, arguments, options.background, second)
+                    .map_err(|error| NotOpened { opened, error })?;
+            }
+            return Ok(());
         }
         // The registered command has the place for one link.
         for (opened, link) in links.iter().enumerate() {

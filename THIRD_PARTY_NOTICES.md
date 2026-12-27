@@ -40,6 +40,10 @@ The catalog of services in `crates/core/src/services/table.rs` has the form of s
 
 Record any other adapted source or data set here with its pinned source, the changes and the license text in `licenses/`, before the code that uses it is merged. A catalog of tracking parameters, redirect services or app links taken from another project is such a data set.
 
+## The Public Suffix List
+
+`crates/core/data/public_suffix_list.dat` is the part "ICANN domains" of the [Public Suffix List](https://publicsuffix.org), version `2026-12-23_14-22-00_UTC`, commit `fb7b2f6c14cfb03225337305b59adbc9a0fadc1e`. The comments and the part "private domains" were left out. The file is under the [Mozilla Public License 2.0](licenses/MPL-2.0.txt), and every program of Viareto contains it. The license covers this file only. Its source is this file in the [repository](https://github.com/stokaro/viareto), and the whole list is at <https://publicsuffix.org/list/public_suffix_list.dat>.
+
 ## The reference application
 
 Viareto reproduces the functions of [Velja](https://sindresorhus.com/velja) by Sindre Sorhus. It contains no code, text, icons or data from Velja. [docs/reference/velja.md](docs/reference/velja.md) describes the observed behavior in Viareto's own words.

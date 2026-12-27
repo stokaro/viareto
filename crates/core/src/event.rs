@@ -202,6 +202,10 @@ pub enum EventKind {
     Ran {
         name: String,
     },
+    /// A rule has kept the link from opening.
+    Dropped,
+    /// A rule has put the link on the clipboard.
+    Copied,
     /// A destination could not be used.
     TargetFailed {
         name: String,

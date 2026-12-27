@@ -3,6 +3,10 @@
 //   node run.mjs chromium /usr/bin/chromium /path/to/viareto-cli
 //   node run.mjs firefox /usr/bin/firefox /path/to/viareto-cli
 //
+// A browser made from Firefox needs its identity and its folder too:
+//
+//   node run.mjs firefox /usr/bin/librewolf /path/to/viareto-cli librewolf .librewolf
+//
 // It needs Linux, a display and Node 22. Two sites are on this computer. The
 // rules send one of them to a program that writes down what it gets, and its
 // pages with "stay" to the browser itself.
@@ -19,7 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Chromium } from "./chromium.mjs";
 import { Firefox } from "./firefox.mjs";
 
-const [family, program, cli] = process.argv.slice(2);
+const [family, program, cli, id = family, own = ".mozilla/firefox"] = process.argv.slice(2);
 const isChromium = family === "chromium";
 const folder = await mkdtemp(join(tmpdir(), "viareto-ways-"));
 const seen = [];
@@ -88,7 +92,7 @@ await mkdir(applications, { recursive: true });
 const entry = (name, exec) =>
   `[Desktop Entry]\nType=Application\nName=${name}\nExec=${exec} %U\nMimeType=x-scheme-handler/https;x-scheme-handler/http;\nCategories=WebBrowser;\n`;
 await writeFile(join(applications, "other-browser.desktop"), entry("Other", fake));
-await writeFile(join(applications, `${family}.desktop`), entry("Browser", program));
+await writeFile(join(applications, `${id}.desktop`), entry("Browser", program));
 const rule = (id, type, value, browser) => ({
   id,
   name: id,
@@ -97,7 +101,7 @@ const rule = (id, type, value, browser) => ({
 });
 /** A rule for the container with the name Work, which each Firefox has. */
 function containers() {
-  const box = rule("box", "contains", "/box", family);
+  const box = rule("box", "contains", "/box", id);
   box.target.profile = "run#container=2";
   return box;
 }
@@ -105,7 +109,7 @@ const settings = {
   schema_version: 2,
   links: { extension: true, expand: false, clean: true },
   rules: [
-    rule("stay", "contains", "/stay", family),
+    rule("stay", "contains", "/stay", id),
     ...(isChromium ? [] : [containers()]),
     rule("listed", "domain", "listed.test", "other-browser"),
     rule("docs", "domain", "docs.example", "other-browser"),
@@ -152,7 +156,7 @@ const env = {
 };
 const Browser = isChromium ? Chromium : Firefox;
 // Viareto finds the profile of Firefox where Firefox keeps its list.
-const data = join(home, ".mozilla/firefox");
+const data = join(home, own);
 const profile = isChromium ? join(folder, "profile") : join(data, "run");
 if (!isChromium) {
   await mkdir(profile, { recursive: true });

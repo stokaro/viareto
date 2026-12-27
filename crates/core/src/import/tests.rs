@@ -382,6 +382,7 @@ fn the_order_of_the_other_router_comes_first() {
         target: Target::browser(id),
         shown,
         letter,
+        launch: crate::target::Launch::default(),
         extra: crate::target::Extra::new(),
     };
     let mut settings = Settings {
