@@ -17,13 +17,15 @@ const data = win ? join(process.env.APPDATA, "Viareto") : mac ? join(homedir(), 
 const state = os === "linux" ? join(homedir(), ".local/state/viareto") : data; await mkdir(state, { recursive: true }); await writeFile(join(state, "memory.json"), '{"welcomed":true}');
 const rule = (n, type, value, browser) => ({ id: n, name: n, matchers: [{ type, values: [value] }], target: { type: "browser", browser } });
 const pf = "C:\\Program Files", la = process.env.LOCALAPPDATA;
-const makers = win ? [["Chrome", `${pf}\\Google\\Chrome\\Application\\chrome.exe`], ["Edge", `${pf} (x86)\\Microsoft\\Edge\\Application\\msedge.exe`], ["Brave", `${pf}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`], ["Vivaldi", `${la}\\Vivaldi\\Application\\vivaldi.exe`]]
+const makers = win ? [["Chrome", `${pf}\\Google\\Chrome\\Application\\chrome.exe`], ["Edge", `${pf} (x86)\\Microsoft\\Edge\\Application\\msedge.exe`], ["Brave", `${la}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`], ["Vivaldi", `${la}\\Vivaldi\\Application\\vivaldi.exe`]]
   : mac ? [["Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "Google/Chrome"], ["Edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Microsoft Edge"], ["Brave", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "BraveSoftware/Brave-Browser"], ["Vivaldi", "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi", "Vivaldi"]]
   : [["Chrome", "/usr/bin/google-chrome", "google-chrome"], ["Edge", "/usr/bin/microsoft-edge", "microsoft-edge"], ["Brave", "/usr/bin/brave-browser", "BraveSoftware/Brave-Browser"], ["Vivaldi", "/usr/bin/vivaldi", "vivaldi"], ["Chrome", "/usr/bin/google-chrome-stable", "google-chrome"], ["Vivaldi", "/usr/bin/vivaldi-stable", "vivaldi"]];
 const limit = (work, ms, what) => Promise.race([work, sleep(ms).then(() => { throw new Error(`${what} takes too long`); })]);
 const temp = await mkdtemp(join(tmpdir(), "brands-")); const extension = join(temp, "extension"); await cp(join(root, "extensions/browser"), extension, { recursive: true });
 const manifest = JSON.parse(await readFile(join(root, "extensions/browser/manifest.json"), "utf8")); manifest.host_permissions = ["*://*.localhost/*"]; manifest.permissions.push("nativeMessaging"); delete manifest.optional_permissions; await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
 const settings = (own) => JSON.stringify({ schema_version: 2, primary: { type: "browser", browser: own }, links: { on_pages: true, expand: false }, picker: { skip_when_locked: false }, rules: [rule("stay", "contains", "/stay", own), rule("listed", "hostname", "localhost", firefox.id)] });
+// The window of Vivaldi is a page of its own, which has to stay.
+const real = globalThis.fetch; globalThis.fetch = async (url, options) => { const answer = await real(url, options); if (!String(url).endsWith("/json/list")) return answer; const all = await answer.json(); return { json: async () => all.filter((t) => !/^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli|^chrome:\/\/vivaldi-webui|^devtools:/.test(t.url)) }; };
 let running;
 for (const [name, program, folder] of makers) {
   console.log(`\n== ${name} ${program}`); if (!(await stat(program).catch(() => null))) { console.log("  not there:", program); continue; }
@@ -47,7 +49,7 @@ for (const [name, program, folder] of makers) {
       const got = seen.filter((l) => l.includes("localhost")); const tabs = (await browser.tabs()).map((t) => t.replace(`:${port}`, "")); const right = got.length === 1 && got[0].startsWith(link === "stay" ? "Chromium" : "Firefox") && tabs.length === 1;
       console.log(`  ${right ? "ok  " : "FAIL"} ${link}${options ? " with the middle button" : ""} after ${took} ms: ${JSON.stringify(got)}; tabs ${JSON.stringify(tabs)}`);
     }
-  } catch (e) { console.log("  failed:", e.message); }
+  } catch (e) { console.log("  failed:", e.message); try { console.log("  targets:", JSON.stringify((await (await real("http://127.0.0.1:9333/json/list")).json()).map((t) => [t.type, t.url.slice(0, 90)]))); } catch {} }
   browser.process.kill(); await sleep(2500);
 }
 running?.kill(); process.exit(0);
