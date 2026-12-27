@@ -50,12 +50,8 @@ const server = http.createServer((request, response) => {
     body = `<title>register</title><script>navigator.serviceWorker.register("/worker.js")
       .then(() => navigator.serviceWorker.ready).then(() => (document.title = "ready"))</script>`;
   } else if (request.url === "/auto") {
-    // The browser may not keep such a page, so it runs again when the tab
-    // comes back.
-    response.setHeader("cache-control", "no-store");
     body = `<title>auto</title><script>
-      addEventListener("unload", () => {});
-      setTimeout(() => (location.href = "${there}/by-itself"), 1500);</script>`;
+      setInterval(() => (location.href = "${there}/by-itself"), 2000);</script>`;
   } else if (request.url === "/links") {
     const link = (id, address, more = "") =>
       `<a id="${id}" href="${address}" ${more}>${id}</a>`;
@@ -213,14 +209,12 @@ await way("a double click", async () => {
 // A page that goes there by itself would do it again and again.
 await way("a page that goes there by itself", async () => {
   await browser.click("auto");
-  await sleep(12000);
-}, isChromium
-  ? {
-      opened: ["listed.test/by-itself", "listed.test/by-itself"],
-      asked: ["GET listed.test/by-itself"],
-      tabs: ["listed.test/by-itself"],
-    }
-  : { opened: ["listed.test/by-itself"], tabs: ["other.test/auto"] });
+  await sleep(9000);
+}, {
+  opened: ["listed.test/by-itself", "listed.test/by-itself"],
+  asked: ["GET listed.test/by-itself"],
+  tabs: ["listed.test/by-itself"],
+});
 await way("a link that stays, in a new tab", click("stay", { button: 1 }), {
   asked: ["GET listed.test/stay"],
   tabs: [...both, "listed.test/stay"],
