@@ -92,7 +92,7 @@ Viareto knows the app a click came from with certainty, as a guess, or not at al
 
 The key for the alternative browser opens it before any rule is looked at. The editor does not offer that key, and the checks say that a condition with it never matches. Some apps do something else when a key is held during the click, and then no link comes at all. [The platform notes](reference/platforms.md#held-keys-and-the-locked-screen) have what was tried in real apps.
 
-Viareto knows the keys at the moment when it gets the link, not at the moment of the click. They are not known under Wayland, where only the window with the keyboard learns them. A condition about keys does not match then, and the editor does not offer it.
+Viareto knows the keys at the moment when it gets the link, not at the moment of the click. They are not known under Wayland, where only the window with the keyboard learns them, and when macOS does not answer within half a second. A condition about keys does not match then, and the editor does not offer it.
 
 ### The way a link came
 

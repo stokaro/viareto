@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use viareto_core::checks::{self, Finding, Fix, Patient, Verdict};
 use viareto_core::feature::{self, Platform};
 use viareto_core::ports::WindowTitles as _;
+use viareto_core::report::Report;
 use viareto_core::settings::{self, Settings};
 use viareto_core::{PRODUCT_NAME, VERSION, catalog};
 use viareto_system::{Hosts, LoginItem, Registrar, Surroundings, System};
@@ -35,6 +36,20 @@ pub fn examine(arguments: &Parsed) -> Outcome {
 }
 
 fn look(platform: Platform, sends_link: bool) -> Result<Vec<Finding>, Failure> {
+    with_patient(platform, |patient, system, surroundings| {
+        let mut findings = checks::examine(patient);
+        if sends_link {
+            findings.push(checks::send_test_link(patient, system, surroundings));
+        }
+        findings
+    })
+}
+
+/// Does something with everything that Viareto asks the system.
+fn with_patient<T>(
+    platform: Platform,
+    work: impl FnOnce(Patient<'_>, &System, &Surroundings) -> T,
+) -> Result<T, Failure> {
     let program = default_browser::program()?;
     let store = configuration::store()?;
     // What is wrong with the file is a finding of its own.
@@ -57,11 +72,20 @@ fn look(platform: Platform, sends_link: bool) -> Result<Vec<Finding>, Failure> {
         surroundings: &surroundings,
         platform,
     };
-    let mut findings = checks::examine(patient);
-    if sends_link {
-        findings.push(checks::send_test_link(patient, &system, &surroundings));
+    Ok(work(patient, &system, &surroundings))
+}
+
+/// `report`: what somebody who helps has to know about this computer.
+pub fn report(arguments: &Parsed) -> Outcome {
+    let platform = viareto_system::host()
+        .ok_or_else(|| Failure::Failed("this system is not supported".to_owned()))?;
+    let report = with_patient(platform, |patient, _, _| Report::about(patient))?;
+    if arguments.has("--json") && arguments.value("--to").is_none() {
+        let mut document = json!(report);
+        document["schema_version"] = json!(SCHEMA_VERSION);
+        return Ok(pretty(&document));
     }
-    Ok(findings)
+    configuration::print_or_write(arguments, report.text().into_bytes(), "The report is")
 }
 
 const fn result(verdict: Verdict) -> &'static str {

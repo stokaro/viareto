@@ -20,6 +20,8 @@ With `links.extension`, each installed browser gets a file that names `viareto-c
 
 `viareto-cli settings reset` deletes all of these, the history, the memory, the waiting links and the folders. "Delete Everything" in the settings window does the same. Files that Viareto did not create stay, `browsers.json` among them, and so does their folder. The files of an application that runs stay until it ends.
 
+`crash.json` is beside the history when Viareto has made a mistake. It is a [note for a report](privacy.md#a-crash) and has no link in it.
+
 `memory.json` has what Viareto remembers by itself: the last page of the settings, the sizes of the windows on Windows and Linux, which explanations the user has seen, and for http and https whether Viareto had the links when it looked last and which browser had them before. It is not part of an export, and a file that cannot be read counts as empty. On macOS the system keeps the place of the settings window in the preferences of the application, `com.stokaro.viareto`. A reset deletes them too, unless `VIARETO_DATA_DIR` is set.
 
 On macOS and Linux only the user can read the files.

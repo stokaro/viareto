@@ -17,6 +17,7 @@ use viareto_core::ports::{
     NextStep, PageHosts, Place, Ports, Registration, SourceApps, Startup, Store, Surroundings,
     TitleAccess, Trials, Zone,
 };
+use viareto_core::report;
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
 use viareto_core::role;
 use viareto_core::route::{Closed, Lost, Opened, Question, Report, Router};
@@ -268,6 +269,8 @@ pub enum Job {
     },
     /// Opens a link the way other apps do, and waits until it comes back.
     SendTestLink(Box<Settings>),
+    /// Writes the report about this computer, for the user to read.
+    Report(Box<Settings>),
     /// Lets the browser extension ask, or not any more.
     LetPagesAsk(bool),
     /// Reads files with rules. Without a tool, one file says itself where it
@@ -328,6 +331,7 @@ pub enum Outcome {
     },
     /// What became of the test link.
     Tested(Finding),
+    Reported(String),
     RulesRead(Result<Import, String>),
     RulesWritten(Result<(), String>),
     Exchanged(Result<Exchanged, String>),
@@ -592,6 +596,9 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             desk.ports.launcher,
             desk.trials,
         )),
+        Job::Report(settings) => {
+            Outcome::Reported(report::Report::about(desk.patient(&settings)).text())
+        }
         Job::LetPagesAsk(on) => Outcome::Done(let_pages_ask(on, desk)),
         Job::ReadRules { files, tool } => Outcome::RulesRead(read_rules(&files, tool, desk)),
         Job::Exchange => {

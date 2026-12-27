@@ -1382,6 +1382,11 @@ mod mac {
         bench.send(Message::SettingsChanged);
         bench.go();
 
+        bench.page("advanced");
+        bench.press("show-report");
+        shoot(bench, SETTINGS, &folder.join("settings"), "report");
+        bench.press("cancel");
+
         bench.page("modes");
         bench.press("mode-add");
         bench.probe.focus(SETTINGS, "mode-name");

@@ -271,6 +271,7 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
 | `features` | See below | `features` and `beyond` |
+| `report` | A [report about the computer](privacy.md#the-report) for an issue. `--to` writes it to a file | `product`, `version`, `system`, `default_browser` (`viareto`, `another-app` or `unknown`), `starts_at_login`, `browsers` with `key`, `id` and the number of `profiles`, `other_browsers`, `options` by their paths, `counts`, `checks` and the last `crash` |
 | `doctor [--test-link]` | See below | `platform`, the totals in `features`, and `checks` |
 
 `open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. A link that a rule keeps closed is a success. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.

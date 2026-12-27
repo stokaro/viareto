@@ -82,6 +82,9 @@ pub const KEEP_HISTORY: &str = "keep-history";
 const CLEAR_HISTORY: &str = "clear-history";
 const DELETE_DATA: &str = "delete-data";
 const FEEDBACK: &str = "feedback";
+const PRIVACY: &str = "privacy";
+const REPORT: &str = "show-report";
+const COPY_REPORT: &str = "copy-report";
 const WELCOME: &str = "show-welcome";
 const WARN: &str = "warn-default";
 const LINK_NOTICES: &str = "link-notices";
@@ -366,6 +369,10 @@ pub enum Wish {
     DeleteAll,
     ClearHistory,
     Feedback,
+    /// Shows what Viareto stores and sends, on a page of the project.
+    Privacy,
+    /// Shows the report about this computer.
+    Report,
     /// Opens the system's settings where the user lets Viareto read the data
     /// of the browsers.
     OpenPermissions,
@@ -424,6 +431,8 @@ enum Open {
         needs_consent: bool,
     },
     RemoveRules,
+    /// The report about this computer, before anybody else reads it.
+    Report(String),
     /// The panel for the folder of several computers.
     ChooseFolder,
     /// It has settings already.
@@ -499,6 +508,10 @@ impl Window {
     /// The user has turned the history off, and it still has links.
     pub fn ask_about_history(&mut self, count: usize) {
         self.open = Some(Open::History(count));
+    }
+
+    pub fn show_report(&mut self, text: String) {
+        self.open = Some(Open::Report(text));
     }
 
     /// The folder that the user has chosen has settings already.
@@ -1133,6 +1146,13 @@ impl Window {
             BECOME_DEFAULT => return Wish::BecomeDefault,
             shortcuts::CHOOSE_KEYS => return Wish::ChooseKeys,
             FEEDBACK => return Wish::Feedback,
+            PRIVACY => return Wish::Privacy,
+            REPORT => return Wish::Report,
+            COPY_REPORT => {
+                if let Some(Open::Report(text)) = self.open.take() {
+                    return Wish::Job(Job::Copy(text));
+                }
+            }
             OPEN_PERMISSIONS => return Wish::OpenPermissions,
             WELCOME => return Wish::Welcome,
             CHECK_AGAIN => {
@@ -1498,11 +1518,14 @@ fn advanced(settings: &Settings, desktop: Desktop<'_>) -> Vec<Section> {
             "support",
             "Support",
             Control::Buttons(vec![
+                Button::new(REPORT, "Show Report…"),
                 Button::new(FEEDBACK, "Send Feedback").look(ButtonLook::Link),
+                Button::new(PRIVACY, "Privacy").look(ButtonLook::Link),
                 Button::new(WELCOME, "Show Welcome Window").look(ButtonLook::Link),
             ]),
         )
-        .words(&["help", "contact", "bug"]),
+        .help("The report says how Viareto is set up here. It has no link, no rule and no path in it.")
+        .words(&["help", "contact", "bug", "debug", "crash", "privacy"]),
     ]);
     vec![options, several, Section::new(vec![removal]), data]
 }
@@ -1611,6 +1634,31 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
                 buttons: vec![
                     Button::new(REMOVE_RULES, "Remove All").role(ButtonRole::Destructive),
                     cancel(),
+                ],
+            })
+        }
+        Open::Report(text) => {
+            let text = Row::new(
+                "report",
+                "Report",
+                Control::Value {
+                    text: text.clone(),
+                    tone: Tone::Plain,
+                    code: true,
+                },
+            );
+            let first = note(
+                "report-note",
+                "Nothing is sent",
+                Tone::Info,
+                "Read the report, copy it, and paste it into your message or issue.",
+            );
+            Dialog::Sheet(Sheet {
+                title: "Report About This Computer".to_owned(),
+                sections: vec![Section::new(vec![first]), Section::new(vec![text])],
+                buttons: vec![
+                    Button::new(CANCEL, "Close").role(ButtonRole::Cancel),
+                    Button::new(COPY_REPORT, "Copy").role(ButtonRole::Default),
                 ],
             })
         }
