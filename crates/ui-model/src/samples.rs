@@ -1321,7 +1321,6 @@ fn advanced() -> Page {
                     ]),
                 )
                 .help("Sends a page from inside a browser to Viareto."),
-                switch("crash-reports", "Send crash reports", false),
             ]),
             Section::new(vec![Row::new(
                 "several-computers",
@@ -1356,11 +1355,12 @@ fn advanced() -> Page {
                     "support",
                     "Support",
                     Control::Buttons(vec![
-                        Button::new("copy-report", "Copy Report"),
+                        Button::new("show-report", "Show Report…"),
                         Button::new("feedback", "Send Feedback").look(ButtonLook::Link),
+                        Button::new("privacy", "Privacy").look(ButtonLook::Link),
                     ]),
                 )
-                .help("The report has no links and no rules."),
+                .help("The report has no link, no rule and no path in it."),
             ])
             .title("About"),
         ],

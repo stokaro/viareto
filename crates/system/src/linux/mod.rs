@@ -91,6 +91,23 @@ fn from_start(environment: &[u8], name: &str) -> Option<String> {
         .map(|(_, value)| value.to_owned())
 }
 
+/// The distribution with its version, and the desktop.
+pub fn machine() -> (Option<String>, Option<String>) {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let name = release
+        .lines()
+        .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+        .map(|name| name.trim_matches('"').to_owned());
+    let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let desktop = variable("XDG_CURRENT_DESKTOP").unwrap_or_else(|| "no name".to_owned());
+    let draws = match (variable("WAYLAND_DISPLAY"), variable("DISPLAY")) {
+        (Some(_), _) => "Wayland",
+        (None, Some(_)) => "X11",
+        (None, None) => "no display",
+    };
+    (name, Some(format!("{desktop}, {draws}")))
+}
+
 /// Where a management tool puts the files with policies. Only an administrator
 /// can write there.
 const POLICIES: &str = "/etc/viareto/policies";

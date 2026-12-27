@@ -255,3 +255,49 @@ fn only_the_open_page_examines() {
     bench.turn("diagnostics");
     assert_eq!(examines(&bench), 1);
 }
+
+#[test]
+fn a_report_is_read_before_it_is_copied() {
+    let mut bench = Bench::new(|settings| {
+        settings.rules = vec![Rule::new("a", "Private Plans", Target::Prompt)];
+    });
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("show-report", Change::Pressed(Vec::new()));
+    let Some(Dialog::Sheet(sheet)) = bench.dialog() else {
+        panic!("{:?}", bench.dialog());
+    };
+    let Control::Value { text, .. } = &sheet.sections[1].rows[0].control else {
+        panic!("{sheet:?}");
+    };
+    let text = text.clone();
+    assert!(
+        text.starts_with("Viareto ") && text.contains("- rules: 1"),
+        "{text}"
+    );
+    assert!(!text.contains("Private Plans"), "{text}");
+    assert_eq!(bench.system.clipboard.borrow().clone(), None);
+    bench.set("copy-report", Change::Pressed(Vec::new()));
+    assert_eq!(bench.system.clipboard.borrow().clone(), Some(text));
+    assert_eq!(bench.dialog(), None);
+    assert!(bench.system.opened().is_empty(), "nothing is sent");
+}
+
+#[test]
+fn a_mistake_of_the_last_time_is_told_once() {
+    let store = FakeStore::default();
+    let crash = viareto_core::report::Crash::new("crates/core/src/route.rs", 7, "", 1);
+    crash.write(&store).unwrap();
+    let told = |bench: &Bench| {
+        let told = bench.told.iter();
+        told.filter(|text| text.contains("made a mistake")).count()
+    };
+    let bench = Bench::with(store.clone(), Platform::Macos, |_| {});
+    assert_eq!(told(&bench), 1);
+    let mut bench = Bench::with(store, Platform::Macos, |_| {});
+    assert_eq!(told(&bench), 0);
+    // The note is still there for the report.
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("show-report", Change::Pressed(Vec::new()));
+    let shown = format!("{:?}", bench.dialog());
+    assert!(shown.contains("crates/core/src/route.rs:7"), "{shown}");
+}

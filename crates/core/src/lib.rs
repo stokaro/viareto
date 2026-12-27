@@ -28,6 +28,7 @@ pub mod memory;
 pub mod modes;
 pub mod named;
 pub mod ports;
+pub mod report;
 pub mod request;
 pub mod role;
 pub mod route;

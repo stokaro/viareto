@@ -343,7 +343,7 @@ const MAP: &[(&str, Shown)] = &[
     (
         "settings.support",
         At(&[
-            (Settings, &["copy-report", "crash-reports", "feedback"]),
+            (Settings, &["show-report", "feedback", "privacy"]),
             (TrayMenu, &["feedback"]),
         ]),
     ),

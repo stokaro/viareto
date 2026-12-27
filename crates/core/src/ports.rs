@@ -744,6 +744,8 @@ pub enum Record {
     /// What an organization has set, see [`crate::managed`]. Viareto only
     /// reads it, from where the system keeps such things.
     Managed,
+    /// Where Viareto has made a mistake, see [`crate::report::Crash`].
+    Crash,
     /// Browsers that Viareto does not know, see
     /// [`add_local`](crate::browsers::add_local). Only the user writes it.
     Browsers,
@@ -751,12 +753,13 @@ pub enum Record {
 
 impl Record {
     /// The files that Viareto writes.
-    pub const ALL: [Record; 5] = [
+    pub const ALL: [Record; 6] = [
         Record::Settings,
         Record::History,
         Record::Memory,
         Record::Waiting,
         Record::Shared,
+        Record::Crash,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -767,6 +770,7 @@ impl Record {
             Record::Waiting => "waiting.json",
             Record::Shared => "shared.json",
             Record::Managed => "managed.json",
+            Record::Crash => "crash.json",
             Record::Browsers => "browsers.json",
         }
     }
@@ -817,6 +821,21 @@ pub trait Surroundings {
     fn resident(&self) -> Reach;
 
     fn picker(&self) -> Availability<PickerPlace>;
+
+    /// The computer, for a report about a problem.
+    fn machine(&self) -> Machine;
+}
+
+/// What a report says about the computer.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Machine {
+    /// The system with its version, such as `macOS 27.3`.
+    pub name: String,
+    /// Such as `aarch64`.
+    pub architecture: String,
+    /// The desktop and how it draws, where a system has several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<String>,
 }
 
 /// The test links, see [`crate::trial`].

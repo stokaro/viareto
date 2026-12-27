@@ -235,7 +235,7 @@ The workspace forbids unsafe code. The three shells and `viareto-system` call Ob
 
 ## Privacy
 
-Links, rules and history stay on the machine. Rules and settings leave it only when the user puts them into [a folder](settings.md#several-computers) that a tool of the user keeps in step with other computers, and Viareto itself sends them nowhere then either. Viareto makes one kind of network request on its own: following the redirect of a shortened link, which the user can turn off. It has no telemetry. Crash reporting, if it is ever added, is off until the user turns it on. A script the user writes runs in an embedded engine without network or file access.
+Links, rules and history stay on the machine. Rules and settings leave it only when the user puts them into [a folder](settings.md#several-computers) that a tool of the user keeps in step with other computers, and Viareto itself sends them nowhere then either. Viareto makes one kind of network request on its own: following the redirect of a shortened link, which the user can turn off. It has no telemetry and [no crash service](decisions/crash-reports.md): a crash leaves a note on the computer. [The page about privacy](privacy.md) says it for users. A script the user writes runs in an embedded engine without network or file access.
 
 Viareto reads the clipboard when the user opens the copied link, and after each copy while an option for copied links is on. It keeps nothing of what it reads there. The option for music links makes links to song.link, a site of another company, and sends that site nothing; whoever opens such a link visits it.
 
@@ -250,5 +250,6 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Links that are clicked inside a browser | [decisions/in-browser-links.md](decisions/in-browser-links.md) |
 | Links into the containers of Firefox | [decisions/firefox-containers.md](decisions/firefox-containers.md) |
 | Settings for several computers | [decisions/shared-settings.md](decisions/shared-settings.md) |
+| Crash reports | [decisions/crash-reports.md](decisions/crash-reports.md) |
 | Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
 | Packages for Windows | [decisions/windows-packages.md](decisions/windows-packages.md) |

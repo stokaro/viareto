@@ -1,0 +1,52 @@
+# Privacy
+
+Viareto sees every link that you click. This page says what it does with them, what it stores and what leaves your computer.
+
+## What leaves your computer
+
+Viareto has no server. It has no account, no telemetry and no crash service, and it sends nobody your links, rules, history or settings.
+
+It makes one kind of network request on its own: when a link is from a shortening service such as bit.ly, Viareto asks that service where the link leads. The service sees the short link and your IP address, as it would when a browser opened the link. The request has no cookies and nothing that identifies Viareto or you. "Follow shortened links" on the page Links turns it off.
+
+Other things leave your computer only because you ask for them:
+
+- A link that you click opens in a browser or an app, which loads it.
+- "Send Feedback" and "Privacy" open a page of the project on GitHub in your browser.
+- [A folder for several computers](settings.md#several-computers) is kept in step by a tool of yours. Your rules and settings go where that tool sends them.
+- A copied link to a song can become a link to song.link, when you turn that on. Viareto sends that site nothing; whoever opens the link visits it.
+
+## What stays on your computer
+
+| What | Where | When it goes |
+| --- | --- | --- |
+| Your settings and rules | [The settings file](settings.md#locations) | With "Delete Everything" |
+| The last 100 links | `history.json`, only while "Keep a history of opened links" is on. Links in private windows are left out | With "Clear History…" or "Delete Everything" |
+| The last choice for a site | `memory.json`, only while "Mark the last choice for a site" is on | When you turn it off, or with the history |
+| Links that wait for your answer | `waiting.json` | When you have answered |
+| A note about a crash | `crash.json`, see below | With "Delete Everything" |
+
+On macOS and Linux only your account can read these files. The log shows links while its window is open and is never written to a file.
+
+The [browser extension](browser-extension.md) reads no page. For the sites that you name, it hands the address of a clicked link to Viareto on the same computer.
+
+## The report
+
+"Show Report…" on the page Advanced, or `viareto-cli report`, writes a text for somebody who helps you with a problem. You read it before you copy it, and Viareto does not send it.
+
+It has:
+
+- the version of Viareto, of the system and of the desktop,
+- whether Viareto is the default browser and starts at login,
+- the installed browsers that Viareto knows, by their identities, with the number of their profiles,
+- which options are on, and what kind of destination the primary and the alternative browser are,
+- how many rules, modes and other entries there are,
+- what each of the checks on the page Diagnostics came to: passed, failed or unknown,
+- the last crash, as below.
+
+It has no link, no rule, no history, no name of a profile, a rule, a mode or an organization, no text that you have typed and no path. A test fills all of them with one word and looks for it in the report.
+
+## A crash
+
+When Viareto makes a mistake that it cannot handle, it writes a note to `crash.json`: the version, the time and the line of its source code. A build that still has the names of Viareto's functions in it, such as one of your own, adds those on the way there; the packages have none. The message of the mistake is not in it, because it could have a link in it. The next start tells you once, and the report has the note.
+
+A crash in a library of the system ends the program without such a note. macOS, Windows and most Linux desktops keep reports of their own about that. Whether these are sent is your choice in the settings of the system.

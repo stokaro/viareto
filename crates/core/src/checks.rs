@@ -232,7 +232,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn new(check: Check, verdict: Verdict, text: impl Into<String>) -> Finding {
+    pub fn new(check: Check, verdict: Verdict, text: impl Into<String>) -> Finding {
         Finding {
             check,
             verdict,

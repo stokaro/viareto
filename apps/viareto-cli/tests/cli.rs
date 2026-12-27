@@ -630,6 +630,38 @@ fn two_computers_share_a_folder() {
 }
 
 #[test]
+fn a_report_has_nothing_of_the_user() {
+    let place = tempfile::tempdir().unwrap();
+    let home = place.path();
+    let marked = SETTINGS.replace("example.com", "marker.example");
+    std::fs::write(home.join("settings.json"), marked.replace("Docs", "MARKER")).unwrap();
+    let output = in_folder(home, &["report"]);
+    assert!(output.status.success(), "{output:?}");
+    let text = stdout(&output);
+    assert!(
+        text.starts_with("Viareto ") && text.contains("- rules: 3"),
+        "{text}"
+    );
+    let document: serde_json::Value =
+        serde_json::from_str(&stdout(&in_folder(home, &["report", "--json"]))).unwrap();
+    assert_eq!(
+        (&document["schema_version"], &document["counts"]["rules"]),
+        (&1.into(), &3.into())
+    );
+    let home = home.to_string_lossy();
+    for text in [text, document.to_string()] {
+        let lower = text.to_lowercase();
+        assert!(
+            !lower.contains("marker") && !text.contains(&*home),
+            "{text}"
+        );
+        for own in [std::env::home_dir()].into_iter().flatten() {
+            assert!(!text.contains(&*own.to_string_lossy()), "{text}");
+        }
+    }
+}
+
+#[test]
 fn an_organization_sets_rules_and_settings() {
     let place = tempfile::tempdir().unwrap();
     let home = place.path();

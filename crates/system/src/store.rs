@@ -105,7 +105,9 @@ impl FileStore {
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
             Record::Settings | Record::Browsers | Record::Managed => &self.settings,
-            Record::History | Record::Memory | Record::Waiting | Record::Shared => &self.state,
+            Record::History | Record::Memory | Record::Waiting | Record::Shared | Record::Crash => {
+                &self.state
+            }
         };
         folder.join(record.file_name())
     }
@@ -589,6 +591,7 @@ mod tests {
             .collect();
         // Every kind of file that `docs/settings.md` lists.
         let expected = [
+            "crash.json",
             "history.json",
             "history.json.tmp-1-1",
             "memory.json",
