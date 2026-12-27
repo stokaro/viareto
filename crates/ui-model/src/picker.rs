@@ -45,6 +45,8 @@ pub struct Picker {
     /// What the held keys do.
     pub held: Vec<Held>,
     pub actions: Vec<PickerAction>,
+    /// What the user has asked to see, in a popover of the platform.
+    pub code: Option<Code>,
 }
 
 /// A sign with a word, so that nobody has to know a color.
@@ -183,15 +185,17 @@ pub struct PickerAction {
     /// The links for the system's share menu. The shell opens that menu
     /// itself, and reports the press as well.
     pub share: Option<Vec<String>>,
-    /// What the button shows beside it, in a popover of the platform. The
-    /// shell opens that itself too, and reports the press.
-    pub code: Option<Code>,
 }
 
 /// A code of squares that the camera of a phone reads. It is black on white
 /// with a white edge of four squares, in a dark window too.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Code {
+    /// Another number opens the popover once more. The user can have closed it
+    /// without a word to the application.
+    pub turn: u32,
+    /// The action that it belongs to. The popover is beside it.
+    pub beside: Key,
     /// How many squares stand side by side.
     pub side: usize,
     /// Whether each square is black, row by row.
@@ -284,6 +288,18 @@ impl Picker {
     pub fn has_found(&self, typed: &str) -> bool {
         let filter = self.filter.as_ref();
         filter.is_none_or(|filter| filter.text == typed)
+    }
+
+    /// The code that this description brings, and the place of its button.
+    pub fn new_code(&self, old: Option<&Picker>) -> Option<(&Code, usize)> {
+        let code = self.code.as_ref()?;
+        let shown = old.and_then(|old| old.code.as_ref());
+        if shown.is_some_and(|shown| shown.turn == code.turn) {
+            return None;
+        }
+        let mut actions = self.actions.iter();
+        let at = actions.position(|action| action.button.key == code.beside)?;
+        Some((code, at))
     }
 
     /// Whether no entry can be chosen, because the link is none.

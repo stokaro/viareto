@@ -352,7 +352,12 @@ fn the_changed_link_is_the_one_to_copy_and_to_share() {
     bench.edit_link(B);
     let share = bench.action("share").unwrap().share.clone().unwrap();
     assert_eq!(share, [B]);
-    assert_eq!(bench.action("code").unwrap().code.as_ref().unwrap().text, B);
+    bench.choose("code");
+    assert_eq!(bench.picker().code.as_ref().unwrap().text, B);
+    // Another link has another code.
+    bench.edit_link(A);
+    assert_eq!(bench.picker().code, None);
+    bench.edit_link(B);
     bench.choose("copy");
     assert_eq!(bench.system.clipboard.borrow().as_deref(), Some(B));
 }
@@ -421,14 +426,16 @@ fn a_link_that_is_not_encrypted_has_a_sign_and_a_word() {
 fn a_single_link_has_a_code_for_a_phone() {
     let mut bench = Bench::asking();
     bench.click(&[A]);
-    let code = bench.action("code").unwrap().code.clone().unwrap();
-    assert_eq!(
-        (code.dark.len(), code.text.as_str()),
-        (code.side * code.side, A)
-    );
-    // The shell shows it, and the question stays.
+    // It takes a moment, so nothing makes it before somebody wants it.
+    assert_eq!(bench.picker().code, None);
     bench.choose("code");
-    assert!(bench.picker.is_some() && bench.opened().is_empty());
+    let code = bench.picker().code.clone().unwrap();
+    assert_eq!(code.dark.len(), code.side * code.side);
+    assert_eq!((code.text.as_str(), code.beside.as_str()), (A, "code"));
+    assert!(bench.opened().is_empty());
+    // The user has closed it and wants it again.
+    bench.choose("code");
+    assert_ne!(bench.picker().code.as_ref().unwrap().turn, code.turn);
 
     bench.click(&[B]);
     for key in ["code", "edit-link"] {
@@ -439,6 +446,6 @@ fn a_single_link_has_a_code_for_a_phone() {
     let mut bench = Bench::asking();
     bench.click(&[&format!("https://a.example/{}", "a".repeat(2000))]);
     let action = bench.action("code").unwrap();
-    assert!(action.code.is_none() && !action.button.enabled);
+    assert!(!action.button.enabled);
     assert_eq!(action.button.label, "Too Long for a QR Code");
 }

@@ -125,10 +125,10 @@ impl LinkLine {
         if !self.view.is_visible() {
             return None;
         }
-        let word = Some(self.word.label()).filter(|_| self.word.is_visible());
-        let link = Some(self.link.label()).filter(|_| self.link.is_visible());
+        let word = self.word.is_visible().then(|| self.word.label());
+        let link = self.link.is_visible().then(|| self.link.label());
         let is_there = WidgetExt::is_visible(&self.field);
-        let field = Some(self.field.text()).filter(|_| is_there);
+        let field = is_there.then(|| self.field.text());
         let texts: Vec<glib::GString> = [word, link, field].into_iter().flatten().collect();
         Some(texts.join(" "))
     }

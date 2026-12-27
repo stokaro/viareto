@@ -1358,7 +1358,12 @@ mod linux {
         assert_eq!(bench.probe.code(), None);
         let keys = [code_of(Modifier::Command), SHIFT, LETTER_C];
         hand.keys(&keys);
-        assert_eq!(bench.changes(), [pressed("code")]);
+        let keys: Vec<String> = bench.changes().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(keys, ["code"]);
+        let show = |turn: u32| {
+            move |picker: &mut Picker| picker.code = samples::with_code(turn).code.clone()
+        };
+        redraw(bench, &show(1));
         bench.probe.wait(Duration::from_millis(400));
         let (words, width) = bench.probe.code().expect("the code is there");
         assert_eq!(words, "https://links.example/page?id=1");
@@ -1370,9 +1375,10 @@ mod linux {
         assert!(bench.events().is_empty());
         hand.keys(&[RETURN]);
         assert_eq!(bench.changes(), [pressed(&first)]);
-        // It goes with the picker.
-        hand.keys(&keys);
-        bench.settle();
+        // The user wants it again. Then it goes with the picker.
+        redraw(bench, &show(2));
+        bench.probe.wait(Duration::from_millis(400));
+        assert!(bench.probe.code().is_some());
         LinuxShell.hide(PICKER);
         bench.settle();
         assert_eq!(bench.probe.code(), None);

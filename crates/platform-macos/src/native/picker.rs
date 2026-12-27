@@ -34,8 +34,8 @@ use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
 };
 use viareto_ui_model::{
-    Action, Area, Change, Check, Content, Frame, Key, KeyName, Layout, Modifier, Opening, Picker,
-    PickerEntry, Point, Shortcut, Spot, Step, Surface,
+    Action, Area, Change, Check, Code, Content, Frame, Key, KeyName, Layout, Modifier, Opening,
+    Picker, PickerEntry, Point, Shortcut, Spot, Step, Surface,
 };
 
 use super::choices::Choices;
@@ -772,6 +772,10 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     });
     panel.focus = focus;
     panel.home = home;
+    let code = picker.new_code(before).map(|(code, at)| {
+        // The button before it is gone.
+        (code.clone(), panel.foot.actions[at].clone())
+    });
     let size = panel.fit(screen, area.map(|area| area.top));
     panel.choices.show(home);
     let chosen = panel.chosen_late(picker);
@@ -801,11 +805,13 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
         window.orderFrontRegardless();
         window.displayIfNeeded();
+        show_code(code, mtm);
         return;
     }
     window.setFrameOrigin(corner);
     if !comes_forward {
         window.displayIfNeeded();
+        show_code(code, mtm);
         return;
     }
     window.orderFrontRegardless();
@@ -1338,6 +1344,18 @@ fn enter_link() {
     mark_focus();
 }
 
+/// Shows the code beside its button.
+fn show_code(code: Option<(Code, Retained<NSButton>)>, mtm: MainThreadMarker) {
+    close_code();
+    let Some((code, button)) = code else { return };
+    let shown = link::show_code(&code, &button, mtm);
+    with(|state| {
+        if let Some(panel) = &mut state.picker {
+            panel.code = Some(shown);
+        }
+    });
+}
+
 /// Takes the code off the screen. Returns whether there was one.
 fn close_code() -> bool {
     let code = with(|state| state.picker.as_mut()?.code.take());
@@ -1495,7 +1513,7 @@ fn use_action(button: &NSButton) {
         return;
     };
     let key = key.to_string();
-    let (share, code) = with(|state| {
+    let share = with(|state| {
         let panel = state.picker.as_ref()?;
         let Content::Picker(picker) = &panel.frame.as_ref()?.content else {
             return None;
@@ -1504,18 +1522,8 @@ fn use_action(button: &NSButton) {
             .actions
             .iter()
             .find(|action| action.button.key.as_str() == key)?;
-        Some((action.share.clone(), action.code.clone()))
-    })
-    .unwrap_or_default();
-    let was_open = close_code();
-    if let Some(code) = code.filter(|_| !was_open) {
-        let shown = link::show_code(&code, button, button.mtm());
-        with(|state| {
-            if let Some(panel) = &mut state.picker {
-                panel.code = Some(shown);
-            }
-        });
-    }
+        action.share.clone()
+    });
     if let Some(links) = share {
         let links: Vec<Retained<AnyObject>> = links
             .iter()

@@ -28,7 +28,8 @@ use super::place;
 
 const COPY: &str = "copy";
 const SHARE: &str = "share";
-const CODE: &str = "code";
+/// Shows the link as a code.
+pub const CODE: &str = "code";
 /// Shows the field with the link, and takes it away again.
 pub const EDIT: &str = "edit-link";
 /// The field with the link.
@@ -56,6 +57,8 @@ pub struct Progress {
     pub always: bool,
     /// The link as they have changed it.
     pub edit: Option<String>,
+    /// The code of the link, once they have asked for it.
+    pub code: Option<Code>,
 }
 
 impl Progress {
@@ -459,7 +462,6 @@ pub fn describe(
         button,
         before: false,
         share: None,
-        code: None,
     };
     let mut actions = Vec::new();
     if waiting.is_none() {
@@ -472,22 +474,17 @@ pub fn describe(
             before: true,
             ..action(edit.enabled(true))
         });
-        let code = link.and_then(code::code);
-        let words = match (link, &code) {
-            (Some(_), None) => "Too Long for a QR Code",
-            _ => "Show as QR Code",
+        let is_long = link.is_some_and(|link| !code::fits(link));
+        let words = match is_long {
+            true => "Too Long for a QR Code",
+            false => "Show as QR Code",
         };
         let keys = [main_modifier(platform), Modifier::Shift];
         let show = icon(CODE, words, Symbol::QrCode)
-            .enabled(code.is_some())
+            .enabled(is_fine && !is_long)
             .shortcut(Shortcut::new(&keys, KeyName::Character('c')));
         actions.push(PickerAction {
             before: true,
-            code: code.zip(link).map(|(code, link)| Code {
-                side: code.side,
-                dark: code.dark,
-                text: link.to_string(),
-            }),
             ..action(show)
         });
     }
@@ -548,7 +545,20 @@ pub fn describe(
         }),
         held,
         actions,
+        code: progress.code.clone().filter(|_| single.is_some()),
     }
+}
+
+/// The code of a link, for the time after `old`.
+pub fn code_of(link: &Link, old: Option<&Code>) -> Option<Code> {
+    let code = code::code(link)?;
+    Some(Code {
+        turn: old.map_or(0, |old| old.turn) + 1,
+        beside: CODE.into(),
+        side: code.side,
+        dark: code.dark,
+        text: link.to_string(),
+    })
 }
 
 /// What the user wants with the question.
@@ -579,7 +589,7 @@ pub fn wish(question: &Question, key: &Key, held: &[Modifier], platform: Platfor
         return Some(Wish::Copy(links.join("\n")));
     }
     match key.as_str() {
-        SHARE | CODE => return Some(Wish::Nothing),
+        SHARE => return Some(Wish::Nothing),
         DISCARD => return Some(Wish::Discard),
         EACH => return Some(Wish::Each),
         _ => {}

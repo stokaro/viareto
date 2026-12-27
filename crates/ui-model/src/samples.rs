@@ -503,7 +503,6 @@ fn picker() -> Picker {
                     .shortcut(command('l')),
                 before: true,
                 share: None,
-                code: None,
             },
             PickerAction {
                 button: Button::new("code", "Show as QR Code")
@@ -515,7 +514,6 @@ fn picker() -> Picker {
                     )),
                 before: true,
                 share: None,
-                code: Some(code(link)),
             },
             PickerAction {
                 button: Button::new("copy", "Copy Link")
@@ -524,7 +522,6 @@ fn picker() -> Picker {
                     .shortcut(command('c')),
                 before: false,
                 share: None,
-                code: None,
             },
             PickerAction {
                 button: Button::new("share", "Share Link")
@@ -532,14 +529,14 @@ fn picker() -> Picker {
                     .look(ButtonLook::Icon),
                 before: false,
                 share: Some(vec![link.into()]),
-                code: None,
             },
         ],
+        code: None,
     }
 }
 
-/// The code for `https://links.example/page?id=1`.
-fn code(link: &str) -> Code {
+/// The picker after a press of the button for the code.
+pub fn with_code(turn: u32) -> Picker {
     const ROWS: [&str; 25] = [
         "#######.#...#.#...#######",
         "#.....#...#.##..#.#.....#",
@@ -567,11 +564,15 @@ fn code(link: &str) -> Code {
         "#.....#.#.###..#.#.##.###",
         "#######.##.##...#....#..#",
     ];
-    Code {
+    let mut picker = picker();
+    picker.code = Some(Code {
+        turn,
+        beside: "code".into(),
         side: ROWS.len(),
         dark: ROWS.concat().chars().map(|sign| sign == '#').collect(),
-        text: link.into(),
-    }
+        text: "https://links.example/page?id=1".into(),
+    });
+    picker
 }
 
 /// The picker while the user changes a link that is not encrypted.

@@ -840,6 +840,8 @@ pub fn show(frame: Frame, token: Option<String>) {
         spot if panel.focused() == Some(spot) => None,
         spot => panel.control(spot),
     };
+    let code = picker.new_code(before);
+    let code = code.map(|(code, at)| (code.clone(), panel.actions[at].clone()));
     let comes_forward = old.is_none_or(|old| old.serial == frame.serial);
     let has_quiet = picker.quiet.is_some();
     panel.frame = Some(frame);
@@ -861,6 +863,14 @@ pub fn show(frame: Frame, token: Option<String>) {
         present(token);
     }
     show_keyboard();
+    if let Some((code, button)) = code {
+        let shown = link::show_code(&code, &button);
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.code = Some(shown);
+            }
+        });
+    }
     if let Some((key, held)) = chosen {
         press_with(SURFACE, &key, held);
     }
@@ -1244,16 +1254,6 @@ fn action(description: &PickerAction) -> gtk::Button {
     let button = field::button(SURFACE, &description.button);
     // Its keys work anywhere in the window. Tab stays with the entries.
     button.set_focusable(false);
-    if let Some(code) = description.code.clone() {
-        button.connect_clicked(move |button| {
-            let shown = link::show_code(&code, button);
-            with(|state| {
-                if let Some(panel) = &mut state.picker {
-                    panel.code = Some(shown);
-                }
-            });
-        });
-    }
     button
 }
 
@@ -1545,10 +1545,7 @@ fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> bool {
             (Meaning::Action(at), _) => {
                 let action = picker.actions.get(at);
                 let action = action.filter(|action| action.button.enabled);
-                let is_code = action.is_some_and(|action| action.code.is_some());
-                let button = panel.actions.get(at).filter(|_| is_code).cloned();
-                let press = || action.map(|action| Doing::Press(action.button.key.clone()));
-                button.map(Doing::Click).or_else(press)
+                action.map(|action| Doing::Press(action.button.key.clone()))
             }
             (Meaning::CheckAll, _) => check(0).map(|all| Doing::Turn(all, true)),
             (Meaning::UseFocused, Spot::Check(at)) => check(at).map(|check| {
@@ -1602,8 +1599,6 @@ fn typed(key: gdk::Key, code: u32, state: gdk::ModifierType) -> bool {
         }
         Some(Doing::Close) => act(SURFACE, Action::Dismissed),
         Some(Doing::Press(key)) => press_with(SURFACE, &key, held),
-        // It shows the code too.
-        Some(Doing::Click(button)) => button.emit_clicked(),
         // It reports the change itself.
         Some(Doing::Turn(check, on)) => check.set_active(on),
         None => {}
@@ -1621,7 +1616,6 @@ enum Doing {
     Wait,
     Go(gtk::Widget),
     Press(Key),
-    Click(gtk::Button),
     Turn(gtk::CheckButton, bool),
 }
 

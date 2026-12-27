@@ -18,8 +18,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use viareto_ui_model::{
-    self as model, Action, Change, Content, Event, Frame, Key, KeyName, Layout, Modifier, Opening,
-    Picker, PickerAction, PickerEntry, Point, Shortcut, Signal, Spot, Step, Surface, Tone,
+    self as model, Action, Change, Code, Content, Event, Frame, Key, KeyName, Layout, Modifier,
+    Opening, Picker, PickerAction, PickerEntry, Point, Shortcut, Signal, Spot, Step, Surface, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
 use windows_time::TimeSpan;
@@ -72,6 +72,8 @@ pub struct Panel {
     link: LinkLine,
     /// The code of the link, once it was open.
     code: Option<FlyoutBase>,
+    /// The buttons at both sides of the line.
+    actions: Vec<ButtonBase>,
     always: Always,
     links: Option<Links>,
     /// The entry that Return chooses.
@@ -348,6 +350,7 @@ impl Panel {
             line_above,
             link: LinkLine::new(SURFACE)?,
             code: None,
+            actions: Vec::new(),
             always: Always::new()?,
             links: None,
             home: 0,
@@ -511,6 +514,7 @@ impl Panel {
         }
         self.line = block("")?;
         foot.Children()?.Append(&self.line)?;
+        self.actions = picker.actions.iter().map(action).collect::<Result<_>>()?;
         for (is_before, place, column) in [
             (true, HorizontalAlignment::Left, 0),
             (false, HorizontalAlignment::Right, 2),
@@ -518,9 +522,9 @@ impl Panel {
             let side = field::line(0.0)?;
             side.SetHorizontalAlignment(place)?;
             Grid::SetColumn(&side, column)?;
-            for description in &picker.actions {
+            for (description, button) in picker.actions.iter().zip(&self.actions) {
                 if description.before == is_before {
-                    side.Children()?.Append(&action(description)?)?;
+                    side.Children()?.Append(button)?;
                 }
             }
             foot.Children()?.Append(&side)?;
@@ -742,7 +746,7 @@ fn open(frame: Frame) -> Result<bool> {
     let result = draw(&mut panel, frame);
     let window = panel.window.clone();
     with(|state| state.picker = Some(panel));
-    let Some((focus, comes_forward, chosen)) = result? else {
+    let Some((focus, comes_forward, chosen, code)) = result? else {
         return Ok(false);
     };
     let is_quiet = is_quiet();
@@ -766,15 +770,23 @@ fn open(frame: Frame) -> Result<bool> {
         failed(focus_on(&control));
     }
     failed(mark_home());
+    if let Some((code, button)) = code {
+        failed(show_code(&code, &button));
+    }
     if let Some((key, held)) = chosen {
         act(SURFACE, Action::Used(key, Change::Pressed(held)));
     }
     Ok(true)
 }
 
-/// The control that gets the focus, whether the window comes to the front, and
-/// the entry for a Return that came before.
-type Drawn = Option<(Option<Control>, bool, Option<(Key, Vec<Modifier>)>)>;
+/// The control that gets the focus, whether the window comes to the front, the
+/// entry for a Return that came before, and a code with its button.
+type Drawn = Option<(
+    Option<Control>,
+    bool,
+    Option<(Key, Vec<Modifier>)>,
+    Option<(Code, ButtonBase)>,
+)>;
 
 fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
     let Content::Picker(picker) = &frame.content else {
@@ -817,10 +829,12 @@ fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
         spot if panel.focused() == Some(spot) => None,
         spot => panel.control(spot)?,
     };
+    let code = picker.new_code(before);
+    let code = code.map(|(code, at)| (code.clone(), panel.actions[at].clone()));
     let comes_forward = old.is_none_or(|old| old.serial == frame.serial);
     panel.frame = Some(frame);
     panel.place()?;
-    Ok(Some((focus, comes_forward, chosen)))
+    Ok(Some((focus, comes_forward, chosen, code)))
 }
 
 impl Panel {
@@ -990,20 +1004,19 @@ fn action(description: &PickerAction) -> Result<ButtonBase> {
             })),
         )?;
     }
-    if let Some(code) = description.code.clone() {
-        keep(button.Click(handler(
-            move |button: &IInspectable, _: &RoutedEventArgs| {
-                let shown = link::show_code(&code, &button.cast()?)?;
-                with(|state| {
-                    if let Some(panel) = &mut state.picker {
-                        panel.code = Some(shown);
-                    }
-                });
-                Ok(())
-            },
-        )))?;
-    }
     Ok(button)
+}
+
+/// Shows the code beside its button.
+fn show_code(code: &Code, button: &ButtonBase) -> Result<()> {
+    close_code();
+    let shown = link::show_code(code, &button.cast()?)?;
+    with(|state| {
+        if let Some(panel) = &mut state.picker {
+            panel.code = Some(shown);
+        }
+    });
+    Ok(())
 }
 
 /// Takes the code off the screen.
@@ -1284,10 +1297,7 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
             (Meaning::Action(at), _) => {
                 let action = picker.actions.get(at);
                 let action = action.filter(|action| action.button.enabled);
-                action.map(|action| match action.code {
-                    Some(_) => Doing::Show(action.button.key.clone()),
-                    None => Doing::Press(action.button.key.clone()),
-                })
+                action.map(|action| Doing::Press(action.button.key.clone()))
             }
             (Meaning::CheckAll, _) => {
                 let all = picker.key_at(Spot::Check(0)).cloned();
@@ -1331,7 +1341,6 @@ fn typed(event: &KeyRoutedEventArgs) -> Result<()> {
             });
         }
         Some(Doing::Press(key)) => act(SURFACE, Action::Used(key, Change::Pressed(held))),
-        Some(Doing::Show(key)) => return show_code_of(&key),
         Some(Doing::Turn(key, on)) => turn(&key, on),
         None => {}
     }
@@ -1353,32 +1362,6 @@ fn clear() -> Result<()> {
     go(Spot::Entry(home))
 }
 
-/// The keys of a button that shows a code.
-fn show_code_of(key: &Key) -> Result<()> {
-    let found = with(|state| {
-        let panel = state.picker.as_ref()?;
-        let mut actions = panel.picker()?.actions.iter();
-        let code = actions
-            .find(|action| action.button.key == *key)?
-            .code
-            .clone()?;
-        Some((code, panel.line.clone()))
-    });
-    if let Some((code, line)) = found {
-        act(
-            SURFACE,
-            Action::Used(key.clone(), Change::Pressed(Vec::new())),
-        );
-        let shown = link::show_code(&code, &line.cast()?)?;
-        with(|state| {
-            if let Some(panel) = &mut state.picker {
-                panel.code = Some(shown);
-            }
-        });
-    }
-    Ok(())
-}
-
 /// What the picker does for a key.
 enum Doing {
     Close,
@@ -1389,8 +1372,6 @@ enum Doing {
     Wait,
     Go(Spot),
     Press(Key),
-    /// Shows the code of the button with this key.
-    Show(Key),
     /// `None` turns a check box to its other state.
     Turn(Key, Option<bool>),
 }

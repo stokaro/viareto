@@ -1832,8 +1832,14 @@ mod windows {
         ask(bench, picker);
         assert_eq!(bench.probe.code(), None);
         probe::keys(&[CONTROL, SHIFT, LETTER_C]);
+        bench.settle();
+        let keys: Vec<String> = bench.changes().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(keys, ["code"]);
+        let show = |turn: u32| {
+            move |picker: &mut Picker| picker.code = samples::with_code(turn).code.clone()
+        };
+        redraw(bench, &show(1));
         bench.probe.wait(Duration::from_millis(600));
-        assert_eq!(bench.changes(), [pressed("code")]);
         let (words, width) = bench.probe.code().expect("the code is there");
         assert_eq!(words, "https://links.example/page?id=1");
         assert!((200.0..=290.0).contains(&width), "{width}");
@@ -1845,8 +1851,8 @@ mod windows {
         probe::keys(&[RETURN]);
         bench.settle();
         assert_eq!(bench.changes(), [pressed(&first)]);
-        // It goes with the picker, and the button opens it too.
-        assert!(bench.probe.press(PICKER, "code"));
+        // The user wants it again. Then it goes with the picker.
+        redraw(bench, &show(2));
         bench.probe.wait(Duration::from_millis(600));
         assert!(bench.probe.code().is_some());
         WindowsShell.hide(PICKER);

@@ -226,9 +226,12 @@ impl Audit {
                 &action.button.label,
                 format!("the action {}", action.button.key),
             );
-            if let Some(code) = &action.code {
-                self.label(&code.text, "the code");
-            }
+        }
+        if let Some(code) = &picker.code {
+            self.label(&code.text, "the code");
+            self.known(&"code".into(), &Some(code.beside.clone()), |key| {
+                picker.actions.iter().any(|it| it.button.key == *key)
+            });
         }
     }
 

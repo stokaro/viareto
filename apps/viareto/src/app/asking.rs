@@ -353,6 +353,7 @@ impl<S: Store> App<S> {
         let problem = |text: &Option<String>| picker::read(text.as_deref()?).err();
         let had = problem(&asked.progress.edit);
         asked.progress.edit = text;
+        asked.progress.code = None;
         let has = problem(&asked.progress.edit);
         self.draw_picker();
         // The keyboard stays in the field, so a screen reader hears of it only
@@ -415,6 +416,14 @@ impl<S: Store> App<S> {
                     return;
                 }
             }
+        }
+        if key.as_str() == picker::CODE {
+            if let ([one], Some(asked)) = (question.decisions.as_slice(), &mut self.asked) {
+                let old = asked.progress.code.take();
+                asked.progress.code = picker::code_of(one.wanted(), old.as_ref());
+                self.draw_picker();
+            }
+            return;
         }
         let wish = picker::wish(&question, key, held, self.platform);
         match wish {

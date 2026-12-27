@@ -17,13 +17,19 @@ pub struct Code {
     pub dark: Vec<bool>,
 }
 
+/// Whether a link is short enough for a code.
+pub fn fits(link: &Link) -> bool {
+    link.url().as_str().len() <= MOST
+}
+
 /// The code for a link, in the form that has ASCII characters only: a phone
 /// may read others in another encoding. `None` for a link that is too long.
+/// This takes some milliseconds for a long one.
 pub fn code(link: &Link) -> Option<Code> {
-    let text = link.url().as_str();
-    if text.len() > MOST {
+    if !fits(link) {
         return None;
     }
+    let text = link.url().as_str();
     // A screen has no dirt or scratches, so the code can be coarse. The level
     // rises by itself where that costs no room.
     let code = QrCode::encode_text(text, QrCodeEcc::Low).ok()?;

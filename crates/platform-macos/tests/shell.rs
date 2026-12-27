@@ -331,6 +331,7 @@ mod mac {
         assert_eq!(bench.probe.code(), None);
         assert!(bench.probe.click_action("code"));
         assert_eq!(bench.used(), pressed("code", &[]));
+        bench.redraw(|picker| *picker = samples::with_code(1));
         let (words, width) = bench.probe.code().expect("the code is there");
         assert_eq!(words, "https://links.example/page?id=1");
         assert!((200.0..=280.0).contains(&width), "{width}");
@@ -339,9 +340,9 @@ mod mac {
         assert_eq!(bench.probe.code(), None);
         assert!(bench.probe.is_open());
         assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("dismissed", &[]));
-        // It goes with the picker.
-        bench.probe.click_action("code");
-        bench.used();
+        // The user wants it again. Then it goes with the picker.
+        bench.redraw(|picker| *picker = samples::with_code(2));
+        assert!(bench.probe.code().is_some());
         MacShell.hide(Surface::Picker);
         bench.wait();
         assert_eq!(bench.probe.code(), None);
