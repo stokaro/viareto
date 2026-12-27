@@ -1327,6 +1327,7 @@ mod mac {
         bench.go();
         shoot(bench, SETTINGS, &folder.join("settings"), "arguments");
         bench.press("save-arguments");
+        bench.probe.scroll(SETTINGS, 10_000.0);
         shoot(bench, SETTINGS, &folder.join("settings"), "arguments-list");
 
         bench.page("links");

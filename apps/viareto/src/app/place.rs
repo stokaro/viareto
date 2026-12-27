@@ -144,7 +144,7 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
         }
         Target::Nothing => {
             stored.name = "Do not open".to_owned();
-            stored.icon = Some(Icon::Symbol(Symbol::Remove));
+            stored.icon = Some(Icon::Symbol(Symbol::Nothing));
             return stored;
         }
         Target::Copy => {

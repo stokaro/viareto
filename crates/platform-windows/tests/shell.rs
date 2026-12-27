@@ -2472,6 +2472,27 @@ mod windows {
         bench.update(form, None);
         bench.probe.wait(Duration::from_millis(400));
         bench.probe.picture(EDITOR, &place(EDITOR, "conditions"));
+        for (surface, page, rows, part) in [
+            (EDITOR, None, ["app-window", "position"], "options"),
+            (
+                SETTINGS,
+                Some("browsers"),
+                ["shown", "profiles-hidden"],
+                "browsers-list",
+            ),
+        ] {
+            bench.open(surface, samples::content(surface));
+            let mut form = bench.form();
+            form.page = page.map_or(form.page, Into::into);
+            bench.update(form.clone(), None);
+            form.reveal = Some(Reveal {
+                rows: rows.map(Into::into).to_vec(),
+                turn: 1,
+            });
+            bench.update(form, None);
+            bench.probe.wait(Duration::from_millis(600));
+            bench.probe.picture(surface, &place(surface, part));
+        }
         bench.open(SETTINGS, samples::content(SETTINGS));
         probe::keys(&[CONTROL, LETTER_F]);
         bench.settle();

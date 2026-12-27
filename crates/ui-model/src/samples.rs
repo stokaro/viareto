@@ -349,7 +349,7 @@ fn destinations() -> Vec<Choice> {
         Choice::new("other", "Another app").group("Other"),
         Choice::new("automation", "A shortcut").group("Other"),
         Choice::new("copy", "Copy the link").icon(symbol(Symbol::Copy)),
-        Choice::new("nothing", "Do not open").icon(symbol(Symbol::Remove)),
+        Choice::new("nothing", "Do not open").icon(symbol(Symbol::Nothing)),
     ]
 }
 

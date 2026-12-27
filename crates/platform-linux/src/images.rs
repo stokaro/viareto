@@ -141,6 +141,7 @@ pub const fn symbol(symbol: Symbol) -> &'static str {
         Symbol::Success => "object-select-symbolic",
         Symbol::Warning => "dialog-warning-symbolic",
         Symbol::Error => "dialog-error-symbolic",
+        Symbol::Nothing => "action-unavailable-symbolic",
     }
 }
 

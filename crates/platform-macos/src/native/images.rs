@@ -50,6 +50,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::Success => "checkmark.circle",
         Symbol::Warning => "exclamationmark.triangle",
         Symbol::Error => "xmark.octagon",
+        Symbol::Nothing => "nosign",
     }
 }
 

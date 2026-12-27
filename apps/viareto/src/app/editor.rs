@@ -507,7 +507,7 @@ impl Editor {
         options.push(place::another_app());
         options.push(automation::choice(self.platform));
         options.push(Choice::new(COPY, "Copy the link").icon(Icon::Symbol(Symbol::Copy)));
-        options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Remove)));
+        options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Nothing)));
         match target {
             Target::Nothing => chosen = Some(NOTHING.into()),
             Target::Copy => chosen = Some(COPY.into()),
