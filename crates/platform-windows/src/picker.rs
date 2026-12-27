@@ -514,6 +514,10 @@ impl Panel {
         }
         self.line = block("")?;
         foot.Children()?.Append(&self.line)?;
+        // It hangs at one of the buttons.
+        if let Some(code) = self.code.take() {
+            code.Hide()?;
+        }
         self.actions = picker.actions.iter().map(action).collect::<Result<_>>()?;
         for (is_before, place, column) in [
             (true, HorizontalAlignment::Left, 0),

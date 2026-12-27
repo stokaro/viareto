@@ -72,7 +72,7 @@ pub fn read(text: &str) -> Result<Link, String> {
     const START: &str = "Begin with https://";
     let link = Link::parse(text).map_err(|error| match error {
         LinkError::Empty => "Type a link".to_owned(),
-        LinkError::NotALink(_) if !text.contains(':') => START.to_owned(),
+        LinkError::NotALink(_) if !text.contains("://") => START.to_owned(),
         LinkError::NotALink(_) => "This is not a link".to_owned(),
         LinkError::RefusedScheme(scheme) => format!("Viareto does not open {scheme}: links"),
     })?;

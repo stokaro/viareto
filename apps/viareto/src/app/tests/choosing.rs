@@ -306,6 +306,8 @@ fn a_text_that_is_no_link_opens_nothing_and_says_why() {
         ("a.example/one", "Begin with https://"),
         ("a.example:8080/one", "Begin with https://"),
         ("localhost:3000", "Begin with https://"),
+        ("192.0.2.1:80/one", "Begin with https://"),
+        ("https:", "Begin with https://"),
         ("https://", "This is not a link"),
         (
             "javascript:alert(1)",

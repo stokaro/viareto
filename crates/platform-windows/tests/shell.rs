@@ -1851,8 +1851,15 @@ mod windows {
         probe::keys(&[RETURN]);
         bench.settle();
         assert_eq!(bench.changes(), [pressed(&first)]);
-        // The user wants it again. Then it goes with the picker.
+        // The user wants it again, and it goes when the link is another one.
         redraw(bench, &show(2));
+        bench.probe.wait(Duration::from_millis(600));
+        assert!(bench.probe.code().is_some());
+        redraw(bench, &|picker| picker.code = None);
+        bench.probe.wait(Duration::from_millis(600));
+        assert_eq!(bench.probe.code(), None);
+        // Then it goes with the picker.
+        redraw(bench, &show(3));
         bench.probe.wait(Duration::from_millis(600));
         assert!(bench.probe.code().is_some());
         WindowsShell.hide(PICKER);
