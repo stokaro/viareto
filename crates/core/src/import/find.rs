@@ -5,7 +5,9 @@ use std::path::Path;
 use super::Here;
 use crate::browsers;
 use crate::feature::Platform;
-use crate::target::{AppId, AppTarget, Browser, BrowserTarget, Extra, Family, ProfileId, Target};
+use crate::target::{
+    AppId, AppTarget, Browser, BrowserTarget, Extra, Family, Launch, ProfileId, Target,
+};
 
 /// What a file says about a destination.
 #[derive(Clone, Debug, Default)]
@@ -17,9 +19,12 @@ pub struct Wanted {
     /// The name of a container of Firefox.
     pub container: Option<String>,
     pub private: bool,
-    /// Arguments for the program that Viareto does not pass on.
+    /// More arguments for the program.
     pub arguments: Vec<String>,
+    /// Where the file has code in place of an argument.
+    pub code: Option<String>,
     pub new_window: bool,
+    pub app_window: bool,
 }
 
 pub struct Found {
@@ -27,7 +32,30 @@ pub struct Found {
     pub name: String,
     /// Whether a rule with it can be switched on.
     pub is_here: bool,
+    /// What the browser gets once the user has allowed it.
+    pub launch: Launch,
     pub note: Option<String>,
+}
+
+impl Found {
+    fn new(target: Target, name: String, is_here: bool, note: Option<String>) -> Found {
+        Found {
+            target,
+            name,
+            is_here,
+            launch: Launch::default(),
+            note,
+        }
+    }
+
+    /// The rule stays off, and this is why.
+    fn hold(&mut self, why: &str) {
+        self.is_here = false;
+        self.note = Some(match self.note.take() {
+            Some(first) => format!("{first} {why}"),
+            None => why.to_owned(),
+        });
+    }
 }
 
 impl Wanted {
@@ -56,20 +84,28 @@ impl Wanted {
     }
 
     pub fn find(&self, here: Here<'_>) -> Found {
-        let mut found = match self.installed(here) {
+        let browser = self.installed(here);
+        let mut found = match browser {
             Some(browser) => self.place_in(browser),
             None => self.elsewhere(here),
         };
-        if !self.arguments.is_empty() {
-            found.is_here = false;
-            let note = format!(
-                "The browser got “{}” there, and a rule of Viareto passes no arguments.",
-                self.arguments.join(" ")
-            );
-            found.note = Some(match found.note {
-                Some(first) => format!("{first} {note}"),
-                None => note,
-            });
+        if let Some(place) = &self.code {
+            found.hold(&format!("An argument in {place} is code."));
+        }
+        if self.arguments.is_empty() {
+            return found;
+        }
+        let text = self.arguments.join(" ");
+        if browser.is_none_or(|browser| browser.capabilities.arguments) {
+            found.launch.arguments.clone_from(&self.arguments);
+            found.hold(&format!(
+                "It starts its browser with “{text}”. Allow the arguments in the editor to use it."
+            ));
+        } else {
+            found.hold(&format!(
+                "The browser got “{text}” there, and Viareto cannot pass arguments to {}.",
+                found.name
+            ));
         }
         found
     }
@@ -105,18 +141,18 @@ impl Wanted {
         let extra = Extra::new();
         if self.private {
             let can = browser.capabilities.private_window;
-            return Found {
-                target: Target::Private(AppTarget {
+            return Found::new(
+                Target::Private(AppTarget {
                     app: browser.id.clone(),
                     workspace: None,
                     label,
                     extra,
                 }),
-                name: format!("{} (private window)", browser.name),
-                is_here: can,
-                note: (!can)
+                format!("{} (private window)", browser.name),
+                can,
+                (!can)
                     .then(|| format!("Viareto cannot open a private window of {}.", browser.name)),
-            };
+            );
         }
         let profile = self
             .profile
@@ -156,6 +192,7 @@ impl Wanted {
             }),
             name,
             is_here: note.is_none(),
+            launch: Launch::default(),
             note,
         }
     }
@@ -176,17 +213,14 @@ impl Wanted {
             here.catalog.app(&AppId::new(text)).or_else(|| named.next())
         };
         if let Some(app) = app {
-            return Found {
-                name: app.name.clone(),
-                target: Target::App(AppTarget {
-                    app: app.id,
-                    workspace: None,
-                    label: Some(app.name),
-                    extra: Extra::new(),
-                }),
-                is_here: true,
-                note: None,
-            };
+            let name = app.name.clone();
+            let target = Target::App(AppTarget {
+                app: app.id,
+                workspace: None,
+                label: Some(app.name),
+                extra: Extra::new(),
+            });
+            return Found::new(target, name, true, None);
         }
         // The browser can be installed later. Then it has the identity of this
         // platform and not the one of the file.
@@ -212,12 +246,8 @@ impl Wanted {
                 extra,
             })
         };
-        Found {
-            target,
-            name: text.to_owned(),
-            is_here: false,
-            note: Some(format!("“{text}” is not on this computer.")),
-        }
+        let note = format!("“{text}” is not on this computer.");
+        Found::new(target, text.to_owned(), false, Some(note))
     }
 }
 

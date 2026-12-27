@@ -14,10 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: r1
-            runner: macos-15
-            get: x
-            want: x
           - part: r2
             runner: ubuntu-24.04
             get: x

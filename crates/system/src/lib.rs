@@ -10,6 +10,7 @@
 //! window needs belongs in that platform's shell crate instead.
 
 mod automation;
+mod brief;
 pub mod containers;
 #[cfg(any(test, target_os = "linux"))]
 mod desktop;
@@ -58,6 +59,7 @@ pub use windows::{
     LoginItem, Registrar, System, copies, role_changes, watch_focus_sessions, watch_front,
 };
 
+pub use brief::BriefClipboard;
 pub use files::Disk;
 pub use hosts::Hosts;
 pub use network::Web;
@@ -70,31 +72,6 @@ impl System {
     pub fn parent_app(&self) -> viareto_core::request::Source {
         use viareto_core::ports::SourceApps as _;
         self.source(None)
-    }
-}
-
-/// The clipboard for a program that ends when its links are open.
-///
-/// A Linux desktop keeps no copy: the program that has made it hands it out,
-/// and with the program the copy is gone.
-pub struct BriefClipboard;
-
-impl viareto_core::ports::Clipboard for BriefClipboard {
-    fn text(&self) -> Result<Option<String>, PortError> {
-        viareto_core::ports::Clipboard::text(&System::default())
-    }
-
-    fn set_text(&self, text: &str) -> Result<(), PortError> {
-        if cfg!(target_os = "linux") {
-            return Err(PortError::new(
-                "the copy would be gone at once, because Viareto does not run",
-            ));
-        }
-        viareto_core::ports::Clipboard::set_text(&System::default(), text)
-    }
-
-    fn shows_copies(&self) -> viareto_core::ports::Availability<()> {
-        viareto_core::ports::Clipboard::shows_copies(&System::default())
     }
 }
 
