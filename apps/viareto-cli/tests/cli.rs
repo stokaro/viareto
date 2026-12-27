@@ -571,6 +571,65 @@ fn settings_travel_through_a_file_and_can_be_deleted() {
 }
 
 #[test]
+fn two_computers_share_a_folder() {
+    let place = tempfile::tempdir().unwrap();
+    let (one, two) = (place.path().join("one"), place.path().join("two"));
+    let shared = place.path().join("shared");
+    let folder = shared.to_str().unwrap();
+    std::fs::create_dir(&one).unwrap();
+    std::fs::write(one.join("settings.json"), SETTINGS).unwrap();
+    let ok = |data: &std::path::Path, args: &[&str]| {
+        let output = in_folder(data, args);
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output)
+    };
+    // Viareto makes no folder: it can be a disk that is not there.
+    let choose = ["settings", "folder", folder];
+    assert_eq!(in_folder(&one, &choose).status.code(), Some(1));
+    assert!(one.join("settings.json").exists());
+    std::fs::create_dir(&shared).unwrap();
+    assert!(ok(&one, &choose).contains(folder));
+    assert!(shared.join("viareto.json").exists() && !one.join("settings.json").exists());
+
+    // The second one has to say what happens to its own settings.
+    let refused = in_folder(&two, &choose);
+    assert_eq!(refused.status.code(), Some(1));
+    let why = String::from_utf8(refused.stderr).unwrap();
+    assert!(why.contains("3 rules") && why.contains("--take"), "{why}");
+    for wrong in [
+        &["settings", "folder", folder, "--off"][..],
+        &["settings", "folder", folder, "--take", "--add"],
+        &["settings", "folder", "--take"],
+    ] {
+        assert_eq!(in_folder(&two, wrong).status.code(), Some(64), "{wrong:?}");
+    }
+    ok(&two, &["settings", "folder", folder, "--take"]);
+    let rules = ["rules", "list"];
+    assert_eq!(ok(&two, &rules), ok(&one, &rules));
+
+    // A change is there at once, and a command that only looks sees it too.
+    ok(&two, &["alternative", "set", "--prompt"]);
+    ok(&one, &["mode", "list"]);
+    std::fs::rename(&shared, place.path().join("away")).unwrap();
+    assert_eq!(
+        in_folder(&two, &rules).status.code(),
+        Some(0),
+        "without the folder"
+    );
+    let state: serde_json::Value =
+        serde_json::from_str(&ok(&two, &["settings", "folder", "--json"])).unwrap();
+    assert_eq!(state["folder"], folder);
+    std::fs::rename(place.path().join("away"), &shared).unwrap();
+
+    let before = std::fs::read(shared.join("viareto.json")).unwrap();
+    ok(&one, &["settings", "folder", "--off"]);
+    ok(&two, &["settings", "reset", "--yes"]);
+    assert_eq!(std::fs::read(shared.join("viareto.json")).unwrap(), before);
+    assert!(one.join("settings.json").exists());
+    assert_eq!(ok(&one, &rules).lines().count(), 3);
+}
+
+#[test]
 fn an_import_that_cannot_be_read_changes_nothing() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("settings.json");

@@ -205,6 +205,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Zone | How far the clocks of the user are ahead of UTC at a given second, for the schedules of the [modes](modes.md). The core has no data about time zones |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
+| Folders | Read and replace the file in the folder for [several computers](settings.md#several-computers). Only a worker thread and the CLI use it, because a folder can be slow |
 
 [rules.md](rules.md) has the order of a decision, the matchers and the fallback, and [modes.md](modes.md) says which mode and which browsers are in force.
 
@@ -216,7 +217,7 @@ A port returns "not available on this system" as a value, not as an error, and t
 
 A finding has one of four verdicts: passed, failed, not applicable on this platform, and unknown when the system gave no answer. Only a failed one counts as a problem. The checks change nothing and open nothing. One of them connects to the running application the way a click does and stops before the step that hands the link over.
 
-One check is there only when the user has a [file with browsers](settings.md#browsers-of-your-own), and says what it changes.
+One check is there only when the user has a [file with browsers](settings.md#browsers-of-your-own), and says what it changes. Another one is there only while the settings are in [a folder for several computers](settings.md#several-computers), and says whether it could be used the last time.
 
 The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761#section-6.4) keeps `.invalid` for names that never exist, so the link leads nowhere if a browser gets it all the same. The sender puts a file with the number into the folder of the hand-over, opens the link through the system and waits up to ten seconds. A link that takes longer still opens nowhere, because the file stays until the next test or the end of the application. The process that receives a click takes a link with an announced number out of it before the rules, writes the source app into the file and opens nothing. A link of this kind that nobody announced is an ordinary link.
 
@@ -234,7 +235,7 @@ The workspace forbids unsafe code. The three shells and `viareto-system` call Ob
 
 ## Privacy
 
-Links, rules and history stay on the machine. Viareto makes one kind of network request on its own: following the redirect of a shortened link, which the user can turn off. It has no telemetry. Crash reporting, if it is ever added, is off until the user turns it on. A script the user writes runs in an embedded engine without network or file access.
+Links, rules and history stay on the machine. Rules and settings leave it only when the user puts them into [a folder](settings.md#several-computers) that a tool of the user keeps in step with other computers, and Viareto itself sends them nowhere then either. Viareto makes one kind of network request on its own: following the redirect of a shortened link, which the user can turn off. It has no telemetry. Crash reporting, if it is ever added, is off until the user turns it on. A script the user writes runs in an embedded engine without network or file access.
 
 Viareto reads the clipboard when the user opens the copied link, and after each copy while an option for copied links is on. It keeps nothing of what it reads there. The option for music links makes links to song.link, a site of another company, and sends that site nothing; whoever opens such a link visits it.
 
@@ -248,5 +249,6 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | The picker on Wayland | [decisions/layer-shell.md](decisions/layer-shell.md) |
 | Links that are clicked inside a browser | [decisions/in-browser-links.md](decisions/in-browser-links.md) |
 | Links into the containers of Firefox | [decisions/firefox-containers.md](decisions/firefox-containers.md) |
+| Settings for several computers | [decisions/shared-settings.md](decisions/shared-settings.md) |
 | Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
 | Packages for Windows | [decisions/windows-packages.md](decisions/windows-packages.md) |

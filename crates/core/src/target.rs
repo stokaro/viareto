@@ -243,6 +243,9 @@ pub enum Target {
     /// The link goes to the clipboard and does not open. Only a rule can say
     /// so.
     Copy,
+    /// The rule has a destination on another system and none on this one, see
+    /// [`crate::sync`]. No link matches it here.
+    Absent,
     Automation(AutomationTarget),
     Running(Several),
     LastUsed(Several),
@@ -311,7 +314,8 @@ impl Target {
             }
             (Target::Prompt, Target::Prompt)
             | (Target::Nothing, Target::Nothing)
-            | (Target::Copy, Target::Copy) => true,
+            | (Target::Copy, Target::Copy)
+            | (Target::Absent, Target::Absent) => true,
             (Target::Automation(one), Target::Automation(two)) => {
                 one.run == two.run && one.arguments == two.arguments
             }
@@ -339,6 +343,7 @@ impl Target {
             Target::Prompt
             | Target::Nothing
             | Target::Copy
+            | Target::Absent
             | Target::Automation(_)
             | Target::Running(_)
             | Target::LastUsed(_)
@@ -398,6 +403,7 @@ impl Target {
             Target::Prompt => "the picker".to_owned(),
             Target::Nothing => "nothing".to_owned(),
             Target::Copy => "the clipboard".to_owned(),
+            Target::Absent => "nowhere on this system".to_owned(),
             Target::Automation(target) => target.run.clone(),
             Target::Running(_) => "the running browser".to_owned(),
             Target::LastUsed(_) => "the browser used last".to_owned(),

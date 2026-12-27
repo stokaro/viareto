@@ -15,6 +15,7 @@ use viareto_ui_model::{
 };
 
 use super::conditions::{Here, keys_name};
+use super::managed;
 use super::modes;
 use super::options::Wish;
 use super::place::{self, short};
@@ -97,6 +98,10 @@ pub fn describe(
 ) -> Vec<Section> {
     let rules = &settings.rules;
     selected.retain(|key| find(settings, key, None).is_some());
+    let is_own = selected.first().is_some_and(|key| {
+        let rule = find(settings, key, None);
+        rule.is_some_and(|rule| !rule.managed)
+    });
     let symbol = |symbol| Icon::Symbol(symbol);
     // The line itself knows whether the destination is there.
     let here = Here::new(settings, seen, platform);
@@ -129,7 +134,7 @@ pub fn describe(
                 Button::new(ADD, "Add…").icon(symbol(Symbol::Add)),
                 Button::new(EDIT, "Edit…")
                     .icon(symbol(Symbol::Edit))
-                    .enabled(selected.len() == 1),
+                    .enabled(selected.len() == 1 && is_own),
                 Button::new(DUPLICATE, "Duplicate")
                     .icon(symbol(Symbol::Duplicate))
                     .enabled(selected.len() == 1),
@@ -138,15 +143,16 @@ pub fn describe(
         }),
     )
     .words(&["condition", "match", "domain", "order"]);
+    let has_own = rules.iter().any(|rule| !rule.managed);
     let all = Row::new(
         "all-rules",
         "All rules",
         Control::Buttons(vec![
             Button::new(IMPORT, "Import…"),
-            Button::new(EXPORT, "Export…").enabled(!rules.is_empty()),
+            Button::new(EXPORT, "Export…").enabled(has_own),
             Button::new(REMOVE_ALL, "Remove All…")
                 .role(ButtonRole::Destructive)
-                .enabled(!rules.is_empty()),
+                .enabled(has_own),
         ]),
     )
     .words(&["file", "backup", "share"]);
@@ -155,10 +161,17 @@ pub fn describe(
         Platform::Macos => "Option",
         Platform::Windows | Platform::Linux => "Alt",
     };
+    let count = rules.iter().filter(|rule| rule.managed).count();
+    let managed = settings.managed_by().map(|by| match count {
+        0 => String::new(),
+        1 => format!(" One rule is managed by {by} and comes before yours."),
+        _ => format!(" {count} rules are managed by {by} and come before yours."),
+    });
+    let managed = managed.unwrap_or_default();
     vec![
         Section::new(vec![list]).note(format!(
             "The first rule that matches decides. Drag a rule to change the order, or press {key} \
-             and an arrow key."
+             and an arrow key.{managed}"
         )),
         Section::new(vec![all].into_iter().chain(others).collect()),
     ]
@@ -180,11 +193,21 @@ fn line(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Item {
     // Nobody has allowed it to run something yet, or it can never match.
     let is_ready = !rule.waits_for_consent() && !rule.is_of_another_version();
     switch.enabled = rule.enabled || is_ready;
-    item.rows = vec![switch];
     item.menu = vec![
         Command::new(own.part(EDIT_ONE), "Edit…").into(),
         Command::new(own.part(DUPLICATE_ONE), "Duplicate").into(),
     ];
+    if let Some(by) = here.managed_by.filter(|_| rule.managed) {
+        switch.enabled = false;
+        switch.is_managed = true;
+        switch.help = Some(managed::sentence(by));
+        item.detail = item
+            .detail
+            .map(|detail| format!("{} {detail}", managed::sentence(by)));
+        // A copy belongs to the user.
+        item.menu.remove(0);
+    }
+    item.rows = vec![switch];
     item
 }
 
@@ -702,6 +725,7 @@ mod tests {
                 modes: &[],
                 cleans: false,
             },
+            managed_by: None,
         }
     }
 

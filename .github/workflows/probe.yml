@@ -13,25 +13,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: r2
-            runner: ubuntu-24.04
-            get: x
-            want: x
-    timeout-minutes: 45
+        runner: [macos-26, macos-15, windows-2025, windows-11-arm]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: probe
-      - run: bash probe/appwin.sh
-        env:
-          GET: ${{ matrix.get }}
-          GH_TOKEN: ${{ github.token }}
+          key: policies
+          cache-on-failure: true
+      - run: cargo build -p viareto-cli
+      - if: runner.os != 'Windows'
+        run: bash probe/policies.sh
+      - if: runner.os == 'Windows'
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe/policies.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-${{ matrix.part }}
+          name: mac-${{ matrix.runner }}
           path: pics

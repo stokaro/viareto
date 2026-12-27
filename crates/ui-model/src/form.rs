@@ -75,6 +75,9 @@ pub struct Row {
     /// What is wrong with the value.
     pub problem: Option<String>,
     pub enabled: bool,
+    /// The organization has set it. The row has the sign that the platform has
+    /// for this, and `help` says who it is.
+    pub is_managed: bool,
     pub control: Control,
 }
 
@@ -314,6 +317,7 @@ impl Row {
             words: Vec::new(),
             problem: None,
             enabled: true,
+            is_managed: false,
             control,
         }
     }

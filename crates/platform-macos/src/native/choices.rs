@@ -247,6 +247,13 @@ impl Choices {
         }
     }
 
+    /// Whether the user can choose any of them.
+    pub fn enable(&self, on: bool) {
+        for cell in &self.cells {
+            cell.button.setEnabled(on);
+        }
+    }
+
     pub fn show(&self, at: usize) {
         if let (Some(_), Some(cell)) = (&self.list, self.cells.get(at)) {
             cell.around.scrollRectToVisible(cell.around.bounds());

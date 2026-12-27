@@ -14,7 +14,7 @@ Microsoft.UI.Xaml.Controls.{
     DragItemsStartingEventArgs, FontIcon, FontIconSource, Grid, HyperlinkButton, IconElement,
     IconSource, Image, ImageIcon, InfoBadge, InfoBar, InfoBarSeverity, ItemCollection,
     IsTextTrimmedChangedEventArgs, ItemsControl, ItemsStackPanel, ListView, ListViewBase, ListViewHeaderItem, ListViewItem,
-    ListViewSelectionMode, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, MenuFlyoutPresenter,
+    ListViewSelectionMode, Flyout, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, MenuFlyoutPresenter,
     MenuFlyoutSeparator, MenuFlyoutSubItem, NavigationView, NavigationViewBackButtonVisible,
     NavigationViewDisplayMode, NavigationViewDisplayModeChangedEventArgs, NavigationViewItem,
     NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,

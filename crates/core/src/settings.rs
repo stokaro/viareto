@@ -4,19 +4,23 @@
 //! cannot be read falls back to its default and is reported, because a broken
 //! file must not stop links from opening.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::feature::Platform;
+use crate::managed::{self, Managed, Permission, Refused};
 use crate::modes::{self, Focus, ForNow, Mode, Switched};
-use crate::ports::{Place, PortError, Record, Stamp, Store};
+use crate::ports::{Aside, Place, PortError, Record, Stamp, Store};
 use crate::request::Key;
 use crate::rules::{Rule, RuleProblem, fresh_id};
 use crate::shortcuts::{Command, Shortcut};
+use crate::sync::{self, Folder, Renamed};
 use crate::target::{Extra, Launch, Target};
 
 /// The version of the file this program writes. Raise it when a field changes
@@ -392,6 +396,14 @@ pub struct Settings {
     /// is installed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub apps: BTreeMap<String, Use>,
+    /// The options for which the user has not taken what the organization
+    /// recommends, although it is the same as Viareto's own default.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub chosen: BTreeSet<String>,
+    /// What the organization has set. It is a part of these settings already,
+    /// and never of a file of the user.
+    #[serde(skip)]
+    pub managed: Option<Arc<Managed>>,
     /// Sections of the file this version does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -418,6 +430,8 @@ impl Default for Settings {
             history: History::default(),
             rules: Vec::new(),
             apps: BTreeMap::new(),
+            chosen: BTreeSet::new(),
+            managed: None,
             extra: Extra::new(),
         }
     }
@@ -504,7 +518,8 @@ impl Settings {
     /// Those that a place gets whenever it starts.
     pub fn arguments_of(&self, place: &Place) -> Vec<String> {
         let own = self.launch_of(&place.target());
-        let own = own.filter(|_| place.takes().arguments);
+        let is_allowed = self.allows(Permission::LaunchArguments) || self.is_locked("browsers");
+        let own = own.filter(|_| is_allowed && place.takes().arguments);
         own.map_or_else(Vec::new, |own| own.allowed().to_vec())
     }
 
@@ -638,6 +653,11 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     settings.browsers = list(&mut fields, "browsers", &mut problems);
     settings.rules = list(&mut fields, "rules", &mut problems);
     tell_apart(&mut settings.rules);
+    for rule in &mut settings.rules {
+        // Only the organization can say so, and not in this file.
+        rule.managed = false;
+    }
+    settings.chosen = section(&mut fields, "chosen", &mut problems).unwrap_or_default();
     settings.extra = fields;
     (settings, problems)
 }
@@ -742,6 +762,8 @@ pub enum UpdateError {
     Newer {
         version: u32,
     },
+    /// The organization has set it.
+    Managed(Refused),
     Store(PortError),
 }
 
@@ -753,6 +775,7 @@ impl fmt::Display for UpdateError {
                 "the settings file has version {version} and belongs to a newer Viareto; \
                  this one reads it and does not change it"
             ),
+            UpdateError::Managed(refused) => refused.fmt(formatter),
             UpdateError::Store(error) => {
                 write!(formatter, "the settings cannot be saved: {error}")
             }
@@ -765,9 +788,28 @@ impl std::error::Error for UpdateError {}
 /// The settings of a running program, tied to their file.
 pub struct SettingsFile<S> {
     store: S,
+    /// The settings of the user.
+    own: Settings,
+    /// Those that count, with what the organization has set.
     settings: Settings,
-    stamp: Option<Stamp>,
+    stamp: Seen,
     newer: Option<u32>,
+    /// What could not be read the last time, so that nobody is told twice.
+    unread: Vec<String>,
+    /// The folder, when the settings are in one.
+    folder: Option<Folder>,
+    /// The folder has not heard of a change yet.
+    is_ahead: bool,
+    /// See [`SettingsFile::take_renamed`].
+    renamed: Vec<Renamed>,
+}
+
+/// The files that the settings can be in: the one of this computer, and what
+/// it knows of the ones in a folder. The last one is of the organization.
+type Seen = [Option<Stamp>; 3];
+
+fn stamps(store: &impl Store) -> Seen {
+    [Record::Settings, Record::Shared, Record::Managed].map(|record| store.stamp(record))
 }
 
 impl<S: Store> SettingsFile<S> {
@@ -777,9 +819,14 @@ impl<S: Store> SettingsFile<S> {
     pub fn open(store: S) -> (SettingsFile<S>, Option<String>) {
         let mut file = SettingsFile {
             store,
+            own: Settings::default(),
             settings: Settings::default(),
-            stamp: None,
+            stamp: Seen::default(),
             newer: None,
+            unread: Vec::new(),
+            folder: None,
+            is_ahead: false,
+            renamed: Vec::new(),
         };
         let message = file.load();
         (file, message)
@@ -787,6 +834,11 @@ impl<S: Store> SettingsFile<S> {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// The settings of the user alone, without what the organization has set.
+    pub fn own(&self) -> &Settings {
+        &self.own
     }
 
     pub fn store(&self) -> &S {
@@ -798,15 +850,33 @@ impl<S: Store> SettingsFile<S> {
         self.newer
     }
 
+    /// The folder with the settings, when several computers share them.
+    pub fn folder(&self) -> Option<&Folder> {
+        self.folder.as_ref()
+    }
+
+    /// Whether [`SettingsFile::update`] has changed something that the folder
+    /// has to get. It says so once.
+    pub fn take_ahead(&mut self) -> bool {
+        std::mem::take(&mut self.is_ahead)
+    }
+
+    /// The rules and modes that got another identity when they were added,
+    /// because several computers share the settings. It says so once.
+    pub fn take_renamed(&mut self) -> Vec<Renamed> {
+        std::mem::take(&mut self.renamed)
+    }
+
     /// Reads the file again if another program changed it. Returns whether
     /// it did, with a message for the user.
     pub fn refresh(&mut self) -> (bool, Option<String>) {
-        if self.store.stamp(Record::Settings) == self.stamp {
+        if stamps(&self.store) == self.stamp {
             return (false, None);
         }
-        let before = self.settings.clone();
+        let before = (self.settings.clone(), self.folder.clone());
         let message = self.load();
-        (self.settings != before, message)
+        let is_same = self.settings == before.0 && self.folder == before.1;
+        (!is_same, message)
     }
 
     /// Changes the settings and saves them. The change is applied to what the
@@ -817,19 +887,26 @@ impl<S: Store> SettingsFile<S> {
         // `exclusive` needs the store while the work changes the rest.
         let SettingsFile {
             store,
+            own,
             settings,
             stamp,
             newer,
+            folder,
+            is_ahead,
+            renamed,
+            ..
         } = self;
         let mut work = || {
-            if store.stamp(Record::Settings) != *stamp {
+            if stamps(store) != *stamp {
                 let loaded = load_from(store)?;
                 *settings = loaded.settings;
+                *own = loaded.own;
                 *newer = loaded.newer;
                 *stamp = loaded.stamp;
+                *folder = loaded.folder;
             }
             if let Some(version) = *newer {
-                refused = Some(version);
+                refused = Some(UpdateError::Newer { version });
                 return Ok(());
             }
             let Some(change) = change.take() else {
@@ -837,14 +914,38 @@ impl<S: Store> SettingsFile<S> {
             };
             let mut changed = settings.clone();
             change(&mut changed);
-            store.replace(Record::Settings, &write(&changed))?;
-            *settings = changed;
-            *stamp = store.stamp(Record::Settings);
+            let managed = settings.managed.clone();
+            if let Some(managed) = &managed {
+                changed = match managed.under(own, settings, &changed) {
+                    Ok(changed) => changed,
+                    Err(why) => {
+                        refused = Some(UpdateError::Managed(why));
+                        return Ok(());
+                    }
+                };
+            }
+            match sync::local(store)? {
+                Some(mut local) => {
+                    *renamed = local.change(own, &changed, SystemTime::now());
+                    store.replace(Record::Shared, &local.write())?;
+                    // Another computer can have given the rule something that
+                    // this one does not show.
+                    changed = local.settings().settings;
+                    *is_ahead = true;
+                }
+                None => store.replace(Record::Settings, &write(&changed))?,
+            }
+            *settings = match &managed {
+                Some(managed) => managed.over(&changed),
+                None => changed.clone(),
+            };
+            *own = changed;
+            *stamp = stamps(store);
             Ok(())
         };
         store.exclusive(&mut work).map_err(UpdateError::Store)?;
         match refused {
-            Some(version) => Err(UpdateError::Newer { version }),
+            Some(refused) => Err(refused),
             None => Ok(()),
         }
     }
@@ -853,9 +954,12 @@ impl<S: Store> SettingsFile<S> {
     /// Returns what was deleted.
     pub fn reset(&mut self) -> Result<Vec<String>, PortError> {
         let removed = self.store.remove_all()?;
-        self.settings = Settings::default();
+        self.own = Settings::default();
+        self.settings = managed::over(&self.store, Settings::default());
         self.newer = None;
-        self.stamp = self.store.stamp(Record::Settings);
+        self.unread.clear();
+        self.folder = None;
+        self.stamp = stamps(&self.store);
         Ok(removed)
     }
 
@@ -863,9 +967,13 @@ impl<S: Store> SettingsFile<S> {
         match load_from(&self.store) {
             Ok(loaded) => {
                 self.settings = loaded.settings;
+                self.own = loaded.own;
                 self.stamp = loaded.stamp;
                 self.newer = loaded.newer;
-                loaded.message
+                self.folder = loaded.folder;
+                let is_new = loaded.unread.is_empty() || loaded.unread != self.unread;
+                self.unread = loaded.unread;
+                loaded.message.filter(|_| is_new)
             }
             Err(error) => Some(format!(
                 "The settings cannot be read, so the last known ones are used: {error}"
@@ -875,16 +983,29 @@ impl<S: Store> SettingsFile<S> {
 }
 
 struct FromStore {
+    own: Settings,
     settings: Settings,
-    stamp: Option<Stamp>,
+    stamp: Seen,
     newer: Option<u32>,
     message: Option<String>,
+    /// The parts of shared settings that this computer cannot read.
+    unread: Vec<String>,
+    folder: Option<Folder>,
 }
 
-fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
-    // The stamp is taken first: a change after it is noticed by the next
-    // refresh.
-    let mut stamp = store.stamp(Record::Settings);
+/// What a program that only looks finds: the settings that count, and the
+/// folder that they are from, if there is one. Nothing is written.
+pub fn load(store: &(impl Store + ?Sized)) -> Result<(Loaded, Option<Folder>), PortError> {
+    let (mut loaded, folder) = load_own(store)?;
+    loaded.settings = managed::over(store, loaded.settings);
+    Ok((loaded, folder))
+}
+
+/// The same without what the organization has set.
+pub fn load_own(store: &(impl Store + ?Sized)) -> Result<(Loaded, Option<Folder>), PortError> {
+    if let Some(local) = sync::local(store)? {
+        return Ok((local.settings(), Some(local.folder)));
+    }
     let loaded = match store.read(Record::Settings)? {
         Some(content) => read(&content),
         None => Loaded {
@@ -892,6 +1013,24 @@ fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
             state: FileState::Missing,
         },
     };
+    Ok((loaded, None))
+}
+
+fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
+    // The stamp is taken first: a change after it is noticed by the next
+    // refresh.
+    let mut stamp = stamps(store);
+    let mut forgotten = None;
+    if let Some(why) = sync::damage(store)? {
+        // The folder has everything but the last changes of this computer.
+        let place = store.set_aside(Record::Shared, Aside::Damaged)?;
+        stamp = stamps(store);
+        forgotten = Some(format!(
+            "{why}. It is kept as {place}. Choose the folder with your settings again."
+        ));
+    }
+    let (loaded, folder) = load_own(store)?;
+    let mut unread = Vec::new();
     let mut newer = None;
     let message = match loaded.state {
         FileState::Missing | FileState::Current | FileState::Migrated { .. } => None,
@@ -899,14 +1038,23 @@ fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
             newer = Some(version);
             Some(UpdateError::Newer { version }.to_string())
         }
+        // The others can read it, or have a newer version. So it stays.
+        FileState::Damaged { problems } if folder.is_some() => {
+            unread = problems;
+            Some(format!(
+                "A part of the settings in the folder cannot be read here and uses its \
+                 defaults: {}. The file stays as it is.",
+                unread.join("; ")
+            ))
+        }
         FileState::Damaged { problems } => {
             let problems = problems.join("; ");
-            match store.set_aside(Record::Settings) {
+            match store.set_aside(Record::Settings, Aside::Damaged) {
                 Ok(place) => {
                     // What could be read is written back, so the next start
                     // finds a good file.
                     let saved = store.replace(Record::Settings, &write(&loaded.settings));
-                    stamp = store.stamp(Record::Settings);
+                    stamp = stamps(store);
                     let end = match saved {
                         Ok(()) => String::new(),
                         Err(error) => format!(" The repaired file cannot be written: {error}."),
@@ -923,11 +1071,26 @@ fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
             }
         }
     };
+    let mut messages: Vec<String> = forgotten.into_iter().chain(message).collect();
+    let own = loaded.settings;
+    let settings = match managed::read(store) {
+        Ok(Some(managed)) => managed.over(&own),
+        Ok(None) => own.clone(),
+        Err(why) => {
+            messages.push(format!(
+                "What your organization has set cannot be read, so it does not count: {why}."
+            ));
+            own.clone()
+        }
+    };
     Ok(FromStore {
-        settings: loaded.settings,
+        own,
+        settings,
         stamp,
         newer,
-        message,
+        message: (!messages.is_empty()).then(|| messages.join(" ")),
+        unread,
+        folder,
     })
 }
 

@@ -1,0 +1,33 @@
+{
+  "AllowScripts": false,
+  "Organization": "Example Corp",
+  "Recommended": {
+    "picker": {
+      "last_choice": true
+    }
+  },
+  "Rules": [
+    {
+      "matchers": [
+        {
+          "type": "domain",
+          "values": [
+            "corp.example",
+            "wiki.example"
+          ]
+        }
+      ],
+      "name": "Intranet",
+      "target": {
+        "browser": "google-chrome",
+        "profile": "Default",
+        "type": "browser"
+      }
+    }
+  ],
+  "Settings": {
+    "links": {
+      "open_protected": true
+    }
+  }
+}

@@ -9,13 +9,14 @@
 use serde::Serialize;
 
 use crate::automation::{Context, RuleName};
-use crate::browsers::is_router;
+use crate::browsers::{self as known, is_router};
 use crate::choice::{self, Choice};
 use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
 use crate::held::{Held, Verdict};
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
+use crate::managed::Permission;
 use crate::modes::InForce;
 use crate::ports::{App, Availability, NotOpened, Place, Ports, Takes};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source, sender};
@@ -128,6 +129,9 @@ pub struct Decision {
     /// The page that waits for the answer.
     #[serde(skip)]
     held: Option<Held>,
+    /// The link as the user has written it in the picker.
+    #[serde(skip)]
+    edited: Option<Link>,
 }
 
 impl Decision {
@@ -158,7 +162,18 @@ impl Decision {
             channel: Channel::Click,
             keys: Availability::unavailable("the link comes from an earlier time"),
             held: None,
+            edited: None,
         }
+    }
+
+    /// Opens this link in place of the one that the picker asked about.
+    pub fn edit(&mut self, link: Link) {
+        self.edited = Some(link).filter(|link| *link != self.link);
+    }
+
+    /// The link that an answer opens.
+    pub fn wanted(&self) -> &Link {
+        self.edited.as_ref().unwrap_or(&self.link)
     }
 
     pub fn source(&self) -> &Source {
@@ -355,14 +370,18 @@ pub fn resolve(
     browsers: &[Browser],
     app: impl FnOnce(&AppId) -> Option<App>,
 ) -> Result<Resolved, String> {
-    let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
+    let find = |id: &AppId| known::find(browsers, id).map(|(browser, _)| browser);
     let found = |destination| Ok(Resolved::plain(destination));
     let missing = || Err("it is not installed".to_owned());
     match target {
         Target::Browser(target) => {
-            let Some(browser) = find(&target.browser) else {
+            let Some((browser, is_exact)) = known::find(browsers, &target.browser) else {
                 return missing();
             };
+            // The profile of another system says nothing here.
+            if target.profile.is_some() && !is_exact {
+                return missing();
+            }
             let mut profile = target.profile.clone();
             let mut notice = None;
             if let Some(id) = &profile
@@ -431,6 +450,7 @@ pub fn resolve(
         Target::Prompt => found(Destination::Prompt),
         // Everything else has to open a link, whatever a file says.
         Target::Nothing | Target::Copy => Err("only a rule can do that".to_owned()),
+        Target::Absent => Err("it has no destination on this system".to_owned()),
         Target::Automation(automation) if automation.run.trim().is_empty() => {
             Err("it has no name".to_owned())
         }
@@ -655,6 +675,7 @@ impl Router<'_> {
             channel: request.channel,
             keys: request.keys.clone(),
             held: request.held.clone(),
+            edited: None,
         }
     }
 
@@ -739,6 +760,12 @@ impl Router<'_> {
         }
     }
 
+    /// Why the user cannot have something.
+    fn not_allowed(&self) -> String {
+        let by = self.settings.managed_by().unwrap_or("your organization");
+        format!("{by} does not allow it")
+    }
+
     /// Finds the destination: what the sender asked for, the alternative
     /// browser while its key is held, a rule, or the primary browser.
     fn choose(
@@ -809,12 +836,25 @@ impl Router<'_> {
                 trail.report(|| EventKind::RuleMatched {
                     id: rule.id.clone(),
                     name: rule.name.clone(),
+                    managed_by: self
+                        .settings
+                        .managed_by()
+                        .filter(|_| rule.managed)
+                        .map(str::to_owned),
                     value: matched_value(rule, &hit),
                 });
-                let options = OpenOptions {
+                let mut options = OpenOptions {
                     background: options.background || rule.background,
                     ..rule.options()
                 };
+                let is_allowed = |permission| rule.managed || self.settings.allows(permission);
+                if !options.arguments.is_empty() && !is_allowed(Permission::LaunchArguments) {
+                    options.arguments.clear();
+                    trail.report(|| EventKind::OptionDropped {
+                        option: ARGUMENTS,
+                        why: self.not_allowed(),
+                    });
+                }
                 if rule.launch.waits_for_consent() {
                     trail.report(|| EventKind::OptionDropped {
                         option: ARGUMENTS,
@@ -829,10 +869,20 @@ impl Router<'_> {
                 let resolved = match target {
                     Target::Nothing => Ok(Resolved::plain(Destination::Nothing)),
                     Target::Copy => Ok(Resolved::plain(Destination::Copy)),
+                    Target::Automation(_) if !is_allowed(Permission::Automations) => {
+                        Err(self.not_allowed())
+                    }
                     _ => resolved,
                 };
                 let mut chosen = self.settle_as(target, resolved, options, reason, arrival, trail);
-                chosen.script.clone_from(&rule.script);
+                if is_allowed(Permission::Scripts) {
+                    chosen.script.clone_from(&rule.script);
+                } else if rule.script.is_some() {
+                    trail.report(|| EventKind::OptionDropped {
+                        option: "script",
+                        why: self.not_allowed(),
+                    });
+                }
                 chosen.by_rule = true;
                 return chosen;
             }
@@ -1351,6 +1401,16 @@ impl Router<'_> {
             .map(|mut decision| {
                 let trail = self.trail(decision.request, decision.index);
                 options.background |= decision.options.background;
+                if let Some(after) = decision.edited.take() {
+                    let before = std::mem::replace(&mut decision.link, after.clone());
+                    decision.for_browser = after.clone();
+                    trail.report(|| EventKind::Changed {
+                        stage: Stage::Edit,
+                        before,
+                        after,
+                        how: String::new(),
+                    });
+                }
                 let resolved = resolved.clone().and_then(|resolved| {
                     self.fits(&resolved.destination, &decision.link)?;
                     Ok(resolved)

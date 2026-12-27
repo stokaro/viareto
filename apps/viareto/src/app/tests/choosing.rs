@@ -255,3 +255,199 @@ fn the_list_has_a_line_for_each_browser() {
     let browser = profile.detail.as_deref().expect("its browser");
     assert!(profile.label.starts_with(browser), "{profile:?}");
 }
+
+impl Bench {
+    fn edit_link(&mut self, text: &str) {
+        let typed = Change::Typed(text.to_owned());
+        self.act(Surface::Picker, Action::Used("link".into(), typed));
+    }
+
+    fn action(&self, key: &str) -> Option<&viareto_ui_model::PickerAction> {
+        let mut actions = self.picker().actions.iter();
+        actions.find(|action| action.button.key.as_str() == key)
+    }
+}
+
+#[test]
+fn a_link_is_changed_before_it_opens() {
+    let mut bench = Bench::new(|settings| {
+        settings.primary = Some(Target::Prompt);
+        settings.history.keep = true;
+    });
+    bench.click(&["https://a.example/one?page=1"]);
+    assert!(bench.picker().edit.is_none());
+    bench.choose("edit-link");
+    let edit = bench.picker().edit.as_ref().unwrap();
+    assert_eq!(edit.text, "https://a.example/one?page=1");
+    assert_eq!(edit.problem, None);
+
+    bench.edit_link("https://staging.a.example/one?page=2");
+    // The rule would still be about the site that the links come from.
+    let always = bench.picker().always.as_ref().unwrap();
+    assert!(always.check.label.ends_with("for a.example"));
+    bench.choose("browser:firefox");
+    let opened = ["https://staging.a.example/one?page=2"];
+    assert_eq!(bench.opened(), [to("Firefox", &opened)]);
+    let kept = viareto_core::history::read(bench.app.file.store()).unwrap();
+    assert_eq!(kept[0].link.as_str(), opened[0]);
+
+    // The next question is about its own link.
+    bench.click(&[B]);
+    assert!(bench.picker().edit.is_none());
+}
+
+#[test]
+fn a_text_that_is_no_link_opens_nothing_and_says_why() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    for (text, problem) in [
+        ("", "Type a link"),
+        ("a.example/one", "Begin with https://"),
+        ("a.example:8080/one", "Begin with https://"),
+        ("localhost:3000", "Begin with https://"),
+        ("192.0.2.1:80/one", "Begin with https://"),
+        ("https:", "Begin with https://"),
+        ("https://", "This is not a link"),
+        (
+            "javascript:alert(1)",
+            "Viareto does not open javascript: links",
+        ),
+        (
+            "viareto:open?url=x",
+            "This is a command for Viareto and not a link",
+        ),
+    ] {
+        bench.edit_link(text);
+        let edit = bench.picker().edit.as_ref().unwrap();
+        assert_eq!(edit.problem.as_deref(), Some(problem), "{text}");
+        assert!(bench.picker().is_blocked());
+        for key in ["browser:firefox", "browser:firefox/new-window", "copy"] {
+            bench.choose(key);
+        }
+        assert!(
+            bench.opened().is_empty() && bench.picker.is_some(),
+            "{text}"
+        );
+        assert_eq!(*bench.system.clipboard.borrow(), None);
+        for key in ["copy", "code"] {
+            assert!(!bench.action(key).unwrap().button.enabled, "{text} {key}");
+        }
+        assert!(bench.action("edit-link").unwrap().button.enabled);
+    }
+    // A screen reader hears the first problem, and each refusal.
+    let said = (Surface::Picker, "Type a link".to_owned());
+    assert_eq!(bench.said[0], said);
+
+    // The same button brings the link back.
+    bench.choose("edit-link");
+    assert!(bench.picker().edit.is_none() && !bench.picker().is_blocked());
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[A])]);
+}
+
+#[test]
+fn the_changed_link_is_the_one_to_copy_and_to_share() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    bench.edit_link(B);
+    let share = bench.action("share").unwrap().share.clone().unwrap();
+    assert_eq!(share, [B]);
+    bench.choose("code");
+    assert_eq!(bench.picker().code.as_ref().unwrap().text, B);
+    // Another link has another code.
+    bench.edit_link(A);
+    assert_eq!(bench.picker().code, None);
+    bench.edit_link(B);
+    bench.choose("copy");
+    assert_eq!(bench.system.clipboard.borrow().as_deref(), Some(B));
+}
+
+#[test]
+fn a_link_that_comes_meanwhile_leaves_the_field_alone() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    bench.edit_link("https://a.example/changed");
+    bench.click(&[B]);
+    let picker = bench.picker();
+    assert!(picker.waiting.is_none());
+    assert_eq!(
+        picker.edit.as_ref().unwrap().text,
+        "https://a.example/changed"
+    );
+    assert_eq!(bench.note(), Some("1 link more in the menu"));
+    bench.choose("browser:firefox");
+    // It is the next question by itself.
+    assert_eq!(bench.picker().link.as_deref(), Some(B));
+    bench.choose("browser:chrome");
+    assert_eq!(
+        bench.opened(),
+        [
+            to("Firefox", &["https://a.example/changed"]),
+            to("Chrome", &[B])
+        ]
+    );
+
+    // Escape gives up the changed one only.
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    bench.click(&[B]);
+    bench.act(Surface::Picker, Action::Dismissed);
+    assert_eq!(bench.picker().link.as_deref(), Some(B));
+}
+
+#[test]
+fn a_link_that_is_not_encrypted_has_a_sign_and_a_word() {
+    let mut bench = Bench::asking();
+    for (link, word) in [
+        ("http://a.example/", Some("Not encrypted")),
+        ("https://a.example/", None),
+        ("file:///Users/me/page.html", Some("On this computer")),
+    ] {
+        bench.click(&[link]);
+        let sign = bench.picker().sign.as_ref();
+        assert_eq!(sign.map(|sign| sign.text.as_str()), word, "{link}");
+        bench.act(Surface::Picker, Action::Dismissed);
+    }
+    // The field shows what the link is now.
+    bench.click(&["http://a.example/"]);
+    bench.choose("edit-link");
+    bench.edit_link("https://a.example/");
+    assert!(bench.picker().sign.is_none());
+    bench.act(Surface::Picker, Action::Dismissed);
+
+    bench.click(&["http://a.example/", B]);
+    let waiting = bench.picker().waiting.as_ref().unwrap();
+    assert!(waiting.links[0].detail.ends_with("not encrypted"));
+    assert!(!waiting.links[1].detail.contains("encrypted"));
+}
+
+#[test]
+fn a_single_link_has_a_code_for_a_phone() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    // It takes a moment, so nothing makes it before somebody wants it.
+    assert_eq!(bench.picker().code, None);
+    bench.choose("code");
+    let code = bench.picker().code.clone().unwrap();
+    assert_eq!(code.dark.len(), code.side * code.side);
+    assert_eq!((code.text.as_str(), code.beside.as_str()), (A, "code"));
+    assert!(bench.opened().is_empty());
+    // The user has closed it and wants it again.
+    bench.choose("code");
+    assert_ne!(bench.picker().code.as_ref().unwrap().turn, code.turn);
+
+    bench.click(&[B]);
+    for key in ["code", "edit-link"] {
+        assert!(bench.action(key).is_none(), "{key}");
+    }
+    bench.act(Surface::Picker, Action::Dismissed);
+
+    let mut bench = Bench::asking();
+    bench.click(&[&format!("https://a.example/{}", "a".repeat(2000))]);
+    let action = bench.action("code").unwrap();
+    assert!(!action.button.enabled);
+    assert_eq!(action.button.label, "Too Long for a QR Code");
+}

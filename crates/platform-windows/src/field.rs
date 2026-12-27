@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use viareto_ui_model::{
     Button as Description, ButtonLook, ButtonRole, Change, Choice, Control as Kinds, Key, Row,
-    Shortcut, Size as Height, Surface, TextField, TextKind, Time, Tone,
+    Shortcut, Size as Height, Surface, Symbol, TextField, TextKind, Time, Tone,
 };
 use windows_core::{IInspectable, Interface, Result};
 
@@ -623,6 +623,8 @@ pub struct Card {
     pub root: Border,
     title: TextBlock,
     foot: TextBlock,
+    /// Before the words of a row that the organization manages.
+    lock: FrameworkElement,
 }
 
 /// A note where nothing is wrong looks like the other rows and has only a
@@ -658,8 +660,19 @@ impl Card {
         texts.SetVerticalAlignment(VerticalAlignment::Center)?;
         let title = label("", Look::Body, Tone::Plain)?;
         let foot = label("", Look::Caption, Tone::Secondary)?;
+        let lock = images::symbol_icon(Symbol::Managed, 12.0)?;
+        lock.SetVerticalAlignment(VerticalAlignment::Center)?;
+        show(&lock, false)?;
+        // Beside it the words still break into lines.
+        let below: Grid = xaml(
+            "<Grid ColumnSpacing='6'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/>\
+             <ColumnDefinition Width='*'/></Grid.ColumnDefinitions></Grid>",
+        )?;
+        Grid::SetColumn(&foot, 1)?;
+        below.Children()?.Append(&lock)?;
+        below.Children()?.Append(&foot)?;
         texts.Children()?.Append(&title)?;
-        texts.Children()?.Append(&foot)?;
+        texts.Children()?.Append(&below)?;
         grid.Children()?.Append(&texts)?;
         if is_tall {
             Grid::SetRow(control, 1)?;
@@ -673,13 +686,19 @@ impl Card {
         }
         grid.Children()?.Append(control)?;
         root.SetChild(&grid)?;
-        Ok(Card { root, title, foot })
+        Ok(Card {
+            root,
+            title,
+            foot,
+            lock,
+        })
     }
 
     fn set(&self, row: &Row) -> Result<()> {
         self.title.SetText(&text(&row.label))?;
         set_visible_text(&self.foot, foot(row))?;
         set_look(&self.foot, Look::Caption, foot_tone(row))?;
+        show(&self.lock, row.is_managed)?;
         // The colors of a text have no state for this.
         self.title.SetOpacity(if row.enabled { 1.0 } else { 0.4 })
     }

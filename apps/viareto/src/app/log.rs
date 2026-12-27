@@ -373,14 +373,20 @@ fn tell(event: EventKind) -> Told {
                 "The rules saw the destination, and the browser gets the redirect page.".to_owned(),
             )
         },
-        EventKind::RuleMatched { name, value, .. } => told(
-            Filter::Decided,
-            "Rule matched",
-            match value {
-                Some(value) => format!("{name}, by {value}"),
-                None => name,
-            },
-        ),
+        EventKind::RuleMatched {
+            name,
+            managed_by,
+            value,
+            ..
+        } => told(Filter::Decided, "Rule matched", {
+            let value = value.map(|value| format!(", by {value}"));
+            let managed = managed_by.map(|by| format!(" (managed by {by})"));
+            format!(
+                "{name}{}{}",
+                value.unwrap_or_default(),
+                managed.unwrap_or_default()
+            )
+        }),
         EventKind::RuleSkipped { name, why, .. } => told(
             Filter::Decided,
             "Rule passed over",
@@ -474,6 +480,7 @@ const fn failed(stage: Stage) -> &'static str {
         Stage::RuleScript => "rule's script skipped",
         Stage::Rules => "rules skipped",
         Stage::Https => "not moved to HTTPS",
+        Stage::Edit => "not changed",
         Stage::Open => "not opened",
     }
 }
@@ -519,6 +526,7 @@ mod tests {
             (Stage::Script, "Changed by the script"),
             (Stage::RuleScript, "Changed by the rule's script"),
             (Stage::Https, "Moved to HTTPS"),
+            (Stage::Edit, "Changed by you in the picker"),
         ] {
             let changed = |how: &str| EventKind::Changed {
                 stage,
@@ -553,10 +561,25 @@ mod tests {
             EventKind::RuleMatched {
                 id: id.clone(),
                 name: name.clone(),
+                managed_by: None,
                 value: None,
             },
             decided,
             ["Rule matched", "", "Wiki"],
+        );
+        check(
+            EventKind::RuleMatched {
+                id: id.clone(),
+                name: name.clone(),
+                managed_by: Some("Example Corp".to_owned()),
+                value: Some("a.example".to_owned()),
+            },
+            decided,
+            [
+                "Rule matched",
+                "",
+                "Wiki, by a.example (managed by Example Corp)",
+            ],
         );
         check(
             EventKind::RuleSkipped {

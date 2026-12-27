@@ -16,10 +16,10 @@ use objc2_app_kit::{
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _, NSBitmapImageFileType,
     NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType, NSImage,
-    NSImageView, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF,
-    NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView,
-    NSTextField, NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
-    NSWindowDelegate as _,
+    NSImageView, NSMenu, NSMenuItem, NSOpenPanel, NSPasteboard, NSPasteboardItem,
+    NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel,
+    NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView,
+    NSVisualEffectView, NSWindow, NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
@@ -291,6 +291,22 @@ impl Probe {
     /// The link below the entries, when that line says something else.
     pub fn link(&self) -> Option<String> {
         with(|state| state.picker.as_ref()?.link())
+    }
+
+    /// Clicks a button beside the line of the picker.
+    pub fn click_action(&self, key: &str) -> bool {
+        let button = with(|state| state.picker.as_ref()?.action(key));
+        // SAFETY: no sender is passed.
+        button.is_some_and(|button| unsafe {
+            button.performClick(None);
+            true
+        })
+    }
+
+    /// What a screen reader says for the code beside the picker, and how wide
+    /// its picture is.
+    pub fn code(&self) -> Option<(String, f64)> {
+        with(|state| state.picker.as_ref()?.shown_code())
     }
 
     /// The label of the entry that the picker marks as the one for Return.
@@ -868,6 +884,13 @@ impl Probe {
         ])
     }
 
+    /// Whether the panel in front of the window takes folders and no files.
+    pub fn chooses_folders(&self, surface: Surface) -> bool {
+        let panel = self.panel(surface);
+        let panel = panel.and_then(|(_, panel)| panel.downcast::<NSOpenPanel>().ok());
+        panel.is_some_and(|panel| panel.canChooseDirectories() && !panel.canChooseFiles())
+    }
+
     /// Chooses a file in the panel in front of the window, or cancels it.
     pub fn pick(&self, surface: Surface, file: Option<&Path>) -> bool {
         let Some((key, panel)) = self.panel(surface) else {
@@ -1061,9 +1084,29 @@ impl Probe {
     /// Draws the picker into a PNG file, the way AppKit draws it into the
     /// window.
     pub fn picture(&self, file: &Path, dark: bool) -> std::io::Result<()> {
+        let panel = with(|state| {
+            let panel = state.picker.as_ref()?;
+            Some(Retained::into_super(Retained::into_super(
+                panel.window.clone(),
+            )))
+        });
+        self.draw(panel, file, dark)
+    }
+
+    /// The same for the code beside the picker.
+    pub fn picture_of_code(&self, file: &Path, dark: bool) -> std::io::Result<()> {
+        let window = with(|state| state.picker.as_ref()?.code_window());
+        self.draw(window, file, dark)
+    }
+
+    fn draw(
+        &self,
+        window: Option<Retained<NSWindow>>,
+        file: &Path,
+        dark: bool,
+    ) -> std::io::Result<()> {
         let missing = || std::io::Error::other("the picker cannot be drawn");
-        let window = with(|state| state.picker.as_ref().map(|panel| panel.window.clone()))
-            .ok_or_else(missing)?;
+        let window = window.ok_or_else(missing)?;
         window.setAppearance(look(dark).as_deref());
         self.wait(Duration::from_millis(50));
         let view: Retained<NSView> = window.contentView().ok_or_else(missing)?;

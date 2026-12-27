@@ -457,11 +457,17 @@ impl Settings {
         let for_now = self.for_now(at).map(|for_now| &for_now.target);
         let primary = own.and_then(|own| own.primary.as_ref());
         let primary = primary.or(self.primary.as_ref());
+        let alternative = own.and_then(|own| own.alternative.as_ref());
+        // What the organization has set counts in every mode.
+        let [is_free, is_alternative_free] =
+            ["primary", "alternative"].map(|option| !self.is_locked(option));
+        let primary = primary.filter(|_| is_free).or(self.primary.as_ref());
+        let lent = for_now.or(self.lent()).filter(|_| is_free);
         InForce {
             own: primary,
-            primary: for_now.or(self.lent()).or(primary),
-            alternative: own
-                .and_then(|own| own.alternative.as_ref())
+            primary: lent.or(primary),
+            alternative: alternative
+                .filter(|_| is_alternative_free)
                 .unwrap_or(&self.alternative),
             mode,
         }

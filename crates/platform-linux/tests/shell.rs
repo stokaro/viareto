@@ -1005,6 +1005,8 @@ mod linux {
     const DELETE: u32 = 111;
     const F10: u32 = 68;
     const LETTER_W: u32 = 17;
+    const LETTER_F: u32 = 33;
+    const LETTER_L: u32 = 38;
     const LETTER_Q: u32 = 16;
     const LETTER_O: u32 = 24;
     const ALT: u32 = 56;
@@ -1054,7 +1056,9 @@ mod linux {
             bench.changes(),
             [(key(1), Change::Pressed(vec![Modifier::Control]))]
         );
-        let copy = &picker.actions[0].button;
+        let mut actions = picker.actions.iter().map(|action| &action.button);
+        let copy = actions.find(|button| button.key.as_str() == "copy");
+        let copy = copy.expect("the button to copy");
         let held = copy.shortcut.clone().expect("a shortcut").modifiers;
         let mut codes: Vec<u32> = held.iter().copied().map(code_of).collect();
         codes.push(LETTER_C);
@@ -1271,6 +1275,113 @@ mod linux {
             let actions: Vec<_> = events.into_iter().map(|event| event.action).collect();
             assert_eq!(actions, [Action::Dismissed]);
         }
+    }
+
+    fn the_link_is_changed_in_a_field(bench: &mut Bench) {
+        let hand = Hand::new();
+        let edited = |text: &str| ("link".to_owned(), Change::Typed(text.into()));
+        let focused = |bench: &Bench| bench.probe.focused(PICKER).map(|focus| focus.0);
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry").to_string();
+        let entries = picker.entries.clone();
+        bench.open(PICKER, Content::Picker(picker));
+        bench.probe.wait(Duration::from_millis(200));
+        bench.signals.borrow_mut().clear();
+        // The sample has the shortcuts of a Mac.
+        let main = Modifier::Command;
+        hand.keys(&[code_of(main), LETTER_L]);
+        let shortcut =
+            |key: &str, held: &[Modifier]| [(key.to_owned(), Change::Pressed(held.to_vec()))];
+        assert_eq!(bench.changes(), shortcut("edit-link", &[main]));
+        let editing = |problem| {
+            let mut picker = samples::editing(problem);
+            picker.entries.clone_from(&entries);
+            picker
+        };
+        redraw(bench, &|picker| *picker = editing(None));
+        // It has the keyboard, behind the text.
+        assert_eq!(focused(bench).as_deref(), Some("link"));
+        let link = "http://links.example/page?id=2";
+        assert_eq!(bench.probe.link().0, Some(format!("Not encrypted {link}")));
+        // A digit, a letter and the space are a part of it.
+        for (key, text) in [(DIGIT_1, "1"), (LETTER_F, "1f"), (SPACE_BAR, "1f ")] {
+            hand.keys(&[key]);
+            assert_eq!(bench.changes(), [edited(&format!("{link}{text}"))]);
+        }
+        // The answer to a key does not take away what came after it.
+        redraw(bench, &|picker| {
+            picker.edit.as_mut().unwrap().text = format!("{link}1");
+        });
+        assert!(bench.probe.link().0.unwrap().ends_with("id=21f "));
+        assert_eq!(bench.probe.marked(PICKER), Some(first.clone()));
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(&first)]);
+        // Up and down go out of the text.
+        for (key, at) in [
+            (UP, first.as_str()),
+            (DOWN, "link"),
+            (DOWN, "always"),
+            (UP, "link"),
+        ] {
+            hand.keys(&[key]);
+            bench.settle();
+            assert_eq!(focused(bench).as_deref(), Some(at));
+        }
+        hand.keys(&[LETTER_F]);
+        assert_eq!(bench.changes(), [edited(&format!("{link}1f f"))]);
+
+        // Nothing can be chosen for a text that is no link.
+        let problem = "Begin with https://";
+        redraw(bench, &|picker| *picker = editing(Some(problem)));
+        assert_eq!(bench.probe.link().1, problem);
+        assert_eq!(bench.probe.marked(PICKER), None);
+        assert!(!bench.probe.press(PICKER, &first), "it is switched off");
+        assert_eq!(focused(bench).as_deref(), Some("link"));
+        // Escape brings the link back, and the entries get the keyboard.
+        hand.keys(&[ESCAPE]);
+        assert_eq!(bench.changes(), [pressed("edit-link")]);
+        redraw(bench, &|picker| {
+            *picker = editing(None);
+            (picker.edit, picker.sign) = (None, None);
+        });
+        assert_eq!(focused(bench), Some(first));
+        assert_eq!(bench.probe.link().0, None);
+    }
+
+    fn the_link_is_shown_as_a_code(bench: &mut Bench) {
+        let hand = Hand::new();
+        let picker = sample_picker();
+        let first = picker.focus.clone().expect("an entry").to_string();
+        bench.open(PICKER, Content::Picker(picker));
+        bench.probe.wait(Duration::from_millis(200));
+        bench.signals.borrow_mut().clear();
+        assert_eq!(bench.probe.code(), None);
+        let keys = [code_of(Modifier::Command), SHIFT, LETTER_C];
+        hand.keys(&keys);
+        let keys: Vec<String> = bench.changes().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(keys, ["code"]);
+        let show = |turn: u32| {
+            move |picker: &mut Picker| picker.code = samples::with_code(turn).code.clone()
+        };
+        redraw(bench, &show(1));
+        bench.probe.wait(Duration::from_millis(400));
+        let (words, width) = bench.probe.code().expect("the code is there");
+        assert_eq!(words, "https://links.example/page?id=1");
+        assert!((200..=280).contains(&width), "{width}");
+        // Escape closes the code and not the picker.
+        hand.keys(&[ESCAPE]);
+        bench.probe.wait(Duration::from_millis(400));
+        assert_eq!(bench.probe.code(), None);
+        assert!(bench.events().is_empty());
+        hand.keys(&[RETURN]);
+        assert_eq!(bench.changes(), [pressed(&first)]);
+        // The user wants it again. Then it goes with the picker.
+        redraw(bench, &show(2));
+        bench.probe.wait(Duration::from_millis(400));
+        assert!(bench.probe.code().is_some());
+        LinuxShell.hide(PICKER);
+        bench.settle();
+        assert_eq!(bench.probe.code(), None);
     }
 
     fn a_letter_of_the_user_opens_until_something_is_typed(bench: &mut Bench) {
@@ -2360,6 +2471,28 @@ mod linux {
                     shoot(bench, surface, &place(surface, part));
                 }
             }
+            // These rows are below the edge of the window.
+            for (surface, page, rows, part) in [
+                (EDITOR, None, ["app-window", "position"], "options"),
+                (
+                    SETTINGS,
+                    Some("browsers"),
+                    ["shown", "profiles-hidden"],
+                    "browsers-list",
+                ),
+            ] {
+                bench.open(surface, samples::content(surface));
+                let mut form = bench.form();
+                form.page = page.map_or(form.page, Into::into);
+                bench.update(form.clone(), None);
+                form.reveal = Some(Reveal {
+                    rows: rows.map(Into::into).to_vec(),
+                    turn: 1,
+                });
+                bench.update(form, None);
+                bench.probe.wait(Duration::from_millis(600));
+                shoot(bench, surface, &place(surface, part));
+            }
             for surface in OTHERS {
                 bench.open(surface, samples::content(surface));
                 bench.probe.wait(Duration::from_millis(300));
@@ -2368,10 +2501,21 @@ mod linux {
             bench.open(PICKER, Content::Picker(sample_waiting()));
             bench.probe.wait(Duration::from_millis(300));
             shoot(bench, PICKER, &place(PICKER, "list"));
-            for (part, picker) in [("names", samples::list()), ("found", samples::filtered())] {
+            bench.probe.nobody_clicks();
+            for (part, picker) in [
+                ("names", samples::list()),
+                ("found", samples::filtered()),
+                ("edit", samples::editing(None)),
+                ("no-link", samples::editing(Some("Begin with https://"))),
+                ("code", sample_picker()),
+            ] {
                 LinuxShell.hide(PICKER);
                 bench.open(PICKER, Content::Picker(picker));
                 bench.probe.wait(Duration::from_millis(300));
+                if part == "code" {
+                    // The button has its place by now.
+                    redraw(bench, &|picker| picker.code = samples::with_code(1).code);
+                }
                 shoot(bench, PICKER, &place(PICKER, part));
             }
             let mut quiet = sample_picker();
@@ -2552,7 +2696,7 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 46] = [
+        let tests: [(&str, Test); 48] = [
             ("a_time_is_typed", a_time_is_typed),
             (
                 "a_notice_is_shown_and_answered",
@@ -2599,6 +2743,11 @@ mod linux {
             ),
             ("the_picker_takes_the_keys", the_picker_takes_the_keys),
             ("a_browser_is_found_by_typing", a_browser_is_found_by_typing),
+            (
+                "the_link_is_changed_in_a_field",
+                the_link_is_changed_in_a_field,
+            ),
+            ("the_link_is_shown_as_a_code", the_link_is_shown_as_a_code),
             (
                 "a_letter_of_the_user_opens_until_something_is_typed",
                 a_letter_of_the_user_opens_until_something_is_typed,

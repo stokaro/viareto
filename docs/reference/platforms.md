@@ -221,8 +221,8 @@ A link can come from a click, from a command that somebody typed, or from a prog
 
 | Browser | macOS 15 | Windows Server 2025 | Linux |
 | --- | --- | --- | --- |
-| Chrome | yes | yes | LINUXCHROME |
-| Edge | yes | yes | LINUXEDGE |
+| Chrome | yes | yes | yes, Ubuntu 24.04 |
+| Edge | yes | yes | yes, Ubuntu 24.04 |
 | Brave | yes | yes | yes, Ubuntu 24.04 |
 | Vivaldi | yes | yes | yes, Ubuntu 24.04 |
 | Chromium | yes, ungoogled-chromium | not tried | yes, 156 from Debian 13 |
@@ -232,6 +232,7 @@ A link can come from a click, from a command that somebody typed, or from a prog
 | Yandex Browser | it opened no page after its first start, with and without the switch | not tried | not tried |
 
 - A browser that does not know the switch opens another window or nothing, and says nothing about it. So Viareto has app windows only for the browsers with a "yes", and for their beta and developer editions, which are built from the same code.
+- Chrome and Edge on Linux ran without their sandbox, because the runner does not allow it to programs that are not in its list.
 - `--window-size=640,480` beside the switch changed nothing in any of them. The window had the size from the last time.
 - `--new-window` and the link reached Firefox as arguments of the user on all three systems.
 

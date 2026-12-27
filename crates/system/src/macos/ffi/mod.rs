@@ -32,8 +32,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use objc2::runtime::AnyClass;
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDateFormatter, CFDateFormatterStyle, CFDictionary, CFLocale, CFRetained,
-    CFString, CFType, CFURL, kCFDateFormatterDoesRelativeDateFormattingKey,
+    CFArray, CFBoolean, CFDateFormatter, CFDateFormatterStyle, CFDictionary, CFLocale,
+    CFPreferencesAppSynchronize, CFPreferencesAppValueIsForced, CFPreferencesCopyAppValue,
+    CFPropertyListCreateData, CFPropertyListFormat, CFRetained, CFString, CFType, CFURL,
+    kCFDateFormatterDoesRelativeDateFormattingKey,
 };
 use objc2_core_graphics::{
     CGEventFlags, CGEventSource, CGEventSourceStateID, CGSessionCopyCurrentDictionary,
@@ -208,4 +210,27 @@ pub fn open_login_items() {
         // SAFETY: the class exists, and the method takes nothing.
         unsafe { SMAppService::openSystemSettingsLoginItems() };
     }
+}
+
+/// The value of a preference that a configuration profile has set, as a
+/// property list. One that the user could change is not such a value.
+pub fn forced_preference(name: &str, application: &str) -> Option<Vec<u8>> {
+    let (name, application) = (CFString::from_str(name), CFString::from_str(application));
+    // Another process can have changed it since the last time.
+    CFPreferencesAppSynchronize(&application);
+    if !CFPreferencesAppValueIsForced(&name, &application) {
+        return None;
+    }
+    let value = CFPreferencesCopyAppValue(&name, &application)?;
+    // SAFETY: a preference is a property list, and no error is asked for.
+    let data = unsafe {
+        CFPropertyListCreateData(
+            None,
+            Some(&value),
+            CFPropertyListFormat::BinaryFormat_v1_0,
+            0,
+            ptr::null_mut(),
+        )
+    };
+    Some(data?.to_vec())
 }

@@ -144,12 +144,21 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
         }
         Target::Nothing => {
             stored.name = "Do not open".to_owned();
-            stored.icon = Some(Icon::Symbol(Symbol::Remove));
+            stored.icon = Some(Icon::Symbol(Symbol::Nothing));
             return stored;
         }
         Target::Copy => {
             stored.name = "Copy the link".to_owned();
             stored.icon = Some(Icon::Symbol(Symbol::Copy));
+            return stored;
+        }
+        Target::Absent => {
+            stored.name = "No destination yet".to_owned();
+            stored.icon = Some(Icon::Symbol(Symbol::App));
+            stored.problem = Some(
+                "The rule comes from another system. Choose where its links open on this one."
+                    .to_owned(),
+            );
             return stored;
         }
         Target::Automation(automation) => {

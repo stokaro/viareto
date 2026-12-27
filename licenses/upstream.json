@@ -49,6 +49,13 @@
       ]
     },
     {
+      "file": "licenses/upstream/qrcodegen-MIT.txt",
+      "source": "https://github.com/nayuki/QR-Code-generator/blob/720f62bddb7226106071d4728c292cb1df519ceb/rust/src/lib.rs",
+      "crates": [
+        "qrcodegen 1.8.0"
+      ]
+    },
+    {
       "file": "licenses/upstream/rquickjs-MIT.txt",
       "source": "https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE",
       "crates": [

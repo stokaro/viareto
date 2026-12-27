@@ -18,7 +18,8 @@ use crate::feature::Platform;
 use crate::link::Link;
 use crate::ports::Place;
 use crate::target::{
-    AppId, Capabilities, Container, Family, LINK, OpenOptions, Profile, ProfileId, is_below,
+    AppId, Browser, Capabilities, Container, Family, LINK, OpenOptions, Profile, ProfileId,
+    is_below,
 };
 
 /// Viareto's own identities. It is never listed as a browser and never gets a
@@ -206,6 +207,31 @@ pub fn verified(platform: Platform) -> impl Iterator<Item = &'static Known> {
 pub fn known(id: &AppId, path: &Path, platform: Platform) -> Option<&'static Known> {
     let (known, origin) = entry(id, path, platform)?;
     (origin == Origin::User || known.is_verified(platform)).then_some(known)
+}
+
+/// The browser with this identity. The identity can come from another system,
+/// or from another package of the same browser. Then the browser is the one
+/// with the same entry, which is `false` in the answer.
+pub fn find<'a>(browsers: &'a [Browser], id: &AppId) -> Option<(&'a Browser, bool)> {
+    if let Some(browser) = browsers.iter().find(|browser| browser.id == *id) {
+        return Some((browser, true));
+    }
+    let mut platforms = Platform::ALL.into_iter();
+    let (known, _) = platforms.find_map(|platform| entry(id, Path::new(""), platform))?;
+    let is_same = |browser: &&Browser| {
+        let entry = browser.entry.as_ref();
+        entry.is_some_and(|entry| entry.key == known.key)
+    };
+    browsers
+        .iter()
+        .find(is_same)
+        .map(|browser| (browser, false))
+}
+
+/// Whether Viareto knows this browser of one platform on another one too.
+pub fn is_on_both(id: &AppId, from: Platform, to: Platform) -> bool {
+    let entry = entry(id, Path::new(""), from);
+    entry.is_some_and(|(known, _)| !known.ids(to).is_empty())
 }
 
 /// The name of the entry for a browser, whether it counts or not.

@@ -173,6 +173,27 @@ pub const BEYOND: &[Feature] = &[
         platforms: everywhere(shared(58)),
     },
     Feature {
+        key: "picker.edit-link",
+        area: Area::Picker,
+        title: "Change the link before it opens",
+        reference: "A button and a key put the link of the picker into a text field. The link opens as it was typed, and the log has it before and after. A text that is no link opens nowhere, and the field says why.",
+        platforms: everywhere(shared(71)),
+    },
+    Feature {
+        key: "picker.qr-code",
+        area: Area::Picker,
+        title: "Show the link as a QR code",
+        reference: "A button and a key show the link of the picker as a code for the camera of a phone. The computer makes the code itself, and the link goes to no service.",
+        platforms: everywhere(shared(71)),
+    },
+    Feature {
+        key: "picker.not-encrypted",
+        area: Area::Picker,
+        title: "Mark a link that is not encrypted",
+        reference: "The picker says with a sign and a word that a link is not encrypted, or that it is no web page.",
+        platforms: everywhere(shared(71)),
+    },
+    Feature {
         key: "browsers.own-file",
         area: Area::Browsers,
         title: "Add a browser that Viareto does not know",
@@ -296,6 +317,13 @@ pub const BEYOND: &[Feature] = &[
         title: "Find out why links do not arrive",
         reference: "A page of the settings and viareto-cli doctor look at everything that a link needs on its way: the registration, the default browser, the running application, the settings, the browsers and their profiles, the rules, the picker and the source app. Each problem has a plain sentence and the way to put it right. A test link goes through the system and comes back without opening a browser.",
         platforms: everywhere(shared(55)),
+    },
+    Feature {
+        key: "settings.several-computers",
+        area: Area::Settings,
+        title: "Keep the settings of several computers in step",
+        reference: "The settings and the rules are in a folder that a tool of the user keeps in step, also between different systems. Changes on two computers are merged, and of two changes of one rule the later one counts and the other one is kept. A rule has a destination for each system. Links never wait for the folder.",
+        platforms: everywhere(shared(57)),
     },
 ];
 

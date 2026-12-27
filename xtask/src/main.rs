@@ -7,6 +7,7 @@ mod extension;
 mod layers;
 mod notices;
 mod package;
+mod policies;
 mod runtime;
 mod shortcuts;
 mod suffixes;
@@ -25,11 +26,15 @@ const HELP: &str = "Viareto workspace tooling
 
 Usage: cargo xtask <command> [options]
 
-  check        Check formatting, dependency layers, the parity page, the licenses of the
-               dependencies, Clippy, tests and builds
+  check        Check formatting, dependency layers, the parity page, the templates for
+               administrators, the licenses of the dependencies, Clippy, tests and builds
   layers       Check workspace layering, licenses and headless core/CLI dependencies
   parity       Check that docs/parity.md matches the feature ledger
   parity-sync  Regenerate docs/parity.md from the feature ledger
+  policies     Check that release/policies and the table in docs/managed-settings.md match
+               the policies
+  policies-sync
+               Regenerate them
   notices      Check that licenses/dependencies.md matches the dependencies
   notices-sync Regenerate licenses/dependencies.md (needs cargo-about)
   suffixes-sync Take over a downloaded Public Suffix List
@@ -99,6 +104,8 @@ fn execute() -> Result<()> {
         "layers" => layers::check(&root),
         "parity" => parity(&root, false),
         "parity-sync" => parity(&root, true),
+        "policies" => policies::policies(&root, false),
+        "policies-sync" => policies::policies(&root, true),
         "notices" => notices::check(&root),
         "notices-sync" => notices::sync(&root),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
@@ -151,6 +158,7 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     run(root, cargo_command().args(["fmt", "--all", "--check"]))?;
     layers::check(root)?;
     parity(root, false)?;
+    policies::policies(root, false)?;
     notices::check(root)?;
     // Without the features the shells are as the user gets them, and what only
     // the tests need is not there.
@@ -221,7 +229,8 @@ fn read(command: &mut Command) -> Result<String> {
 /// Compares `docs/parity.md` with the ledger the command-line program
 /// prints, or writes the page when `write` is set. The program is built for
 /// the host, whatever target the rest of the check uses.
-fn parity(root: &Path, write: bool) -> Result<()> {
+/// What the command-line program prints, with one line break at the end.
+fn cli(root: &Path, arguments: &[&str]) -> Result<String> {
     let output = cargo_command()
         .current_dir(root)
         .args([
@@ -231,19 +240,23 @@ fn parity(root: &Path, write: bool) -> Result<()> {
             "--package",
             "viareto-cli",
             "--",
-            "features",
-            "--markdown",
         ])
+        .args(arguments)
         .output()?;
     if !output.status.success() {
         return Err(format!(
-            "viareto-cli features --markdown failed: {}",
+            "viareto-cli {} failed: {}",
+            arguments.join(" "),
             String::from_utf8_lossy(&output.stderr)
         )
         .into());
     }
-    let generated = String::from_utf8(output.stdout)?.replace("\r\n", "\n");
-    let generated = format!("{}\n", generated.trim_end());
+    let text = String::from_utf8(output.stdout)?.replace("\r\n", "\n");
+    Ok(format!("{}\n", text.trim_end()))
+}
+
+fn parity(root: &Path, write: bool) -> Result<()> {
+    let generated = cli(root, &["features", "--markdown"])?;
     let path = root.join("docs").join("parity.md");
     if write {
         std::fs::write(&path, generated)?;
