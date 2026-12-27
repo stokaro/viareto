@@ -12,6 +12,7 @@ mod runtime;
 mod shortcuts;
 mod skills;
 mod suffixes;
+mod texts;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ const HELP: &str = "Viareto workspace tooling
 Usage: cargo xtask <command> [options]
 
   check        Check formatting, dependency layers, the parity page, the templates for
-               administrators, the skills for agents, the licenses of the dependencies,
+               administrators, the skills for agents, the texts, the licenses of the dependencies,
                Clippy, tests and builds
   layers       Check workspace layering, licenses and headless core/CLI dependencies
   parity       Check that docs/parity.md matches the feature ledger
@@ -39,6 +40,7 @@ Usage: cargo xtask <command> [options]
                Regenerate them
   skills       Check the skills for coding agents and their entry points
   skills-sync  Write the entry points of the skills
+  texts        Compare the texts of the interface with the code, and list what a language is missing
   notices      Check that licenses/dependencies.md matches the dependencies
   notices-sync Regenerate licenses/dependencies.md (needs cargo-about)
   suffixes-sync Take over a downloaded Public Suffix List
@@ -112,6 +114,7 @@ fn execute() -> Result<()> {
         "policies-sync" => policies::policies(&root, true),
         "skills" => skills::skills(&root, false),
         "skills-sync" => skills::skills(&root, true),
+        "texts" => texts::check(&root),
         "notices" => notices::check(&root),
         "notices-sync" => notices::sync(&root),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
@@ -166,6 +169,7 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     parity(root, false)?;
     policies::policies(root, false)?;
     skills::skills(root, false)?;
+    texts::check(root)?;
     notices::check(root)?;
     // Without the features the shells are as the user gets them, and what only
     // the tests need is not there.

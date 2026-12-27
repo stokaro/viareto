@@ -4,6 +4,7 @@
 use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_ui_model::{
     Button, ButtonRole, Content, Control, Dialog, Form, Page, Row, Section, Tone,
@@ -25,7 +26,7 @@ pub fn describe(
     platform: Platform,
     has_tray: bool,
 ) -> (Content, Option<Dialog>) {
-    let note = |key: &str, label: &str, text: String| {
+    let note = |key: &str, label: String, text: String| {
         Row::new(
             key,
             label,
@@ -36,22 +37,18 @@ pub fn describe(
             },
         )
     };
-    let menu = match platform {
-        _ if !has_tray => "the menu of the settings",
-        Platform::Macos => "the icon in the menu bar",
-        Platform::Windows => "the icon in the notification area",
-        Platform::Linux => "the icon in the panel",
+    let mut inside = match platform {
+        _ if !has_tray => say!("welcome-inside-no-icon"),
+        Platform::Macos => say!("welcome-inside-macos"),
+        Platform::Windows => say!("welcome-inside-windows"),
+        Platform::Linux => say!("welcome-inside-linux"),
     };
-    let extension = if is_built("integration.browser-extension", platform) {
-        " The browser extension of Viareto does it from the page."
-    } else {
-        ""
-    };
+    if is_built("integration.browser-extension", platform) {
+        inside = [inside, say!("welcome-inside-extension")].join(" ");
+    }
     let list = choice::all(settings, &seen.browsers);
-    let mut choices = vec![
-        options::primary(settings, &list, seen)
-            .help("You can add rules for the links that belong somewhere else."),
-    ];
+    let mut choices =
+        vec![options::primary(settings, &list, seen).help(say!("welcome-primary-help"))];
     choices.extend(
         seen.at_login
             .map(|state| options::start_at_login(state, platform)),
@@ -61,36 +58,31 @@ pub fn describe(
     let [choices] = choices;
     let mut page = Page::new(
         "welcome",
-        "Welcome",
+        say!("welcome-page"),
         vec![
             Section::new(vec![note(
                 "about",
-                "Each link opens where it belongs",
-                "You click a link in any app, and Viareto opens it in the browser, the profile or \
-                 the app that your rules choose. It can also ask you each time."
-                    .to_owned(),
+                say!("welcome-about"),
+                say!("welcome-about-text"),
             )]),
             Section::new(registration::rows(seen, attempt, platform)),
             choices,
             Section::new(rules::setups(seen)),
             Section::new(vec![note(
                 "inside-browsers",
-                "Links inside a browser stay there",
-                format!(
-                    "A browser opens the links on its own pages itself. To send one through \
-                     Viareto, copy it and choose Open Copied Link from {menu}.{extension}"
-                ),
+                say!("welcome-inside"),
+                inside,
             )]),
         ],
     );
     // Most computers have no other link router.
     page.sections.retain(|section| !section.rows.is_empty());
     let form = Form {
-        title: "Welcome to Viareto".to_owned(),
+        title: say!("welcome-title"),
         page: page.key.clone(),
         pages: vec![page],
         search: None,
-        buttons: vec![Button::new(DONE, "Done").role(ButtonRole::Default)],
+        buttons: vec![Button::new(DONE, say!("welcome-done")).role(ButtonRole::Default)],
         reveal: None,
     };
     (

@@ -7,6 +7,7 @@ use viareto_core::request::{Channel, Keys};
 use viareto_core::rules::file::{self, EXTENSION, Import};
 use viareto_core::rules::review::{Check, Finding, Never, review};
 use viareto_core::rules::{About, Join, MatcherKind, Rule};
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
@@ -344,17 +345,14 @@ const fn arrival(channel: Channel) -> &'static str {
 pub fn setups(seen: &Seen) -> Vec<Row> {
     let rows = seen.setups.iter().map(|setup| {
         let name = setup.tool.name();
-        let button = Button::new(setup_key(setup.tool), "Import…");
+        let button = Button::new(setup_key(setup.tool), say!("setup-import"));
         Row::new(
             Key::from("setup").part(setup.tool.key()),
-            format!("Rules of {name}"),
+            say!("setup-rules", router = name),
             Control::Buttons(vec![button]),
         )
-        .help(format!(
-            "{name} is set up on this computer. Viareto reads its settings when you press the \
-             button, and changes nothing in them. You see the rules before they are added."
-        ))
-        .words(&["import", "other", "router"])
+        .help(say!("setup-rules-help", router = name))
+        .words(&[&say!("setup-rules-search")])
     });
     rows.collect()
 }

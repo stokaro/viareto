@@ -17,6 +17,7 @@ use viareto_core::ports::{App, AtLogin, TitleAccess};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::Import;
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
+use viareto_core::say;
 use viareto_core::services::Service;
 use viareto_core::settings::{IconSize, Layout, Level, Settings, TrayIcon, Use};
 use viareto_core::shortcuts::{Command, Shortcut};
@@ -1436,19 +1437,15 @@ pub fn wants_notices(key: &Key, change: &Change) -> bool {
 pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
     let row = Row::new(
         START_AT_LOGIN,
-        "Start at login",
+        say!("login-start"),
         Control::Switch(state == AtLogin::On),
     )
-    .words(&["startup", "autostart", "boot", "log in"]);
+    .words(&[&say!("login-start-search")]);
     row.help(match (state, platform) {
-        (AtLogin::Refused, Platform::Macos) => {
-            "Viareto is switched off in System Settings, under General, Login Items."
-        }
-        (AtLogin::Refused, Platform::Windows) => {
-            "Viareto is switched off in Settings, under Apps, Startup."
-        }
-        (AtLogin::Refused, Platform::Linux) => "The desktop does not start Viareto.",
-        _ => "The first link then opens without a delay.",
+        (AtLogin::Refused, Platform::Macos) => say!("login-refused-macos"),
+        (AtLogin::Refused, Platform::Windows) => say!("login-refused-windows"),
+        (AtLogin::Refused, Platform::Linux) => say!("login-refused-linux"),
+        _ => say!("login-start-help"),
     })
 }
 
@@ -1921,7 +1918,9 @@ pub fn primary(settings: &Settings, list: &[Listed], seen: &Seen) -> Row {
     let stands_in = stands_in.map(|choice| choice.place.target());
     // A destination that is gone is shown as such.
     let target = settings.primary.clone().or(stands_in);
-    destination(PRIMARY, "Primary browser", list, target.as_ref(), seen).words(&["default", "main"])
+    let label = say!("primary-browser");
+    destination(PRIMARY, &label, list, target.as_ref(), seen)
+        .words(&[&say!("primary-browser-search")])
 }
 
 /// A row that chooses a browser, a profile, a private window, the picker, or

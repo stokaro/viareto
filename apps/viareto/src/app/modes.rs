@@ -11,6 +11,7 @@ use viareto_core::modes::{
     shown,
 };
 use viareto_core::ports::{Calendar, Zone};
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_core::target::Target;
 use viareto_ui_model::{
@@ -37,7 +38,7 @@ const MORE: &str = "while/more";
 const END: &str = "while/end";
 const PROMPT: &str = "prompt";
 /// The minutes that the menu offers, and what the user reads there.
-const WHILES: [(u64, &str); 2] = [(30, "30 Minutes"), (120, "2 Hours")];
+const WHILES: [u64; 2] = [30, 120];
 /// What one press adds.
 const MORE_MINUTES: u64 = 30;
 
@@ -115,20 +116,17 @@ fn reason(settings: &Settings, now: &InForce<'_>, moment: Moment<'_>) -> Option<
     let next = || Some(settings.scheduled_mode(now.mode.until?, moment.zone));
     Some(match (now.mode.why, until) {
         (Why::Nothing, _) | (Why::Chosen, None) => return None,
-        (Why::Chosen, Some(until)) => format!("Chosen by you until {until}, then {}", next()?),
-        (Why::Schedule, Some(until)) => format!("By schedule until {until}, then {}", next()?),
-        (Why::Schedule, None) => "By schedule".to_owned(),
-        (Why::Focus, _) => "As long as the Focus is on".to_owned(),
+        (Why::Chosen, Some(until)) => say!("menu-mode-chosen", time = until, next = next()?),
+        (Why::Schedule, Some(until)) => say!("menu-mode-schedule", time = until, next = next()?),
+        (Why::Schedule, None) => say!("menu-mode-schedule-only"),
+        (Why::Focus, _) => say!("menu-mode-focus"),
     })
 }
 
-/// How long a browser stays that opens links for a while.
-fn left(until: SystemTime, at: SystemTime) -> String {
+/// How long a browser stays that opens links for a while, in minutes.
+fn left(until: SystemTime, at: SystemTime) -> u64 {
     let seconds = until.duration_since(at).unwrap_or_default().as_secs();
-    match seconds.div_ceil(60) {
-        0 | 1 => "1 minute left".to_owned(),
-        minutes => format!("{minutes} minutes left"),
-    }
+    seconds.div_ceil(60).max(1)
 }
 
 /// The browser that opens links for a while, and until when.
@@ -154,14 +152,21 @@ pub fn entries(
     if settings.is_locked("primary") {
         // Nobody can put another browser in its place.
     } else if let Some((name, until)) = for_a_while(settings, seen, moment) {
-        let time = moment.time(until);
-        let left = left(until, moment.at);
         entries.push(Entry::Separator);
-        entries.push(Entry::Heading(format!("{name} until {time}, {left}")));
-        entries.push(Command::new(MORE, format!("{MORE_MINUTES} More Minutes")).into());
-        entries.push(Command::new(END, "End Now").into());
+        entries.push(Entry::Heading(say!(
+            "menu-while",
+            browser = name,
+            time = moment.time(until),
+            minutes = left(until, moment.at)
+        )));
+        let more = say!("menu-while-more", minutes = MORE_MINUTES);
+        entries.push(Command::new(MORE, more).into());
+        entries.push(Command::new(END, say!("menu-while-end")).into());
     } else if !settings.modes.is_empty() {
-        entries.push(submenu("For a While", for_minutes(settings, choices)));
+        entries.push(submenu(
+            say!("menu-for-a-while"),
+            for_minutes(settings, choices),
+        ));
     }
     if settings.modes.is_empty() {
         return entries;
@@ -177,9 +182,9 @@ pub fn entries(
         modes.push(Entry::Heading(reason));
     }
     if has_schedule(settings) && matches!(now.mode.why, Why::Chosen | Why::Focus) {
-        modes.push(Command::new(FOLLOW, "Follow the Schedule").into());
+        modes.push(Command::new(FOLLOW, say!("menu-mode-follow")).into());
     }
-    let label = format!("Mode: {}", short(&now.mode.name, 60));
+    let label = say!("menu-mode", mode = short(&now.mode.name, 60));
     entries.push(Entry::Separator);
     entries.push(submenu(label, modes));
     entries
@@ -195,7 +200,11 @@ fn submenu(label: impl Into<String>, entries: Vec<Entry>) -> Entry {
 }
 
 fn for_minutes(settings: &Settings, choices: &[Listed]) -> Vec<Entry> {
-    let each = WHILES.into_iter().map(|(minutes, label)| {
+    let each = WHILES.into_iter().map(|minutes| {
+        let label = match minutes % 60 {
+            0 => say!("menu-while-hours", hours = minutes / 60),
+            _ => say!("menu-while-minutes", minutes = minutes),
+        };
         let own = Key::from(WHILE).part(&minutes.to_string());
         let browsers = choices.iter().map(|choice| {
             let entry = Command::new(own.part(&place::key(&choice.place)), &choice.name)
@@ -204,7 +213,7 @@ fn for_minutes(settings: &Settings, choices: &[Listed]) -> Vec<Entry> {
                 .badge(place::chosen_badge(&choice.place, settings))
                 .into()
         });
-        let ask = Command::new(own.part(PROMPT), "Ask Every Time").icon(Icon::Symbol(Symbol::Ask));
+        let ask = Command::new(own.part(PROMPT), say!("menu-ask")).icon(Icon::Symbol(Symbol::Ask));
         submenu(label, browsers.chain([ask.into()]).collect())
     });
     each.collect()
@@ -214,10 +223,11 @@ fn for_minutes(settings: &Settings, choices: &[Listed]) -> Vec<Entry> {
 pub fn label(settings: &Settings, seen: &Seen, now: &InForce<'_>, moment: Moment<'_>) -> String {
     let mut label = String::new();
     if !settings.modes.is_empty() {
-        label.push_str(&format!(", mode {}", short(&now.mode.name, 60)));
+        label.push_str(&say!("menu-icon-mode", mode = short(&now.mode.name, 60)));
     }
     if let Some((name, until)) = for_a_while(settings, seen, moment) {
-        label.push_str(&format!(", {name} until {}", moment.time(until)));
+        let time = moment.time(until);
+        label.push_str(&say!("menu-icon-while", browser = name, time = time));
     }
     label
 }

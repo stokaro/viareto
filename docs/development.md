@@ -28,6 +28,7 @@ cargo xtask policies              # release/policies and the table match the lis
 cargo xtask policies-sync         # regenerate them, see docs/managed-settings.md
 cargo xtask skills                # the skills for coding agents are complete, and their links lead somewhere
 cargo xtask skills-sync           # write their entry points in .claude/skills
+cargo xtask texts                 # the texts of the interface fit the code, and what a language is missing
 cargo xtask notices               # licenses/dependencies.md matches the dependencies
 cargo xtask notices-sync          # regenerate it, see licenses/README.md
 cargo xtask build --release

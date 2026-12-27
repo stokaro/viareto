@@ -1372,16 +1372,6 @@ mod mac {
             }
         }
 
-        // The user has allowed it, and Safari has shown its menu.
-        let names = [("DefaultProfile", "Personal"), ("Family", "Family")];
-        let names = names.map(|(id, name)| profile(id, name));
-        *bench.system.menu.borrow_mut() = (names.to_vec(), true);
-        bench.system.titles.set(TitleAccess::Open);
-        bench.page("browsers");
-        bench.press("use-menus");
-        bench.go();
-        shoot(bench, SETTINGS, &folder.join("settings"), "browsers-safari");
-
         let policies = br#"{"Organization": "Example Corp",
             "Settings": {"links": {"open_protected": true, "expand": false}},
             "Rules": [{"name": "Intranet", "target": {"type": "browser", "browser": "firefox"},
@@ -1463,6 +1453,20 @@ mod mac {
         assert!(bench.probe.press(SCRIPT, "run"));
         bench.go();
         shoot(bench, SCRIPT, &script_folder, "error");
+
+        // The user has allowed it, and Safari has shown its menu. The list has
+        // room for the first ones only.
+        let all = bench.system.browsers.borrow().clone();
+        bench.system.browsers.borrow_mut().drain(..2);
+        let names = [("DefaultProfile", "Personal"), ("Family", "Family")];
+        let names = names.map(|(id, name)| profile(id, name));
+        *bench.system.menu.borrow_mut() = (names.to_vec(), true);
+        bench.system.titles.set(TitleAccess::Open);
+        bench.page("browsers");
+        bench.press("use-menus");
+        bench.go();
+        shoot(bench, SETTINGS, &folder.join("settings"), "browsers-safari");
+        *bench.system.browsers.borrow_mut() = all;
 
         bench.restart(|settings| {
             settings.primary = Some(Target::browser("safari"));

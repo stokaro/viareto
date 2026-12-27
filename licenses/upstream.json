@@ -62,6 +62,20 @@
         "rquickjs-core 0.15.0",
         "rquickjs-sys 0.15.0"
       ]
+    },
+    {
+      "file": "licenses/upstream/fluent-langneg-MIT.txt",
+      "source": "https://github.com/projectfluent/fluent-langneg-rs/blob/7fdc590466ea63ca2367ac10fb1b881fe561f1a8/LICENSE-MIT",
+      "crates": [
+        "fluent-langneg 0.13.1"
+      ]
+    },
+    {
+      "file": "licenses/upstream/intl_pluralrules-MIT.txt",
+      "source": "https://spdx.org/licenses/MIT.html",
+      "crates": [
+        "intl_pluralrules 7.0.2"
+      ]
     }
   ]
 }

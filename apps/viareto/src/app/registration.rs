@@ -2,6 +2,7 @@
 //! and the welcome window show the same rows.
 
 use viareto_core::feature::Platform;
+use viareto_core::say;
 use viareto_ui_model::{Button, Control, Notice, Row, Tone};
 
 use crate::work::{Seen, Standing};
@@ -28,40 +29,40 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
     let row = match seen.standing.is_viareto() {
         Some(true) => Row::new(
             "is-default",
-            "Viareto is the default browser",
+            say!("default-is"),
             Control::Note {
                 tone: Tone::Success,
-                text: "The links you click in other apps come to it.".to_owned(),
+                text: say!("default-is-text"),
                 buttons: Vec::new(),
             },
         ),
         Some(false) => Row::new(
             "not-default",
-            "Viareto is not the default browser",
+            say!("default-is-not"),
             Control::Note {
                 tone: Tone::Warning,
                 text: [
-                    seen.standing.others.as_deref(),
+                    seen.standing.others.clone(),
                     Some(explanation(attempt, platform)),
                 ]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" "),
-                buttons: vec![Button::new(BECOME_DEFAULT, "Make Default…")],
+                buttons: vec![Button::new(BECOME_DEFAULT, say!("default-make"))],
             },
         ),
         None => Row::new(
             "default-unknown",
-            "Default browser",
+            say!("default-unknown"),
             Control::Value {
-                text: "The system does not say which browser is the default one.".to_owned(),
+                text: say!("default-unknown-text"),
                 tone: Tone::Secondary,
                 code: false,
             },
         ),
     };
-    let mut row = row.words(&["default", "links"]);
+    let mut row = row.words(&[&say!("default-search")]);
     let mut rows = Vec::new();
     if seen.standing.is_viareto() != Some(true) {
         match attempt {
@@ -69,14 +70,14 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
             Attempt::Command(command) => rows.push(
                 Row::new(
                     "default-command",
-                    "Command",
+                    say!("default-command"),
                     Control::Value {
                         text: command.clone(),
                         tone: Tone::Plain,
                         code: true,
                     },
                 )
-                .words(&["terminal", "xdg-settings"]),
+                .words(&[&say!("default-command-search")]),
             ),
             Attempt::None | Attempt::InSettings => {}
         }
@@ -86,20 +87,15 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
 }
 
 /// What the user has to do, after the last attempt.
-pub fn explanation(attempt: &Attempt, platform: Platform) -> &'static str {
+pub fn explanation(attempt: &Attempt, platform: Platform) -> String {
     match (attempt, platform) {
-        (Attempt::Command(_), _) => {
-            "This desktop does not let an app change it. Run the command below in a terminal."
-        }
+        (Attempt::Command(_), _) => say!("default-how-command"),
         // The button opens Viareto's own page on Windows 11, and the list of
         // default apps on Windows 10.
-        (Attempt::InSettings, _) => {
-            "On Windows 11, choose Set default at the top of the page that opened. On Windows 10, \
-             choose Viareto under Web browser."
-        }
-        (_, Platform::Macos) => "macOS asks you to confirm a change.",
-        (_, Platform::Windows) => "Windows lets you change it in Settings.",
-        (_, Platform::Linux) => "One press changes it.",
+        (Attempt::InSettings, _) => say!("default-how-settings"),
+        (_, Platform::Macos) => say!("default-how-macos"),
+        (_, Platform::Windows) => say!("default-how-windows"),
+        (_, Platform::Linux) => say!("default-how-linux"),
     }
 }
 
@@ -107,17 +103,17 @@ pub fn explanation(attempt: &Attempt, platform: Platform) -> &'static str {
 /// settings, and only the user goes it.
 pub fn notice(standing: &Standing) -> Notice {
     let title = if standing.has_links() {
-        "Some links do not come to Viareto any more"
+        say!("default-some-lost")
     } else {
-        "Viareto is no longer the default browser"
+        say!("default-lost")
     };
     Notice {
         key: NOTICE.into(),
-        title: title.to_owned(),
+        title,
         text: standing.others.clone().unwrap_or_default(),
         buttons: vec![
-            Button::new(BECOME_DEFAULT, "Make Default…"),
-            Button::new(DO_NOT_WARN, "Do Not Warn Me"),
+            Button::new(BECOME_DEFAULT, say!("default-make")),
+            Button::new(DO_NOT_WARN, say!("default-do-not-warn")),
         ],
     }
 }

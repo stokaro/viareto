@@ -8,6 +8,7 @@
 
 use viareto_core::event::Reason;
 use viareto_core::route::{Closed, Deed, Picked};
+use viareto_core::say;
 use viareto_core::settings::{Level, Settings};
 use viareto_core::went::{Kind, Trace, Went};
 use viareto_ui_model::{Alert, Button, ButtonRole, Command, Entry, Key, Notice, Submenu, Tone};
@@ -20,8 +21,6 @@ pub const ELSEWHERE: &str = "elsewhere";
 pub const ORIGIN: &str = "origin";
 /// The entries of the menu for the last links.
 const RECENT: &str = "recent";
-
-const OPEN_ELSEWHERE: &str = "Open Elsewhere…";
 
 fn notice_key(kind: Kind) -> Key {
     match kind {
@@ -64,11 +63,11 @@ impl Origin {
         }
     }
 
-    const fn label(&self) -> &'static str {
+    fn label(&self) -> String {
         match self {
-            Origin::Rule(_) => "Edit Rule…",
-            Origin::Rules => "Show Rules…",
-            Origin::Apps => "App Settings…",
+            Origin::Rule(_) => say!("notice-edit-rule"),
+            Origin::Rules => say!("notice-show-rules"),
+            Origin::Apps => say!("notice-app-settings"),
         }
     }
 }
@@ -76,36 +75,92 @@ impl Origin {
 fn buttons(links: &[Went], settings: &Settings) -> Vec<Button> {
     let origin = Origin::of(links, settings);
     let origin = origin.map(|origin| Button::new(ORIGIN, origin.label()));
-    let elsewhere = Button::new(ELSEWHERE, OPEN_ELSEWHERE);
+    let elsewhere = Button::new(ELSEWHERE, say!("notice-elsewhere"));
     std::iter::once(elsewhere).chain(origin).collect()
 }
 
-/// What chose the place, for the end of a sentence.
-fn reason(by: &Reason, platform: Platform) -> Option<String> {
-    match by {
-        Reason::Rule { name, .. } => Some(format!("by the rule “{name}”")),
-        Reason::Service { name, .. } => Some(format!("as a link of {name}")),
-        Reason::Alternative { key } => {
-            let key = options::key_name(*key, platform);
-            Some(format!("because {key} was held"))
+/// The address, with what chose the place, and why it was this one of several
+/// browsers.
+fn sentence(link: &Went, address: String, platform: Platform) -> String {
+    let picked = link.picked.as_ref();
+    let picked = picked.filter(|picked| !matches!(picked, Picked::Asked { .. }));
+    let picked = picked.map(ToString::to_string);
+    match (&link.by, picked) {
+        (Reason::Rule { name, .. }, None) => {
+            say!("notice-by-rule", address = address, rule = name)
         }
-        Reason::Chosen => Some("as you chose".to_owned()),
-        Reason::Requested => Some("as its sender asked".to_owned()),
-        Reason::Primary | Reason::Extension | Reason::Fallback { .. } => None,
+        (Reason::Rule { name, .. }, Some(picked)) => say!(
+            "notice-by-rule-picked",
+            address = address,
+            rule = name,
+            picked = picked
+        ),
+        (Reason::Service { name, .. }, None) => {
+            say!("notice-by-service", address = address, service = name)
+        }
+        (Reason::Service { name, .. }, Some(picked)) => say!(
+            "notice-by-service-picked",
+            address = address,
+            service = name,
+            picked = picked
+        ),
+        (Reason::Alternative { key }, None) => {
+            let key = options::key_name(*key, platform);
+            say!("notice-by-key", address = address, key = key)
+        }
+        (Reason::Alternative { key }, Some(picked)) => {
+            let key = options::key_name(*key, platform);
+            say!(
+                "notice-by-key-picked",
+                address = address,
+                key = key,
+                picked = picked
+            )
+        }
+        (Reason::Chosen, None) => say!("notice-by-choice", address = address),
+        (Reason::Chosen, Some(picked)) => {
+            say!(
+                "notice-by-choice-picked",
+                address = address,
+                picked = picked
+            )
+        }
+        (Reason::Requested, None) => say!("notice-by-sender", address = address),
+        (Reason::Requested, Some(picked)) => {
+            say!(
+                "notice-by-sender-picked",
+                address = address,
+                picked = picked
+            )
+        }
+        (Reason::Primary | Reason::Extension | Reason::Fallback { .. }, None) => with_end(&address),
+        (Reason::Primary | Reason::Extension | Reason::Fallback { .. }, Some(picked)) => {
+            say!("notice-by-picked", address = address, picked = picked)
+        }
     }
 }
 
-/// The same, with why it was this one of several browsers.
-fn full_reason(link: &Went, platform: Platform) -> Option<String> {
-    let by = reason(&link.by, platform);
-    let asked = |picked: &&Picked| matches!(picked, Picked::Asked { .. });
-    let Some(picked) = link.picked.as_ref().filter(|picked| !asked(picked)) else {
-        return by;
-    };
-    Some(match by {
-        Some(by) if by.starts_with("because") => format!("{by} and {picked}"),
-        Some(by) => format!("{by}, because {picked}"),
-        None => format!("because {picked}"),
+/// What happened to a link and what chose that, for the menu.
+fn heading(link: &Went, platform: Platform) -> Option<String> {
+    Some(match (&link.by, link.deed) {
+        // Only a rule does something else than to open a link.
+        (Reason::Rule { name, .. }, Some(Deed::Dropped)) => {
+            say!("recent-dropped-by-rule", rule = name)
+        }
+        (Reason::Rule { name, .. }, Some(Deed::Copied)) => {
+            say!("recent-copied-by-rule", rule = name)
+        }
+        (Reason::Rule { name, .. }, None) => say!("recent-opened-by-rule", rule = name),
+        (Reason::Service { name, .. }, _) => say!("recent-opened-by-service", service = name),
+        (Reason::Alternative { key }, _) => {
+            say!(
+                "recent-opened-by-key",
+                key = options::key_name(*key, platform)
+            )
+        }
+        (Reason::Chosen, _) => say!("recent-opened-by-choice"),
+        (Reason::Requested, _) => say!("recent-opened-by-sender"),
+        (Reason::Primary | Reason::Extension | Reason::Fallback { .. }, _) => return None,
     })
 }
 
@@ -136,18 +191,15 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
     let title = match links {
         [link] => {
             let address = link.address(full);
-            sentences.push(match full_reason(link, platform) {
-                Some(reason) => format!("{address}, {reason}."),
-                None => with_end(&address),
-            });
+            sentences.push(sentence(link, address, platform));
             sentences.extend(link.problem.as_deref().map(with_end));
             match (&link.place, &link.problem) {
-                (Some(place), Some(_)) => format!("Opened in {place} instead"),
-                (Some(place), None) => format!("Opened in {place}"),
+                (Some(place), Some(_)) => say!("notice-opened-instead", place = place),
+                (Some(place), None) => say!("notice-opened", place = place),
                 (None, _) => match link.deed {
-                    Some(Deed::Dropped) => "A rule kept a link closed".to_owned(),
-                    Some(Deed::Copied) => "A rule copied a link".to_owned(),
-                    None => "A link did not open".to_owned(),
+                    Some(Deed::Dropped) => say!("notice-dropped"),
+                    Some(Deed::Copied) => say!("notice-copied"),
+                    None => say!("notice-failed"),
                 },
             }
         }
@@ -161,36 +213,39 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
             let places = counted(links.iter().filter_map(|link| link.place.as_deref()));
             let count = |deed| links.iter().filter(|link| link.deed == Some(deed)).count();
             let (dropped, copied) = (count(Deed::Dropped), count(Deed::Copied));
-            for (count, what) in [(copied, "Copied"), (dropped, "Kept closed by a rule")] {
-                if count > 0 {
-                    sentences.push(format!("{what}: {count}."));
-                }
+            if copied > 0 {
+                sentences.push(say!("notice-count-copied", count = copied));
+            }
+            if dropped > 0 {
+                sentences.push(say!("notice-count-dropped", count = dropped));
             }
             match (places.as_slice(), problems.as_slice()) {
-                _ if dropped == links.len() => format!("Your rules kept {dropped} links closed"),
-                _ if copied == links.len() => format!("Your rules copied {copied} links"),
+                _ if dropped == links.len() => say!("notice-all-dropped", count = dropped),
+                _ if copied == links.len() => say!("notice-all-copied", count = copied),
                 ([(place, count)], []) if dropped + copied == 0 => {
-                    format!("{count} links opened in {place}")
+                    say!("notice-all-in-one", count = *count, place = *place)
                 }
                 (places, _) => {
                     let places = places
                         .iter()
-                        .map(|(place, count)| format!("{count} in {place}"));
+                        .map(|(place, count)| say!("notice-place", count = *count, place = *place));
                     let places: Vec<String> = places.collect();
                     if !places.is_empty() {
-                        sentences.push(format!("Opened: {}.", places.join(", ")));
+                        let places = places.join(&say!("notice-list-comma"));
+                        sentences.push(say!("notice-places", places = places));
                     }
                     match (failed.len(), links.len()) {
-                        (0, all) if dropped + copied == 0 => format!("{all} links opened"),
+                        (0, all) if dropped + copied == 0 => say!("notice-all-opened", count = all),
                         (0, all) => {
-                            format!("{} of {all} links opened", all - dropped - copied)
+                            say!(
+                                "notice-some-opened",
+                                count = all - dropped - copied,
+                                all = all
+                            )
                         }
-                        (1, all) => format!("1 of {all} links did not go where it should"),
-                        (failed, all) if failed == all => {
-                            format!("{all} links did not go where they should")
-                        }
+                        (failed, all) if failed == all => say!("notice-all-failed", all = all),
                         (failed, all) => {
-                            format!("{failed} of {all} links did not go where they should")
+                            say!("notice-some-failed", failed = failed, all = all)
                         }
                     }
                 }
@@ -198,13 +253,10 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
         }
     };
     if is_open {
-        sentences.push(
-            match links {
-                [_] => "The link stays open there if you open it elsewhere too.",
-                _ => "The links stay open there if you open them elsewhere too.",
-            }
-            .to_owned(),
-        );
+        sentences.push(match links {
+            [_] => say!("notice-stays-one"),
+            _ => say!("notice-stays-many"),
+        });
     }
     (title, sentences.join(" "))
 }
@@ -224,7 +276,7 @@ fn notice(kind: Kind, links: &[Went], settings: &Settings, platform: Platform) -
 pub fn alert(links: &[Went], settings: &Settings, platform: Platform) -> Alert {
     let (title, text) = words(links, settings, platform);
     let mut buttons = buttons(links, settings);
-    buttons.push(Button::new(menu::CLOSE, "Close").role(ButtonRole::Cancel));
+    buttons.push(Button::new(menu::CLOSE, say!("notice-close")).role(ButtonRole::Cancel));
     Alert {
         title,
         text,
@@ -252,23 +304,14 @@ pub fn recent(trace: &Trace, settings: &Settings, platform: Platform) -> Option<
         let key = Key::from(RECENT).part(&link.id.to_string());
         let address = short(&link.address(settings.notices.full_address));
         let label = match &link.place {
-            Some(place) => format!("{address} in {place}"),
+            Some(place) => say!("recent-opened", address = address, place = place),
             None => match link.deed {
-                Some(Deed::Dropped) => format!("{address}, kept closed"),
-                Some(Deed::Copied) => format!("{address}, copied"),
-                None => format!("{address}, not opened"),
+                Some(Deed::Dropped) => say!("recent-dropped", address = address),
+                Some(Deed::Copied) => say!("recent-copied", address = address),
+                None => say!("recent-failed", address = address),
             },
         };
-        let what = match link.deed {
-            Some(Deed::Dropped) => "Kept closed",
-            Some(Deed::Copied) => "Copied",
-            None => "Opened",
-        };
-        let why = match (&link.problem, reason(&link.by, platform)) {
-            (Some(problem), _) => Some(problem.clone()),
-            (None, Some(reason)) => Some(format!("{what} {reason}")),
-            (None, None) => None,
-        };
+        let why = link.problem.clone().or_else(|| heading(link, platform));
         let mut entries: Vec<Entry> = Vec::new();
         entries.extend(why.map(|why| Entry::Heading(short(&why))));
         let buttons = buttons(std::slice::from_ref(link), settings);
@@ -287,7 +330,7 @@ pub fn recent(trace: &Trace, settings: &Settings, platform: Platform) -> Option<
     let entries: Vec<Entry> = trace.recent().iter().map(entry).collect();
     (!entries.is_empty()).then(|| {
         Entry::Submenu(Submenu {
-            label: "Recent Links".to_owned(),
+            label: say!("recent-links"),
             icon: None,
             enabled: true,
             entries,
