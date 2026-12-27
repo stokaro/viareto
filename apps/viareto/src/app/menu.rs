@@ -13,6 +13,7 @@ use viareto_ui_model::{
     Command, Entry, Icon, Key, KeyName, Modifier, Shortcut, Submenu, Symbol, Tone, Tray,
 };
 
+use super::managed;
 use super::modes::{self, Moment};
 use super::registration::BECOME_DEFAULT;
 use super::{place, several, went};
@@ -128,6 +129,13 @@ pub fn describe(
     }
 
     entries.push(Entry::Heading("Open Links In".into()));
+    // The organization has chosen the browser, and the others can only start.
+    let locked_by = settings
+        .managed_by()
+        .filter(|_| settings.is_locked("primary"));
+    if let Some(by) = locked_by {
+        entries.push(Entry::Heading(managed::sentence(by)));
+    }
     let digits = ('1'..='9').map(Some).chain(std::iter::repeat(None));
     for (choice, digit) in choices.iter().zip(digits) {
         let checked = !asks
@@ -138,6 +146,7 @@ pub fn describe(
         let mut entry = Command::new(key, &choice.name)
             .icon(place::icon(&choice.place))
             .badge(place::chosen_badge(&choice.place, settings))
+            .enabled(locked_by.is_none())
             .checked(checked);
         if seen.keys_unknown.is_none() {
             entry = entry.alternate(Modifier::Alt, format!("Start {}", choice.name));
@@ -155,14 +164,15 @@ pub fn describe(
     entries.push(
         Command::new(ASK, "Ask Every Time")
             .icon(Icon::Symbol(Symbol::Ask))
+            .enabled(locked_by.is_none())
             .checked(asks)
             .shortcut(shortcut('0'))
             .into(),
     );
     entries.extend(modes::entries(settings, seen, &now, &choices, moment));
-    // Nobody can tell that a key is held, so the second meaning of the entries
-    // needs a place of its own.
-    if seen.keys_unknown.is_some() && !choices.is_empty() {
+    // Nobody can tell that a key is held, or the entries are off, so their
+    // second meaning needs a place of its own.
+    if (seen.keys_unknown.is_some() || locked_by.is_some()) && !choices.is_empty() {
         let start = |choice: &Choice| {
             let key = Key::from(START).part(&place::key(&choice.place));
             Command::new(key, &choice.name)

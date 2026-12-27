@@ -6,8 +6,8 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{Align, gdk, gio, glib, pango};
 use viareto_ui_model::{
-    Button, ButtonLook, ButtonRole, Change, Choice, Control, Key, KeyName, Row, Shortcut, Size,
-    Surface, Symbol, TextField, TextKind, Time, Tone,
+    Button, ButtonLook, ButtonRole, Change, Choice, Control, Icon, Key, KeyName, Row, Shortcut,
+    Size, Surface, Symbol, TextField, TextKind, Time, Tone,
 };
 
 use crate::shell::{change, press};
@@ -560,6 +560,7 @@ enum Input {
 /// A row with its control below the label.
 struct Tall {
     row: adw::PreferencesRow,
+    head: gtk::Box,
     title: gtk::Label,
     foot: gtk::Label,
 }
@@ -587,7 +588,9 @@ impl Tall {
             .margin_start(12)
             .margin_end(12)
             .build();
-        content.append(&title);
+        let head = gtk::Box::builder().spacing(6).build();
+        head.append(&title);
+        content.append(&head);
         content.append(control);
         content.append(&foot);
         let row = adw::PreferencesRow::builder()
@@ -595,7 +598,12 @@ impl Tall {
             .activatable(false)
             .focusable(false)
             .build();
-        Tall { row, title, foot }
+        Tall {
+            row,
+            head,
+            title,
+            foot,
+        }
     }
 
     fn set(&self, row: &Row) {
@@ -695,6 +703,8 @@ fn plain(control: Option<&gtk::Widget>) -> adw::ActionRow {
 
 pub struct Field {
     input: Input,
+    /// Before the label of a row that the organization manages.
+    lock: gtk::Image,
 }
 
 impl Field {
@@ -778,7 +788,8 @@ impl Field {
             }
             Control::Items(_) => return None,
         };
-        Some(Field { input })
+        let lock = images::image(&Icon::Symbol(Symbol::Managed), 16);
+        Some(Field { input, lock })
     }
 
     pub fn widget(&self) -> &gtk::Widget {
@@ -794,9 +805,29 @@ impl Field {
         }
     }
 
+    /// The lock is in the row only while it is needed: a row keeps room for a
+    /// picture that nobody sees.
+    fn show_lock(&self, is_managed: bool) {
+        if self.lock.parent().is_some() == is_managed {
+            return;
+        }
+        if let Input::Lines(tall, _) | Input::Value(tall, _) = &self.input {
+            match is_managed {
+                true => tall.head.prepend(&self.lock),
+                false => tall.head.remove(&self.lock),
+            }
+        } else if let Some(row) = self.widget().downcast_ref::<adw::ActionRow>() {
+            match is_managed {
+                true => row.add_prefix(&self.lock),
+                false => row.remove(&self.lock),
+            }
+        }
+    }
+
     /// Brings the row to the state of the description.
     pub fn set(&mut self, row: &Row, late: &mut Late) {
         let widget = self.widget().clone();
+        self.show_lock(row.is_managed);
         match &mut self.input {
             Input::Lines(tall, _) | Input::Value(tall, _) => tall.set(row),
             _ => {

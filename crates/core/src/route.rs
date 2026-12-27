@@ -16,6 +16,7 @@ use crate::feature::Platform;
 use crate::held::{Held, Verdict};
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
+use crate::managed::Permission;
 use crate::modes::InForce;
 use crate::ports::{App, Availability, NotOpened, Place, Ports, Takes};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source, sender};
@@ -759,6 +760,12 @@ impl Router<'_> {
         }
     }
 
+    /// Why the user cannot have something.
+    fn not_allowed(&self) -> String {
+        let by = self.settings.managed_by().unwrap_or("your organization");
+        format!("{by} does not allow it")
+    }
+
     /// Finds the destination: what the sender asked for, the alternative
     /// browser while its key is held, a rule, or the primary browser.
     fn choose(
@@ -829,12 +836,25 @@ impl Router<'_> {
                 trail.report(|| EventKind::RuleMatched {
                     id: rule.id.clone(),
                     name: rule.name.clone(),
+                    managed_by: self
+                        .settings
+                        .managed_by()
+                        .filter(|_| rule.managed)
+                        .map(str::to_owned),
                     value: matched_value(rule, &hit),
                 });
-                let options = OpenOptions {
+                let mut options = OpenOptions {
                     background: options.background || rule.background,
                     ..rule.options()
                 };
+                let is_allowed = |permission| rule.managed || self.settings.allows(permission);
+                if !options.arguments.is_empty() && !is_allowed(Permission::LaunchArguments) {
+                    options.arguments.clear();
+                    trail.report(|| EventKind::OptionDropped {
+                        option: ARGUMENTS,
+                        why: self.not_allowed(),
+                    });
+                }
                 if rule.launch.waits_for_consent() {
                     trail.report(|| EventKind::OptionDropped {
                         option: ARGUMENTS,
@@ -849,10 +869,20 @@ impl Router<'_> {
                 let resolved = match target {
                     Target::Nothing => Ok(Resolved::plain(Destination::Nothing)),
                     Target::Copy => Ok(Resolved::plain(Destination::Copy)),
+                    Target::Automation(_) if !is_allowed(Permission::Automations) => {
+                        Err(self.not_allowed())
+                    }
                     _ => resolved,
                 };
                 let mut chosen = self.settle_as(target, resolved, options, reason, arrival, trail);
-                chosen.script.clone_from(&rule.script);
+                if is_allowed(Permission::Scripts) {
+                    chosen.script.clone_from(&rule.script);
+                } else if rule.script.is_some() {
+                    trail.report(|| EventKind::OptionDropped {
+                        option: "script",
+                        why: self.not_allowed(),
+                    });
+                }
                 chosen.by_rule = true;
                 return chosen;
             }

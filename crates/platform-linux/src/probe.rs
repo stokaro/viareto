@@ -325,6 +325,29 @@ impl Probe {
             .then(|| sides.map(|side| side.round() as i32))
     }
 
+    /// The left edge of a label with these words.
+    pub fn left_of_text(&self, surface: Surface, text: &str) -> Option<i32> {
+        fn find(widget: &gtk::Widget, text: &str) -> Option<gtk::Label> {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>()
+                && label.is_mapped()
+                && label.text() == text
+            {
+                return Some(label.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                if let Some(found) = find(&widget, text) {
+                    return Some(found);
+                }
+                child = widget.next_sibling();
+            }
+            None
+        }
+        let window = self.window(surface)?;
+        let label = find(&self.front(surface)?, text)?;
+        Some(label.compute_bounds(&window)?.x().round() as i32)
+    }
+
     /// The entries in the menu of a line, by section.
     pub fn line_menu(&self, surface: Surface, key: &str) -> Vec<String> {
         let mut lines = Vec::new();

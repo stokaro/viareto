@@ -150,6 +150,9 @@ pub enum EventKind {
     RuleMatched {
         id: String,
         name: String,
+        /// The organization that has made the rule.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        managed_by: Option<String>,
         /// The value that matched, if the rule has link matchers.
         #[serde(skip_serializing_if = "Option::is_none")]
         value: Option<String>,

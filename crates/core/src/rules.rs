@@ -234,6 +234,10 @@ pub struct Rule {
     pub name: String,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub enabled: bool,
+    /// The organization has made it, see [`crate::managed`]. No file of the
+    /// user can say so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub managed: bool,
     #[serde(default, rename = "match", skip_serializing_if = "Join::is_each")]
     pub join: Join,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -316,6 +320,7 @@ impl Rule {
             id: id.into(),
             name: name.into(),
             enabled: true,
+            managed: false,
             join: Join::Each,
             matchers: Vec::new(),
             sources: Vec::new(),
@@ -490,6 +495,7 @@ pub fn duplicate(rules: &mut Vec<Rule>, id: &str) -> Option<String> {
     let at = rules.iter().position(|rule| rule.id == id)?;
     let mut copy = rules[at].clone();
     copy.id = fresh_id(rules);
+    copy.managed = false;
     copy.name = format!("{} copy", copy.name);
     let id = copy.id.clone();
     rules.insert(at + 1, copy);
@@ -525,6 +531,7 @@ fn for_host(rules: &[Rule], host: &str, matched: Option<&str>, mode: &str) -> Op
     let last = matched.and_then(|id| rules.iter().position(|rule| rule.id == id));
     let is_for_host = |rule: &Rule| {
         rule.enabled
+            && !rule.managed
             && rule.applies_in(mode)
             && takes_every_click(rule)
             && rule.matchers.iter().any(|matcher| {

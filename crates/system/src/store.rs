@@ -14,7 +14,7 @@ use viareto_core::browsers::{self, OWN_IDS};
 use viareto_core::ports::{Aside, Folders, PortError, Record, Stamp, Store};
 use viareto_core::sync;
 
-use crate::handover;
+use crate::{handover, policies};
 
 /// Puts every file into one folder. For tests, for a portable installation
 /// and for trying a build without touching the real settings.
@@ -36,6 +36,9 @@ pub struct FileStore {
     /// Whether the preferences that macOS keeps for the application belong to
     /// these files.
     has_preferences: bool,
+    /// Whether what an organization has set on this computer counts. In a
+    /// folder of its own, `managed.json` stands in for it.
+    is_managed: bool,
 }
 
 impl FileStore {
@@ -52,6 +55,7 @@ impl FileStore {
             run: Some(folder.join("run")),
             state: folder,
             has_preferences: false,
+            is_managed: false,
         }
     }
 
@@ -66,6 +70,7 @@ impl FileStore {
             let roaming = variable("APPDATA").ok_or_else(|| missing("APPDATA"))?;
             return Ok(FileStore {
                 run,
+                is_managed: true,
                 ..FileStore::in_folder(Path::new(&roaming).join("Viareto"))
             });
         }
@@ -74,6 +79,7 @@ impl FileStore {
             return Ok(FileStore {
                 run,
                 has_preferences: true,
+                is_managed: true,
                 ..FileStore::in_folder(
                     Path::new(&home?).join("Library/Application Support/Viareto"),
                 )
@@ -92,12 +98,13 @@ impl FileStore {
             state: base("XDG_STATE_HOME", ".local/state")?.join("viareto"),
             run,
             has_preferences: false,
+            is_managed: true,
         })
     }
 
     pub fn path(&self, record: Record) -> PathBuf {
         let folder = match record {
-            Record::Settings | Record::Browsers => &self.settings,
+            Record::Settings | Record::Browsers | Record::Managed => &self.settings,
             Record::History | Record::Memory | Record::Waiting | Record::Shared => &self.state,
         };
         folder.join(record.file_name())
@@ -201,6 +208,9 @@ pub fn read_browsers() {
 
 impl Store for FileStore {
     fn read(&self, record: Record) -> Result<Option<Vec<u8>>, PortError> {
+        if record == Record::Managed && self.is_managed {
+            return policies::read();
+        }
         let path = self.path(record);
         match fs::read(&path) {
             Ok(content) => Ok(Some(content)),
@@ -247,6 +257,14 @@ impl Store for FileStore {
     }
 
     fn stamp(&self, record: Record) -> Option<Stamp> {
+        if record == Record::Managed && self.is_managed {
+            // There is no file to look at, and it is short.
+            let content = policies::read().transpose()?;
+            return Some(Stamp(match content {
+                Ok(content) => String::from_utf8_lossy(&content).into_owned(),
+                Err(error) => error.to_string(),
+            }));
+        }
         let found = fs::metadata(self.path(record)).ok()?;
         let changed = found
             .modified()

@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use viareto_core::managed::Permission;
 use viareto_core::ports::Store;
 use viareto_core::sync::{self, Exchanged, Folder, Found, Start};
 use viareto_ui_model::{
@@ -145,10 +146,16 @@ pub fn row(folder: Option<&Folder>) -> Row {
 }
 
 impl<S: Store> App<S> {
+    /// Without a permission the folder is left alone, and this computer goes
+    /// on with what it knows.
+    fn may_share(&self) -> bool {
+        self.settings().allows(Permission::SettingsFolder)
+    }
+
     /// Looks into the folder now. A look that goes on already has not seen
     /// the last change.
     pub(super) fn look_into_folder(&mut self) {
-        if self.leaving || self.file.folder().is_none() {
+        if self.leaving || self.file.folder().is_none() || !self.may_share() {
             return;
         }
         if self.looks.runs {
@@ -188,7 +195,7 @@ impl<S: Store> App<S> {
         if self.file.take_ahead() {
             self.look_into_folder();
         }
-        let is_shared = self.file.folder().is_some() && !self.leaving;
+        let is_shared = self.file.folder().is_some() && !self.leaving && self.may_share();
         if is_shared && !self.looks.waits {
             self.looks.waits = true;
             self.effects.push(Effect::LookLater);

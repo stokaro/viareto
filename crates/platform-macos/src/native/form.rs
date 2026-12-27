@@ -5,16 +5,16 @@ use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSGridCell, NSGridCellPlacement, NSGridRowAlignment,
-    NSGridView, NSScreen, NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
+    NSGridView, NSImageView, NSScreen, NSScrollView, NSStackView, NSStackViewGravity, NSTextField,
     NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize};
 use viareto_ui_model::{
-    Button, Control, Items, Key, Row, Section, TextField, TextKind, Time, Tone,
+    Button, Control, Items, Key, Row, Section, Symbol, TextField, TextKind, Time, Tone,
 };
 
 use super::controls::{self, Late, button, column, control, find, heading, label, note, row};
-use super::text;
+use super::{images, text};
 
 /// Every page has at least this width, so the window keeps its own when the
 /// user goes from one to the other.
@@ -420,7 +420,18 @@ fn add(grid: &NSGridView, section: &Section, at: usize, mtm: MainThreadMarker) {
     stack.addArrangedSubview(&indented(&problem(&row.key, mtm), indent, mtm));
     if let Some(help) = &row.help {
         let help = note(help, Tone::Secondary, mtm);
-        stack.addArrangedSubview(&indented(&help, indent, mtm));
+        let lock = images::symbol(Symbol::Managed).filter(|_| row.is_managed);
+        match lock {
+            Some(lock) => {
+                // The words beside it say the same.
+                let lock = NSImageView::imageViewWithImage(&lock, mtm);
+                lock.setContentTintColor(Some(&images::color(Tone::Secondary)));
+                lock.setAccessibilityElement(false);
+                let both = controls::row(&[&*lock as &NSView, &help], 4.0, mtm);
+                stack.addArrangedSubview(&indented(&both, indent, mtm));
+            }
+            None => stack.addArrangedSubview(&indented(&help, indent, mtm)),
+        }
     }
     match row.control {
         Control::Items(_) | Control::Note { .. } => {

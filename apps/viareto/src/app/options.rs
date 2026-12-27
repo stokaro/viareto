@@ -12,6 +12,7 @@ use viareto_core::choice::{self, Choice as Listed, LetterProblem};
 use viareto_core::feature::Platform;
 use viareto_core::import::Tool;
 use viareto_core::links::expand::ShortHost;
+use viareto_core::managed::Permission;
 use viareto_core::ports::{App, AtLogin};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::Import;
@@ -33,7 +34,7 @@ use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES, Taken};
 use super::services::{self, APPS};
 use super::shortcuts::{self, Shortcuts};
-use super::{folder, launch, place, several};
+use super::{folder, launch, managed, place, several};
 use crate::work::{Job, Seen};
 
 pub const GENERAL: &str = "general";
@@ -74,6 +75,7 @@ const ADD_HOST: &str = "add-host";
 const LAUNCH: &str = "arguments";
 const SAVE_LAUNCH: &str = "save-arguments";
 const RUN_SCRIPT: &str = "run-script";
+const SCRIPT: &str = "script";
 const EDIT_SCRIPT: &str = "edit-script";
 /// See [`Window::ask_about_history`].
 pub const KEEP_HISTORY: &str = "keep-history";
@@ -107,6 +109,8 @@ struct Toggle {
     /// Its record in the feature ledger.
     feature: &'static str,
     key: &'static str,
+    /// The same in the settings file.
+    option: &'static str,
     label: &'static str,
     help: Option<&'static str>,
     words: &'static [&'static str],
@@ -121,6 +125,7 @@ const TOGGLES: [Toggle; 19] = [
         page: NOTICES,
         feature: "routing.notices",
         key: "full-address",
+        option: "notices.full_address",
         label: "Show the whole address of a link",
         help: Some(
             "Otherwise a notice and the menu name only the site, because others may see the screen.",
@@ -133,6 +138,7 @@ const TOGGLES: [Toggle; 19] = [
         page: GENERAL,
         feature: "tray.hide-icon",
         key: "tray-visible",
+        option: "tray.hidden",
         label: "Show the icon",
         help: Some(
             "Without the icon, start Viareto again to open the settings. The icon comes back when there is a problem.",
@@ -145,6 +151,7 @@ const TOGGLES: [Toggle; 19] = [
         page: PICKER,
         feature: "picker.appearance",
         key: NAMES,
+        option: "picker.names",
         label: "Show names",
         help: None,
         words: &["title", "label"],
@@ -155,6 +162,7 @@ const TOGGLES: [Toggle; 19] = [
         page: PICKER,
         feature: "picker.appearance",
         key: "link",
+        option: "picker.link",
         label: "Show the link",
         help: None,
         words: &["address", "URL"],
@@ -165,6 +173,7 @@ const TOGGLES: [Toggle; 19] = [
         page: PICKER,
         feature: "browsers.profiles",
         key: "badges",
+        option: "picker.badges",
         label: "Mark profiles with their picture",
         help: None,
         words: &["badge", "avatar", "initials"],
@@ -175,6 +184,7 @@ const TOGGLES: [Toggle; 19] = [
         page: PICKER,
         feature: "picker.last-choice",
         key: "last-choice",
+        option: "picker.last_choice",
         label: "Mark the last choice for a site",
         help: Some(
             "Return opens it. Viareto stores the sites and the choices until you turn this off or clear the history.",
@@ -187,6 +197,7 @@ const TOGGLES: [Toggle; 19] = [
         page: PICKER,
         feature: "picker.prompt",
         key: "running-only",
+        option: "picker.running_only",
         label: "Offer only browsers that are running",
         help: Some("When none is running, all are offered."),
         words: &["open", "active"],
@@ -197,6 +208,7 @@ const TOGGLES: [Toggle; 19] = [
         page: PICKER,
         feature: "picker.skip-when-locked",
         key: "skip-when-locked",
+        option: "picker.skip_when_locked",
         label: "Do not ask while the screen is locked",
         help: Some(
             "The link opens in the primary browser. If that is the picker, it opens in the first browser of the list.",
@@ -211,6 +223,7 @@ const TOGGLES: [Toggle; 19] = [
         // record of the extension still has a browser to come.
         feature: "integration.url-scheme",
         key: FOR_EXTENSION,
+        option: "picker.for_extension",
         label: "Always ask for links from the browser extension",
         help: Some("Hold the key for the alternative browser to do the opposite for one link."),
         words: &["add-on", "toolbar", "page"],
@@ -221,6 +234,7 @@ const TOGGLES: [Toggle; 19] = [
         page: LINKS,
         feature: "links.unwrap",
         key: "unwrap",
+        option: "links.unwrap",
         label: "Take links out of redirect pages",
         help: Some(
             "Opens the destination directly, without the check that a mail protection service makes. Nothing is sent for this.",
@@ -233,6 +247,7 @@ const TOGGLES: [Toggle; 19] = [
         page: LINKS,
         feature: "links.unwrap",
         key: "open-protected",
+        option: "links.open_protected",
         label: "Use the destination for the rules only",
         help: Some("The link opens the way it came, so your organization still checks it."),
         words: &["redirect", "safe links", "protection"],
@@ -243,6 +258,7 @@ const TOGGLES: [Toggle; 19] = [
         page: LINKS,
         feature: "links.expand",
         key: "expand",
+        option: "links.expand",
         label: "Follow shortened links",
         help: Some(
             "Asks the shortening service where the link leads. Without it, rules see the short link.",
@@ -255,6 +271,7 @@ const TOGGLES: [Toggle; 19] = [
         page: LINKS,
         feature: "links.tracking",
         key: "clean",
+        option: "links.clean",
         label: "Remove tracking parameters",
         help: None,
         words: &["privacy", "clean", "utm"],
@@ -265,6 +282,7 @@ const TOGGLES: [Toggle; 19] = [
         page: LINKS,
         feature: "links.https",
         key: "https",
+        option: "links.https",
         label: "Prefer HTTPS",
         help: Some("For links that no rule handles, except local addresses."),
         words: &["secure", "http", "encryption"],
@@ -276,6 +294,7 @@ const TOGGLES: [Toggle; 19] = [
         // The extension is a part of the scheme, as above.
         feature: "integration.url-scheme",
         key: EXTENSION,
+        option: "links.extension",
         label: "Answer the browser extension",
         help: Some(
             "It can then ask where a link opens that you click on a web page, and open links in the containers of Firefox. You choose both in its options.",
@@ -288,6 +307,7 @@ const TOGGLES: [Toggle; 19] = [
         page: COPIED,
         feature: "clipboard.clean-links",
         key: "clean-copied",
+        option: "clipboard.clean",
         label: "Remove tracking parameters from copied links",
         help: None,
         words: &["privacy", "clean", "utm", "copy", "paste"],
@@ -298,6 +318,7 @@ const TOGGLES: [Toggle; 19] = [
         page: COPIED,
         feature: "clipboard.mailto",
         key: "strip-mailto",
+        option: "clipboard.mail",
         label: "Copy mail addresses without “mailto:”",
         help: None,
         words: &["email", "address", "copy", "paste"],
@@ -308,6 +329,7 @@ const TOGGLES: [Toggle; 19] = [
         page: COPIED,
         feature: "clipboard.music-links",
         key: "convert-music",
+        option: "clipboard.music",
         label: "Make copied music links work in every service",
         help: Some(MUSIC),
         words: &["song", "album", "song.link", "Odesli", "copy", "share"],
@@ -318,6 +340,7 @@ const TOGGLES: [Toggle; 19] = [
         page: ADVANCED,
         feature: "history.recent",
         key: KEEP_HISTORY,
+        option: "history.keep",
         label: "Keep a history of opened links",
         help: Some(
             "The last 100 links, on this computer only. Links in private windows are left out.",
@@ -564,7 +587,7 @@ impl Window {
                     _ => true,
                 })
                 .map(|page| {
-                    let (label, symbol, sections) = match page {
+                    let (label, symbol, mut sections) = match page {
                         GENERAL => (
                             "General",
                             Symbol::Settings,
@@ -605,6 +628,7 @@ impl Window {
                         ),
                         _ => ("Advanced", Symbol::Advanced, advanced(settings, desktop)),
                     };
+                    managed::lock(&mut sections, settings);
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
                 })
                 .collect(),
@@ -674,9 +698,10 @@ impl Window {
                 "Drag a browser to change the order, or press Alt and an arrow key."
             }
         };
+        let can_launch = settings.allows(Permission::LaunchArguments);
         let takes = |item: &Key| {
             let one = list.iter().find(|one| line_key(one) == *item);
-            one.is_some_and(|one| one.place.takes().arguments)
+            can_launch && one.is_some_and(|one| one.place.takes().arguments)
         };
         let mut edit = Button::new(LAUNCH, "Launch Arguments…");
         edit.enabled = matches!(self.selected(SHOWN).as_slice(), [one] if takes(one));
@@ -747,7 +772,8 @@ impl Window {
         item.badge = place::badge(&listed.place);
         item.problem = refused.map(|(.., problem)| problem.to_string());
         if listed.place.takes().arguments {
-            let edit = viareto_ui_model::Command::new(key.part(LAUNCH), "Launch Arguments…");
+            let edit = viareto_ui_model::Command::new(key.part(LAUNCH), "Launch Arguments…")
+                .enabled(settings.allows(Permission::LaunchArguments));
             item.menu = vec![edit.into()];
             let launch = settings.launch_of(&listed.place.target());
             let launch = launch.filter(|launch| !launch.arguments.is_empty());
@@ -784,7 +810,7 @@ impl Window {
             }
         }
         let has_script = !settings.links.script.trim().is_empty();
-        let script = Section::new(vec![
+        let mut script = Section::new(vec![
             Row::new(
                 RUN_SCRIPT,
                 "Change every link with a script",
@@ -793,7 +819,7 @@ impl Window {
             .words(&["JavaScript", "transform", "rewrite"])
             .enabled(has_script),
             Row::new(
-                "script",
+                SCRIPT,
                 "Script",
                 Control::Buttons(vec![Button::new(
                     EDIT_SCRIPT,
@@ -805,9 +831,11 @@ impl Window {
                 )]),
             )
             .words(&["JavaScript", "transform", "rewrite"]),
-        ])
-        .title("Script")
-        .note("It runs before the rules look at the link. A rule can have a script of its own.");
+        ]);
+        managed::forbid(&mut script.rows, Permission::Scripts, settings);
+        let script = script.title("Script").note(
+            "It runs before the rules look at the link. A rule can have a script of its own.",
+        );
         let hosts = settings.links.expand_hosts.iter().enumerate();
         let hosts = Row::new(
             EXPAND_HOSTS,
@@ -1004,7 +1032,9 @@ impl Window {
             Change::Removed(keys) if key.as_str() == rules::LIST => {
                 self.select(rules::LIST, Vec::new());
                 let gone = keys.clone();
-                edit_rules(move |rules| rules.retain(|rule| !gone.contains(&rules::key(&rule.id))))
+                edit_rules(move |rules| {
+                    rules.retain(|rule| rule.managed || !gone.contains(&rules::key(&rule.id)));
+                })
             }
             Change::Removed(keys) => {
                 self.select(EXPAND_HOSTS, Vec::new());
@@ -1022,6 +1052,7 @@ impl Window {
                 })
             }
             Change::Opened(item) => match rules::find(settings, item, None) {
+                Some(rule) if rule.managed => Wish::Nothing,
                 Some(rule) => Wish::EditRule(Some(rule.id.clone())),
                 None => Wish::Nothing,
             },
@@ -1147,7 +1178,8 @@ impl Window {
             rules::REMOVE_ALL => self.open = Some(Open::RemoveRules),
             REMOVE_RULES => {
                 self.open = None;
-                return edit_rules(Vec::clear);
+                // Those of the organization stay.
+                return edit_rules(|rules| rules.retain(|rule| rule.managed));
             }
             rules::IMPORT_ADD => {
                 if let Some(Open::Import(taken)) = self.open.take() {
@@ -1444,7 +1476,8 @@ fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> 
 
 fn advanced(settings: &Settings, desktop: Desktop<'_>) -> Vec<Section> {
     let options = Section::new(toggles(ADVANCED, settings, desktop.platform));
-    let several = Section::new(vec![folder::row(desktop.folder)]);
+    let mut several = Section::new(vec![folder::row(desktop.folder)]);
+    managed::forbid(&mut several.rows, Permission::SettingsFolder, settings);
     let removal = Row::new(
         "removal",
         "Before you remove Viareto",
@@ -1563,7 +1596,8 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
             ],
         }),
         Open::RemoveRules => {
-            let count = settings.rules.len();
+            let own = settings.rules.iter().filter(|rule| !rule.managed);
+            let count = own.count();
             Dialog::Alert(Alert {
                 title: if count == 1 {
                     "Remove the rule?".to_owned()
@@ -1731,6 +1765,29 @@ fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {
             buttons: Vec::new(),
         },
     )
+}
+
+/// The option in the settings file that a row changes, apart from those of
+/// services and shortcuts.
+pub fn option_of(key: &str) -> Option<&'static str> {
+    if let Some(toggle) = TOGGLES.iter().find(|toggle| toggle.key == key) {
+        return Some(toggle.option);
+    }
+    Some(match key {
+        PRIMARY => "primary",
+        ALTERNATIVE => "alternative",
+        ALTERNATIVE_KEY => "alternative_key",
+        SHOWN => "browsers",
+        LAYOUT => "picker.layout",
+        ICON_SIZE => "picker.icon_size",
+        TRAY_STYLE => "tray.icon",
+        WARN => "default_browser.warn",
+        LINK_NOTICES => "notices.links",
+        EXPAND_HOSTS => "links.expand_hosts",
+        RUN_SCRIPT => "links.run_script",
+        SCRIPT => "links.script",
+        _ => return None,
+    })
 }
 
 fn toggles(page: &str, settings: &Settings, platform: Platform) -> Vec<Row> {
@@ -2226,6 +2283,16 @@ mod tests {
                         assert_eq!(before.len(), after.len(), "{}", part.key);
                         for (old, new) in before.iter().zip(&after) {
                             if old != new {
+                                // The organization locks the right row.
+                                let option = managed::option_of(&row.key).unwrap_or_default();
+                                assert!(
+                                    option == old.0
+                                        || option.starts_with("apps.") && old.0 == "apps"
+                                        || old.0 == "rules",
+                                    "{} is no row for {}",
+                                    row.key,
+                                    old.0
+                                );
                                 // Each service has a row of its own.
                                 let row = match services::find(&row.key) {
                                     Some(_) => APPS.to_owned(),

@@ -223,7 +223,7 @@ pub fn test_rules(arguments: &Parsed) -> Outcome {
     Ok(if arguments.has("--json") {
         pretty(&rules_json(&link, &tested, settings.rules.len()))
     } else {
-        rules_text(&tested)
+        rules_text(&tested, settings.managed_by())
     })
 }
 
@@ -245,6 +245,9 @@ fn rules_json(link: &Link, tested: &[(&Rule, Result<Hit, Miss>)], count: usize) 
                 "name": rule.name,
                 "matches": result.is_ok(),
             });
+            if rule.managed {
+                record["managed"] = json!(true);
+            }
             match result {
                 Ok(hit) => {
                     record["target"] = json!(rule.target);
@@ -267,7 +270,7 @@ fn rules_json(link: &Link, tested: &[(&Rule, Result<Hit, Miss>)], count: usize) 
     })
 }
 
-fn rules_text(tested: &[(&Rule, Result<Hit, Miss>)]) -> String {
+fn rules_text(tested: &[(&Rule, Result<Hit, Miss>)], managed_by: Option<&str>) -> String {
     if tested.is_empty() {
         return "There are no rules.".to_owned();
     }
@@ -279,7 +282,10 @@ fn rules_text(tested: &[(&Rule, Result<Hit, Miss>)]) -> String {
                     .map(|(kind, value)| format!(" by {kind} {value}"))
                     .unwrap_or_default();
                 let what = super::rules::does(&rule.target);
-                format!("\"{}\" matches{by} and {what}", rule.name)
+                let managed = managed_by.filter(|_| rule.managed);
+                let managed = managed.map(|by| format!(" (managed by {by})"));
+                let managed = managed.unwrap_or_default();
+                format!("\"{}\"{managed} matches{by} and {what}", rule.name)
             }
             Err(miss) => format!("\"{}\" does not match: {miss}", rule.name),
         })

@@ -16,6 +16,7 @@ mod links;
 mod modes;
 mod opening;
 mod pages;
+mod policies;
 mod rules;
 
 use std::io::Write as _;
@@ -502,6 +503,22 @@ const COMMANDS: &[Command] = &[
             JSON,
         ],
         run: configuration::reset,
+    },
+    Command {
+        name: "policies",
+        about: "Show what an organization has set on this computer",
+        details: "--template prints a file for administrators: admx and adml for the group policies\n\
+                  of Windows, mobileconfig for macOS, json for Linux.",
+        operands: Operands::None,
+        options: &[
+            Opt {
+                name: "--template",
+                value: Some("KIND"),
+                about: "Print a template or an example: admx, adml, mobileconfig or json",
+            },
+            JSON,
+        ],
+        run: policies::print,
     },
     Command {
         name: "context",

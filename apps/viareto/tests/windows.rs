@@ -35,7 +35,7 @@ mod mac {
     use viareto_core::memory::Memory;
     use viareto_core::ports::fake::{FakeCalendar, FakeFolder, FakeStore, FakeSystem, app, slack};
     use viareto_core::ports::{
-        Availability, Calendar as _, DefaultBrowser, ScriptEngine as _, Utc,
+        Availability, Calendar as _, DefaultBrowser, Record, ScriptEngine as _, Store as _, Utc,
     };
     use viareto_core::request::Keys;
     use viareto_core::rules::{Join, Matcher, MatcherKind, Rule, SourceMatch};
@@ -512,6 +512,35 @@ mod mac {
         assert!(bench.probe.answer(SETTINGS, 0));
         bench.go();
         assert!(bench.app.settings().links.https);
+    }
+
+    fn a_managed_setting_is_off_and_says_who_manages_it(bench: &mut Bench) {
+        bench.restart(|_| {});
+        bench.open();
+        bench.page("links");
+        assert!(
+            bench.has("[x] Remove tracking parameters"),
+            "{:#?}",
+            bench.lines()
+        );
+        let policies =
+            br#"{"Organization": "Example Corp", "Settings": {"links": {"clean": true}}}"#;
+        let store = bench.store.clone();
+        store
+            .replace(Record::Managed, policies)
+            .expect("the policies are there");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+        assert!(
+            bench.has("[x] Remove tracking parameters (disabled)"),
+            "{:#?}",
+            bench.lines()
+        );
+        assert!(bench.has("Managed by Example Corp."));
+        store.remove(Record::Managed).expect("the policies go");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+        assert!(bench.has("[x] Remove tracking parameters"));
     }
 
     fn the_first_start_leads_to_the_default_browser(bench: &mut Bench) {
@@ -1335,6 +1364,24 @@ mod mac {
             }
         }
 
+        let policies = br#"{"Organization": "Example Corp",
+            "Settings": {"links": {"open_protected": true, "expand": false}},
+            "Rules": [{"name": "Intranet", "target": {"type": "browser", "browser": "firefox"},
+                "matchers": [{"type": "domain", "values": ["corp.example"]}]}]}"#;
+        let store = bench.store.clone();
+        store
+            .replace(Record::Managed, policies)
+            .expect("the policies are there");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+        bench.page("links");
+        shoot(bench, SETTINGS, &folder.join("settings"), "managed");
+        bench.page("rules");
+        shoot(bench, SETTINGS, &folder.join("settings"), "managed-rules");
+        store.remove(Record::Managed).expect("the policies go");
+        bench.send(Message::SettingsChanged);
+        bench.go();
+
         bench.page("modes");
         bench.press("mode-add");
         bench.probe.focus(SETTINGS, "mode-name");
@@ -1810,6 +1857,10 @@ mod mac {
             (
                 "the_settings_go_into_a_folder",
                 the_settings_go_into_a_folder,
+            ),
+            (
+                "a_managed_setting_is_off_and_says_who_manages_it",
+                a_managed_setting_is_off_and_says_who_manages_it,
             ),
         ] {
             test(&mut bench);

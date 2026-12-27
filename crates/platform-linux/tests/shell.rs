@@ -801,6 +801,44 @@ mod linux {
         assert_eq!(bench.changes(), []);
     }
 
+    fn a_managed_row_has_a_lock_and_the_others_no_gap(bench: &mut Bench) {
+        let row = |is_managed: bool| {
+            let mut row = Row::new("one", "One", Control::Switch(true)).help("Of the user");
+            if is_managed {
+                row.manage("Managed by Example Corp.");
+            }
+            let other = Row::new("two", "Two", Control::Switch(false)).help("Another");
+            form(vec![row, other])
+        };
+        // Left edges of the texts, once the window has its layout.
+        let places = |bench: &Bench, texts: [&str; 4]| {
+            let left = |text| bench.probe.left_of_text(EDITOR, text).unwrap_or_default();
+            let mut last = [0; 4];
+            for _ in 0..50 {
+                let now = texts.map(left);
+                if now == last && now.iter().all(|left| *left > 0) {
+                    break;
+                }
+                last = now;
+                bench.probe.wait(Duration::from_millis(40));
+            }
+            last
+        };
+        let of_user = ["One", "Of the user", "Two", "Another"];
+        bench.open(EDITOR, Content::Form(row(false)));
+        let before = places(bench, of_user);
+        assert!(before[0] > 0 && before == [before[0]; 4], "{before:?}");
+        bench.update(row(true), None);
+        let managed = places(bench, ["One", "Managed by Example Corp.", "Two", "Another"]);
+        assert!(
+            managed[0] > before[0] + 8 && managed[1] == managed[0],
+            "{managed:?}"
+        );
+        assert_eq!(managed[2..], before[2..]);
+        bench.update(row(false), None);
+        assert_eq!(places(bench, of_user), before);
+    }
+
     fn dialogs_are_answered(bench: &mut Bench) {
         let content = form(vec![text("one", "ab")]);
         bench.open(EDITOR, Content::Form(content.clone()));
@@ -2696,7 +2734,11 @@ mod linux {
             ["try", surface, page] => return try_window(&mut bench, surface, Some(page)),
             _ => {}
         }
-        let tests: [(&str, Test); 48] = [
+        let tests: [(&str, Test); 49] = [
+            (
+                "a managed row has a lock and the others no gap",
+                a_managed_row_has_a_lock_and_the_others_no_gap,
+            ),
             ("a_time_is_typed", a_time_is_typed),
             (
                 "a_notice_is_shown_and_answered",

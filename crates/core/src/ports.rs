@@ -741,6 +741,9 @@ pub enum Record {
     /// What this computer knows of settings in a folder, see [`crate::sync`].
     /// While it is there, it takes the place of [`Record::Settings`].
     Shared,
+    /// What an organization has set, see [`crate::managed`]. Viareto only
+    /// reads it, from where the system keeps such things.
+    Managed,
     /// Browsers that Viareto does not know, see
     /// [`add_local`](crate::browsers::add_local). Only the user writes it.
     Browsers,
@@ -763,6 +766,7 @@ impl Record {
             Record::Memory => "memory.json",
             Record::Waiting => "waiting.json",
             Record::Shared => "shared.json",
+            Record::Managed => "managed.json",
             Record::Browsers => "browsers.json",
         }
     }

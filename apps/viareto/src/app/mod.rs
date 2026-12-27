@@ -20,6 +20,7 @@ mod folder;
 mod history;
 mod launch;
 mod log;
+mod managed;
 mod menu;
 mod modes;
 mod options;
@@ -1262,8 +1263,7 @@ impl<S: Store> App<S> {
             options::Wish::Job(job) => self.start(job),
             options::Wish::LeaveFolder => self.leave_folder(),
             options::Wish::WriteRules(path) => {
-                let rules = self.settings().rules.clone();
-                let modes = self.settings().modes.clone();
+                let (rules, modes) = (self.file.own().rules.clone(), self.settings().modes.clone());
                 self.start(Job::WriteRules { path, rules, modes });
             }
         }

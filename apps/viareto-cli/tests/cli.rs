@@ -630,6 +630,71 @@ fn two_computers_share_a_folder() {
 }
 
 #[test]
+fn an_organization_sets_rules_and_settings() {
+    let place = tempfile::tempdir().unwrap();
+    let home = place.path();
+    let ok = |args: &[&str]| {
+        let output = in_folder(home, args);
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output)
+    };
+    let fails = |args: &[&str]| {
+        let output = in_folder(home, args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    assert!(ok(&["policies"]).contains("No organization"));
+    // The example for Linux is a file as it is.
+    let example = ok(&["policies", "--template", "json"]);
+    std::fs::write(home.join("settings.json"), SETTINGS).unwrap();
+    std::fs::write(home.join("managed.json"), &example).unwrap();
+    assert!(ok(&["policies"]).contains("Managed by Example Corp."));
+    let state: serde_json::Value = serde_json::from_str(&ok(&["policies", "--json"])).unwrap();
+    assert_eq!(state["settings"]["links.open_protected"], true);
+    assert_eq!(state["forbidden"], serde_json::json!(["AllowScripts"]));
+
+    let rules = ok(&["rules", "list"]);
+    assert!(rules.starts_with("1. \"Intranet\"") && rules.contains("(managed by Example Corp)"));
+    assert_eq!(rules.lines().count(), 4);
+    let tested = ok(&["rules", "test", "https://wiki.corp.example/"]);
+    assert!(tested.contains("managed by Example Corp"), "{tested}");
+    // An export has the own ones only, and an import replaces no others.
+    for what in ["rules", "settings"] {
+        assert!(!ok(&[what, "export"]).contains("Intranet"));
+    }
+    let export = home.join("export.json");
+    let export = export.to_str().unwrap();
+    ok(&["settings", "export", "--to", export]);
+    ok(&["settings", "import", export]);
+    assert_eq!(ok(&["rules", "list"]), rules);
+    let own = std::fs::read_to_string(home.join("settings.json")).unwrap();
+    assert!(
+        !own.contains("Intranet") && !own.contains("Example Corp"),
+        "{own}"
+    );
+
+    let locked = r#"{"Settings": {"primary": {"type": "prompt"}}, "AllowSettingsFolder": 0}"#;
+    std::fs::write(home.join("managed.json"), locked).unwrap();
+    let why = fails(&["primary", "set", "--running"]);
+    assert!(why.contains("managed by your organization"), "{why}");
+    let why = fails(&["settings", "folder", home.to_str().unwrap()]);
+    assert!(why.contains("does not allow"), "{why}");
+    std::fs::write(home.join("managed.json"), "{").unwrap();
+    assert!(fails(&["policies"]).contains("does not count"));
+    assert_eq!(ok(&["rules", "list"]).lines().count(), 3);
+
+    for (kind, begin) in [
+        ("admx", "<?xml"),
+        ("adml", "<?xml"),
+        ("mobileconfig", "<?xml"),
+    ] {
+        assert!(ok(&["policies", "--template", kind]).starts_with(begin));
+    }
+    let wrong = in_folder(home, &["policies", "--template", "msi"]);
+    assert_eq!(wrong.status.code(), Some(64));
+}
+
+#[test]
 fn an_import_that_cannot_be_read_changes_nothing() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("settings.json");
