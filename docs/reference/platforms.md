@@ -140,6 +140,7 @@ Plasma 6.3 on Wayland was tried in a container without systemd. There Plasma sta
 
 ### What Viareto does with it
 
+- Chrome, Edge and Vivaldi replace their arguments soon after the start: the first one is then the path of their own file with all arguments behind it, such as `/opt/google/chrome/chrome --no-first-run`. The entry names `/usr/bin/google-chrome-stable`, which leads to a script in the same folder. So Viareto also compares the folders, for browsers only, and not for folders such as `/usr/bin`. Observed with Chrome 159, Edge 158 and Vivaldi 8.3 on Ubuntu 24.04 on 27 December 2026. The script of Brave stays as the parent.
 - The sender, one of its parents or its control group make the app certain. The window in front makes it a guess. Without either the app is unknown, and the log says why.
 - A rule accepts a guess only when the user has allowed that in the rule. A wrong app would send a link to the wrong browser. On Plasma, where most apps are a guess, the editor of a rule says so. On other desktops with Wayland there is no guess, and the editor has no switch for it.
 - The KWin script ships as a part of the program and stays loaded only for the question. Viareto has no extension for GNOME Shell: it would have to be installed, reviewed and kept up with every version of GNOME, and the apps that use GLib are certain without it. It would add a guess for apps in a sandbox.

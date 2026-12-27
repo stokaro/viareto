@@ -49,7 +49,7 @@ sequenceDiagram
     participant C as viareto-cli
     participant V as Viareto
     P->>X: a click on a link to a named site
-    X->>C: { "ask": "link", "link": "…" }
+    X->>C: { "ask": "link", "link": "…", "until": … }
     Note over X,C: the browser starts the program
     C->>V: the question, with the browser that asks
     V-->>C: "wait", while the picker is open
@@ -59,6 +59,8 @@ sequenceDiagram
 ```
 
 - **Profiles.** A browser does not say which profile asks. The extension makes up a number for each one, and Viareto learns whose it is when it opens a link in a profile and the extension there tells about it. Until then a link for a profile of the same browser opens in a new tab, also when it was clicked there.
+- **Not twice.** The question says until when the page waits. A program that starts later than that opens nothing, because the page does it. When Viareto needs longer, it says so in time, and the page waits for the last word. A double click is one question.
+- **Pages that lead on by themselves.** Such a page does it again when its tab comes back. When the same link has left a tab twice within a minute, the tab opens it the third time. The same goes for more than ten links in ten seconds.
 - **No circles.** A link that Viareto has sent to a browser stays there, although Chromium lets the extension ask about it. `viareto-cli open` and automations do not tell the application what they open. Their links to a named site are asked about in Chromium.
 - **Service workers.** Some sites bring a program of their own that delivers pages after the first visit. Chromium does not show such a navigation to the extension, and the page opens in its tab.
 - **Private windows** keep their links.

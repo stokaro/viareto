@@ -25,7 +25,7 @@ const temp = await mkdtemp(join(tmpdir(), "brands-")); const extension = join(te
 const manifest = JSON.parse(await readFile(join(root, "extensions/browser/manifest.json"), "utf8")); manifest.host_permissions = ["*://*.localhost/*"]; manifest.permissions.push("nativeMessaging"); delete manifest.optional_permissions; await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
 const settings = (own) => JSON.stringify({ schema_version: 2, primary: { type: "browser", browser: own }, links: { on_pages: true, expand: false }, picker: { skip_when_locked: false }, rules: [rule("stay", "contains", "/stay", own), rule("listed", "hostname", "localhost", firefox.id)] });
 // The window of Vivaldi is a page of its own, which has to stay.
-const real = globalThis.fetch; globalThis.fetch = async (url, options) => { const answer = await real(url, options); if (os === "linux" || !String(url).endsWith("/json/list")) return answer; const all = await answer.json(); return { json: async () => all.filter((t) => !/^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli|^chrome:\/\/vivaldi-webui|^devtools:/.test(t.url)) }; };
+const real = globalThis.fetch; globalThis.fetch = async (url, options) => { const answer = await real(url, options); if (!String(url).endsWith("/json/list")) return answer; const all = await answer.json(); return { json: async () => all.filter((t) => !/^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli|^chrome:\/\/vivaldi-webui|^devtools:/.test(t.url)) }; };
 let running;
 for (const [name, program, folder] of makers) {
   console.log(`\n== ${name} ${program}`); if (!(await stat(program).catch(() => null))) { console.log("  not there:", program); continue; }
@@ -35,7 +35,16 @@ for (const [name, program, folder] of makers) {
   const profile = join(temp, name); await mkdir(profile, { recursive: true });
   if (folder) { const from = join(homedir(), mac ? "Library/Application Support" : ".config", folder, "NativeMessagingHosts"); const is = await stat(join(from, "com.stokaro.viareto.json")).catch(() => null); console.log(`  the file is ${is ? "" : "NOT "}in ${folder}/NativeMessagingHosts`); await cp(from, join(profile, "NativeMessagingHosts"), { recursive: true }).catch(() => {}); 
     if (os === "linux") { const w = join(temp, "wrapper"); await writeFile(w, `#!/bin/bash\n{ echo "--- $1"; p=$PPID; for i in 1 2 3 4 5 6; do [ "$p" -gt 1 ] || break; echo "$p exe=$(readlink /proc/$p/exe) comm=$(cat /proc/$p/comm) args=$(tr '\\0' '|' < /proc/$p/cmdline | cut -c1-160)"; p=$(awk '/^PPid/{print $2}' /proc/$p/status); done; env | grep -E "^(XDG|PATH|HOME|CHROME)" ; } >> ${join(temp, "chain")} 2>&1\nexec ${cli} "$@"\n`); await chmod(w, 0o755); const f = join(profile, "NativeMessagingHosts/com.stokaro.viareto.json"); const m = JSON.parse(await readFile(f, "utf8")); m.path = w; await writeFile(f, JSON.stringify(m)); } }
-  const browser = new Chromium(); if (name === "Vivaldi" && os !== "linux") browser.only = async function (address, title = "links") { const made = await (await real(`http://127.0.0.1:9333/json/new?${address}`, { method: "PUT" })).json(); this.page?.socket.close(); const { Connection } = await import("file://" + join(root, "extensions/browser/tests/ways/connection.mjs").replaceAll("\\", "/")); this.page = await soon(() => Connection.open(made.webSocketDebuggerUrl)); await soon(async () => { if ((await this.run("document.title")) !== title) throw new Error("the page is not there"); }); await sleep(1500); await this.run("addEventListener('pointerdown', () => (window.hasClick = true), true)"); };
+  const browser = new Chromium(); if (name === "Vivaldi") {
+    // Its tabs belong to its own window, so a tab that is there gets the address.
+    const { Connection } = await import("file://" + join(root, "extensions/browser/tests/ways/connection.mjs").replaceAll("\\", "/"));
+    browser.only = async function (address, title = "links") {
+      const tabs = (await (await real("http://127.0.0.1:9333/json/list")).json()).filter((t) => t.type === "page" && /^(about:blank|http:|chrome-extension:..bcec)/.test(t.url)); if (!tabs.length) throw new Error("no tab");
+      for (const tab of tabs.slice(1)) await real(`http://127.0.0.1:9333/json/close/${tab.id}`);
+      this.page?.socket.close(); this.page = await soon(() => Connection.open(tabs[0].webSocketDebuggerUrl)); await this.page.send("Page.navigate", { url: address }); await this.page.send("Page.bringToFront");
+      await soon(async () => { if ((await this.run("document.title")) !== title) throw new Error("the page is not there"); }); await sleep(1500); await this.run("addEventListener('pointerdown', () => (window.hasClick = true), true)");
+    };
+  }
   const args = [`--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=9333", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", ...(os === "linux" ? ["--no-sandbox"] : []), "about:blank"];
   browser.command = [program, args, {}]; browser.process = spawn(program, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   const [to, from] = [browser.process.stdio[3], browser.process.stdio[4]]; let text = ""; const answers = []; from.on("data", (d) => { text += d; let at; while ((at = text.indexOf("\0")) >= 0) { answers.push(JSON.parse(text.slice(0, at))); text = text.slice(at + 1); } }); to.on("error", () => {}); from.on("error", () => {});
@@ -53,6 +62,7 @@ for (const [name, program, folder] of makers) {
     }
   } catch (e) { console.log("  failed:", e.message); try { console.log("  targets:", JSON.stringify((await (await real("http://127.0.0.1:9333/json/list")).json()).map((t) => [t.type, t.url.slice(0, 90)]))); } catch {} }
   if (os === "linux") { const t = await readFile(join(temp, "chain"), "utf8").catch(() => "none"); console.log(t.split("--- ")[1]?.split("\n").map((l) => "  chain " + l).join("\n")); await writeFile(join(temp, "chain"), ""); }
-  browser.process.kill(); await sleep(2500);
+  browser.process.kill(); if (os === "linux") for (const p of ["chrome", "msedge", "brave", "vivaldi-bin"]) try { execFileSync("pkill", ["-x", p]); } catch {}
+  for (let i = 0; i < 40; i++) { if (!(await real("http://127.0.0.1:9333/json/version").catch(() => null))) break; await sleep(500); } await sleep(1500);
 }
 running?.kill(); process.exit(0);

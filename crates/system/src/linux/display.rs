@@ -56,8 +56,23 @@ fn answering(folder: &Path, prefix: &str) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use std::os::unix::net::UnixListener;
+    use std::thread;
+    use std::time::Duration;
 
     use super::*;
+
+    /// Closes a socket. A program that another test starts at this moment has
+    /// it for a while longer.
+    fn close(listener: UnixListener, path: &Path) {
+        drop(listener);
+        for _ in 0..500 {
+            if UnixStream::connect(path).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("somebody still listens on {}", path.display());
+    }
 
     #[test]
     fn the_only_display_is_found() {
@@ -68,7 +83,8 @@ mod tests {
         assert_eq!(found(), []);
 
         // One that has crashed, and the file that locks another one.
-        drop(UnixListener::bind(at("wayland-0")).unwrap());
+        let crashed = UnixListener::bind(at("wayland-0")).unwrap();
+        close(crashed, &at("wayland-0"));
         fs::write(at("wayland-1.lock"), "").unwrap();
         assert_eq!(found(), []);
 
