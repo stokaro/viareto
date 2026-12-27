@@ -843,11 +843,11 @@ impl<S: Store> App<S> {
             (Surface::Picker, Action::Used(key, Change::Switched(on))) => {
                 self.check_in_picker(key, *on);
             }
-            (Surface::Picker, Action::Used(key, Change::Typed(text))) => {
-                if key.as_str() == picker::FILTER {
-                    self.find_choice(text);
-                }
-            }
+            (Surface::Picker, Action::Used(key, Change::Typed(text))) => match key.as_str() {
+                picker::FILTER => self.find_choice(text),
+                picker::LINK => self.edit_link(Some(text.clone())),
+                _ => {}
+            },
             (Surface::Waiting, Action::Dismissed) => self.close_each(),
             (Surface::Waiting, Action::Used(key, change)) => self.each_used(key, change),
             (Surface::Settings, Action::Dismissed) => self.close_options(),

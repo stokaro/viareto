@@ -31,6 +31,7 @@ mod form;
 mod hot_keys;
 mod images;
 mod keyboard;
+mod link;
 mod list;
 mod menu;
 mod notices;

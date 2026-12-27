@@ -24,9 +24,9 @@ use objc2_app_kit::{
     NSAccessibility as _, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
     NSCellImagePosition, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont,
     NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel,
-    NSResponder, NSScreen, NSSearchField, NSSharingServicePicker, NSStackView, NSStackViewGravity,
-    NSTextAlignment, NSTextField, NSTextInputClient, NSTextView, NSTrackingArea,
-    NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
+    NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingServicePicker, NSStackView,
+    NSStackViewGravity, NSTextAlignment, NSTextField, NSTextInputClient, NSTextView,
+    NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
@@ -34,12 +34,13 @@ use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
 };
 use viareto_ui_model::{
-    Action, Area, Change, Check, Content, Frame, Key, KeyName, Layout, Modifier, Opening, Picker,
-    PickerEntry, Point, Shortcut, Spot, Step, Surface,
+    Action, Area, Change, Check, Code, Content, Frame, Key, KeyName, Layout, Modifier, Opening,
+    Picker, PickerEntry, Point, Shortcut, Spot, Step, Surface,
 };
 
 use super::choices::Choices;
 use super::controls::prepare_search;
+use super::link::{self, LinkLine};
 use super::waiting::{self, Links};
 use super::{act, flags, held, images, modifiers, on_main, press, text, with};
 
@@ -57,8 +58,8 @@ const LIST: f64 = 480.0;
 const MARGIN: f64 = 16.0;
 /// Where the words of a check box begin.
 const BESIDE_BOX: f64 = 20.0;
-const ROW: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Horizontal;
-const COLUMN: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Vertical;
+pub const ROW: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Horizontal;
+pub const COLUMN: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Vertical;
 
 define_class!(
     // SAFETY: NSPanel allows subclasses to override these methods, and those
@@ -208,8 +209,10 @@ pub struct Panel {
     choices: Choices,
     /// Makes a list as wide as the panel.
     list_width: Retained<NSLayoutConstraint>,
-    /// The link, when the line says something else.
-    link: Retained<NSTextField>,
+    /// The link, when it is more than a text or the line says something else.
+    link: LinkLine,
+    /// The code of the link, while it is open.
+    code: Option<Retained<NSPopover>>,
     foot: Foot,
     always: Always,
     links: Option<Links>,
@@ -263,15 +266,14 @@ impl Panel {
         let choices = Choices::new(mtm);
         let line = NSBox::new(mtm);
         line.setBoxType(NSBoxType::Separator);
-        let link = small("", mtm);
-        link.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        let link = LinkLine::new(mtm);
         let foot = Foot::new(mtm);
         let always = Always::new(&window, mtm);
         let parts: [&NSView; 6] = [
             &search,
             &choices.view,
             &line,
-            &link,
+            &link.view,
             &foot.view,
             &always.view,
         ];
@@ -284,8 +286,14 @@ impl Panel {
                 .constraintEqualToAnchor_constant(&whole.widthAnchor(), -2.0 * MARGIN)
                 .setActive(true);
         }
-        link.widthAnchor()
+        link.view
+            .widthAnchor()
             .constraintLessThanOrEqualToAnchor_constant(&whole.widthAnchor(), -2.0 * MARGIN)
+            .setActive(true);
+        // A field takes the whole width.
+        link.field
+            .widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(NARROWEST - 100.0)
             .setActive(true);
         let list_width = choices
             .view
@@ -306,6 +314,7 @@ impl Panel {
             choices,
             list_width,
             link,
+            code: None,
             foot,
             always,
             links: None,
@@ -335,9 +344,12 @@ impl Panel {
     /// Where the keyboard is. A click in the field takes it there without a
     /// word to the panel.
     fn focused(&self) -> Spot {
+        if self.link.is_edited() {
+            return Spot::Link;
+        }
         match (self.search.currentEditor(), self.focus) {
             (Some(_), _) => Spot::Filter,
-            (None, Spot::Filter) => Spot::Entry(self.home),
+            (None, Spot::Filter | Spot::Link) => Spot::Entry(self.home),
             (None, focus) => focus,
         }
     }
@@ -346,7 +358,7 @@ impl Panel {
     fn composes(&self) -> bool {
         let editor = self.search.currentEditor();
         let editor = editor.as_ref().and_then(|it| it.downcast_ref());
-        editor.is_some_and(NSTextView::hasMarkedText)
+        editor.is_some_and(NSTextView::hasMarkedText) || self.link.composes()
     }
 
     /// The field of a list is always there. The one of a row comes with the
@@ -361,6 +373,7 @@ impl Panel {
     fn control(&self, spot: Spot) -> Option<Retained<NSResponder>> {
         let button = match spot {
             Spot::Filter => return Some(as_responder(&self.search)),
+            Spot::Link => return Some(as_responder(&self.link.field)),
             Spot::Entry(at) => self.choices.button(at)?,
             Spot::Always => &self.always.check,
             spot => self.links.as_ref()?.control(spot)?,
@@ -398,11 +411,8 @@ impl Panel {
         self.list_width.setActive(false);
         self.choices.fill(&self.window, picker, old, space, mtm);
 
-        self.link
-            .setStringValue(&text(picker.link_text().unwrap_or_default()));
-        let whole = picker.link.as_deref().map(text);
-        self.link.setToolTip(whole.as_deref());
-        self.link.setHidden(!picker.has_link_line());
+        self.choices.enable(!picker.is_blocked());
+        self.link.fill(picker, old, mtm);
         let least = self.foot.fill(&self.window, picker, mtm);
         self.always.show(picker);
 
@@ -514,14 +524,21 @@ impl Foot {
             .iter()
             .map(|action| {
                 let button = action_button(window, action, mtm);
-                self.view
-                    .addView_inGravity(&button, NSStackViewGravity::Trailing);
+                let side = match action.before {
+                    true => NSStackViewGravity::Leading,
+                    false => NSStackViewGravity::Trailing,
+                };
+                self.view.addView_inGravity(&button, side);
                 button
             })
             .collect();
-        let sides = self.actions.iter();
-        let sides = sides.map(|button| button.fittingSize().width + self.view.spacing());
-        let sides = 2.0 * sides.sum::<f64>();
+        let side = |before: bool| {
+            let all = picker.actions.iter().zip(&self.actions);
+            let here = all.filter(|(action, _)| action.before == before);
+            here.map(|(_, button)| button.fittingSize().width + self.view.spacing())
+                .sum::<f64>()
+        };
+        let sides = 2.0 * side(true).max(side(false));
         self.room.setConstant(-sides);
         let longest = picker
             .lines()
@@ -627,6 +644,7 @@ impl Panel {
         let focus = match self.focused() {
             Spot::Entry(at) => labels.get(at).cloned(),
             Spot::Filter => Some("filter".to_owned()),
+            Spot::Link => Some("link".to_owned()),
             Spot::Always => Some("always".to_owned()),
             spot => {
                 let control = self.links.as_ref().and_then(|links| links.control(spot));
@@ -671,7 +689,24 @@ impl Panel {
 
     /// The link that has a line of its own.
     pub fn link(&self) -> Option<String> {
-        (!self.link.isHidden()).then(|| self.link.stringValue().to_string())
+        self.link.read()
+    }
+
+    pub fn action(&self, key: &str) -> Option<Retained<NSButton>> {
+        let mut actions = self.foot.actions.iter();
+        let is = |button: &&Retained<NSButton>| {
+            button.identifier().is_some_and(|it| it.to_string() == key)
+        };
+        actions.find(is).cloned()
+    }
+
+    pub fn code_window(&self) -> Option<Retained<objc2_app_kit::NSWindow>> {
+        self.code.as_ref()?.contentViewController()?.view().window()
+    }
+
+    pub fn shown_code(&self) -> Option<(String, f64)> {
+        let code = self.code.as_ref().filter(|code| code.isShown())?;
+        link::read_code(code)
     }
 
     /// Where the pointer was when it opened.
@@ -741,6 +776,10 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     });
     panel.focus = focus;
     panel.home = home;
+    let code = picker.new_code(before).map(|(code, at)| {
+        // The button before it is gone.
+        (code.clone(), panel.foot.actions[at].clone())
+    });
     let size = panel.fit(screen, area.map(|area| area.top));
     panel.choices.show(home);
     let chosen = panel.chosen_late(picker);
@@ -756,6 +795,9 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let corner = NSPoint::new(left.round(), (-top - size.height).round());
     panel.frame = Some(frame);
     with(|state| state.picker = Some(panel));
+    if focus == Spot::Link && before.is_some_and(|old| old.edit.is_none()) {
+        enter_link();
+    }
     mark_focus();
     show_held(&held());
     if let Some((key, held)) = chosen {
@@ -767,11 +809,13 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
         window.orderFrontRegardless();
         window.displayIfNeeded();
+        show_code(code, mtm);
         return;
     }
     window.setFrameOrigin(corner);
     if !comes_forward {
         window.displayIfNeeded();
+        show_code(code, mtm);
         return;
     }
     window.orderFrontRegardless();
@@ -838,6 +882,7 @@ fn pointed(at: NSPoint) {
 }
 
 pub fn hide(_: MainThreadMarker) {
+    close_code();
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.frame = None;
@@ -989,7 +1034,7 @@ fn mark_focus() {
         let has_field = panel.shows_field(picker);
         // The field has it, with the cursor where the user put it.
         let control = match focus {
-            Spot::Filter => None,
+            Spot::Filter | Spot::Link => None,
             spot => panel.control(spot),
         };
         let field = panel.search.clone();
@@ -1081,6 +1126,8 @@ enum Meaning {
     Close,
     /// Takes the text out of the field.
     Clear,
+    /// Brings the link back as it was.
+    GiveUp,
     /// Goes into the field.
     Find,
     Move(Step),
@@ -1128,9 +1175,12 @@ fn meaning(pressed: &Pressed<'_>, picker: &Picker) -> Option<Meaning> {
         text,
     } = pressed;
     let shift = held.contains(NSEventModifierFlags::Shift);
-    let in_field = focus == Spot::Filter;
+    let in_field = matches!(focus, Spot::Filter | Spot::Link);
     let is_filtering = picker.is_filtering(focus, text);
     match code {
+        53 if focus == Spot::Link => return Some(Meaning::GiveUp),
+        // The text is a link there, and the arrows go through it.
+        123 | 124 if focus == Spot::Link => return None,
         53 if !text.is_empty() => return Some(Meaning::Clear),
         53 => return Some(Meaning::Close),
         36 | 76 => return Some(Meaning::ChooseFocused),
@@ -1167,8 +1217,17 @@ fn meaning(pressed: &Pressed<'_>, picker: &Picker) -> Option<Meaning> {
         .actions
         .iter()
         .position(|action| action.button.shortcut.as_ref().is_some_and(is_pressed));
-    if let Some(action) = action {
+    // A selected part of the link can be copied.
+    let is_native = |at: usize| {
+        let shortcut = picker.actions[at].button.shortcut.as_ref();
+        focus == Spot::Link && shortcut == Some(&command('c'))
+    };
+    if let Some(action) = action.filter(|at| !is_native(*at)) {
         return Some(Meaning::Action(action));
+    }
+    if focus == Spot::Link {
+        let is_find = picker.filter.is_some() && is_pressed(&command('f'));
+        return is_find.then_some(Meaning::Find);
     }
     // In the field these keys change the text.
     if let Some(waiting) = picker.waiting.as_ref().filter(|_| !in_field) {
@@ -1243,7 +1302,7 @@ fn find(event: &NSEvent) {
     let is_wanted = with(|state| {
         let panel = state.picker.as_ref()?;
         let has_filter = panel.picker()?.filter.is_some();
-        let is_elsewhere = panel.focused() != Spot::Filter;
+        let is_elsewhere = !matches!(panel.focused(), Spot::Filter | Spot::Link);
         let is_text = || is_text(code, typed, plain, held, &panel.typed());
         (has_filter && is_elsewhere && is_text()).then_some(())
     });
@@ -1271,17 +1330,60 @@ fn enter() {
     }
 }
 
+/// Puts the keyboard into the field with the link.
+fn enter_link() {
+    let found = with(|state| {
+        let panel = state.picker.as_mut()?;
+        panel.picker()?.edit.as_ref()?;
+        panel.focus = Spot::Link;
+        Some((panel.window.clone(), panel.link.field.clone()))
+    });
+    let Some((window, field)) = found else { return };
+    window.makeFirstResponder(Some(&field));
+    with(|state| {
+        if let Some(panel) = &state.picker {
+            panel.link.go_to_end();
+        }
+    });
+    mark_focus();
+}
+
+/// Shows the code beside its button.
+fn show_code(code: Option<(Code, Retained<NSButton>)>, mtm: MainThreadMarker) {
+    close_code();
+    let Some((code, button)) = code else { return };
+    let shown = link::show_code(&code, &button, mtm);
+    with(|state| {
+        if let Some(panel) = &mut state.picker {
+            panel.code = Some(shown);
+        }
+    });
+}
+
+/// Takes the code off the screen. Returns whether there was one.
+fn close_code() -> bool {
+    let code = with(|state| state.picker.as_mut()?.code.take());
+    let open = code.filter(|code| code.isShown());
+    if let Some(code) = &open {
+        code.close();
+    }
+    open.is_some()
+}
+
 /// A key was pressed. Returns whether the picker used it.
 fn typed(event: &NSEvent) -> bool {
     let held = event.modifierFlags();
     let characters = first(event.charactersIgnoringModifiers());
     let latin = first(event.charactersByApplyingModifiers(NSEventModifierFlags::Command));
     let code = event.keyCode();
+    if code == 53 && close_code() {
+        return true;
+    }
     let used = with(|state| {
         let panel = state.picker.as_ref()?;
         let picker = panel.picker()?;
         let focus = panel.focused();
-        if focus == Spot::Filter && panel.composes() {
+        if matches!(focus, Spot::Filter | Spot::Link) && panel.composes() {
             return None;
         }
         let text = panel.typed();
@@ -1297,6 +1399,10 @@ fn typed(event: &NSEvent) -> bool {
         let doing = match (meaning, focus) {
             (Meaning::Close, _) => Some(Doing::Close),
             (Meaning::Clear, _) => Some(Doing::Clear),
+            (Meaning::GiveUp, _) => {
+                let edit = picker.edit.as_ref();
+                edit.map(|edit| Doing::Press(edit.cancel.clone()))
+            }
             (Meaning::Find, _) => Some(Doing::Enter),
             (Meaning::Move(step), focus) => {
                 let in_row = panel.choices.in_row();
@@ -1317,7 +1423,7 @@ fn typed(event: &NSEvent) -> bool {
             }
             (Meaning::ChooseFocused, _) if !picker.has_found(&text) => Some(Doing::Wait),
             // The links are checked, and Return opens them.
-            (Meaning::ChooseFocused, Spot::Filter | Spot::Always | Spot::Check(_)) => {
+            (Meaning::ChooseFocused, Spot::Filter | Spot::Link | Spot::Always | Spot::Check(_)) => {
                 press(Spot::Entry(panel.home))
             }
             (Meaning::ChooseFocused | Meaning::UseFocused, spot) => press(spot),
@@ -1357,9 +1463,10 @@ fn typed(event: &NSEvent) -> bool {
 }
 
 fn go(spot: Spot) {
-    if spot == Spot::Filter {
-        enter();
-        return;
+    match spot {
+        Spot::Filter => return enter(),
+        Spot::Link => return enter_link(),
+        _ => {}
     }
     let window = with(|state| {
         let panel = state.picker.as_mut()?;

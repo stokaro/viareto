@@ -8,11 +8,12 @@
 use std::path::PathBuf;
 
 use crate::{
-    Alert, Always, Badge, Button, ButtonLook, ButtonRole, Cell, Check, Choice, Column, Command,
-    Content, Control, Dialog, Entry, FileDialog, FileKind, FileUse, Filter, Form, Group, Held,
-    Icon, Item, Items, Key, KeyName, Layout, Modifier, Page, Picker, PickerAction, PickerEntry,
-    Record, Recorder, Reorder, Room, Row, Search, Section, Sheet, Shortcut, Size, Submenu, Surface,
-    Symbol, Table, TextField, TextKind, Time, Tone, Tray, Waiting, WaitingLink,
+    Alert, Always, Badge, Button, ButtonLook, ButtonRole, Cell, Check, Choice, Code, Column,
+    Command, Content, Control, Dialog, Edit, Entry, FileDialog, FileKind, FileUse, Filter, Form,
+    Group, Held, Icon, Item, Items, Key, KeyName, Layout, Modifier, Page, Picker, PickerAction,
+    PickerEntry, Record, Recorder, Reorder, Room, Row, Search, Section, Sheet, Shortcut, Sign,
+    Size, Submenu, Surface, Symbol, Table, TextField, TextKind, Time, Tone, Tray, Waiting,
+    WaitingLink,
 };
 
 /// The sample of a surface.
@@ -458,6 +459,8 @@ fn picker() -> Picker {
     Picker {
         label: "Open the link in".into(),
         link: Some(link.into()),
+        sign: None,
+        edit: None,
         waiting: None,
         note: None,
         quiet: None,
@@ -494,20 +497,104 @@ fn picker() -> Picker {
         ],
         actions: vec![
             PickerAction {
+                button: Button::new("edit-link", "Edit Link")
+                    .icon(symbol(Symbol::Edit))
+                    .look(ButtonLook::Icon)
+                    .shortcut(command('l')),
+                before: true,
+                share: None,
+            },
+            PickerAction {
+                button: Button::new("code", "Show as QR Code")
+                    .icon(symbol(Symbol::QrCode))
+                    .look(ButtonLook::Icon)
+                    .shortcut(Shortcut::new(
+                        &[Modifier::Command, Modifier::Shift],
+                        KeyName::Character('c'),
+                    )),
+                before: true,
+                share: None,
+            },
+            PickerAction {
                 button: Button::new("copy", "Copy Link")
                     .icon(symbol(Symbol::Copy))
                     .look(ButtonLook::Icon)
                     .shortcut(command('c')),
+                before: false,
                 share: None,
             },
             PickerAction {
                 button: Button::new("share", "Share Link")
                     .icon(symbol(Symbol::Share))
                     .look(ButtonLook::Icon),
+                before: false,
                 share: Some(vec![link.into()]),
             },
         ],
+        code: None,
     }
+}
+
+/// The picker after a press of the button for the code.
+pub fn with_code(turn: u32) -> Picker {
+    const ROWS: [&str; 25] = [
+        "#######.#...#.#...#######",
+        "#.....#...#.##..#.#.....#",
+        "#.###.#..#...####.#.###.#",
+        "#.###.#..##.##..#.#.###.#",
+        "#.###.#..##.....#.#.###.#",
+        "#.....#...##....#.#.....#",
+        "#######.#.#.#.#.#.#######",
+        "........#.#.###..........",
+        "##.##.#..####.#...#.....#",
+        ".###.#...###.###...#####.",
+        "....#.#.#.##...###..##..#",
+        "#...##...##.......#######",
+        "..#...#..#.....##.##....#",
+        "###.##..##.######...#..#.",
+        "#####.#.#.#..#####..#####",
+        "#.#.#..###.....#...#.##.#",
+        "#...###.#.#####.#####.##.",
+        "........#....#..#...#.##.",
+        "#######..#.#....#.#.#...#",
+        "#.....#..#.#.#..#...#..#.",
+        "#.###.#.###.#.#######..#.",
+        "#.###.#.#.##...#.##....##",
+        "#.###.#....#..##.#..#####",
+        "#.....#.#.###..#.#.##.###",
+        "#######.##.##...#....#..#",
+    ];
+    let mut picker = picker();
+    picker.code = Some(Code {
+        turn,
+        beside: "code".into(),
+        side: ROWS.len(),
+        dark: ROWS.concat().chars().map(|sign| sign == '#').collect(),
+        text: "https://links.example/page?id=1".into(),
+    });
+    picker
+}
+
+/// The picker while the user changes a link that is not encrypted.
+pub fn editing(problem: Option<&str>) -> Picker {
+    let mut picker = picker();
+    let link = "http://links.example/page?id=2";
+    picker.link = Some(link.into());
+    picker.sign = Some(Sign {
+        symbol: Symbol::Warning,
+        text: "Not encrypted".into(),
+    });
+    picker.edit = Some(Edit {
+        key: "link".into(),
+        label: "Link".into(),
+        text: match problem {
+            Some(_) => "links example".into(),
+            None => link.into(),
+        },
+        problem: problem.map(str::to_owned),
+        cancel: "edit-link".into(),
+    });
+    picker
 }
 
 /// The picker as a list, for somebody with many profiles.

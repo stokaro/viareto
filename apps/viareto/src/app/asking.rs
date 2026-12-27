@@ -25,6 +25,9 @@ pub struct Asked {
     progress: Progress,
     /// Since which frame the user can see a link.
     shown: Vec<(u64, Serial)>,
+    /// The links that came while the user was changing one. They wait for the
+    /// next question.
+    later: Vec<u64>,
 }
 
 impl Asked {
@@ -33,6 +36,7 @@ impl Asked {
             screen,
             progress,
             shown: Vec::new(),
+            later: Vec::new(),
         };
         asked.note(list);
         asked
@@ -79,8 +83,18 @@ impl<S: Store> App<S> {
             self.answer(question, None);
             return;
         }
-        let before = self.waiting.asked().count();
+        let known: Vec<u64> = self.waiting.asked().map(|link| link.id).collect();
+        let before = known.len();
         self.waiting.add(question, self.calendar.now());
+        // A list would take the field away from under the user's hands.
+        if let Some(asked) = &mut self.asked
+            && asked.progress.edit.is_some()
+        {
+            let new = self.waiting.asked().map(|link| link.id);
+            let new: Vec<u64> = new.filter(|id| !known.contains(id)).collect();
+            self.waiting.put_away_these(&new, true);
+            asked.later.extend(new);
+        }
         if self.leaving {
             return;
         }
@@ -176,6 +190,9 @@ impl<S: Store> App<S> {
 
     /// Shows the links to a user who has asked for them.
     fn show_asking(&mut self) {
+        if let Some(asked) = &mut self.asked {
+            asked.progress.edit = None;
+        }
         if self.each.is_none() && self.asked.is_none() {
             self.open_picker(true);
         } else {
@@ -293,6 +310,7 @@ impl<S: Store> App<S> {
     /// left. The next question is a new window for the user: it appears at
     /// the pointer and starts with its own focus.
     fn go_on(&mut self) {
+        self.bring_later();
         self.asked = None;
         self.effects.push(Effect::Hide(Surface::Picker));
         self.waiting.check_all(true);
@@ -302,18 +320,47 @@ impl<S: Store> App<S> {
         self.draw_tray();
     }
 
+    /// The links that came while the user changed another one are next.
+    fn bring_later(&mut self) {
+        if let Some(asked) = &mut self.asked {
+            let later = std::mem::take(&mut asked.later);
+            self.waiting.put_away_these(&later, false);
+        }
+    }
+
     /// The user closed the picker without an answer.
     pub(super) fn put_picker_away(&mut self) {
-        if self.asked.take().is_none() {
+        if self.asked.is_none() {
             return;
         }
-        self.effects.push(Effect::Hide(Surface::Picker));
         if self.waiting.asked().count() > 1 {
             self.waiting.put_all_away();
         } else {
             self.waiting.take(|link| !link.put_away);
+            self.bring_later();
+        }
+        self.asked = None;
+        self.effects.push(Effect::Hide(Surface::Picker));
+        if self.waiting.asked().next().is_some() {
+            self.open_picker(true);
         }
         self.draw_tray();
+    }
+
+    /// The user changes the link, or wants it back as it was.
+    pub(super) fn edit_link(&mut self, text: Option<String>) {
+        let Some(asked) = &mut self.asked else { return };
+        let problem = |text: &Option<String>| picker::read(text.as_deref()?).err();
+        let had = problem(&asked.progress.edit);
+        asked.progress.edit = text;
+        asked.progress.code = None;
+        let has = problem(&asked.progress.edit);
+        self.draw_picker();
+        // The keyboard stays in the field, so a screen reader hears of it only
+        // this way.
+        if let Some(problem) = has.filter(|has| had.as_ref() != Some(has)) {
+            self.effects.push(Effect::Say(Surface::Picker, problem));
+        }
     }
 
     /// The user looks for a browser by its name.
@@ -352,7 +399,32 @@ impl<S: Store> App<S> {
 
     pub(super) fn picker_used(&mut self, key: &Key, held: &[Modifier], serial: Serial) {
         let Some(asked) = &self.asked else { return };
-        let question = self.waiting.select(|link| asked.counts(link, serial));
+        let mut question = self.waiting.select(|link| asked.counts(link, serial));
+        if key.as_str() == picker::EDIT {
+            let link = match (&asked.progress.edit, question.decisions.as_slice()) {
+                (None, [one]) => Some(one.wanted().to_string()),
+                _ => None,
+            };
+            self.edit_link(link);
+            return;
+        }
+        if let (Some(text), [one]) = (&asked.progress.edit, question.decisions.as_mut_slice()) {
+            match picker::read(text) {
+                Ok(link) => one.edit(link),
+                Err(problem) => {
+                    self.effects.push(Effect::Say(Surface::Picker, problem));
+                    return;
+                }
+            }
+        }
+        if key.as_str() == picker::CODE {
+            if let ([one], Some(asked)) = (question.decisions.as_slice(), &mut self.asked) {
+                let old = asked.progress.code.take();
+                asked.progress.code = picker::code_of(one.wanted(), old.as_ref());
+                self.draw_picker();
+            }
+            return;
+        }
         let wish = picker::wish(&question, key, held, self.platform);
         match wish {
             Some(Wish::Each) => self.open_each(),

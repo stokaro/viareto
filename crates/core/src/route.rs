@@ -128,6 +128,9 @@ pub struct Decision {
     /// The page that waits for the answer.
     #[serde(skip)]
     held: Option<Held>,
+    /// The link as the user has written it in the picker.
+    #[serde(skip)]
+    edited: Option<Link>,
 }
 
 impl Decision {
@@ -158,7 +161,18 @@ impl Decision {
             channel: Channel::Click,
             keys: Availability::unavailable("the link comes from an earlier time"),
             held: None,
+            edited: None,
         }
+    }
+
+    /// Opens this link in place of the one that the picker asked about.
+    pub fn edit(&mut self, link: Link) {
+        self.edited = Some(link).filter(|link| *link != self.link);
+    }
+
+    /// The link that an answer opens.
+    pub fn wanted(&self) -> &Link {
+        self.edited.as_ref().unwrap_or(&self.link)
     }
 
     pub fn source(&self) -> &Source {
@@ -655,6 +669,7 @@ impl Router<'_> {
             channel: request.channel,
             keys: request.keys.clone(),
             held: request.held.clone(),
+            edited: None,
         }
     }
 
@@ -1351,6 +1366,16 @@ impl Router<'_> {
             .map(|mut decision| {
                 let trail = self.trail(decision.request, decision.index);
                 options.background |= decision.options.background;
+                if let Some(after) = decision.edited.take() {
+                    let before = std::mem::replace(&mut decision.link, after.clone());
+                    decision.for_browser = after.clone();
+                    trail.report(|| EventKind::Changed {
+                        stage: Stage::Edit,
+                        before,
+                        after,
+                        how: String::new(),
+                    });
+                }
                 let resolved = resolved.clone().and_then(|resolved| {
                     self.fits(&resolved.destination, &decision.link)?;
                     Ok(resolved)

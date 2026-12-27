@@ -293,6 +293,22 @@ impl Probe {
         with(|state| state.picker.as_ref()?.link())
     }
 
+    /// Clicks a button beside the line of the picker.
+    pub fn click_action(&self, key: &str) -> bool {
+        let button = with(|state| state.picker.as_ref()?.action(key));
+        // SAFETY: no sender is passed.
+        button.is_some_and(|button| unsafe {
+            button.performClick(None);
+            true
+        })
+    }
+
+    /// What a screen reader says for the code beside the picker, and how wide
+    /// its picture is.
+    pub fn code(&self) -> Option<(String, f64)> {
+        with(|state| state.picker.as_ref()?.shown_code())
+    }
+
     /// The label of the entry that the picker marks as the one for Return.
     pub fn marked(&self) -> Option<String> {
         with(|state| state.picker.as_ref()?.choices().marked())
@@ -1061,9 +1077,29 @@ impl Probe {
     /// Draws the picker into a PNG file, the way AppKit draws it into the
     /// window.
     pub fn picture(&self, file: &Path, dark: bool) -> std::io::Result<()> {
+        let panel = with(|state| {
+            let panel = state.picker.as_ref()?;
+            Some(Retained::into_super(Retained::into_super(
+                panel.window.clone(),
+            )))
+        });
+        self.draw(panel, file, dark)
+    }
+
+    /// The same for the code beside the picker.
+    pub fn picture_of_code(&self, file: &Path, dark: bool) -> std::io::Result<()> {
+        let window = with(|state| state.picker.as_ref()?.code_window());
+        self.draw(window, file, dark)
+    }
+
+    fn draw(
+        &self,
+        window: Option<Retained<NSWindow>>,
+        file: &Path,
+        dark: bool,
+    ) -> std::io::Result<()> {
         let missing = || std::io::Error::other("the picker cannot be drawn");
-        let window = with(|state| state.picker.as_ref().map(|panel| panel.window.clone()))
-            .ok_or_else(missing)?;
+        let window = window.ok_or_else(missing)?;
         window.setAppearance(look(dark).as_deref());
         self.wait(Duration::from_millis(50));
         let view: Retained<NSView> = window.contentView().ok_or_else(missing)?;

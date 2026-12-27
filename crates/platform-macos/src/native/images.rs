@@ -40,6 +40,7 @@ const fn name(symbol: Symbol) -> &'static str {
         Symbol::Mode => "briefcase",
         Symbol::Script => "curlybraces",
         Symbol::Link => "link",
+        Symbol::QrCode => "qrcode",
         Symbol::Keyboard => "keyboard",
         Symbol::History => "clock",
         Symbol::Log => "list.bullet.rectangle",

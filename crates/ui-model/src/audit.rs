@@ -208,6 +208,31 @@ impl Audit {
         for held in &picker.held {
             self.label(&held.label, format!("the held key {:?}", held.modifier));
         }
+        if let Some(sign) = &picker.sign {
+            self.label(&sign.text, "the sign at the link");
+        }
+        if let Some(edit) = &picker.edit {
+            self.label(&edit.label, "the field with the link");
+            let mut actions = picker.actions.iter();
+            if !actions.any(|action| action.button.key == edit.cancel) {
+                self.found(Problem::NotThere {
+                    at: edit.key.clone(),
+                    key: edit.cancel.clone(),
+                });
+            }
+        }
+        for action in &picker.actions {
+            self.label(
+                &action.button.label,
+                format!("the action {}", action.button.key),
+            );
+        }
+        if let Some(code) = &picker.code {
+            self.label(&code.text, "the code");
+            self.known(&"code".into(), &Some(code.beside.clone()), |key| {
+                picker.actions.iter().any(|it| it.button.key == *key)
+            });
+        }
     }
 
     fn sections(&mut self, sections: &[Section]) {
