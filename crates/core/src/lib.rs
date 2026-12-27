@@ -41,6 +41,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod sync;
 pub mod target;
+pub mod text;
 pub mod trial;
 pub mod waiting;
 pub mod went;

@@ -47,6 +47,7 @@ After a change of a skill run `cargo xtask skills-sync`, which writes the entry 
 | Crate boundaries, ports or the license of a crate | [docs/architecture.md](docs/architecture.md) and `xtask/src/layers.rs` |
 | A dependency is added, updated or removed | `cargo xtask notices-sync`, see [licenses/README.md](licenses/README.md) |
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
+| A text of the interface | The files in `crates/core/messages`, see [docs/translation.md](docs/translation.md) |
 | A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
 | The modes, their schedule or the order in which they count | [docs/modes.md](docs/modes.md) |

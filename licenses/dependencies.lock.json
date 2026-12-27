@@ -1,25 +1,27 @@
 {
   "files": {
-    "Cargo.lock": "b48a175058cec77b09272719c31b1396ebe2447d478c313e84a377c5a57190c2",
-    "Cargo.toml": "2106bfb44164802ac48014f9f1acc3a9545bad573fb82c7150d57e66b0bd5ad0",
+    "Cargo.lock": "62d5169f419e088bf6510d35b247956df0ca7931c6b126e0f96e74f940eef652",
+    "Cargo.toml": "1b156b3ce660379ecd84db150540eff1a243c63c1b4976ec981119b207cb25e8",
     "about.toml": "73aa010acf94be3bf0c1e829fe9e7f5752db789a2d435a8bbc456a33bca84fd1",
     "apps/viareto-cli/Cargo.toml": "84b65b886db9cfc90a9fe02991da6cc42a9dae36b6d271c7830d65b21a256bfe",
     "apps/viareto/Cargo.toml": "7e98d69d09320be9be5cfcfe25c8f35918050707e3393d4b7b971e3d41845346",
-    "crates/core/Cargo.toml": "fbf898bbc99571f2ae00a530e1719ef08555d02434810eb638476ab55ad559bb",
+    "crates/core/Cargo.toml": "165667aedea28e178d5127667137bcf51ab040d69bc21f6fb00c3633f3713c01",
     "crates/platform-linux/Cargo.toml": "e9f1bdaca2be1131f4d28a1ac8dddef892d52bd35770746167db12fafe9cb680",
     "crates/platform-macos/Cargo.toml": "47901f6600f1e9486c593a08fc558866d75cbd6ac9d94a40173029b8d954d054",
     "crates/platform-windows/Cargo.toml": "bfb87284e833d44c83c7d32e6d608e8493ce41ac504aa1b67f226facd8f89c0f",
     "crates/script/Cargo.toml": "faaa4df9b5616d9148ea16903cd72e7fd9d2d32125c0dc152eefb534c16a3f22",
     "crates/system/Cargo.toml": "59afb819014edc9b79e9533fe51689398112c5379393243bd6078384a0f71a1b",
     "crates/ui-model/Cargo.toml": "bd4c9ef1a65212f93faacbb4e989bfc02927b0619617da706a9c5802022e4d0e",
-    "licenses/dependencies.md": "6f224a0e1b0dce5aa2669576a2e83e666efeaca9ba88819617e393c1c3df3132",
-    "licenses/upstream.json": "903b4c512b92a2fe7453254a079c2f108d00eda36699bfc0e021dca8d04ab03a",
+    "licenses/dependencies.md": "04663a22c007dbe7842a9a4215d677a8bc171b48c1f8049af8e34c5f3da3afb2",
+    "licenses/upstream.json": "9e8b7a53213dc6958358624370246484800b62fa9fd6abb609fd2353c9736940",
+    "licenses/upstream/fluent-langneg-MIT.txt": "016fcc02048817d628b04b140c54db290fd9d29a5e8a55b77871194e810716ac",
+    "licenses/upstream/intl_pluralrules-MIT.txt": "8ea6b845a6be2dc09d634f0276e16f41f083447ae38b0828edb011f3e4db7a71",
     "licenses/upstream/objc2-LICENSE.md": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
     "licenses/upstream/objc2-MIT.txt": "016d1d1f152643e1e16636ea63abd25ac0f83ea45730e43aa0afb2cd66335959",
     "licenses/upstream/qrcodegen-MIT.txt": "f923540aad0c2c36a00895a141eedd086868282775a377e2f060cf9d2bf5b3df",
     "licenses/upstream/rquickjs-MIT.txt": "976ad3d07927343ab99b31510625acba89eac8e0e517c712925620ddeda91b70",
     "release/targets.json": "fbfcd3241037f8d2a9bbf2005a07c699f4574fea55d6fc837984dee5e12f8cb2",
-    "xtask/Cargo.toml": "d5265c5dd6698847a92eab39d09ce7c03057a8a35d9e1e21a55765690f907527"
+    "xtask/Cargo.toml": "c7b26faf53f21e755786d6c728fc89df708f7390e039191692ea271f6a2e16b0"
   },
   "generator": "cargo-about 0.9.3"
 }

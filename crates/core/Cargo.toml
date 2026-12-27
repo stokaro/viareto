@@ -13,6 +13,7 @@ fakes = []
 
 [dependencies]
 base64.workspace = true
+fluent-bundle.workspace = true
 idna.workspace = true
 percent-encoding.workspace = true
 qrcodegen.workspace = true

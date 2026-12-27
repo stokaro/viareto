@@ -2,6 +2,7 @@
 //! [`viareto_core::managed`].
 
 use viareto_core::managed::Permission;
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_core::shortcuts::Command;
 use viareto_ui_model::{Control, Key, Row, Section};
@@ -10,7 +11,7 @@ use super::{options, services, shortcuts};
 
 /// The sentence beside everything that the user cannot change.
 pub fn sentence(by: &str) -> String {
-    format!("Managed by {by}.")
+    say!("managed-by", name = by)
 }
 
 /// The option in the settings file that a row changes. The rows of a

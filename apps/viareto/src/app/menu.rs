@@ -1,10 +1,12 @@
 //! The menu of the menu bar or tray item, described from the settings and
 //! from what the system has.
 
+use viareto_core::PRODUCT_NAME;
 use viareto_core::catalog::is_built;
 use viareto_core::choice::{self, Choice};
 use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
+use viareto_core::say;
 use viareto_core::settings::{Settings, TrayIcon};
 use viareto_core::target::{Target, Way};
 use viareto_core::waiting::List;
@@ -44,11 +46,11 @@ const fn command(platform: Platform) -> Modifier {
 }
 
 /// As the entries of a menu are written.
-const fn title(way: Way) -> &'static str {
+fn title(way: Way) -> String {
     match way {
-        Way::Running => "Running Browser",
-        Way::LastUsed => "Browser Used Last",
-        Way::Shortlist => "Ask with a Short List",
+        Way::Running => say!("menu-running"),
+        Way::LastUsed => say!("menu-last-used"),
+        Way::Shortlist => say!("menu-shortlist"),
     }
 }
 
@@ -93,20 +95,15 @@ pub fn describe(
     let mut entries: Vec<Entry> = Vec::new();
     if seen.standing.is_viareto() == Some(false) {
         entries.push(
-            Command::new(BECOME_DEFAULT, "Make Viareto the Default Browser…")
+            Command::new(BECOME_DEFAULT, say!("menu-become-default"))
                 .icon(Icon::Symbol(Symbol::Warning))
                 .tone(Tone::Warning)
                 .into(),
         );
     }
     if messages > 0 {
-        let label = if messages == 1 {
-            "Show 1 Message…".to_owned()
-        } else {
-            format!("Show {messages} Messages…")
-        };
         entries.push(
-            Command::new(MESSAGES, label)
+            Command::new(MESSAGES, say!("menu-messages", count = messages))
                 .icon(Icon::Symbol(Symbol::Info))
                 .into(),
         );
@@ -114,12 +111,8 @@ pub fn describe(
     // A single question that the user has asked for is on the screen anyway.
     let shows_waiting = waiting.len() > 1 || reminds;
     if shows_waiting {
-        let label = match waiting.len() {
-            1 => "Show 1 Waiting Link…".to_owned(),
-            count => format!("Show {count} Waiting Links…"),
-        };
         entries.push(
-            Command::new(WAITING, label)
+            Command::new(WAITING, say!("menu-waiting", count = waiting.len()))
                 .icon(Icon::Symbol(Symbol::Ask))
                 .into(),
         );
@@ -128,7 +121,7 @@ pub fn describe(
         entries.push(Entry::Separator);
     }
 
-    entries.push(Entry::Heading("Open Links In".into()));
+    entries.push(Entry::Heading(say!("menu-open-links-in")));
     // The organization has chosen the browser, and the others can only start.
     let locked_by = settings
         .managed_by()
@@ -149,7 +142,7 @@ pub fn describe(
             .enabled(locked_by.is_none())
             .checked(checked);
         if seen.keys_unknown.is_none() {
-            entry = entry.alternate(Modifier::Alt, format!("Start {}", choice.name));
+            entry = entry.alternate(Modifier::Alt, say!("menu-start", browser = &choice.name));
         }
         entry.shortcut = digit.map(shortcut);
         entries.push(entry.into());
@@ -162,7 +155,7 @@ pub fn describe(
         entries.push(entry.checked(true).into());
     }
     entries.push(
-        Command::new(ASK, "Ask Every Time")
+        Command::new(ASK, say!("menu-ask"))
             .icon(Icon::Symbol(Symbol::Ask))
             .enabled(locked_by.is_none())
             .checked(asks)
@@ -181,7 +174,7 @@ pub fn describe(
                 .into()
         };
         entries.push(Entry::Submenu(Submenu {
-            label: "Start a Browser".into(),
+            label: say!("menu-start-browser"),
             icon: None,
             enabled: true,
             entries: choices.iter().map(start).collect(),
@@ -191,7 +184,7 @@ pub fn describe(
     entries.push(Entry::Separator);
     if is_built("clipboard.open", platform) {
         entries.push(
-            Command::new(OPEN_COPIED, "Open Copied Link")
+            Command::new(OPEN_COPIED, say!("menu-open-copied"))
                 .shortcut(shortcut('v'))
                 .into(),
         );
@@ -199,17 +192,17 @@ pub fn describe(
     if is_built("routing.notices", platform) {
         entries.extend(went::recent(trace, settings, platform));
     }
-    entries.push(Command::new(HISTORY, "History").into());
-    entries.push(Command::new(LOG, "Log").into());
+    entries.push(Command::new(HISTORY, say!("menu-history")).into());
+    entries.push(Command::new(LOG, say!("menu-log")).into());
     entries.push(
-        Command::new(SETTINGS, "Settings…")
+        Command::new(SETTINGS, say!("menu-settings"))
             .shortcut(shortcut(','))
             .into(),
     );
-    entries.push(Command::new(FEEDBACK, "Send Feedback…").into());
+    entries.push(Command::new(FEEDBACK, say!("menu-feedback")).into());
     entries.push(Entry::Separator);
     entries.push(
-        Command::new(QUIT, "Quit Viareto")
+        Command::new(QUIT, say!("menu-quit"))
             .shortcut(shortcut('q'))
             .into(),
     );
@@ -223,15 +216,12 @@ pub fn describe(
         }
         (TrayIcon::Filled, _) => Icon::Viareto("tray-filled".into()),
     };
-    let mut label = format!("Viareto{}", modes::label(settings, seen, &now, moment));
+    let mut label = PRODUCT_NAME.to_owned() + &modes::label(settings, seen, &now, moment);
     if is_lost {
-        label.push_str(", not the default browser");
+        label.push_str(&say!("menu-icon-lost"));
     }
     if shows_waiting {
-        label.push_str(&match waiting.len() {
-            1 => ", 1 link is waiting".to_owned(),
-            count => format!(", {count} links are waiting"),
-        });
+        label.push_str(&say!("menu-icon-waiting", count = waiting.len()));
     }
     Tray {
         icon,
