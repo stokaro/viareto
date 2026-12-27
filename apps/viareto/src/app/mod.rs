@@ -1280,6 +1280,10 @@ impl<S: Store> App<S> {
             }
             options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
             options::Wish::AskForTitles => self.start(Job::AskForTitles),
+            options::Wish::UseMenus => {
+                let apps = self.apps();
+                self.start(Job::UseMenus { apps });
+            }
             options::Wish::Mode(wish) => self.mode_used(wish),
             options::Wish::Welcome => self.open_welcome(),
             options::Wish::EditRule(id) => self.open_editor(id.as_deref()),

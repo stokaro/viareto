@@ -39,11 +39,13 @@ flowchart TD
   F -->|yes| O[Give Safari the link]
   N -->|no| D[Open the link in Safari the ordinary way, and tell]
   F -->|no| D
-  O --> C{Is the page in that window?}
-  C -->|no| T[Tell. The link is not opened again]
 ```
 
 Safari puts a link from another app into its main window, also when that is a private one. So Viareto first makes sure that the right window is the main one, and then opens the link as any app does. Writing the link into the address field works too, but once in 141 tries the field said that it had taken the link, and no page came.
+
+The front window is also where Safari puts the links that name no profile. The first trial of the application showed them in the private window of the link before. So when a private window that Viareto has opened is in front, an ordinary one comes to the front first.
+
+Nothing is checked after the link is given away. Whatever the answer was, the link could not be opened a second time.
 
 ## What was tried
 

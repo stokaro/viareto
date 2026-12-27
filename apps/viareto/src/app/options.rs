@@ -13,7 +13,7 @@ use viareto_core::feature::Platform;
 use viareto_core::import::Tool;
 use viareto_core::links::expand::ShortHost;
 use viareto_core::managed::Permission;
-use viareto_core::ports::{App, AtLogin};
+use viareto_core::ports::{App, AtLogin, TitleAccess};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::Import;
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
@@ -69,6 +69,7 @@ const EXPAND_HOSTS: &str = "expand-hosts";
 const EXTENSION: &str = "answer-extension";
 const FOR_EXTENSION: &str = "for-extension";
 const FORGET_MISSING: &str = "forget-missing";
+const USE_MENUS: &str = "use-menus";
 const OPEN_PERMISSIONS: &str = "open-permissions";
 const ADD_HOST: &str = "add-host";
 /// In the menu of a browser.
@@ -378,6 +379,8 @@ pub enum Wish {
     OpenPermissions,
     /// Lets the system ask whether Viareto may read the titles of windows.
     AskForTitles,
+    /// Uses the menu of Safari, where its profiles are.
+    UseMenus,
     /// Shows the window of the first start.
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
@@ -1132,6 +1135,7 @@ impl Window {
             Some(Fix::StartAtLogin) => return Wish::StartAtLogin(true),
             Some(Fix::OpenPermissions) => return Wish::OpenPermissions,
             Some(Fix::AllowTitles) => return Wish::AskForTitles,
+            Some(Fix::AllowMenus) => return Wish::UseMenus,
             Some(Fix::ChooseBrowser) => return self.turn_to(BROWSERS),
             Some(Fix::ShowRules) => return self.turn_to(RULES),
             Some(Fix::ClipboardOptions) => return self.turn_to(LINKS),
@@ -1154,6 +1158,7 @@ impl Window {
                 }
             }
             OPEN_PERMISSIONS => return Wish::OpenPermissions,
+            USE_MENUS => return Wish::UseMenus,
             WELCOME => return Wish::Welcome,
             CHECK_AGAIN => {
                 self.diagnostics.wait();
@@ -1751,6 +1756,8 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
     let why = |browsers: &[&Browser]| {
         let reasons: Vec<String> = browsers
             .iter()
+            // It has a row of its own.
+            .filter(|browser| menu(browser, seen).is_none())
             .filter_map(|browser| choice::why_no_profiles(browser))
             .collect();
         reasons.join(" ")
@@ -1777,6 +1784,7 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
             control,
         ));
     }
+    rows.extend(seen.browsers.iter().find_map(|browser| menu(browser, seen)));
     let text = why(&others);
     if !text.is_empty() {
         rows.push(note(
@@ -1787,6 +1795,55 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
         ));
     }
     rows
+}
+
+/// Says how the profiles of a browser get into the list that has them only in
+/// its menu, which is Safari.
+fn menu(browser: &Browser, seen: &Seen) -> Option<Row> {
+    let name = &browser.name;
+    let page = match seen.titles {
+        TitleAccess::Asks(page) => Some(page),
+        TitleAccess::Open | TitleAccess::Never(_) => None,
+    };
+    let (tone, text, button) = match browser.profiles_unknown? {
+        ProfilesUnknown::MenuUnused => (
+            Tone::Info,
+            format!(
+                "Links can open there through the menu of {name}.{} A new version of {name} can \
+                 change its menu. Then the links open in {name} without the profile, and Viareto \
+                 says so.",
+                page.map_or_else(String::new, |page| format!(
+                    " macOS asks you before Viareto may use it, and names the permission “{page}”."
+                )),
+            ),
+            Button::new(USE_MENUS, format!("Use the Menu of {name}…")),
+        ),
+        ProfilesUnknown::MenuNotPermitted => (
+            Tone::Warning,
+            format!(
+                "macOS does not let Viareto use the menu of {name}.{}",
+                page.map_or_else(String::new, |page| format!(
+                    " Allow it in System Settings, under “Privacy & Security” and “{page}”."
+                )),
+            ),
+            Button::new(USE_MENUS, "Allow…"),
+        ),
+        ProfilesUnknown::MenuNotSeen => (
+            Tone::Info,
+            format!(
+                "Viareto reads the names of the profiles from the menu of {name}. Open {name}."
+            ),
+            Button::new(USE_MENUS, "Look Again"),
+        ),
+        ProfilesUnknown::NotPermitted | ProfilesUnknown::Unreadable => return None,
+    };
+    let control = Control::Note {
+        tone,
+        text,
+        buttons: vec![button],
+    };
+    let label = format!("Profiles and private windows of {name}");
+    Some(Row::new("menu-profiles", label, control))
 }
 
 /// Says how the containers of Firefox get into the list. Nearly every Firefox

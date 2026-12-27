@@ -20,7 +20,7 @@ use crate::link::Link;
 use crate::request::{Keys, Source};
 use crate::target::{
     AppId, AutomationTarget, Browser, Capabilities, Container, Family, OpenOptions, Profile,
-    ProfileId, Workspace, Workspaces,
+    ProfileId, ProfilesUnknown, Workspace, Workspaces,
 };
 use crate::trial::{Receipt, Trial};
 
@@ -126,6 +126,10 @@ pub struct FakeSystem {
     pub shortcuts: RefCell<Availability<Vec<String>>>,
     /// How often the permissions were opened in the system's settings.
     pub permissions: Cell<usize>,
+    /// What Safari has in its menu, and whether the system lets Viareto look.
+    pub menu: RefCell<(Vec<Profile>, bool)>,
+    /// The menu of Safari does not answer a link.
+    pub no_menu: Cell<bool>,
     pub locked: RefCell<Availability<bool>>,
     pub running: RefCell<Availability<Vec<AppId>>>,
     /// The last one first.
@@ -191,6 +195,8 @@ impl Default for FakeSystem {
             automations: RefCell::default(),
             shortcuts: RefCell::new(Availability::unavailable("a program is typed")),
             permissions: Cell::default(),
+            menu: RefCell::default(),
+            no_menu: Cell::default(),
             locked: RefCell::new(Availability::Available(false)),
             running: RefCell::new(Availability::Available(Vec::new())),
             last_used: RefCell::new(Availability::Available(Vec::new())),
@@ -302,6 +308,23 @@ impl Catalog for FakeSystem {
         self.permissions.set(self.permissions.get() + 1);
         Ok(())
     }
+
+    fn use_menus(&self) -> Result<(), PortError> {
+        let (profiles, is_allowed) = self.menu.borrow().clone();
+        let mut browsers = self.browsers.borrow_mut();
+        for safari in browsers
+            .iter_mut()
+            .filter(|browser| browser.family == Family::Safari)
+        {
+            safari.capabilities.profiles = true;
+            safari.capabilities.private_window = is_allowed;
+            safari.profiles_unknown = (!is_allowed).then_some(ProfilesUnknown::MenuNotPermitted);
+            if is_allowed {
+                safari.profiles.clone_from(&profiles);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Launcher for FakeSystem {
@@ -311,6 +334,10 @@ impl Launcher for FakeSystem {
         }
         if self.no_containers.get() && place.in_container().is_some() {
             return Err(PortError::new("nobody answered").into());
+        }
+        let is_plain = matches!(place, Place::Browser { profile: None, .. });
+        if self.no_menu.get() && !is_plain && place.app_id().as_str() == "safari" {
+            return Err(PortError::new("its menu does not answer").into());
         }
         let limit = self
             .breaks_after

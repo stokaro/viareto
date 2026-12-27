@@ -2806,6 +2806,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-core-services",
  "objc2-service-management",
+ "percent-encoding",
  "plist",
  "rusqlite",
  "rustix",
