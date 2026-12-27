@@ -20,6 +20,7 @@ export class Firefox {
       "browser.aboutwelcome.enabled": false,
       "datareporting.policy.dataSubmissionEnabled": false,
       "dom.security.https_first": false,
+      "dom.security.https_only_mode": false,
       "dom.disable_open_during_load": false,
       "dom.serviceWorkers.testing.enabled": true,
     };

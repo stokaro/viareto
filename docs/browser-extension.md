@@ -97,7 +97,7 @@ The containers are then in the list of browsers at the next look. Without these 
 - **A container that is gone**, or an extension that does not answer within 15 seconds, or a minute when Firefox has to start: the link opens in the profile without naming a container, and a message says so.
 - **Without a container** Firefox decides. It opens a link from outside in the container where the most tabs of the same site are. `browser.link.force_default_user_context_id_for_external_opens` in `about:config` turns that off.
 - **A click on a page** in a container stays in its tab when the rule names this container. The place "Firefox" counts as any of them.
-- **Other browsers.** Firefox and the browsers made from it have containers. The extension was tried in Firefox only.
+- **Browsers made from Firefox** have containers too. On Linux, LibreWolf 162 and Floorp 12.21 passed the same run as Firefox, and in Zen 1.28b each step was tried on its own. Zen begins without containers.
 
 ## Asking for every link of the extension
 
@@ -126,6 +126,7 @@ node --test 'extensions/browser/tests/*.test.js'   # its parts, with Node 22 or 
 cargo build -p viareto-cli                         # and the whole extension in a real browser, on Linux
 node extensions/browser/tests/ways/run.mjs chromium /usr/bin/chromium target/debug/viareto-cli
 node extensions/browser/tests/ways/run.mjs firefox /usr/bin/firefox target/debug/viareto-cli
+node extensions/browser/tests/ways/run.mjs firefox /usr/bin/librewolf target/debug/viareto-cli librewolf .librewolf
 cargo xtask extension                              # target/extension/viareto-{chromium,firefox}-VERSION.zip
 ```
 
