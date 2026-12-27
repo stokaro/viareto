@@ -1585,7 +1585,7 @@ impl<S: Store> App<S> {
         if owner == Owner::Rule
             && let Some((editor, _)) = &self.editor
         {
-            settings.rules = vec![editor.opener(&self.seen)];
+            settings.rules = editor.opener(&self.seen).into_iter().collect();
         }
         self.route_with(own_arrival(link), settings);
     }

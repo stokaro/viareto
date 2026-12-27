@@ -243,7 +243,7 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 
 | Command | Prints | `--json` |
 | --- | --- | --- |
-| `open LINK...` | Where each link opened | `opened` with `link` as it was given, `opened` as the browser got it, `target` and `name`; `asked`, the links that wait in the picker; `not_opened`; `messages` |
+| `open LINK...` | Where each link opened | `opened` with `link` as it was given, `opened` as the browser got it, `target` and `name`; `closed`, the links that a rule [kept from opening](rules.md#links-that-do-not-open), each with `link` and `deed`, which is `dropped` or `copied`; `asked`, the links that wait in the picker; `not_opened`, those that should have opened; `messages` |
 | `start` | What was started | `started`, the identity of the browser or app, and `name` |
 | `route LINK...` | Where each link would go, what changed it and why | `decisions`, one per link in the order given, and `events` |
 | `clean LINK...` | The cleaned links, one per line | `links` with `link`, `cleaned` and `removed` |
@@ -261,17 +261,17 @@ The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.
 | `rules test LINK` | The rule that matches, and why each one before it does not. `--source`, `--keys`, `--channel`, `--window-title` and `--mode` say what is known about the click | `matched`, `tested`, `rules` |
 | `rules check` | The rules that are switched on and [do not do what they should](rules.md#rules-that-do-not-do-what-they-should). The exit status is 1 when no link can match a rule | `checked`, the number of rules, and `findings`, each with `rule`, `number`, `name`, `check` and `text`. `matcher` has the `index` and the `value`, and `in_exceptions` when it is one of the exceptions, `other` the rule that comes first, and `fix` an `id`: `use-text` with `text`, or `move-above` with `rule`. `destinations_unknown` is there when the browsers could not be listed |
 | `rules export` | A [rules file](rules.md#rules-in-a-file) | The same. With `--to`, `file` |
-| `rules import FILE` | How many rules were added | `added`, `there_already`, `refused` with `name` and `why`, `added_modes` with the names, `automations_to_confirm`, `of_another_version`, `platform` |
+| `rules import FILE` | How many rules were added | `added`, `there_already`, `refused` with `name` and `why`, `added_modes` with the names, `automations_to_confirm`, the rules that wait until the user has allowed an automation or launch arguments, `of_another_version`, `platform` |
 | `import [FILE...]` | What came from [another link router](import.md). `--from` names it: `finicky`, `browsers` or `browser-picker`. With `--dry-run` nothing changes | `from`, `platform`, `dry_run`, `added`, `there_already`, `rules`, each with the `rule` as in the settings and `notes`; `refused` with `name` and `why`; `remarks` about the whole file; `primary` with `target`, `name` and `taken`, or `null`; `list`, the browsers in the order of the other router |
 | `settings export` | A [settings file](settings.md#moving-settings) | The same. With `--to`, `file` |
-| `settings import FILE` | What came with the file | `rules`, `automations_to_confirm`, `platform` |
+| `settings import FILE` | What came with the file | `rules`, `automations_to_confirm` as above, with the browsers that have launch arguments, `platform` |
 | `settings reset` | What was deleted | `deleted` |
 | `context FILE` | What an [automation](automation.md) got to know about a link. `-` reads it from the standard input | The fields of the file |
 | `completions SHELL` | A script for bash, zsh, fish or PowerShell | `shell` and `script` |
 | `features` | See below | `features` and `beyond` |
 | `doctor [--test-link]` | See below | `platform`, the totals in `features`, and `checks` |
 
-`open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.
+`open` sends links the way of a click, on the channel `command-line`, and writes the history. `--app`, `--profile`, `--private` and `--prompt` take the place of the rules, like the parameters of the [`viareto:` scheme](url-scheme.md). A link that opens in another place than the one that was named is a failure, although it is open. A link that a rule keeps closed is a success. When a rule wants the picker and the application does not run, the link opens in the primary browser with a message.
 
 `features` prints the [feature ledger](parity.md). Its JSON has the records of the reference in `features`, each with the behavior of the `reference`, and what Viareto does [beyond it](parity.md#beyond-the-reference) in `beyond`, with a `behavior`.
 

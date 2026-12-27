@@ -10,7 +10,9 @@ Viareto reads the settings of [Finicky](https://github.com/johnste/finicky), [Br
 
 The user sees everything before it is added: the new rules, what is different in Viareto, and what stays behind, each with a reason. New rules go to the end of the list, and no rule is replaced. The other router and its files stay as they are.
 
-A browser is found by its identity, its name or its program, also when the file comes from another system: `/usr/bin/google-chrome-stable` in a file from Linux is the Chrome of a Mac. A profile is found by its folder or its name. A rule whose browser or profile is not here is added switched off, and so is one that passes arguments to the browser. The exceptions are the arguments that Viareto has a setting for: a new window, a private window and a profile of a Chromium browser.
+A browser is found by its identity, its name or its program, also when the file comes from another system: `/usr/bin/google-chrome-stable` in a file from Linux is the Chrome of a Mac. A profile is found by its folder or its name. A rule whose browser or profile is not here is added switched off.
+
+A rule that passes arguments to its browser is added switched off too, because an argument can make a browser run a program. The user reads them in the editor and [allows them](rules.md#app-windows-and-launch-arguments). The exceptions are the arguments that Viareto has a setting for: a new window, an app window, a private window and a profile of a Chromium browser. Safari takes no arguments, and the report says so.
 
 No file is run. A configuration of Finicky is a program, and Viareto reads the texts, lists, objects and regular expressions in it, constants with such values, and the calls of `finicky.matchHostnames`. A function stays behind, with its lines.
 
@@ -49,9 +51,9 @@ The patterns of Finicky and Browsers were compared with the answers of their own
 
 ## What stays behind
 
-- **Finicky.** Functions, the browser as well as the condition. `rewrite`, because it changes links; a [script](scripts.md) does that in Viareto. A rule that opens nothing, because Viareto never drops a link. The options.
+- **Finicky.** Functions, the browser as well as the condition. `rewrite`, because it changes links; a [script](scripts.md) does that in Viareto. An argument of a browser that is code. The options.
 - **Browsers.** The look of its window.
-- **Browser Picker.** Rules that do nothing, keys and the look of its window. It takes the rule with the longest match, so Viareto gets the rules in this order: those for one app first, then by the length of the pattern. A regular expression has no fixed length, and the report asks to check the order. A rule for an app names the program, such as `ms-teams.exe`. An app from the Microsoft Store has another identity, and the user has to choose it again.
+- **Browser Picker.** Keys and the look of its window. It takes the rule with the longest match, so Viareto gets the rules in this order: those for one app first, then by the length of the pattern. A regular expression has no fixed length, and the report asks to check the order. A rule for an app names the program, such as `ms-teams.exe`. An app from the Microsoft Store has another identity, and the user has to choose it again.
 
 A rule for a container of Firefox is taken over when Viareto [can open containers](browser-extension.md#the-containers-of-firefox) there. Otherwise it is switched off, and the report names the container.
 

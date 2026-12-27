@@ -628,7 +628,7 @@ impl Router<'_> {
         {
             chosen.destination = Destination::Handler;
         }
-        self.drop_options(&chosen.destination, &mut chosen.options, trail);
+        self.settle_options(&chosen.destination, &mut chosen.options, trail);
         trail.report(|| EventKind::Decided {
             link: link.clone(),
             to: chosen.destination.target(),
@@ -1213,8 +1213,14 @@ impl Router<'_> {
         (at < usable.len()).then(|| usable.swap_remove(at))
     }
 
-    /// Takes away what the destination cannot do, and says so.
-    fn drop_options(&self, destination: &Destination, options: &mut OpenOptions, trail: Trail<'_>) {
+    /// Takes away what the destination cannot do, and says so. Adds the
+    /// arguments of the browser itself.
+    fn settle_options(
+        &self,
+        destination: &Destination,
+        options: &mut OpenOptions,
+        trail: Trail<'_>,
+    ) {
         let takes = match destination {
             Destination::Place { place } => place.takes(),
             Destination::Automation { .. } => Takes {
@@ -1248,16 +1254,16 @@ impl Router<'_> {
         if !has_arguments {
             options.arguments = Vec::new();
         }
+        if let Destination::Place { place } = destination {
+            options.arguments.splice(..0, self.arguments_of(place));
+        }
     }
 
-    /// The options with the arguments that the user has given this place.
-    fn with_own_arguments(&self, place: &Place, options: &OpenOptions) -> OpenOptions {
-        let mut options = options.clone();
+    /// The arguments that the user has given this place for every start.
+    fn arguments_of(&self, place: &Place) -> Vec<String> {
         let own = self.settings.launch_of(&place.target());
-        if let Some(own) = own.filter(|_| place.takes().arguments) {
-            options.arguments.splice(..0, own.allowed().iter().cloned());
-        }
-        options
+        let own = own.filter(|_| place.takes().arguments);
+        own.map_or_else(Vec::new, |own| own.allowed().to_vec())
     }
 
     /// Starts the primary browser without a link. While that is the picker or
@@ -1286,11 +1292,11 @@ impl Router<'_> {
 
     /// Starts a browser, a profile, a private window or an app without a link.
     pub fn start_in(&self, place: Place) -> Result<Place, String> {
-        match self
-            .ports
-            .launcher
-            .open(&place, &[], &OpenOptions::default())
-        {
+        let options = OpenOptions {
+            arguments: self.arguments_of(&place),
+            ..OpenOptions::default()
+        };
+        match self.ports.launcher.open(&place, &[], &options) {
             Ok(()) => Ok(place),
             Err(failure) => Err(format!("{} did not start: {}", place.name(), failure.error)),
         }
@@ -1388,7 +1394,7 @@ impl Router<'_> {
                 }
                 decision.by = Reason::Chosen;
                 decision.options = options.clone();
-                self.drop_options(&decision.destination, &mut decision.options, trail);
+                self.settle_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
                     link: decision.link.clone(),
                     to: decision.destination.target(),
@@ -1425,7 +1431,7 @@ impl Router<'_> {
                 let (from, error) = (picker.clone(), WHY.to_owned());
                 decision.redirect(destination, Reason::Fallback { from, error });
                 let trail = self.trail(decision.request, decision.index);
-                self.drop_options(&decision.destination, &mut decision.options, trail);
+                self.settle_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
                     link: decision.link.clone(),
                     to: decision.destination.target(),
@@ -1490,10 +1496,7 @@ impl Router<'_> {
         let links: Vec<Link> = group.iter().map(|decision| decision.link.clone()).collect();
         let name = first.destination.name();
         let result = match &first.destination {
-            Destination::Place { place } => {
-                let options = self.with_own_arguments(place, &first.options);
-                self.ports.launcher.open(place, &links, &options)
-            }
+            Destination::Place { place } => self.ports.launcher.open(place, &links, &first.options),
             Destination::Nothing => {
                 self.drop_links(group, report);
                 return;
@@ -1592,7 +1595,7 @@ impl Router<'_> {
                 decision.problem = Some(problem.clone());
                 decision.fell_back = is_last;
                 let trail = self.trail(decision.request, decision.index);
-                self.drop_options(&decision.destination, &mut decision.options, trail);
+                self.settle_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
                     link: decision.link.clone(),
                     to: decision.destination.target(),

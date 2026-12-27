@@ -1688,3 +1688,118 @@ fn the_welcome_window_offers_the_rules_of_another_router() {
     let primary = bench.app.settings().primary.clone().unwrap();
     assert!(primary.is_same(&Target::profile("chrome", "Profile 1")));
 }
+
+#[test]
+fn a_rule_keeps_links_closed_or_copies_them() {
+    let mut bench = Bench::rules(vec![rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        Target::browser("chrome"),
+    )]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    bench.edit("launch-arguments", typed("--mute-audio"));
+    for (choice, target, name) in [
+        ("nothing", Target::Nothing, "Do not open"),
+        ("copy", Target::Copy, "Copy the link"),
+    ] {
+        bench.edit("target", chosen(choice));
+        let Control::Choice { chosen, options } = &bench.field("target").control else {
+            panic!("the destination is a choice");
+        };
+        assert_eq!(chosen.as_ref().unwrap().as_str(), choice);
+        assert!(options.iter().any(|option| option.label == name));
+        // Nothing starts, so there is nothing to say about a start.
+        for option in ["background", "new-window", "app-window", "launch-arguments"] {
+            assert!(!bench.has_field(option), "{choice} {option}");
+        }
+        assert!(bench.has_field("notice"));
+        bench.edit("save", pressed());
+        assert_eq!(bench.stored()[0].target, target);
+        assert!(bench.stored()[0].launch.is_empty());
+        let detail = bench.lines_in_settings()[0].detail.as_deref();
+        assert_eq!(detail, Some(format!("one.example → {name}").as_str()));
+        assert_eq!(bench.lines_in_settings()[0].problem, None);
+        bench.set(LIST, Change::Opened("rule:a".into()));
+    }
+}
+
+#[test]
+fn a_rule_starts_its_browser_with_arguments_of_the_user() {
+    let mut bench = Bench::rules(vec![rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        Target::browser("chrome"),
+    )]);
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    bench.edit("app-window", Change::Switched(true));
+    bench.edit("launch-arguments", typed("--mute-audio\n\n--lang=a b\n"));
+    assert!(!bench.has_field("allow-arguments"), "the user writes them");
+    bench.edit("save", pressed());
+    let stored = &bench.stored()[0];
+    assert!(stored.app_window && stored.enabled);
+    assert_eq!(stored.launch.allowed(), ["--mute-audio", "--lang=a b"]);
+    bench.click(&["https://one.example/"]);
+    let options = bench.system.launched.borrow()[0].options.clone();
+    assert!(options.app_window);
+    assert_eq!(options.arguments, ["--mute-audio", "--lang=a b"]);
+
+    // Firefox has no app windows, and Safari takes nothing.
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    bench.edit("target", chosen("browser:firefox"));
+    assert!(!bench.has_field("app-window") && bench.has_field("launch-arguments"));
+    bench.edit("target", chosen("browser:safari"));
+    assert!(!bench.has_field("launch-arguments"));
+    bench.edit("save", pressed());
+    assert!(!bench.stored()[0].app_window);
+    assert!(bench.stored()[0].launch.is_empty());
+}
+
+#[test]
+fn arguments_from_a_file_count_after_the_user_has_allowed_them() {
+    let mut starts = rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        Target::browser("chrome"),
+    );
+    starts.launch.arguments = [["--kiosk"].as_slice(), &[""; 40], &["--renderer=evil"]]
+        .concat()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let file = viareto_core::rules::file::write(&[starts], &[], None);
+    let mut bench = Bench::rules(Vec::new());
+    bench.import(&file);
+    let sheet = bench.sheet();
+    let problem = list_in(sheet, "import-new").unwrap()[0].problem.as_deref();
+    let expected = "It starts its browser with more arguments. The rule is added switched off.";
+    assert_eq!(problem, Some(expected));
+    bench.set("import-add", pressed());
+    let line = &bench.lines_in_settings()[0];
+    assert!(!bench.stored()[0].enabled && !line.rows[0].enabled);
+
+    let key = line.key.clone();
+    bench.set(LIST, Change::Opened(key.clone()));
+    let help = bench.field("allow-arguments").help.as_deref().unwrap();
+    assert!(help.contains("Read all 42 before"), "{help}");
+    // A look at them and another name allow nothing.
+    bench.edit("name", typed("Another name"));
+    bench.edit("save", pressed());
+    assert!(!bench.stored()[0].enabled);
+    assert!(bench.stored()[0].launch.allowed().is_empty());
+
+    bench.set(LIST, Change::Opened(key.clone()));
+    bench.edit("launch-arguments", typed("--kiosk"));
+    bench.edit("allow-arguments", Change::Switched(true));
+    bench.edit("save", pressed());
+    assert!(bench.stored()[0].enabled);
+    bench.click(&["https://one.example/"]);
+    assert_eq!(
+        bench.system.launched.borrow()[0].options.arguments,
+        ["--kiosk"]
+    );
+    bench.set(LIST, Change::Opened(key));
+    assert!(!bench.has_field("allow-arguments"));
+}

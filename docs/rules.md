@@ -138,13 +138,41 @@ What Viareto does not know counts as not fitting, in the conditions and in the e
 
 ## Destinations
 
-A browser, a browser profile, a [container of Firefox](browser-extension.md#the-containers-of-firefox), a private window, any app, a [workspace of Slack](#workspaces-of-slack), the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can ask for a new window and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
+A browser, a browser profile, a [container of Firefox](browser-extension.md#the-containers-of-firefox), a private window, any app, a [workspace of Slack](#workspaces-of-slack), the picker, or an [automation](automation.md), which is a shortcut on macOS and a program elsewhere. A rule can also [keep its links closed or copy them](#links-that-do-not-open). It can ask for a new window, for an [app window](#app-windows-and-launch-arguments) and for opening in the background. The editor offers only the options of the chosen destination. An option that a rule has and its destination does not is left out, and the log says so. A link for a profile that is gone opens in the browser without one, with a message. While the browser's list of profiles cannot be read, the profile in the rule is used as it is.
 
 The user can have [a notice](interface.md#where-a-link-went) for each link that a rule opened. "Say where its links went" takes a single rule out of that. The editor has it for every destination but the picker, because a link that asks has no such notice.
 
 Opening in the background is a request, and the browser has the last word. On macOS a browser of the Chromium family can come to the front anyway, and Firefox does when it gets the link as an argument, as for a private window. On Windows and Linux the browser and the window manager decide.
 
 When a destination cannot be used, because it was removed or does not start, the link opens in the primary browser and a message says why. If the primary browser fails, the first other browser in the list gets the link. There is one such step. After it the message says that the link did not open.
+
+### Links that do not open
+
+Two destinations open nothing. Only a rule can have them.
+
+| In the editor | `type` | What happens to the link |
+| --- | --- | --- |
+| Do not open | `nothing` | Nothing |
+| Copy the link | `copy` | It goes to the clipboard, without its tracking parameters and after the script of the rule. Links that come together stand on a line each |
+
+A link that vanishes without a word would look like a mistake. So [a notice](interface.md#where-a-link-went) names the rule, also at the level "When something failed", and has "Open Elsewhere…" for a link that is wanted all the same. "Say where its links went" turns the notice off for one rule, and the level "Never" for all. The last links in the menu and the log have the link in any case. The history does not, because it has what opened.
+
+When the clipboard does not take a link, the link opens like any other whose destination fails. `viareto-cli open` cannot copy on Linux: a copy there is gone when the program that made it ends. The application has no such limit.
+
+A [page of the browser extension](browser-extension.md#links-that-are-clicked-on-a-page) that asks about such a link stays as it is.
+
+### App windows and launch arguments
+
+"Open as an app window" shows a page in a window without tabs and an address bar, by the switch `--app=` of Chromium. A browser that does not know the switch would open nothing, so only the browsers in which it was tried have the option. [platforms.md](reference/platforms.md#app-windows-of-a-page) has the list. A link that Viareto opens as an app window gets a window of its own.
+
+"Launch arguments" go to the program of the browser, one on each line. A browser of the Chromium or the Firefox family can have them in two places: in a rule, and on the page Browsers for a browser, a profile or a private window whenever Viareto starts it. Those of the page Browsers come first.
+
+- Every line is one argument and is passed as it is. No shell reads it, so quotation marks, spaces, `$` and `;` have no meaning.
+- `{link}` stands for the link. Without it the link comes after the arguments. With it the browser starts once for each link.
+- A browser that runs already hands the link to its first process, and that one leaves out some arguments, such as the size of the window. Which ones is up to the browser.
+- When Viareto cannot pass arguments to a browser, the page Browsers and the editor do not have the field.
+
+An argument can make a browser run another program or load an extension. Arguments from a file, from another router or from the settings of another computer therefore do not count until the user has read them and switched on "Allow these arguments". A rule from a [rules file](#rules-in-a-file) or from another router is off until then. In imported settings the rule or the browser opens its links without them.
 
 ### One of several browsers
 

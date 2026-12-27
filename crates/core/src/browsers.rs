@@ -43,8 +43,9 @@ pub struct Known {
     profiles: bool,
     #[serde(default = "yes", rename = "private-window")]
     private_window: bool,
-    /// Whether the switch `--app=` of Chromium opens a window without tabs.
-    #[serde(default = "yes", rename = "app-window")]
+    /// Whether the switch `--app=` of Chromium opens a window without tabs. A
+    /// browser that does not know it loses the link, so somebody has tried it.
+    #[serde(default, rename = "app-window")]
     app_window: bool,
     #[serde(default)]
     macos: Vec<String>,
@@ -1057,7 +1058,8 @@ mod tests {
             assert!(of(id, Platform::Macos).app_window, "{id}");
         }
         for id in [
-            "company.thebrowser.Browser",
+            "com.operasoftware.Opera",
+            "com.naver.Whale",
             "org.mozilla.firefox",
             "com.apple.Safari",
         ] {

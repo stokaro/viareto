@@ -180,25 +180,19 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
             _ => {}
         }
     }
-    let mut options = Vec::new();
-    if decision.options.background {
-        options.push("in the background");
-    }
-    if decision.options.new_window {
-        options.push("in a new window");
-    }
-    let options = match options.as_slice() {
-        [] => String::new(),
-        options => format!(", {}", options.join(", ")),
-    };
     let _ = match &decision.destination {
         Destination::Nowhere { error } => write!(text, "\n  does not open: {error}"),
-        destination => write!(
-            text,
-            "\n  opens in {}{options}, because {}",
-            destination.name(),
-            decision.because()
-        ),
+        destination => {
+            let what = match destination {
+                Destination::Nothing => "does not open".to_owned(),
+                Destination::Copy => "is copied and does not open".to_owned(),
+                _ => {
+                    let options = decision.options.in_words();
+                    format!("opens in {}{options}", destination.name())
+                }
+            };
+            write!(text, "\n  {what}, because {}", decision.because())
+        }
     };
     for notice in &decision.notices {
         let _ = write!(text, "\n  {notice}");
@@ -284,11 +278,8 @@ fn rules_text(tested: &[(&Rule, Result<Hit, Miss>)]) -> String {
                 let by = matched(rule, hit)
                     .map(|(kind, value)| format!(" by {kind} {value}"))
                     .unwrap_or_default();
-                format!(
-                    "\"{}\" matches{by} and opens {}",
-                    rule.name,
-                    rule.target.label()
-                )
+                let what = super::rules::does(&rule.target);
+                format!("\"{}\" matches{by} and {what}", rule.name)
             }
             Err(miss) => format!("\"{}\" does not match: {miss}", rule.name),
         })

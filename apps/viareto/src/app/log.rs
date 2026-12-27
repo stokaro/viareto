@@ -9,6 +9,7 @@ use viareto_core::event::{Event, EventKind, Stage};
 use viareto_core::modes::Why;
 use viareto_core::ports::Calendar;
 use viareto_core::request::{Channel, Confidence, RequestId, Source};
+use viareto_core::target::Target;
 use viareto_ui_model::{
     Button, Cell, Change, Choice, Column, Content, Control, Group, Key, Record, Room, Row, Table,
     Tone,
@@ -403,25 +404,19 @@ fn tell(event: EventKind) -> Told {
         ),
         EventKind::Decided {
             link,
+            to,
             name,
             options,
             reason,
-            ..
         } => {
-            let mut to = name;
-            if options.background {
-                to.push_str(", in the background");
-            }
-            if options.new_window {
-                to.push_str(", in a new window");
-            }
+            let (what, to) = match to {
+                Target::Nothing => ("Stays closed", String::new()),
+                Target::Copy => ("Is copied", String::new()),
+                _ => ("Goes to", format!("{name}{}, ", options.in_words())),
+            };
             Told {
                 link: Some(link.to_string()),
-                ..told(
-                    Filter::Decided,
-                    "Goes to",
-                    format!("{to}, because {reason}"),
-                )
+                ..told(Filter::Decided, what, format!("{to}because {reason}"))
             }
         }
         EventKind::Asked => told(Filter::Opened, "Picker shown", String::new()),
@@ -432,12 +427,8 @@ fn tell(event: EventKind) -> Told {
             "Automation ended",
             format!("{name}, without an error"),
         ),
-        EventKind::Dropped => told(
-            Filter::Opened,
-            "Not opened",
-            "The rule keeps the link closed".to_owned(),
-        ),
-        EventKind::Copied => told(Filter::Opened, "Copied", "to the clipboard".to_owned()),
+        EventKind::Dropped => told(Filter::Opened, "Kept closed", String::new()),
+        EventKind::Copied => told(Filter::Opened, "Copied", String::new()),
         EventKind::TargetFailed { name, error } => told(
             Filter::Problems,
             "Cannot be used",
@@ -500,7 +491,7 @@ mod tests {
     use super::*;
     use viareto_core::event::Reason;
     use viareto_core::link::Link;
-    use viareto_core::target::{OpenOptions, Target};
+    use viareto_core::target::OpenOptions;
 
     const SHORT: &str = "https://short.example/a";
     const LONG: &str = "https://long.example/";
