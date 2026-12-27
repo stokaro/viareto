@@ -57,6 +57,7 @@ pub fn check(arguments: &Parsed) -> Outcome {
             _ => None,
         },
         modes: &settings.modes,
+        cleans: settings.links.clean,
     };
     let rules = settings.rules;
     let browsers = system.browsers();

@@ -1374,6 +1374,7 @@ mod mac {
         work.matchers = vec![
             Matcher::new(MatcherKind::Domain, &["tracker.example"]),
             Matcher::new(MatcherKind::Contains, &["/issues/"]),
+            Matcher::new(MatcherKind::Parameter, &["account=acme"]),
             Matcher::new(MatcherKind::Keys, &["none"]),
             Matcher::new(MatcherKind::WindowTitle, &["Acme"]),
         ];
@@ -1389,7 +1390,7 @@ mod mac {
         assert!(bench.probe.focus(EDITOR, "sample"));
         bench
             .probe
-            .write(EDITOR, "https://tracker.example/issues/7");
+            .write(EDITOR, "https://tracker.example/issues/7?account=acme");
         bench.go();
         bench.probe.scroll(EDITOR, 10_000.0);
         shoot(bench, EDITOR, &folder, "exceptions");

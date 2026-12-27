@@ -61,7 +61,10 @@ pub fn read(matchers: &[Matcher], splits: bool, numbers: &mut usize) -> Vec<Cond
 /// Hosts have no space and no comma, so several fit into one field. The
 /// other kinds can have both, or have a control for one value.
 fn takes_several(kind: &MatcherKind) -> bool {
-    matches!(kind, MatcherKind::Domain | MatcherKind::Hostname)
+    matches!(
+        kind,
+        MatcherKind::Domain | MatcherKind::Hostname | MatcherKind::Site
+    )
 }
 
 /// What the conditions of a rule can look at here.
@@ -85,6 +88,7 @@ impl<'a> Here<'a> {
                     TitleAccess::Open | TitleAccess::Asks(_) => None,
                 },
                 modes: &settings.modes,
+                cleans: settings.links.clean,
             },
         }
     }
@@ -172,7 +176,9 @@ impl Doubts<'_> {
         // Half of a word is always short, so that waits until the user saves.
         let is_time = |check: &Check| match check {
             Check::OnlyInside
-            | Check::CannotMatch(Never::Start | Never::TakenKey(_) | Never::Untold(_))
+            | Check::CannotMatch(
+                Never::Start | Never::TakenKey(_) | Never::Untold(_) | Never::Removed(_),
+            )
             | Check::ValueCannotMatch(_) => true,
             Check::PublicSuffix(_) | Check::ShortText(_) => self.tried,
             _ => false,
@@ -405,8 +411,10 @@ fn kind_name(kind: &MatcherKind) -> &str {
     match kind {
         MatcherKind::Domain => "Domain",
         MatcherKind::Hostname => "Exact host",
+        MatcherKind::Site => "Site in any country",
         MatcherKind::Prefix => "Start of the link",
         MatcherKind::Contains => "Text in the link",
+        MatcherKind::Parameter => "Parameter",
         MatcherKind::Regex => "Regular expression",
         MatcherKind::Keys => "Held keys",
         MatcherKind::Channel => "Way it came",
@@ -419,8 +427,10 @@ const fn example(kind: &MatcherKind) -> &'static str {
     match kind {
         MatcherKind::Domain => "example.com, example.org",
         MatcherKind::Hostname => "www.example.com",
+        MatcherKind::Site => "youtube, google",
         MatcherKind::Prefix => "example.com/docs/",
         MatcherKind::Contains => "/issues/",
+        MatcherKind::Parameter => "account=work",
         MatcherKind::Regex => r"example\.com/\d+",
         MatcherKind::WindowTitle => "Team Acme",
         MatcherKind::Keys | MatcherKind::Channel | MatcherKind::Unknown(_) => "",
@@ -438,6 +448,14 @@ const fn meaning(kind: &MatcherKind) -> &'static str {
             "example.com/docs/ matches every page below it. Leave out https:// and www."
         }
         MatcherKind::Contains => "/issues/ matches anywhere in the link.",
+        MatcherKind::Site => {
+            "youtube matches youtube.com, www.youtube.co.uk and m.youtube.de, but not \
+             youtube.example.com. Put a comma between several names."
+        }
+        MatcherKind::Parameter => {
+            "account=work matches a link with ?account=work, wherever the parameter stands. \
+             account alone matches any value, and * stands for any text, as in account=work-*."
+        }
         MatcherKind::Regex => {
             r"example\.com/\d+ matches a page with a number. Upper and lower case differ, unless the expression starts with (?i)."
         }
@@ -454,8 +472,10 @@ pub const fn hit_words(kind: &MatcherKind) -> &'static str {
     match kind {
         MatcherKind::Domain => "the domain",
         MatcherKind::Hostname => "the host",
+        MatcherKind::Site => "the site",
         MatcherKind::Prefix => "the start",
         MatcherKind::Contains => "the text",
+        MatcherKind::Parameter => "the parameter",
         MatcherKind::Regex => "the expression",
         MatcherKind::Keys => "the held keys:",
         MatcherKind::Channel => "the way it came:",

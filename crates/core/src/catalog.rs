@@ -233,6 +233,20 @@ pub const BEYOND: &[Feature] = &[
         ],
     },
     Feature {
+        key: "rules.match-site",
+        area: Area::Rules,
+        title: "Match a site in any country",
+        reference: "A rule matches the name of a site under every ending of a registry, such as youtube.com and youtube.co.uk, and not a name below another site. The endings come from the Public Suffix List.",
+        platforms: everywhere(shared(61)),
+    },
+    Feature {
+        key: "rules.match-parameter",
+        area: Area::Rules,
+        title: "Match by a parameter of the link",
+        reference: "A rule applies only when the link has a parameter, with any value, with one value or with one that fits a pattern. It comes on top of the condition about the address.",
+        platforms: everywhere(shared(61)),
+    },
+    Feature {
         key: "rules.import-routers",
         area: Area::Rules,
         title: "Take over the rules of another link router",

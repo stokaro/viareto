@@ -12,9 +12,12 @@ use std::fmt;
 use regex_syntax::hir::Look;
 use regex_syntax::hir::literal::{ExtractKind, Extractor};
 
-use super::matching::groups;
+use super::matching::{groups, site_name};
+use super::parameter::ParameterPattern;
 use super::{About, Matcher, MatcherKind, Position, Rule, RuleProblem, SourceMatch};
 use crate::link::{HostPattern, TextPattern, without_start};
+use crate::links::clean::is_tracking_everywhere;
+use crate::links::suffix;
 use crate::modes::{DEFAULT, Mode};
 use crate::ports::App;
 use crate::request::{Channel, Key, Keys};
@@ -35,6 +38,8 @@ pub struct Local<'a> {
     pub no_titles: Option<&'a str>,
     /// The modes of the user.
     pub modes: &'a [Mode],
+    /// Tracking parameters go before a rule sees the link.
+    pub cleans: bool,
 }
 
 impl<'a> Local<'a> {
@@ -128,6 +133,8 @@ pub enum Never {
     TakenKey(Key),
     /// This computer does not tell what the condition is about.
     Untold(String),
+    /// This parameter is removed before the rules see the link.
+    Removed(String),
     /// The rule wants two things that do not go together.
     Contradiction,
     /// The rule leaves out everything that it matches.
@@ -194,6 +201,11 @@ impl fmt::Display for Never {
                 key.key()
             ),
             Never::Untold(why) => formatter.write_str(why),
+            Never::Removed(name) => write!(
+                formatter,
+                "the parameter {name} follows the user, and Viareto removes it before the rules \
+                 see the link"
+            ),
             Never::Contradiction => formatter.write_str("two conditions exclude each other"),
             Never::Excepted => formatter.write_str("an exception takes all of its links"),
             Never::NoMode => formatter.write_str("the mode of the rule does not exist"),
@@ -407,7 +419,8 @@ fn about_text(kind: &MatcherKind, text: &str) -> Option<(Check, Option<Fix>)> {
     match kind {
         MatcherKind::Domain => {
             let host = HostPattern::parse(text)?;
-            let is_shared = host.port().is_none() && is_public_suffix(host.host());
+            let is_shared =
+                host.port().is_none() && suffix::ending(host.host()) == Some(host.host());
             is_shared.then(|| (Check::PublicSuffix(host.host().to_owned()), None))
         }
         MatcherKind::Contains => {
@@ -425,28 +438,6 @@ fn about_text(kind: &MatcherKind, text: &str) -> Option<(Check, Option<Fix>)> {
             is_short(rest).then(|| (Check::ShortText(rest.to_owned()), None))
         }
         _ => None,
-    }
-}
-
-/// Whether many sites that have nothing to do with each other are probably
-/// below this domain. The Public Suffix List knows all such endings, but its license asks
-/// for more than this check is worth. These are the ones that people type.
-fn is_public_suffix(host: &str) -> bool {
-    const GENERIC: [&str; 22] = [
-        "app", "biz", "blog", "cloud", "com", "dev", "edu", "gov", "info", "int", "mil", "mobi",
-        "name", "net", "online", "org", "page", "pro", "shop", "site", "tech", "xyz",
-    ];
-    const SECOND: [&str; 11] = [
-        "ac", "co", "com", "edu", "gob", "gouv", "gov", "govt", "ltd", "net", "org",
-    ];
-    // In these countries the names are shorter still.
-    const ASIAN: [&str; 4] = ["go", "ne", "or", "re"];
-    let is_country =
-        |label: &str| label.len() == 2 && label.bytes().all(|b| b.is_ascii_lowercase());
-    match host.rsplit_once('.') {
-        None => is_country(host) || GENERIC.contains(&host),
-        Some((second, "jp" | "kr")) if ASIAN.contains(&second) => true,
-        Some((second, country)) => is_country(country) && SECOND.contains(&second),
     }
 }
 
@@ -536,6 +527,8 @@ struct Atom<'a> {
 enum Value<'a> {
     Domain(HostPattern),
     Hostname(HostPattern),
+    Site(String),
+    Parameter(ParameterPattern),
     /// With the host at its start, when the text has all of it.
     Prefix(TextPattern, Option<HostPattern>),
     /// Two of these are compared only as a text.
@@ -647,7 +640,8 @@ impl<'a> Shape<'a> {
                 .all(|own| other.except.alive().any(|value| value.covers(own)))
     }
 
-    /// Finds the group that the index has. Its values are all about the link.
+    /// Finds the groups that the index has. Their values are all about the
+    /// address or the parameters of the link.
     fn link_groups(&self) -> impl Iterator<Item = &Group<'a>> {
         self.groups.iter().filter(|group| {
             let mut values = group.alive();
@@ -709,6 +703,12 @@ fn atoms<'a>(
                     (None, Value::Keys(keys)) if keys.contains(local.taken) => {
                         Value::Never(Never::TakenKey(local.taken))
                     }
+                    (None, Value::Parameter(parameter))
+                        if local.cleans
+                            && is_tracking_everywhere(&parameter.name().to_lowercase()) =>
+                    {
+                        Value::Never(Never::Removed(parameter.name().to_owned()))
+                    }
                     (None, value) => value,
                 },
             })
@@ -726,6 +726,8 @@ impl<'a> Value<'a> {
         match kind {
             MatcherKind::Domain => HostPattern::parse(text).map(Value::Domain),
             MatcherKind::Hostname => HostPattern::parse(text).map(Value::Hostname),
+            MatcherKind::Site => site_name(text).ok().map(Value::Site),
+            MatcherKind::Parameter => ParameterPattern::parse(text).ok().map(Value::Parameter),
             MatcherKind::Prefix => TextPattern::prefix(text).map(|text| {
                 let site = text.site();
                 Value::Prefix(text, site)
@@ -754,7 +756,12 @@ impl<'a> Value<'a> {
     const fn is_about_link(&self) -> bool {
         matches!(
             self,
-            Value::Domain(_) | Value::Hostname(_) | Value::Prefix(..) | Value::Text(..)
+            Value::Domain(_)
+                | Value::Hostname(_)
+                | Value::Site(_)
+                | Value::Parameter(_)
+                | Value::Prefix(..)
+                | Value::Text(..)
         )
     }
 
@@ -767,6 +774,14 @@ impl<'a> Value<'a> {
             (Value::Hostname(own), Value::Hostname(other)) => own.takes_all_of(other),
             (Value::Domain(own), Value::Prefix(_, Some(site))) => own.contains(site),
             (Value::Hostname(own), Value::Prefix(_, Some(site))) => own.takes_all_of(site),
+            (Value::Site(own), Value::Site(other)) => own == other,
+            (Value::Site(own), Value::Domain(host) | Value::Hostname(host)) => {
+                suffix::site(host.host()) == Some(own.as_str())
+            }
+            (Value::Site(own), Value::Prefix(_, Some(host))) => {
+                suffix::site(host.host()) == Some(own.as_str())
+            }
+            (Value::Parameter(own), Value::Parameter(other)) => own.covers(other),
             (Value::Prefix(own, _), Value::Prefix(other, _)) => own.is_start_of(other),
             (Value::Text(kind, own), Value::Text(other_kind, other)) => {
                 kind == other_kind && own == other
@@ -793,6 +808,11 @@ impl<'a> Value<'a> {
                 Value::Domain(one) | Value::Hostname(one),
                 Value::Domain(other) | Value::Hostname(other),
             ) => !one.meets(other),
+            (Value::Site(one), Value::Site(other)) => one != other,
+            (Value::Site(name), Value::Domain(host) | Value::Hostname(host))
+            | (Value::Domain(host) | Value::Hostname(host), Value::Site(name)) => {
+                suffix::site(host.host()).is_some_and(|other| other != name)
+            }
             _ => false,
         }
     }
@@ -809,6 +829,8 @@ struct Index<'a> {
 const HOST: u8 = 0;
 const PREFIX: u8 = 1;
 const TEXT: u8 = 2;
+const SITE: u8 = 3;
+const PARAMETER: u8 = 4;
 
 impl<'a> Index<'a> {
     fn of(shapes: &'a [Shape<'_>]) -> Index<'a> {
@@ -824,6 +846,8 @@ impl<'a> Index<'a> {
             for value in group.alive() {
                 let key = match value {
                     Value::Domain(host) | Value::Hostname(host) => (HOST, host.host()),
+                    Value::Site(name) => (SITE, name.as_str()),
+                    Value::Parameter(parameter) => (PARAMETER, parameter.name()),
                     Value::Prefix(text, _) => (PREFIX, text.unicode()),
                     Value::Text(_, text) => (TEXT, *text),
                     _ => continue,
@@ -855,9 +879,20 @@ impl<'a> Index<'a> {
                     add(TEXT, text);
                     None
                 }
+                Some(Value::Site(name)) => {
+                    add(SITE, name);
+                    None
+                }
+                Some(Value::Parameter(parameter)) => {
+                    add(PARAMETER, parameter.name());
+                    None
+                }
                 _ => None,
             };
             let mut domain = host.map(HostPattern::host);
+            if let Some(name) = domain.and_then(suffix::site) {
+                add(SITE, name);
+            }
             while let Some(host) = domain {
                 add(HOST, host);
                 domain = host.split_once('.').map(|(_, rest)| rest);
@@ -899,13 +934,14 @@ mod tests {
     use crate::link::Link;
     use crate::request::{Confidence, Source, SourceApp};
     use crate::rules::{Join, Rules, SourceMatch, Subject};
-    use MatcherKind::{Contains, Domain, Hostname, Prefix, Regex};
+    use MatcherKind::{Contains, Domain, Hostname, Parameter, Prefix, Regex, Site};
 
     const LOCAL: Local<'_> = Local {
         taken: Key::Fn,
         no_keys: None,
         no_titles: None,
         modes: &[],
+        cleans: false,
     };
 
     fn rule(id: &str, kind: MatcherKind, values: &[&str]) -> Rule {
@@ -1030,6 +1066,12 @@ mod tests {
             (Domain, "de", Some("public-suffix"), None),
             (Domain, "co.jp", Some("public-suffix"), None),
             (Domain, "or.jp", Some("public-suffix"), None),
+            (Domain, "k12.ca.us", Some("public-suffix"), None),
+            (Domain, "рф", Some("public-suffix"), None),
+            (Site, "youtube", None, None),
+            (Site, "youtube.com", Some("cannot-match"), None),
+            (Parameter, "account=work", None, None),
+            (Parameter, "=work", Some("cannot-match"), None),
             (Domain, "com.example", None, None),
             (Domain, "example.co.uk", None, None),
             (Domain, "or.de", None, None),
@@ -1067,7 +1109,19 @@ mod tests {
     #[test]
     fn a_rule_behind_a_broader_one_is_hidden() {
         type Values = &'static [&'static str];
-        let cases: [(MatcherKind, Values, MatcherKind, Values, bool); 25] = [
+        let cases: [(MatcherKind, Values, MatcherKind, Values, bool); 37] = [
+            (Site, &["x"], Site, &["x"], true),
+            (Site, &["x"], Site, &["y"], false),
+            (Site, &["x"], Domain, &["x.co.uk"], true),
+            (Site, &["x"], Hostname, &["a.x.de"], true),
+            (Site, &["x"], Domain, &["x.example.com"], false),
+            (Site, &["x"], Prefix, &["www.x.com/a"], true),
+            (Site, &["x", "y"], Domain, &["y.com", "x.com"], true),
+            (Domain, &["x.com"], Site, &["x"], false),
+            (Parameter, &["a"], Parameter, &["a=1", "a=2"], true),
+            (Parameter, &["a=1*"], Parameter, &["a=12"], true),
+            (Parameter, &["a=1"], Parameter, &["a"], false),
+            (Parameter, &["a"], Domain, &["x.com"], false),
             (Domain, &["x.com"], Domain, &["a.x.com"], true),
             (Domain, &["x.com"], Domain, &["notx.com"], false),
             (Domain, &["a.x.com"], Domain, &["x.com"], false),
@@ -1119,6 +1173,29 @@ mod tests {
     }
 
     #[test]
+    fn a_parameter_makes_a_rule_narrower() {
+        let all = rule("all", Domain, &["x.com"]);
+        let mut some = rule("some", Domain, &["a.x.com"]);
+        some.matchers.push(Matcher::new(Parameter, &["account"]));
+        let hidden = [("some".to_owned(), "equal")];
+        assert_eq!(found(&[all.clone(), some.clone()]).len(), hidden.len());
+        assert_eq!(found(&[some, all]), []);
+
+        // The rules see a link without what only follows the user.
+        let campaign = rule("a", Parameter, &["utm_source=news", "UTM_medium"]);
+        assert_eq!(found(std::slice::from_ref(&campaign)), []);
+        let cleans = Local {
+            cleans: true,
+            ..LOCAL
+        };
+        let findings = review(&[campaign], cleans, |_| None);
+        let why = Never::Removed("utm_source".to_owned());
+        assert_eq!(findings[0].check, Check::CannotMatch(why));
+        let text = findings[0].check.to_string();
+        assert!(text.contains("utm_source follows the user"), "{text}");
+    }
+
+    #[test]
     fn the_app_and_the_way_of_a_link_count_too() {
         let all = rule("all", Domain, &["x.com"]);
         let mut some = from("some", &["mail"]);
@@ -1158,7 +1235,21 @@ mod tests {
         type Conditions = &'static [(MatcherKind, &'static [&'static str])];
         let taken = || Some(Never::TakenKey(Key::Fn));
         let never = || Some(Never::Contradiction);
-        let cases: [(Join, Conditions, Conditions, Option<Never>); 16] = [
+        let cases: [(Join, Conditions, Conditions, Option<Never>); 19] = [
+            (
+                Join::All,
+                &[(Site, &["x"]), (Domain, &["y.com"])],
+                &[],
+                never(),
+            ),
+            (Join::All, &[(Site, &["x"]), (Domain, &["com"])], &[], None),
+            // A link can have a parameter twice.
+            (
+                Join::All,
+                &[(Parameter, &["a=1"]), (Parameter, &["a=2"])],
+                &[],
+                None,
+            ),
             (Join::Each, &[(Held, &["fn"])], &[], taken()),
             (Join::Each, &[(Held, &["shift+fn"])], &[], taken()),
             (Join::Each, &[(Held, &["shift"])], &[], None),

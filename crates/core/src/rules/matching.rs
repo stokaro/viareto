@@ -1,12 +1,15 @@
 //! Whether a click fits a rule.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::fmt;
 
 use regex::Regex;
 
+use super::parameter::ParameterPattern;
 use super::{About, Join, Matcher, MatcherKind, Position, Rule, RuleProblem, SourceMatch};
 use crate::link::{Comparable, HostPattern, Link, TextPattern};
+use crate::links::suffix;
 use crate::modes::DEFAULT;
 use crate::ports::Availability;
 use crate::request::{Channel, Confidence, Key, Keys, Source};
@@ -20,8 +23,11 @@ const REGEX_SIZE_LIMIT: usize = 1 << 20;
 pub enum Pattern {
     Domain(HostPattern),
     Hostname(HostPattern),
+    /// In lowercase ASCII.
+    Site(String),
     Prefix(TextPattern),
     Contains(TextPattern),
+    Parameter(ParameterPattern),
     Regex(Regex),
     Keys(Keys),
     Channel(Channel),
@@ -37,12 +43,14 @@ impl Pattern {
         match kind {
             MatcherKind::Domain => host().map(Pattern::Domain),
             MatcherKind::Hostname => host().map(Pattern::Hostname),
+            MatcherKind::Site => site_name(text).map(Pattern::Site),
             MatcherKind::Prefix => TextPattern::prefix(text)
                 .map(Pattern::Prefix)
                 .ok_or_else(empty),
             MatcherKind::Contains => TextPattern::any(text)
                 .map(Pattern::Contains)
                 .ok_or_else(empty),
+            MatcherKind::Parameter => ParameterPattern::parse(text).map(Pattern::Parameter),
             MatcherKind::Regex if text.trim().is_empty() => Err(empty()),
             MatcherKind::Regex => regex::RegexBuilder::new(text)
                 .size_limit(REGEX_SIZE_LIMIT)
@@ -67,6 +75,14 @@ impl Pattern {
         match self {
             Pattern::Domain(host) => host.is_domain_of(link, scheme),
             Pattern::Hostname(host) => host.is_host_of(link, scheme),
+            Pattern::Site(name) => {
+                let site = subject.site.get_or_init(|| {
+                    let site = link.host().and_then(suffix::site);
+                    site.map(str::to_owned)
+                });
+                site.as_ref() == Some(name)
+            }
+            Pattern::Parameter(parameter) => parameter.fits(subject.whole),
             Pattern::Prefix(text) => text.starts(link),
             Pattern::Contains(text) => text.occurs(link),
             Pattern::Regex(regex) => {
@@ -81,6 +97,19 @@ impl Pattern {
             },
         }
     }
+}
+
+/// Reads the name of a site, which is one word without an ending.
+pub fn site_name(text: &str) -> Result<String, String> {
+    let host = HostPattern::parse(text).ok_or_else(|| format!("{text:?} is not a name"))?;
+    if host.port().is_some() || host.host().contains(['.', '[']) {
+        let name = suffix::site(host.host()).unwrap_or("example");
+        return Err(format!(
+            "write the name without its ending, such as {}",
+            idna::domain_to_unicode(name).0
+        ));
+    }
+    Ok(host.host().to_owned())
 }
 
 /// What is wrong with an expression, in one line. The engine draws the
@@ -99,7 +128,10 @@ fn in_words(error: &regex::Error) -> String {
 /// What rules compare.
 #[derive(Clone, Debug)]
 pub struct Subject<'a> {
+    whole: &'a Link,
     link: Comparable,
+    /// Looked up when the first rule asks for it.
+    site: OnceCell<Option<String>>,
     scheme: &'a str,
     source: &'a Source,
     channel: Channel,
@@ -115,7 +147,9 @@ impl<'a> Subject<'a> {
     /// in the default mode.
     pub fn new(link: &'a Link, source: &'a Source, channel: Channel) -> Subject<'a> {
         Subject {
+            whole: link,
             link: Comparable::new(link),
+            site: OnceCell::new(),
             scheme: link.url().scheme(),
             source,
             channel,
@@ -167,6 +201,8 @@ pub enum Miss {
     Channel,
     /// None of the matchers fits the link.
     Link,
+    /// The link has no such parameter, or another value.
+    Parameter,
     /// The click came from another app.
     Source,
     /// The system could not name the source app.
@@ -194,6 +230,9 @@ impl fmt::Display for Miss {
             Miss::Broken(why) => write!(formatter, "the rule cannot be used: {why}"),
             Miss::Channel => formatter.write_str("the link arrived another way"),
             Miss::Link => formatter.write_str("no matcher fits the link"),
+            Miss::Parameter => {
+                formatter.write_str("the link does not have the parameter with this value")
+            }
             Miss::Source => formatter.write_str("the click came from another app"),
             Miss::SourceUnknown => formatter.write_str("the source app is not known"),
             Miss::SourceLikely => {
@@ -337,6 +376,7 @@ impl Condition {
                 }
                 (About::Title, ..) => Miss::Title,
                 (About::Channel, ..) => Miss::Channel,
+                (About::Parameter, ..) => Miss::Parameter,
                 (About::App | About::Link, ..) => Miss::Link,
             }
         })
@@ -406,15 +446,22 @@ impl Compiled {
             .map_err(|problem| Miss::Broken(problem.clone()))?;
         let guess = rule.accept_likely_source;
         let mut hit = Hit::Origin;
+        let mut has_link = false;
         for group in &wants.groups {
             let mut why = Miss::Nothing;
             let fits = group.iter().find_map(|condition| {
                 let result = condition.test(&rule.sources, guess, subject);
-                result.map_err(|miss| why = miss).ok()
+                let about = condition.about;
+                result.map_err(|miss| why = miss).ok().map(|it| (about, it))
             });
             match fits {
-                Some(Some((matcher, value))) => hit = Hit::Value { matcher, value },
-                Some(None) => {}
+                // The address says more about a link than its parameters.
+                Some((About::Parameter, Some(_))) if has_link => {}
+                Some((about, Some((matcher, value)))) => {
+                    has_link |= about == About::Link;
+                    hit = Hit::Value { matcher, value };
+                }
+                Some((_, None)) => {}
                 // Several kinds have no reason in common.
                 None if group.iter().any(|one| one.about != group[0].about) => {
                     return Err(Miss::Nothing);

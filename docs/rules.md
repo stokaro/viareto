@@ -26,22 +26,53 @@ A rule has conditions, source apps, or both. A condition is a matcher: a type an
 | --- | --- | --- |
 | `domain` | The domain and all its subdomains | `x.com` matches `x.com` and `blog.x.com`, not `notx.com` |
 | `hostname` | This host only | `x.com` matches `x.com`, not `blog.x.com` |
+| `site` | [The site under any ending](#a-site-in-any-country) | `youtube` matches `youtube.com` and `m.youtube.co.uk` |
 | `prefix` | The beginning of the link | `github.com/stokaro/` |
 | `contains` | Text anywhere in the link | `/issues/` |
+| `parameter` | [A parameter of the link](#parameters) | `account=work` matches `?tab=1&account=work` |
 | `regex` | A regular expression | `^github\.com/[^/]+/[^/]+/pull/\d+` |
 | `keys` | [Exactly these modifier keys are held](#held-keys) | `control+alt`, `none` |
 | `channel` | [The link came this way](#the-way-a-link-came) | `airdrop` |
 | `window-title` | [The text is in the title of the window](#the-title-of-the-window) | `Team Acme` |
 
-The first five are about the link. They compare it without its scheme, without a user name and password, and without a leading `www.`. `domain`, `hostname`, `prefix` and `contains` ignore case. An internationalized host matches in its readable form and in its `xn--` form. `domain` and `hostname` accept a port, as in `localhost:3000`; without one, every port matches.
+The first seven are about the link. They compare it without its scheme, without a user name and password, and without a leading `www.`. `domain`, `hostname`, `site`, `prefix` and `contains` ignore case. An internationalized host matches in its readable form and in its `xn--` form. `domain` and `hostname` accept a port, as in `localhost:3000`; without one, every port matches.
 
 ### Local web pages
 
 An HTML or XHTML page that is opened in the file manager is a link too, such as `file:///Users/me/Reports/a%20page.html`. Viareto does not unwrap, expand, clean or upgrade it. Rules and scripts see it.
 
-It is compared by its path. The value of `prefix` can be a folder the way the system writes it, for example `/Users/me/Reports/` or `C:\Users\me\Reports\`. `contains` and `regex` see the path with `/` between the folders and `%20` for a space, on Windows with a `/` before the drive: `/C:/Users/me/Reports/a%20page.html`. `domain` and `hostname` match no local page.
+It is compared by its path. The value of `prefix` can be a folder the way the system writes it, for example `/Users/me/Reports/` or `C:\Users\me\Reports\`. `contains` and `regex` see the path with `/` between the folders and `%20` for a space, on Windows with a `/` before the drive: `/C:/Users/me/Reports/a%20page.html`. `domain`, `hostname` and `site` match no local page.
 
 An app that is not a browser gets a local page only through a rule. A [`viareto:` command](url-scheme.md) cannot give a file to one.
+
+### A site in any country
+
+`site` is the name that somebody has registered, without its ending: `youtube` matches `youtube.com`, `www.youtube.co.uk` and `m.youtube.de`. It does not match `youtube.example.com`, whose site is `example`, or `notyoutube.com`.
+
+The endings come from the [Public Suffix List](https://publicsuffix.org), from the part with the endings of the registries. The other part has companies whose customers get a name below theirs, such as `github.io`. There a name says nothing about its owner, so `youtube.github.io` belongs to the site `github`. An address, `localhost` and a name with an ending that no registry has, such as `wiki.corp`, have no site.
+
+Anybody can register a name under an ending that is still free. A site under all endings is not always the same company, so a list of `domain` values is better for a rule where that matters.
+
+The list is as old as the version of Viareto. [The development page](development.md#the-endings-of-sites) says how it is renewed.
+
+### Parameters
+
+`parameter` looks at the query, the part after `?`. It has a name, or a name and a value:
+
+| Condition | Matches | Does not match |
+| --- | --- | --- |
+| `account` | `?account=work`, `?account=`, `?a=1&account` | `?Account=work`, `#account=work` |
+| `account=work` | `?a=1&account=work`, `?account=home&account=work` | `?account=workshop` |
+| `account=team-*` | `?account=team-7` | `?account=my-team-7` |
+| `q=a b` | `?q=a%20b`, `?q=a+b` | `?q=ab` |
+
+- The order of the parameters does not matter. When a link has one several times, one of them is enough.
+- Name and value are compared as they read after percent-decoding, and upper and lower case differ. A plus sign fits a space and itself.
+- `*` in the value stands for any text. A value with a real asterisk needs a regular expression.
+- One condition has one parameter. A rule that needs two of them joins its conditions by `all`.
+- Rules see the link after unwrapping and cleaning. A tracking parameter such as `utm_source` is gone then, and the checks say that a condition with it never matches.
+
+A parameter is a kind of its own [beside the address](#how-conditions-belong-together). So a rule with a domain and a parameter needs both.
 
 ### Regular expressions
 
@@ -81,7 +112,7 @@ Viareto reads the title when a link comes and a rule that is switched on asks fo
 
 ## How conditions belong together
 
-There are five kinds of conditions: about the link, the held keys, the way, the title, and the source apps. `match` says how many of them a rule needs:
+There are six kinds of conditions: about the address of the link, its parameters, the held keys, the way, the title, and the source apps. `match` says how many of them a rule needs:
 
 | `match` | In the editor | The rule matches when |
 | --- | --- | --- |
@@ -95,6 +126,7 @@ There are five kinds of conditions: about the link, the held keys, the way, the 
 | --- | --- | --- |
 | `each`: domain `a.example`, domain `b.example` | `https://b.example/` | yes |
 | `each`: domain `a.example`, app Chat | `https://a.example/` in Mail | no |
+| `each`: domain `a.example`, parameter `x=1` | `https://a.example/?x=2` | no |
 | `each`: domain `a.example`, contains `/x`, keys `shift` | `https://a.example/` with Shift | yes |
 | `all`: domain `a.example`, contains `/x` | `https://a.example/` | no |
 | `all`: domain `a.example`, contains `/x` | `https://a.example/x` | yes |
@@ -182,18 +214,16 @@ A rule can be valid and still get no link, or far more than the user meant. The 
 
 | Check | Found when | Fix |
 | --- | --- | --- |
-| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sets of keys or two ways at once, its modes are gone, it needs the key for the alternative browser, an exception leaves out everything it matches, or this computer does not tell what a condition is about | The expression without its start |
+| `cannot-match` | No link can match the rule. An expression wants `https://` or `www.` at the start, a value is empty or not valid, the rule has an app and a way on which links have no app, it needs two hosts, two sites, two sets of keys or two ways at once, it needs a parameter that [cleaning](#the-order-of-a-decision) removes, its modes are gone, it needs the key for the alternative browser, an exception leaves out everything it matches, or this computer does not tell what a condition is about | The expression without its start |
 | `value-cannot-match` | The same for one value, and the rule has others | The same |
 | `only-inside` | A `contains` text begins with a scheme or `www.`, so it can only match an address inside another link | The text without it |
 | `hidden` | A rule that comes first matches every link of this one | A place above that rule |
 | `equal` | The same, and both open the links alike | |
-| `public-suffix` | A `domain` looks like an ending that many sites share, such as `com` or `co.uk` | |
+| `public-suffix` | A `domain` is an ending that many sites share, such as `com` or `co.uk`, by the same list that [`site`](#a-site-in-any-country) uses | |
 | `short-text` | A `contains` or `prefix` text has fewer than four characters. The start of a path does not count | |
 | `no-destination` | The browser, the profile or the app is gone, or the automation was not allowed to run | |
 
-A rule is hidden when an earlier one matches whenever this one does. The earlier one has no exceptions then, or this one has the same. That is decided for `domain`, `hostname` and `prefix`, also between them, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing, and a rule for some [modes](modes.md) hides only rules for the same modes. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
-
-`public-suffix` knows the common endings and the usual second level of the country codes. The [Public Suffix List](https://publicsuffix.org) has all of them, but it is under the MPL 2.0, and this check does not justify a second license in the core.
+A rule is hidden when an earlier one matches whenever this one does. The earlier one has no exceptions then, or this one has the same. That is decided for `domain`, `hostname`, `site` and `prefix`, also between them, for `parameter`, and for `contains` and `regex` when both have the same text. Viareto does not guess whether one expression covers another one, or whether several earlier rules cover this one together. Rules that are switched off hide nothing, and a rule for some [modes](modes.md) hides only rules for the same modes. One kind of link gets past the earlier rule all the same: a link that comes from its destination, because [links do not go in circles](#links-do-not-go-in-circles).
 
 The rule editor shows the findings at the condition while the user types. For a rule that never matches and one that takes too much it asks before it saves, and it asks once: a text that the rule had before needs no second answer. A hidden rule can go above the other one with a button, and the order changes when the rule is saved. Viareto never changes the order by itself. The list marks the rules that get no link and those whose destination is gone. [Diagnostics](interface.md#the-diagnostics) counts the rules that never match and those without a destination. `viareto-cli rules check` prints everything.
 

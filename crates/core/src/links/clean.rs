@@ -730,7 +730,9 @@ impl Judge<'_> {
     }
 }
 
-fn is_tracking_everywhere(name: &str) -> bool {
+/// Whether a parameter with this name goes from the links of every site. The
+/// name is in lowercase.
+pub fn is_tracking_everywhere(name: &str) -> bool {
     EVERYWHERE
         .iter()
         .any(|family| is_listed(family.names, name))

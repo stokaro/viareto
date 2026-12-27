@@ -1254,8 +1254,10 @@ fn rule_editor() -> Form {
     let kinds = [
         ("domain", "Domain"),
         ("hostname", "Exact host"),
+        ("site", "Site in any country"),
         ("prefix", "Start of the link"),
         ("contains", "Text in the link"),
+        ("parameter", "Parameter"),
         ("regex", "Regular expression"),
         ("keys", "Held keys"),
         ("channel", "Way it came"),
