@@ -5,6 +5,7 @@ mod login;
 mod pasteboard;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -67,9 +68,54 @@ fn as_json(value: Value) -> Result<serde_json::Value, String> {
     })
 }
 
+/// Where macOS keeps what the profiles have set. Only the system writes there.
+const MANAGED: &str = "/Library/Managed Preferences";
+
 /// What a configuration profile has set for the application. The command-line
 /// program asks for the same ones.
+///
+/// The interface for preferences remembers its first answer: a program that
+/// runs already would not see a new profile. So the files come first, and the
+/// interface stands in for a file that cannot be read.
 pub fn policies() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
+    let user = std::env::var_os("USER").filter(|user| !user.is_empty());
+    let user = user.or_else(|| Some(std::env::home_dir()?.file_name()?.to_owned()));
+    policies_in(Path::new(MANAGED), user.as_deref())
+}
+
+fn policies_in(
+    folder: &Path,
+    user: Option<&OsStr>,
+) -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
+    let name = format!("{}.plist", OWN_IDS[0]);
+    // As in the search of the system, a value for the user comes before the
+    // same one for the computer.
+    let of_user = user.map(|user| folder.join(user).join(&name));
+    let mut policies = serde_json::Map::new();
+    for path in of_user.into_iter().chain([folder.join(&name)]) {
+        let content = match std::fs::read(&path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return forced(),
+        };
+        let failed =
+            |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", path.display()));
+        let value = Value::from_reader(std::io::Cursor::new(content));
+        let Value::Dictionary(fields) = value.map_err(|error| failed(&error))? else {
+            return Err(failed(&"it is no dictionary"));
+        };
+        // The profile has fields of its own, such as `PayloadUUID`.
+        let is_ours = |name: &String| !name.starts_with("Payload");
+        for (name, value) in fields.into_iter().filter(|(name, _)| is_ours(name)) {
+            let value = as_json(value).map_err(|why| failed(&format!("{name}: {why}")))?;
+            policies.entry(name).or_insert(value);
+        }
+    }
+    Ok(policies)
+}
+
+/// The same from the interface for preferences.
+fn forced() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
     let mut policies = serde_json::Map::new();
     for policy in &POLICIES {
         let Some(content) = ffi::forced_preference(policy.name, OWN_IDS[0]) else {
@@ -907,6 +953,33 @@ mod tests {
         assert_eq!(managed.organization(), "Example Corp");
         assert_eq!((managed.rules().len(), managed.locked()), (1, 1));
         assert!(as_json(Value::Data(vec![1])).is_err());
+    }
+
+    #[test]
+    fn the_files_of_the_system_are_read_each_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |place: &Path, name: &str, fields: &str| {
+            std::fs::create_dir_all(place).unwrap();
+            let content = format!("<plist version=\"1.0\"><dict>{fields}</dict></plist>");
+            std::fs::write(place.join(name), content).unwrap();
+        };
+        let look = || policies_in(folder.path(), Some(OsStr::new("me")));
+        assert!(look().unwrap().is_empty());
+        let own = format!("{}.plist", OWN_IDS[0]);
+        let of_computer = "<key>PayloadUUID</key><string>1</string><key>Organization</key>\
+                           <string>Computer</string><key>AllowScripts</key><false/>";
+        write(folder.path(), &own, of_computer);
+        write(
+            folder.path(),
+            "com.example.other.plist",
+            "<key>A</key><true/>",
+        );
+        let of_user = "<key>Organization</key><string>User</string>";
+        write(&folder.path().join("me"), &own, of_user);
+        let expected = serde_json::json!({ "Organization": "User", "AllowScripts": false });
+        assert_eq!(serde_json::Value::Object(look().unwrap()), expected);
+        write(folder.path(), &own, "<key>Rules</key>");
+        assert!(look().is_err());
     }
 
     #[test]

@@ -36,11 +36,11 @@ A program of the organization that has its own browser profile is the usual case
 
 | System | Place |
 | --- | --- |
-| macOS | The preference domain `com.stokaro.viareto` in a configuration profile. A value that the user has written with `defaults` does not count |
+| macOS | The preference domain `com.stokaro.viareto` in a configuration profile. macOS writes it to `/Library/Managed Preferences`. A value that the user has written with `defaults` does not count. One for the user comes before the same one for the computer |
 | Windows | `Software\Policies\Stokaro\Viareto`, for the computer (`HKLM`) or for the user (`HKCU`). The value for the computer comes first |
 | Linux | Every file that ends with `.json` in `/etc/viareto/policies`, in the order of their names. A policy in a later file replaces the one before it, and lists of rules follow each other |
 
-Viareto reads them when it starts, with each link and when one of its windows opens. A restart is not needed. On macOS a new profile can take a few seconds until the system tells the programs.
+Viareto reads them when it starts, with each link and when one of its windows opens. A restart is not needed.
 
 To try policies without a management tool, put them as `managed.json` into a folder and start the program with `VIARETO_DATA_DIR` set to it. The settings of the user are left alone then.
 

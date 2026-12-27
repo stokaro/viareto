@@ -63,7 +63,5 @@ fn lock_row(row: &mut Row, by: &str) {
         items.remove = None;
         items.reorder = None;
     }
-    row.enabled = false;
-    row.is_managed = true;
-    row.help = Some(sentence(by));
+    row.manage(sentence(by));
 }

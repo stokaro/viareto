@@ -204,7 +204,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. |
 | Zone | How far the clocks of the user are ahead of UTC at a given second, for the schedules of the [modes](modes.md). The core has no data about time zones |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
-| Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format |
+| Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format. It also reads what [an organization](managed-settings.md) has set, from the place that the system has for policies |
 | Folders | Read and replace the file in the folder for [several computers](settings.md#several-computers). Only a worker thread and the CLI use it, because a folder can be slow |
 
 [rules.md](rules.md) has the order of a decision, the matchers and the fallback, and [modes.md](modes.md) says which mode and which browsers are in force.
@@ -217,7 +217,7 @@ A port returns "not available on this system" as a value, not as an error, and t
 
 A finding has one of four verdicts: passed, failed, not applicable on this platform, and unknown when the system gave no answer. Only a failed one counts as a problem. The checks change nothing and open nothing. One of them connects to the running application the way a click does and stops before the step that hands the link over.
 
-One check is there only when the user has a [file with browsers](settings.md#browsers-of-your-own), and says what it changes. Another one is there only while the settings are in [a folder for several computers](settings.md#several-computers), and says whether it could be used the last time.
+One check is there only when the user has a [file with browsers](settings.md#browsers-of-your-own), and says what it changes. Another one is there only while the settings are in [a folder for several computers](settings.md#several-computers), and says whether it could be used the last time. A third one is there only on a computer that [an organization](managed-settings.md) manages.
 
 The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761#section-6.4) keeps `.invalid` for names that never exist, so the link leads nowhere if a browser gets it all the same. The sender puts a file with the number into the folder of the hand-over, opens the link through the system and waits up to ten seconds. A link that takes longer still opens nowhere, because the file stays until the next test or the end of the application. The process that receives a click takes a link with an announced number out of it before the rules, writes the source app into the file and opens nothing. A link of this kind that nobody announced is an ordinary link.
 

@@ -198,9 +198,7 @@ fn line(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Item {
         Command::new(own.part(DUPLICATE_ONE), "Duplicate").into(),
     ];
     if let Some(by) = here.managed_by.filter(|_| rule.managed) {
-        switch.enabled = false;
-        switch.is_managed = true;
-        switch.help = Some(managed::sentence(by));
+        switch.manage(managed::sentence(by));
         item.detail = item
             .detail
             .map(|detail| format!("{} {detail}", managed::sentence(by)));

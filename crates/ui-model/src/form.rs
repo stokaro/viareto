@@ -347,6 +347,13 @@ impl Row {
         self
     }
 
+    /// The user cannot change it, and these words say who can.
+    pub fn manage(&mut self, words: impl Into<String>) {
+        self.enabled = false;
+        self.is_managed = true;
+        self.help = Some(words.into());
+    }
+
     /// The words of a note, with the problem on a line of its own below them.
     /// `None` for any other row.
     pub fn note(&self) -> Option<String> {

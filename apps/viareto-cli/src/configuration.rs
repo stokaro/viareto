@@ -189,7 +189,13 @@ pub fn import(arguments: &Parsed) -> Outcome {
     let mut imported = loaded.settings;
     let automations = imported.distrust();
     let rules = imported.rules.len();
-    change(|settings| *settings = imported)?;
+    change(|settings| {
+        // What the organization has set is no part of what is replaced.
+        *settings = match settings.managed.take() {
+            Some(managed) => managed.over(&imported),
+            None => imported,
+        };
+    })?;
 
     let origin = settings::exported_from(&content);
     if arguments.has("--json") {

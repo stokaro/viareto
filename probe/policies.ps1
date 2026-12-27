@@ -41,47 +41,32 @@ function Named($from, $name, $type) {
 Start-Process mmc.exe gpedit.msc
 Start-Sleep 12
 $root = $A::RootElement
-$win = Named $root "Local Group Policy Editor" "Window"
-[Hand]::ShowWindow([IntPtr]$win.Current.NativeWindowHandle, 3) | Out-Null
-[Hand]::SetForegroundWindow([IntPtr]$win.Current.NativeWindowHandle) | Out-Null
-Shoot "1-editor"
-$open = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
-$node = Named $win "Computer Configuration" "TreeItem"
-foreach ($name in "Administrative Templates*", "Viareto") {
-  try { $node.GetCurrentPattern($open).Expand() } catch { "cannot open $($node.Current.Name): $_" }
-  Start-Sleep 3
-  $node = Named $node $name "TreeItem"
-  "found $($node.Current.Name)"
-}
-$node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-Start-Sleep 3
-Shoot "2-viareto"
-$items = $win.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::ListItem)))
-"in the list:"; $items | ForEach-Object { "  " + $_.Current.Name }
+$editor = Get-Process mmc | Select-Object -First 1
+[Hand]::ShowWindow($editor.MainWindowHandle, 3) | Out-Null
+[Hand]::SetForegroundWindow($editor.MainWindowHandle) | Out-Null
+function Keys($keys, $wait = 700) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds $wait }
+Keys "{DOWN}"; Keys "a"; Shoot "1-templates"
+Keys "{RIGHT}" 8000; Shoot "2-open"
+Keys "viareto" 3000; Shoot "3-viareto"
+Keys "{TAB}" 1500; Shoot "4-list"
 function Policy($title, $choice, $text) {
-  $item = Named $win $title "ListItem"
-  if (!$item) { $item = Named $win $title "DataItem" }
-  $item.SetFocus(); try { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch {}
-  Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 4
-  $dialog = Named $root $title "Window"
-  if (!$dialog) { Shoot "no-dialog"; return }
-  (Named $dialog $choice "RadioButton").GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-  Start-Sleep 1
-  if ($text) {
+  $short = $title -replace "\W", ""
+  Keys "{HOME}"; Keys $title 1000; Keys "{ENTER}" 5000; Shoot "5-$short"
+  Keys $choice 1000
+  if ($text) { Set-Clipboard $text; $n = 0
+    # The field for the value comes after the comment.
+    foreach ($e in $root.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name -eq $title) { $dialog = $e } }
     $edits = $dialog.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Edit)))
-    foreach ($e in $edits) { "  edit '$($e.Current.Name)' $($e.Current.AutomationId) enabled $($e.Current.IsEnabled)" | Out-Host }
-    $field = $edits | Where-Object { $_.Current.IsEnabled -and $_.Current.Name -like "$title*" } | Select-Object -First 1
-    if ($field) { $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text) } else { "no field" | Out-Host }
-  }
-  Start-Sleep 1; Shoot ("3-" + ($title -replace "\W", ""))
-  (Named $dialog "OK" "Button").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-  Start-Sleep 3
+    foreach ($e in $edits) { $r = $e.Current.BoundingRectangle; "  edit '$($e.Current.Name)' id $($e.Current.AutomationId) at $($r.X),$($r.Y) enabled $($e.Current.IsEnabled)"
+      if ($e.Current.IsEnabled -and $r.Y -gt 280 -and $n -eq 0) { $e.SetFocus(); Start-Sleep 1; Keys "^a"; Keys "^v" 1500; $n = 1 } } }
+  Shoot "6-$short"
+  Keys "%a" 2500; Shoot "7-$short"; Keys "{ESC}" 2500
 }
-Policy "Allow scripts" "Disabled"
-Policy "Name of the organization" "Enabled" "Example Corp"
+Policy "Allow scripts" "%d"
+Policy "Name of the organization" "%e" "Example Corp"
 $rules = (ConvertTo-Json @($json.Rules) -Depth 9) -replace "(?<!`r)`n", "`r`n"
-Policy "Rules of the organization" "Enabled" $rules
-Shoot "4-after"
+Policy "Rules of the organization" "%e" $rules
+Shoot "8-after"
 Say "what the editor has written"; reg query "HKLM\Software\Policies\Stokaro\Viareto" /s
 & $c policies; "exit $LASTEXITCODE"
 & $c rules list; & $c rules test "https://wiki.corp.example/"
