@@ -249,6 +249,7 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | The picker on Wayland | [decisions/layer-shell.md](decisions/layer-shell.md) |
 | Links that are clicked inside a browser | [decisions/in-browser-links.md](decisions/in-browser-links.md) |
 | Links into the containers of Firefox | [decisions/firefox-containers.md](decisions/firefox-containers.md) |
+| Mail links and other files | [decisions/scope-beyond-web-links.md](decisions/scope-beyond-web-links.md) |
 | Settings for several computers | [decisions/shared-settings.md](decisions/shared-settings.md) |
 | Packages for Linux | [decisions/linux-packages.md](decisions/linux-packages.md) |
 | Packages for Windows | [decisions/windows-packages.md](decisions/windows-packages.md) |
