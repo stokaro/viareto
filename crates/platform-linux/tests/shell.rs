@@ -810,22 +810,33 @@ mod linux {
             let other = Row::new("two", "Two", Control::Switch(false)).help("Another");
             form(vec![row, other])
         };
-        bench.open(EDITOR, Content::Form(row(false)));
-        let left = |bench: &Bench, text: &str| {
-            let left = bench.probe.left_of_text(EDITOR, text);
-            left.unwrap_or_else(|| panic!("there is no {text}"))
+        // Left edges of the texts, once the window has its layout.
+        let places = |bench: &Bench, texts: [&str; 4]| {
+            let left = |text| bench.probe.left_of_text(EDITOR, text).unwrap_or_default();
+            let mut last = [0; 4];
+            for _ in 0..50 {
+                let now = texts.map(left);
+                if now == last && now.iter().all(|left| *left > 0) {
+                    break;
+                }
+                last = now;
+                bench.probe.wait(Duration::from_millis(40));
+            }
+            last
         };
-        let label = left(bench, "One");
-        assert_eq!(left(bench, "Of the user"), label);
-        assert_eq!((left(bench, "Two"), left(bench, "Another")), (label, label));
+        let of_user = ["One", "Of the user", "Two", "Another"];
+        bench.open(EDITOR, Content::Form(row(false)));
+        let before = places(bench, of_user);
+        assert!(before[0] > 0 && before == [before[0]; 4], "{before:?}");
         bench.update(row(true), None);
-        assert!(left(bench, "Managed by Example Corp.") > label + 8);
-        assert_eq!((left(bench, "Two"), left(bench, "Another")), (label, label));
-        bench.update(row(false), None);
-        assert_eq!(
-            (left(bench, "One"), left(bench, "Of the user")),
-            (label, label)
+        let managed = places(bench, ["One", "Managed by Example Corp.", "Two", "Another"]);
+        assert!(
+            managed[0] > before[0] + 8 && managed[1] == managed[0],
+            "{managed:?}"
         );
+        assert_eq!(managed[2..], before[2..]);
+        bench.update(row(false), None);
+        assert_eq!(places(bench, of_user), before);
     }
 
     fn dialogs_are_answered(bench: &mut Bench) {
