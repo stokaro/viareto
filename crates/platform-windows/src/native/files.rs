@@ -16,9 +16,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOLDERID_AppsFolder, FOS_ALLNONSTORAGEITEMS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
-    FOS_NOCHANGEDIR, FOS_NODEREFERENCELINKS, FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog,
-    IFileDialog, IShellItem, KF_FLAG_DONT_VERIFY, SHGetKnownFolderItem, SIGDN, SIGDN_FILESYSPATH,
-    SIGDN_PARENTRELATIVEPARSING,
+    FOS_NOCHANGEDIR, FOS_NODEREFERENCELINKS, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
+    FileSaveDialog, IFileDialog, IShellItem, KF_FLAG_DONT_VERIFY, SHGetKnownFolderItem, SIGDN,
+    SIGDN_FILESYSPATH, SIGDN_PARENTRELATIVEPARSING,
 };
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer, WM_CLOSE};
 use windows_core::{Error, HSTRING, Interface as _, PCWSTR, Result};
@@ -30,6 +30,7 @@ pub enum Use {
     /// Starts in the folder of all apps, which has what the start menu shows.
     /// An app there is no file: its path is one of the shell.
     App,
+    Folder,
     /// With this name.
     Save(String),
 }
@@ -107,7 +108,7 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
         .collect();
     let class = match panel.purpose {
         Use::Save(_) => &FileSaveDialog,
-        Use::Open | Use::App => &FileOpenDialog,
+        Use::Open | Use::App | Use::Folder => &FileOpenDialog,
     };
     // SAFETY: this thread has COM, see `ask`. The texts live until the
     // function returns, and the panel does not outlive it.
@@ -117,6 +118,7 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
         dialog.SetOptions(match panel.purpose {
             Use::Save(_) => options | FOS_FORCEFILESYSTEM,
             Use::Open => options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST,
+            Use::Folder => options | FOS_FORCEFILESYSTEM | FOS_PICKFOLDERS,
             // What an app starts with is in its shortcut.
             Use::App => {
                 (options & !FOS_FORCEFILESYSTEM)
@@ -146,7 +148,7 @@ fn wait(panel: &Panel, owner: u64, stop: Stop) -> Result<Option<PathBuf>> {
                     let _ = dialog.SetFolder(&apps);
                 }
             }
-            Use::Open => {}
+            Use::Open | Use::Folder => {}
         }
         OPEN.set(Some((dialog.clone(), stop)));
         let timer = SetTimer(None, 0, LOOK, Some(look));

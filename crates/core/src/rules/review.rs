@@ -499,6 +499,7 @@ fn goes_back(earlier: &Rule, rule: &Rule) -> bool {
         Target::Prompt
         | Target::Nothing
         | Target::Copy
+        | Target::Absent
         | Target::Automation(_)
         | Target::Unknown(_) => return false,
     };

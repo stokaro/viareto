@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 use crate::link::Link;
 use crate::modes::from_millis;
-use crate::ports::{PortError, Record, Store};
+use crate::ports::{Aside, PortError, Record, Store};
 use crate::request::SourceApp;
 use crate::route::Opened;
 use crate::target::{Extra, Target};
@@ -107,7 +107,7 @@ fn change(store: &impl Store, edit: impl Fn(&mut Vec<Entry>)) -> Result<(), Port
             return Ok(());
         }
         if is_broken {
-            store.set_aside(Record::History)?;
+            store.set_aside(Record::History, Aside::Damaged)?;
         }
         let failed = |error: serde_json::Error| PortError::new(error.to_string());
         fields.insert(

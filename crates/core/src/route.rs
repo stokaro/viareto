@@ -9,7 +9,7 @@
 use serde::Serialize;
 
 use crate::automation::{Context, RuleName};
-use crate::browsers::is_router;
+use crate::browsers::{self as known, is_router};
 use crate::choice::{self, Choice};
 use crate::event::{EventKind, Listener, Reason, Stage, Trail};
 use crate::feature::Platform;
@@ -369,14 +369,18 @@ pub fn resolve(
     browsers: &[Browser],
     app: impl FnOnce(&AppId) -> Option<App>,
 ) -> Result<Resolved, String> {
-    let find = |id: &AppId| browsers.iter().find(|browser| &browser.id == id);
+    let find = |id: &AppId| known::find(browsers, id).map(|(browser, _)| browser);
     let found = |destination| Ok(Resolved::plain(destination));
     let missing = || Err("it is not installed".to_owned());
     match target {
         Target::Browser(target) => {
-            let Some(browser) = find(&target.browser) else {
+            let Some((browser, is_exact)) = known::find(browsers, &target.browser) else {
                 return missing();
             };
+            // The profile of another system says nothing here.
+            if target.profile.is_some() && !is_exact {
+                return missing();
+            }
             let mut profile = target.profile.clone();
             let mut notice = None;
             if let Some(id) = &profile
@@ -445,6 +449,7 @@ pub fn resolve(
         Target::Prompt => found(Destination::Prompt),
         // Everything else has to open a link, whatever a file says.
         Target::Nothing | Target::Copy => Err("only a rule can do that".to_owned()),
+        Target::Absent => Err("it has no destination on this system".to_owned()),
         Target::Automation(automation) if automation.run.trim().is_empty() => {
             Err("it has no name".to_owned())
         }

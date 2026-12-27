@@ -8,6 +8,7 @@ use std::fmt;
 
 use serde::Serialize;
 
+use crate::browsers;
 use crate::ports::Place;
 use crate::settings::{Settings, Shown};
 use crate::target::{Browser, Extra, Family, Launch, Profile, ProfilesUnknown, Target};
@@ -328,9 +329,31 @@ pub fn set_launch(settings: &mut Settings, browsers: &[Browser], target: &Target
 /// The position of a target in the user's list, for a message or a check
 /// mark.
 pub fn find<'a>(choices: &'a [Choice], target: &Target) -> Option<&'a Choice> {
-    choices
-        .iter()
-        .find(|choice| choice.place.target().is_same(target))
+    let same = |target: &Target| {
+        let mut choices = choices.iter();
+        choices.find(|choice| choice.place.target().is_same(target))
+    };
+    same(target).or_else(|| same(&from_elsewhere(choices, target)?))
+}
+
+/// The same destination with the identity that its browser has on this
+/// computer, when it is stored with the one of another system.
+fn from_elsewhere(choices: &[Choice], target: &Target) -> Option<Target> {
+    let id = match target {
+        Target::Browser(target) if target.profile.is_none() => &target.browser,
+        Target::Private(target) => &target.app,
+        _ => return None,
+    };
+    let browser = choices.iter().find_map(|choice| {
+        let (Place::Browser { browser, .. } | Place::Private { browser }) = &choice.place else {
+            return None;
+        };
+        browsers::find(std::slice::from_ref(browser), id).map(|(browser, _)| browser)
+    })?;
+    Some(match target {
+        Target::Private(_) => Target::private(browser.id.as_str()),
+        _ => Target::browser(browser.id.as_str()),
+    })
 }
 
 #[cfg(test)]

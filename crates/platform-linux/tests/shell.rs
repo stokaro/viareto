@@ -2501,6 +2501,7 @@ mod linux {
             bench.open(PICKER, Content::Picker(sample_waiting()));
             bench.probe.wait(Duration::from_millis(300));
             shoot(bench, PICKER, &place(PICKER, "list"));
+            bench.probe.nobody_clicks();
             for (part, picker) in [
                 ("names", samples::list()),
                 ("found", samples::filtered()),

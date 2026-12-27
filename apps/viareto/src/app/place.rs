@@ -152,6 +152,15 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
             stored.icon = Some(Icon::Symbol(Symbol::Copy));
             return stored;
         }
+        Target::Absent => {
+            stored.name = "No destination yet".to_owned();
+            stored.icon = Some(Icon::Symbol(Symbol::App));
+            stored.problem = Some(
+                "The rule comes from another system. Choose where its links open on this one."
+                    .to_owned(),
+            );
+            return stored;
+        }
         Target::Automation(automation) => {
             stored.name = format!("the automation “{}”", short(&automation.run, 40));
             stored.icon = Some(Icon::Symbol(Symbol::Script));

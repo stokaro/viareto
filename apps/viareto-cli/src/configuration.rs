@@ -3,13 +3,17 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal as _, Write as _};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use serde_json::json;
-use viareto_core::ports::{PageHosts as _, PortError, Record, Store as _};
+use viareto_core::ports::{PageHosts as _, Record, Store as _};
 use viareto_core::settings::{self, FileState, Settings, SettingsFile};
+use viareto_core::sync::{self, Folder, Found, Start};
 use viareto_system::Hosts;
 use viareto_system::handover;
-use viareto_system::store::FileStore;
+use viareto_system::store::{FileStore, Shared};
 
 use crate::args::{Failure, Outcome, Parsed};
 use crate::{SCHEMA_VERSION, pretty};
@@ -26,14 +30,26 @@ pub fn store() -> Result<FileStore, Failure> {
 /// file with a mistake is reported and stays as it is.
 pub fn read() -> Result<Settings, Failure> {
     let store = store()?;
-    let content = store
-        .read(Record::Settings)
-        .map_err(|error: PortError| failed(error))?;
-    let Some(content) = content else {
-        return Ok(Settings::default());
+    let (known, shared) = settings::load(&store).map_err(failed)?;
+    let own = store.clone();
+    let there = move || sync::peek(&own, &Shared, SystemTime::now());
+    let shared = match shared.map(|folder| (in_time(there), folder)) {
+        None => None,
+        Some((Some(found), _)) => found.map_err(failed)?,
+        Some((None, folder)) => {
+            let trouble = Some(NO_ANSWER.to_owned());
+            Some((known.clone(), Folder { trouble, ..folder }))
+        }
     };
-    let loaded = settings::read(&content);
-    let path = store.path(Record::Settings);
+    let (loaded, path) = match shared {
+        Some((loaded, folder)) => {
+            if let Some(why) = folder.trouble {
+                eprintln!("viareto-cli: the last known settings are used: {why}");
+            }
+            (loaded, folder.path.join(sync::FILE_NAME))
+        }
+        None => (known, store.path(Record::Settings)),
+    };
     match loaded.state {
         FileState::Newer { version } => eprintln!(
             "viareto-cli: {} is from a newer version of Viareto (format {version}); parts of it may be missing here",
@@ -52,13 +68,44 @@ pub fn read() -> Result<Settings, Failure> {
 /// Changes the settings and tells the running application, which shows the
 /// change at once.
 pub fn change(work: impl FnOnce(&mut Settings)) -> Result<(), Failure> {
-    let (mut file, message) = SettingsFile::open(store()?);
+    let store = store()?;
+    // The change is about what the other computers have by now.
+    exchange(&store);
+    let (mut file, message) = SettingsFile::open(store);
     if let Some(message) = message {
         eprintln!("viareto-cli: {message}");
     }
     file.update(work).map_err(failed)?;
+    exchange(file.store());
     announce();
     Ok(())
+}
+
+/// Brings the folder with the settings up to date, if there is one. Without it
+/// the change waits on this computer.
+fn exchange(store: &FileStore) {
+    let store = store.clone();
+    match in_time(move || sync::exchange(&store, &Shared, SystemTime::now())) {
+        None => eprintln!("viareto-cli: {NO_ANSWER}. The change waits on this computer."),
+        Some(Ok(exchanged)) => {
+            let conflicts = exchanged.conflicts.iter().map(ToString::to_string);
+            for line in conflicts.chain(exchanged.trouble) {
+                eprintln!("viareto-cli: {line}");
+            }
+        }
+        Some(Err(error)) => eprintln!("viareto-cli: {error}"),
+    }
+}
+
+const NO_ANSWER: &str = "the folder with the settings does not answer";
+
+/// Does something with the folder, which can be on a network. A folder that
+/// does not answer is left alone after a while, and every file in it is
+/// replaced in one step, so nothing is half done when the program ends.
+fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || sender.send(work()));
+    receiver.recv_timeout(Duration::from_secs(5)).ok()
 }
 
 fn announce() {
@@ -189,4 +236,66 @@ pub fn reset(arguments: &Parsed) -> Outcome {
     } else {
         format!("Deleted:\n{}", removed.join("\n"))
     })
+}
+
+/// `settings folder`: where the settings are, and another place for them.
+pub fn folder(arguments: &Parsed) -> Outcome {
+    let store = store()?;
+    let [take, add, off] = ["--take", "--add", "--off"].map(|name| arguments.has(name));
+    let mut kept = None;
+    match (arguments.operands.as_slice(), off) {
+        ([], false) if !take && !add => {}
+        ([], true) if !take && !add => {
+            sync::end(&store).map_err(failed)?;
+            announce();
+        }
+        ([folder], false) if !(take && add) => {
+            let folder = std::path::absolute(folder).map_err(failed)?;
+            let found = sync::look(&Shared, &folder).map_err(failed)?;
+            let start = match (found, take, add) {
+                (_, true, _) | (Found::Nothing, _, _) => Start::Take,
+                (_, _, true) => Start::TakeAndAdd,
+                (Found::Settings { rules }, false, false) => {
+                    return Err(failed(format!(
+                        "{} has settings with {rules} rules already; add --take to use them in \
+                         place of yours, or --add to put your rules behind them",
+                        folder.display()
+                    )));
+                }
+            };
+            let system = viareto_system::host().ok_or_else(|| failed("this system is unknown"))?;
+            let now = SystemTime::now();
+            kept = sync::begin(&store, &Shared, &folder, system, start, now).map_err(failed)?;
+            announce();
+        }
+        _ => {
+            return Err(Failure::Usage(
+                "settings folder takes a folder, with --take or --add when it has settings, or \
+                 --off alone"
+                    .to_owned(),
+            ));
+        }
+    }
+    let local = sync::local(&store).map_err(failed)?;
+    if arguments.has("--json") {
+        return Ok(pretty(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "folder": local.as_ref().map(|local| &local.folder.path),
+            "problem": local.as_ref().and_then(|local| local.folder.trouble.as_ref()),
+            "kept": kept,
+        })));
+    }
+    let Some(local) = local else {
+        return Ok("The settings are on this computer only.".to_owned());
+    };
+    let mut text = format!("The settings are in {}.", local.folder.path.display());
+    if let Some(kept) = kept {
+        text.push_str(&format!(" The old ones are kept as {kept}."));
+    }
+    if let Some(trouble) = local.folder.trouble {
+        text.push_str(&format!(
+            "\nThey cannot be used at the moment, and the last known ones count: {trouble}."
+        ));
+    }
+    Ok(text)
 }

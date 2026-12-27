@@ -38,6 +38,7 @@ const USAGE: u8 = 64;
 
 /// The name of a value that is a file. The shells complete it.
 const FILE: &str = "FILE";
+const FOLDER: &str = "FOLDER";
 
 const JSON: Opt = Opt {
     name: "--json",
@@ -460,6 +461,32 @@ const COMMANDS: &[Command] = &[
         operands: Operands::One(FILE),
         options: &[JSON],
         run: configuration::import,
+    },
+    Command {
+        name: "settings folder",
+        about: "Show or choose the folder with the settings for several computers",
+        details: "A sync tool of yours keeps the folder in step. Viareto sends nothing itself. Without\n\
+                  a folder the command shows the one in use.",
+        operands: Operands::Any(FOLDER),
+        options: &[
+            Opt {
+                name: "--take",
+                value: None,
+                about: "Use the settings that are in the folder in place of yours",
+            },
+            Opt {
+                name: "--add",
+                value: None,
+                about: "The same, and put your rules behind the ones that are there",
+            },
+            Opt {
+                name: "--off",
+                value: None,
+                about: "Keep the settings on this computer only. The folder stays as it is",
+            },
+            JSON,
+        ],
+        run: configuration::folder,
     },
     Command {
         name: "settings reset",

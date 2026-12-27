@@ -16,10 +16,10 @@ use objc2_app_kit::{
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSApplicationDelegate as _, NSBitmapImageFileType,
     NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType, NSImage,
-    NSImageView, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardTypeRTF,
-    NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel, NSScreen, NSTableView,
-    NSTextField, NSTextInputClient as _, NSTextView, NSView, NSVisualEffectView, NSWindow,
-    NSWindowDelegate as _,
+    NSImageView, NSMenu, NSMenuItem, NSOpenPanel, NSPasteboard, NSPasteboardItem,
+    NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel,
+    NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView,
+    NSVisualEffectView, NSWindow, NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
@@ -882,6 +882,13 @@ impl Probe {
             panel.prompt().to_string(),
             panel.nameFieldStringValue().to_string(),
         ])
+    }
+
+    /// Whether the panel in front of the window takes folders and no files.
+    pub fn chooses_folders(&self, surface: Surface) -> bool {
+        let panel = self.panel(surface);
+        let panel = panel.and_then(|(_, panel)| panel.downcast::<NSOpenPanel>().ok());
+        panel.is_some_and(|panel| panel.canChooseDirectories() && !panel.canChooseFiles())
     }
 
     /// Chooses a file in the panel in front of the window, or cancels it.

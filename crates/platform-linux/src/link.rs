@@ -156,6 +156,14 @@ fn picture(code: &Code, scale: i32) -> gtk::Picture {
     picture
 }
 
+#[cfg(feature = "probe")]
+thread_local! {
+    /// A compositor closes a popover that takes all input at once, when nobody
+    /// has clicked or pressed a key. A picture of the code needs one that
+    /// takes none.
+    pub static NOBODY_CLICKS: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Shows the code beside the button, until the user clicks elsewhere or
 /// presses Escape.
 pub fn show_code(code: &Code, beside: &gtk::Button) -> gtk::Popover {
@@ -175,6 +183,8 @@ pub fn show_code(code: &Code, beside: &gtk::Button) -> gtk::Popover {
     text.set_tooltip_text(Some(&code.text));
     whole.append(&text);
     let popover = gtk::Popover::builder().child(&whole).build();
+    #[cfg(feature = "probe")]
+    popover.set_autohide(!NOBODY_CLICKS.get());
     popover.set_parent(beside);
     let focus = beside.root().and_then(|root| root.focus());
     popover.connect_closed(move |popover| {

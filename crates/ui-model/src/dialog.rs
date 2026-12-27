@@ -44,6 +44,8 @@ pub enum FileUse {
     /// An installed app. The shell offers the apps the way its platform does:
     /// the folder with the applications, or a list of them.
     App,
+    /// A folder. The user can make a new one in the panel.
+    Folder,
     /// With the name the file gets unless the user changes it.
     Save {
         name: String,

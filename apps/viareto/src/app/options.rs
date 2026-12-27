@@ -19,6 +19,7 @@ use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
 use viareto_core::services::Service;
 use viareto_core::settings::{IconSize, Layout, Level, Settings, TrayIcon, Use};
 use viareto_core::shortcuts::{Command, Shortcut};
+use viareto_core::sync::{Folder, Renamed};
 use viareto_core::target::{AppId, Browser, Launch, ProfilesUnknown, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
@@ -32,8 +33,8 @@ use super::registration::{self, Attempt, BECOME_DEFAULT};
 use super::rules::{self, RULES, Taken};
 use super::services::{self, APPS};
 use super::shortcuts::{self, Shortcuts};
-use super::{launch, place, several};
-use crate::work::Seen;
+use super::{folder, launch, place, several};
+use crate::work::{Job, Seen};
 
 pub const GENERAL: &str = "general";
 const BROWSERS: &str = "browsers";
@@ -360,6 +361,10 @@ pub enum Wish {
         tool: Option<Tool>,
     },
     WriteRules(PathBuf),
+    /// Work with the folder for several computers.
+    Job(Job),
+    /// Keeps the settings on this computer only.
+    LeaveFolder,
     /// Makes these keys the shortcut of a command, if they are free.
     Record(Command, Shortcut),
     /// Opens the dialog of a desktop that assigns the keys.
@@ -396,6 +401,10 @@ enum Open {
         needs_consent: bool,
     },
     RemoveRules,
+    /// The panel for the folder of several computers.
+    ChooseFolder,
+    /// It has settings already.
+    Folder(folder::Chosen),
     ImportFile,
     ExportFile,
     /// The rules of a file, before the user has agreed.
@@ -418,6 +427,8 @@ pub struct Desktop<'a> {
     pub has_tray: bool,
     /// Why there are no notices.
     pub no_notices: Option<&'a str>,
+    /// The folder with the settings of several computers.
+    pub folder: Option<&'a Folder>,
 }
 
 /// What the window knows beside the settings.
@@ -467,6 +478,11 @@ impl Window {
         self.open = Some(Open::History(count));
     }
 
+    /// The folder that the user has chosen has settings already.
+    pub fn ask_about_folder(&mut self, chosen: folder::Chosen) {
+        self.open = Some(Open::Folder(chosen));
+    }
+
     /// Asks whether these browsers get the links back.
     pub fn ask_to_give_back(&mut self, names: Vec<String>) {
         self.open = Some(Open::GiveBack(names));
@@ -497,6 +513,17 @@ impl Window {
 
     pub fn select_rule(&mut self, id: &str) {
         self.select(rules::LIST, vec![rules::key(id)]);
+    }
+
+    /// New rules can get another identity when they are saved. They stay
+    /// selected.
+    pub fn follow(&mut self, renamed: &[Renamed]) {
+        for (old, new) in renamed {
+            let keys = self.selected.iter_mut().flat_map(|(_, keys)| keys);
+            for key in keys.filter(|key| **key == rules::key(old)) {
+                *key = rules::key(new);
+            }
+        }
     }
 
     /// The apps that a dialog names, to be looked for.
@@ -576,7 +603,7 @@ impl Window {
                             Symbol::Diagnostics,
                             self.diagnostics.describe(attempt, platform),
                         ),
-                        _ => ("Advanced", Symbol::Advanced, advanced(settings, platform)),
+                        _ => ("Advanced", Symbol::Advanced, advanced(settings, desktop)),
                     };
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
                 })
@@ -590,7 +617,7 @@ impl Window {
         let dialog = self
             .open
             .as_ref()
-            .map(|open| dialog(open, settings, seen, platform));
+            .map(|open| dialog(open, settings, seen, desktop));
         (Content::Form(form), dialog)
     }
 
@@ -1011,6 +1038,9 @@ impl Window {
                         tool: None,
                     },
                     (rules::EXPORT_FILE, Some(file)) => Wish::WriteRules(file.clone()),
+                    (folder::FOLDER, Some(chosen)) => {
+                        Wish::Job(Job::LookIntoFolder(chosen.clone()))
+                    }
                     _ => Wish::Nothing,
                 }
             }
@@ -1080,6 +1110,13 @@ impl Window {
             }
             SEND_TEST_LINK if self.diagnostics.begin_test() => return Wish::SendTestLink,
             DELETE_DATA => self.open = Some(Open::DeleteAll),
+            folder::CHOOSE => self.open = Some(Open::ChooseFolder),
+            folder::LEAVE => return Wish::LeaveFolder,
+            folder::TAKE | folder::TAKE_AND_ADD => {
+                if let Some(Open::Folder(chosen)) = self.open.take() {
+                    return chosen.answer(key).map_or(Wish::Nothing, Wish::Job);
+                }
+            }
             GIVE_BACK => return Wish::AskToGiveBack,
             GIVE => {
                 self.open = None;
@@ -1237,6 +1274,7 @@ fn general(
         platform,
         has_tray,
         no_notices,
+        ..
     } = desktop;
     let mut rows = Vec::new();
     if let Some(state) = seen.at_login {
@@ -1404,8 +1442,9 @@ fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> 
     vec![Section::new(rows)]
 }
 
-fn advanced(settings: &Settings, platform: Platform) -> Vec<Section> {
-    let options = Section::new(toggles(ADVANCED, settings, platform));
+fn advanced(settings: &Settings, desktop: Desktop<'_>) -> Vec<Section> {
+    let options = Section::new(toggles(ADVANCED, settings, desktop.platform));
+    let several = Section::new(vec![folder::row(desktop.folder)]);
     let removal = Row::new(
         "removal",
         "Before you remove Viareto",
@@ -1432,20 +1471,29 @@ fn advanced(settings: &Settings, platform: Platform) -> Vec<Section> {
         )
         .words(&["help", "contact", "bug"]),
     ]);
-    vec![options, Section::new(vec![removal]), data]
+    vec![options, several, Section::new(vec![removal]), data]
 }
 
 fn edit_rules(edit: impl FnOnce(&mut Vec<Rule>) + 'static) -> Wish {
     change(move |settings| edit(&mut settings.rules))
 }
 
-fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> Dialog {
+fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -> Dialog {
+    let platform = desktop.platform;
     let cancel = || Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel);
     match open {
         Open::DeleteAll => Dialog::Alert(Alert {
             title: "Delete all settings, rules and history?".to_owned(),
-            text: "Viareto then behaves as if it had just been installed. This cannot be undone."
-                .to_owned(),
+            text: match desktop.folder {
+                None => "Viareto then behaves as if it had just been installed. This cannot be \
+                         undone."
+                    .to_owned(),
+                Some(folder) => format!(
+                    "Viareto then behaves as if it had just been installed. This cannot be \
+                     undone. The settings in {} stay there for your other computers.",
+                    folder.path.display()
+                ),
+            },
             tone: Tone::Warning,
             buttons: vec![
                 Button::new(DELETE, "Delete Everything").role(ButtonRole::Destructive),
@@ -1532,6 +1580,8 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, platform: Platform) -> 
                 ],
             })
         }
+        Open::ChooseFolder => Dialog::File(folder::panel()),
+        Open::Folder(chosen) => chosen.alert(settings.rules.len(), cancel()),
         Open::ImportFile => Dialog::File(rules::import_panel()),
         Open::ExportFile => Dialog::File(rules::export_panel()),
         Open::Import(taken) => {
@@ -2144,6 +2194,7 @@ mod tests {
                     platform,
                     has_tray: true,
                     no_notices: None,
+                    folder: None,
                 },
                 at(&FakeCalendar::default()),
             ) else {

@@ -37,6 +37,7 @@ pub mod senders;
 pub mod services;
 pub mod settings;
 pub mod shortcuts;
+pub mod sync;
 pub mod target;
 pub mod trial;
 pub mod waiting;

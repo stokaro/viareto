@@ -10,7 +10,7 @@ use viareto_ui_model::{Choice, Signal, Surface};
 
 use crate::picker::Panel;
 use crate::window::Inside;
-use crate::{NoDisplay, field, form, shell, table, tray_menu};
+use crate::{NoDisplay, field, form, link, shell, table, tray_menu};
 
 pub struct Probe(());
 
@@ -186,6 +186,11 @@ impl Probe {
             Some(panel.lines())
         })
         .unwrap_or_default()
+    }
+
+    /// From now on the code beside the picker stays without a click.
+    pub fn nobody_clicks(&self) {
+        link::NOBODY_CLICKS.set(true);
     }
 
     /// What a screen reader says for the code beside the picker, and how wide

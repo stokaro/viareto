@@ -388,6 +388,7 @@ impl Rule {
         problems.extend(except.map(RuleProblem::InException));
         match &self.target {
             Target::Unknown(_) => problems.push(RuleProblem::UnknownTarget),
+            Target::Absent => problems.push(RuleProblem::NoTarget),
             Target::Automation(automation) if automation.run.trim().is_empty() => {
                 problems.push(RuleProblem::NoAutomation);
             }
@@ -636,6 +637,9 @@ pub enum RuleProblem {
     /// A condition of the exceptions has this problem.
     InException(Box<RuleProblem>),
     UnknownTarget,
+    /// The rule comes from another system, and nobody has chosen where its
+    /// links open on this one.
+    NoTarget,
     /// The rule runs an automation and does not say which one.
     NoAutomation,
 }
@@ -693,6 +697,9 @@ impl fmt::Display for RuleProblem {
             RuleProblem::InException(problem) => write!(formatter, "in the exceptions, {problem}"),
             RuleProblem::UnknownTarget => {
                 formatter.write_str("this version does not know the rule's destination")
+            }
+            RuleProblem::NoTarget => {
+                formatter.write_str("the rule has no destination on this system yet")
             }
             RuleProblem::NoAutomation => {
                 formatter.write_str("the rule does not say which automation it runs")

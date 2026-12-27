@@ -22,6 +22,7 @@ pub fn does(target: &Target) -> String {
     match target {
         Target::Nothing => "keeps its links closed".to_owned(),
         Target::Copy => "copies its links".to_owned(),
+        Target::Absent => "has no destination on this system yet".to_owned(),
         _ => format!("opens {}", target.label()),
     }
 }

@@ -223,6 +223,8 @@ pub enum Reply {
 pub fn sites(rules: &[Rule], browser: Option<&AppId>) -> Vec<String> {
     let mut sites: Vec<String> = Vec::new();
     let is_elsewhere = |target: &Target| match target {
+        // No link goes there yet.
+        Target::Absent => false,
         Target::Browser(target) => target.profile.is_some() || Some(&target.browser) != browser,
         _ => true,
     };
