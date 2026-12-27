@@ -116,50 +116,69 @@ test("whatever goes wrong is an answer too", async () => {
   assert.deepEqual(silent, { answer: "failed", why: "no answer" });
 });
 
+/** The links that have left, at a time that the test sets. */
+function clocked() {
+  const clock = { now: 0 };
+  const gone = new Gone(() => clock.now);
+  const ask = (at, tab, link, question) => {
+    clock.now = at;
+    return gone.ask(tab, link, question);
+  };
+  return { clock, gone, ask };
+}
+
 test("a double click is one question", async () => {
-  const gone = new Gone();
+  const { clock, ask } = clocked();
   let asked = 0;
   const leave = async () => ((asked += 1), null);
-  const answers = [gone.ask(1, "a", leave, 0), gone.ask(1, "a", leave, 200)];
-  assert.deepEqual(await Promise.all(answers), [null, null]);
-  assert.equal(await gone.ask(1, "a", leave, 900), null);
+  assert.deepEqual(await Promise.all([ask(0, 1, "a", leave), ask(200, 1, "a", leave)]), [null, null]);
+  assert.equal(await ask(1100, 1, "a", leave), null);
   assert.equal(asked, 1);
   // Another tab and another link are other questions.
-  await gone.ask(2, "a", leave, 300);
-  await gone.ask(1, "b", leave, 300);
+  await ask(1100, 2, "a", leave);
+  await ask(1100, 1, "b", leave);
   assert.equal(asked, 3);
+  // The second half counts from the answer, however long that took.
+  const slow = async () => ((asked += 1), (clock.now += 5000), null);
+  await ask(2000, 1, "c", slow);
+  await ask(7900, 1, "c", slow);
+  assert.equal(asked, 4);
+  await ask(8100, 1, "c", slow);
+  assert.equal(asked, 5);
 });
 
 test("a click while the user is asked is no other question", async () => {
-  const gone = new Gone();
+  const { ask } = clocked();
   let say;
-  const first = gone.ask(1, "a", () => new Promise((done) => (say = done)), 0);
-  const second = gone.ask(1, "a", () => assert.fail("asked again"), 30000);
+  const first = ask(0, 1, "a", () => new Promise((done) => (say = done)));
+  const second = ask(30000, 1, "a", () => assert.fail("asked again"));
   say("a?clean");
   assert.deepEqual(await Promise.all([first, second]), ["a?clean", "a?clean"]);
 });
 
 test("a page that goes to a site by itself comes to an end", async () => {
-  const gone = new Gone();
+  const { gone, ask } = clocked();
   const leave = async () => null;
-  assert.equal(await gone.ask(1, "a", leave, 0), null);
-  assert.equal(await gone.ask(1, "a", leave, 5000), null);
-  assert.equal(await gone.ask(1, "a", leave, 10000), "a");
-  assert.equal(await gone.ask(1, "a", leave, 70000), null, "a minute later");
+  assert.equal(await ask(0, 1, "a", leave), null);
+  assert.equal(await ask(5000, 1, "a", leave), null);
+  assert.equal(await ask(10000, 1, "a", leave), "a");
+  assert.equal(await ask(70000, 1, "a", leave), null, "a minute later");
   for (let at = 0; at < 10; at += 1) {
-    assert.equal(await gone.ask(2, `link ${at}`, leave, at), null);
+    assert.equal(await ask(at, 2, `link ${at}`, leave), null);
   }
-  assert.equal(await gone.ask(2, "link 10", leave, 10), "link 10");
+  assert.equal(await ask(10, 2, "link 10", leave), "link 10");
   gone.forget(2);
-  assert.equal(await gone.ask(2, "link 11", leave, 11), null);
+  assert.equal(await ask(11, 2, "link 11", leave), null);
 });
 
 test("a link that stays can be asked about again", async () => {
-  const gone = new Gone();
+  const { ask } = clocked();
   const stay = async (link) => link;
   for (let at = 0; at < 5; at += 1) {
-    assert.equal(await gone.ask(1, "a", stay, at * 2000), "a");
+    assert.equal(await ask(at * 2000, 1, "a", stay), "a");
   }
   const breaks = () => Promise.reject(new Error("broken"));
-  await assert.rejects(gone.ask(1, "b", breaks, 0));
+  for (const at of [0, 1, 2]) {
+    await assert.rejects(ask(at, 1, "b", breaks));
+  }
 });

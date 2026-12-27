@@ -536,6 +536,7 @@ impl Door {
 
 fn clear(folder: &Path) -> Result<Vec<String>, PortError> {
     let mut removed = Vec::new();
+    crate::containers::clear(folder, None);
     for path in tests_in(folder) {
         if fs::remove_file(&path).is_ok() {
             removed.push(path.display().to_string());
@@ -970,6 +971,7 @@ mod tests {
         let ask = Ask::Link {
             link: "https://a.example/".to_owned(),
             install: "one".to_owned(),
+            container: Some(2),
             until: 0,
         };
         let nobody = Source::Unknown("nobody".to_owned());

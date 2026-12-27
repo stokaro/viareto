@@ -144,7 +144,7 @@ pub struct Links {
     /// Upgrade http links that no rule handled.
     pub https: bool,
     /// Let the browser extension ask about links that are clicked on pages.
-    pub on_pages: bool,
+    pub extension: bool,
     /// Run `script` for every link.
     pub run_script: bool,
     pub script: String,
@@ -161,7 +161,7 @@ impl Default for Links {
             expand_hosts: Vec::new(),
             clean: true,
             https: false,
-            on_pages: false,
+            extension: false,
             run_script: false,
             script: String::new(),
             extra: Extra::new(),

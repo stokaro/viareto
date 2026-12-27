@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use viareto_ui_model::is_light;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
@@ -49,7 +50,8 @@ pub enum Source<'a> {
 #[derive(Clone, Copy, Debug)]
 pub enum Sign<'a> {
     Picture(Source<'a>),
-    Initials(&'a str),
+    /// With the color under them, when it is not the accent.
+    Initials(&'a str, Option<[u8; 3]>),
 }
 
 /// A square picture: four bytes for each pixel, blue first, with the colors
@@ -322,13 +324,13 @@ fn draw_sign(
                 let brush = canvas.CreateBitmapBrush(&face, Some(&extend), Some(&there))?;
                 canvas.FillEllipse(&circle, &brush);
             }
-            Sign::Initials(letters) => {
-                let [red, green, blue] = accent.map(|part| f32::from(part) / 255.0);
+            Sign::Initials(letters, own) => {
+                let paint = own.unwrap_or(accent);
+                let [red, green, blue] = paint.map(|part| f32::from(part) / 255.0);
                 let color = |r, g, b| D2D1_COLOR_F { r, g, b, a: 1.0 };
                 let under = canvas.CreateSolidColorBrush(&color(red, green, blue), Some(&plain))?;
                 canvas.FillEllipse(&circle, &under);
-                let is_light = 0.299 * red + 0.587 * green + 0.114 * blue > 0.6;
-                let shade = if is_light { 0.0 } else { 1.0 };
+                let shade = if is_light(paint) { 0.0 } else { 1.0 };
                 let ink =
                     canvas.CreateSolidColorBrush(&color(shade, shade, shade), Some(&plain))?;
                 let fonts: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;

@@ -15,6 +15,7 @@ use viareto_core::history;
 use viareto_core::link::Link;
 use viareto_core::ports::HeldKeys as _;
 use viareto_core::request::{Channel, Request, Source, SourceApp};
+use viareto_system::containers::Fetched;
 use viareto_system::handover::{self, Question};
 use viareto_system::{System, hosts};
 
@@ -36,6 +37,7 @@ pub fn is_call(arguments: &[String]) -> bool {
 pub fn serve() -> ExitCode {
     let source = System::default().parent_app();
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
+    let mut fetched = None;
     loop {
         let ask = match read(&mut input) {
             Ok(Some(ask)) => ask,
@@ -45,7 +47,21 @@ pub fn serve() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let said = answer(ask, &source, &mut |reply| write(&mut output, &reply));
+        let mut say = |reply| write(&mut output, &reply);
+        let said = match ask {
+            Ask::Container { token } => {
+                fetched = fetch(&token);
+                say(parcel(fetched.as_ref()))
+            }
+            Ask::Opened { error } => {
+                let noted = fetched.take().map(|it| it.report(error.as_deref()));
+                if let Some(Err(error)) = noted {
+                    eprintln!("viareto-cli: {error}");
+                }
+                say(Reply::Done)
+            }
+            ask => answer(ask, &source, &mut say),
+        };
         // The browser has closed the page.
         if said.is_err() {
             return ExitCode::SUCCESS;
@@ -74,6 +90,25 @@ fn write(output: &mut impl Write, reply: &Reply) -> io::Result<()> {
     output.write_all(&length.to_ne_bytes())?;
     output.write_all(&text)?;
     output.flush()
+}
+
+fn fetch(token: &str) -> Option<Fetched> {
+    Fetched::new(&handover::folder().ok()?, token)
+}
+
+/// What the extension has to open. A number that nobody has given out comes
+/// from a web page, or the parcel has gone back already.
+fn parcel(fetched: Option<&Fetched>) -> Reply {
+    match fetched.map(|fetched| &fetched.parcel) {
+        Some(parcel) => Reply::Open {
+            links: parcel.links.clone(),
+            container: parcel.container,
+            background: parcel.background,
+        },
+        None => Reply::Failed {
+            why: "nothing waits for this number".to_owned(),
+        },
+    }
 }
 
 fn answer(
@@ -146,10 +181,10 @@ fn alone(ask: &Ask, source: &Source) -> Reply {
     let stay = Reply::Stay {
         link: link.to_string(),
     };
-    let (Ask::Link { .. }, Source::Known(browser)) = (ask, source) else {
+    let (Ask::Link { container, .. }, Source::Known(browser)) = (ask, source) else {
         return stay;
     };
-    match open(&link, browser) {
+    match open(&link, browser, *container) {
         Ok(verdict) => match verdict {
             Verdict::Stay(link) => Reply::Stay {
                 link: link.to_string(),
@@ -160,17 +195,18 @@ fn alone(ask: &Ask, source: &Source) -> Reply {
     }
 }
 
-fn open(link: &Link, browser: &SourceApp) -> Result<Verdict, Failure> {
+fn open(link: &Link, browser: &SourceApp, container: Option<u32>) -> Result<Verdict, Failure> {
     let settings = configuration::read()?;
-    if !settings.links.on_pages {
+    if !settings.links.extension {
         return Ok(Verdict::Stay(link.clone()));
     }
     let (say, verdict) = channel();
     let mut request = Request::new(Channel::Page, vec![link.clone()]);
     request.source = Source::Known(browser.clone());
-    request.held = Some(Held::new(browser.id.clone(), None, move |verdict| {
+    let held = Held::new(browser.id.clone(), None, container, move |verdict| {
         let _ = say.send(verdict);
-    }));
+    });
+    request.held = Some(held);
     let report = with_router(&settings, platform()?, |router, system| {
         request.keys = system.held();
         let mut report = router.route(&request);

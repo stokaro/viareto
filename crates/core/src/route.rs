@@ -328,11 +328,16 @@ pub fn resolve(
                 && !browser.takes_profile(id)
             {
                 let name = target.label.as_deref().unwrap_or(id.as_str());
+                let what = match id.container() {
+                    Some(_) => "container",
+                    None => "profile",
+                };
                 notice = Some(format!(
-                    "The profile {name} of {} does not exist. The link opens in {} without it.",
+                    "The {what} {name} of {} does not exist. The link opens in {} without it.",
                     browser.name, browser.name
                 ));
-                profile = None;
+                // The profile around a container can still be there.
+                profile = browser.without_container(id);
             }
             Ok(Resolved {
                 notice,
@@ -1452,13 +1457,15 @@ impl Router<'_> {
             Destination::Place { place } => Some(place),
             _ => None,
         };
-        let browsers = self.ports.catalog.browsers().unwrap_or_default();
-        let destination = self
-            .fallback(
-                &browsers,
-                sender(&first.source, first.held.as_ref()),
-                failed,
-            )
+        // The profile around a container opens links all the same.
+        let around = failed.and_then(Place::in_container).map(|(_, place)| place);
+        let is_last = around.is_none();
+        let destination = around
+            .or_else(|| {
+                let browsers = self.ports.catalog.browsers().unwrap_or_default();
+                let sender = sender(&first.source, first.held.as_ref());
+                self.fallback(&browsers, sender, failed)
+            })
             .map_or_else(nowhere, |place| Destination::Place { place });
         let problem = failure(&name, &error);
         report.notice(and_instead(&problem, &destination));
@@ -1470,7 +1477,7 @@ impl Router<'_> {
                 let (from, error) = (name.clone(), error.clone());
                 decision.redirect(destination.clone(), Reason::Fallback { from, error });
                 decision.problem = Some(problem.clone());
-                decision.fell_back = true;
+                decision.fell_back = is_last;
                 let trail = self.trail(decision.request, decision.index);
                 self.drop_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
@@ -1603,9 +1610,14 @@ fn matched_value(rule: &Rule, hit: &Hit) -> Option<String> {
     }
 }
 
-/// Whether the link would go back to the app it came from.
+/// Whether the link would go back to the app it came from. A container is a
+/// place of its own: Firefox opens the link there and hands it to nobody.
 fn returns(destination: &Destination, source: &Source) -> bool {
-    matches!(destination, Destination::Place { place } if is_source(place, source))
+    matches!(
+        destination,
+        Destination::Place { place }
+            if is_source(place, source) && place.in_container().is_none()
+    )
 }
 
 /// A sender can name itself on purpose, for example another profile of its

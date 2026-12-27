@@ -54,10 +54,18 @@
   },
   "incognito": "split",
   "optional_permissions": [
+    "cookies",
     "nativeMessaging"
   ],
   "optional_host_permissions": [
     "*://*/*"
+  ],
+  "protocol_handlers": [
+    {
+      "protocol": "ext+viareto",
+      "name": "Viareto",
+      "uriTemplate": "/src/container.html#%s"
+    }
   ],
   "options_ui": {
     "page": "src/options.html",

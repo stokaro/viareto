@@ -43,9 +43,19 @@ export class Firefox {
     return (await this.session.send("browsingContext.getTree", { maxDepth: 0 })).contexts;
   }
 
+  /**
+   * The containers, as the protocol calls them: the tabs outside of one come
+   * first, and then those that every Firefox has, in their order.
+   */
+  async containers() {
+    const { userContexts } = await this.session.send("browser.getUserContexts", {});
+    return userContexts.map((one) => one.userContext);
+  }
+
   /** Opens an address in a tab and closes all others. */
-  async only(address) {
-    const { context } = await this.session.send("browsingContext.create", { type: "tab" });
+  async only(address, title, userContext) {
+    const place = userContext ? { userContext } : {};
+    const { context } = await this.session.send("browsingContext.create", { type: "tab", ...place });
     for (const other of await this.#contexts()) {
       if (other.context !== context) {
         await this.session.send("browsingContext.close", { context: other.context });
@@ -59,8 +69,10 @@ export class Firefox {
     });
   }
 
-  async tabs() {
-    return (await this.#contexts()).map((context) => context.url);
+  async tabs(userContext) {
+    const all = await this.#contexts();
+    const wanted = all.filter((one) => !userContext || one.userContext === userContext);
+    return wanted.map((context) => context.url);
   }
 
   async run(expression) {

@@ -82,7 +82,7 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
  * links.
  */
 async function decide(tab, link, incognito) {
-  return incognito || !isOn(await named(), link) ? link : gone.ask(tab, link, ask);
+  return incognito || !isOn(await named(), link) ? link : gone.ask(tab, link, (link) => ask(link));
 }
 
 /** Whether the user has allowed the program too. */
@@ -105,13 +105,20 @@ async function hold(details) {
   if (details.method !== "GET" || details.incognito || !(await mayAsk())) {
     return {};
   }
+  if (details.originUrl?.startsWith(chrome.runtime.getURL(""))) {
+    // `container.js` opens what Viareto has sent here.
+    empty.delete(tabId);
+    return {};
+  }
   if (!details.originUrl) {
     // It comes from the address bar or from another app, and stays.
     empty.delete(tabId);
     arrived(url);
     return {};
   }
-  const link = await gone.ask(tabId, url, ask);
+  // It is there only with the permission for the containers.
+  const container = /^firefox-container-(\d+)$/.exec(details.cookieStoreId ?? "")?.[1];
+  const link = await gone.ask(tabId, url, (link) => ask(link, container));
   if (link !== null) {
     empty.delete(tabId);
     opened.delete(tabId);

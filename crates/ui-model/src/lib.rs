@@ -43,7 +43,7 @@ mod table;
 pub use audit::{Problem, audit};
 pub use base::{
     Badge, Button, ButtonLook, ButtonRole, Icon, Key, KeyName, Modifier, Shortcut, Size, Symbol,
-    Tone,
+    Tone, is_light,
 };
 pub use dialog::{Alert, Dialog, FileDialog, FileKind, FileUse, Sheet};
 pub use form::{

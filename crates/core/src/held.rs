@@ -30,6 +30,7 @@ type Say = Box<dyn FnOnce(Verdict) + Send>;
 struct Hold {
     browser: AppId,
     profile: Option<ProfileId>,
+    container: Option<u32>,
     say: Mutex<Option<Say>>,
 }
 
@@ -48,15 +49,18 @@ impl Drop for Hold {
 pub struct Held(Arc<Hold>);
 
 impl Held {
-    /// `profile` is the one of the page, when it is known.
+    /// `profile` is the one of the page, when it is known, and `container` the
+    /// one of Firefox that its tab is in.
     pub fn new(
         browser: AppId,
         profile: Option<ProfileId>,
+        container: Option<u32>,
         say: impl FnOnce(Verdict) + Send + 'static,
     ) -> Held {
         Held(Arc::new(Hold {
             browser,
             profile,
+            container,
             say: Mutex::new(Some(Box::new(say))),
         }))
     }
@@ -70,13 +74,17 @@ impl Held {
     }
 
     /// Whether the page is in this place, so that nothing has to be started.
-    /// A page whose profile nobody knows is not in one of several.
+    /// A page whose profile nobody knows is not in one of several. A place
+    /// that names no container is the whole profile.
     pub fn is_in(&self, place: &Place) -> bool {
         let Place::Browser { browser, profile } = place else {
             return false;
         };
+        let container = profile.as_ref().and_then(ProfileId::container);
+        let itself = profile.as_ref().map(ProfileId::itself);
         browser.id == self.0.browser
-            && (profile.is_none() || browser.profiles.len() < 2 || *profile == self.0.profile)
+            && (container.is_none() || container == self.0.container)
+            && (itself.is_none() || !browser.has_several_profiles() || itself == self.0.profile)
     }
 }
 
@@ -141,6 +149,9 @@ pub enum Ask {
         /// The number of the installation in the profile, which it made up.
         #[serde(default)]
         install: String,
+        /// The container of Firefox that the page is in.
+        #[serde(default)]
+        container: Option<u32>,
         /// When the page gives up and opens its link itself, in milliseconds
         /// since 1970.
         until: u64,
@@ -153,6 +164,14 @@ pub enum Ask {
     },
     /// Which sites do the rules send elsewhere?
     Sites,
+    /// Firefox has started the extension with this number. What has it to
+    /// open?
+    Container { token: String },
+    /// The links of the last answer are open, or not one of them is.
+    Opened {
+        #[serde(default)]
+        error: Option<String>,
+    },
 }
 
 /// An answer needs this long at most to reach the page.
@@ -183,6 +202,14 @@ pub enum Reply {
     Wait,
     Sites {
         sites: Vec<String>,
+    },
+    /// The program has noted it.
+    Done,
+    /// Open these links in this container. Without links it is an empty tab.
+    Open {
+        links: Vec<String>,
+        container: u32,
+        background: bool,
     },
     /// Everything that the extension does not know how to handle means that
     /// the page opens in its tab.
@@ -222,7 +249,7 @@ pub fn sites(rules: &[Rule], browser: Option<&AppId>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::fake::{browser, profile};
+    use crate::ports::fake::{browser, container, profile};
     use crate::rules::Matcher;
     use crate::target::Family;
     use std::sync::mpsc;
@@ -246,7 +273,22 @@ mod tests {
             let _ = sender.send(verdict);
         };
         let profile = profile.map(ProfileId::new);
-        (Held::new("chrome".into(), profile, say), receiver)
+        (Held::new("chrome".into(), profile, None, say), receiver)
+    }
+
+    #[test]
+    fn a_page_is_in_its_container_and_in_the_browser_around_it() {
+        let mut firefox = browser("firefox", "Firefox", Family::Firefox);
+        firefox.profiles = vec![profile("a", "default"), container("a", 2, "Work", "orange")];
+        let place = |id: Option<&str>| Place::Browser {
+            browser: firefox.clone(),
+            profile: id.map(ProfileId::new),
+        };
+        let page = |container| Held::new("firefox".into(), None, container, |_| {});
+        let work = place(Some("a#container=2"));
+        assert!(page(Some(2)).is_in(&work) && page(Some(2)).is_in(&place(None)));
+        assert!(!page(Some(3)).is_in(&work) && !page(None).is_in(&work));
+        assert!(page(None).is_in(&place(None)));
     }
 
     #[test]
@@ -346,6 +388,7 @@ mod tests {
         let expected = Ask::Link {
             link: "https://a.example/".to_owned(),
             install: String::new(),
+            container: None,
             until: 5000,
         };
         assert_eq!(ask, expected);
@@ -365,5 +408,14 @@ mod tests {
         );
         assert_eq!(text(Reply::Leave), r#"{"answer":"leave"}"#);
         assert_eq!(text(Reply::Wait), r#"{"answer":"wait"}"#);
+        let open = Reply::Open {
+            links: Vec::new(),
+            container: 2,
+            background: false,
+        };
+        let expected = r#"{"answer":"open","links":[],"container":2,"background":false}"#;
+        assert_eq!(text(open), expected);
+        let opened: Ask = serde_json::from_str(r#"{ "ask": "opened", "error": null }"#).unwrap();
+        assert_eq!(opened, Ask::Opened { error: None });
     }
 }

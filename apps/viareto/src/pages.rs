@@ -48,7 +48,7 @@ impl Pages {
                 return false;
             };
             if let Some(profile) = profile.filter(|_| !install.is_empty()) {
-                let place = (browser.clone(), profile);
+                let place = (browser.clone(), profile.itself());
                 known.profiles.insert(install.to_owned(), place);
             }
             true
@@ -69,10 +69,17 @@ impl Pages {
                 why: why.to_owned(),
             });
         };
-        let (text, install, is_arrival) = match &question.ask {
-            Ask::Link { link, install, .. } => (link, install, false),
-            Ask::Arrived { link, install } => (link, install, true),
-            Ask::Sites => return failed("viareto-cli knows the sites"),
+        let (text, install, container, is_arrival) = match &question.ask {
+            Ask::Link {
+                link,
+                install,
+                container,
+                ..
+            } => (link, install, *container, false),
+            Ask::Arrived { link, install } => (link, install, None, true),
+            Ask::Sites | Ask::Container { .. } | Ask::Opened { .. } => {
+                return failed("viareto-cli answers this itself");
+            }
         };
         let Some(link) = Link::parse(text).ok().filter(Link::is_web) else {
             return failed("this is no link to a page");
@@ -93,6 +100,7 @@ impl Pages {
         let held = Held::new(
             browser.id.clone(),
             self.profile(&browser.id, install),
+            container,
             move |verdict| {
                 // The page is gone when nobody listens.
                 let _ = say.send(verdict);
@@ -202,7 +210,7 @@ mod tests {
             confidence: Confidence::Certain,
         };
         let (say, answer) = channel();
-        let held = Held::new("chrome".into(), None, move |verdict| {
+        let held = Held::new("chrome".into(), None, None, move |verdict| {
             let _ = say.send(verdict);
         });
         let arrival = arrival(&link, &chrome, held);

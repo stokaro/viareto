@@ -14,6 +14,8 @@ pub struct Wanted {
     pub browser: String,
     /// The name of a profile, or its folder.
     pub profile: Option<String>,
+    /// The name of a container of Firefox.
+    pub container: Option<String>,
     pub private: bool,
     /// Arguments for the program that Viareto does not pass on.
     pub arguments: Vec<String>,
@@ -120,7 +122,7 @@ impl Wanted {
             .profile
             .as_deref()
             .map(|text| profile_of(browser, text));
-        let (profile, note) = match profile {
+        let (mut profile, mut note) = match profile {
             None => (None, None),
             Some(Ok(id)) => (id, None),
             Some(Err(text)) => (
@@ -128,6 +130,18 @@ impl Wanted {
                 Some(format!("{} has no profile “{text}” here.", browser.name)),
             ),
         };
+        if let (Some(name), None) = (&self.container, &note) {
+            match container_of(browser, profile.as_ref(), name) {
+                Some(id) => profile = Some(id),
+                None => {
+                    note = Some(format!(
+                        "Viareto cannot open the container “{name}” of {} here. It needs the \
+                         browser extension for that.",
+                        browser.name
+                    ));
+                }
+            }
+        }
         let mut name = browser.name.clone();
         if let Some(id) = &profile {
             let known = browser.profile(id).map(|profile| profile.name.as_str());
@@ -227,6 +241,18 @@ fn profile_of(browser: &Browser, text: &str) -> Result<Option<ProfileId>, String
     };
     let found = profiles.find(is_it).map(|profile| profile.id.clone());
     found.map(Some).ok_or_else(|| text.to_owned())
+}
+
+/// The container with this name in the profile, or in the first one that has
+/// it.
+fn container_of(browser: &Browser, profile: Option<&ProfileId>, name: &str) -> Option<ProfileId> {
+    let mut all = browser.profiles.iter();
+    let found = all.find(|one| {
+        let is_called = |it: &crate::target::Container| it.name.eq_ignore_ascii_case(name);
+        one.container.as_ref().is_some_and(is_called)
+            && profile.is_none_or(|profile| one.id.itself() == *profile)
+    });
+    found.map(|one| one.id.clone())
 }
 
 /// A name without the words that differ between systems and lists.

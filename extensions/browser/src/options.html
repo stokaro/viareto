@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width" />
-    <title>Viareto: links on pages</title>
+    <title>Viareto: options</title>
     <link rel="stylesheet" href="options.css" />
     <script type="module" src="options.js"></script>
   </head>
@@ -38,5 +38,14 @@
         opens such a page without asking.
       </li>
     </ul>
+    <section id="containers" hidden>
+      <h1>Containers</h1>
+      <p>
+        Viareto can open links in the containers of this profile. Each of them is then a place like a
+        browser, in your rules and when Viareto asks.
+      </p>
+      <p id="containers-state" role="status"></p>
+      <button id="containers-switch" type="button">Open links in containers</button>
+    </section>
   </body>
 </html>
