@@ -903,6 +903,32 @@ mod mac {
         assert!(lines.iter().any(|line| line.contains(on)), "{lines:#?}");
     }
 
+    /// The system must not change them, also not when the field loses the
+    /// keyboard to the button.
+    fn arguments_stay_as_they_are_typed(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        bench.open();
+        bench.page("browsers");
+        assert!(bench.probe.select_line(SETTINGS, "shown", 0));
+        bench.go();
+        bench.press("arguments");
+        assert!(bench.probe.focus(SETTINGS, "launch-arguments"));
+        for line in ["--start-maximized\n", "--name='a' \"b\"\n", "-- ..."] {
+            bench.probe.write(SETTINGS, line);
+            bench.go();
+        }
+        // The system looks at the text a moment later.
+        bench.probe.work(Duration::from_secs(1));
+        bench.press("save-arguments");
+        let browsers = &bench.app.settings().browsers;
+        let launch = browsers.iter().map(|shown| &shown.launch);
+        let mut launch = launch.filter(|launch| !launch.is_empty());
+        assert_eq!(
+            launch.next().expect("the first press saves").allowed(),
+            ["--start-maximized", "--name='a' \"b\"", "-- ..."]
+        );
+    }
+
     /// The screen can be too low for the whole window.
     fn the_answer_of_a_script_comes_into_view(bench: &mut Bench) {
         bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
@@ -1293,6 +1319,15 @@ mod mac {
             bench.go();
         }
         shoot(bench, SETTINGS, &folder.join("settings"), "running");
+        assert!(bench.probe.select_line(SETTINGS, "shown", 1));
+        bench.go();
+        bench.press("arguments");
+        assert!(bench.probe.focus(SETTINGS, "launch-arguments"));
+        bench.probe.write(SETTINGS, "--start-maximized");
+        bench.go();
+        shoot(bench, SETTINGS, &folder.join("settings"), "arguments");
+        bench.press("save-arguments");
+        shoot(bench, SETTINGS, &folder.join("settings"), "arguments-list");
 
         bench.page("links");
         bench.press("edit-script");
@@ -1454,6 +1489,29 @@ mod mac {
         bench.go();
         bench.press("rule-edit");
         shoot(bench, EDITOR, &folder, "automation");
+
+        // This one came from a file too.
+        let mut call = Rule::new("call", "Calls", Target::browser("chrome"));
+        call.matchers = vec![Matcher::new(MatcherKind::Domain, &["call.example"])];
+        call.app_window = true;
+        call.launch.arguments = ["--mute-audio", "--lang=cs"].map(str::to_owned).to_vec();
+        call.enabled = false;
+        let mut closed = Rule::new("closed", "No advertising", Target::Nothing);
+        closed.matchers = vec![Matcher::new(MatcherKind::Domain, &["ads.example"])];
+        bench.restart(|settings| settings.rules = vec![call, closed]);
+        bench.open();
+        bench.page("rules");
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 0));
+        bench.go();
+        bench.press("rule-edit");
+        bench.probe.scroll(EDITOR, 10_000.0);
+        shoot(bench, EDITOR, &folder, "arguments");
+        assert!(bench.probe.press(EDITOR, "cancel"));
+        bench.go();
+        assert!(bench.probe.select_line(SETTINGS, "rule-list", 1));
+        bench.go();
+        bench.press("rule-edit");
+        shoot(bench, EDITOR, &folder, "closed");
         println!("scale {}", bench.probe.scale());
     }
 
@@ -1681,6 +1739,10 @@ mod mac {
                 a_shortcut_is_recorded_and_removed,
             ),
             ("a_script_is_typed_and_tried", a_script_is_typed_and_tried),
+            (
+                "arguments_stay_as_they_are_typed",
+                arguments_stay_as_they_are_typed,
+            ),
             (
                 "the_answer_of_a_script_comes_into_view",
                 the_answer_of_a_script_comes_into_view,

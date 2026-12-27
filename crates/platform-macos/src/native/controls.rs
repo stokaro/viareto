@@ -370,17 +370,19 @@ fn field(key: &Key, name: &str, value: &TextField, mtm: MainThreadMarker) -> Ret
         {
             if is_code {
                 view.setFont(Some(&fixed_width(NSFont::systemFontSize())));
-                view.setAutomaticQuoteSubstitutionEnabled(false);
-                view.setAutomaticDashSubstitutionEnabled(false);
-                view.setAutomaticTextReplacementEnabled(false);
-                view.setAutomaticSpellingCorrectionEnabled(false);
-                view.setAutomaticLinkDetectionEnabled(false);
-                view.setAutomaticDataDetectionEnabled(false);
-                view.setAutomaticTextCompletionEnabled(false);
-                view.setContinuousSpellCheckingEnabled(false);
-                view.setGrammarCheckingEnabled(false);
-                view.setSmartInsertDeleteEnabled(false);
             }
+            // The lines are arguments and code, never prose. The system would
+            // make one dash of two, and other quotation marks.
+            view.setAutomaticQuoteSubstitutionEnabled(false);
+            view.setAutomaticDashSubstitutionEnabled(false);
+            view.setAutomaticTextReplacementEnabled(false);
+            view.setAutomaticSpellingCorrectionEnabled(false);
+            view.setAutomaticLinkDetectionEnabled(false);
+            view.setAutomaticDataDetectionEnabled(false);
+            view.setAutomaticTextCompletionEnabled(false);
+            view.setContinuousSpellCheckingEnabled(false);
+            view.setGrammarCheckingEnabled(false);
+            view.setSmartInsertDeleteEnabled(false);
             view.setRichText(false);
             view.setAllowsUndo(true);
             view.setIdentifier(Some(&text(key.as_str())));

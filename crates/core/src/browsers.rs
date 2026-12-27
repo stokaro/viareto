@@ -18,7 +18,7 @@ use crate::feature::Platform;
 use crate::link::Link;
 use crate::ports::Place;
 use crate::target::{
-    AppId, Capabilities, Container, Family, OpenOptions, Profile, ProfileId, is_below,
+    AppId, Capabilities, Container, Family, LINK, OpenOptions, Profile, ProfileId, is_below,
 };
 
 /// Viareto's own identities. It is never listed as a browser and never gets a
@@ -43,6 +43,10 @@ pub struct Known {
     profiles: bool,
     #[serde(default = "yes", rename = "private-window")]
     private_window: bool,
+    /// Whether the switch `--app=` of Chromium opens a window without tabs. A
+    /// browser that does not know it loses the link, so somebody has tried it.
+    #[serde(default, rename = "app-window")]
+    app_window: bool,
     #[serde(default)]
     macos: Vec<String>,
     #[serde(default)]
@@ -324,17 +328,45 @@ pub fn capabilities(known: Option<&Known>, platform: Platform) -> Capabilities {
         // Chromium brings itself forward on macOS whatever the launch asks
         // for. Elsewhere the option is an attempt for every browser.
         background: platform != Platform::Macos || family != Family::Chromium,
+        app_window: family == Family::Chromium && known.is_some_and(|known| known.app_window),
+        arguments: switches,
     }
 }
 
-/// The arguments that open links in a place, for a browser's program. A link
-/// always starts with its scheme, so none can be read as a switch.
-pub fn arguments(
+/// The starts of a browser's program that open links in a place, with the
+/// arguments of each. There is one for all links, or one for each link when
+/// the user wants a link at a certain place or a window of its own.
+pub fn launches(
     place: &Place,
     links: &[Link],
-    options: OpenOptions,
+    options: &OpenOptions,
+    platform: Platform,
+) -> Vec<Vec<String>> {
+    let is_apart = options.app_window || options.arguments.iter().any(|it| it.contains(LINK));
+    if links.len() < 2 || !is_apart {
+        return vec![arguments(place, links, options, platform)];
+    }
+    let links = links.iter().map(std::slice::from_ref);
+    links
+        .map(|link| arguments(place, link, options, platform))
+        .collect()
+}
+
+/// The arguments of one start. A link always starts with its scheme, so none
+/// can be read as a switch, and it is a part of one argument.
+fn arguments(
+    place: &Place,
+    links: &[Link],
+    options: &OpenOptions,
     platform: Platform,
 ) -> Vec<String> {
+    let has_place = options.arguments.iter().any(|it| it.contains(LINK));
+    let own = options.arguments.iter().filter_map(|argument| {
+        let link = links.first().map_or("", Link::as_str);
+        let is_fine = !links.is_empty() || !argument.contains(LINK);
+        is_fine.then(|| argument.replace(LINK, link))
+    });
+    let links = if has_place { &[] } else { links };
     let links = links.iter().map(ToString::to_string);
     let (browser, profile, private) = match place {
         Place::Browser { browser, profile } => (browser, profile.as_ref(), false),
@@ -358,7 +390,11 @@ pub fn arguments(
             } else if options.new_window {
                 arguments.push("--new-window".to_owned());
             }
-            arguments.extend(links);
+            arguments.extend(own);
+            match options.app_window {
+                true => arguments.extend(links.map(|link| format!("--app={link}"))),
+                false => arguments.extend(links),
+            }
         }
         Family::Firefox => {
             // The name of a profile can change, and two can share one. Its
@@ -374,12 +410,13 @@ pub fn arguments(
                 (false, true) => Some("--new-window"),
                 (false, false) => None,
             };
+            arguments.extend(own);
             let before = arguments.len();
             for link in links {
                 arguments.extend(switch.map(str::to_owned));
                 arguments.push(link);
             }
-            if private && arguments.len() == before {
+            if private && arguments.len() == before && !has_place {
                 arguments.push("--private-window".to_owned());
             }
         }
@@ -893,7 +930,7 @@ mod tests {
             .to_vec();
         let window = OpenOptions {
             new_window: true,
-            background: false,
+            ..OpenOptions::default()
         };
         let plain = OpenOptions::default();
         let arguments = |place: &Place, links: &[Link], options| {
@@ -913,39 +950,123 @@ mod tests {
 
         let chrome = place("com.google.Chrome", Family::Chromium, Some("Profile 1"));
         assert_eq!(
-            arguments(&chrome, &links, plain),
+            arguments(&chrome, &links, &plain),
             ["--profile-directory=Profile 1", a, b]
         );
         assert_eq!(
-            arguments(&chrome, &links[..1], window),
+            arguments(&chrome, &links[..1], &window),
             ["--profile-directory=Profile 1", "--new-window", a]
         );
         let chrome = private("com.google.Chrome", Family::Chromium);
-        assert_eq!(arguments(&chrome, &links[..1], window), ["--incognito", a]);
+        assert_eq!(arguments(&chrome, &links[..1], &window), ["--incognito", a]);
         let edge = private("com.microsoft.edgemac", Family::Chromium);
-        assert_eq!(arguments(&edge, &[], plain), ["--inprivate"]);
+        assert_eq!(arguments(&edge, &[], &plain), ["--inprivate"]);
 
         let firefox = place("org.mozilla.firefox", Family::Firefox, Some("Profiles/x"));
         // With the separators of the system the test runs on.
         let folder: PathBuf = ["/data", "Profiles", "x"].iter().collect();
         assert_eq!(
-            arguments(&firefox, &links, plain),
+            arguments(&firefox, &links, &plain),
             ["--profile", folder.to_str().unwrap(), a, b]
         );
         let firefox = place("org.mozilla.firefox", Family::Firefox, None);
         assert_eq!(
-            arguments(&firefox, &links, window),
+            arguments(&firefox, &links, &window),
             ["--new-window", a, "--new-window", b]
         );
         let firefox = private("org.mozilla.firefox", Family::Firefox);
         assert_eq!(
-            arguments(&firefox, &links, window),
+            arguments(&firefox, &links, &window),
             ["--private-window", a, "--private-window", b]
         );
-        assert_eq!(arguments(&firefox, &[], plain), ["--private-window"]);
+        assert_eq!(arguments(&firefox, &[], &plain), ["--private-window"]);
 
         let safari = place("com.apple.Safari", Family::Safari, None);
-        assert_eq!(arguments(&safari, &links, window), [a, b]);
+        assert_eq!(arguments(&safari, &links, &window), [a, b]);
+    }
+
+    #[test]
+    fn a_browser_gets_the_arguments_of_the_user_as_they_are() {
+        let links: Vec<Link> = ["https://a.example/?q='$(id)'&x=`id`", "https://b.example/"]
+            .map(|link| Link::parse(link).unwrap())
+            .to_vec();
+        let (a, b) = (links[0].as_str(), links[1].as_str());
+        let place = |id: &str, family, profile: Option<&str>| Place::Browser {
+            browser: browser(id, "B", family),
+            profile: profile.map(ProfileId::new),
+        };
+        let options = |app_window, arguments: &[&str]| OpenOptions {
+            app_window,
+            arguments: arguments.iter().map(|&it| it.to_owned()).collect(),
+            ..OpenOptions::default()
+        };
+        let chrome = place("com.google.Chrome", Family::Chromium, Some("Default"));
+        let own = "--profile-directory=Default";
+        let starts =
+            |place, links, options: OpenOptions| launches(place, links, &options, Platform::Macos);
+
+        // One start for all links, which come last.
+        let odd = r#"--lang=a b "c" \ ; $HOME"#;
+        assert_eq!(
+            starts(&chrome, &links, options(false, &[odd, "--mute-audio"])),
+            [vec![own, odd, "--mute-audio", a, b]]
+        );
+        // A window of its own for each link.
+        let (app_a, app_b) = (format!("--app={a}"), format!("--app={b}"));
+        assert_eq!(
+            starts(&chrome, &links, options(true, &["--mute-audio"])),
+            [
+                vec![own, "--mute-audio", &app_a],
+                vec![own, "--mute-audio", &app_b]
+            ]
+        );
+        // Where the user wants the link, and nowhere else.
+        let kiosk = options(false, &["--kiosk", "--app={link}", "--last"]);
+        assert_eq!(
+            starts(&chrome, &links, kiosk.clone()),
+            [
+                vec![own, "--kiosk", &app_a, "--last"],
+                vec![own, "--kiosk", &app_b, "--last"]
+            ]
+        );
+        // Without a link nothing takes its place.
+        assert_eq!(
+            starts(&chrome, &[], kiosk),
+            [vec![own, "--kiosk", "--last"]]
+        );
+
+        let firefox = place("org.mozilla.firefox", Family::Firefox, None);
+        assert_eq!(
+            starts(&firefox, &links, options(false, &["--search", "{link}"])),
+            [vec!["--search", a], vec!["--search", b]]
+        );
+        // An address cannot bring a place for itself along.
+        let nested = [Link::parse("https://a.example/{link}").unwrap()];
+        let all = starts(&chrome, &nested, options(false, &["--app={link}"]));
+        assert_eq!(all[0].len(), 2);
+    }
+
+    #[test]
+    fn an_app_window_needs_a_browser_that_opens_one() {
+        let of =
+            |id: &str, platform| capabilities(known(&id.into(), Path::new(""), platform), platform);
+        for id in [
+            "com.google.Chrome",
+            "com.microsoft.edgemac",
+            "com.brave.Browser",
+        ] {
+            assert!(of(id, Platform::Macos).app_window, "{id}");
+        }
+        for id in [
+            "com.operasoftware.Opera",
+            "com.naver.Whale",
+            "org.mozilla.firefox",
+            "com.apple.Safari",
+        ] {
+            assert!(!of(id, Platform::Macos).app_window, "{id}");
+        }
+        assert!(of("org.mozilla.firefox", Platform::Macos).arguments);
+        assert!(!of("com.apple.Safari", Platform::Macos).arguments);
     }
 
     #[test]

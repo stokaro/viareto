@@ -36,6 +36,8 @@ pub fn browser(id: &str, name: &str, family: Family) -> Browser {
             private_window: full,
             new_window: full,
             background: family != Family::Chromium,
+            app_window: family == Family::Chromium,
+            arguments: full,
         },
         path: PathBuf::from(format!("/Applications/{name}.app")),
         is_browser: true,
@@ -145,6 +147,8 @@ pub struct FakeSystem {
     /// How far the clock moves whenever it is read.
     pub tick: Cell<Duration>,
     pub clipboard: RefCell<Option<String>>,
+    /// Why the clipboard takes nothing.
+    pub clipboard_shut: Cell<Option<&'static str>>,
     /// What is on the clipboard came there after the last look at it.
     pub has_new_copy: Cell<bool>,
     /// What is on the clipboard is marked as a secret.
@@ -203,6 +207,7 @@ impl Default for FakeSystem {
             now: Cell::default(),
             tick: Cell::default(),
             clipboard: RefCell::default(),
+            clipboard_shut: Cell::default(),
             copies_unseen: Cell::default(),
             has_new_copy: Cell::default(),
             copy_is_secret: Cell::default(),
@@ -242,6 +247,7 @@ impl FakeSystem {
             catalog: self,
             launcher: self,
             automations: self,
+            clipboard: self,
             session: self,
             titles: self,
             network: self,
@@ -299,7 +305,7 @@ impl Catalog for FakeSystem {
 }
 
 impl Launcher for FakeSystem {
-    fn open(&self, place: &Place, links: &[Link], options: OpenOptions) -> Result<(), NotOpened> {
+    fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened> {
         if self.broken.borrow().contains(place.app_id()) {
             return Err(PortError::new("it does not start").into());
         }
@@ -317,7 +323,7 @@ impl Launcher for FakeSystem {
         self.launched.borrow_mut().push(Launched {
             place: place.name(),
             links: links.iter().map(ToString::to_string).collect(),
-            options,
+            options: options.clone(),
         });
         match limit {
             Some(opened) => Err(NotOpened {
@@ -499,6 +505,9 @@ impl Clipboard for FakeSystem {
     }
 
     fn set_text(&self, text: &str) -> Result<(), PortError> {
+        if let Some(why) = self.clipboard_shut.get() {
+            return Err(PortError::new(why));
+        }
         *self.clipboard.borrow_mut() = Some(text.to_owned());
         Ok(())
     }

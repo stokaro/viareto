@@ -114,7 +114,7 @@ mod on {
         };
         let link = Link::parse("https://a.example/").expect("a link");
         System::in_key(key)
-            .open(&place, &[link], OpenOptions::default())
+            .open(&place, &[link], &OpenOptions::default())
             .expect("the browser starts");
         println!("opened");
     }
@@ -184,7 +184,7 @@ mod on {
                 .open(
                     &place,
                     &[link(&format!("{scheme}:{sent}"))],
-                    OpenOptions::default(),
+                    &OpenOptions::default(),
                 )
                 .unwrap();
             assert_eq!(
@@ -196,7 +196,7 @@ mod on {
         // It never gets a link that it did not register for.
         let own = link(&format!("{scheme}://join/1"));
         let web = link("https://a.example/");
-        let error = system.open(&place, &[own, web], OpenOptions::default());
+        let error = system.open(&place, &[own, web], &OpenOptions::default());
         assert_eq!(error.unwrap_err().opened, 1);
     }
 
@@ -251,7 +251,7 @@ mod on {
             .open(
                 &Place::Browser { browser, profile },
                 &[link],
-                OpenOptions::default(),
+                &OpenOptions::default(),
             )
             .unwrap();
         let usual = PathBuf::from(std::env::var_os("APPDATA").expect("a user"));
@@ -319,7 +319,7 @@ mod on {
         let open = |links: &[Link], count| {
             let _ = fs::remove_file(&log);
             system
-                .open(&place, links, OpenOptions::default())
+                .open(&place, links, &OpenOptions::default())
                 .map(|()| lines(&log, count))
         };
         let start = ["--profile-directory=Profile 2", "--app-id=abc"];
@@ -416,7 +416,7 @@ mod on {
                     profile: None,
                 }
             };
-            system.open(&place, links, OpenOptions::default())?;
+            system.open(&place, links, &OpenOptions::default())?;
             Ok::<_, NotOpened>(lines(log, count))
         };
 

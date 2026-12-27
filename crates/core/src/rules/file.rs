@@ -17,7 +17,6 @@ use crate::import::{Primary, Tool};
 use crate::link::Link;
 use crate::modes::{self, DEFAULT, Mode};
 use crate::settings::Shown;
-use crate::target::Target;
 
 /// The ending of the file's name, without the dot.
 pub const EXTENSION: &str = "viareto-rules";
@@ -237,8 +236,7 @@ fn rule(mut entry: Value, index: usize, modes: &[Named]) -> Result<Rule, Refused
     if !later.is_empty() {
         rule.enabled = false;
     }
-    if let Target::Automation(automation) = &mut rule.target {
-        automation.confirmed = false;
+    if rule.distrust() {
         rule.enabled = false;
     }
     Ok(rule)
@@ -285,9 +283,7 @@ pub fn has(rules: &[Rule], wanted: &Rule) -> bool {
         let mut rule = rule.clone();
         rule.id.clear();
         rule.enabled = true;
-        if let Target::Automation(automation) = &mut rule.target {
-            automation.confirmed = false;
-        }
+        rule.distrust();
         rule
     };
     let wanted = bare(wanted);
@@ -311,7 +307,7 @@ pub fn add(rules: &mut Vec<Rule>, new: Vec<Rule>) -> usize {
 mod tests {
     use super::*;
     use crate::rules::{Matcher, MatcherKind, Position};
-    use crate::target::{AutomationTarget, Extra};
+    use crate::target::{AutomationTarget, Extra, Launch, Target};
     use serde_json::json;
 
     #[test]
@@ -409,6 +405,22 @@ mod tests {
             &import.rules[0].target,
             Target::Automation(automation) if !automation.confirmed
         ));
+    }
+
+    #[test]
+    fn arguments_from_a_file_wait_for_the_user() {
+        let mut starts = rule("Work", "work.example");
+        starts.app_window = true;
+        starts.launch = Launch {
+            arguments: vec!["--start-maximized".to_owned()],
+            confirmed: true,
+            extra: Extra::new(),
+        };
+        let import = read(&write(&[starts], &[], None)).unwrap();
+        let rule = &import.rules[0];
+        assert!(!rule.enabled && rule.waits_for_consent());
+        assert!(rule.launch.allowed().is_empty());
+        assert!(rule.app_window, "nothing can go wrong with this one");
     }
 
     #[test]

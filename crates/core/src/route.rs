@@ -17,13 +17,16 @@ use crate::held::{Held, Verdict};
 use crate::link::Link;
 use crate::links::{clean, expand, https, unwrap};
 use crate::modes::InForce;
-use crate::ports::{App, Availability, NotOpened, Place, Ports};
+use crate::ports::{App, Availability, NotOpened, Place, Ports, Takes};
 use crate::request::{Channel, Confidence, Keys, Request, RequestId, Source, sender};
 use crate::rules::{About, Hit, Position, Rule, Rules, Subject};
 use crate::script;
 use crate::services::{Refused, Service};
 use crate::settings::{Settings, Use};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target, Workspaces};
+
+/// What the log calls the arguments of the user.
+const ARGUMENTS: &str = "launch arguments";
 
 /// Where a decided link goes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -41,6 +44,10 @@ pub enum Destination {
     },
     /// The picker asks.
     Prompt,
+    /// A rule keeps the link from opening.
+    Nothing,
+    /// A rule puts the link on the clipboard.
+    Copy,
     /// There is nowhere to open it.
     Nowhere {
         error: String,
@@ -52,6 +59,8 @@ impl Destination {
         match self {
             Destination::Place { place } => place.target(),
             Destination::Automation { automation } => Target::Automation(automation.clone()),
+            Destination::Nothing => Target::Nothing,
+            Destination::Copy => Target::Copy,
             Destination::Handler | Destination::Prompt | Destination::Nowhere { .. } => {
                 Target::Prompt
             }
@@ -64,6 +73,8 @@ impl Destination {
             Destination::Handler => "the app for this kind of link".to_owned(),
             Destination::Automation { automation } => format!("the automation {}", automation.run),
             Destination::Prompt => "the picker".to_owned(),
+            Destination::Nothing => "nothing".to_owned(),
+            Destination::Copy => "the clipboard".to_owned(),
             Destination::Nowhere { .. } => "nowhere".to_owned(),
         }
     }
@@ -167,6 +178,16 @@ impl Decision {
         self.among = Vec::new();
     }
 
+    fn closed(self, deed: Deed) -> Closed {
+        Closed {
+            deed,
+            arrived: self.arrived,
+            link: self.for_browser,
+            source: self.source,
+            by: self.by,
+        }
+    }
+
     /// What an automation gets to know.
     fn context(&self) -> Context {
         Context {
@@ -230,6 +251,24 @@ pub struct Opened {
     pub problem: Option<String>,
 }
 
+/// What a rule did with a link in place of opening it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Deed {
+    Dropped,
+    Copied,
+}
+
+/// A link that a rule has kept from opening.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Closed {
+    pub deed: Deed,
+    /// As in [`Opened`].
+    pub arrived: Link,
+    pub link: Link,
+    pub source: Source,
+    pub by: Reason,
+}
+
 /// A link that has not opened anywhere.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lost {
@@ -245,6 +284,8 @@ pub struct Lost {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub opened: Vec<Opened>,
+    /// What rules have kept from opening.
+    pub closed: Vec<Closed>,
     pub lost: Vec<Lost>,
     /// The picker to show.
     pub question: Option<Question>,
@@ -388,6 +429,8 @@ pub fn resolve(
             })
         }
         Target::Prompt => found(Destination::Prompt),
+        // Everything else has to open a link, whatever a file says.
+        Target::Nothing | Target::Copy => Err("only a rule can do that".to_owned()),
         Target::Automation(automation) if automation.run.trim().is_empty() => {
             Err("it has no name".to_owned())
         }
@@ -578,17 +621,19 @@ impl Router<'_> {
                 Destination::Place {
                     place: Place::App { .. }
                 } | Destination::Automation { .. }
+                    | Destination::Nothing
+                    | Destination::Copy
                     | Destination::Nowhere { .. }
             )
         {
             chosen.destination = Destination::Handler;
         }
-        self.drop_options(&chosen.destination, &mut chosen.options, trail);
+        self.settle_options(&chosen.destination, &mut chosen.options, trail);
         trail.report(|| EventKind::Decided {
             link: link.clone(),
             to: chosen.destination.target(),
             name: chosen.destination.name(),
-            options: chosen.options,
+            options: chosen.options.clone(),
             reason: chosen.reason.clone(),
         });
         Decision {
@@ -705,9 +750,9 @@ impl Router<'_> {
         trail: Trail<'_>,
     ) -> Choosing {
         let request = arrival.request;
-        let mut options = OpenOptions {
+        let options = OpenOptions {
             background: request.force.background,
-            new_window: false,
+            ..OpenOptions::default()
         };
         if arrived.is_own() {
             return Choosing::plain(Destination::Prompt, options, Reason::Requested);
@@ -766,20 +811,33 @@ impl Router<'_> {
                     name: rule.name.clone(),
                     value: matched_value(rule, &hit),
                 });
-                options.background |= rule.background;
-                options.new_window = rule.new_window;
+                let options = OpenOptions {
+                    background: options.background || rule.background,
+                    ..rule.options()
+                };
+                if rule.launch.waits_for_consent() {
+                    trail.report(|| EventKind::OptionDropped {
+                        option: ARGUMENTS,
+                        why: "they were not confirmed in the rule editor".to_owned(),
+                    });
+                }
                 let reason = Reason::Rule {
                     id: rule.id.clone(),
                     name: rule.name.clone(),
                 };
                 let target = &rule.target;
+                let resolved = match target {
+                    Target::Nothing => Ok(Resolved::plain(Destination::Nothing)),
+                    Target::Copy => Ok(Resolved::plain(Destination::Copy)),
+                    _ => resolved,
+                };
                 let mut chosen = self.settle_as(target, resolved, options, reason, arrival, trail);
                 chosen.script.clone_from(&rule.script);
                 chosen.by_rule = true;
                 return chosen;
             }
             if position == Position::BeforeApps
-                && let Some(chosen) = self.service(arrival, link, protected, options, trail)
+                && let Some(chosen) = self.service(arrival, link, protected, options.clone(), trail)
             {
                 return chosen;
             }
@@ -987,7 +1045,7 @@ impl Router<'_> {
             destination,
             OpenOptions {
                 background: options.background,
-                new_window: false,
+                ..OpenOptions::default()
             },
             Reason::Fallback { from: name, error },
         );
@@ -1155,15 +1213,26 @@ impl Router<'_> {
         (at < usable.len()).then(|| usable.swap_remove(at))
     }
 
-    /// Takes away what the destination cannot do, and says so.
-    fn drop_options(&self, destination: &Destination, options: &mut OpenOptions, trail: Trail<'_>) {
+    /// Takes away what the destination cannot do, and says so. Adds the
+    /// arguments of the browser itself.
+    fn settle_options(
+        &self,
+        destination: &Destination,
+        options: &mut OpenOptions,
+        trail: Trail<'_>,
+    ) {
         let takes = match destination {
             Destination::Place { place } => place.takes(),
-            Destination::Automation { .. } => OpenOptions {
+            Destination::Automation { .. } => Takes {
                 background: true,
-                new_window: false,
+                ..Takes::default()
             },
-            Destination::Handler => OpenOptions::default(),
+            Destination::Handler => Takes::default(),
+            // Nothing opens, so nobody misses them.
+            Destination::Nothing | Destination::Copy => {
+                *options = OpenOptions::default();
+                return;
+            }
             // The choice in the picker decides later.
             Destination::Prompt | Destination::Nowhere { .. } => return,
         };
@@ -1179,6 +1248,17 @@ impl Router<'_> {
         };
         check(&mut options.background, takes.background, "background");
         check(&mut options.new_window, takes.new_window, "new window");
+        check(&mut options.app_window, takes.app_window, "app window");
+        let mut has_arguments = !options.arguments.is_empty();
+        check(&mut has_arguments, takes.arguments, ARGUMENTS);
+        if !has_arguments {
+            options.arguments = Vec::new();
+        }
+        if let Destination::Place { place } = destination {
+            options
+                .arguments
+                .splice(..0, self.settings.arguments_of(place));
+        }
     }
 
     /// Starts the primary browser without a link. While that is the picker or
@@ -1207,8 +1287,11 @@ impl Router<'_> {
 
     /// Starts a browser, a profile, a private window or an app without a link.
     pub fn start_in(&self, place: Place) -> Result<Place, String> {
-        let options = OpenOptions::default();
-        match self.ports.launcher.open(&place, &[], options) {
+        let options = OpenOptions {
+            arguments: self.settings.arguments_of(&place),
+            ..OpenOptions::default()
+        };
+        match self.ports.launcher.open(&place, &[], &options) {
             Ok(()) => Ok(place),
             Err(failure) => Err(format!("{} did not start: {}", place.name(), failure.error)),
         }
@@ -1305,13 +1388,13 @@ impl Router<'_> {
                     }
                 }
                 decision.by = Reason::Chosen;
-                decision.options = options;
-                self.drop_options(&decision.destination, &mut decision.options, trail);
+                decision.options = options.clone();
+                self.settle_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
                     link: decision.link.clone(),
                     to: decision.destination.target(),
                     name: decision.destination.name(),
-                    options: decision.options,
+                    options: decision.options.clone(),
                     reason: decision.reason.clone(),
                 });
                 decision
@@ -1343,12 +1426,12 @@ impl Router<'_> {
                 let (from, error) = (picker.clone(), WHY.to_owned());
                 decision.redirect(destination, Reason::Fallback { from, error });
                 let trail = self.trail(decision.request, decision.index);
-                self.drop_options(&decision.destination, &mut decision.options, trail);
+                self.settle_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
                     link: decision.link.clone(),
                     to: decision.destination.target(),
                     name: decision.destination.name(),
-                    options: decision.options,
+                    options: decision.options.clone(),
                     reason: decision.reason.clone(),
                 });
                 decision
@@ -1392,13 +1475,32 @@ impl Router<'_> {
         });
     }
 
+    /// A rule wants these links not to open. That is the one way on which a
+    /// link ends without a place.
+    fn drop_links(&self, group: Vec<Decision>, report: &mut Report) {
+        for decision in group {
+            self.trail(decision.request, decision.index)
+                .report(|| EventKind::Dropped);
+            report.closed.push(decision.closed(Deed::Dropped));
+        }
+    }
+
     fn open_group(&self, mut group: Vec<Decision>, report: &mut Report) {
         self.leave_to_pages(&mut group);
         let Some(first) = group.first() else { return };
         let links: Vec<Link> = group.iter().map(|decision| decision.link.clone()).collect();
         let name = first.destination.name();
         let result = match &first.destination {
-            Destination::Place { place } => self.ports.launcher.open(place, &links, first.options),
+            Destination::Place { place } => self.ports.launcher.open(place, &links, &first.options),
+            Destination::Nothing => {
+                self.drop_links(group, report);
+                return;
+            }
+            Destination::Copy => {
+                let links: Vec<&str> = links.iter().map(Link::as_str).collect();
+                let result = self.ports.clipboard.set_text(&links.join("\n"));
+                result.map_err(NotOpened::from)
+            }
             Destination::Handler => self
                 .ports
                 .launcher
@@ -1420,6 +1522,12 @@ impl Router<'_> {
             Err(failed) => (failed.opened.min(group.len()), Some(failed.error)),
         };
         for decision in group.drain(..opened) {
+            if decision.destination == Destination::Copy {
+                self.trail(decision.request, decision.index)
+                    .report(|| EventKind::Copied);
+                report.closed.push(decision.closed(Deed::Copied));
+                continue;
+            }
             let is_automation = matches!(decision.destination, Destination::Automation { .. });
             self.trail(decision.request, decision.index)
                 .report(|| match is_automation {
@@ -1473,18 +1581,21 @@ impl Router<'_> {
             .into_iter()
             .map(|mut decision| {
                 decision.link = decision.for_browser.clone();
-                decision.options.new_window = false;
+                decision.options = OpenOptions {
+                    background: decision.options.background,
+                    ..OpenOptions::default()
+                };
                 let (from, error) = (name.clone(), error.clone());
                 decision.redirect(destination.clone(), Reason::Fallback { from, error });
                 decision.problem = Some(problem.clone());
                 decision.fell_back = is_last;
                 let trail = self.trail(decision.request, decision.index);
-                self.drop_options(&decision.destination, &mut decision.options, trail);
+                self.settle_options(&decision.destination, &mut decision.options, trail);
                 trail.report(|| EventKind::Decided {
                     link: decision.link.clone(),
                     to: decision.destination.target(),
                     name: decision.destination.name(),
-                    options: decision.options,
+                    options: decision.options.clone(),
                     reason: decision.reason.clone(),
                 });
                 decision

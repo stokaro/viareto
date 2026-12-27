@@ -17,6 +17,7 @@ mod diagnostics;
 mod each;
 mod editor;
 mod history;
+mod launch;
 mod log;
 mod menu;
 mod modes;
@@ -48,7 +49,7 @@ use viareto_core::link::Link;
 use viareto_core::memory::Memory;
 use viareto_core::modes::from_millis;
 use viareto_core::ports::{
-    AtLogin, Availability, Calendar, DefaultBrowser, NextStep, PortError, Store, Zone,
+    AtLogin, Availability, Calendar, DefaultBrowser, NextStep, Place, PortError, Store, Zone,
 };
 use viareto_core::request::{Channel, Confidence, Force, Keys, Source, SourceApp};
 use viareto_core::role;
@@ -805,7 +806,7 @@ impl<S: Store> App<S> {
         for message in routed.messages {
             self.tell(message);
         }
-        self.trace(routed.opened, routed.lost);
+        self.trace(routed.opened, routed.closed, routed.lost);
         self.draw_tray();
         if let Some(question) = routed.question {
             self.ask(question, routed.clicked);
@@ -1000,9 +1001,9 @@ impl<S: Store> App<S> {
             menu::QUIT => self.leave(),
             went::ELSEWHERE | went::ORIGIN => self.alert_used(key),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
-                Some(Entered::Start(place)) => self.start(Job::Start(place)),
+                Some(Entered::Start(place)) => self.start_browser(place),
                 Some(Entered::Place(place)) if held.contains(&Modifier::Alt) => {
-                    self.start(Job::Start(place));
+                    self.start_browser(place);
                 }
                 Some(Entered::Place(place)) => {
                     self.change_now(|settings, at, zone| {
@@ -1584,7 +1585,7 @@ impl<S: Store> App<S> {
         if owner == Owner::Rule
             && let Some((editor, _)) = &self.editor
         {
-            settings.rules = vec![editor.opener(&self.seen)];
+            settings.rules = editor.opener(&self.seen).into_iter().collect();
         }
         self.route_with(own_arrival(link), settings);
     }
@@ -1979,6 +1980,11 @@ impl<S: Store> App<S> {
     /// that the user makes elsewhere shows by itself.
     fn watches(&self) -> bool {
         self.has_window() && self.seen.standing.is_viareto() == Some(false)
+    }
+
+    fn start_browser(&mut self, place: Place) {
+        let arguments = self.settings().arguments_of(&place);
+        self.start(Job::Start(place, arguments));
     }
 
     fn watch(&mut self) {

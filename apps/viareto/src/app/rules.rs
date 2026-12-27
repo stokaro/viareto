@@ -471,7 +471,10 @@ pub fn preview(
             item.rows.clear();
             item.menu.clear();
             let why = if rule.waits_for_consent() {
-                Some("It runs something on this computer.")
+                Some(match rule.target {
+                    Target::Automation(_) => "It runs something on this computer.",
+                    _ => "It starts its browser with more arguments.",
+                })
             } else if rule.is_of_another_version() {
                 Some("This version does not know one of its conditions.")
             } else {

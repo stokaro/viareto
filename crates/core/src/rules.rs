@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::link::Link;
-use crate::target::{AppId, Extra, OpenOptions, Target};
+use crate::target::{AppId, Extra, Launch, OpenOptions, Target};
 
 use matching::Pattern;
 pub use matching::{Hit, Miss, Rules, Subject};
@@ -253,6 +253,12 @@ pub struct Rule {
     pub background: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub new_window: bool,
+    /// Show the page in a window without tabs and an address bar.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub app_window: bool,
+    /// Arguments for the browser.
+    #[serde(default, skip_serializing_if = "Launch::is_empty")]
+    pub launch: Launch,
     /// No notice says where its links went, unless something fails.
     #[serde(default, skip_serializing_if = "is_false")]
     pub quiet: bool,
@@ -319,6 +325,8 @@ impl Rule {
             target,
             background: false,
             new_window: false,
+            app_window: false,
+            launch: Launch::default(),
             quiet: false,
             position: Position::BeforeApps,
             script: None,
@@ -334,12 +342,25 @@ impl Rule {
         OpenOptions {
             background: self.background,
             new_window: self.new_window,
+            app_window: self.app_window,
+            arguments: self.launch.allowed().to_vec(),
         }
     }
 
     /// It runs something that came from a file, and the user has not said yes.
     pub fn waits_for_consent(&self) -> bool {
-        matches!(&self.target, Target::Automation(automation) if !automation.confirmed)
+        self.launch.waits_for_consent()
+            || matches!(&self.target, Target::Automation(automation) if !automation.confirmed)
+    }
+
+    /// Marks what it runs as not confirmed. Returns whether there is something
+    /// to confirm.
+    pub fn distrust(&mut self) -> bool {
+        self.launch.confirmed = false;
+        if let Target::Automation(automation) = &mut self.target {
+            automation.confirmed = false;
+        }
+        self.waits_for_consent()
     }
 
     /// Whether a condition comes from another version of Viareto. Such a rule
@@ -453,9 +474,8 @@ pub fn put(rules: &mut Vec<Rule>, mut rule: Rule) -> String {
     let id = rule.id.clone();
     match rules.iter_mut().find(|stored| stored.id == id) {
         Some(stored) => {
-            let allowed = stored.waits_for_consent()
-                && matches!(rule.target, Target::Automation(_))
-                && !rule.waits_for_consent();
+            let runs = matches!(rule.target, Target::Automation(_)) || !rule.launch.is_empty();
+            let allowed = stored.waits_for_consent() && runs && !rule.waits_for_consent();
             rule.enabled = stored.enabled || allowed;
             *stored = rule;
         }

@@ -63,6 +63,8 @@ fn place(path: PathBuf, id: &str, family: Family, private: bool) -> Place {
 const BEHIND: OpenOptions = OpenOptions {
     background: true,
     new_window: false,
+    app_window: false,
+    arguments: Vec::new(),
 };
 
 #[cfg(target_os = "macos")]
@@ -156,12 +158,14 @@ mod on {
         // The same file under the name that the system uses for it.
         let page = page.canonicalize().unwrap();
         let link = Link::from_argument(page.to_str().unwrap()).unwrap();
-        System::default().open(&place, &[link], BEHIND).unwrap();
+        System::default().open(&place, &[link], &BEHIND).unwrap();
         assert_eq!(lines(&log, 1), [format!("file {}", page.display())]);
 
         // Here the system says it before a browser can.
         let gone = Link::parse("file:///no/such/page.html").unwrap();
-        let error = System::default().open(&place, &[gone], BEHIND).unwrap_err();
+        let error = System::default()
+            .open(&place, &[gone], &BEHIND)
+            .unwrap_err();
         assert!(error.error.0.contains("does not exist"), "{error:?}");
     }
 
@@ -175,7 +179,7 @@ mod on {
         let bundle = takes_events(folder.path(), &log);
         let place = place(bundle.0.clone(), "com.example.fake", Family::Other, false);
         System::default()
-            .open(&place, &links(AWKWARD), BEHIND)
+            .open(&place, &links(AWKWARD), &BEHIND)
             .unwrap();
         let mut arrived = lines(&log, AWKWARD.len());
         arrived.sort();
@@ -256,18 +260,18 @@ mod on {
         let sent = links(&AWKWARD[..2]);
 
         // Without its profile the browser would open nothing.
-        let error = System::default().open(&place, &sent, BEHIND).unwrap_err();
+        let error = System::default().open(&place, &sent, &BEHIND).unwrap_err();
         assert_eq!(error.opened, 0);
         assert!(error.error.0.contains("Local State"), "{error:?}");
         fs::create_dir(&data).unwrap();
         let state = data.join("Local State");
         fs::write(&state, r#"{ "app_shims": {} }"#).unwrap();
-        let error = System::default().open(&place, &sent, BEHIND).unwrap_err();
+        let error = System::default().open(&place, &sent, &BEHIND).unwrap_err();
         assert!(error.error.0.contains("no profile"), "{error:?}");
 
         let shims = r#"{ "app_shims": { "abc": { "installed_profiles": ["Profile 2"] } } }"#;
         fs::write(&state, shims).unwrap();
-        System::default().open(&place, &sent, BEHIND).unwrap();
+        System::default().open(&place, &sent, &BEHIND).unwrap();
         let mut expected = Vec::new();
         for link in &sent {
             expected.extend([
@@ -284,10 +288,10 @@ mod on {
         assert!(!app_log.exists(), "the app itself was started");
         // The second link is of another site and goes elsewhere.
         let mixed = links(&[AWKWARD[0], "https://b.example/"]);
-        let error = System::default().open(&place, &mixed, BEHIND).unwrap_err();
+        let error = System::default().open(&place, &mixed, &BEHIND).unwrap_err();
         assert_eq!(error.opened, 1);
         // Without a link the app starts as usual.
-        System::default().open(&place, &[], BEHIND).unwrap();
+        System::default().open(&place, &[], &BEHIND).unwrap();
         for _ in 0..100 {
             if app_log.exists() {
                 return;
@@ -314,7 +318,7 @@ mod on {
 
         let place = place(bundle.0.clone(), "com.example.fake", Family::Firefox, true);
         System::default()
-            .open(&place, &links(&AWKWARD[..2]), BEHIND)
+            .open(&place, &links(&AWKWARD[..2]), &BEHIND)
             .unwrap();
         let mut expected = vec![
             "--private-window",
@@ -334,7 +338,7 @@ mod on {
             .unwrap();
         std::thread::sleep(Duration::from_millis(500));
         assert!(process.try_wait().unwrap().is_none(), "it stays open");
-        let result = System::default().open(&place, &links(&AWKWARD[2..]), BEHIND);
+        let result = System::default().open(&place, &links(&AWKWARD[2..]), &BEHIND);
         for link in &AWKWARD[2..] {
             expected.extend(["--private-window", link]);
         }
@@ -396,7 +400,7 @@ mod on {
         let place = |id: &str, family, private| super::place(PathBuf::new(), id, family, private);
         let open = |id: &str, family, private, links: &[Link]| -> Result<Vec<String>, NotOpened> {
             let _ = fs::remove_file(&log);
-            system.open(&place(id, family, private), links, BEHIND)?;
+            system.open(&place(id, family, private), links, &BEHIND)?;
             Ok(lines(&log, links.len().max(1)))
         };
         // A local page arrives as a link too, also one that is not there: the
@@ -421,7 +425,7 @@ mod on {
         // The page of a web app is in a switch, and still one argument.
         let _ = fs::remove_file(&log);
         let app = place("page", Family::Other, false);
-        system.open(&app, &all[..1], BEHIND).unwrap();
+        system.open(&app, &all[..1], &BEHIND).unwrap();
         let switch = format!("--app-launch-url-for-shortcuts-menu-item={}", AWKWARD[0]);
         let expected: Vec<&str> = web_app.split(' ').chain([switch.as_str()]).collect();
         assert_eq!(lines(&log, 3), expected);

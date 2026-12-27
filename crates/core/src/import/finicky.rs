@@ -7,6 +7,7 @@ use super::pattern::{self, Fit};
 use super::{Draft, Here, Tool, take_primary};
 use crate::rules::MatcherKind;
 use crate::rules::file::{Import, Refused};
+use crate::target::Target;
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     if !matches!(config.value, Value::Object(_)) {
@@ -65,9 +66,12 @@ fn handler(item: &Item, index: usize, here: Here<'_>, import: &mut Import) {
             "the rule is code, and Viareto does not run it".to_owned()
         });
     };
-    let (wanted, in_background) = match destination(browser, item.text_of("profile")) {
-        Ok(found) => found,
-        Err(why) => return refuse(why),
+    let destination = match browser.value {
+        Value::Null => None,
+        _ => match destination(browser, item.text_of("profile")) {
+            Ok(found) => Some(found),
+            Err(why) => return refuse(why),
+        },
     };
     let mut draft = Draft::new(place.clone());
     for matcher in matches.items() {
@@ -92,9 +96,14 @@ fn handler(item: &Item, index: usize, here: Here<'_>, import: &mut Import) {
             .notes
             .push("Finicky also changes the link. The rule here does not.".to_owned());
     }
-    draft.rule.background = in_background;
-    draft.rule.new_window = wanted.new_window;
-    draft.open_in(wanted.find(here));
+    match destination {
+        Some((wanted, in_background)) => {
+            draft.rule.background = in_background;
+            draft.rule.new_window = wanted.new_window;
+            draft.open_in(wanted.find(here));
+        }
+        None => draft.rule.target = Target::Nothing,
+    }
     draft.finish(import);
 }
 
@@ -129,13 +138,14 @@ fn destination(item: &Item, profile: Option<&str>) -> Result<(Wanted, bool), Str
             let mut wanted = Wanted::new(name.ok_or("its browser has no name")?);
             wanted.profile = item.text_of("profile").map(str::to_owned);
             let arguments = item.list_of("args").iter();
-            wanted.take(arguments.map(|argument| match argument.text() {
-                Some(text) => text.to_owned(),
-                None => format!("the code in {}", argument.place()),
-            }));
+            let texts = arguments.clone().filter_map(Item::text);
+            wanted.take(texts.map(str::to_owned));
+            let mut code = arguments.filter(|argument| argument.text().is_none());
+            wanted.code = code.next().map(Item::place);
             wanted
         }
-        Value::Null => return Err("Finicky opens nothing here, and Viareto drops no link".into()),
+        // As the browser for every link without a rule.
+        Value::Null => return Err("Finicky opens nothing here, and Viareto does".into()),
         Value::Function => return Err(format!("the browser in {} is a function", item.place())),
         Value::List(_) => return Err("it names several browsers".to_owned()),
         _ => return Err(format!("the browser in {} is code", item.place())),
