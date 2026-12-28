@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use viareto_ui_model::{
     Action, Badge, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Entry,
-    Event, FileUse, Form, Frame, Icon, Items, Key, Room, Row, Section, Serial, Size, Surface,
-    Symbol, Table, TextKind, Time, Tone,
+    Event, Extent, FileUse, Form, Frame, Icon, Items, Key, Room, Row, Section, Serial, Signal,
+    Size, Surface, Symbol, Table, TextKind, Time, Tone,
 };
 
 use crate::keys;
@@ -19,6 +19,7 @@ pub(crate) struct Views {
     // Decimal strings cross the QML boundary without rounding to a JS number.
     next: u64,
     shown: HashMap<Surface, Shown>,
+    sizes: HashMap<Surface, Extent>,
 }
 
 struct Shown {
@@ -29,6 +30,22 @@ struct Shown {
 }
 
 impl Views {
+    pub(crate) fn sizes(&mut self, sizes: &[(Surface, Extent)]) {
+        self.sizes = sizes.iter().copied().collect();
+    }
+
+    pub(crate) fn resized(&mut self, ticket: &str, width: i32, height: i32) -> Option<Signal> {
+        let (surface, _) = self.lookup(ticket)?;
+        if matches!(surface, Surface::Picker | Surface::TrayMenu) || width < 1 || height < 1 {
+            return None;
+        }
+        let size = Extent {
+            width: width as u32,
+            height: height as u32,
+        };
+        (self.sizes.insert(surface, size) != Some(size)).then_some(Signal::Sized(surface, size))
+    }
+
     pub(crate) fn draw(&mut self, frame: &Frame) -> Option<Value> {
         let old = self.shown.remove(&frame.surface);
         if !frame.surface.shows(&frame.content) {
@@ -57,6 +74,18 @@ impl Views {
         data["ticket"] = json!(ticket);
         data["surface"] = json!(frame.surface.name());
         data["rtl"] = json!(frame.is_rtl);
+        // Asking for a frame already on the screen brings it forward.
+        // An update to the contents leaves the other window in front.
+        data["present"] = json!(
+            old.as_ref()
+                .is_none_or(|shown| shown.serial == frame.serial)
+        );
+        if old.is_none()
+            && matches!(frame.content, Content::Form(_) | Content::Table(_))
+            && let Some(size) = self.sizes.get(&frame.surface)
+        {
+            data["extent"] = json!({"width": size.width, "height": size.height});
+        }
         data["dialog"] = frame.dialog.as_ref().map_or(Value::Null, dialog);
         self.shown.insert(
             frame.surface,
@@ -694,6 +723,58 @@ mod tests {
             ("type", json!(null)),
         ] {
             assert_eq!(change(op, &value), None, "{op} {value:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_request_for_the_window_comes_forward() {
+        let mut views = Views::default();
+        let mut screen = sample(Surface::Settings);
+        let first = views.draw(screen.frame()).unwrap();
+        assert_eq!(first["present"], true);
+        let Content::Form(mut form) = screen.frame().content.clone() else {
+            unreachable!()
+        };
+        form.title.push('!');
+        let next = screen.update(Content::Form(form), None).unwrap();
+        assert_eq!(views.draw(next).unwrap()["present"], false);
+        assert_eq!(views.draw(next).unwrap()["present"], true);
+    }
+
+    #[test]
+    fn the_normal_size_belongs_to_one_window_and_a_current_ticket() {
+        let mut views = Views::default();
+        let extent = Extent {
+            width: 860,
+            height: 506,
+        };
+        for surface in Surface::ALL {
+            let frame = sample(surface);
+            let before = views.draw(frame.frame()).unwrap();
+            let ticket = before["ticket"].as_str().unwrap();
+            assert!(before.get("extent").is_none());
+            assert!(views.resized(ticket, -1, 200).is_none());
+            let expected = if matches!(surface, Surface::Picker | Surface::TrayMenu) {
+                None
+            } else {
+                Some(Signal::Sized(surface, extent))
+            };
+            assert_eq!(views.resized(ticket, 860, 506), expected);
+            assert!(views.resized(ticket, 860, 506).is_none());
+            assert!(views.draw(frame.frame()).unwrap().get("extent").is_none());
+            assert!(views.resized(ticket, 860, 800).is_none());
+            views.hide(surface);
+            let restored = views.draw(frame.frame()).unwrap();
+            assert_eq!(restored.get("extent").is_some(), expected.is_some());
+        }
+        views.sizes(&[(Surface::Settings, extent)]);
+        for surface in [Surface::Settings, Surface::History] {
+            views.hide(surface);
+            let restored = views.draw(sample(surface).frame()).unwrap();
+            assert_eq!(
+                restored.get("extent").is_some(),
+                surface == Surface::Settings
+            );
         }
     }
 

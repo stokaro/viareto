@@ -1,4 +1,5 @@
 import QtQuick
+import org.kde.kwindowsystem 1.0 as KDE
 import com.stokaro.viareto
 
 Controller {
@@ -10,10 +11,40 @@ Controller {
     readonly property bool needsMenu: !!tray && (!hasTray || !tray.view.visible)
     property Component commands: Component { TrayWindow {} }
     onTrayAvailable: present => hasTray = present
-    onShowMenu: openCommands()
-    function openCommands() {
+    onShowMenu: token => openCommands(token)
+    function openCommands(token = "") {
         if (tray)
-            tray.toggle()
+            tray.toggle(token)
+    }
+    function present(window, token) {
+        if (!window)
+            return
+        if (window.visibility === Window.Minimized)
+            window.showNormal()
+        if (token && KDE.KWindowSystem.isPlatformWayland) {
+            // KDE stores the last token. Do not leave it available to
+            // any later activation, even if the compositor declines.
+            KDE.KWindowSystem.setCurrentXdgActivationToken(token)
+            try {
+                KDE.KWindowSystem.activateWindow(window)
+            } finally {
+                KDE.KWindowSystem.setCurrentXdgActivationToken("")
+            }
+        } else {
+            window.requestActivate()
+        }
+    }
+    onAnnounce: function(surface, words) {
+        const window = windows[surface]
+        if (!window || !words)
+            return
+        const target = window.view.kind === "tray" && window.message ? window.message : window
+        if (!target.visible)
+            return
+        // Qt Quick added announcements in 6.8.
+        const accessible = target.contentItem.Accessible
+        if (typeof accessible.announce === "function")
+            accessible.announce(words, Accessible.AnnouncementPoliteness.Polite)
     }
     property Component preferences: Component { Preferences {} }
     property Component records: Component { RecordsWindow {} }
@@ -36,11 +67,18 @@ Controller {
     }
 
     Component.onCompleted: ready()
-    onDraw: function(text) {
+    onDraw: function(text, token) {
         const view = JSON.parse(text)
         let window = windows[view.surface]
         if (window) {
+            const wasAsking = !!window.view.dialog
             window.replace(view)
+            if (view.kind === "tray") {
+                if (view.dialog && (!wasAsking || view.present))
+                    present(window.message, token)
+            } else if (view.present && (view.kind !== "picker" || (!window.quiet && window.visible))) {
+                present(window, token)
+            }
         } else {
             const kind = view.kind === "picker" ? question() : view.kind === "table" ? records
                 : view.kind === "tray" ? commands : preferences
@@ -52,13 +90,16 @@ Controller {
             windows[view.surface] = window
             if (view.kind === "tray") {
                 tray = window
+                if (view.dialog)
+                    present(window.message, token)
                 return
             }
             if (view.kind === "picker") {
-                window.present()
+                window.present(token)
             } else {
+                window.restoreSize()
                 window.show()
-                window.requestActivate()
+                present(window, token)
             }
         }
     }
@@ -70,6 +111,8 @@ Controller {
             delete windows[surface]
             if (window.view.kind === "picker")
                 window.stopLooking()
+            else if (window.view.kind !== "tray")
+                window.tellSize()
             window.hide()
             window.destroy()
         }

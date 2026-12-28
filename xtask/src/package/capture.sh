@@ -19,6 +19,7 @@ plasma)
         kde-style-breeze libqt6test6 qt6-wayland qml6-module-qtquick-controls \
         qml6-module-qtcore qml6-module-qtquick-dialogs qml6-module-org-kde-kquickcontrols \
         qml6-module-org-kde-kirigamiaddons-components qml6-module-org-kde-layershell \
+        qml6-module-org-kde-kwindowsystem \
         qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
         qml6-module-qtqml-workerscript qml6-module-org-kde-kirigami qml6-module-org-kde-desktop
     ;;

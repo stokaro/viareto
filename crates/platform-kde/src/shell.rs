@@ -21,6 +21,7 @@ pub(crate) struct State {
     report: Option<Rc<dyn Fn(Signal)>>,
     name: Option<bus::Name>,
     pub notices: Notices,
+    pub token: String,
     ending: Vec<glib::SourceId>,
 }
 

@@ -646,3 +646,10 @@ Observed on December 28, 2026 on Ubuntu 26.04 arm64, Qt 6.10.2, LayerShellQt 6.6
 | [Linkquisition](https://github.com/Strobotti/linkquisition) | All three | MIT | Go, Fyne | Plugins that do not work on every system |
 
 No existing router has native controls on all three systems together with Velja's range of functions. That is the place Viareto takes.
+
+### Window requests on Plasma
+
+Observed on December 28, 2026 on Ubuntu 26.04 arm64, Qt 6.10.2, KDE Frameworks 6.24 and a nested KWin 6.6.7.
+
+- [KWindowSystem](https://api.kde.org/kwindowsystem.html) accepts a token before a call to `activateWindow`. Its [Wayland backend in 6.13](https://invent.kde.org/frameworks/kwindowsystem/-/blob/v6.13.0/src/platforms/wayland/windowsystem.cpp) keeps the last token. The shell clears it after use. In the native test the Wayland trace showed the example token in exactly one activation request. The compositor decides which requests to grant.
+- [Qt Quick announcements](https://doc.qt.io/qt-6.8/qml-qtquick-accessible.html#announce-method) need Qt 6.8 or later. An [AT-SPI listener](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/method.EventListener.register.html) received one `object:announcement` with the test message. The test did not check speech.
