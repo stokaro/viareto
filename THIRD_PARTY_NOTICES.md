@@ -8,6 +8,13 @@ Viareto's own source is under the licenses described in [NOTICE](NOTICE). This f
 
 `libsqlite3-sys` contains the source of SQLite, which is in the public domain. `rquickjs-sys` contains the source of QuickJS-ng, and `aws-lc-sys` the source of AWS-LC; the list has their texts under these crates.
 
+## CXX-Qt
+
+The [MIT text from CXX-Qt](licenses/upstream/cxx-qt-MIT.txt) has a blank for the copyright notice. Its source files carry these notices.
+
+- Copyright 2021–2026 Klarälvdalens Datakonsult AB, a KDAB Group company <info@kdab.com>
+- Copyright CXX Authors
+
 ## Files from Microsoft
 
 The desktop program for Windows needs files of the Windows App SDK 2.7.2 beside it, which `cargo xtask windows-runtime` takes from the package [Microsoft.WindowsAppSDK.Runtime](https://www.nuget.org/packages/Microsoft.WindowsAppSDK.Runtime/2.7.2). They are not in this repository. They are not open source either: the license terms of the package allow an application to distribute them unmodified, under conditions in its section 3. The command puts these terms and Microsoft's own notices next to the files, as `windows-app-sdk-license.txt` and `windows-app-sdk-notice.txt`, and a package of Viareto has to contain both.

@@ -12,7 +12,7 @@ The command writes to `target/gui-capture`, with the folders and names of this o
 
 - **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. If the window comes back transparent the test waits for up to three more frames of the same appearance. After four unsuccessful attempts it names the missing picture. Retry in an active desktop session. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
 - **Windows.** The windows are on the screen and take the keyboard, so it needs `VIARETO_TEST_SCREEN`, on a machine that nobody uses. They have the colors that the user chose for apps. Run it once with the light and once with the dark ones.
-- **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop.
+- **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop. On Plasma, `linux-kde-qt` marks the first two pages drawn by the Qt test program in Breeze. `linux-kde` without `qt` still shows the GTK application.
 
 On Windows the command also lets [Axe.Windows](https://github.com/microsoft/axe-windows) look at each window and dialog that it photographs. It fails when there is a finding, after the pictures are written. The program is brought from its releases, with a fixed version and SHA-256, to `target/axe-windows`.
 
@@ -29,7 +29,7 @@ The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [tra
 | Part | Values |
 | --- | --- |
 | `TOPIC` | The surface: `settings`, `rules`, `script-editor`, `history`, `log`, `welcome`, `picker`, `menu`. The messages over other windows are in `dialogs`. A topic can also be a feature, such as `packages`. |
-| `SYSTEM` | `macos`, `windows`, `linux-gnome` or `linux-kde`. A version follows where it matters, such as `macos-15`. |
+| `SYSTEM` | `macos`, `windows`, `linux-gnome`, `linux-kde` or `linux-kde-qt`. A version follows where it matters, such as `macos-15`. |
 | `PART` | The page or the state, such as `browsers` or `editor`. |
 | `LOOK` | `light` or `dark` |
 

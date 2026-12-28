@@ -14,6 +14,8 @@ The command downloads 170 MB from nuget.org, compares the checksum and leaves 60
 
 The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without. The shell also compiles [gtk4-layer-shell](decisions/layer-shell.md), with `wayland-scanner` and `wayland-protocols`, which come with `libgtk-4-dev`. On Fedora they are the packages `wayland-devel` and `wayland-protocols-devel`.
 
+To check every feature of the workspace or to take pictures on Linux, also install `qt6-base-dev`, `qt6-declarative-dev`, `qt6-declarative-dev-tools` and `lld` on Ubuntu. CXX-Qt uses LLD to link the Qt resources. Building the GTK application or the CLI alone takes no Qt.
+
 ## Shared build interface
 
 `cargo xtask` runs the same commands locally and in CI.
@@ -108,6 +110,16 @@ VIARETO_TEST_SCREEN=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" sh -c "op
 The same variable makes `cargo test -p viareto --test click` start the application itself and send it links. `-noreset` keeps the virtual screen when its last window closes. The window manager is there because every desktop has one: without it GTK 4.14 closes a menu that changes its size. One of these tests starts a `sway` without a screen for the [picker on Wayland](decisions/layer-shell.md), and does nothing where Sway is not installed. CI has it.
 
 The test starts itself again under `dbus-run-session`, so that the tray of your desktop is not part of it. `--test shell -- pictures FOLDER linux-gnome` writes a picture of every page and dialog; the last word only goes into the names. With `VIARETO_TEST_CAMERA` a program of yours takes the pictures: it gets the name of the file and has to photograph the screen. `--test shell -- try settings rules` shows one window until you close it and prints what you do there.
+
+### Trying the Plasma windows
+
+The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with Breeze, the KDE desktop style for Qt Quick, Kirigami 6, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
+
+```sh
+VIARETO_TEST_SCREEN=1 VIARETO_TEST_PLASMA=1 cargo test --locked -p viareto-platform-kde --all-features
+```
+
+The test clicks a switch in General, redraws it from a new frame, changes the language with the keyboard and presses a button in each window. It checks every answer against the screen. The default browser and the settings of the machine stay as they were. Without a test desktop, the tests of the model still run. `cargo xtask gui-capture` runs the window test in both appearances on Plasma.
 
 ### Trying the Windows windows
 

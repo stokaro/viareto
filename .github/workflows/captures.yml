@@ -65,11 +65,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: captures
-      - name: Install GTK and libadwaita
+      - name: Install GTK, libadwaita and Qt
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools lld
       # It covers the screen and keeps the keyboard.
       - name: Close the first setup of Windows
         if: runner.os == 'Windows'

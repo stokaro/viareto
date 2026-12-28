@@ -2,12 +2,13 @@
 
 Written by `cargo xtask notices-sync` with cargo-about 0.9.3. Do not edit it, see [README.md](README.md).
 
-These 298 crates take part in a build or a test of Viareto for at least one of the targets in `release/targets.json`. A package contains only a part of them. "Offers" is what the manifest of the crate says, "Used" is what Viareto takes of it. The numbers lead to the texts that the crate carries, which can include the license that Viareto does not use and the licenses of code from others.
+These 325 crates take part in a build or a test of Viareto for at least one of the targets in `release/targets.json`. A package contains only a part of them. "Offers" is what the manifest of the crate says, "Used" is what Viareto takes of it. The numbers lead to the texts that the crate carries, which can include the license that Viareto does not use and the licenses of code from others.
 
 | Crate | Version | Offers | Used | Texts |
 | --- | --- | --- | --- | --- |
 | aho-corasick | 1.1.5 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | arc-swap | 1.9.5 | MIT OR Apache-2.0 | MIT | [6](#text-6), [7](#text-7) |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 | MIT | [8](#text-8), [9](#text-9) |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6) |
@@ -38,50 +39,63 @@ These 298 crates take part in a build or a test of Viareto for at least one of t
 | ciborium | 0.2.2 | Apache-2.0 | Apache-2.0 | [6](#text-6) |
 | ciborium-io | 0.2.2 | Apache-2.0 | Apache-2.0 | [6](#text-6) |
 | ciborium-ll | 0.2.2 | Apache-2.0 | Apache-2.0 | [6](#text-6) |
+| clang-format | 0.3.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [25](#text-25) |
 | cmake | 0.1.58 | MIT OR Apache-2.0 | MIT | [6](#text-6), [23](#text-23) |
+| codespan-reporting | 0.11.1 | Apache-2.0 | Apache-2.0 | [6](#text-6) |
+| codespan-reporting | 0.13.1 | Apache-2.0 | Apache-2.0 | [6](#text-6) |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6) |
-| const-oid | 0.10.3 | Apache-2.0 OR MIT | MIT | [6](#text-6), [25](#text-25) |
-| core-foundation | 0.10.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [26](#text-26) |
-| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | MIT | [6](#text-6), [26](#text-26) |
-| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [25](#text-25) |
-| crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 | MIT | [6](#text-6), [27](#text-27) |
-| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | MIT | [6](#text-6), [27](#text-27) |
-| crypto-common | 0.2.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [28](#text-28) |
-| der | 0.8.3 | Apache-2.0 OR MIT | MIT | [6](#text-6), [25](#text-25) |
-| deranged | 0.5.9 | MIT OR Apache-2.0 | MIT | [29](#text-29), [30](#text-30) |
-| digest | 0.11.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [31](#text-31) |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT | MIT | [6](#text-6), [26](#text-26) |
+| convert_case | 0.6.0 | MIT | MIT | [27](#text-27) |
+| core-foundation | 0.10.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [28](#text-28) |
+| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | MIT | [6](#text-6), [28](#text-28) |
+| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [26](#text-26) |
+| crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 | MIT | [6](#text-6), [29](#text-29) |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | MIT | [6](#text-6), [29](#text-29) |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [30](#text-30) |
+| cxx | 1.0.206 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| cxx-gen | 0.7.206 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| cxx-qt | 0.10.0 | MIT OR Apache-2.0 | MIT | [25](#text-25) |
+| cxx-qt-build | 0.10.0 | MIT OR Apache-2.0 | MIT | [25](#text-25) |
+| cxx-qt-gen | 0.10.0 | MIT OR Apache-2.0 | MIT | [25](#text-25) |
+| cxx-qt-lib | 0.10.0 | MIT OR Apache-2.0 | MIT | [25](#text-25) |
+| cxx-qt-macro | 0.10.0 | MIT OR Apache-2.0 | MIT | [25](#text-25) |
+| cxxbridge-flags | 1.0.206 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| cxxbridge-macro | 1.0.206 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| der | 0.8.3 | Apache-2.0 OR MIT | MIT | [6](#text-6), [26](#text-26) |
+| deranged | 0.5.9 | MIT OR Apache-2.0 | MIT | [31](#text-31), [32](#text-32) |
+| digest | 0.11.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [33](#text-33) |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
-| downcast-rs | 1.2.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [32](#text-32) |
-| dunce | 1.0.5 | CC0-1.0 | CC0-1.0 | [33](#text-33) |
+| downcast-rs | 1.2.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [34](#text-34) |
+| dunce | 1.0.5 | CC0-1.0 | CC0-1.0 | [35](#text-35) |
 | endi | 1.1.1 | MIT | MIT | [5](#text-5) |
-| enumflags2 | 0.7.12 | MIT OR Apache-2.0 | MIT | [34](#text-34), [35](#text-35) |
-| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 | MIT | [36](#text-36), [37](#text-37) |
-| equivalent | 1.0.3 | Apache-2.0 OR MIT | MIT | [6](#text-6), [38](#text-38) |
-| errno | 0.3.15 | MIT OR Apache-2.0 | MIT | [6](#text-6), [39](#text-39) |
+| enumflags2 | 0.7.12 | MIT OR Apache-2.0 | MIT | [36](#text-36), [37](#text-37) |
+| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 | MIT | [38](#text-38), [39](#text-39) |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT | MIT | [6](#text-6), [40](#text-40) |
+| errno | 0.3.15 | MIT OR Apache-2.0 | MIT | [6](#text-6), [41](#text-41) |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6) |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6) |
-| fallible-iterator | 0.3.0 | MIT OR Apache-2.0 | MIT | [40](#text-40), [41](#text-41) |
-| fallible-streaming-iterator | 0.1.9 | MIT OR Apache-2.0 | MIT | [40](#text-40), [42](#text-42) |
+| fallible-iterator | 0.3.0 | MIT OR Apache-2.0 | MIT | [42](#text-42), [43](#text-43) |
+| fallible-streaming-iterator | 0.1.9 | MIT OR Apache-2.0 | MIT | [42](#text-42), [44](#text-44) |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6) |
-| field-offset | 0.3.7 | MIT OR Apache-2.0 | MIT | [4](#text-4), [43](#text-43) |
+| field-offset | 0.3.7 | MIT OR Apache-2.0 | MIT | [4](#text-4), [45](#text-45) |
 | find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 | MIT | [6](#text-6), [23](#text-23) |
-| fixedbitset | 0.5.9 | MIT OR Apache-2.0 | MIT | [6](#text-6), [44](#text-44) |
-| fluent-bundle | 0.16.0 | Apache-2.0 OR MIT | MIT | [45](#text-45), [46](#text-46) |
-| fluent-langneg | 0.13.1 | Apache-2.0 OR MIT | MIT | [47](#text-47) |
-| fluent-syntax | 0.12.0 | Apache-2.0 OR MIT | MIT | [45](#text-45), [46](#text-46) |
-| foldhash | 0.1.5 | Zlib | Zlib | [48](#text-48) |
-| foldhash | 0.2.0 | Zlib | Zlib | [48](#text-48) |
-| foreign-types | 0.3.2 | MIT OR Apache-2.0 | MIT | [40](#text-40), [49](#text-49) |
-| foreign-types-shared | 0.1.1 | MIT OR Apache-2.0 | MIT | [40](#text-40), [49](#text-49) |
-| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [50](#text-50) |
-| futures-channel | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
-| futures-core | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
-| futures-executor | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
-| futures-io | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
+| fixedbitset | 0.5.9 | MIT OR Apache-2.0 | MIT | [6](#text-6), [46](#text-46) |
+| fluent-bundle | 0.16.0 | Apache-2.0 OR MIT | MIT | [47](#text-47), [48](#text-48) |
+| fluent-langneg | 0.13.1 | Apache-2.0 OR MIT | MIT | [49](#text-49) |
+| fluent-syntax | 0.12.0 | Apache-2.0 OR MIT | MIT | [47](#text-47), [48](#text-48) |
+| foldhash | 0.1.5 | Zlib | Zlib | [50](#text-50) |
+| foldhash | 0.2.0 | Zlib | Zlib | [50](#text-50) |
+| foreign-types | 0.3.2 | MIT OR Apache-2.0 | MIT | [42](#text-42), [51](#text-51) |
+| foreign-types-shared | 0.1.1 | MIT OR Apache-2.0 | MIT | [42](#text-42), [51](#text-51) |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [52](#text-52) |
+| futures-channel | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
+| futures-core | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
+| futures-executor | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
+| futures-io | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
 | futures-lite | 2.7.0 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [10](#text-10) |
-| futures-macro | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
-| futures-task | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
-| futures-util | 0.3.34 | MIT OR Apache-2.0 | MIT | [51](#text-51), [52](#text-52) |
+| futures-macro | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
+| futures-task | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
 | gdk-pixbuf | 0.22.11 | MIT | MIT | [5](#text-5), [22](#text-22) |
 | gdk-pixbuf-sys | 0.22.9 | MIT | MIT | [5](#text-5) |
 | gdk4 | 0.11.5 | MIT | MIT | [5](#text-5), [22](#text-22) |
@@ -89,8 +103,8 @@ These 298 crates take part in a build or a test of Viareto for at least one of t
 | gdk4-x11 | 0.11.5 | MIT | MIT | [5](#text-5), [22](#text-22) |
 | gdk4-x11-sys | 0.11.5 | MIT | MIT | [5](#text-5) |
 | gethostname | 1.1.0 | Apache-2.0 | Apache-2.0 | [6](#text-6) |
-| getrandom | 0.3.4 | MIT OR Apache-2.0 | MIT | [53](#text-53), [54](#text-54) |
-| getrandom | 0.4.4 | MIT OR Apache-2.0 | MIT | [53](#text-53), [55](#text-55) |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 | MIT | [55](#text-55), [56](#text-56) |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | MIT | [55](#text-55), [57](#text-57) |
 | gio | 0.22.11 | MIT | MIT | [5](#text-5), [22](#text-22) |
 | gio-sys | 0.22.11 | MIT | MIT | [5](#text-5) |
 | gio-unix | 0.22.11 | MIT | MIT | [5](#text-5), [22](#text-22) |
@@ -108,26 +122,27 @@ These 298 crates take part in a build or a test of Viareto for at least one of t
 | gtk4 | 0.11.5 | MIT | MIT | [5](#text-5), [22](#text-22) |
 | gtk4-macros | 0.11.5 | MIT | MIT | [5](#text-5), [22](#text-22) |
 | gtk4-sys | 0.11.5 | MIT | MIT | [5](#text-5) |
-| half | 2.7.1 | MIT OR Apache-2.0 | MIT | [4](#text-4), [56](#text-56) |
-| hashbrown | 0.15.5 | MIT OR Apache-2.0 | MIT | [6](#text-6), [57](#text-57) |
-| hashbrown | 0.17.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [57](#text-57) |
-| heck | 0.5.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [58](#text-58) |
-| hex | 0.4.3 | MIT OR Apache-2.0 | MIT | [40](#text-40), [59](#text-59) |
-| http | 1.6.0 | MIT OR Apache-2.0 | MIT | [60](#text-60), [61](#text-61) |
-| httparse | 1.10.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [62](#text-62) |
-| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | MIT | [6](#text-6), [63](#text-63) |
-| icu_collections | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| icu_locale_core | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| icu_normalizer | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| icu_normalizer_data | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| icu_properties | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| icu_properties_data | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| icu_provider | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| idna | 1.1.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [65](#text-65) |
-| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | MIT | [6](#text-6), [66](#text-66) |
-| indexmap | 2.15.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [67](#text-67) |
-| intl-memoizer | 0.5.3 | Apache-2.0 OR MIT | MIT | [45](#text-45), [46](#text-46) |
-| intl_pluralrules | 7.0.2 | Apache-2.0 OR MIT | MIT | [68](#text-68) |
+| half | 2.7.1 | MIT OR Apache-2.0 | MIT | [4](#text-4), [58](#text-58) |
+| hashbrown | 0.15.5 | MIT OR Apache-2.0 | MIT | [6](#text-6), [59](#text-59) |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [59](#text-59) |
+| heck | 0.5.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [60](#text-60) |
+| hex | 0.4.3 | MIT OR Apache-2.0 | MIT | [42](#text-42), [61](#text-61) |
+| http | 1.6.0 | MIT OR Apache-2.0 | MIT | [62](#text-62), [63](#text-63) |
+| httparse | 1.10.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [64](#text-64) |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | MIT | [6](#text-6), [65](#text-65) |
+| icu_collections | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| icu_locale_core | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| icu_normalizer | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| icu_normalizer_data | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| icu_properties | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| icu_properties_data | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| icu_provider | 2.4.0 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| idna | 1.1.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [67](#text-67) |
+| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | MIT | [6](#text-6), [68](#text-68) |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [69](#text-69) |
+| indoc | 2.0.9 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| intl-memoizer | 0.5.3 | Apache-2.0 OR MIT | MIT | [47](#text-47), [48](#text-48) |
+| intl_pluralrules | 7.0.2 | Apache-2.0 OR MIT | MIT | [70](#text-70) |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | jiff | 1.1.1 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
 | jiff-core | 1.1.1 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
@@ -135,16 +150,17 @@ These 298 crates take part in a build or a test of Viareto for at least one of t
 | ksni | 0.3.9 | Unlicense | Unlicense | [3](#text-3) |
 | libadwaita | 0.9.2 | MIT | MIT | [5](#text-5) |
 | libadwaita-sys | 0.9.2 | MIT | MIT | [5](#text-5) |
-| libc | 0.2.192 | MIT OR Apache-2.0 | MIT | [4](#text-4), [69](#text-69) |
-| libsqlite3-sys | 0.41.0 | MIT | MIT | [70](#text-70) |
-| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [71](#text-71), [72](#text-72) |
-| litemap | 0.8.3 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
+| libc | 0.2.192 | MIT OR Apache-2.0 | MIT | [4](#text-4), [71](#text-71) |
+| libsqlite3-sys | 0.41.0 | MIT | MIT | [72](#text-72) |
+| link-cplusplus | 1.0.12 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [73](#text-73), [74](#text-74) |
+| litemap | 0.8.3 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
 | log | 0.4.35 | MIT OR Apache-2.0 | MIT | [6](#text-6), [17](#text-17) |
 | memchr | 2.8.4 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
-| memoffset | 0.9.1 | MIT | MIT | [73](#text-73) |
-| native-tls | 0.2.18 | MIT OR Apache-2.0 | MIT | [40](#text-40), [74](#text-74) |
-| nom | 8.0.0 | MIT | MIT | [75](#text-75) |
-| num-conv | 0.2.2 | MIT OR Apache-2.0 | MIT | [4](#text-4), [76](#text-76) |
+| memoffset | 0.9.1 | MIT | MIT | [75](#text-75) |
+| native-tls | 0.2.18 | MIT OR Apache-2.0 | MIT | [42](#text-42), [76](#text-76) |
+| nom | 8.0.0 | MIT | MIT | [77](#text-77) |
+| num-conv | 0.2.2 | MIT OR Apache-2.0 | MIT | [4](#text-4), [78](#text-78) |
 | objc2 | 0.6.5 | MIT | MIT | [19](#text-19), [20](#text-20) |
 | objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
 | objc2-application-services | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
@@ -163,151 +179,162 @@ These 298 crates take part in a build or a test of Viareto for at least one of t
 | objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
 | objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MIT | [19](#text-19), [20](#text-20) |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
-| openssl | 0.10.83 | Apache-2.0 | Apache-2.0 | [40](#text-40), [77](#text-77) |
-| openssl-macros | 0.1.2 | MIT OR Apache-2.0 | MIT | [40](#text-40), [78](#text-78) |
+| openssl | 0.10.83 | Apache-2.0 | Apache-2.0 | [42](#text-42), [79](#text-79) |
+| openssl-macros | 0.1.2 | MIT OR Apache-2.0 | MIT | [42](#text-42), [80](#text-80) |
 | openssl-probe | 0.2.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [23](#text-23) |
 | openssl-sys | 0.9.119 | MIT | MIT | [23](#text-23) |
 | ordered-stream | 0.2.1 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
-| os_pipe | 1.2.4 | MIT | MIT | [79](#text-79) |
+| os_pipe | 1.2.4 | MIT | MIT | [81](#text-81) |
 | pango | 0.22.9 | MIT | MIT | [5](#text-5), [22](#text-22) |
 | pango-sys | 0.22.11 | MIT | MIT | [5](#text-5) |
-| parking | 2.2.1 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [80](#text-80) |
+| parking | 2.2.1 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [82](#text-82) |
 | pastey | 0.2.3 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| pem-rfc7468 | 1.0.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [81](#text-81) |
-| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [65](#text-65) |
-| petgraph | 0.8.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [82](#text-82), [83](#text-83) |
+| pem-rfc7468 | 1.0.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [83](#text-83) |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [67](#text-67) |
+| petgraph | 0.8.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [84](#text-84), [85](#text-85) |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | MIT | [4](#text-4), [5](#text-5) |
 | piper | 0.2.5 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 | MIT | [6](#text-6), [23](#text-23) |
-| plist | 1.11.0 | MIT | MIT | [84](#text-84) |
+| plist | 1.11.0 | MIT | MIT | [86](#text-86) |
 | polling | 3.12.0 | Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6) |
-| potential_utf | 0.1.6 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| powerfmt | 0.2.1 | MIT OR Apache-2.0 | MIT | [85](#text-85), [86](#text-86) |
-| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | MIT | [5](#text-5), [87](#text-87) |
+| potential_utf | 0.1.6 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| powerfmt | 0.2.1 | MIT OR Apache-2.0 | MIT | [87](#text-87), [88](#text-88) |
+| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | MIT | [5](#text-5), [89](#text-89) |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| qrcodegen | 1.8.0 | MIT | MIT | [88](#text-88) |
-| quick-xml | 0.41.0 | MIT | MIT | [89](#text-89) |
-| quick-xml | 0.42.0 | MIT | MIT | [89](#text-89) |
+| qrcodegen | 1.8.0 | MIT | MIT | [90](#text-90) |
+| qt-build-utils | 0.10.0 | MIT OR Apache-2.0 | MIT | [25](#text-25) |
+| quick-xml | 0.41.0 | MIT | MIT | [91](#text-91) |
+| quick-xml | 0.42.0 | MIT | MIT | [91](#text-91) |
 | quote | 1.0.47 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | regex | 1.13.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [17](#text-17) |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 | MIT | [6](#text-6), [17](#text-17) |
-| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | MIT | [6](#text-6), [17](#text-17), [90](#text-90) |
-| rquickjs | 0.15.0 | MIT | MIT | [91](#text-91) |
-| rquickjs-core | 0.15.0 | MIT | MIT | [91](#text-91) |
-| rquickjs-sys | 0.15.0 | MIT | MIT | [91](#text-91), [92](#text-92), [93](#text-93) |
-| rusqlite | 0.44.0 | MIT | MIT | [70](#text-70) |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | MIT | [6](#text-6), [17](#text-17), [92](#text-92) |
+| rquickjs | 0.15.0 | MIT | MIT | [93](#text-93) |
+| rquickjs-core | 0.15.0 | MIT | MIT | [93](#text-93) |
+| rquickjs-sys | 0.15.0 | MIT | MIT | [93](#text-93), [94](#text-94), [95](#text-95) |
+| rusqlite | 0.44.0 | MIT | MIT | [72](#text-72) |
 | rustc-hash | 2.1.5 | Apache-2.0 OR MIT | MIT | [4](#text-4), [5](#text-5) |
-| rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [72](#text-72), [94](#text-94) |
-| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | MIT | [6](#text-6), [95](#text-95), [96](#text-96) |
-| rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | MIT | [6](#text-6), [95](#text-95), [96](#text-96), [97](#text-97) |
-| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | MIT | [98](#text-98), [99](#text-99) |
-| rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [100](#text-100) |
-| rustls-webpki | 0.103.17 | ISC | ISC | [101](#text-101) |
+| rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | [5](#text-5), [6](#text-6), [74](#text-74), [96](#text-96) |
+| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | MIT | [6](#text-6), [97](#text-97), [98](#text-98) |
+| rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | MIT | [6](#text-6), [97](#text-97), [98](#text-98), [99](#text-99) |
+| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | MIT | [100](#text-100), [101](#text-101) |
+| rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [102](#text-102) |
+| rustls-webpki | 0.103.17 | ISC | ISC | [103](#text-103) |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| schannel | 0.1.31 | MIT | MIT | [102](#text-102) |
-| security-framework | 3.7.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [103](#text-103) |
-| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [103](#text-103) |
-| self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | Apache-2.0 | [6](#text-6), [104](#text-104) |
+| schannel | 0.1.31 | MIT | MIT | [104](#text-104) |
+| security-framework | 3.7.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [105](#text-105) |
+| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [105](#text-105) |
+| self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | Apache-2.0 | [6](#text-6), [106](#text-106) |
+| semver | 1.0.28 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | serde | 1.0.230 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| serde_spanned | 1.1.3 | MIT OR Apache-2.0 | MIT | [105](#text-105), [106](#text-106) |
-| sha2 | 0.11.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [107](#text-107) |
-| shlex | 2.0.1 | MIT OR Apache-2.0 | MIT | [108](#text-108), [109](#text-109) |
-| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | MIT | [6](#text-6), [110](#text-110) |
-| slab | 0.4.12 | MIT | MIT | [111](#text-111) |
-| smallvec | 1.16.7 | MIT OR Apache-2.0 | MIT | [6](#text-6), [112](#text-112) |
-| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [113](#text-113) |
-| subtle | 2.6.1 | BSD-3-Clause | BSD-3-Clause | [114](#text-114) |
+| serde_spanned | 1.1.3 | MIT OR Apache-2.0 | MIT | [107](#text-107), [108](#text-108) |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [109](#text-109) |
+| shlex | 2.0.1 | MIT OR Apache-2.0 | MIT | [110](#text-110), [111](#text-111) |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | MIT | [6](#text-6), [112](#text-112) |
+| slab | 0.4.12 | MIT | MIT | [113](#text-113) |
+| smallvec | 1.16.7 | MIT OR Apache-2.0 | MIT | [6](#text-6), [114](#text-114) |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | MIT | [6](#text-6), [115](#text-115) |
+| static_assertions | 1.1.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [116](#text-116) |
+| subtle | 2.6.1 | BSD-3-Clause | BSD-3-Clause | [117](#text-117) |
 | syn | 2.0.119 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | syn | 3.0.10 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| synstructure | 0.14.0 | MIT | MIT | [115](#text-115) |
+| synstructure | 0.14.0 | MIT | MIT | [118](#text-118) |
 | system-deps | 7.0.8 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
 | system-deps | 9.0.1 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
-| target-lexicon | 0.13.5 | Apache-2.0 WITH LLVM-exception | Apache-2.0 | [72](#text-72) |
-| task-local | 0.1.1 | MIT OR Apache-2.0 | MIT | [116](#text-116), [117](#text-117), [118](#text-118) |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [119](#text-119) |
+| target-lexicon | 0.13.5 | Apache-2.0 WITH LLVM-exception | Apache-2.0 | [74](#text-74) |
+| task-local | 0.1.1 | MIT OR Apache-2.0 | MIT | [119](#text-119), [120](#text-120), [121](#text-121) |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [122](#text-122) |
+| termcolor | 1.4.1 | Unlicense OR MIT | MIT | [1](#text-1), [2](#text-2), [3](#text-3) |
+| thiserror | 1.0.69 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
+| thiserror-impl | 1.0.69 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| time | 0.3.55 | MIT OR Apache-2.0 | MIT | [4](#text-4), [120](#text-120) |
-| time-core | 0.1.9 | MIT OR Apache-2.0 | MIT | [4](#text-4), [120](#text-120) |
-| tinystr | 0.8.5 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [105](#text-105), [106](#text-106) |
-| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [105](#text-105), [106](#text-106) |
-| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [105](#text-105), [106](#text-106) |
-| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [105](#text-105), [106](#text-106) |
-| tracing | 0.1.45 | MIT | MIT | [121](#text-121) |
-| tracing-attributes | 0.1.32 | MIT | MIT | [121](#text-121) |
-| tracing-core | 0.1.37 | MIT | MIT | [121](#text-121), [122](#text-122) |
-| tree_magic_mini | 3.2.2 | MIT | MIT | [123](#text-123) |
-| type-map | 0.5.1 | MIT OR Apache-2.0 | MIT | [124](#text-124), [125](#text-125) |
-| typenum | 1.20.1 | MIT OR Apache-2.0 | MIT | [126](#text-126), [127](#text-127), [128](#text-128) |
-| uds_windows | 1.2.1 | MIT | MIT | [129](#text-129), [130](#text-130) |
+| time | 0.3.55 | MIT OR Apache-2.0 | MIT | [4](#text-4), [123](#text-123) |
+| time-core | 0.1.9 | MIT OR Apache-2.0 | MIT | [4](#text-4), [123](#text-123) |
+| tinystr | 0.8.5 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [107](#text-107), [108](#text-108) |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [107](#text-107), [108](#text-108) |
+| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [107](#text-107), [108](#text-108) |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | MIT | [107](#text-107), [108](#text-108) |
+| tracing | 0.1.45 | MIT | MIT | [124](#text-124) |
+| tracing-attributes | 0.1.32 | MIT | MIT | [124](#text-124) |
+| tracing-core | 0.1.37 | MIT | MIT | [124](#text-124), [125](#text-125) |
+| tree_magic_mini | 3.2.2 | MIT | MIT | [126](#text-126) |
+| type-map | 0.5.1 | MIT OR Apache-2.0 | MIT | [127](#text-127), [128](#text-128) |
+| typenum | 1.20.1 | MIT OR Apache-2.0 | MIT | [129](#text-129), [130](#text-130), [131](#text-131) |
+| uds_windows | 1.2.1 | MIT | MIT | [132](#text-132), [133](#text-133) |
 | unic-langid | 0.9.6 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
 | unic-langid-impl | 0.9.6 | MIT OR Apache-2.0 | MIT | [5](#text-5), [6](#text-6) |
-| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 | [4](#text-4), [5](#text-5), [131](#text-131) |
-| untrusted | 0.9.0 | ISC | ISC | [132](#text-132) |
-| ureq | 3.6.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [133](#text-133) |
-| ureq-proto | 0.7.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [134](#text-134) |
-| url | 2.5.9 | MIT OR Apache-2.0 | MIT | [6](#text-6), [65](#text-65) |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 | [4](#text-4), [5](#text-5), [134](#text-134) |
+| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [60](#text-60), [135](#text-135) |
+| unicode-width | 0.1.14 | MIT OR Apache-2.0 | MIT | [6](#text-6), [60](#text-60), [135](#text-135) |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | MIT | [6](#text-6), [60](#text-60), [135](#text-135) |
+| untrusted | 0.9.0 | ISC | ISC | [136](#text-136) |
+| ureq | 3.6.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [137](#text-137) |
+| ureq-proto | 0.7.2 | MIT OR Apache-2.0 | MIT | [6](#text-6), [138](#text-138) |
+| url | 2.5.9 | MIT OR Apache-2.0 | MIT | [6](#text-6), [67](#text-67) |
 | utf8-zero | 0.8.1 | MIT OR Apache-2.0 | MIT | [4](#text-4), [5](#text-5) |
-| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [47](#text-47), [135](#text-135) |
-| utf_types | 1.0.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [47](#text-47), [136](#text-136) |
-| uuid | 1.30.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [137](#text-137) |
-| vcpkg | 0.2.15 | MIT OR Apache-2.0 | MIT | [6](#text-6), [138](#text-138) |
-| version-compare | 0.2.2 | MIT | MIT | [139](#text-139) |
-| wayland-backend | 0.3.17 | MIT | MIT | [140](#text-140) |
-| wayland-client | 0.31.15 | MIT | MIT | [140](#text-140) |
-| wayland-protocols | 0.32.13 | MIT | MIT | [140](#text-140), [141](#text-141) |
-| wayland-protocols-wlr | 0.3.12 | MIT | MIT | [140](#text-140) |
-| wayland-scanner | 0.31.11 | MIT | MIT | [140](#text-140) |
-| wayland-sys | 0.31.11 | MIT | MIT | [140](#text-140) |
-| windows | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-collections | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-core | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-future | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-implement | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-interface | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-link | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-link | 0.2.1 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-numerics | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-reference | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-registry | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-result | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-strings | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-sys | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-sys | 0.61.2 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-threading | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
-| windows-time | 0.101.0 | MIT OR Apache-2.0 | MIT | [142](#text-142), [143](#text-143) |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [49](#text-49), [139](#text-139) |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [49](#text-49), [140](#text-140) |
+| uuid | 1.30.0 | Apache-2.0 OR MIT | MIT | [6](#text-6), [141](#text-141) |
+| vcpkg | 0.2.15 | MIT OR Apache-2.0 | MIT | [6](#text-6), [142](#text-142) |
+| version-compare | 0.2.2 | MIT | MIT | [143](#text-143) |
+| wayland-backend | 0.3.17 | MIT | MIT | [144](#text-144) |
+| wayland-client | 0.31.15 | MIT | MIT | [144](#text-144) |
+| wayland-protocols | 0.32.13 | MIT | MIT | [144](#text-144), [145](#text-145) |
+| wayland-protocols-wlr | 0.3.12 | MIT | MIT | [144](#text-144) |
+| wayland-scanner | 0.31.11 | MIT | MIT | [144](#text-144) |
+| wayland-sys | 0.31.11 | MIT | MIT | [144](#text-144) |
+| which | 8.0.7 | MIT | MIT | [146](#text-146) |
+| winapi-util | 0.1.11 | Unlicense OR MIT | MIT | [1](#text-1), [3](#text-3), [147](#text-147) |
+| windows | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-collections | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-core | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-future | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-implement | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-interface | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-link | 0.2.1 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-numerics | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-reference | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-registry | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-result | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-strings | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-threading | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
+| windows-time | 0.101.0 | MIT OR Apache-2.0 | MIT | [148](#text-148), [149](#text-149) |
 | winnow | 1.0.5 | MIT | MIT | [5](#text-5) |
-| wl-clipboard-rs | 0.9.5 | MIT OR Apache-2.0 | MIT | [6](#text-6), [144](#text-144) |
-| writeable | 0.6.4 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| x11rb | 0.14.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [145](#text-145) |
-| x11rb-protocol | 0.14.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [145](#text-145) |
-| yoke | 0.8.4 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| yoke-derive | 0.8.4 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| zbus | 5.19.0 | MIT | MIT | [146](#text-146) |
-| zbus_macros | 5.19.0 | MIT | MIT | [146](#text-146) |
-| zbus_names | 4.3.5 | MIT | MIT | [146](#text-146) |
-| zcheapstr | 1.4.0 | MIT | MIT | [147](#text-147) |
-| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | [148](#text-148), [149](#text-149), [150](#text-150) |
-| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | [148](#text-148), [149](#text-149), [150](#text-150) |
-| zerofrom | 0.1.8 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| zerofrom-derive | 0.1.8 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| zeroize | 1.9.2 | Apache-2.0 OR MIT | MIT | [6](#text-6), [151](#text-151) |
-| zerotrie | 0.2.5 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| zerovec | 0.11.9 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
-| zerovec-derive | 0.11.7 | Unicode-3.0 | Unicode-3.0 | [64](#text-64) |
+| wl-clipboard-rs | 0.9.5 | MIT OR Apache-2.0 | MIT | [6](#text-6), [150](#text-150) |
+| writeable | 0.6.4 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| x11rb | 0.14.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [151](#text-151) |
+| x11rb-protocol | 0.14.0 | MIT OR Apache-2.0 | MIT | [6](#text-6), [151](#text-151) |
+| yoke | 0.8.4 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| yoke-derive | 0.8.4 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| zbus | 5.19.0 | MIT | MIT | [152](#text-152) |
+| zbus_macros | 5.19.0 | MIT | MIT | [152](#text-152) |
+| zbus_names | 4.3.5 | MIT | MIT | [152](#text-152) |
+| zcheapstr | 1.4.0 | MIT | MIT | [153](#text-153) |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | [154](#text-154), [155](#text-155), [156](#text-156) |
+| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | [154](#text-154), [155](#text-155), [156](#text-156) |
+| zerofrom | 0.1.8 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| zerofrom-derive | 0.1.8 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT | MIT | [6](#text-6), [157](#text-157) |
+| zerotrie | 0.2.5 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| zerovec | 0.11.9 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
+| zerovec-derive | 0.11.7 | Unicode-3.0 | Unicode-3.0 | [66](#text-66) |
 | zmij | 1.0.23 | MIT | MIT | [5](#text-5) |
-| zvariant | 5.15.1 | MIT | MIT | [146](#text-146) |
-| zvariant_derive | 5.15.1 | MIT | MIT | [146](#text-146) |
+| zvariant | 5.15.1 | MIT | MIT | [152](#text-152) |
+| zvariant_derive | 5.15.1 | MIT | MIT | [152](#text-152) |
 | zvariant_utils | 4.2.0 | MIT | MIT | [5](#text-5) |
 
 ## Text 1
 
-From aho-corasick 1.1.5 `COPYING`, jiff 1.1.1 `COPYING`, jiff-core 1.1.1 `COPYING`, memchr 2.8.4 `COPYING`.
+From aho-corasick 1.1.5 `COPYING`, jiff 1.1.1 `COPYING`, jiff-core 1.1.1 `COPYING`, memchr 2.8.4 `COPYING`, termcolor 1.4.1 `COPYING`, winapi-util 0.1.11 `COPYING`.
 
 ````text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -317,7 +344,7 @@ You may use this code under the terms of either license.
 
 ## Text 2
 
-From aho-corasick 1.1.5 `LICENSE-MIT`, jiff 1.1.1 `LICENSE-MIT`, jiff-core 1.1.1 `LICENSE-MIT`, memchr 2.8.4 `LICENSE-MIT`.
+From aho-corasick 1.1.5 `LICENSE-MIT`, jiff 1.1.1 `LICENSE-MIT`, jiff-core 1.1.1 `LICENSE-MIT`, memchr 2.8.4 `LICENSE-MIT`, termcolor 1.4.1 `LICENSE-MIT`.
 
 ````text
 The MIT License (MIT)
@@ -345,7 +372,7 @@ THE SOFTWARE.
 
 ## Text 3
 
-From aho-corasick 1.1.5 `UNLICENSE`, jiff 1.1.1 `UNLICENSE`, jiff-core 1.1.1 `UNLICENSE`, ksni 0.3.9 `UNLICENSE`, memchr 2.8.4 `UNLICENSE`.
+From aho-corasick 1.1.5 `UNLICENSE`, jiff 1.1.1 `UNLICENSE`, jiff-core 1.1.1 `UNLICENSE`, ksni 0.3.9 `UNLICENSE`, memchr 2.8.4 `UNLICENSE`, termcolor 1.4.1 `UNLICENSE`, winapi-util 0.1.11 `UNLICENSE`.
 
 ````text
 This is free and unencumbered software released into the public domain.
@@ -376,7 +403,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ## Text 4
 
-From allocator-api2 0.2.22 `LICENSE-APACHE`, async-trait 0.1.92 `LICENSE-APACHE`, field-offset 0.3.7 `LICENSE-APACHE`, half 2.7.1 `LICENSE-APACHE`, itoa 1.0.19 `LICENSE-APACHE`, libc 0.2.192 `LICENSE-APACHE`, num-conv 0.2.2 `LICENSE-Apache`, pastey 0.2.3 `LICENSE-APACHE`, pin-project-lite 0.2.19 `LICENSE-APACHE`, proc-macro2 1.0.107 `LICENSE-APACHE`, quote 1.0.47 `LICENSE-APACHE`, rustc-hash 2.1.5 `LICENSE-APACHE`, rustversion 1.0.23 `LICENSE-APACHE`, serde 1.0.230 `LICENSE-APACHE`, serde_core 1.0.230 `LICENSE-APACHE`, serde_derive 1.0.230 `LICENSE-APACHE`, serde_json 1.0.157 `LICENSE-APACHE`, serde_repr 0.1.21 `LICENSE-APACHE`, syn 2.0.119 `LICENSE-APACHE`, syn 3.0.10 `LICENSE-APACHE`, thiserror 2.0.21 `LICENSE-APACHE`, thiserror-impl 2.0.21 `LICENSE-APACHE`, time 0.3.55 `LICENSE-Apache`, time-core 0.1.9 `LICENSE-Apache`, unicode-ident 1.0.27 `LICENSE-APACHE`, utf8-zero 0.8.1 `LICENSE-APACHE`.
+From allocator-api2 0.2.22 `LICENSE-APACHE`, anyhow 1.0.105 `LICENSE-APACHE`, async-trait 0.1.92 `LICENSE-APACHE`, cxx 1.0.206 `LICENSE-APACHE`, cxx-gen 0.7.206 `LICENSE-APACHE`, cxxbridge-flags 1.0.206 `LICENSE-APACHE`, cxxbridge-macro 1.0.206 `LICENSE-APACHE`, field-offset 0.3.7 `LICENSE-APACHE`, half 2.7.1 `LICENSE-APACHE`, indoc 2.0.9 `LICENSE-APACHE`, itoa 1.0.19 `LICENSE-APACHE`, libc 0.2.192 `LICENSE-APACHE`, link-cplusplus 1.0.12 `LICENSE-APACHE`, num-conv 0.2.2 `LICENSE-Apache`, pastey 0.2.3 `LICENSE-APACHE`, pin-project-lite 0.2.19 `LICENSE-APACHE`, proc-macro2 1.0.107 `LICENSE-APACHE`, quote 1.0.47 `LICENSE-APACHE`, rustc-hash 2.1.5 `LICENSE-APACHE`, rustversion 1.0.23 `LICENSE-APACHE`, semver 1.0.28 `LICENSE-APACHE`, serde 1.0.230 `LICENSE-APACHE`, serde_core 1.0.230 `LICENSE-APACHE`, serde_derive 1.0.230 `LICENSE-APACHE`, serde_json 1.0.157 `LICENSE-APACHE`, serde_repr 0.1.21 `LICENSE-APACHE`, syn 2.0.119 `LICENSE-APACHE`, syn 3.0.10 `LICENSE-APACHE`, thiserror 1.0.69 `LICENSE-APACHE`, thiserror 2.0.21 `LICENSE-APACHE`, thiserror-impl 1.0.69 `LICENSE-APACHE`, thiserror-impl 2.0.21 `LICENSE-APACHE`, time 0.3.55 `LICENSE-Apache`, time-core 0.1.9 `LICENSE-Apache`, unicode-ident 1.0.27 `LICENSE-APACHE`, utf8-zero 0.8.1 `LICENSE-APACHE`.
 
 ````text
                               Apache License
@@ -559,7 +586,7 @@ END OF TERMS AND CONDITIONS
 
 ## Text 5
 
-From allocator-api2 0.2.22 `LICENSE-MIT`, async-channel 2.5.0 `LICENSE-MIT`, async-executor 1.14.1 `LICENSE-MIT`, async-io 2.7.0 `LICENSE-MIT`, async-lock 3.5.0 `LICENSE-MIT`, async-process 2.6.0 `LICENSE-MIT`, async-recursion 1.2.0 `LICENSE-MIT`, async-signal 0.2.15 `LICENSE-MIT`, async-task 4.8.0 `LICENSE-MIT`, async-trait 0.1.92 `LICENSE-MIT`, atomic-waker 1.1.2 `LICENSE-MIT`, blocking 1.7.0 `LICENSE-MIT`, cairo-rs 0.22.11 `LICENSE`, cairo-sys-rs 0.22.9 `LICENSE`, concurrent-queue 2.5.0 `LICENSE-MIT`, displaydoc 0.2.7 `LICENSE-MIT`, endi 1.1.1 `LICENSE-MIT`, event-listener 5.4.2 `LICENSE-MIT`, event-listener-strategy 0.5.4 `LICENSE-MIT`, fastrand 2.5.0 `LICENSE-MIT`, futures-lite 2.7.0 `LICENSE-MIT`, gdk-pixbuf 0.22.11 `LICENSE`, gdk-pixbuf-sys 0.22.9 `LICENSE`, gdk4 0.11.5 `LICENSE`, gdk4-sys 0.11.5 `LICENSE`, gdk4-x11 0.11.5 `LICENSE`, gdk4-x11-sys 0.11.5 `LICENSE`, gio 0.22.11 `LICENSE`, gio-sys 0.22.11 `LICENSE`, gio-unix 0.22.11 `LICENSE`, gio-unix-sys 0.22.11 `LICENSE`, glib 0.22.11 `LICENSE`, glib-macros 0.22.11 `LICENSE`, glib-sys 0.22.11 `LICENSE`, glib-unix 0.22.8 `LICENSE`, glib-unix-sys 0.22.9 `LICENSE`, gobject-sys 0.22.9 `LICENSE`, graphene-rs 0.22.8 `LICENSE`, graphene-sys 0.22.9 `LICENSE`, gsk4 0.11.5 `LICENSE`, gsk4-sys 0.11.5 `LICENSE`, gtk4 0.11.5 `LICENSE`, gtk4-macros 0.11.5 `LICENSE`, gtk4-sys 0.11.5 `LICENSE`, itoa 1.0.19 `LICENSE-MIT`, libadwaita 0.9.2 `LICENCE`, libadwaita-sys 0.9.2 `LICENCE`, linux-raw-sys 0.12.1 `LICENSE-MIT`, once_cell 1.21.4 `LICENSE-MIT`, ordered-stream 0.2.1 `LICENSE-MIT`, pango 0.22.9 `LICENSE`, pango-sys 0.22.11 `LICENSE`, parking 2.2.1 `LICENSE-MIT`, pastey 0.2.3 `LICENSE-MIT`, pin-project-lite 0.2.19 `LICENSE-MIT`, piper 0.2.5 `LICENSE-MIT`, polling 3.12.0 `LICENSE-MIT`, proc-macro-crate 3.5.0 `LICENSE-MIT`, proc-macro2 1.0.107 `LICENSE-MIT`, quote 1.0.47 `LICENSE-MIT`, rustc-hash 2.1.5 `LICENSE-MIT`, rustix 1.1.7 `LICENSE-MIT`, rustversion 1.0.23 `LICENSE-MIT`, serde 1.0.230 `LICENSE-MIT`, serde_core 1.0.230 `LICENSE-MIT`, serde_derive 1.0.230 `LICENSE-MIT`, serde_json 1.0.157 `LICENSE-MIT`, serde_repr 0.1.21 `LICENSE-MIT`, syn 2.0.119 `LICENSE-MIT`, syn 3.0.10 `LICENSE-MIT`, system-deps 7.0.8 `LICENSE-MIT`, system-deps 9.0.1 `LICENSE-MIT`, thiserror 2.0.21 `LICENSE-MIT`, thiserror-impl 2.0.21 `LICENSE-MIT`, unic-langid 0.9.6 `LICENSE-MIT`, unic-langid-impl 0.9.6 `LICENSE-MIT`, unicode-ident 1.0.27 `LICENSE-MIT`, utf8-zero 0.8.1 `LICENSE-MIT`, winnow 1.0.5 `LICENSE-MIT`, zmij 1.0.23 `LICENSE-MIT`, zvariant_utils 4.2.0 `LICENSE`.
+From allocator-api2 0.2.22 `LICENSE-MIT`, anyhow 1.0.105 `LICENSE-MIT`, async-channel 2.5.0 `LICENSE-MIT`, async-executor 1.14.1 `LICENSE-MIT`, async-io 2.7.0 `LICENSE-MIT`, async-lock 3.5.0 `LICENSE-MIT`, async-process 2.6.0 `LICENSE-MIT`, async-recursion 1.2.0 `LICENSE-MIT`, async-signal 0.2.15 `LICENSE-MIT`, async-task 4.8.0 `LICENSE-MIT`, async-trait 0.1.92 `LICENSE-MIT`, atomic-waker 1.1.2 `LICENSE-MIT`, blocking 1.7.0 `LICENSE-MIT`, cairo-rs 0.22.11 `LICENSE`, cairo-sys-rs 0.22.9 `LICENSE`, concurrent-queue 2.5.0 `LICENSE-MIT`, cxx 1.0.206 `LICENSE-MIT`, cxx-gen 0.7.206 `LICENSE-MIT`, cxxbridge-flags 1.0.206 `LICENSE-MIT`, cxxbridge-macro 1.0.206 `LICENSE-MIT`, displaydoc 0.2.7 `LICENSE-MIT`, endi 1.1.1 `LICENSE-MIT`, event-listener 5.4.2 `LICENSE-MIT`, event-listener-strategy 0.5.4 `LICENSE-MIT`, fastrand 2.5.0 `LICENSE-MIT`, futures-lite 2.7.0 `LICENSE-MIT`, gdk-pixbuf 0.22.11 `LICENSE`, gdk-pixbuf-sys 0.22.9 `LICENSE`, gdk4 0.11.5 `LICENSE`, gdk4-sys 0.11.5 `LICENSE`, gdk4-x11 0.11.5 `LICENSE`, gdk4-x11-sys 0.11.5 `LICENSE`, gio 0.22.11 `LICENSE`, gio-sys 0.22.11 `LICENSE`, gio-unix 0.22.11 `LICENSE`, gio-unix-sys 0.22.11 `LICENSE`, glib 0.22.11 `LICENSE`, glib-macros 0.22.11 `LICENSE`, glib-sys 0.22.11 `LICENSE`, glib-unix 0.22.8 `LICENSE`, glib-unix-sys 0.22.9 `LICENSE`, gobject-sys 0.22.9 `LICENSE`, graphene-rs 0.22.8 `LICENSE`, graphene-sys 0.22.9 `LICENSE`, gsk4 0.11.5 `LICENSE`, gsk4-sys 0.11.5 `LICENSE`, gtk4 0.11.5 `LICENSE`, gtk4-macros 0.11.5 `LICENSE`, gtk4-sys 0.11.5 `LICENSE`, indoc 2.0.9 `LICENSE-MIT`, itoa 1.0.19 `LICENSE-MIT`, libadwaita 0.9.2 `LICENCE`, libadwaita-sys 0.9.2 `LICENCE`, link-cplusplus 1.0.12 `LICENSE-MIT`, linux-raw-sys 0.12.1 `LICENSE-MIT`, once_cell 1.21.4 `LICENSE-MIT`, ordered-stream 0.2.1 `LICENSE-MIT`, pango 0.22.9 `LICENSE`, pango-sys 0.22.11 `LICENSE`, parking 2.2.1 `LICENSE-MIT`, pastey 0.2.3 `LICENSE-MIT`, pin-project-lite 0.2.19 `LICENSE-MIT`, piper 0.2.5 `LICENSE-MIT`, polling 3.12.0 `LICENSE-MIT`, proc-macro-crate 3.5.0 `LICENSE-MIT`, proc-macro2 1.0.107 `LICENSE-MIT`, quote 1.0.47 `LICENSE-MIT`, rustc-hash 2.1.5 `LICENSE-MIT`, rustix 1.1.7 `LICENSE-MIT`, rustversion 1.0.23 `LICENSE-MIT`, semver 1.0.28 `LICENSE-MIT`, serde 1.0.230 `LICENSE-MIT`, serde_core 1.0.230 `LICENSE-MIT`, serde_derive 1.0.230 `LICENSE-MIT`, serde_json 1.0.157 `LICENSE-MIT`, serde_repr 0.1.21 `LICENSE-MIT`, syn 2.0.119 `LICENSE-MIT`, syn 3.0.10 `LICENSE-MIT`, system-deps 7.0.8 `LICENSE-MIT`, system-deps 9.0.1 `LICENSE-MIT`, thiserror 1.0.69 `LICENSE-MIT`, thiserror 2.0.21 `LICENSE-MIT`, thiserror-impl 1.0.69 `LICENSE-MIT`, thiserror-impl 2.0.21 `LICENSE-MIT`, unic-langid 0.9.6 `LICENSE-MIT`, unic-langid-impl 0.9.6 `LICENSE-MIT`, unicode-ident 1.0.27 `LICENSE-MIT`, utf8-zero 0.8.1 `LICENSE-MIT`, winnow 1.0.5 `LICENSE-MIT`, zmij 1.0.23 `LICENSE-MIT`, zvariant_utils 4.2.0 `LICENSE`.
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -589,7 +616,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## Text 6
 
-From arc-swap 1.9.5 `LICENSE-APACHE`, async-channel 2.5.0 `LICENSE-APACHE`, async-executor 1.14.1 `LICENSE-APACHE`, async-io 2.7.0 `LICENSE-APACHE`, async-lock 3.5.0 `LICENSE-APACHE`, async-process 2.6.0 `LICENSE-APACHE`, async-recursion 1.2.0 `LICENSE-APACHE`, async-signal 0.2.15 `LICENSE-APACHE`, async-task 4.8.0 `LICENSE-APACHE`, atomic-waker 1.1.2 `LICENSE-APACHE`, autocfg 1.5.2 `LICENSE-APACHE`, base64 0.23.1 `LICENSE-APACHE`, base64ct 1.8.3 `LICENSE-APACHE`, bitflags 2.13.2 `LICENSE-APACHE`, block-buffer 0.12.3 `LICENSE-APACHE`, blocking 1.7.0 `LICENSE-APACHE`, cc 1.15.0 `LICENSE-APACHE`, cfg-expr 0.20.11 `LICENSE-APACHE`, cfg-if 1.0.5 `LICENSE-APACHE`, ciborium 0.2.2 `LICENSE`, ciborium-io 0.2.2 `LICENSE`, ciborium-ll 0.2.2 `LICENSE`, cmake 0.1.58 `LICENSE-APACHE`, concurrent-queue 2.5.0 `LICENSE-APACHE`, const-oid 0.10.3 `LICENSE-APACHE`, core-foundation 0.10.1 `LICENSE-APACHE`, core-foundation-sys 0.8.7 `LICENSE-APACHE`, cpufeatures 0.3.2 `LICENSE-APACHE`, crossbeam-queue 0.3.14 `LICENSE-APACHE`, crossbeam-utils 0.8.23 `LICENSE-APACHE`, crypto-common 0.2.2 `LICENSE-APACHE`, der 0.8.3 `LICENSE-APACHE`, digest 0.11.3 `LICENSE-APACHE`, displaydoc 0.2.7 `LICENSE-APACHE`, downcast-rs 1.2.1 `LICENSE-APACHE`, equivalent 1.0.3 `LICENSE-APACHE`, errno 0.3.15 `LICENSE-APACHE`, event-listener 5.4.2 `LICENSE-APACHE`, event-listener-strategy 0.5.4 `LICENSE-APACHE`, fastrand 2.5.0 `LICENSE-APACHE`, find-msvc-tools 0.1.18 `LICENSE-APACHE`, fixedbitset 0.5.9 `LICENSE-APACHE`, form_urlencoded 1.2.3 `LICENSE-APACHE`, futures-lite 2.7.0 `LICENSE-APACHE`, gethostname 1.1.0 `LICENSE`, hashbrown 0.15.5 `LICENSE-APACHE`, hashbrown 0.17.2 `LICENSE-APACHE`, heck 0.5.0 `LICENSE-APACHE`, httparse 1.10.1 `LICENSE-APACHE`, hybrid-array 0.4.16 `LICENSE-APACHE`, idna 1.1.0 `LICENSE-APACHE`, idna_adapter 1.2.2 `LICENSE-APACHE`, indexmap 2.15.0 `LICENSE-APACHE`, jobserver 0.1.36 `LICENSE-APACHE`, linux-raw-sys 0.12.1 `LICENSE-APACHE`, log 0.4.35 `LICENSE-APACHE`, once_cell 1.21.4 `LICENSE-APACHE`, openssl-probe 0.2.2 `LICENSE-APACHE`, ordered-stream 0.2.1 `LICENSE-APACHE`, parking 2.2.1 `LICENSE-APACHE`, pem-rfc7468 1.0.0 `LICENSE-APACHE`, percent-encoding 2.3.2 `LICENSE-APACHE`, petgraph 0.8.3 `LICENSE-APACHE`, piper 0.2.5 `LICENSE-APACHE`, pkg-config 0.3.34 `LICENSE-APACHE`, polling 3.12.0 `LICENSE-APACHE`, regex 1.13.2 `LICENSE-APACHE`, regex-automata 0.4.19 `LICENSE-APACHE`, regex-syntax 0.8.12 `LICENSE-APACHE`, rustix 1.1.7 `LICENSE-APACHE`, rustls 0.23.49 `LICENSE-APACHE`, rustls-native-certs 0.8.5 `LICENSE-APACHE`, rustls-platform-verifier 0.7.1 `LICENSE-APACHE`, security-framework 3.7.0 `LICENSE-APACHE`, security-framework-sys 2.17.0 `LICENSE-APACHE`, self_cell 1.3.0 `LICENSE-APACHE`, sha2 0.11.3 `LICENSE-APACHE`, signal-hook-registry 1.4.9 `LICENSE-APACHE`, smallvec 1.16.7 `LICENSE-APACHE`, stable_deref_trait 1.2.1 `LICENSE-APACHE`, system-deps 7.0.8 `LICENSE-APACHE`, system-deps 9.0.1 `LICENSE-APACHE`, tempfile 3.27.0 `LICENSE-APACHE`, unic-langid 0.9.6 `LICENSE-APACHE`, unic-langid-impl 0.9.6 `LICENSE-APACHE`, ureq 3.6.0 `LICENSE-APACHE`, ureq-proto 0.7.2 `LICENSE-APACHE.txt`, url 2.5.9 `LICENSE-APACHE`, utf8_iter 1.1.0 `LICENSE-APACHE`, utf_types 1.0.0 `LICENSE-APACHE`, uuid 1.30.0 `LICENSE-APACHE`, vcpkg 0.2.15 `LICENSE-APACHE`, wl-clipboard-rs 0.9.5 `LICENSE-APACHE`, x11rb 0.14.0 `LICENSE-APACHE`, x11rb-protocol 0.14.0 `LICENSE-APACHE`, zeroize 1.9.2 `LICENSE-APACHE`.
+From arc-swap 1.9.5 `LICENSE-APACHE`, async-channel 2.5.0 `LICENSE-APACHE`, async-executor 1.14.1 `LICENSE-APACHE`, async-io 2.7.0 `LICENSE-APACHE`, async-lock 3.5.0 `LICENSE-APACHE`, async-process 2.6.0 `LICENSE-APACHE`, async-recursion 1.2.0 `LICENSE-APACHE`, async-signal 0.2.15 `LICENSE-APACHE`, async-task 4.8.0 `LICENSE-APACHE`, atomic-waker 1.1.2 `LICENSE-APACHE`, autocfg 1.5.2 `LICENSE-APACHE`, base64 0.23.1 `LICENSE-APACHE`, base64ct 1.8.3 `LICENSE-APACHE`, bitflags 2.13.2 `LICENSE-APACHE`, block-buffer 0.12.3 `LICENSE-APACHE`, blocking 1.7.0 `LICENSE-APACHE`, cc 1.15.0 `LICENSE-APACHE`, cfg-expr 0.20.11 `LICENSE-APACHE`, cfg-if 1.0.5 `LICENSE-APACHE`, ciborium 0.2.2 `LICENSE`, ciborium-io 0.2.2 `LICENSE`, ciborium-ll 0.2.2 `LICENSE`, clang-format 0.3.0 `LICENSES/Apache-2.0.txt`, cmake 0.1.58 `LICENSE-APACHE`, codespan-reporting 0.11.1, codespan-reporting 0.13.1 `LICENSE`, concurrent-queue 2.5.0 `LICENSE-APACHE`, const-oid 0.10.3 `LICENSE-APACHE`, core-foundation 0.10.1 `LICENSE-APACHE`, core-foundation-sys 0.8.7 `LICENSE-APACHE`, cpufeatures 0.3.2 `LICENSE-APACHE`, crossbeam-queue 0.3.14 `LICENSE-APACHE`, crossbeam-utils 0.8.23 `LICENSE-APACHE`, crypto-common 0.2.2 `LICENSE-APACHE`, der 0.8.3 `LICENSE-APACHE`, digest 0.11.3 `LICENSE-APACHE`, displaydoc 0.2.7 `LICENSE-APACHE`, downcast-rs 1.2.1 `LICENSE-APACHE`, equivalent 1.0.3 `LICENSE-APACHE`, errno 0.3.15 `LICENSE-APACHE`, event-listener 5.4.2 `LICENSE-APACHE`, event-listener-strategy 0.5.4 `LICENSE-APACHE`, fastrand 2.5.0 `LICENSE-APACHE`, find-msvc-tools 0.1.18 `LICENSE-APACHE`, fixedbitset 0.5.9 `LICENSE-APACHE`, form_urlencoded 1.2.3 `LICENSE-APACHE`, futures-lite 2.7.0 `LICENSE-APACHE`, gethostname 1.1.0 `LICENSE`, hashbrown 0.15.5 `LICENSE-APACHE`, hashbrown 0.17.2 `LICENSE-APACHE`, heck 0.5.0 `LICENSE-APACHE`, httparse 1.10.1 `LICENSE-APACHE`, hybrid-array 0.4.16 `LICENSE-APACHE`, idna 1.1.0 `LICENSE-APACHE`, idna_adapter 1.2.2 `LICENSE-APACHE`, indexmap 2.15.0 `LICENSE-APACHE`, jobserver 0.1.36 `LICENSE-APACHE`, linux-raw-sys 0.12.1 `LICENSE-APACHE`, log 0.4.35 `LICENSE-APACHE`, once_cell 1.21.4 `LICENSE-APACHE`, openssl-probe 0.2.2 `LICENSE-APACHE`, ordered-stream 0.2.1 `LICENSE-APACHE`, parking 2.2.1 `LICENSE-APACHE`, pem-rfc7468 1.0.0 `LICENSE-APACHE`, percent-encoding 2.3.2 `LICENSE-APACHE`, petgraph 0.8.3 `LICENSE-APACHE`, piper 0.2.5 `LICENSE-APACHE`, pkg-config 0.3.34 `LICENSE-APACHE`, polling 3.12.0 `LICENSE-APACHE`, regex 1.13.2 `LICENSE-APACHE`, regex-automata 0.4.19 `LICENSE-APACHE`, regex-syntax 0.8.12 `LICENSE-APACHE`, rustix 1.1.7 `LICENSE-APACHE`, rustls 0.23.49 `LICENSE-APACHE`, rustls-native-certs 0.8.5 `LICENSE-APACHE`, rustls-platform-verifier 0.7.1 `LICENSE-APACHE`, security-framework 3.7.0 `LICENSE-APACHE`, security-framework-sys 2.17.0 `LICENSE-APACHE`, self_cell 1.3.0 `LICENSE-APACHE`, sha2 0.11.3 `LICENSE-APACHE`, signal-hook-registry 1.4.9 `LICENSE-APACHE`, smallvec 1.16.7 `LICENSE-APACHE`, stable_deref_trait 1.2.1 `LICENSE-APACHE`, static_assertions 1.1.0 `LICENSE-APACHE`, system-deps 7.0.8 `LICENSE-APACHE`, system-deps 9.0.1 `LICENSE-APACHE`, tempfile 3.27.0 `LICENSE-APACHE`, unic-langid 0.9.6 `LICENSE-APACHE`, unic-langid-impl 0.9.6 `LICENSE-APACHE`, unicode-segmentation 1.14.0 `LICENSE-APACHE`, unicode-width 0.1.14 `LICENSE-APACHE`, unicode-width 0.2.3 `LICENSE-APACHE`, ureq 3.6.0 `LICENSE-APACHE`, ureq-proto 0.7.2 `LICENSE-APACHE.txt`, url 2.5.9 `LICENSE-APACHE`, utf8_iter 1.1.0 `LICENSE-APACHE`, utf_types 1.0.0 `LICENSE-APACHE`, uuid 1.30.0 `LICENSE-APACHE`, vcpkg 0.2.15 `LICENSE-APACHE`, wl-clipboard-rs 0.9.5 `LICENSE-APACHE`, x11rb 0.14.0 `LICENSE-APACHE`, x11rb-protocol 0.14.0 `LICENSE-APACHE`, zeroize 1.9.2 `LICENSE-APACHE`.
 
 ````text
                               Apache License
@@ -2012,6 +2039,22 @@ DEALINGS IN THE SOFTWARE.
 
 ## Text 25
 
+From clang-format 0.3.0 `LICENSES/MIT.txt`, cxx-qt 0.10.0, cxx-qt-build 0.10.0, cxx-qt-gen 0.10.0, cxx-qt-lib 0.10.0, cxx-qt-macro 0.10.0, qt-build-utils 0.10.0.
+
+````text
+MIT License
+
+Copyright (c) <year> <copyright holders>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
+
+## Text 26
+
 From const-oid 0.10.3 `LICENSE-MIT`, cpufeatures 0.3.2 `LICENSE-MIT`, der 0.8.3 `LICENSE-MIT`.
 
 ````text
@@ -2042,7 +2085,35 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 26
+## Text 27
+
+From convert_case 0.6.0 `LICENSE`.
+
+````text
+MIT License
+
+Copyright (c) 2020 David Purdum
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Text 28
 
 From core-foundation 0.10.1 `LICENSE-MIT`, core-foundation-sys 0.8.7 `LICENSE-MIT`.
 
@@ -2074,7 +2145,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 27
+## Text 29
 
 From crossbeam-queue 0.3.14 `LICENSE-MIT`, crossbeam-utils 0.8.23 `LICENSE-MIT`.
 
@@ -2108,7 +2179,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 28
+## Text 30
 
 From crypto-common 0.2.2 `LICENSE-MIT`.
 
@@ -2140,7 +2211,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 29
+## Text 31
 
 From deranged 0.5.9 `LICENSE-Apache`.
 
@@ -2348,7 +2419,7 @@ From deranged 0.5.9 `LICENSE-Apache`.
    limitations under the License.
 ````
 
-## Text 30
+## Text 32
 
 From deranged 0.5.9 `LICENSE-MIT`.
 
@@ -2374,7 +2445,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 31
+## Text 33
 
 From digest 0.11.3 `LICENSE-MIT`.
 
@@ -2407,7 +2478,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 32
+## Text 34
 
 From downcast-rs 1.2.1 `LICENSE-MIT`.
 
@@ -2439,7 +2510,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 33
+## Text 35
 
 From dunce 1.0.5 `LICENSE`.
 
@@ -2567,7 +2638,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ````
 
-## Text 34
+## Text 36
 
 From enumflags2 0.7.12 `LICENSE-APACHE`.
 
@@ -2642,7 +2713,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 35
+## Text 37
 
 From enumflags2 0.7.12 `LICENSE-MIT`.
 
@@ -2674,7 +2745,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 36
+## Text 38
 
 From enumflags2_derive 0.7.12 `LICENSE-APACHE`.
 
@@ -2749,7 +2820,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 37
+## Text 39
 
 From enumflags2_derive 0.7.12 `LICENSE-MIT`.
 
@@ -2781,7 +2852,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 38
+## Text 40
 
 From equivalent 1.0.3 `LICENSE-MIT`.
 
@@ -2813,7 +2884,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 39
+## Text 41
 
 From errno 0.3.15 `LICENSE-MIT`.
 
@@ -2845,7 +2916,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 40
+## Text 42
 
 From fallible-iterator 0.3.0 `LICENSE-APACHE`, fallible-streaming-iterator 0.1.9 `LICENSE-APACHE`, foreign-types 0.3.2 `LICENSE-APACHE`, foreign-types-shared 0.1.1 `LICENSE-APACHE`, hex 0.4.3 `LICENSE-APACHE`, native-tls 0.2.18 `LICENSE-APACHE`, openssl 0.10.83 `LICENSE-APACHE`, openssl-macros 0.1.2 `LICENSE-APACHE`.
 
@@ -3053,7 +3124,7 @@ From fallible-iterator 0.3.0 `LICENSE-APACHE`, fallible-streaming-iterator 0.1.9
    limitations under the License.
 ````
 
-## Text 41
+## Text 43
 
 From fallible-iterator 0.3.0 `LICENSE-MIT`.
 
@@ -3079,7 +3150,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 42
+## Text 44
 
 From fallible-streaming-iterator 0.1.9 `LICENSE-MIT`.
 
@@ -3105,7 +3176,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 43
+## Text 45
 
 From field-offset 0.3.7 `LICENSE-MIT`.
 
@@ -3133,7 +3204,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 44
+## Text 46
 
 From fixedbitset 0.5.9 `LICENSE-MIT`.
 
@@ -3165,7 +3236,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 45
+## Text 47
 
 From fluent-bundle 0.16.0 `LICENSE-APACHE`, fluent-syntax 0.12.0 `LICENSE-APACHE`, intl-memoizer 0.5.3 `LICENSE-APACHE`.
 
@@ -3373,7 +3444,7 @@ From fluent-bundle 0.16.0 `LICENSE-APACHE`, fluent-syntax 0.12.0 `LICENSE-APACHE
    limitations under the License.
 ````
 
-## Text 46
+## Text 48
 
 From fluent-bundle 0.16.0 `LICENSE-MIT`, fluent-syntax 0.12.0 `LICENSE-MIT`, intl-memoizer 0.5.3 `LICENSE-MIT`.
 
@@ -3399,7 +3470,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 47
+## Text 49
 
 From fluent-langneg 0.13.1, utf8_iter 1.1.0 `LICENSE-MIT`, utf_types 1.0.0 `LICENSE-MIT`.
 
@@ -3425,7 +3496,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 48
+## Text 50
 
 From foldhash 0.1.5 `LICENSE`, foldhash 0.2.0 `LICENSE`.
 
@@ -3451,7 +3522,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-## Text 49
+## Text 51
 
 From foreign-types 0.3.2 `LICENSE-MIT`, foreign-types-shared 0.1.1 `LICENSE-MIT`.
 
@@ -3477,7 +3548,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 50
+## Text 52
 
 From form_urlencoded 1.2.3 `LICENSE-MIT`.
 
@@ -3509,7 +3580,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 51
+## Text 53
 
 From futures-channel 0.3.34 `LICENSE-APACHE`, futures-core 0.3.34 `LICENSE-APACHE`, futures-executor 0.3.34 `LICENSE-APACHE`, futures-io 0.3.34 `LICENSE-APACHE`, futures-macro 0.3.34 `LICENSE-APACHE`, futures-task 0.3.34 `LICENSE-APACHE`, futures-util 0.3.34 `LICENSE-APACHE`.
 
@@ -3718,7 +3789,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 52
+## Text 54
 
 From futures-channel 0.3.34 `LICENSE-MIT`, futures-core 0.3.34 `LICENSE-MIT`, futures-executor 0.3.34 `LICENSE-MIT`, futures-io 0.3.34 `LICENSE-MIT`, futures-macro 0.3.34 `LICENSE-MIT`, futures-task 0.3.34 `LICENSE-MIT`, futures-util 0.3.34 `LICENSE-MIT`.
 
@@ -3751,7 +3822,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 53
+## Text 55
 
 From getrandom 0.3.4 `LICENSE-APACHE`, getrandom 0.4.4 `LICENSE-APACHE`.
 
@@ -3959,7 +4030,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 54
+## Text 56
 
 From getrandom 0.3.4 `LICENSE-MIT`.
 
@@ -3992,7 +4063,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 55
+## Text 57
 
 From getrandom 0.4.4 `LICENSE-MIT`.
 
@@ -4025,7 +4096,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 56
+## Text 58
 
 From half 2.7.1 `LICENSE-MIT`.
 
@@ -4051,7 +4122,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 57
+## Text 59
 
 From hashbrown 0.15.5 `LICENSE-MIT`, hashbrown 0.17.2 `LICENSE-MIT`.
 
@@ -4083,9 +4154,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 58
+## Text 60
 
-From heck 0.5.0 `LICENSE-MIT`.
+From heck 0.5.0 `LICENSE-MIT`, unicode-segmentation 1.14.0 `LICENSE-MIT`, unicode-width 0.1.14 `LICENSE-MIT`, unicode-width 0.2.3 `LICENSE-MIT`.
 
 ````text
 Copyright (c) 2015 The Rust Project Developers
@@ -4115,7 +4186,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 59
+## Text 61
 
 From hex 0.4.3 `LICENSE-MIT`.
 
@@ -4142,7 +4213,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 60
+## Text 62
 
 From http 1.6.0 `LICENSE-APACHE`.
 
@@ -4350,7 +4421,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 61
+## Text 63
 
 From http 1.6.0 `LICENSE-MIT`.
 
@@ -4382,7 +4453,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 62
+## Text 64
 
 From httparse 1.10.1 `LICENSE-MIT`.
 
@@ -4408,7 +4479,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 63
+## Text 65
 
 From hybrid-array 0.4.16 `LICENSE-MIT`.
 
@@ -4440,7 +4511,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 64
+## Text 66
 
 From icu_collections 2.4.0 `LICENSE`, icu_locale_core 2.4.0 `LICENSE`, icu_normalizer 2.4.0 `LICENSE`, icu_normalizer_data 2.4.0 `LICENSE`, icu_properties 2.4.0 `LICENSE`, icu_properties_data 2.4.0 `LICENSE`, icu_provider 2.4.0 `LICENSE`, litemap 0.8.3 `LICENSE`, potential_utf 0.1.6 `LICENSE`, tinystr 0.8.5 `LICENSE`, writeable 0.6.4 `LICENSE`, yoke 0.8.4 `LICENSE`, yoke-derive 0.8.4 `LICENSE`, zerofrom 0.1.8 `LICENSE`, zerofrom-derive 0.1.8 `LICENSE`, zerotrie 0.2.5 `LICENSE`, zerovec 0.11.9 `LICENSE`, zerovec-derive 0.11.7 `LICENSE`.
 
@@ -4493,7 +4564,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-## Text 65
+## Text 67
 
 From idna 1.1.0 `LICENSE-MIT`, percent-encoding 2.3.2 `LICENSE-MIT`, url 2.5.9 `LICENSE-MIT`.
 
@@ -4525,7 +4596,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 66
+## Text 68
 
 From idna_adapter 1.2.2 `LICENSE-MIT`.
 
@@ -4557,7 +4628,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 67
+## Text 69
 
 From indexmap 2.15.0 `LICENSE-MIT`.
 
@@ -4589,7 +4660,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 68
+## Text 70
 
 From intl_pluralrules 7.0.2.
 
@@ -4620,7 +4691,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 69
+## Text 71
 
 From libc 0.2.192 `LICENSE-MIT`.
 
@@ -4652,7 +4723,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 70
+## Text 72
 
 From libsqlite3-sys 0.41.0 `LICENSE`, rusqlite 0.44.0 `LICENSE`.
 
@@ -4678,7 +4749,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 71
+## Text 73
 
 From linux-raw-sys 0.12.1 `COPYRIGHT`.
 
@@ -4714,7 +4785,7 @@ is licensed under:
 at your option.
 ````
 
-## Text 72
+## Text 74
 
 From linux-raw-sys 0.12.1 `LICENSE-Apache-2.0_WITH_LLVM-exception`, rustix 1.1.7 `LICENSE-Apache-2.0_WITH_LLVM-exception`, target-lexicon 0.13.5 `LICENSE`.
 
@@ -4939,7 +5010,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ````
 
-## Text 73
+## Text 75
 
 From memoffset 0.9.1 `LICENSE`.
 
@@ -4965,7 +5036,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 74
+## Text 76
 
 From native-tls 0.2.18 `LICENSE-MIT`.
 
@@ -4991,7 +5062,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 75
+## Text 77
 
 From nom 8.0.0 `LICENSE`.
 
@@ -5018,7 +5089,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 76
+## Text 78
 
 From num-conv 0.2.2 `LICENSE-MIT`.
 
@@ -5044,7 +5115,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 77
+## Text 79
 
 From openssl 0.10.83 `LICENSE`.
 
@@ -5066,7 +5137,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 78
+## Text 80
 
 From openssl-macros 0.1.2 `LICENSE-MIT`.
 
@@ -5092,7 +5163,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 79
+## Text 81
 
 From os_pipe 1.2.4 `LICENSE`.
 
@@ -5118,7 +5189,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 80
+## Text 82
 
 From parking 2.2.1 `LICENSE-THIRD-PARTY`.
 
@@ -5134,7 +5205,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ````
 
-## Text 81
+## Text 83
 
 From pem-rfc7468 1.0.0 `LICENSE-MIT`.
 
@@ -5166,7 +5237,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 82
+## Text 84
 
 From petgraph 0.8.3 `LICENSE-MIT`.
 
@@ -5198,7 +5269,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 83
+## Text 85
 
 From petgraph 0.8.3 `assets/images/LICENSE.md`.
 
@@ -5212,7 +5283,7 @@ You should have received a copy of the license along with this
 work.  If not, see <http://creativecommons.org/licenses/by-sa/4.0/>.
 ````
 
-## Text 84
+## Text 86
 
 From plist 1.11.0 `LICENCE`.
 
@@ -5238,7 +5309,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 85
+## Text 87
 
 From powerfmt 0.2.1 `LICENSE-Apache`.
 
@@ -5446,7 +5517,7 @@ From powerfmt 0.2.1 `LICENSE-Apache`.
    limitations under the License.
 ````
 
-## Text 86
+## Text 88
 
 From powerfmt 0.2.1 `LICENSE-MIT`.
 
@@ -5472,7 +5543,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 87
+## Text 89
 
 From proc-macro-crate 3.5.0 `LICENSE-APACHE`.
 
@@ -5680,7 +5751,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 88
+## Text 90
 
 From qrcodegen 1.8.0.
 
@@ -5707,7 +5778,7 @@ subject to the following conditions:
   Software.
 ````
 
-## Text 89
+## Text 91
 
 From quick-xml 0.41.0 `LICENSE-MIT.md`, quick-xml 0.42.0 `LICENSE-MIT.md`.
 
@@ -5737,7 +5808,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 90
+## Text 92
 
 From regex-syntax 0.8.12 `src/unicode_tables/LICENSE-UNICODE`.
 
@@ -5801,7 +5872,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 ````
 
-## Text 91
+## Text 93
 
 From rquickjs 0.15.0 `LICENSE`, rquickjs-core 0.15.0, rquickjs-sys 0.15.0.
 
@@ -5830,7 +5901,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 92
+## Text 94
 
 From rquickjs-sys 0.15.0 `quickjs/LICENSE`.
 
@@ -5861,7 +5932,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 93
+## Text 95
 
 From rquickjs-sys 0.15.0 `vendor/wasi-libc/NOTICE.md`.
 
@@ -5894,7 +5965,7 @@ release page, https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-<maj
 then re-run `sh scripts/vendor-wasm-libc.sh` from the repo root.
 ````
 
-## Text 94
+## Text 96
 
 From rustix 1.1.7 `COPYRIGHT`.
 
@@ -5930,7 +6001,7 @@ is licensed under:
 at your option.
 ````
 
-## Text 95
+## Text 97
 
 From rustls 0.23.49 `LICENSE-ISC`, rustls-native-certs 0.8.5 `LICENSE-ISC`.
 
@@ -5952,7 +6023,7 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ````
 
-## Text 96
+## Text 98
 
 From rustls 0.23.49 `LICENSE-MIT`, rustls-native-certs 0.8.5 `LICENSE-MIT`.
 
@@ -5984,7 +6055,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 97
+## Text 99
 
 From rustls-native-certs 0.8.5 `LICENSE`.
 
@@ -6000,7 +6071,7 @@ respectively.  You may use this software under the terms of any
 of these licenses, at your option.
 ````
 
-## Text 98
+## Text 100
 
 From rustls-pki-types 1.16.0 `LICENSE-APACHE`.
 
@@ -6208,7 +6279,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 99
+## Text 101
 
 From rustls-pki-types 1.16.0 `LICENSE-MIT`.
 
@@ -6240,7 +6311,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 100
+## Text 102
 
 From rustls-platform-verifier 0.7.1 `LICENSE-MIT`.
 
@@ -6268,7 +6339,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 101
+## Text 103
 
 From rustls-webpki 0.103.17 `LICENSE`.
 
@@ -6294,7 +6365,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ````
 
-## Text 102
+## Text 104
 
 From schannel 0.1.31 `LICENSE.md`.
 
@@ -6309,7 +6380,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 103
+## Text 105
 
 From security-framework 3.7.0 `LICENSE-MIT`, security-framework-sys 2.17.0 `LICENSE-MIT`.
 
@@ -6336,7 +6407,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 104
+## Text 106
 
 From self_cell 1.3.0 `LICENSE-GPLv2`.
 
@@ -6682,7 +6753,7 @@ library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 ````
 
-## Text 105
+## Text 107
 
 From serde_spanned 1.1.3 `LICENSE-APACHE`, toml 1.2.3+spec-1.1.0 `LICENSE-APACHE`, toml_datetime 1.1.3+spec-1.1.0 `LICENSE-APACHE`, toml_edit 0.25.22+spec-1.1.0 `LICENSE-APACHE`, toml_parser 1.1.7+spec-1.1.0 `LICENSE-APACHE`.
 
@@ -6890,7 +6961,7 @@ From serde_spanned 1.1.3 `LICENSE-APACHE`, toml 1.2.3+spec-1.1.0 `LICENSE-APACHE
    limitations under the License.
 ````
 
-## Text 106
+## Text 108
 
 From serde_spanned 1.1.3 `LICENSE-MIT`, toml 1.2.3+spec-1.1.0 `LICENSE-MIT`, toml_datetime 1.1.3+spec-1.1.0 `LICENSE-MIT`, toml_edit 0.25.22+spec-1.1.0 `LICENSE-MIT`, toml_parser 1.1.7+spec-1.1.0 `LICENSE-MIT`.
 
@@ -6916,7 +6987,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 107
+## Text 109
 
 From sha2 0.11.3 `LICENSE-MIT`.
 
@@ -6951,7 +7022,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 108
+## Text 110
 
 From shlex 2.0.1 `LICENSE-APACHE`.
 
@@ -6971,7 +7042,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 109
+## Text 111
 
 From shlex 2.0.1 `LICENSE-MIT`.
 
@@ -6999,7 +7070,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 110
+## Text 112
 
 From signal-hook-registry 1.4.9 `LICENSE-MIT`.
 
@@ -7031,7 +7102,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 111
+## Text 113
 
 From slab 0.4.12 `LICENSE`.
 
@@ -7063,7 +7134,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 112
+## Text 114
 
 From smallvec 1.16.7 `LICENSE-MIT`.
 
@@ -7095,7 +7166,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 113
+## Text 115
 
 From stable_deref_trait 1.2.1 `LICENSE-MIT`.
 
@@ -7127,7 +7198,35 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 114
+## Text 116
+
+From static_assertions 1.1.0 `LICENSE-MIT`.
+
+````text
+MIT License
+
+Copyright (c) 2017 Nikolai Vazquez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Text 117
 
 From subtle 2.6.1 `LICENSE`.
 
@@ -7163,7 +7262,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-## Text 115
+## Text 118
 
 From synstructure 0.14.0 `LICENSE`.
 
@@ -7177,7 +7276,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 116
+## Text 119
 
 From task-local 0.1.1 `LICENSE`.
 
@@ -7190,7 +7289,7 @@ This project is licensed under either of
 at your option.
 ````
 
-## Text 117
+## Text 120
 
 From task-local 0.1.1 `LICENSE-APACHE`.
 
@@ -7214,7 +7313,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 118
+## Text 121
 
 From task-local 0.1.1 `LICENSE-MIT`.
 
@@ -7242,7 +7341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 119
+## Text 122
 
 From tempfile 3.27.0 `LICENSE-MIT`.
 
@@ -7274,7 +7373,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 120
+## Text 123
 
 From time 0.3.55 `LICENSE-MIT`, time-core 0.1.9 `LICENSE-MIT`.
 
@@ -7300,7 +7399,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 121
+## Text 124
 
 From tracing 0.1.45 `LICENSE`, tracing-attributes 0.1.32 `LICENSE`, tracing-core 0.1.37 `LICENSE`.
 
@@ -7332,7 +7431,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 122
+## Text 125
 
 From tracing-core 0.1.37 `src/spin/LICENSE`.
 
@@ -7360,7 +7459,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 123
+## Text 126
 
 From tree_magic_mini 3.2.2 `LICENSE`.
 
@@ -7388,7 +7487,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 124
+## Text 127
 
 From type-map 0.5.1 `LICENSE-APACHE`.
 
@@ -7800,7 +7899,7 @@ limitations under the License.
    limitations under the License.
 ````
 
-## Text 125
+## Text 128
 
 From type-map 0.5.1 `LICENSE-MIT`.
 
@@ -7886,7 +7985,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 126
+## Text 129
 
 From typenum 1.20.1 `LICENSE`.
 
@@ -7894,7 +7993,7 @@ From typenum 1.20.1 `LICENSE`.
 MIT OR Apache-2.0
 ````
 
-## Text 127
+## Text 130
 
 From typenum 1.20.1 `LICENSE-APACHE`.
 
@@ -8102,7 +8201,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Text 128
+## Text 131
 
 From typenum 1.20.1 `LICENSE-MIT`.
 
@@ -8130,7 +8229,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 129
+## Text 132
 
 From uds_windows 1.2.1 `LICENSE`.
 
@@ -8158,7 +8257,7 @@ From uds_windows 1.2.1 `LICENSE`.
     SOFTWARE
 ````
 
-## Text 130
+## Text 133
 
 From uds_windows 1.2.1 `THIRDPARTYNOTICES`.
 
@@ -8238,7 +8337,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 131
+## Text 134
 
 From unicode-ident 1.0.27 `LICENSE-UNICODE`.
 
@@ -8284,7 +8383,21 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-## Text 132
+## Text 135
+
+From unicode-segmentation 1.14.0 `COPYRIGHT`, unicode-width 0.1.14 `COPYRIGHT`, unicode-width 0.2.3 `COPYRIGHT`.
+
+````text
+Licensed under the Apache License, Version 2.0
+<LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT
+license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
+at your option. All files in the project carrying such
+notice may not be copied, modified, or distributed except
+according to those terms.
+````
+
+## Text 136
 
 From untrusted 0.9.0 `LICENSE.txt`.
 
@@ -8304,7 +8417,7 @@ From untrusted 0.9.0 `LICENSE.txt`.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-## Text 133
+## Text 137
 
 From ureq 3.6.0 `LICENSE-MIT`.
 
@@ -8332,7 +8445,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 134
+## Text 138
 
 From ureq-proto 0.7.2 `LICENSE-MIT.txt`.
 
@@ -8346,7 +8459,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 135
+## Text 139
 
 From utf8_iter 1.1.0 `COPYRIGHT`.
 
@@ -8395,7 +8508,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-## Text 136
+## Text 140
 
 From utf_types 1.0.0 `COPYRIGHT`.
 
@@ -8422,7 +8535,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ````
 
-## Text 137
+## Text 141
 
 From uuid 1.30.0 `LICENSE-MIT`.
 
@@ -8455,7 +8568,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 138
+## Text 142
 
 From vcpkg 0.2.15 `LICENSE-MIT`.
 
@@ -8487,7 +8600,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 139
+## Text 143
 
 From version-compare 0.2.2 `LICENSE`.
 
@@ -8513,7 +8626,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Text 140
+## Text 144
 
 From wayland-backend 0.3.17 `LICENSE.txt`, wayland-client 0.31.15 `LICENSE.txt`, wayland-protocols 0.32.13 `LICENSE.txt`, wayland-protocols-wlr 0.3.12 `LICENSE.txt`, wayland-scanner 0.31.11 `LICENSE.txt`, wayland-sys 0.31.11 `LICENSE.txt`.
 
@@ -8539,7 +8652,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Text 141
+## Text 145
 
 From wayland-protocols 0.32.13 `protocols/COPYING`.
 
@@ -8579,7 +8692,61 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 ````
 
-## Text 142
+## Text 146
+
+From which 8.0.7 `LICENSE.txt`.
+
+````text
+Copyright (c) 2015 fangyuanziti
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
+## Text 147
+
+From winapi-util 0.1.11 `LICENSE-MIT`.
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2017 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
+## Text 148
 
 From windows 0.101.0 `license-apache-2.0`, windows-collections 0.101.0 `license-apache-2.0`, windows-core 0.101.0 `license-apache-2.0`, windows-future 0.101.0 `license-apache-2.0`, windows-implement 0.101.0 `license-apache-2.0`, windows-interface 0.101.0 `license-apache-2.0`, windows-link 0.101.0 `license-apache-2.0`, windows-link 0.2.1 `license-apache-2.0`, windows-numerics 0.101.0 `license-apache-2.0`, windows-reference 0.101.0 `license-apache-2.0`, windows-registry 0.101.0 `license-apache-2.0`, windows-result 0.101.0 `license-apache-2.0`, windows-strings 0.101.0 `license-apache-2.0`, windows-sys 0.101.0 `license-apache-2.0`, windows-sys 0.61.2 `license-apache-2.0`, windows-threading 0.101.0 `license-apache-2.0`, windows-time 0.101.0 `license-apache-2.0`.
 
@@ -8787,7 +8954,7 @@ From windows 0.101.0 `license-apache-2.0`, windows-collections 0.101.0 `license-
    limitations under the License.
 ````
 
-## Text 143
+## Text 149
 
 From windows 0.101.0 `license-mit`, windows-collections 0.101.0 `license-mit`, windows-core 0.101.0 `license-mit`, windows-future 0.101.0 `license-mit`, windows-implement 0.101.0 `license-mit`, windows-interface 0.101.0 `license-mit`, windows-link 0.101.0 `license-mit`, windows-link 0.2.1 `license-mit`, windows-numerics 0.101.0 `license-mit`, windows-reference 0.101.0 `license-mit`, windows-registry 0.101.0 `license-mit`, windows-result 0.101.0 `license-mit`, windows-strings 0.101.0 `license-mit`, windows-sys 0.101.0 `license-mit`, windows-sys 0.61.2 `license-mit`, windows-threading 0.101.0 `license-mit`, windows-time 0.101.0 `license-mit`.
 
@@ -8815,7 +8982,7 @@ From windows 0.101.0 `license-mit`, windows-collections 0.101.0 `license-mit`, w
     SOFTWARE
 ````
 
-## Text 144
+## Text 150
 
 From wl-clipboard-rs 0.9.5 `LICENSE-MIT`.
 
@@ -8847,7 +9014,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 145
+## Text 151
 
 From x11rb 0.14.0 `LICENSE-MIT`, x11rb-protocol 0.14.0 `LICENSE-MIT`.
 
@@ -8879,7 +9046,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 146
+## Text 152
 
 From zbus 5.19.0 `LICENSE`, zbus_macros 5.19.0 `LICENSE`, zbus_names 4.3.5 `LICENSE`, zvariant 5.15.1 `LICENSE`, zvariant_derive 5.15.1 `LICENSE`.
 
@@ -8911,7 +9078,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 147
+## Text 153
 
 From zcheapstr 1.4.0 `LICENSE`.
 
@@ -8943,7 +9110,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 148
+## Text 154
 
 From zerocopy 0.8.66 `LICENSE-APACHE`, zerocopy-derive 0.8.66 `LICENSE-APACHE`.
 
@@ -9151,7 +9318,7 @@ From zerocopy 0.8.66 `LICENSE-APACHE`, zerocopy-derive 0.8.66 `LICENSE-APACHE`.
    limitations under the License.
 ````
 
-## Text 149
+## Text 155
 
 From zerocopy 0.8.66 `LICENSE-BSD`, zerocopy-derive 0.8.66 `LICENSE-BSD`.
 
@@ -9182,7 +9349,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-## Text 150
+## Text 156
 
 From zerocopy 0.8.66 `LICENSE-MIT`, zerocopy-derive 0.8.66 `LICENSE-MIT`.
 
@@ -9214,7 +9381,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Text 151
+## Text 157
 
 From zeroize 1.9.2 `LICENSE-MIT`.
 

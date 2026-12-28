@@ -78,6 +78,12 @@ const CRATES: &[Layer] = &[
         headless: false,
     },
     Layer {
+        name: "viareto-platform-kde",
+        license: MIT,
+        may_use: &["viareto-ui-model"],
+        headless: false,
+    },
+    Layer {
         name: "viareto",
         license: MIT,
         may_use: &[
@@ -103,6 +109,8 @@ const CRATES: &[Layer] = &[
 /// crate. Add a library here when a shell starts to use it.
 const TOOLKITS: &[&str] = &[
     "cxx-qt",
+    "cxx-qt-build",
+    "cxx-qt-lib",
     "eframe",
     "egui",
     "gdk4",
@@ -366,6 +374,21 @@ mod tests {
                 "viareto-core must not depend on viareto-platform-linux",
                 "viareto-core must not depend on viareto-system",
             ]
+        );
+    }
+
+    #[test]
+    fn plasma_uses_the_model_without_gtk() {
+        let mut crates = valid();
+        let shell = crates
+            .iter_mut()
+            .find(|(name, _, _)| *name == "viareto-platform-kde")
+            .unwrap();
+        shell.2 = vec!["viareto-ui-model", "viareto-platform-linux"];
+        let found = problems(&metadata(&crates, &[]), licenses).unwrap();
+        assert_eq!(
+            found,
+            ["viareto-platform-kde must not depend on viareto-platform-linux"]
         );
     }
 
