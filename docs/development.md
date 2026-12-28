@@ -119,7 +119,24 @@ Build the desktop program with Qt and Kirigami alone on Linux with
 cargo build --locked -p viareto --no-default-features --features plasma
 ```
 
-The default build and the packages use GTK. If both features are enabled, as in the workspace check, the application uses GTK. A build with only `plasma` needs no GTK. Use a private session for the window tests. The program takes the Viareto name on its session bus and the tests send and withdraw a notification.
+The default build and the packages use GTK. If both features are enabled, as in the workspace check, the application uses GTK. A build with only `plasma` needs no GTK. To try both shells together, copy each build before the next build replaces it. Use a fresh directory on Linux.
+
+```sh
+dir=$(mktemp -d)
+cargo build --locked -p viareto --no-default-features --features plasma
+cp target/debug/viareto "$dir/viareto-plasma"
+cargo build --locked -p viareto -p viareto-launcher -p viareto-cli
+cp target/debug/viareto "$dir/viareto-gtk"
+cp target/debug/viareto-launcher "$dir/viareto"
+cp target/debug/viareto-cli "$dir/"
+cargo test --locked -p viareto-launcher
+```
+
+Run `"$dir/viareto"` for automatic selection. The launcher looks for a whole `KDE` or `Plasma` entry in the colon-separated `XDG_CURRENT_DESKTOP` list. A session reporting `KDE_SESSION_VERSION=5` prefers GTK. With no desktop list, only `KDE_SESSION_VERSION=6` selects Plasma. Other sessions prefer GTK. The two values of `VIARETO_SHELL`, `gtk` and `plasma`, override this choice. Names are case insensitive. An unknown value uses automatic selection.
+
+Quit the running instance before trying a different shell. For example, run `VIARETO_SHELL=gtk "$dir/viareto"`. If the preferred executable is missing or cannot start, the launcher tries the other one. Neither a shell's exit status nor an error after startup causes another attempt. The launcher ignores symbolic links for both shell names. The files need to be regular executables with their runtime dependencies installed.
+
+Use a private session for the window tests. The program takes the Viareto name on its session bus and the tests send and withdraw a notification.
 
 The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with a running panel, a session bus, Breeze, LayerShellQt for the picker, the KDE desktop style for Qt Quick, Kirigami 6, the KWindowSystem QML module, the avatar component from Kirigami Addons, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
 

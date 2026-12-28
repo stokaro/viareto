@@ -185,6 +185,30 @@ mod tests {
     }
 
     #[test]
+    fn a_login_on_the_other_desktop_uses_the_same_entry() {
+        let home = tempfile::tempdir().unwrap();
+        let public = home.path().join("Мои программы/viareto");
+        fs::create_dir(public.parent().unwrap()).unwrap();
+        fs::write(&public, []).unwrap();
+        let for_shell = |name: &str| LoginItem {
+            program: crate::linux_program(public.with_file_name(name)),
+            ..item(home.path())
+        };
+        let gtk = for_shell("viareto-gtk");
+        let plasma = for_shell("viareto-plasma");
+        gtk.start_at_login(true).unwrap();
+        let text = fs::read_to_string(gtk.file().unwrap()).unwrap();
+        let entry = desktop::Entry::parse(&text, &[]).unwrap();
+        assert_eq!(entry.exec, [public.to_str().unwrap(), STAY_SWITCH]);
+        assert_eq!(
+            plasma.at_login().unwrap(),
+            Availability::Available(AtLogin::On)
+        );
+        assert_eq!(plasma.start_at_login(false).unwrap(), AtLogin::Off);
+        assert!(!gtk.file().unwrap().exists());
+    }
+
+    #[test]
     fn the_users_own_changes_count() {
         let folder = tempfile::tempdir().unwrap();
         let item = item(folder.path());

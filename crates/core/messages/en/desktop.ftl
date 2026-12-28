@@ -8,6 +8,7 @@ start-beside = another Viareto is running, so this one ends
 start-silent = the running Viareto does not answer
 start-no-window = the running Viareto shows no window: { $why }
 start-display = Viareto cannot use the display: { $error }
+start-linux-shell = Install the GTK or Plasma edition of Viareto. The desktop program could not start ({ $error }).
 start-no-display = Viareto can show no window here
 start-stays = the running Viareto does not end
 start-unsupported = this system is not supported

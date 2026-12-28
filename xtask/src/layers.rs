@@ -54,6 +54,12 @@ const CRATES: &[Layer] = &[
         headless: true,
     },
     Layer {
+        name: "viareto-launcher",
+        license: MIT,
+        may_use: &["viareto-core", "viareto-system"],
+        headless: true,
+    },
+    Layer {
         name: "viareto-cli",
         license: MIT,
         may_use: &["viareto-core", "viareto-script", "viareto-system"],
@@ -428,6 +434,7 @@ mod tests {
             found,
             [
                 "viareto-cli is headless and must not reach gtk4",
+                "viareto-launcher is headless and must not reach gtk4",
                 "viareto-system is headless and must not reach gtk4",
             ]
         );

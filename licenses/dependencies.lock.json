@@ -1,9 +1,10 @@
 {
   "files": {
-    "Cargo.lock": "3c96e999dd37f96b17e6809ec98d09fea2018e5c88a7f259a0ff2453943da441",
+    "Cargo.lock": "2dccdc1a59b96c7eb31196d54a73947d567b99a3f74ec27b8e0833c500158585",
     "Cargo.toml": "c4232986e3623b4ece802455c59916bedc23f829fe7d9908525bb415655a04d5",
     "about.toml": "73aa010acf94be3bf0c1e829fe9e7f5752db789a2d435a8bbc456a33bca84fd1",
     "apps/viareto-cli/Cargo.toml": "84b65b886db9cfc90a9fe02991da6cc42a9dae36b6d271c7830d65b21a256bfe",
+    "apps/viareto-launcher/Cargo.toml": "720b95670f8ddcec84683359abab64ccc983a0f14cf12644fd920d6e08692a57",
     "apps/viareto/Cargo.toml": "2a7c444256ef4869b41ec0f53ce7e16fbd1a08d75e1b81aec2a7751eca4d8f3e",
     "crates/core/Cargo.toml": "165667aedea28e178d5127667137bcf51ab040d69bc21f6fb00c3633f3713c01",
     "crates/platform-kde/Cargo.toml": "2aa8a6808dd009d014ecc26746ba1a4f37c3b37276d383ac0b15ec5ef2df2b1b",

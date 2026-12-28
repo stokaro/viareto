@@ -13,6 +13,7 @@ mod portal;
 mod purpose;
 mod registration;
 mod role;
+mod shell;
 mod source;
 mod toplevels;
 mod windows;
@@ -21,6 +22,7 @@ pub use clipboard::copies;
 pub use display::only_display;
 pub(super) use ffi::integer;
 pub use global_keys::{desktop_assigns_keys, desktop_keys};
+pub use shell::{linux_program, start_linux_shell};
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

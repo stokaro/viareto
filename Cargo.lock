@@ -3152,6 +3152,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "viareto-launcher"
+version = "0.1.0-dev"
+dependencies = [
+ "tempfile",
+ "viareto-core",
+ "viareto-system",
+]
+
+[[package]]
 name = "viareto-platform-kde"
 version = "0.1.0-dev"
 dependencies = [
