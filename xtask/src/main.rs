@@ -122,7 +122,7 @@ fn execute() -> Result<()> {
         "notices" => notices::check(&root),
         "notices-sync" => notices::sync(&root),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
-        "test" => cargo(&root, &options, TESTS),
+        "test" => test(&root, &options),
         "bundle" => bundle::bundle(&root, &options, bundle::Edition::Standard),
         "sandbox" => bundle::bundle(&root, &options, bundle::Edition::Sandbox),
         "package" => package::package(&root, &options),
@@ -184,8 +184,28 @@ fn check(root: &Path, options: &Options) -> Result<()> {
         arguments.extend(["--", "-D", "warnings"]);
         cargo(root, options, &arguments)?;
     }
-    cargo(root, options, TESTS)?;
+    test(root, options)?;
     cargo(root, options, &["build", "--workspace", "--all-targets"])
+}
+
+fn test(root: &Path, options: &Options) -> Result<()> {
+    cargo(root, options, TESTS)?;
+    // The full feature set exercises the sandbox restrictions. Run the
+    // ordinary Mac services too, including real browser launch arguments.
+    if options
+        .target
+        .as_deref()
+        .map_or(cfg!(target_os = "macos"), |target| {
+            target.ends_with("-apple-darwin")
+        })
+    {
+        cargo(
+            root,
+            options,
+            &["test", "-p", "viareto-system", "--all-targets"],
+        )?;
+    }
+    Ok(())
 }
 
 /// Runs a Cargo subcommand with the lockfile and the chosen target and profile.

@@ -223,6 +223,8 @@ Use a test account or a disposable Mac. The two builds share the development bun
 cargo xtask sandbox
 ```
 
+Both `cargo xtask test` and `cargo xtask check` exercise the system crate twice on macOS. The full set of features checks the sandbox limits. The ordinary build also has to deliver profiles and arguments through Launch Services.
+
 This builds for the current Mac. `--target` and `--release` work as for `bundle`. Cargo keeps the intermediate programs in `target/sandbox-build` and the result in `target/sandbox/Viareto.app`. The command does not install or launch the application. It needs no signing account. It checks the ad hoc signatures and compares the entitlements read back from every signed program with the property lists in [apps/viareto/macos](../apps/viareto/macos). A mismatch fails the command.
 
 Both the desktop application and its command-line helper use `viareto-system/mac-app-sandbox`. This feature controls which operations the programs offer. The entitlements on the signed bundle enable confinement. Just running the executable from the Cargo build folder does not test the sandbox. The embedded helper inherits the application's sandbox and is for the application to start. For a terminal, build the standalone CLI as usual.

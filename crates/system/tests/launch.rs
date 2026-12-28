@@ -274,6 +274,11 @@ mod on {
         // Without its profile the browser would open nothing.
         let error = System::default().open(&place, &sent, &BEHIND).unwrap_err();
         assert_eq!(error.opened, 0);
+        if cfg!(feature = "mac-app-sandbox") {
+            assert!(error.error.0.contains("App Sandbox"), "{error:?}");
+            assert!(!log.exists() && !app_log.exists());
+            return;
+        }
         assert!(error.error.0.contains("Local State"), "{error:?}");
         fs::create_dir(&data).unwrap();
         let state = data.join("Local State");
@@ -329,9 +334,15 @@ mod on {
         let contents = bundle.0.join("Contents");
 
         let place = place(bundle.0.clone(), "com.example.fake", Family::Firefox, true);
-        System::default()
-            .open(&place, &links(&AWKWARD[..2]), &BEHIND)
-            .unwrap();
+        let result = System::default().open(&place, &links(&AWKWARD[..2]), &BEHIND);
+        if cfg!(feature = "mac-app-sandbox") {
+            let error = result.unwrap_err();
+            assert_eq!(error.opened, 0);
+            assert!(error.error.0.contains("App Sandbox"), "{error:?}");
+            assert!(!log.exists());
+            return;
+        }
+        result.unwrap();
         let mut expected = vec![
             "--private-window",
             AWKWARD[0],
