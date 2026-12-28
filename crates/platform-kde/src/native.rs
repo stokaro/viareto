@@ -9,14 +9,14 @@ use std::sync::Mutex;
 
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QString;
-use viareto_ui_model::{Content, Extent, Frame, Key, Notice, Shell, Signal, Surface};
-
-use crate::notices;
-use crate::shell::{self, report};
+use viareto_ui_model::{
+    Content, Extent, Frame, Key, Modifier, Notice, Shell, Shortcut, Signal, Surface,
+};
 
 use crate::panel::{Message, Panel};
-
+use crate::shell::{self, report};
 use crate::views::Views;
+use crate::{notices, shortcuts};
 
 #[cxx_qt::bridge(namespace = "viareto")]
 mod ffi {
@@ -35,6 +35,10 @@ mod ffi {
         fn endDesktop();
         fn localPath(url: &QString) -> QString;
         fn keyboardModifiers() -> i32;
+        fn isX11() -> bool;
+        fn xPointer() -> QString;
+        fn closeMenu() -> bool;
+        fn panelModifiers() -> u8;
         fn profileIcon(description: &QString) -> QString;
         fn trayPicture(description: &QString, side: i32, png: bool) -> QByteArray;
         #[cfg(feature = "probe")]
@@ -85,7 +89,14 @@ mod ffi {
         fn modifiers(self: &Controller) -> i32;
 
         #[qinvokable]
+        fn recording(self: &Controller, active: bool);
+
+        #[qinvokable]
         fn layers(self: &Controller) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "xPosition"]
+        fn x_position(self: &Controller) -> QString;
 
         #[qinvokable]
         #[cxx_name = "profileIcon"]
@@ -149,8 +160,20 @@ impl ffi::Controller {
         ffi::profileIcon(description)
     }
 
+    fn x_position(&self) -> QString {
+        ffi::xPointer()
+    }
+
     fn layers(&self) -> bool {
         crate::layers::has_layers() == Some(true)
+    }
+
+    fn recording(&self, active: bool) {
+        if active {
+            shortcuts::pause();
+        } else {
+            shortcuts::resume();
+        }
     }
 
     fn modifiers(&self) -> i32 {
@@ -204,6 +227,32 @@ pub(crate) fn session_ended() {
     on_main(|_| report(Signal::Ending));
 }
 
+pub(crate) fn x_display() -> Option<String> {
+    ffi::isX11()
+        .then(|| std::env::var("DISPLAY").ok())
+        .flatten()
+}
+
+pub(crate) fn close_menu() -> bool {
+    ffi::closeMenu()
+}
+
+/// The panel is another program. On X11 the server still knows the
+/// state of the keyboard when the panel tells us about a choice.
+fn panel_modifiers() -> Vec<Modifier> {
+    let mask = ffi::panelModifiers();
+    [
+        Modifier::Control,
+        Modifier::Alt,
+        Modifier::Shift,
+        Modifier::Command,
+    ]
+    .into_iter()
+    .enumerate()
+    .filter_map(|(bit, key)| (mask & (1 << bit) != 0).then_some(key))
+    .collect()
+}
+
 /// The status notifier runs off the GUI thread. Ignore events after
 /// the tray has gone and keep the Wayland token with its command.
 pub(crate) fn post_panel(message: Message) {
@@ -214,7 +263,9 @@ pub(crate) fn post_panel(message: Message) {
         match message {
             Message::Opening => report(Signal::Opening(Surface::TrayMenu)),
             Message::Chosen(key, token) => {
-                if let Some(event) = VIEWS.with_borrow(|views| views.tray_command(key)) {
+                if let Some(event) =
+                    VIEWS.with_borrow(|views| views.tray_command(key, panel_modifiers()))
+                {
                     let signal = Signal::Used(event);
                     report(match token {
                         Some(token) => Signal::WithToken(token, Box::new(signal)),
@@ -284,6 +335,11 @@ impl Shell for PlasmaShell {
         on_main(move |controller| {
             controller.announce(&QString::from(surface.name()), &QString::from(&words))
         });
+    }
+
+    fn listen(&self, shortcuts: &[(Key, Shortcut)]) {
+        let wanted = shortcuts.to_vec();
+        on_main(move |_| shortcuts::listen(wanted));
     }
 
     fn open_menu(&self) {
@@ -394,6 +450,11 @@ pub mod probe {
         Maximize = 51,
         Maximized = 52,
         Active = 53,
+        PointAtRecorder = 54,
+        Recording = 55,
+        Sequence = 56,
+        InitialSize = 57,
+        FocusRecorder = 58,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {

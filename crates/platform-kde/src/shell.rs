@@ -22,6 +22,7 @@ pub(crate) struct State {
     name: Option<bus::Name>,
     pub notices: Notices,
     pub token: String,
+    pub shortcuts: crate::shortcuts::Shortcuts,
     ending: Vec<glib::SourceId>,
 }
 

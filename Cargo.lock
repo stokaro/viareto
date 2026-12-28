@@ -3167,6 +3167,7 @@ dependencies = [
  "viareto-ui-model",
  "wayland-client",
  "wayland-protocols-wlr",
+ "x11rb",
 ]
 
 [[package]]

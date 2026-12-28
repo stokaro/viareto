@@ -42,7 +42,10 @@ mod place;
 #[path = "../../../shared/linux/signs.rs"]
 mod signs;
 #[cfg(feature = "qt")]
-use native::post_panel;
+use native::{close_menu, post_panel, x_display};
+#[cfg(feature = "qt")]
+#[path = "../../../shared/linux/shortcuts.rs"]
+mod shortcuts;
 #[cfg(any(test, feature = "qt"))]
 mod views;
 

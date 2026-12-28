@@ -7,7 +7,8 @@
 
 use std::os::fd::AsRawFd as _;
 
-use gtk::glib;
+use crate::desktop_io::glib;
+use viareto_ui_model::linux_keys as keys;
 use viareto_ui_model::{Key, KeyName, Listened, Modifier, Shortcut, Signal, Taken};
 use x11rb::connection::Connection as _;
 use x11rb::errors::{ConnectionError, ReplyError};
@@ -16,7 +17,7 @@ use x11rb::protocol::{ErrorKind, Event};
 use x11rb::rust_connection::RustConnection;
 
 use crate::shell::{report, with};
-use crate::{keys, tray_menu, x11};
+use crate::{close_menu, x_display};
 
 const MODIFIERS: [(Modifier, ModMask); 4] = [
     (Modifier::Shift, ModMask::SHIFT),
@@ -32,14 +33,14 @@ const LOCKS: [u16; 4] = [0, 1 << 1, 1 << 4, 1 << 1 | 1 << 4];
 
 /// A key with its modifiers, as the server has them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct Grab {
+pub(crate) struct Grab {
     code: u8,
     held: u16,
 }
 
 impl Grab {
     /// `None` when the server has no such key.
-    fn of(shortcut: &Shortcut) -> Option<Grab> {
+    pub(crate) fn of(shortcut: &Shortcut) -> Option<Grab> {
         let KeyName::Place(place) = shortcut.key else {
             return None;
         };
@@ -68,6 +69,8 @@ pub struct Shortcuts {
     last: Option<Press>,
     /// While the user records keys, they have to reach the window.
     is_paused: bool,
+    /// An empty set requested during recording also needs an answer.
+    pending: bool,
 }
 
 /// The last key that was pressed.
@@ -89,8 +92,7 @@ struct Ear {
 
 impl Ear {
     fn new() -> Result<Ear, Taken> {
-        let display = gtk::gdk::Display::default().and_then(|display| x11::name(&display));
-        let display = display.ok_or(Taken::NoXServer)?;
+        let display = x_display().ok_or(Taken::NoXServer)?;
         let (connection, screen) =
             x11rb::connect(Some(&display)).map_err(|error| Taken::Otherwise(error.to_string()))?;
         let root = connection.setup().roots[screen].root;
@@ -146,6 +148,7 @@ impl Ear {
 pub fn listen(wanted: Vec<(Key, Shortcut)>) {
     let is_paused = with(|state| {
         state.shortcuts.wanted = wanted;
+        state.shortcuts.pending = state.shortcuts.is_paused;
         state.shortcuts.is_paused
     });
     if !is_paused {
@@ -153,21 +156,12 @@ pub fn listen(wanted: Vec<(Key, Shortcut)>) {
     }
 }
 
-/// The command that has these keys.
-pub fn find(code: u32, held: &[Modifier]) -> Option<Key> {
-    let pressed = Shortcut::new(held, KeyName::Place(keys::place(code)?));
-    with(|state| {
-        let mut entries = state.shortcuts.entries.iter();
-        let entry = entries.find(|entry| entry.result.is_ok() && entry.shortcut == pressed)?;
-        Some(entry.key.clone())
-    })
-}
-
 /// Nothing of Viareto answers to its shortcuts from now on.
 pub fn pause() {
     with(|state| {
         let shortcuts = &mut state.shortcuts;
         shortcuts.is_paused = true;
+        shortcuts.last = None;
         for entry in std::mem::take(&mut shortcuts.entries) {
             shortcuts.give_back(&entry);
         }
@@ -175,7 +169,11 @@ pub fn pause() {
 }
 
 pub fn resume() {
-    if with(|state| std::mem::take(&mut state.shortcuts.is_paused)) {
+    if with(|state| {
+        let shortcuts = &mut state.shortcuts;
+        std::mem::take(&mut shortcuts.is_paused)
+            && (std::mem::take(&mut shortcuts.pending) || !shortcuts.wanted.is_empty())
+    }) {
         update();
     }
 }
@@ -229,6 +227,10 @@ impl Shortcuts {
             code,
             held: state & all,
         };
+        self.find(grab)
+    }
+
+    pub(crate) fn find(&self, grab: Grab) -> Option<Key> {
         let mut entries = self.entries.iter();
         let entry = entries.find(|entry| entry.result.as_ref() == Ok(&grab))?;
         Some(entry.key.clone())
@@ -303,7 +305,7 @@ fn hear() -> Result<(), ConnectionError> {
         match key {
             Ok(Some(Some(key))) => report(Signal::Shortcut {
                 key,
-                closed_menu: tray_menu::close(),
+                closed_menu: close_menu(),
             }),
             Ok(Some(None)) => {}
             Ok(None) => return Ok(()),

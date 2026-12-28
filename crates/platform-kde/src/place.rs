@@ -1,4 +1,4 @@
-//! Positions are in logical pixels relative to one output. A compositor
+//! Positions use one output in logical pixels. X11 gives its origin. A compositor
 //! that keeps the pointer to itself still gets a usable, centered picker.
 
 use std::time::{Duration, Instant};
@@ -60,10 +60,12 @@ impl Place {
                 if let (Some(pointer), Some(size)) =
                     (point(&input["pointer"]), point(&input["size"]))
                 {
+                    let (left, top) = point(&input["origin"]).unwrap_or_default();
                     let screen = Area {
+                        left,
+                        top,
                         width: size.0,
                         height: size.1,
-                        ..Area::default()
                     };
                     self.opening = Some(Opening::new(pointer, screen, 1.0));
                 }
@@ -102,6 +104,17 @@ mod tests {
         place.update(&json!({"op":"begin", "pointer":{"x":600, "y":300},
             "size":{"x":1200,"y":700}}));
         place
+    }
+
+    #[test]
+    fn the_work_area_can_be_left_of_the_primary_screen_and_below_a_panel() {
+        let mut place = Place::default();
+        place.update(&json!({"op":"begin", "pointer":{"x":-961,"y":38},
+            "origin":{"x":-1000,"y":36}, "size":{"x":1000,"y":684}}));
+        let answer = place.update(&json!({"op":"corner","under":{"x":70,"y":40},
+            "width":420,"height":120}));
+        assert_eq!(answer, json!({"x":-1000.0,"y":36.0}));
+        assert_eq!(place.on_screen((39.0, 2.0)), (-961.0, 38.0));
     }
 
     #[test]

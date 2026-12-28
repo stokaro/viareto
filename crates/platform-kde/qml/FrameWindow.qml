@@ -9,6 +9,7 @@ Kirigami.ApplicationWindow {
     required property var view
     property bool redrawing: false
     property QtObject recordingShortcut: null
+    onRecordingShortcutChanged: controller.recording(!!recordingShortcut)
     readonly property Item questionBody: overlay.item?.contentItem ?? null
 
     title: view.title
@@ -36,9 +37,17 @@ Kirigami.ApplicationWindow {
     }
     function tellSize() {
         noteSize()
-        if (normal.width > 0 && (normal.width !== lastTold.width || normal.height !== lastTold.height)) {
-            lastTold = normal
-            controller.resized(view.ticket, normal.width, normal.height)
+        if (normal.width <= 0)
+            return
+        // At fractional scale X11 can give the window back one logical
+        // pixel smaller after mapping. Do not write that rounding back.
+        const slack = Qt.platform.pluginName === "xcb"
+            && !Number.isInteger(Screen.devicePixelRatio) ? 1 : 0
+        const w = Math.abs(normal.width - lastTold.width) > slack ? normal.width : lastTold.width
+        const h = Math.abs(normal.height - lastTold.height) > slack ? normal.height : lastTold.height
+        if (w !== lastTold.width || h !== lastTold.height) {
+            lastTold = Qt.size(w, h)
+            controller.resized(view.ticket, w, h)
         }
     }
     onWidthChanged: Qt.callLater(noteSize)

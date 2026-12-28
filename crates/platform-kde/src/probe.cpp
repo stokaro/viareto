@@ -2,6 +2,7 @@
 // object parent. Walk the items that the window actually displays.
 #include "probe.h"
 
+#include <QCursor>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQuickItem>
@@ -34,12 +35,14 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             continue;
         if (operation == 44)
             return false;
-        if (operation == 49 || operation == 50) {
+        if (operation == 49 || operation == 50 || operation == 57) {
             const QSize size(key.section('x', 0, 0).toInt(), key.section('x', 1, 1).toInt());
             if (size.isEmpty())
                 return false;
             if (operation == 50)
                 window->resize(size);
+            if (operation == 57 && window->devicePixelRatio() != qRound(window->devicePixelRatio()))
+                return qAbs(window->width() - size.width()) <= 1 && qAbs(window->height() - size.height()) <= 1;
             return window->size() == size;
         }
         if (operation == 51) {
@@ -77,7 +80,7 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             });
             return true;
         }
-        const auto name = operation == 38 ? key.section('=', 0, 0) : key;
+        const auto name = (operation == 38 || operation == 56) ? key.section('=', 0, 0) : key;
         auto *item = findItem(window->contentItem(), name);
         if (operation == 30)
             return !item;
@@ -101,10 +104,11 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             return true;
         case 47:
         case 48: {
-            if (!window->property("placed").toBool())
+            const auto x11 = QGuiApplication::platformName() == QStringLiteral("xcb");
+            if (!window->property("appeared").toBool() || (!x11 && !window->property("placed").toBool()))
                 return false;
-            const auto corner = window->property("offset").toPointF().toPoint();
-            const auto pointer = QPoint(570, 430);
+            const auto corner = x11 ? window->position() : window->property("offset").toPointF().toPoint();
+            const auto pointer = x11 ? QCursor::pos() : QPoint(570, 430);
             if (operation == 47)
                 return (corner + center - pointer).manhattanLength() <= 2 && window->isActive();
             return !QRect(corner, window->size()).contains(pointer) && !window->isActive();
@@ -188,10 +192,38 @@ bool tryControl(const QString &surface, const QString &key, int operation)
                 }
             });
             return true;
+        case 56:
+            return item->property("keySequence").value<QKeySequence>()
+                == QKeySequence::fromString(key.section('=', 1), QKeySequence::PortableText);
+        case 55:
+            return item->property("recording").toBool();
+        case 54:
+        case 58:
+            if (QGuiApplication::platformName() != QStringLiteral("xcb"))
+                return false;
+            for (auto *button : item->childItems()) {
+                if (button->property("checkable").toBool()) {
+                    if (operation == 58) {
+                        button->forceActiveFocus();
+                        return button->hasActiveFocus();
+                    }
+                    const auto at = button->mapToScene(button->boundingRect().center());
+                    const auto there = window->mapToGlobal(at.toPoint());
+                    QCursor::setPos(there);
+                    return (there - QCursor::pos()).manhattanLength() <= 1
+                        && button->property("hovered").toBool();
+                }
+            }
+            return false;
         case 8:
             QTimer::singleShot(0, item, [item, window] {
-                const auto button = item->mapToScene(QPointF(item->width() * 0.3, item->height() / 2));
-                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, button.toPoint());
+                for (auto *button : item->childItems()) {
+                    if (button->property("checkable").toBool()) {
+                        const auto at = button->mapToScene(button->boundingRect().center());
+                        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at.toPoint());
+                        break;
+                    }
+                }
                 QTest::keyPress(window, Qt::Key_Control);
                 QTest::keyPress(window, Qt::Key_Alt, Qt::ControlModifier);
                 // QTest normally sends zero as the scan code. Give the

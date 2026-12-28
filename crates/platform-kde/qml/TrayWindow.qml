@@ -14,6 +14,11 @@ QQC2.ApplicationWindow {
     readonly property var message: question.item
     readonly property int pad: Kirigami.Units.smallSpacing
     readonly property bool asking: !!view.dialog
+    property alias alternate: commands.alternate
+    readonly property bool showsCommands: commands.visible && !asking && !closing
+    function closeCommands() {
+        commands.dismiss()
+    }
 
     title: view.dialog?.title ?? view.title
     objectName: view.surface

@@ -111,8 +111,10 @@ Controller {
             delete windows[surface]
             if (window.view.kind === "picker")
                 window.stopLooking()
-            else if (window.view.kind !== "tray")
+            else if (window.view.kind !== "tray") {
+                window.recordingShortcut = null
                 window.tellSize()
+            }
             window.hide()
             window.destroy()
         }
