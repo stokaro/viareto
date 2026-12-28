@@ -6,7 +6,7 @@
     "apps/viareto-cli/Cargo.toml": "84b65b886db9cfc90a9fe02991da6cc42a9dae36b6d271c7830d65b21a256bfe",
     "apps/viareto/Cargo.toml": "7918e48fd764f9a3089a1adb997114edf44ae298e634b34090811a575ddd0395",
     "crates/core/Cargo.toml": "165667aedea28e178d5127667137bcf51ab040d69bc21f6fb00c3633f3713c01",
-    "crates/platform-kde/Cargo.toml": "dbed876feffb090cbdef12fa2709b59e6b6a9795127bc39d38449c34649d8fa7",
+    "crates/platform-kde/Cargo.toml": "6a5c66bddf05e2e19d29105b6ef9ddfd76fb0f9da5d36dd8e4e623a94544e7d3",
     "crates/platform-linux/Cargo.toml": "e9f1bdaca2be1131f4d28a1ac8dddef892d52bd35770746167db12fafe9cb680",
     "crates/platform-macos/Cargo.toml": "47901f6600f1e9486c593a08fc558866d75cbd6ac9d94a40173029b8d954d054",
     "crates/platform-windows/Cargo.toml": "bfb87284e833d44c83c7d32e6d608e8493ce41ac504aa1b67f226facd8f89c0f",
