@@ -1,0 +1,40 @@
+[package]
+name = "viareto-platform-kde"
+description = "Viareto's Qt Quick and Kirigami shell for KDE Plasma"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Keep the Qt toolchain out of a build of the GTK application.
+[features]
+qt = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:serde_json", "dep:viareto-ui-model"]
+probe = ["qt", "viareto-ui-model/samples"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cxx = { workspace = true, optional = true }
+cxx-qt = { workspace = true, optional = true }
+cxx-qt-lib = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+viareto-ui-model = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+cxx-qt-build = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+serde_json.workspace = true
+viareto-ui-model = { workspace = true, features = ["samples"] }
+
+[[test]]
+name = "shell"
+harness = false
+required-features = ["probe"]
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

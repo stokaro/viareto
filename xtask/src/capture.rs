@@ -187,6 +187,12 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
     )?;
     let mut all = Vec::new();
     for (desktop, name, image) in DESKTOPS {
+        if desktop == "plasma" {
+            fs::copy(
+                program(root, "viareto-platform-kde", "shell")?,
+                checks.join("kirigami"),
+            )?;
+        }
         let command = ["/checks/capture.sh", desktop, name];
         let container = Container::new(image, platform, &command)?;
         container.put(&checks, "/checks")?;

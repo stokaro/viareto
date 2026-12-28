@@ -14,7 +14,12 @@ mkdir -m 777 /kept
 case $1 in
 gnome) set -- "$1" "$2" google-noto-sans-fonts google-noto-sans-mono-fonts \
     google-noto-sans-arabic-fonts gtk4 libadwaita ;;
-plasma) set -- "$1" "$2" fonts-hack fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 ;;
+plasma)
+    set -- "$1" "$2" fonts-hack fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 \
+        kde-style-breeze libqt6test6 qt6-wayland qml6-module-qtquick-controls \
+        qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
+        qml6-module-qtqml-workerscript qml6-module-org-kde-kirigami qml6-module-org-kde-desktop
+    ;;
 esac
 desktop=$1
 system=$2
@@ -38,6 +43,13 @@ cat >"$here/both.sh" <<'END'
 set -e
 /checks/pictures "$@"
 /checks/translated "$@"
+if [ "$SESSION" = plasma ]; then
+    export QT_QUICK_BACKEND=software
+    plasma-apply-colorscheme BreezeLight
+    /checks/kirigami pictures "$2" light
+    plasma-apply-colorscheme BreezeDark
+    /checks/kirigami pictures "$2" dark
+fi
 END
 useradd --create-home me
 runuser -u me -- env -i HOME=/home/me USER=me PATH="$PATH" LC_ALL=C.UTF-8 KEEP=/kept \

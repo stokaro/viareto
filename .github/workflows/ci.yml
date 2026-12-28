@@ -89,11 +89,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
-      - name: Install GTK, libadwaita, virtual screens, a window manager and a clipboard
+      - name: Install GTK, libadwaita, Qt, virtual screens, a window manager and a clipboard
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme dbus-daemon openbox rpm sway xauth xclip xvfb
+          sudo apt-get install --yes --no-install-recommends libgtk-4-dev libadwaita-1-dev adwaita-icon-theme dbus-daemon openbox rpm sway xauth xclip xvfb \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools lld
       # It covers the screen and keeps the keyboard, so no test could type.
       - name: Close the first setup of Windows
         if: runner.os == 'Windows'

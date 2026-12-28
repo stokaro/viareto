@@ -2,7 +2,9 @@
 
 `crates/ui-model` describes what Viareto shows. This page is the contract between the application, which fills the descriptions, and a shell, which draws them. The types and their fields are documented in the crate.
 
-Every shell draws all surfaces. The samples use example text. The application gets the words of the interface from the [message files](translation.md). It supplies the search field and the other words that find each setting, the name a screen reader gives a sign beside a note, and the label for a press on a whole notice. Where the shell formats dates itself, the application supplies the names for today and yesterday.
+Every shipping shell draws all surfaces. The samples use example text. The application gets the words of the interface from the [message files](translation.md). It supplies the search field and the other words that find each setting, the name a screen reader gives a sign beside a note, and the label for a press on a whole notice. Where the shell formats dates itself, the application supplies the names for today and yesterday.
+
+The [Plasma test program](development.md#trying-the-plasma-windows) uses the same descriptions for Welcome and the General page of Settings. It opens a Kirigami window with Qt Quick Controls in the KDE desktop style. Its tests send the resulting events through the original screen. The installed Linux application still uses GTK on all desktops.
 
 A shell reports what the system did. It sends a reason such as `Taken::NoKey` or `ShellProblem::NoticesByPolicy` for the application to explain. A message supplied by the operating system passes through in its own words.
 

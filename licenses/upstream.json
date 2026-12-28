@@ -76,6 +76,25 @@
       "crates": [
         "intl_pluralrules 7.0.2"
       ]
+    },
+    {
+      "file": "licenses/upstream/codespan-LICENSE",
+      "source": "https://github.com/brendanzab/codespan/blob/fd389a13f5bb6d625b71e2e4694b26e127f393f9/LICENSE",
+      "crates": [
+        "codespan-reporting 0.11.1"
+      ]
+    },
+    {
+      "file": "licenses/upstream/cxx-qt-MIT.txt",
+      "source": "https://github.com/KDAB/cxx-qt/blob/61562797ba25558a7c7dba8017deca038f3ee9e4/LICENSES/MIT.txt",
+      "crates": [
+        "cxx-qt 0.10.0",
+        "cxx-qt-build 0.10.0",
+        "cxx-qt-gen 0.10.0",
+        "cxx-qt-lib 0.10.0",
+        "cxx-qt-macro 0.10.0",
+        "qt-build-utils 0.10.0"
+      ]
     }
   ]
 }
