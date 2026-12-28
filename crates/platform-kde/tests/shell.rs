@@ -519,6 +519,17 @@ mod on {
         use_control(TRAY, "Esc", Operation::Keys);
         use_control(TRAY, "", Operation::Hidden);
         open();
+        use_control(TRAY, "submenu/Mode: Work", Operation::Click);
+        use_control(TRAY, "mode/default", Operation::Visible);
+        use_control(TRAY, "Esc", Operation::Keys);
+        use_control(TRAY, "mode/default", Operation::Gone);
+        use_control(TRAY, "history", Operation::Visible);
+        use_control(TRAY, "Esc", Operation::Keys);
+        use_control(TRAY, "", Operation::Hidden);
+        open();
+        use_control(TRAY, "Esc", Operation::Keys);
+        use_control(TRAY, "", Operation::Hidden);
+        open();
         PlasmaShell.open_menu();
         use_control(TRAY, "", Operation::Hidden);
         open();

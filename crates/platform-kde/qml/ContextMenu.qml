@@ -31,6 +31,18 @@ QQC2.Menu {
                 child.cascade = menu.cascade
                 fill(child, entry.items, original)
                 menu.addMenu(child)
+                if (keysEnabled) {
+                    // A pointer left over the parent can have a pending
+                    // hover even after Escape closes the submenu. Reset
+                    // the selection and put the keyboard back on that item.
+                    child.closed.connect(() => {
+                        const at = menu.currentIndex
+                        if (menu.visible && at >= 0 && menu.menuAt(at) === child) {
+                            menu.currentIndex = -1
+                            menu.currentIndex = at
+                        }
+                    })
+                }
                 extraWidth = Math.max(extraWidth, child.implicitWidth)
                 menu.itemAt(menu.count - 1).objectName = "submenu/" + entry.label
             } else {
