@@ -10,11 +10,13 @@ Viareto keeps the settings and the rules in one JSON file, `settings.json`. The 
 | Windows | `%APPDATA%\Viareto\settings.json` | `history.json`, `memory.json` and `waiting.json` in the same folder |
 | Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `history.json`, `memory.json` and `waiting.json` in `$XDG_STATE_HOME/viareto`, by default in `~/.local/state` |
 
+The [sandboxed Mac build](development.md#try-the-macos-sandbox) uses the home directory of its own container. The settings and history are under `Library/Application Support/Viareto` there. The listener uses `.viareto` directly under the container home to keep the socket path short. The ordinary desktop and standalone CLI keep their existing paths.
+
 `VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
 
 Beside the settings there can be `viareto.lock`, which keeps two programs from writing at once, `settings.json.tmp-…` from a write that was interrupted, and `settings.json.damaged-…`, see below. While the settings are in a folder for several computers, `shared.json` is there instead of `settings.json`, on Linux beside the history.
 
-While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on macOS, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived, and links for a [container of Firefox](decisions/firefox-containers.md) are in a file `container-…` until the extension has them. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
+While the application runs, it listens for links in a folder of its own, with the files `links.sock` and `links.lock`: `run` in the folder of the settings on a Mac outside the sandbox or when a data folder is specified, `%LOCALAPPDATA%\Viareto\run` on Windows, and `$XDG_RUNTIME_DIR/viareto` on Linux, or `~/.local/state/viareto/run` without that variable. It removes them when it ends. A [test link](architecture.md#the-checks) adds a file `test-…` there until it has arrived, and links for a [container of Firefox](decisions/firefox-containers.md) are in a file `container-…` until the extension has them. On Linux it also writes the two signs for the tray to `$XDG_RUNTIME_DIR/viareto-icons`, which the system empties when the user logs out.
 
 With `links.extension`, each installed browser gets a file that names `viareto-cli`, and Windows gets keys in the registry. [The page about the extension](browser-extension.md#the-program) has the places. The file goes when the option is turned off.
 

@@ -24,6 +24,8 @@ The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [tra
 
 [The installed Plasma application](plasma) was photographed separately with both shell packages installed. These pictures follow a [manual session](../docs/reference/platforms.md#using-the-installed-plasma-application) with two test browsers and include the menu that the panel itself displays. The fixture camera does not replace them.
 
+The [sandbox pictures](sandbox) show the Mac rule editor with a shortcut saved by another edition. The application test uses the real AppKit controls and a system fixture that reports the sandbox restriction. These pictures cover both languages and both appearances.
+
 ## Names
 
 `TOPIC/SYSTEM[-PART][-LOOK].png`

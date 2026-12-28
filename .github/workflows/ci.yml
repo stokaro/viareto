@@ -173,6 +173,10 @@ jobs:
         run: cargo xtask package
       - name: Install, use and remove the application
         run: cargo xtask verify-package
+      - name: Build and verify the separate sandboxed application
+        run: |
+          cargo xtask sandbox
+          bash xtask/src/check-sandbox.sh target/sandbox/Viareto.app
       - name: Keep what explains a failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

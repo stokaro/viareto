@@ -1184,6 +1184,66 @@ fn a_rule_runs_a_program_of_the_user() {
 }
 
 #[test]
+fn an_edition_without_shortcuts_offers_no_shortcut_and_keeps_a_saved_one() {
+    let existing = Target::Automation(AutomationTarget {
+        run: "Read Later".to_owned(),
+        arguments: Vec::new(),
+        confirmed: true,
+        extra: Extra::new(),
+    });
+    let mut bench = Bench::rules(vec![rule(
+        "a",
+        MatcherKind::Domain,
+        &["one.example"],
+        existing.clone(),
+    )]);
+    bench.app.seen.access.no_automations = Some("this edition cannot run shortcuts");
+    bench.set("rule-add", pressed());
+    let Control::Choice { options, .. } = &bench.field("target").control else {
+        panic!("a destination is a choice");
+    };
+    assert!(options.iter().all(|item| item.key.as_str() != "automation"));
+    bench.edit("target", chosen("automation"));
+    assert!(!bench.has_field("target-automation"));
+    bench.edit("cancel", pressed());
+
+    let line = bench.items(LIST)[0].key.clone();
+    bench.set(LIST, Change::Selected(vec![line]));
+    bench.set("rule-edit", pressed());
+    let row = bench.field("target");
+    assert!(
+        row.problem
+            .as_deref()
+            .is_some_and(|s| s.contains("cannot run shortcuts"))
+    );
+    assert!(!bench.has_field("target-automation"));
+    assert!(!bench.has_field("shortcuts-note"));
+    let Control::Choice {
+        options,
+        chosen: selected,
+    } = &row.control
+    else {
+        panic!("a saved shortcut is still a destination");
+    };
+    let saved = options
+        .iter()
+        .find(|item| Some(&item.key) == selected.as_ref())
+        .unwrap();
+    assert!(saved.label.contains("Read Later"));
+    assert!(!saved.enabled);
+    bench.edit("name", typed("Renamed"));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].name, "Renamed");
+    assert_eq!(bench.stored()[0].target, existing);
+
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    bench.edit("target", chosen("browser:safari"));
+    assert!(bench.field("target").problem.is_none());
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].target, Target::browser("safari"));
+}
+
+#[test]
 fn a_shortcut_is_chosen_from_the_list_of_the_system() {
     let mut bench = Bench::rules(Vec::new());
     bench.system.shortcuts.replace(Availability::Available(vec![

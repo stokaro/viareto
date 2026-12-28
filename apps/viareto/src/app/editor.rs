@@ -512,8 +512,18 @@ impl Editor {
         );
         let (mut options, mut chosen) = several::choices(&places, is_place.then_some(target), seen);
         options.push(place::another_app());
-        let can_run = settings.allows(Permission::Automations);
-        options.push(automation::choice(self.platform).enabled(can_run));
+        let unavailable = seen.access.no_automations;
+        if unavailable.is_none() || runs.is_some() {
+            let can_run = unavailable.is_none() && settings.allows(Permission::Automations);
+            let mut action = automation::choice(self.platform).enabled(can_run);
+            if unavailable.is_some()
+                && let Some(saved) = runs
+                && !saved.run.trim().is_empty()
+            {
+                action.label = short(&saved.run, 80);
+            }
+            options.push(action);
+        }
         options.push(Choice::new(COPY, say!("target-copy")).icon(Icon::Symbol(Symbol::Copy)));
         options
             .push(Choice::new(NOTHING, say!("target-nothing")).icon(Icon::Symbol(Symbol::Nothing)));
@@ -529,6 +539,10 @@ impl Editor {
                 say!("rule-target"),
                 Control::Choice { options, chosen },
             );
+            if let Some(why) = unavailable {
+                // Keep the stored action until the user chooses another target.
+                return Section::new(vec![name, row.problem(sentence(why))]);
+            }
             let mut rows = vec![name, row];
             let mut own = automation::rows(
                 runs,
@@ -1346,7 +1360,9 @@ impl Editor {
             } else if chosen.as_str() == COPY {
                 self.draft.target = Target::Copy;
             } else if chosen.as_str() == automation::CHOICE {
-                if !matches!(self.draft.target, Target::Automation(_)) {
+                if seen.access.no_automations.is_none()
+                    && !matches!(self.draft.target, Target::Automation(_))
+                {
                     self.draft.target = Target::Automation(automation::new(self.platform));
                 }
             } else {

@@ -307,6 +307,12 @@ pub trait Launcher {
 
 /// Runs the user's automations.
 pub trait Automations {
+    /// A permanent limit of this edition. A missing shortcut or a temporary
+    /// failure of the service still allows choosing another one.
+    fn unavailable(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Runs one for a link and waits for its end, for at most
     /// [`DEADLINE`](crate::automation::DEADLINE). An error means that the link
     /// has to open somewhere else.
@@ -323,6 +329,10 @@ pub trait Automations {
 pub struct NoAutomations;
 
 impl Automations for NoAutomations {
+    fn unavailable(&self) -> Option<&'static str> {
+        Some(word!("port-no-run"))
+    }
+
     fn run(&self, _: &AutomationTarget, _: &Context) -> Result<(), PortError> {
         Err(PortError::new(word!("port-no-run")))
     }

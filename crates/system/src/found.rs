@@ -165,6 +165,7 @@ mod tests {
         );
         let capabilities = listed[0].capabilities;
         assert!(!capabilities.profiles && !capabilities.private_window && !capabilities.new_window);
+        assert!(!capabilities.app_window && !capabilities.arguments);
         assert!(capabilities.background);
     }
 }

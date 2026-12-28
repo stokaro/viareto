@@ -384,6 +384,7 @@ pub struct Access {
     pub keys_unknown: Option<String>,
     pub copies_unseen: Option<String>,
     pub fronts_unseen: Option<String>,
+    pub no_automations: Option<&'static str>,
 }
 
 impl Access {
@@ -394,6 +395,7 @@ impl Access {
             keys_unknown: reason(desk.keys.held()),
             copies_unseen: reason(desk.clipboard.shows_copies()),
             fronts_unseen: reason(desk.ports.session.last_used(&[])),
+            no_automations: desk.ports.automations.unavailable(),
         })
     }
 
@@ -401,7 +403,8 @@ impl Access {
         self.language != viareto_core::text::language().tag
             && (self.keys_unknown.is_some()
                 || self.copies_unseen.is_some()
-                || self.fronts_unseen.is_some())
+                || self.fronts_unseen.is_some()
+                || self.no_automations.is_some())
     }
 }
 

@@ -47,6 +47,7 @@ Usage: cargo xtask <command> [options]
   build        Build the workspace with the committed dependency lockfile
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
+  sandbox      Build and check the App Sandbox variant in target/sandbox (macOS only)
   package      Make the packages for users in target/package
   verify-package
                Install, use and remove them: on Linux in containers (needs docker), on macOS
@@ -60,7 +61,7 @@ Usage: cargo xtask <command> [options]
                Bring the WinUI files for the Windows shell to target/windows-runtime
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
-check/build/test/bundle: [--target TARGET] [--release]
+check/build/test/bundle/sandbox: [--target TARGET] [--release]
 package/verify-package/windows-runtime: [--target TARGET]
 Other commands take no options.
 
@@ -95,7 +96,10 @@ fn execute() -> Result<()> {
         return Ok(());
     }
     let options = parse_options(args)?;
-    let takes_profile = matches!(command.as_str(), "check" | "build" | "test" | "bundle");
+    let takes_profile = matches!(
+        command.as_str(),
+        "check" | "build" | "test" | "bundle" | "sandbox"
+    );
     let takes_target = takes_profile
         || matches!(
             command.as_str(),
@@ -119,7 +123,8 @@ fn execute() -> Result<()> {
         "notices-sync" => notices::sync(&root),
         "build" => cargo(&root, &options, &["build", "--workspace", "--all-targets"]),
         "test" => cargo(&root, &options, TESTS),
-        "bundle" => bundle::bundle(&root, &options),
+        "bundle" => bundle::bundle(&root, &options, bundle::Edition::Standard),
+        "sandbox" => bundle::bundle(&root, &options, bundle::Edition::Sandbox),
         "package" => package::package(&root, &options),
         "verify-package" => package::verify(&root, &options),
         "gui-capture" => capture::capture(&root),

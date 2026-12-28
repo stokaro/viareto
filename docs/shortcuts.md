@@ -2,6 +2,8 @@
 
 Viareto has actions for the Shortcuts app and a filter for a Focus. Both need macOS 13 or later. Start Viareto once, so that macOS learns of them. Windows and Linux have no such app; the [command-line program](development.md#command-line-contract) has the same operations everywhere.
 
+The [sandboxed development build](development.md#try-the-macos-sandbox) omits this extension. Its usual socket points to the ordinary application's settings folder. The sandboxed application needs a separate shared location before the extension can send actions or changes of Focus to it.
+
 ## Actions
 
 Search for "Viareto" in the list of actions.

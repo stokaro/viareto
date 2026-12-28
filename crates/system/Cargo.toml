@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Also applies to the command-line helper inside a sandboxed application.
+mac-app-sandbox = []
+
 [dependencies]
 getrandom.workspace = true
 percent-encoding.workspace = true

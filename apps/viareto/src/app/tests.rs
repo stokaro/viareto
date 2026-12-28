@@ -61,6 +61,48 @@ pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame
     })
 }
 
+/// An automation saved by the ordinary Mac application and opened in the sandbox.
+#[cfg(target_os = "macos")]
+pub(crate) fn sandbox_editor(tag: &str) -> Frame {
+    use viareto_core::text::{best, speaking};
+
+    let why = speaking(best([tag]), || viareto_core::word!("mac-no-shortcuts"));
+    speaking(best(["en"]), || {
+        let mut bench = Bench::started(
+            Platform::Macos,
+            true,
+            |system| system.no_automations.set(Some(why)),
+            |settings| {
+                settings.primary = Some(Target::browser("chrome"));
+                let mut action = automation::new(Platform::Macos);
+                action.run = "Archive".into();
+                let mut rule = Rule::new("work", "Acme", Target::Automation(action));
+                rule.matchers = vec![Matcher::new(MatcherKind::Domain, &["docs.example"])];
+                settings.rules.push(rule);
+            },
+        );
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        if tag != "en" {
+            bench.set("language", Change::Chosen(tag.into()));
+        }
+        bench.set("rules", Change::Pressed(Vec::new()));
+        bench.set("rule-list", Change::Opened("rule:work".into()));
+        let frame = bench.editor.expect("the rule is open");
+        let target = find_row(form(&frame), "target").expect("the rule has a destination");
+        assert_eq!(target.problem, Some(editor::sentence(why)));
+        assert!(find_row(form(&frame), "target-automation").is_none());
+        frame
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_saved_shortcut_in_the_sandbox_explains_the_limit_in_both_languages() {
+    for tag in ["en", "ru"] {
+        let _ = sandbox_editor(tag);
+    }
+}
+
 #[test]
 fn the_translated_windows_pass_the_audit_on_each_system() {
     for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
