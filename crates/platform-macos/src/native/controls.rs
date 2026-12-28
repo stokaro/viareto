@@ -487,6 +487,7 @@ pub fn control(
         Control::Items(items) => list::view(key, name, items, mtm),
         Control::Note {
             tone,
+            spoken,
             text: explanation,
             buttons,
         } => {
@@ -505,11 +506,13 @@ pub fn control(
                 Tone::Plain | Tone::Secondary | Tone::Info => Symbol::Info,
             };
             let sign = NSImageView::new(mtm);
-            sign.setImage(images::spoken_symbol(symbol, tone.spoken().unwrap_or("")).as_deref());
+            sign.setImage(
+                images::spoken_symbol(symbol, spoken.as_deref().unwrap_or_default()).as_deref(),
+            );
             sign.setContentTintColor(Some(&images::color(*tone)));
             // For a screen reader the picture is the cell and not the view.
             if let Some(cell) = sign.cell() {
-                cell.setAccessibilityElement(tone.spoken().is_some());
+                cell.setAccessibilityElement(spoken.is_some());
             }
             let line = row(&[&sign, &words], 8.0, mtm);
             if !buttons.is_empty() {

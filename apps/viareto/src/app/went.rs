@@ -264,6 +264,7 @@ fn words(links: &[Went], settings: &Settings, platform: Platform) -> (String, St
 fn notice(kind: Kind, links: &[Went], settings: &Settings, platform: Platform) -> Notice {
     let (title, text) = words(links, settings, platform);
     Notice {
+        action: say!("notice-show"),
         key: notice_key(kind),
         title,
         text,

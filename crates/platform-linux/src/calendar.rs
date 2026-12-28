@@ -15,7 +15,12 @@ fn written(at: &glib::DateTime, format: &str) -> String {
 }
 
 /// The day in words. `now` tells which one is today.
-pub fn day(at: SystemTime, now: SystemTime) -> String {
+pub fn day(
+    at: SystemTime,
+    now: SystemTime,
+    today: fn() -> String,
+    yesterday: fn() -> String,
+) -> String {
     let Some(at) = local(at) else {
         return String::new();
     };
@@ -26,9 +31,9 @@ pub fn day(at: SystemTime, now: SystemTime) -> String {
         day.is_some_and(|day| date(&day) == date(&at))
     };
     if is_before(0) {
-        "Today".to_owned()
+        today()
     } else if is_before(1) {
-        "Yesterday".to_owned()
+        yesterday()
     } else if month_is_first() {
         written(&at, "%B %-d, %Y")
     } else {
@@ -126,7 +131,17 @@ mod tests {
     #[test]
     fn days_have_words_and_times_have_minutes() {
         let now = SystemTime::now();
-        assert_eq!(day(now, now), "Today");
+        let day = |at, now| {
+            day(
+                at,
+                now,
+                || "This day".to_owned(),
+                || "The day before".to_owned(),
+            )
+        };
+        assert_eq!(day(now, now), "This day");
+        let noon = SystemTime::UNIX_EPOCH + DAY * 20_810 + Duration::from_secs(12 * 3600);
+        assert_eq!(day(noon - DAY, noon), "The day before");
         assert!(day(now - DAY * 40, now).contains(' '));
         assert_eq!(day(SystemTime::UNIX_EPOCH - DAY, now), "");
         // The tests have no language, so this is the plain form.

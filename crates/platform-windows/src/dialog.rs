@@ -5,7 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use viareto_ui_model::{
-    Action, Button, ButtonRole, Change, Dialog, FileDialog, FileUse, Key, Section, Signal, Surface,
+    Action, Button, ButtonRole, Change, Dialog, FileDialog, FileUse, Key, Section, ShellProblem,
+    Signal, Surface,
 };
 use windows_core::{Interface, Result};
 
@@ -287,7 +288,7 @@ fn answered(surface: Surface, number: u64, key: &Key, answer: windows_core::Resu
         Ok(Some(path)) => change(surface, key, Change::Files(vec![path])),
         Ok(None) => act(surface, Action::Dismissed),
         Err(error) => {
-            report(Signal::Failed(error.message()));
+            report(Signal::Failed(ShellProblem::System(error.message())));
             act(surface, Action::Dismissed);
         }
     }

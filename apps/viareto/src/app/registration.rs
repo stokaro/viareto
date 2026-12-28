@@ -30,18 +30,14 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
         Some(true) => Row::new(
             "is-default",
             say!("default-is"),
-            Control::Note {
-                tone: Tone::Success,
-                text: say!("default-is-text"),
-                buttons: Vec::new(),
-            },
+            super::shell::note(Tone::Success, say!("default-is-text"), Vec::new()),
         ),
         Some(false) => Row::new(
             "not-default",
             say!("default-is-not"),
-            Control::Note {
-                tone: Tone::Warning,
-                text: [
+            super::shell::note(
+                Tone::Warning,
+                [
                     seen.standing.others.clone(),
                     Some(explanation(attempt, platform)),
                 ]
@@ -49,8 +45,8 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" "),
-                buttons: vec![Button::new(BECOME_DEFAULT, say!("default-make"))],
-            },
+                vec![Button::new(BECOME_DEFAULT, say!("default-make"))],
+            ),
         ),
         None => Row::new(
             "default-unknown",
@@ -62,7 +58,7 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
             },
         ),
     };
-    let mut row = row.words(&[&say!("default-search")]);
+    let mut row = row.words(&say!("default-search"));
     let mut rows = Vec::new();
     if seen.standing.is_viareto() != Some(true) {
         match attempt {
@@ -77,7 +73,7 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
                         code: true,
                     },
                 )
-                .words(&[&say!("default-command-search")]),
+                .words(&say!("default-command-search")),
             ),
             Attempt::None | Attempt::InSettings => {}
         }
@@ -108,6 +104,7 @@ pub fn notice(standing: &Standing) -> Notice {
         say!("default-lost")
     };
     Notice {
+        action: say!("notice-show"),
         key: NOTICE.into(),
         title,
         text: standing.others.clone().unwrap_or_default(),

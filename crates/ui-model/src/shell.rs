@@ -8,6 +8,23 @@ use std::path::{Path, PathBuf};
 
 use crate::{Button, Event, Frame, Key, Picker, Shortcut, Surface};
 
+/// Why a request failed. The application supplies the explanation. The system's
+/// own words pass through unchanged.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ShellProblem {
+    System(String),
+    Handoff(String),
+    Bus(String),
+    DefaultNeedsBundle,
+    NoticesNeedBundle,
+    MacNoticesOff,
+    WindowsNoticesOff,
+    WindowsAllNoticesOff,
+    NoticesByPolicy,
+    NoWindowsNotices,
+    NoDesktopNotices,
+}
+
 /// What a shell tells the application.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Signal {
@@ -35,7 +52,7 @@ pub enum Signal {
     /// The answer to [`Shell::claim_links`]: the user has agreed or refused,
     /// or the system reported an error. An error does not prove that nothing
     /// changed, so the application looks in every case.
-    Claimed(Result<(), String>),
+    Claimed(Result<(), ShellProblem>),
     /// The user pressed the shortcut with this key, in any app. When the menu
     /// of the tray was open, it has closed for that.
     Shortcut { key: Key, closed_menu: bool },
@@ -51,9 +68,9 @@ pub enum Signal {
     Noticed { notice: Key, button: Option<Key> },
     /// Whether the system shows the notices of Viareto, or why it does not.
     /// The shell tells it only where the user decides that.
-    Notices(Result<(), String>),
+    Notices(Result<(), ShellProblem>),
     /// Something the application asked for did not work.
-    Failed(String),
+    Failed(ShellProblem),
     /// This happened, and a Linux desktop gave out a token for it: the right
     /// to bring one window to the front, of this program or of another one.
     WithToken(String, Box<Signal>),
@@ -65,6 +82,8 @@ pub enum Signal {
 pub struct Notice {
     /// A new notice takes the place of the one with the same key.
     pub key: Key,
+    /// The action on the whole notice, where the system asks for a label.
+    pub action: String,
     pub title: String,
     pub text: String,
     /// At most two. A press on the notice itself does something too, because
@@ -94,6 +113,14 @@ pub enum Taken {
     BySystem,
     /// Another app was first.
     ByApp,
+    /// The keyboard does not have the key.
+    NoKey,
+    /// macOS has no key code for it.
+    NoKeyCode,
+    /// The status that macOS returned.
+    Status(i32),
+    /// The shortcut needs a connection to an X server.
+    NoXServer,
     /// Something else, in the words of the system.
     Otherwise(String),
 }
@@ -142,8 +169,15 @@ pub enum Piece {
 }
 
 /// The program a link came from.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum Sender {
+    /// The system did not name the sender.
+    #[default]
+    Unnamed,
+    OtherDevice,
+    AirDrop,
+    /// A program with no app of its own.
+    Program,
     App {
         id: String,
         name: String,
@@ -155,12 +189,6 @@ pub enum Sender {
     Process(u32),
     /// Why nobody knows it.
     Unknown(String),
-}
-
-impl Default for Sender {
-    fn default() -> Sender {
-        Sender::Unknown("the system did not name the sender".to_owned())
-    }
 }
 
 /// The way from the application to its windows. The calls return at once and

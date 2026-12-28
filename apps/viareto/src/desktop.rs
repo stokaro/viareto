@@ -20,6 +20,7 @@ use viareto_core::ports::{
     SourceApps as _,
 };
 use viareto_core::request::{Confidence, Keys, Source};
+use viareto_core::say;
 use viareto_core::settings;
 use viareto_core::went::GATHER;
 use viareto_script::Scripts;
@@ -83,7 +84,7 @@ impl Inbox {
             let why = resident.run(move |click| {
                 let _ = inbox.send(message(&click));
             });
-            eprintln!("viareto: links from other programs do not arrive any more: {why}");
+            crate::report(&[say!("start-not-listening", why = why.to_string())]);
         });
     }
 }
@@ -196,7 +197,7 @@ fn watch_role(sender: Sender<Message>) {
         };
         let result: Result<(), PortError> = watch();
         if let Err(why) = result {
-            eprintln!("viareto: a change of the default browser is seen later: {why}");
+            crate::report(&[say!("start-role", why = why.to_string())]);
         }
     });
 }
@@ -217,7 +218,12 @@ fn calendar() -> impl Calendar {
         }
 
         fn day(&self, at: SystemTime) -> String {
-            viareto_platform_linux::day(at, self.now())
+            viareto_platform_linux::day(
+                at,
+                self.now(),
+                || say!("day-today"),
+                || say!("day-yesterday"),
+            )
         }
 
         fn time(&self, at: SystemTime, with_seconds: bool) -> String {
@@ -341,7 +347,7 @@ fn serve<S: Shell>(
                 }
                 Effect::Size(sizes) => shell.size(&sizes),
                 Effect::Say(surface, words) => shell.say(surface, &words),
-                Effect::Tell(message) => eprintln!("viareto: {message}"),
+                Effect::Tell(message) => crate::report(&[message]),
                 Effect::Quit => {
                     is_over = true;
                     // From now on a click starts a program of its own. One
@@ -385,7 +391,7 @@ impl Tidier {
         let tidier = self.clone();
         thread::spawn(move || {
             if let Err(why) = tidier.run() {
-                eprintln!("viareto: copied links stay as they are: {why}");
+                crate::report(&[say!("start-clipboard", why = why.to_string())]);
                 tidier.wanted().has_thread = false;
             }
         });
@@ -412,7 +418,7 @@ impl Tidier {
             if let Some(problem) = &problem
                 && last_problem.as_ref() != Some(problem)
             {
-                eprintln!("viareto: a copied link stays as it is: {problem}");
+                crate::report(&[say!("start-copy", why = problem)]);
             }
             last_problem = problem;
         }
@@ -511,11 +517,7 @@ fn start_job(
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             run(job, &system, &store, platform, &reports)
         }))
-        .unwrap_or_else(|_| {
-            Outcome::Done(Err(
-                "Viareto made a mistake. The link may not be open.".to_owned()
-            ))
-        });
+        .unwrap_or_else(|_| Outcome::Done(Err(say!("crash-now"))));
         // The picker needs the token when the answer is a question.
         let _ = sender.send(with_token(token, Message::Done(outcome)));
     });

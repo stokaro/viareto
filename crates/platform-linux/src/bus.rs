@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use viareto_ui_model::{Arrived, Sender, Signal};
+use viareto_ui_model::{Arrived, Sender, ShellProblem, Signal};
 
 use crate::shell::{ID, report};
 
@@ -60,9 +60,7 @@ pub fn offer() -> Option<Name> {
     match own(false) {
         Ok(name) => name,
         Err(error) => {
-            report(Signal::Failed(format!(
-                "The desktop cannot pass links over D-Bus: {error}"
-            )));
+            report(Signal::Failed(ShellProblem::Bus(error.to_string())));
             None
         }
     }

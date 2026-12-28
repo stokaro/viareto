@@ -158,12 +158,16 @@ fn the_system_is_asked_for_notices_when_the_user_does_something() {
     bench.press(Surface::TrayMenu, "become-default", &[]);
     bench.default_browser(true, None);
     // macOS says this although it has done both.
-    bench.signal(Signal::Claimed(Err("for https".to_owned())));
+    bench.signal(Signal::Claimed(Err(ShellProblem::System(
+        "for https".to_owned(),
+    ))));
     assert_eq!(bench.asked_for_notices, 1);
     bench.send(Message::RoleChanged);
     assert_eq!(bench.asked_for_notices, 1);
 
-    bench.signal(Signal::Notices(Err("They are turned off.".to_owned())));
+    bench.signal(Signal::Notices(Err(ShellProblem::System(
+        "They are turned off.".to_owned(),
+    ))));
     bench.press(Surface::TrayMenu, "settings", &[]);
     let problem = |bench: &Bench| bench.row("warn-default").problem.clone();
     assert_eq!(problem(&bench).as_deref(), Some("They are turned off."));
@@ -234,7 +238,9 @@ fn a_refused_way_back_changes_nothing() {
 
     asks_to_give_back(&mut bench);
     bench.set("give", Change::Pressed(Vec::new()));
-    bench.signal(Signal::Claimed(Err("Nobody answers.".to_owned())));
+    bench.signal(Signal::Claimed(Err(ShellProblem::System(
+        "Nobody answers.".to_owned(),
+    ))));
     let Some(Dialog::Alert(alert)) = bench.dialog() else {
         panic!("{:?}", bench.dialog());
     };

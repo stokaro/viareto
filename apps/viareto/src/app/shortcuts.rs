@@ -7,6 +7,7 @@
 use viareto_core::feature::Platform;
 use viareto_core::ports::Assigned;
 use viareto_core::request::{Key as Held, Keys};
+use viareto_core::say;
 use viareto_core::settings::{self, Settings};
 use viareto_core::shortcuts::{Command, Place, Refusal, Shortcut};
 use viareto_ui_model::{
@@ -18,7 +19,9 @@ use viareto_ui_model::{
 pub const CHOOSE_KEYS: &str = "choose-keys";
 
 /// What the user may type into the search of the settings for this page.
-const WORDS: [&str; 4] = ["keyboard", "hot key", "global", "clipboard"];
+fn words() -> String {
+    say!("shortcuts-search")
+}
 
 /// Who gives the commands their keys.
 #[derive(Default)]
@@ -107,12 +110,12 @@ const fn key(command: Command) -> &'static str {
     }
 }
 
-const fn label(command: Command) -> &'static str {
+fn label(command: Command) -> String {
     match command {
-        Command::OpenMenu => "Open the menu",
-        Command::OpenCopied => "Open the copied link",
-        Command::OpenCopiedAlternative => "Open it in the alternative browser",
-        Command::NextMode => "Switch to the next mode",
+        Command::OpenMenu => say!("shortcut-menu"),
+        Command::OpenCopied => say!("shortcut-copied"),
+        Command::OpenCopiedAlternative => say!("shortcut-copied-alternative"),
+        Command::NextMode => say!("shortcut-next-mode"),
     }
 }
 
@@ -149,36 +152,40 @@ pub fn recorded(pressed: &Pressed) -> Option<Shortcut> {
     Some(Shortcut::new(held, Place::find(place)?))
 }
 
-fn refusal(refusal: Refusal, platform: Platform) -> &'static str {
+fn refusal(refusal: Refusal, platform: Platform) -> String {
     match (refusal, platform) {
-        (Refusal::Bare, Platform::Macos) => "Hold Control, Option or Command with the key.",
-        (Refusal::Bare, _) => "Hold Ctrl, Alt or Shift with the key.",
+        (Refusal::Bare, Platform::Macos) => say!("shortcut-bare-macos"),
+        (Refusal::Bare, _) => say!("shortcut-bare"),
         (Refusal::Types, Platform::Macos) => {
-            "Hold Control or Command as well. Option and Shift are for typing."
+            say!("shortcut-types-macos")
         }
-        (Refusal::Types, _) => "Hold Ctrl or Alt as well. Shift is for typing.",
+        (Refusal::Types, _) => say!("shortcut-types"),
         (Refusal::Apps, Platform::Macos) => {
-            "Apps use Command and one key for their own commands. Hold another key as well."
+            say!("shortcut-apps-macos")
         }
         (Refusal::Apps, _) => {
-            "Apps use Ctrl or Alt and one key for their own commands. Hold another key as well."
+            say!("shortcut-apps")
         }
-        (Refusal::System, Platform::Macos) => "macOS keeps these keys for itself.",
-        (Refusal::System, Platform::Windows) => "Windows keeps these keys for itself.",
-        (Refusal::System, Platform::Linux) => "The system keeps these keys for itself.",
+        (Refusal::System, Platform::Macos) => say!("shortcut-kept-macos"),
+        (Refusal::System, Platform::Windows) => say!("shortcut-kept-windows"),
+        (Refusal::System, Platform::Linux) => say!("shortcut-kept-linux"),
     }
 }
 
 fn taken(taken: &Taken, platform: Platform) -> String {
     match (taken, platform) {
         (Taken::BySystem, Platform::Macos) => {
-            "macOS has a command with these keys, see System Settings > Keyboard.".to_owned()
+            say!("shortcut-system-macos")
         }
-        (Taken::BySystem, _) => "The system has a command with these keys.".to_owned(),
+        (Taken::BySystem, _) => say!("shortcut-system"),
         (Taken::ByApp, _) => {
-            "Another app has these keys. The system does not say which one.".to_owned()
+            say!("shortcut-taken")
         }
-        (Taken::Otherwise(why), _) => format!("The system did not take these keys: {why}."),
+        (Taken::NoKeyCode, _) => say!("shortcut-no-code"),
+        (Taken::NoKey, _) => say!("shortcut-no-key"),
+        (Taken::NoXServer, _) => say!("shortcut-no-x"),
+        (Taken::Status(status), _) => say!("shortcut-status", status = status.to_string()),
+        (Taken::Otherwise(why), _) => say!("shortcut-failed", why = why),
     }
 }
 
@@ -187,7 +194,7 @@ fn taken(taken: &Taken, platform: Platform) -> String {
 fn commands(with_modes: bool) -> Vec<(String, String)> {
     let commands = offered(with_modes).map(|command| {
         let text = match command {
-            Command::OpenCopiedAlternative => "Open the copied link in the alternative browser",
+            Command::OpenCopiedAlternative => say!("shortcut-copied-alternative-full"),
             Command::OpenMenu | Command::OpenCopied | Command::NextMode => label(command),
         };
         (key(command).to_owned(), text.to_owned())
@@ -205,7 +212,7 @@ impl Shortcuts {
     /// From now on the desktop assigns the keys.
     pub fn leave_to_desktop(&mut self) {
         self.keeper = Keeper::Nobody {
-            why: "the desktop has not answered yet".to_owned(),
+            why: say!("shortcut-waits"),
             looks: false,
         };
     }
@@ -299,7 +306,7 @@ impl Shortcuts {
             Err(why) => refusal(why, platform).to_owned(),
             Ok(()) => match settings.command_of(shortcut) {
                 Some(other) if other != command => {
-                    format!("“{}” has these keys already.", label(other))
+                    say!("shortcut-own", command = label(other))
                 }
                 _ => {
                     self.trial = Some((command, shortcut));
@@ -360,9 +367,10 @@ impl Shortcuts {
             } else if let Err(why) = result {
                 let why = taken(why, platform);
                 if !before.iter().any(|(of, _)| *of == command) {
-                    heard.problems.push(format!(
-                        "The shortcut for “{}” does not work. {why}",
-                        label(command)
+                    heard.problems.push(say!(
+                        "shortcut-broken",
+                        why = &why,
+                        command = label(command)
                     ));
                 }
                 self.broken.push((command, why));
@@ -390,7 +398,7 @@ impl Shortcuts {
             let broken = self.broken.iter().find(|(of, _)| *of == command);
             let problem = match (refused, broken) {
                 (Some((.., problem)), None) if settings.get(command).is_some() => {
-                    Some(format!("{problem} The shortcut from before still works."))
+                    Some([problem.as_str(), &say!("shortcut-previous")].join(" "))
                 }
                 (Some((.., problem)), _) | (None, Some((_, problem))) => Some(problem.clone()),
                 (None, None) => None,
@@ -400,12 +408,12 @@ impl Shortcuts {
                 label(command),
                 Control::Shortcut(Recorder {
                     shortcut: shortcut.map(pressed),
-                    empty: "Record Shortcut".to_owned(),
-                    waiting: "Press the keys".to_owned(),
-                    clear: "Remove the shortcut".to_owned(),
+                    empty: say!("shortcut-record"),
+                    waiting: say!("shortcut-recording"),
+                    clear: say!("shortcut-clear"),
                 }),
             )
-            .words(&WORDS);
+            .words(&words());
             match problem {
                 Some(problem) => row.problem(problem),
                 None => row,
@@ -414,10 +422,10 @@ impl Shortcuts {
         // Windows knows the keys by what they are in a layout.
         let note = match platform {
             Platform::Windows => {
-                "These keys work in every app. A shortcut goes with its letter when you change the keyboard layout."
+                say!("shortcuts-note-windows")
             }
             Platform::Macos | Platform::Linux => {
-                "These keys work in every app. A shortcut stays on the same keys of the keyboard when you change the layout."
+                say!("shortcuts-note-linux")
             }
         };
         vec![Section::new(rows.collect()).note(note)]
@@ -425,19 +433,13 @@ impl Shortcuts {
 }
 
 fn failed(why: &str) -> String {
-    format!("The desktop did not assign the keys: {why}.")
+    say!("shortcut-desktop-failed", why = why)
 }
 
 fn absent(why: &str) -> Row {
-    let text = format!(
-        "Viareto could have keys that work in every app. That does not work here, because {why}."
-    );
-    let control = Control::Note {
-        tone: Tone::Plain,
-        text,
-        buttons: Vec::new(),
-    };
-    Row::new("no-shortcuts", "Shortcuts", control)
+    let text = say!("shortcuts-not-here", why = why);
+    let control = super::shell::note(Tone::Plain, text, Vec::new());
+    Row::new("no-shortcuts", say!("page-shortcuts"), control)
 }
 
 impl Desktop {
@@ -453,34 +455,38 @@ impl Desktop {
                 let keys = keys.find(|keys| keys.command == key(command));
                 let (text, tone) = match keys {
                     Some(keys) => (keys.keys.clone(), Tone::Plain),
-                    None => ("No keys".to_owned(), Tone::Secondary),
+                    None => (say!("shortcut-none"), Tone::Secondary),
                 };
                 let control = Control::Value {
                     text,
                     tone,
                     code: false,
                 };
-                Row::new(key(command), label(command), control).words(&WORDS)
+                Row::new(key(command), label(command), control).words(&words())
             })
             .collect();
         let button = match &self.keys {
-            Some(_) if self.lacks_modes(with_modes) => Some("Choose Keys…"),
-            Some(_) if self.can_change => Some("Change Keys…"),
+            Some(_) if self.lacks_modes(with_modes) => Some(say!("shortcut-choose")),
+            Some(_) if self.can_change => Some(say!("shortcut-change")),
             Some(keys) if !keys.is_empty() => None,
-            _ => Some("Choose Keys…"),
+            _ => Some(say!("shortcut-choose")),
         };
         let note = match button {
             Some(_) => {
-                "These keys work in every app. Your desktop assigns them, and a dialog of the desktop asks you which ones."
+                say!("shortcuts-note-desktop-asks")
             }
             None => {
-                "These keys work in every app. Your desktop assigns them. You can change them in its settings for the keyboard."
+                say!("shortcuts-note-desktop")
             }
         };
         if let Some(button) = button {
             let button = Button::new(CHOOSE_KEYS, button).enabled(!self.asks);
-            let row =
-                Row::new("desktop-keys", "Keys", Control::Buttons(vec![button])).words(&WORDS);
+            let row = Row::new(
+                "desktop-keys",
+                say!("shortcut-keys"),
+                Control::Buttons(vec![button]),
+            )
+            .words(&words());
             rows.push(match &self.problem {
                 Some(problem) => row.problem(problem.clone()),
                 None => row,

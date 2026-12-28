@@ -6,6 +6,7 @@
 //! where a link goes when none of them applies.
 
 use viareto_core::choice::Choice as Listed;
+use viareto_core::say;
 use viareto_core::target::{Several, Target, Way};
 use viareto_ui_model::{Change, Choice, Control, Icon, Item, Items, Key, Reorder, Row, Symbol};
 
@@ -29,20 +30,20 @@ const fn way_key(way: Way) -> &'static str {
     }
 }
 
-pub const fn name(way: Way) -> &'static str {
+pub fn name(way: Way) -> String {
     match way {
-        Way::Running => "The running browser",
-        Way::LastUsed => "The browser used last",
-        Way::Shortlist => "Ask with a short list",
+        Way::Running => say!("several-running"),
+        Way::LastUsed => say!("several-last-used"),
+        Way::Shortlist => say!("several-shortlist"),
     }
 }
 
 /// The same inside a sentence.
-pub const fn phrase(way: Way) -> &'static str {
+pub fn phrase(way: Way) -> String {
     match way {
-        Way::Running => "the running browser",
-        Way::LastUsed => "the browser used last",
-        Way::Shortlist => "a short list in the picker",
+        Way::Running => say!("several-running-phrase"),
+        Way::LastUsed => say!("several-last-used-phrase"),
+        Way::Shortlist => say!("several-shortlist-phrase"),
     }
 }
 
@@ -56,12 +57,12 @@ pub const fn icon(way: Way) -> Icon {
 
 /// The destination that the rows are about, and what depends on where it is
 /// in the settings.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Field<'a> {
     /// The key of the choice above the rows.
     pub key: &'static str,
     /// The name of the list. A window can have two of them.
-    pub label: &'static str,
+    pub label: String,
     pub target: &'a Target,
     /// It is the primary browser, so no primary browser can stand in.
     pub is_primary: bool,
@@ -153,9 +154,7 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
         item.badge = stored.badge;
         // A profile that is gone does not count either, because there are
         // other browsers to choose from.
-        item.problem = stored
-            .problem
-            .map(|_| "It is not on this computer, so it is left out.".to_owned());
+        item.problem = stored.problem.map(|_| say!("several-missing"));
         item
     };
     let keys = item_keys(field.key, several).into_iter();
@@ -163,37 +162,39 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
         items: keys.zip(&several.among).map(item).collect(),
         selected,
         empty: match way {
-            Way::Shortlist => "Add the browsers that the picker shows.",
-            _ => "Every shown browser counts, until you add one.",
-        }
-        .to_owned(),
-        remove: Some("Remove".to_owned()),
+            Way::Shortlist => say!("several-none-shortlist"),
+            _ => say!("several-none"),
+        },
+        remove: Some(say!("remove")),
         reorder: Some(Reorder {
-            up: "Move Up".to_owned(),
-            down: "Move Down".to_owned(),
+            up: say!("move-up"),
+            down: say!("move-down"),
         }),
         buttons: Vec::new(),
     };
     let help = match way {
-        Way::Running => "The first one that has a window gets the link.",
-        Way::LastUsed => "The one that you used last gets the link.",
+        Way::Running => say!("several-running-help"),
+        Way::LastUsed => say!("several-last-used-help"),
         Way::Shortlist => {
-            "The picker shows only these. When one of them alone is on this computer, it opens \
-             the link at once."
+            say!("several-shortlist-help")
         }
     };
-    let mut among = Row::new(among_key(field.key), field.label, Control::Items(items));
-    among = among.help(help).words(&["order", "profile"]);
+    let mut among = Row::new(
+        among_key(field.key),
+        field.label.clone(),
+        Control::Items(items),
+    );
+    among = among.help(help).words(&say!("several-search"));
     if way == Way::Shortlist && several.among.is_empty() {
-        among = among.problem("A short list needs a browser.");
+        among = among.problem(say!("several-empty"));
     }
     let free = free(list, several);
-    let mut options = vec![Choice::new(NOTHING, "Choose…")];
+    let mut options = vec![Choice::new(NOTHING, say!("choose"))];
     options.extend(place::offered(&free));
     let chosen = Some(NOTHING.into());
     let mut add = Row::new(
         Key::from(field.key).part(ADD),
-        "Add a browser",
+        say!("several-add"),
         Control::Choice { options, chosen },
     );
     add.enabled = !free.is_empty();
@@ -205,13 +206,13 @@ fn otherwise(field: Field<'_>, way: Way, several: &Several, list: &[Listed], see
     let target = several.otherwise.as_deref();
     let (mut options, chosen) = place::choices(list, target, seen);
     let default = match field.is_primary {
-        true => "The first shown browser",
-        false => "The primary browser",
+        true => say!("several-otherwise-first"),
+        false => say!("several-otherwise-primary"),
     };
     options.insert(0, Choice::new(DEFAULT, default));
     let mut row = Row::new(
         Key::from(field.key).part(OTHERWISE),
-        "Otherwise",
+        say!("several-otherwise"),
         Control::Choice {
             options,
             chosen: chosen.or_else(|| Some(DEFAULT.into())),
@@ -219,11 +220,11 @@ fn otherwise(field: Field<'_>, way: Way, several: &Several, list: &[Listed], see
     );
     row.problem = target.and_then(|target| place::stored(target, seen).problem);
     row.help(match way {
-        Way::Running => "Opens the link when none of them has a window.",
-        Way::LastUsed => "Opens the link when you have used none of them since Viareto started.",
-        Way::Shortlist => "Opens the link when none of them is on this computer.",
+        Way::Running => say!("several-otherwise-running"),
+        Way::LastUsed => say!("several-otherwise-last-used"),
+        Way::Shortlist => say!("several-otherwise-shortlist"),
     })
-    .words(&["fallback", "else"])
+    .words(&say!("several-otherwise-search"))
 }
 
 /// What the user did in one of the rows.

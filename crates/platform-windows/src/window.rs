@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use viareto_ui_model::{
     Action, Button, ButtonLook, ButtonRole, Change, Content, Extent, Form, Frame, Key, Page,
-    Signal, Surface,
+    ShellProblem, Signal, Surface,
 };
 use windows_core::{IInspectable, Interface, Result};
 
@@ -141,7 +141,7 @@ pub fn show(frame: Frame) {
         .is_none_or(|old| old.frame.serial == frame.serial);
     let mut this = match old.map_or_else(|| Window::new(&frame), Ok) {
         Ok(this) => this,
-        Err(error) => return report(Signal::Failed(error.message())),
+        Err(error) => return report(Signal::Failed(ShellProblem::System(error.message()))),
     };
     let mut late = Late::new();
     failed(this.draw(frame, &mut late));
@@ -155,7 +155,7 @@ pub fn show(frame: Frame) {
     match opens {
         Ok(Some(opens)) => failed(begin(opens, surface, &window, &stage, &root)),
         Ok(None) => {}
-        Err(error) => report(Signal::Failed(error.message())),
+        Err(error) => report(Signal::Failed(ShellProblem::System(error.message()))),
     }
     for (key, typed) in late {
         act(surface, Action::Used(key, Change::Typed(typed)));

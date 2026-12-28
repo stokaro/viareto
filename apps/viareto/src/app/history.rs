@@ -5,6 +5,7 @@ use viareto_core::choice::{self, Choice};
 use viareto_core::feature::Platform;
 use viareto_core::history::{Entry as Kept, MOST};
 use viareto_core::ports::Calendar;
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{
@@ -49,7 +50,7 @@ pub enum Wish {
 
 enum Front {
     AskToClear,
-    Failed { title: &'static str, text: String },
+    Failed { title: String, text: String },
 }
 
 /// The window. The links come from the file, the newest first.
@@ -86,7 +87,7 @@ impl History {
         })
     }
 
-    pub fn fail(&mut self, title: &'static str, text: String) {
+    pub fn fail(&mut self, title: String, text: String) {
         self.front = Some(Front::Failed { title, text });
     }
 
@@ -134,10 +135,13 @@ impl History {
             }
         }
         let mut columns = vec![
-            Column::new("Time", Room::For("10:00 PM".to_owned())),
-            Column::new("Link", Room::Rest),
-            Column::new("From", Room::For("Microsoft Outlook".to_owned())),
-            Column::new("Opened in", Room::For("Google Chrome, Work".to_owned())),
+            Column::new(say!("column-time"), Room::For(say!("history-time-width"))),
+            Column::new(say!("column-link"), Room::Rest),
+            Column::new(say!("column-from"), Room::For(say!("history-source-width"))),
+            Column::new(
+                say!("column-opened-in"),
+                Room::For(say!("history-browser-width")),
+            ),
         ];
         // The column would be empty where Viareto does not see the app.
         if !is_built("rules.source-apps", platform) {
@@ -147,9 +151,9 @@ impl History {
         }
         let has_chosen = !self.chosen().is_empty();
         let table = Table {
-            title: "History".to_owned(),
+            title: say!("history-title"),
             key: LIST.into(),
-            label: "Opened links".to_owned(),
+            label: say!("history-list"),
             tools: vec![search(&self.search)],
             notes: self.note(settings).into_iter().collect(),
             columns,
@@ -157,34 +161,30 @@ impl History {
             selected: self.chosen().into_iter().map(line_key).collect(),
             removes: true,
             empty: if self.kept.is_empty() {
-                "No links yet."
+                say!("history-none")
             } else {
-                "No link has this text."
-            }
-            .to_owned(),
+                say!("history-none-found")
+            },
             follows: false,
             buttons: vec![
-                Button::new(CLEAR, "Clear History…")
+                Button::new(CLEAR, say!("history-clear"))
                     .role(ButtonRole::Destructive)
                     .enabled(!self.kept.is_empty()),
-                Button::new(COPY, "Copy Link").enabled(has_chosen),
-                Button::new(AGAIN, "Open Again").enabled(has_chosen),
+                Button::new(COPY, say!("copy-link")).enabled(has_chosen),
+                Button::new(AGAIN, say!("history-again")).enabled(has_chosen),
             ],
         };
         let dialog = self.front.as_ref().map(|front| match front {
             Front::AskToClear => Dialog::Alert(Alert {
-                title: match self.kept.len() {
-                    1 => "Remove the link from the history?".to_owned(),
-                    count => format!("Remove all {count} links from the history?"),
-                },
-                text: "This cannot be undone.".to_owned(),
+                title: say!("history-clear-title", count = self.kept.len()),
+                text: say!("no-undo"),
                 tone: Tone::Warning,
                 buttons: vec![
-                    Button::new(CLEAR_ALL, "Clear History").role(ButtonRole::Destructive),
-                    Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
+                    Button::new(CLEAR_ALL, say!("history-clear-now")).role(ButtonRole::Destructive),
+                    Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel),
                 ],
             }),
-            Front::Failed { title, text } => options::failure(title, text),
+            Front::Failed { title, text } => options::failure(title.clone(), text),
         });
         (Content::Table(table), dialog)
     }
@@ -192,22 +192,18 @@ impl History {
     /// Says that nothing is kept, with the button that changes it.
     fn note(&self, settings: &Settings) -> Option<Row> {
         (!settings.history.keep).then(|| {
-            let rest = if self.kept.is_empty() {
-                ""
-            } else {
-                " The links below are from before."
-            };
+            let mut text = vec![say!("history-off-text", count = MOST)];
+            if !self.kept.is_empty() {
+                text.push(say!("history-off-before"));
+            }
             Row::new(
                 "off",
-                "Viareto does not keep the links that it opens",
-                Control::Note {
-                    tone: Tone::Info,
-                    text: format!(
-                        "The history holds the last {MOST} links and never leaves this \
-                         computer.{rest}"
-                    ),
-                    buttons: vec![Button::new(KEEP, "Keep Links")],
-                },
+                say!("history-off"),
+                super::shell::note(
+                    Tone::Info,
+                    text.join(" "),
+                    vec![Button::new(KEEP, say!("history-keep"))],
+                ),
             )
         })
     }
@@ -276,10 +272,10 @@ impl History {
 pub fn search(text: &str) -> Row {
     Row::new(
         SEARCH,
-        "Search",
+        say!("search"),
         Control::Text(TextField {
             text: text.to_owned(),
-            example: "Search".to_owned(),
+            example: say!("search"),
             kind: TextKind::Search,
         }),
     )
@@ -300,10 +296,21 @@ fn line(kept: &Kept, choices: &[Choice], seen: &Seen, calendar: &dyn Calendar) -
     let time = calendar.time(kept.time(), false);
     let link = kept.link.as_str();
     let mut source = Cell::default();
-    let mut from = String::new();
+    let mut label = say!(
+        "history-line",
+        link = link,
+        browser = &kept.name,
+        time = &time
+    );
     if let Some(app) = &kept.source {
         source = Cell::new(&app.name).icon(place::app_icon(&app.id, seen));
-        from = format!(" from {}", app.name);
+        label = say!(
+            "history-line-from",
+            link = link,
+            app = &app.name,
+            browser = &kept.name,
+            time = &time
+        );
     }
     let mut destination = Cell::new(&kept.name);
     destination.icon = match &kept.target {
@@ -319,7 +326,7 @@ fn line(kept: &Kept, choices: &[Choice], seen: &Seen, calendar: &dyn Calendar) -
             .into()
     });
     Record {
-        label: format!("{link}{from}, opened in {} at {time}", kept.name),
+        label,
         cells: vec![
             Cell::new(time).tone(Tone::Secondary),
             Cell::new(link),
@@ -327,16 +334,16 @@ fn line(kept: &Kept, choices: &[Choice], seen: &Seen, calendar: &dyn Calendar) -
             destination,
         ],
         menu: vec![
-            Command::new(key.part(LINE_AGAIN), "Open Again").into(),
+            Command::new(key.part(LINE_AGAIN), say!("history-again")).into(),
             Entry::Submenu(Submenu {
-                label: "Open In".to_owned(),
+                label: say!("open-in"),
                 icon: None,
                 enabled: !choices.is_empty(),
                 entries: open.collect(),
             }),
-            Command::new(key.part(LINE_COPY), "Copy Link").into(),
+            Command::new(key.part(LINE_COPY), say!("copy-link")).into(),
             Entry::Separator,
-            Command::new(key.part(LINE_REMOVE), "Remove from History").into(),
+            Command::new(key.part(LINE_REMOVE), say!("history-remove")).into(),
         ],
         key,
     }

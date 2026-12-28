@@ -327,7 +327,9 @@ fn the_settings_take_effect_at_once() {
     bench.set("link-notices", Change::Chosen("rules".into()));
     // This is the moment when the system may ask the user.
     assert_eq!(bench.asked_for_notices, 1);
-    bench.signal(Signal::Notices(Err("They are turned off.".to_owned())));
+    bench.signal(Signal::Notices(Err(ShellProblem::System(
+        "They are turned off.".to_owned(),
+    ))));
     let row = bench.row("link-notices");
     assert_eq!(row.problem.as_deref(), Some("They are turned off."));
     bench.click(&["https://work.example/"]);

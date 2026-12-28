@@ -888,7 +888,15 @@ impl Field {
             (Input::Shortcut(_, recorder), Control::Shortcut(description)) => {
                 recorder.set(row, description);
             }
-            (Input::Note(line, sign, now), Control::Note { tone, buttons, .. }) => {
+            (
+                Input::Note(line, sign, now),
+                Control::Note {
+                    tone,
+                    spoken,
+                    buttons,
+                    ..
+                },
+            ) => {
                 line.set_subtitle(&row.note().unwrap_or_default());
                 let symbol = match tone {
                     Tone::Success => Symbol::Success,
@@ -904,7 +912,7 @@ impl Field {
                     _ => {}
                 }
                 images::set_tone(sign, *tone);
-                let spoken = tone.spoken().unwrap_or_default();
+                let spoken = spoken.as_deref().unwrap_or_default();
                 sign.update_property(&[gtk::accessible::Property::Label(spoken)]);
                 now.set(buttons);
             }

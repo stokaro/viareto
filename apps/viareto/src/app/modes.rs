@@ -78,7 +78,7 @@ impl Moment<'_> {
     }
 
     /// A time in the next days, such as "18:00" or "Monday 09:00".
-    fn time(self, end: SystemTime) -> String {
+    pub(super) fn time(self, end: SystemTime) -> String {
         let time = self.calendar.time(end, false);
         let (today, _) = shown(self.at, self.zone);
         let (day, _) = shown(end, self.zone);
@@ -86,7 +86,7 @@ impl Moment<'_> {
         if day == today && wait < Duration::from_secs(24 * 3600) {
             time
         } else {
-            format!("{} {time}", day.name())
+            say!("mode-day-time", day = weekday(day), time = time)
         }
     }
 }
@@ -111,11 +111,24 @@ fn has_schedule(settings: &Settings) -> bool {
 }
 
 /// Why it is this mode, and until when. `None` when there is nothing to say.
-fn reason(settings: &Settings, now: &InForce<'_>, moment: Moment<'_>) -> Option<String> {
+fn reason(
+    settings: &Settings,
+    now: &InForce<'_>,
+    moment: Moment<'_>,
+    in_settings: bool,
+) -> Option<String> {
     let until = now.mode.until.map(|end| moment.time(end));
     let next = || Some(settings.scheduled_mode(now.mode.until?, moment.zone));
     Some(match (now.mode.why, until) {
         (Why::Nothing, _) | (Why::Chosen, None) => return None,
+        (Why::Chosen, Some(until)) if in_settings => {
+            say!("mode-chosen", time = until, next = next()?)
+        }
+        (Why::Schedule, Some(until)) if in_settings => {
+            say!("mode-schedule-until", time = until, next = next()?)
+        }
+        (Why::Schedule, None) if in_settings => say!("mode-scheduled"),
+        (Why::Focus, _) if in_settings => say!("mode-focus"),
         (Why::Chosen, Some(until)) => say!("menu-mode-chosen", time = until, next = next()?),
         (Why::Schedule, Some(until)) => say!("menu-mode-schedule", time = until, next = next()?),
         (Why::Schedule, None) => say!("menu-mode-schedule-only"),
@@ -130,7 +143,7 @@ fn left(until: SystemTime, at: SystemTime) -> u64 {
 }
 
 /// The browser that opens links for a while, and until when.
-fn for_a_while(
+pub(super) fn for_a_while(
     settings: &Settings,
     seen: &Seen,
     moment: Moment<'_>,
@@ -177,7 +190,7 @@ pub fn entries(
         entry.checked(is_now).into()
     });
     let mut modes: Vec<Entry> = names.collect();
-    if let Some(reason) = reason(settings, now, moment) {
+    if let Some(reason) = reason(settings, now, moment, false) {
         modes.push(Entry::Separator);
         modes.push(Entry::Heading(reason));
     }
@@ -219,19 +232,6 @@ fn for_minutes(settings: &Settings, choices: &[Listed]) -> Vec<Entry> {
     each.collect()
 }
 
-/// What the name of the icon says beside "Viareto".
-pub fn label(settings: &Settings, seen: &Seen, now: &InForce<'_>, moment: Moment<'_>) -> String {
-    let mut label = String::new();
-    if !settings.modes.is_empty() {
-        label.push_str(&say!("menu-icon-mode", mode = short(&now.mode.name, 60)));
-    }
-    if let Some((name, until)) = for_a_while(settings, seen, moment) {
-        let time = moment.time(until);
-        label.push_str(&say!("menu-icon-while", browser = name, time = time));
-    }
-    label
-}
-
 /// What an entry of the menu means, or a control on the page.
 pub fn wish(key: &Key, choices: &[Listed]) -> Option<Wish> {
     match key.as_str() {
@@ -262,27 +262,25 @@ pub fn instead(settings: &Settings, seen: &Seen, moment: Moment<'_>) -> Option<S
     if let Some(for_now) = settings.for_now(moment.at) {
         let until = moment.time(from_millis(for_now.until));
         let name = phrase(&for_now.target, seen);
-        return Some(format!("Until {until} that is {name}."));
+        return Some(say!("mode-instead-until", time = until, browser = name));
     }
     if let Some(lent) = settings.lent() {
         let name = phrase(lent, seen);
-        return Some(format!("Until the Focus ends, that is {name}."));
+        return Some(say!("mode-instead-focus", browser = name));
     }
     let now = moment.in_force(settings);
     let own = settings.mode(&now.mode.id)?;
     let (mode, name) = (short(&own.name, 60), phrase(own.primary.as_ref()?, seen));
-    Some(format!(
-        "In the mode {mode}, which is in force now, that is {name}."
-    ))
+    Some(say!("mode-instead", mode = mode, browser = name))
 }
 
 /// A destination inside a sentence.
 fn phrase(target: &Target, seen: &Seen) -> String {
     if *target == Target::Prompt {
-        return "the picker".to_owned();
+        return say!("picker-phrase");
     }
     match target.several() {
-        Some((way, _)) => several::phrase(way).to_owned(),
+        Some((way, _)) => several::phrase(way),
         None => short(&place::stored(target, seen).name, 60),
     }
 }
@@ -291,13 +289,14 @@ fn phrase(target: &Target, seen: &Seen) -> String {
 pub fn notice(settings: &Settings, seen: &Seen, moment: Moment<'_>) -> Notice {
     let now = moment.in_force(settings);
     let text = match now.primary {
-        Some(Target::Prompt) => "Viareto asks about links without a rule.".to_owned(),
-        Some(target) => format!("Links without a rule open in {}.", phrase(target, seen)),
+        Some(Target::Prompt) => say!("mode-notice-asks"),
+        Some(target) => say!("mode-notice-opens", browser = phrase(target, seen)),
         None => String::new(),
     };
     Notice {
+        action: say!("notice-show"),
         key: NOW.into(),
-        title: format!("Mode: {}", short(&now.mode.name, 60)),
+        title: say!("menu-mode", mode = short(&now.mode.name, 60)),
         text,
         buttons: Vec::new(),
     }
@@ -331,43 +330,36 @@ pub fn describe(
     }
     let list = Row::new(
         LIST,
-        "Modes",
+        say!("modes"),
         Control::Items(Items {
             items: settings
                 .modes
                 .iter()
                 .map(|mode| line(mode, settings, seen, moment))
                 .collect(),
-            empty: "With modes such as Work and Personal, each has browsers of its own, and a \
-                    rule can be limited to some of them."
-                .to_owned(),
-            remove: Some("Delete".to_owned()),
+            empty: say!("modes-none"),
+            remove: Some(say!("delete")),
             reorder: Some(Reorder {
-                up: "Move Up".to_owned(),
-                down: "Move Down".to_owned(),
+                up: say!("move-up"),
+                down: say!("move-down"),
             }),
             buttons: vec![
-                Button::new(ADD, "Add…").icon(Icon::Symbol(Symbol::Add)),
-                Button::new(EDIT, "Edit…")
+                Button::new(ADD, say!("add-more")).icon(Icon::Symbol(Symbol::Add)),
+                Button::new(EDIT, say!("edit"))
                     .icon(Icon::Symbol(Symbol::Edit))
                     .enabled(selected.len() == 1),
             ],
             selected,
         }),
     )
-    .words(&["work", "personal", "schedule", "time", "profile", "focus"]);
-    let key = match platform {
-        Platform::Macos => "Option",
-        Platform::Windows | Platform::Linux => "Alt",
-    };
-    let section = Section::new(vec![list]).title("Modes");
+    .words(&say!("modes-search"));
+    let section = Section::new(vec![list]).title(say!("modes"));
     sections.push(match settings.modes.len() {
         0 => section,
-        _ => section.note(format!(
-            "The mode {DEFAULT_NAME} is always there and has the browsers of the page Browsers. \
-             When the times of two modes overlap, the upper one counts. Drag a mode to change \
-             the order, or press {key} and an arrow key."
-        )),
+        _ => section.note(match platform {
+            Platform::Macos => say!("modes-note-option", mode = DEFAULT_NAME),
+            Platform::Windows | Platform::Linux => say!("modes-note-alt", mode = DEFAULT_NAME),
+        }),
     });
     sections
 }
@@ -380,15 +372,15 @@ fn in_force(settings: &Settings, moment: Moment<'_>) -> Section {
         options: options.collect(),
         chosen: Some(Key::from(NOW).part(&now.mode.id)),
     };
-    let row = Row::new(NOW, "Mode in force", control).words(&["switch", "active", "current"]);
-    let mut rows = vec![match reason(settings, &now, moment) {
-        Some(reason) => row.help(format!("{reason}.")),
+    let row = Row::new(NOW, say!("mode-now"), control).words(&say!("mode-now-search"));
+    let mut rows = vec![match reason(settings, &now, moment, true) {
+        Some(reason) => row.help(reason),
         None => row,
     }];
     if has_schedule(settings) && matches!(now.mode.why, Why::Chosen | Why::Focus) {
-        let button = Button::new(FOLLOW, "Follow the Schedule");
+        let button = Button::new(FOLLOW, say!("menu-mode-follow"));
         let control = Control::Buttons(vec![button]);
-        rows.push(Row::new("mode-schedule", "Schedule", control));
+        rows.push(Row::new("mode-schedule", say!("mode-schedule"), control));
     }
     Section::new(rows)
 }
@@ -408,7 +400,7 @@ fn line(mode: &Mode, settings: &Settings, seen: &Seen, moment: Moment<'_>) -> It
     }
     parts.extend(mode.schedule.iter().map(|period| words(period, moment)));
     item.detail = (!parts.is_empty()).then(|| parts.join(" · "));
-    item.menu = vec![Command::new(key.part(EDIT_ONE), "Edit…").into()];
+    item.menu = vec![Command::new(key.part(EDIT_ONE), say!("edit")).into()];
     item
 }
 
@@ -416,7 +408,12 @@ fn line(mode: &Mode, settings: &Settings, seen: &Seen, moment: Moment<'_>) -> It
 fn words(period: &Period, moment: Moment<'_>) -> String {
     let time = |time: TimeOfDay| written(time, moment);
     let (from, to) = (time(period.from), time(period.to));
-    format!("{}, {from} to {to}", days(&period.days))
+    say!(
+        "mode-period",
+        days = days(&period.days),
+        from = from,
+        to = to
+    )
 }
 
 /// A time of day the way the user writes it. The calendar writes only real
@@ -448,14 +445,14 @@ const WORK_DAYS: [Weekday; 5] = [
 const WEEKEND: [Weekday; 2] = [Weekday::Saturday, Weekday::Sunday];
 
 /// The days that are usual together, with the key of the choice.
-const USUAL: [(&str, &str, &[Weekday]); 3] = [
-    ("work-days", "Monday to Friday", &WORK_DAYS),
-    ("weekend", "Saturday and Sunday", &WEEKEND),
-    ("every-day", "Every day", &Weekday::ALL),
+const USUAL: [(&str, super::Label, &[Weekday]); 3] = [
+    ("work-days", || say!("days-work"), &WORK_DAYS),
+    ("weekend", || say!("days-weekend"), &WEEKEND),
+    ("every-day", || say!("days-all"), &Weekday::ALL),
 ];
 const SOME_DAYS: &str = "some-days";
 
-fn usual(days: &[Weekday]) -> Option<(&'static str, &'static str)> {
+fn usual(days: &[Weekday]) -> Option<(&'static str, String)> {
     let has_all = |all: &[Weekday]| {
         Weekday::ALL
             .iter()
@@ -463,19 +460,34 @@ fn usual(days: &[Weekday]) -> Option<(&'static str, &'static str)> {
     };
     let mut usual = USUAL.into_iter();
     let (key, name, _) = usual.find(|(_, _, all)| has_all(all))?;
-    Some((key, name))
+    Some((key, name()))
+}
+
+/// Weekday::name stays the stable key of a switch.
+fn weekday(day: Weekday) -> String {
+    match day {
+        Weekday::Monday => say!("day-monday"),
+        Weekday::Tuesday => say!("day-tuesday"),
+        Weekday::Wednesday => say!("day-wednesday"),
+        Weekday::Thursday => say!("day-thursday"),
+        Weekday::Friday => say!("day-friday"),
+        Weekday::Saturday => say!("day-saturday"),
+        Weekday::Sunday => say!("day-sunday"),
+    }
 }
 
 fn days(days: &[Weekday]) -> String {
     if let Some((_, name)) = usual(days) {
-        return name.to_owned();
+        return name;
     }
     let names = Weekday::ALL.into_iter().filter(|day| days.contains(day));
-    let names: Vec<&str> = names.map(Weekday::name).collect();
+    let names: Vec<String> = names.map(weekday).collect();
     match names.as_slice() {
-        [] => "Never".to_owned(),
-        [name] => (*name).to_owned(),
-        [names @ .., last] => format!("{} and {last}", names.join(", ")),
+        [] => say!("days-never"),
+        [name] => name.clone(),
+        [names @ .., last] => {
+            [names.join(&say!("list-comma")).as_str(), last.as_str()].join(&say!("list-and"))
+        }
     }
 }
 
@@ -555,33 +567,34 @@ impl Gone {
 
     pub fn alert(&self, settings: &Settings) -> Alert {
         let names = self.ids.iter().filter_map(|id| settings.mode_name(id));
-        let names: Vec<String> = names.map(|name| format!("“{}”", short(name, 60))).collect();
-        let (what, them) = match self.ids.len() {
-            1 => ("mode", "this mode"),
-            _ => ("modes", "these modes"),
+        let names: Vec<String> = names.map(|name| short(name, 60)).collect();
+        let title = match names.as_slice() {
+            [one] => say!("mode-delete-title", mode = one),
+            all => {
+                let quoted: Vec<String> = all
+                    .iter()
+                    .map(|name| say!("mode-delete-name", mode = name))
+                    .collect();
+                say!(
+                    "mode-delete-title-many",
+                    modes = quoted.join(&say!("list-and"))
+                )
+            }
         };
-        let (count, keep, delete) = match self.rules {
-            1 => (
-                "1 rule applies".to_owned(),
-                "Keep the Rule",
-                "Delete It Too",
-            ),
-            count => (
-                format!("{count} rules apply"),
-                "Keep the Rules",
-                "Delete Them Too",
-            ),
+        let text = match names.len() {
+            1 => say!("mode-delete-text", count = self.rules),
+            _ => say!("mode-delete-text-many", count = self.rules),
         };
+        let keep = say!("mode-delete-keep", count = self.rules);
+        let delete = say!("mode-delete-too", count = self.rules);
         Alert {
-            title: format!("Delete the {what} {}?", names.join(" and ")),
-            text: format!(
-                "{count} only in {them}. What you keep applies in every mode afterwards."
-            ),
+            title,
+            text,
             tone: Tone::Warning,
             buttons: vec![
                 Button::new(KEEP_RULES, keep).role(ButtonRole::Default),
                 Button::new(DELETE_RULES, delete).role(ButtonRole::Destructive),
-                Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
+                Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel),
             ],
         }
     }
@@ -622,72 +635,72 @@ impl Draft {
         self.mode.primary.iter().chain(&self.mode.alternative)
     }
 
-    fn name_problem(&self, settings: &Settings) -> Option<&'static str> {
+    fn name_problem(&self, settings: &Settings) -> Option<String> {
         let name = self.mode.name.trim();
         if name.is_empty() {
-            return self.tried.then_some("The mode needs a name.");
+            return self.tried.then(|| say!("mode-name-missing"));
         }
         let same = settings.mode_named(name);
         same.filter(|id| *id != self.mode.id)
-            .map(|_| "Another mode has this name.")
+            .map(|_| say!("mode-name-taken"))
     }
 
     pub fn sheet(&self, settings: &Settings, seen: &Seen) -> Sheet {
         let list = choice::all(settings, &seen.browsers);
         let mut name = Row::new(
             NAME,
-            "Name",
+            say!("name"),
             Control::Text(TextField {
                 text: self.mode.name.clone(),
-                example: "Work".to_owned(),
+                example: say!("mode-name-example"),
                 kind: TextKind::Line,
             }),
         );
-        name.problem = self.name_problem(settings).map(str::to_owned);
+        name.problem = self.name_problem(settings);
         let mut rows = vec![name];
-        let help = "Opens every link that no rule handles.";
-        rows.extend(self.browser(0, "Primary browser", help, &list, seen));
+        let help = say!("primary-help");
+        rows.extend(self.browser(0, say!("primary-browser"), help, &list, seen));
         if seen.keys_unknown.is_none() {
-            let help = "Opens the link while you hold the key for it.";
-            rows.extend(self.browser(1, "Alternative browser", help, &list, seen));
+            let help = say!("mode-alternative-help");
+            rows.extend(self.browser(1, say!("alternative-browser"), help, &list, seen));
         }
         let mut sections = vec![Section::new(rows)];
         let periods = self.mode.schedule.iter().zip(&self.single_days);
         sections.extend(periods.enumerate().map(|(at, (period, single))| {
             let section = self.period(at, period, *single);
             match at {
-                0 => section.title("Schedule"),
+                0 => section.title(say!("mode-schedule")),
                 _ => section,
             }
         }));
-        let add = Button::new(ADD_PERIOD, "Add a Time").icon(Icon::Symbol(Symbol::Add));
+        let add = Button::new(ADD_PERIOD, say!("mode-time-add")).icon(Icon::Symbol(Symbol::Add));
         let add = Row::new(
             "mode-schedule-add",
             match self.mode.schedule.is_empty() {
-                true => "Schedule",
-                false => "Another time",
+                true => say!("mode-schedule"),
+                false => say!("mode-time-more"),
             },
             Control::Buttons(vec![add]),
         )
-        .help("At these times the mode is in force by itself, unless you switch to another one.");
+        .help(say!("mode-schedule-help"));
         let mut last = vec![add];
         if seen.has_focus_sessions {
             let control = Control::Switch(self.mode.focus_session);
             last.push(
-                Row::new(FOCUS_SESSION, "Use it during a focus session", control)
-                    .help("A focus session of Windows, from the Clock app or the calendar."),
+                Row::new(FOCUS_SESSION, say!("mode-focus-session"), control)
+                    .help(say!("mode-focus-session-help")),
             );
         }
         sections.push(Section::new(last));
         Sheet {
             title: match self.mode.id.is_empty() {
-                true => "New Mode".to_owned(),
-                false => "Edit Mode".to_owned(),
+                true => say!("mode-new"),
+                false => say!("mode-edit"),
             },
             sections,
             buttons: vec![
-                Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
-                Button::new(SAVE, "Save").role(ButtonRole::Default),
+                Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel),
+                Button::new(SAVE, say!("save")).role(ButtonRole::Default),
             ],
         }
     }
@@ -709,14 +722,14 @@ impl Draft {
     fn browser(
         &self,
         which: usize,
-        label: &str,
-        help: &str,
+        label: String,
+        help: String,
         list: &[Listed],
         seen: &Seen,
     ) -> Vec<Row> {
         let target = self.target(which);
         let (mut options, chosen) = several::choices(list, target, seen);
-        let same = format!("As in the mode {DEFAULT_NAME}");
+        let same = say!("mode-same", mode = DEFAULT_NAME);
         options.insert(0, Choice::new(SAME, same));
         let control = Control::Choice {
             options,
@@ -745,37 +758,41 @@ impl Draft {
         };
         let mut options: Vec<Choice> = USUAL
             .iter()
-            .map(|(key, name, _)| Choice::new(*key, *name))
+            .map(|(key, name, _)| Choice::new(*key, name()))
             .collect();
-        options.push(Choice::new(SOME_DAYS, "Some days"));
+        options.push(Choice::new(SOME_DAYS, say!("days-some")));
         let mut row = Row::new(
             own.part(DAYS),
-            "Days",
+            say!("days"),
             Control::Choice {
                 options,
                 chosen: Some(chosen.into()),
             },
         );
         if self.tried && period.days.is_empty() {
-            row = row.problem("Choose a day.");
+            row = row.problem(say!("days-missing"));
         }
         let mut rows = vec![row];
         if chosen == SOME_DAYS {
             rows.extend(Weekday::ALL.map(|day| {
                 let control = Control::Switch(period.days.contains(&day));
-                Row::new(own.part(DAY).part(day.name()), day.name(), control)
+                Row::new(own.part(DAY).part(day.name()), weekday(day), control)
             }));
         }
         let from = Control::Time(time(period.from));
-        rows.push(Row::new(own.part(FROM), "From", from));
-        let to = Row::new(own.part(TO), "To", Control::Time(time(period.to)));
+        rows.push(Row::new(own.part(FROM), say!("time-from"), from));
+        let to = Row::new(
+            own.part(TO),
+            say!("time-to"),
+            Control::Time(time(period.to)),
+        );
         rows.push(match period.to > period.from {
             true => to,
-            false => to.help("On the next day."),
+            false => to.help(say!("time-next-day")),
         });
-        let button = Button::new(own.part(REMOVE), "Remove");
+        let button = Button::new(own.part(REMOVE), say!("remove"));
         let control = Control::Buttons(vec![button]);
-        rows.push(Row::new(own.part("this"), "This time", control));
+        rows.push(Row::new(own.part("this"), say!("mode-time-this"), control));
         Section::new(rows)
     }
 
@@ -874,16 +891,16 @@ impl Draft {
 
 /// The two destinations of a mode: the key of the choice, and the name of the
 /// list below it.
-const FIELDS: [(&str, &str); 2] = [
-    (PRIMARY, "Primary browsers"),
-    (ALTERNATIVE, "Alternative browsers"),
+const FIELDS: [(&str, super::Label); 2] = [
+    (PRIMARY, || say!("primary-browsers")),
+    (ALTERNATIVE, || say!("alternative-browsers")),
 ];
 
 fn field(which: usize, target: &Target) -> several::Field<'_> {
     let (key, label) = FIELDS[which];
     several::Field {
         key,
-        label,
+        label: label(),
         target,
         is_primary: which == 0,
     }
@@ -921,7 +938,7 @@ pub fn only_in(ids: &[String], own: &[Mode]) -> Option<String> {
     let names = std::iter::once((DEFAULT, DEFAULT_NAME)).chain(own);
     let names = names.filter(|(id, _)| ids.iter().any(|one| one == id));
     let names: Vec<String> = names.map(|(_, name)| short(name, 40)).collect();
-    (!names.is_empty()).then(|| names.join(", "))
+    (!names.is_empty()).then(|| names.join(&say!("list-comma")))
 }
 
 /// The rows of the rule editor. Without a mode of the user there are none.
@@ -940,8 +957,8 @@ pub fn limits(ids: &[String], settings: &Settings) -> Option<Section> {
         // A rule for no mode at all would be one that is off.
         row.enabled(count > 1 || !is_on(id))
     });
-    let section = Section::new(rows.collect()).title("Modes");
-    Some(section.note("The rule applies only in the modes that are on."))
+    let section = Section::new(rows.collect()).title(say!("modes"));
+    Some(section.note(say!("rule-modes-note")))
 }
 
 const LIMIT: &str = "in-mode";

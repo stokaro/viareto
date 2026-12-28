@@ -216,13 +216,22 @@ pub fn describe(
         }
         (TrayIcon::Filled, _) => Icon::Viareto("tray-filled".into()),
     };
-    let mut label = PRODUCT_NAME.to_owned() + &modes::label(settings, seen, &now, moment);
-    if is_lost {
-        label.push_str(&say!("menu-icon-lost"));
-    }
-    if shows_waiting {
-        label.push_str(&say!("menu-icon-waiting", count = waiting.len()));
-    }
+    let temporary = modes::for_a_while(settings, seen, moment);
+    let has_temporary = temporary.is_some();
+    let (browser, time) = temporary
+        .map(|(name, until)| (name, moment.time(until)))
+        .unwrap_or_default();
+    let label = say!(
+        "menu-icon",
+        app = PRODUCT_NAME,
+        modes = !settings.modes.is_empty(),
+        mode = place::short(&now.mode.name, 60),
+        temporary = has_temporary,
+        browser = browser,
+        time = time,
+        lost = is_lost,
+        count = if shows_waiting { waiting.len() } else { 0 },
+    );
     Tray {
         icon,
         is_marked: is_lost,

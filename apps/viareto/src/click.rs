@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use viareto_core::history;
 use viareto_core::ports::{HeldKeys as _, Ports, ProcessClock, SourceApps as _};
 use viareto_core::rules::file;
+use viareto_core::say;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_core::trial;
 use viareto_script::Scripts;
@@ -56,10 +57,7 @@ pub fn settle(click: &Click, sent: Sent) -> Outcome {
         Sent::NoResident => open(click),
         Sent::Refused(why) => {
             let mut outcome = open(click);
-            outcome.messages.insert(
-                0,
-                format!("the running Viareto did not take the link: {why}"),
-            );
+            outcome.messages.insert(0, say!("start-missed", why = why));
             outcome
         }
     }
@@ -78,7 +76,7 @@ pub fn stay(report: fn(&[String])) -> String {
                 }
             })
             .to_string(),
-        Ok(None) => "another Viareto is running".to_owned(),
+        Ok(None) => say!("start-another"),
         Err(error) => error.to_string(),
     }
 }
@@ -98,7 +96,7 @@ pub fn system(_: Option<String>) -> System {
 fn open(click: &Click) -> Outcome {
     let mut messages = Vec::new();
     let Some(platform) = viareto_system::host() else {
-        messages.push("this system is not supported".to_owned());
+        messages.push(say!("start-unsupported"));
         return Outcome {
             messages,
             is_complete: false,
@@ -125,9 +123,7 @@ fn open(click: &Click) -> Outcome {
         .cloned()
         .partition(|text| file::path_of(text).is_some());
     for file in &rules {
-        messages.push(format!(
-            "no window can show the rules in {file}; add them with viareto-cli rules import"
-        ));
+        messages.push(say!("start-rules", file = file));
     }
     trial::take(&mut texts, &click.source, &Surroundings::standard());
     let arrival = Arrival {
@@ -153,7 +149,7 @@ fn open(click: &Click) -> Outcome {
         let kept = FileStore::standard()
             .and_then(|store| history::add(&store, SystemTime::now(), &routed.opened));
         if let Err(error) = kept {
-            messages.push(format!("the history was not written: {error}"));
+            messages.push(say!("start-history", error = error.to_string()));
         }
     }
     Outcome {
@@ -170,7 +166,7 @@ fn settings(messages: &mut Vec<String>) -> Settings {
             file.settings().clone()
         }
         Err(error) => {
-            messages.push(format!("the settings cannot be read: {error}"));
+            messages.push(say!("start-settings", error = error.to_string()));
             Settings::default()
         }
     }

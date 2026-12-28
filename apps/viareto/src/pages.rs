@@ -11,6 +11,7 @@ use viareto_core::link::Link;
 use viareto_core::ports::{HeldKeys as _, Launcher, NotOpened, Place, PortError};
 use viareto_core::request::{Channel, Force, Source, SourceApp};
 use viareto_core::target::{AppId, OpenOptions, ProfileId};
+use viareto_core::{say, text};
 use viareto_system::System;
 use viareto_system::handover::{Asker, Question};
 
@@ -64,9 +65,9 @@ impl Pages {
 
     /// Answers one question. `inbox` takes a link that the rules decide about.
     pub fn answer(&self, question: Question, asker: &Asker, inbox: &Sender<Message>) {
-        let failed = |why: &str| {
+        let failed = |why: fn() -> String| {
             asker.say(&Reply::Failed {
-                why: why.to_owned(),
+                why: text::english(why),
             });
         };
         let (text, install, container, is_arrival) = match &question.ask {
@@ -78,14 +79,14 @@ impl Pages {
             } => (link, install, *container, false),
             Ask::Arrived { link, install } => (link, install, None, true),
             Ask::Sites | Ask::Container { .. } | Ask::Opened { .. } => {
-                return failed("viareto-cli answers this itself");
+                return failed(|| say!("page-local"));
             }
         };
         let Some(link) = Link::parse(text).ok().filter(Link::is_web) else {
-            return failed("this is no link to a page");
+            return failed(|| say!("page-no-link"));
         };
         let Source::Known(browser) = &question.source else {
-            return failed("the browser that asks is not known");
+            return failed(|| say!("page-no-browser"));
         };
         let stay = Reply::Stay {
             link: link.to_string(),
@@ -108,7 +109,7 @@ impl Pages {
         );
         let arrival = arrival(&link, browser, held);
         if inbox.send(Message::Arrived(arrival)).is_err() {
-            return failed("Viareto is ending");
+            return failed(|| say!("page-ending"));
         }
         let verdict = match verdict.recv_timeout(A_MOMENT.min(left)) {
             Err(RecvTimeoutError::Timeout) => {

@@ -122,7 +122,7 @@ fn keys_that_are_not_free_are_refused_with_the_reason() {
     bench.taken = vec![
         (keys("Space"), Taken::BySystem),
         (keys("KeyA"), Taken::ByApp),
-        (keys("KeyB"), Taken::Otherwise("error -50".to_owned())),
+        (keys("KeyB"), Taken::Status(-50)),
     ];
     bench.signal(Signal::Reopened);
     for (shortcut, reason) in [

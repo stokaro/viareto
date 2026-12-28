@@ -156,6 +156,7 @@ fn report_sheet() -> Sheet {
                 "report-note",
                 "Nothing is sent",
                 Control::Note {
+                    spoken: None,
                     text: "Read the report, copy it, and paste it into your message or issue."
                         .into(),
                     tone: Tone::Info,
@@ -878,13 +879,14 @@ fn general() -> Page {
                 "not-default",
                 "Viareto is not the default browser",
                 Control::Note {
+                    spoken: Some("Warning".into()),
                     tone: Tone::Warning,
                     text: "Links do not reach it until you change that.".into(),
                     buttons: vec![Button::new("become-default", "Make Default…")],
                 },
             )]),
             Section::new(vec![
-                switch("start-at-login", "Start at login", true).words(&["autostart", "boot"]),
+                switch("start-at-login", "Start at login", true).words("autostart, boot"),
                 switch("tray-visible", "Show the icon in the menu bar", true)
                     .help("Start Viareto again to see the icon for a few seconds."),
                 choice("tray-style", "Icon", options(&styles), "fork"),
@@ -1022,6 +1024,7 @@ fn browsers() -> Page {
                 "profiles-hidden",
                 "The profiles of Chrome cannot be read",
                 Control::Note {
+                    spoken: None,
                     tone: Tone::Info,
                     text: "The system protects the data of other apps.".into(),
                     buttons: vec![Button::new("allow-profiles", "Allow…")],
@@ -1288,6 +1291,12 @@ fn diagnostics() -> Page {
             key,
             label,
             Control::Note {
+                spoken: match tone {
+                    Tone::Success => Some("OK".into()),
+                    Tone::Warning => Some("Warning".into()),
+                    Tone::Error => Some("Problem".into()),
+                    _ => None,
+                },
                 tone,
                 text,
                 buttons,
@@ -1369,6 +1378,7 @@ fn advanced() -> Page {
                 "several-computers",
                 "Settings for several computers",
                 Control::Note {
+                    spoken: None,
                     tone: Tone::Plain,
                     text: "Your settings and rules are in /home/me/Sync.".into(),
                     buttons: vec![Button::new("leave-folder", "Stop Using the Folder")],
@@ -1492,6 +1502,7 @@ fn rule_editor() -> Form {
                     "web-app",
                     "Reader Example is an app made from a web page",
                     Control::Note {
+                        spoken: Some("Warning".into()),
                         tone: Tone::Warning,
                         text: "It only takes links of its own site.".into(),
                         buttons: Vec::new(),
@@ -1538,6 +1549,7 @@ fn rule_editor() -> Form {
                     "hidden",
                     "“Documents” comes first",
                     Control::Note {
+                        spoken: Some("Warning".into()),
                         tone: Tone::Warning,
                         text: "It matches the same links, so this rule does not get them.".into(),
                         buttons: vec![Button::new("move-above", "Move Above It")],
@@ -1566,6 +1578,7 @@ fn rule_editor() -> Form {
                     "source-unsure",
                     "Terminals are not always recognized",
                     Control::Note {
+                        spoken: None,
                         tone: Tone::Info,
                         text: "The system reports another app for them.".into(),
                         buttons: Vec::new(),
@@ -1868,6 +1881,7 @@ fn log() -> Table {
             "log-note",
             "The log is only kept while this window is open",
             Control::Note {
+                spoken: None,
                 tone: Tone::Info,
                 text: "Nothing is written to a file.".into(),
                 buttons: vec![Button::new("log-note-close", "Got It")],
@@ -1898,6 +1912,7 @@ fn welcome() -> Form {
                 "default",
                 "Make Viareto the default browser",
                 Control::Note {
+                    spoken: None,
                     tone: Tone::Info,
                     text: "Your system sends it every link then, and your rules decide where it opens.".into(),
                     buttons: vec![Button::new("become-default", "Make Default…")],
@@ -1909,6 +1924,7 @@ fn welcome() -> Form {
                     "inside-browsers",
                     "Links inside a browser stay there",
                     Control::Note {
+                        spoken: None,
                         tone: Tone::Plain,
                         text: "Use the browser extension, or copy the link and open it from the menu.".into(),
                         buttons: vec![

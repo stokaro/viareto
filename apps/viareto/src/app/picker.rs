@@ -14,6 +14,7 @@ use viareto_core::memory::Memory;
 use viareto_core::ports::{Calendar, Place};
 use viareto_core::route::Question;
 use viareto_core::rules::{host_for_rule, opened_by_rule};
+use viareto_core::say;
 use viareto_core::settings::{IconSize, Layout as Arrangement, Settings};
 use viareto_core::target::{OpenOptions, Target};
 use viareto_core::waiting::{List, Waiting as Kept};
@@ -69,17 +70,19 @@ impl Progress {
 
 /// The link in the text of the field, or why it cannot be opened.
 pub fn read(text: &str) -> Result<Link, String> {
-    const START: &str = "Begin with https://";
+    fn start() -> String {
+        say!("link-start")
+    }
     let link = Link::parse(text).map_err(|error| match error {
-        LinkError::Empty => "Type a link".to_owned(),
-        LinkError::NotALink(_) if !text.contains("://") => START.to_owned(),
-        LinkError::NotALink(_) => "This is not a link".to_owned(),
-        LinkError::RefusedScheme(scheme) => format!("Viareto does not open {scheme}: links"),
+        LinkError::Empty => say!("link-missing"),
+        LinkError::NotALink(_) if !text.contains("://") => start(),
+        LinkError::NotALink(_) => say!("link-wrong"),
+        LinkError::RefusedScheme(scheme) => say!("link-scheme", scheme = scheme),
     })?;
     // `example.com:8080` has the form of a link with a scheme.
     match link.url().scheme() {
-        scheme if scheme.contains('.') || scheme == "localhost" => Err(START.to_owned()),
-        _ if link.is_own() => Err("This is a command for Viareto and not a link".to_owned()),
+        scheme if scheme.contains('.') || scheme == "localhost" => Err(start()),
+        _ if link.is_own() => Err(say!("link-command")),
         _ => Ok(link),
     }
 }
@@ -88,9 +91,9 @@ pub fn read(text: &str) -> Result<Link, String> {
 fn sign(link: &Link) -> Option<Sign> {
     let (symbol, text) = match link.url().scheme() {
         "https" => return None,
-        "http" => (Symbol::Warning, "Not encrypted"),
-        "file" => (Symbol::Info, "On this computer"),
-        _ => (Symbol::Info, "Not a web page"),
+        "http" => (Symbol::Warning, say!("link-http")),
+        "file" => (Symbol::Info, say!("link-file")),
+        _ => (Symbol::Info, say!("link-other")),
     };
     Some(Sign {
         symbol,
@@ -165,7 +168,7 @@ fn entry(
             browser,
             profile: Some(_),
         } => Some(browser.name.clone()),
-        Place::Private { .. } => Some("Private window".to_owned()),
+        Place::Private { .. } => Some(say!("private-window")),
         Place::Browser { .. } | Place::App { .. } => None,
     };
     let badge = place::chosen_badge(&choice.place, settings);
@@ -173,14 +176,14 @@ fn entry(
     if let Place::Browser { browser, .. } = &choice.place {
         if browser.capabilities.new_window {
             menu.push(
-                Command::new(key.part(NEW_WINDOW), "Open in New Window")
+                Command::new(key.part(NEW_WINDOW), say!("picker-new-window"))
                     .icon(Icon::Symbol(Symbol::NewWindow))
                     .into(),
             );
         }
         if browser.capabilities.private_window {
             menu.push(
-                Command::new(key.part(PRIVATE), "Open in Private Window")
+                Command::new(key.part(PRIVATE), say!("picker-private"))
                     .icon(Icon::Symbol(Symbol::PrivateWindow))
                     .into(),
             );
@@ -197,9 +200,9 @@ fn entry(
         let target = choice.place.target();
         let exists = opened_by_rule.is_some_and(|there| there.is_same(&target));
         let label = if exists {
-            format!("A Rule Already Opens {host} Here")
+            say!("picker-rule-same", host = host)
         } else {
-            format!("Always Open {host} Here")
+            say!("picker-rule", host = host)
         };
         menu.push(Command::new(key.part(RULE), label).enabled(!exists).into());
     }
@@ -223,9 +226,8 @@ fn entry(
 /// title of the window, so the site is not in it when the user hides the link.
 fn question_for(host: Option<&str>, count: usize) -> String {
     match (host, count) {
-        (Some(host), _) => format!("Choose a browser for {host}"),
-        (None, 0 | 1) => "Choose a browser for the link".into(),
-        (None, _) => format!("Choose a browser for {count} links"),
+        (Some(host), _) => say!("picker-question-host", host = host),
+        (None, _) => say!("picker-question", count = count.max(1)),
     }
 }
 
@@ -239,31 +241,25 @@ pub fn origin(link: &Kept, calendar: &dyn Calendar) -> String {
     }
     words.push(calendar.time(link.came, false));
     if link.decision.link.url().scheme() == "http" {
-        words.push("not encrypted".to_owned());
+        words.push(say!("link-http-phrase"));
     }
     if link.times > 1 {
-        words.push(format!("{} times", link.times));
+        words.push(say!("picker-times", count = link.times));
     }
     if let Some(place) = &link.open_in {
-        words.push(format!("open in {place}"));
+        words.push(say!("link-open-in", place = place));
     }
-    words.join(", ")
+    words.join(&say!("list-comma"))
 }
 
 /// "1 link", "5 links".
 pub fn links(count: usize) -> String {
-    match count {
-        1 => "1 link".to_owned(),
-        _ => format!("{count} links"),
-    }
+    say!("links-count", count = count)
 }
 
 /// How many links wait.
 pub fn count(all: usize) -> String {
-    match all {
-        1 => "A link is waiting".to_owned(),
-        all => format!("{all} links are waiting"),
-    }
+    say!("links-waiting", count = all)
 }
 
 /// The list of the links, for more than one.
@@ -283,9 +279,8 @@ fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<W
         detail: origin(link, calendar),
     });
     let discard = match checked {
-        0 => "Discard".to_owned(),
-        1 => "Discard 1 Link".to_owned(),
-        _ => format!("Discard {checked} Links"),
+        0 => say!("discard"),
+        _ => say!("discard-links", count = checked),
     };
     let discard_keys = match platform {
         Platform::Macos => KeyName::Backspace,
@@ -306,7 +301,7 @@ fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<W
             },
         },
         buttons: vec![
-            Button::new(EACH, "Choose for Each…"),
+            Button::new(EACH, say!("picker-each")),
             Button::new(DISCARD, discard)
                 .enabled(checked > 0)
                 .shortcut(Shortcut::new(&[main_modifier(platform)], discard_keys)),
@@ -329,13 +324,15 @@ pub fn checked(key: &Key) -> Option<Checked> {
 }
 
 /// What the picker says while the keyboard is in another window.
-const QUIET: &str = "Click here to use the keys";
+fn quiet() -> String {
+    say!("picker-quiet")
+}
 
 /// What the window says about the entries that are left.
 fn found(left: usize, all: usize) -> String {
     match left {
-        0 => "Nothing found".to_owned(),
-        _ => format!("{left} of {all} found"),
+        0 => say!("picker-found-none"),
+        _ => say!("picker-found", left = left, all = all),
     }
 }
 
@@ -345,9 +342,14 @@ pub fn found_aloud(picker: &Picker) -> String {
     let (left, all) = (picker.entries.len(), picker.room());
     match picker.entries.get(picker.start()) {
         Some(first) if left < all => {
-            format!("{}, Return opens {}", found(left, all), first.label)
+            say!(
+                "picker-found-return",
+                count = left,
+                all = all,
+                first = &first.label
+            )
         }
-        Some(first) => format!("{all} to choose from, Return opens {}", first.label),
+        Some(first) => say!("picker-choose-return", all = all, first = &first.label),
         None => found(left, all),
     }
 }
@@ -355,8 +357,8 @@ pub fn found_aloud(picker: &Picker) -> String {
 /// What a rule does with the site already.
 fn rule_in_words(question: &Question, target: &Target) -> String {
     match target {
-        Target::Prompt => "A rule asks about it every time".to_owned(),
-        target => format!("A rule opens it in {}", name_of(question, target)),
+        Target::Prompt => say!("picker-rule-asks"),
+        target => say!("picker-rule-opens", browser = name_of(question, target)),
     }
 }
 
@@ -429,29 +431,31 @@ pub fn describe(
     // Something else has the focus than usual, so the window says why.
     let last = last.filter(|last| usual.is_some_and(|usual| usual.place != last.place));
     let note = match (&waiting, count, list.put_away()) {
-        (Some(_), 0, _) => Some("Check the links to open".to_owned()),
-        (Some(waiting), _, _) if count < waiting.links.len() => {
-            Some(format!("Opens {count} of {} links", waiting.links.len()))
-        }
-        (Some(_), _, _) => Some(format!("Opens all {count} links")),
+        (Some(_), 0, _) => Some(say!("picker-check")),
+        (Some(waiting), _, _) if count < waiting.links.len() => Some(say!(
+            "picker-opens-some",
+            count = count,
+            all = waiting.links.len()
+        )),
+        (Some(_), _, _) => Some(say!("picker-opens-all", count = count)),
         (None, _, more) => match list.asked().find_map(|link| link.open_in.as_ref()) {
-            Some(place) => Some(format!("It also stays open in {place}")),
-            None if more > 0 => Some(format!("{} more in the menu", links(more))),
-            None => last.map(|last| format!("You chose {} here last time", last.name)),
+            Some(place) => Some(say!("picker-stays", place = place)),
+            None if more > 0 => Some(say!("picker-more-in-menu", count = more)),
+            None => last.map(|last| say!("picker-last", browser = &last.name)),
         },
     };
     let mut held = vec![Held {
         modifier: main_modifier(platform),
-        label: "Opens in the background".into(),
+        label: say!("picker-background"),
     }];
     if let Some(host) = host {
         held.push(Held {
             modifier: Modifier::Shift,
-            label: format!("Always opens {host} there"),
+            label: say!("picker-always", host = host),
         });
     }
     let is_fine = problem.is_none();
-    let icon = |key: &str, label: &str, symbol: Symbol| {
+    let icon = |key: &str, label: String, symbol: Symbol| {
         Button::new(key, label)
             .icon(Icon::Symbol(symbol))
             .look(ButtonLook::Icon)
@@ -466,8 +470,8 @@ pub fn describe(
     let mut actions = Vec::new();
     if waiting.is_none() {
         let words = match text {
-            Some(_) => "Undo the Changes",
-            None => "Edit Link",
+            Some(_) => say!("picker-undo"),
+            None => say!("picker-edit"),
         };
         let edit = icon(EDIT, words, Symbol::Edit).shortcut(with_main('l'));
         actions.push(PickerAction {
@@ -476,8 +480,8 @@ pub fn describe(
         });
         let is_long = link.is_some_and(|link| !code::fits(link));
         let words = match is_long {
-            true => "Too Long for a QR Code",
-            false => "Show as QR Code",
+            true => say!("picker-code-long"),
+            false => say!("picker-code"),
         };
         let keys = [main_modifier(platform), Modifier::Shift];
         let show = icon(CODE, words, Symbol::QrCode)
@@ -488,13 +492,17 @@ pub fn describe(
             ..action(show)
         });
     }
-    let words = if count > 1 { "Copy Links" } else { "Copy Link" };
+    let words = if count > 1 {
+        say!("copy-links")
+    } else {
+        say!("copy-link")
+    };
     let copy = icon(COPY, words, Symbol::Copy).shortcut(with_main('c'));
     actions.push(action(copy));
     if platform != Platform::Linux {
         actions.push(PickerAction {
             share: Some(texts.clone()),
-            ..action(icon(SHARE, "Share…", Symbol::Share))
+            ..action(icon(SHARE, say!("share"), Symbol::Share))
         });
     }
     Picker {
@@ -505,21 +513,21 @@ pub fn describe(
         sign: link.and_then(sign),
         edit: text.map(|text| Edit {
             key: LINK.into(),
-            label: "Link".into(),
+            label: say!("column-link"),
             text: text.to_owned(),
             problem: problem.cloned(),
             cancel: EDIT.into(),
         }),
         waiting,
         note: note.map(|text| (Tone::Secondary, text)),
-        quiet: (!progress.is_awaited).then(|| QUIET.to_owned()),
+        quiet: (!progress.is_awaited).then(quiet),
         layout: match settings.picker.layout {
             Arrangement::Row => Layout::Row,
             Arrangement::List => Layout::List,
         },
         filter: Some(Filter {
             key: FILTER.into(),
-            label: "Find a browser".into(),
+            label: say!("picker-search"),
             text: progress.text.clone(),
             stays: settings.picker.layout == Arrangement::List,
             all: question.choices.len(),
@@ -536,7 +544,7 @@ pub fn describe(
         always: site.map(|site| Always {
             check: Check {
                 key: ALWAYS.into(),
-                label: format!("Always use my choice for {}", site.host),
+                label: say!("picker-remember", host = site.host),
                 on: Some(progress.always),
             },
             detail: site
@@ -636,7 +644,7 @@ pub fn name_of(question: &Question, target: &Target) -> String {
                 _ => None,
             })
     {
-        return format!("{name} (private window)");
+        return say!("name-private", name = name);
     }
     target.label()
 }

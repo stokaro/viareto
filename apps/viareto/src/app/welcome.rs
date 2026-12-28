@@ -6,9 +6,7 @@ use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::say;
 use viareto_core::settings::Settings;
-use viareto_ui_model::{
-    Button, ButtonRole, Content, Control, Dialog, Form, Page, Row, Section, Tone,
-};
+use viareto_ui_model::{Button, ButtonRole, Content, Dialog, Form, Page, Row, Section, Tone};
 
 use super::managed;
 use super::options;
@@ -30,11 +28,7 @@ pub fn describe(
         Row::new(
             key,
             label,
-            Control::Note {
-                tone: Tone::Plain,
-                text,
-                buttons: Vec::new(),
-            },
+            super::shell::note(Tone::Plain, text, Vec::new()),
         )
     };
     let mut inside = match platform {
@@ -87,6 +81,6 @@ pub fn describe(
     };
     (
         Content::Form(form),
-        failed.map(|text| options::failure(options::NOT_SAVED, text)),
+        failed.map(|text| options::failure(options::not_saved(), text)),
     )
 }

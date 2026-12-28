@@ -6,6 +6,7 @@ use viareto_core::ports::TitleAccess;
 use viareto_core::request::{Channel, Key as HeldKey, Keys};
 use viareto_core::rules::review::{Check, Finding, Local, Never};
 use viareto_core::rules::{About, Join, Matcher, MatcherKind, RuleProblem};
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_core::target::Extra;
 use viareto_ui_model::{Choice, Control, Item, Key, Row, TextField, TextKind, Tone};
@@ -166,13 +167,13 @@ impl Doubts<'_> {
         });
         let mut words = problems.filter_map(|problem| match problem {
             RuleProblem::NoValue { matcher } if *matcher == index && self.tried => {
-                Some("Type a value, or remove the condition.".to_owned())
+                Some(say!("condition-empty"))
             }
             RuleProblem::BadValue { matcher, why, .. } if *matcher == index => {
                 Some(sentence(&short(why, 160)))
             }
             RuleProblem::UnknownMatcher { matcher, .. } if *matcher == index => {
-                Some("This version does not know this kind of condition.".to_owned())
+                Some(say!("condition-unknown"))
             }
             _ => None,
         });
@@ -292,11 +293,7 @@ impl Condition {
 
     /// The line at this place of the list.
     pub fn item(&self, index: usize, doubts: &Doubts<'_>, here: Here<'_>) -> Item {
-        let what = if doubts.in_exceptions {
-            "exception"
-        } else {
-            "condition"
-        };
+        let is_exception = doubts.in_exceptions;
         let number = index + 1;
         let key = self.key();
         let kinds = MatcherKind::KNOWN.iter();
@@ -315,16 +312,28 @@ impl Condition {
         };
         let kind = Row::new(
             key.part(KIND),
-            format!("Kind of {what} {number}"),
+            match is_exception {
+                true => say!("exception-kind", number = number),
+                false => say!("condition-kind", number = number),
+            },
             Control::Choice {
                 options,
                 chosen: Some(chosen.into()),
             },
         );
-        let label = format!("Value of {what} {number}");
+        let label = match is_exception {
+            true => say!("exception-value", number = number),
+            false => say!("condition-value", number = number),
+        };
         let mut value = Row::new(key.part(VALUE), label, self.value(here));
         value.problem = doubts.about(index);
-        let mut item = Item::new(key, sentence_case(&format!("{what} {number}")));
+        let mut item = Item::new(
+            key,
+            match is_exception {
+                true => say!("exception-number", number = number),
+                false => say!("condition-number", number = number),
+            },
+        );
         item.rows = vec![kind, value];
         item
     }
@@ -333,7 +342,7 @@ impl Condition {
         if !self.fixed.is_empty() {
             let names = self.fixed.iter().map(|value| here.name(&self.kind, value));
             return Control::Value {
-                text: names.collect::<Vec<_>>().join(" or "),
+                text: names.collect::<Vec<_>>().join(&say!("condition-or")),
                 tone: Tone::Plain,
                 code: false,
             };
@@ -351,12 +360,6 @@ impl Condition {
     }
 }
 
-fn sentence_case(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
-}
-
 /// What the kinds of these conditions mean, a line for each.
 pub fn explain(conditions: &[Condition], here: Here<'_>) -> Vec<String> {
     let used = MatcherKind::KNOWN.iter().filter(|kind| {
@@ -366,123 +369,121 @@ pub fn explain(conditions: &[Condition], here: Here<'_>) -> Vec<String> {
     used.map(|kind| match kind {
         MatcherKind::Keys => {
             let key = key_name(here.local.taken, here.platform);
-            format!(
-                "Held keys: these keys and no others are down during the click. {key} is not in \
-                 the list, because it opens the alternative browser."
-            )
+            say!("condition-means-keys", key = key)
         }
-        kind => format!("{}: {}", kind_name(kind), meaning(kind)),
+        kind => say!(
+            "condition-means",
+            kind = kind_name(kind),
+            text = meaning(kind)
+        ),
     })
     .collect()
 }
 
-pub const fn join_name(join: &Join) -> &'static str {
+pub fn join_name(join: &Join) -> String {
     match join {
-        Join::Each => "One of each kind",
-        Join::All => "All of them",
-        Join::Any => "Any of them",
-        Join::Unknown(_) => "Set by another version",
+        Join::Each => say!("join-each"),
+        Join::All => say!("join-all"),
+        Join::Any => say!("join-any"),
+        Join::Unknown(_) => say!("join-unknown"),
     }
 }
 
 pub fn keys_name(keys: Keys, platform: Platform) -> String {
-    let names: Vec<&str> = keys.iter().map(|key| key_name(key, platform)).collect();
+    let names: Vec<String> = keys.iter().map(|key| key_name(key, platform)).collect();
     if names.is_empty() {
-        return "No key".to_owned();
+        return say!("keys-none");
     }
     names.join(" + ")
 }
 
-pub const fn way_name(way: Channel) -> &'static str {
+pub fn way_name(way: Channel) -> String {
     match way {
-        Channel::Click => "A click in an app",
-        Channel::File => "A file",
-        Channel::Handoff => "Handoff",
-        Channel::Airdrop => "AirDrop",
-        Channel::Share => "The share menu",
-        Channel::Services => "The Services menu",
-        Channel::Clipboard => "The clipboard",
-        Channel::Extension => "The browser extension",
-        Channel::Page => "A link on a page",
-        Channel::UrlScheme => "A viareto: link",
-        Channel::Automation => "An automation",
-        Channel::CommandLine => "The command line",
+        Channel::Click => say!("way-click"),
+        Channel::File => say!("way-file"),
+        Channel::Handoff => say!("way-handoff"),
+        Channel::Airdrop => say!("way-airdrop"),
+        Channel::Share => say!("way-share"),
+        Channel::Services => say!("way-services"),
+        Channel::Clipboard => say!("way-clipboard"),
+        Channel::Extension => say!("way-extension"),
+        Channel::Page => say!("way-page"),
+        Channel::UrlScheme => say!("way-scheme"),
+        Channel::Automation => say!("way-automation"),
+        Channel::CommandLine => say!("way-command"),
     }
 }
 
-fn kind_name(kind: &MatcherKind) -> &str {
+fn kind_name(kind: &MatcherKind) -> String {
     match kind {
-        MatcherKind::Domain => "Domain",
-        MatcherKind::Hostname => "Exact host",
-        MatcherKind::Site => "Site in any country",
-        MatcherKind::Prefix => "Start of the link",
-        MatcherKind::Contains => "Text in the link",
-        MatcherKind::Parameter => "Parameter",
-        MatcherKind::Regex => "Regular expression",
-        MatcherKind::Keys => "Held keys",
-        MatcherKind::Channel => "Way it came",
-        MatcherKind::WindowTitle => "Window title",
-        MatcherKind::Unknown(kind) => kind,
+        MatcherKind::Domain => say!("condition-domain"),
+        MatcherKind::Hostname => say!("condition-hostname"),
+        MatcherKind::Site => say!("condition-site"),
+        MatcherKind::Prefix => say!("condition-prefix"),
+        MatcherKind::Contains => say!("condition-contains"),
+        MatcherKind::Parameter => say!("condition-parameter"),
+        MatcherKind::Regex => say!("condition-regex"),
+        MatcherKind::Keys => say!("condition-keys"),
+        MatcherKind::Channel => say!("condition-channel"),
+        MatcherKind::WindowTitle => say!("condition-title"),
+        MatcherKind::Unknown(kind) => kind.clone(),
     }
 }
 
-const fn example(kind: &MatcherKind) -> &'static str {
+fn example(kind: &MatcherKind) -> String {
     match kind {
-        MatcherKind::Domain => "example.com, example.org",
-        MatcherKind::Hostname => "www.example.com",
-        MatcherKind::Site => "youtube, google",
-        MatcherKind::Prefix => "example.com/docs/",
-        MatcherKind::Contains => "/issues/",
-        MatcherKind::Parameter => "account=work",
-        MatcherKind::Regex => r"example\.com/\d+",
-        MatcherKind::WindowTitle => "Team Acme",
-        MatcherKind::Keys | MatcherKind::Channel | MatcherKind::Unknown(_) => "",
+        MatcherKind::Domain => say!("condition-domain-example"),
+        MatcherKind::Hostname => "www.example.com".to_owned(),
+        MatcherKind::Site => say!("condition-site-example"),
+        MatcherKind::Prefix => "example.com/docs/".to_owned(),
+        MatcherKind::Contains => "/issues/".to_owned(),
+        MatcherKind::Parameter => "account=work".to_owned(),
+        MatcherKind::Regex => r"example\.com/\d+".to_owned(),
+        MatcherKind::WindowTitle => say!("condition-title-example"),
+        MatcherKind::Keys | MatcherKind::Channel | MatcherKind::Unknown(_) => String::new(),
     }
 }
 
-const fn meaning(kind: &MatcherKind) -> &'static str {
+fn meaning(kind: &MatcherKind) -> String {
     match kind {
         MatcherKind::Domain => {
-            "example.com matches the site and everything below it, such as docs.example.com. \
-             Put a comma between several domains."
+            say!("condition-domain-means")
         }
-        MatcherKind::Hostname => "example.com matches this host, but not docs.example.com.",
+        MatcherKind::Hostname => say!("condition-hostname-means"),
         MatcherKind::Prefix => {
-            "example.com/docs/ matches every page below it. Leave out https:// and www."
+            say!("condition-prefix-means")
         }
-        MatcherKind::Contains => "/issues/ matches anywhere in the link.",
+        MatcherKind::Contains => say!("condition-contains-means"),
         MatcherKind::Site => {
-            "youtube matches youtube.com, www.youtube.co.uk and m.youtube.de, but not \
-             youtube.example.com. Put a comma between several names."
+            say!("condition-site-means")
         }
         MatcherKind::Parameter => {
-            "account=work matches a link with ?account=work, wherever the parameter stands. \
-             account alone matches any value, and * stands for any text, as in account=work-*."
+            say!("condition-parameter-means")
         }
         MatcherKind::Regex => {
-            r"example\.com/\d+ matches a page with a number. Upper and lower case differ, unless the expression starts with (?i)."
+            say!("condition-regex-means", example = r"example\.com/\d+")
         }
-        MatcherKind::Channel => "a click in an app, or another way to Viareto.",
+        MatcherKind::Channel => say!("condition-channel-means"),
         MatcherKind::WindowTitle => {
-            "Team Acme matches anywhere in the title of the window that the link was clicked in."
+            say!("condition-title-means")
         }
-        MatcherKind::Keys | MatcherKind::Unknown(_) => "",
+        MatcherKind::Keys | MatcherKind::Unknown(_) => String::new(),
     }
 }
 
-/// What fitted, before the value.
-pub const fn hit_words(kind: &MatcherKind) -> &'static str {
+/// Which value made the rule match.
+pub fn hit(kind: &MatcherKind, value: &str) -> String {
     match kind {
-        MatcherKind::Domain => "the domain",
-        MatcherKind::Hostname => "the host",
-        MatcherKind::Site => "the site",
-        MatcherKind::Prefix => "the start",
-        MatcherKind::Contains => "the text",
-        MatcherKind::Parameter => "the parameter",
-        MatcherKind::Regex => "the expression",
-        MatcherKind::Keys => "the held keys:",
-        MatcherKind::Channel => "the way it came:",
-        MatcherKind::WindowTitle => "the window title",
-        MatcherKind::Unknown(_) => "",
+        MatcherKind::Domain => say!("rule-hit-domain", value = value),
+        MatcherKind::Hostname => say!("rule-hit-hostname", value = value),
+        MatcherKind::Site => say!("rule-hit-site", value = value),
+        MatcherKind::Prefix => say!("rule-hit-prefix", value = value),
+        MatcherKind::Contains => say!("rule-hit-contains", value = value),
+        MatcherKind::Parameter => say!("rule-hit-parameter", value = value),
+        MatcherKind::Regex => say!("rule-hit-regex", value = value),
+        MatcherKind::Keys => say!("rule-hit-keys", value = value),
+        MatcherKind::Channel => say!("rule-hit-channel", value = value),
+        MatcherKind::WindowTitle => say!("rule-hit-title", value = value),
+        MatcherKind::Unknown(_) => say!("rule-hit-unknown", value = value),
     }
 }

@@ -16,12 +16,9 @@ use objc2_user_notifications::{
     UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter,
     UNUserNotificationCenterDelegate,
 };
-use viareto_ui_model::{Key, Notice, Signal};
+use viareto_ui_model::{Key, Notice, ShellProblem, Signal};
 
 use super::{is_hidden, on_main, report, text, with};
-
-const REFUSED: &str = "macOS does not show the notices of Viareto. You can allow them in System \
-                       Settings, under Notifications.";
 
 define_class!(
     // SAFETY: NSObject has no rules for subclasses, and the class has no
@@ -98,10 +95,7 @@ pub fn listen(_: MainThreadMarker) {
 fn ask_and(then: impl Fn(&UNUserNotificationCenter) + Send + 'static) {
     let Some(center) = center() else {
         if !is_hidden() {
-            report(Signal::Notices(Err(
-                "macOS shows notices of an app bundle only. This program runs without one."
-                    .to_owned(),
-            )));
+            report(Signal::Notices(Err(ShellProblem::NoticesNeedBundle)));
         }
         return;
     };
@@ -115,7 +109,7 @@ fn ask_and(then: impl Fn(&UNUserNotificationCenter) + Send + 'static) {
             if let Some(error) = error {
                 eprintln!("viareto: no notices: {error}");
             }
-            Err(REFUSED.to_owned())
+            Err(ShellProblem::MacNoticesOff)
         };
         if result.is_ok() {
             then(&UNUserNotificationCenter::currentNotificationCenter());

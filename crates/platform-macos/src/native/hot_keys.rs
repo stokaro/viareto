@@ -223,7 +223,7 @@ fn take(shortcut: &Shortcut, number: u32, mtm: MainThreadMarker) -> Result<Optio
         };
     }
     let Some(code) = keyboard::code(shortcut.key).map(u32::from) else {
-        return Err(Taken::Otherwise("macOS has no number for the key".into()));
+        return Err(Taken::NoKeyCode);
     };
     let modifiers = HELD
         .iter()
@@ -258,7 +258,7 @@ fn take(shortcut: &Shortcut, number: u32, mtm: MainThreadMarker) -> Result<Optio
     match (status, NonNull::new(registered)) {
         (0, Some(registered)) => Ok(Some(HotKey(registered))),
         (EXISTS, _) => Err(Taken::ByApp),
-        _ => Err(Taken::Otherwise(format!("error {status}"))),
+        _ => Err(Taken::Status(status)),
     }
 }
 

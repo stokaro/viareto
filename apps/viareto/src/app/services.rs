@@ -3,6 +3,7 @@
 use viareto_core::choice::{self, Choice as Listed};
 use viareto_core::feature::Platform;
 use viareto_core::ports::{App, Place};
+use viareto_core::say;
 use viareto_core::services::{Refused, SERVICES, Service};
 use viareto_core::settings::{Settings, Use};
 use viareto_core::target::{AppId, Target, Workspaces};
@@ -56,20 +57,18 @@ pub fn describe(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Sec
     }
     let groups = [
         (
-            "Installed Apps",
-            "Links to meetings, chats, documents and the like open in the app of the service. \
-             Your own rules can come first.",
+            say!("services-installed"),
+            say!("services-installed-note"),
             installed,
         ),
         (
-            "Services Without an App",
-            "Viareto knows no desktop app that takes links of these services. You can still \
-             choose where they open.",
+            say!("services-without"),
+            say!("services-without-note"),
             without,
         ),
         (
-            "Apps That Are Not Installed",
-            "The links open like any other until the app is installed.",
+            say!("services-missing"),
+            say!("services-missing-note"),
             missing,
         ),
     ];
@@ -90,17 +89,15 @@ fn about_workspaces(app: &App) -> (Option<String>, Option<String>) {
         .collect();
     let help = match (&app.workspaces, &names[..]) {
         (Workspaces::Unknown(why), _) => {
-            let problem = format!(
-                "Links with the name of a workspace open in the browser, because {}.",
-                Refused::Unknown(*why)
-            );
+            let why = Refused::Unknown(*why).to_string();
+            let problem = say!("service-workspaces-unknown", why = why);
             return (None, Some(problem));
         }
-        (_, []) => "The app is not signed in to a workspace. The links open in the browser.".into(),
-        (_, names) => format!(
-            "Signed in to {}. Links of other workspaces open in the browser.",
-            names.join(", ")
-        ),
+        (_, []) => say!("service-signed-out"),
+        (_, names) => {
+            let names = names.join(&say!("list-comma"));
+            say!("service-workspaces", workspaces = names)
+        }
     };
     (Some(help), None)
 }
@@ -132,10 +129,10 @@ fn row(service: &Service, settings: &Settings, seen: &Seen, platform: Platform) 
     } else if has_app {
         options.push(Choice::new(
             OWN,
-            format!("{} (not installed)", service.name),
+            say!("target-missing", name = service.name),
         ));
     }
-    options.push(Choice::new(OFF, "Like any other link"));
+    options.push(Choice::new(OFF, say!("service-off")));
 
     let used = settings.apps.get(service.key).unwrap_or(&Use::App);
     let is_own = |target: &Target| match (target, own) {
@@ -164,7 +161,7 @@ fn row(service: &Service, settings: &Settings, seen: &Seen, platform: Platform) 
         if service.has_workspaces() {
             (row.help, row.problem) = about_workspaces(app);
         } else if service.has_web_only_links() {
-            row = row.help("The app cannot open every link. The others open in the browser.");
+            row = row.help(say!("service-some"));
         }
     }
     row

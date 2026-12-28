@@ -88,11 +88,11 @@ struct Ear {
 }
 
 impl Ear {
-    fn new() -> Result<Ear, String> {
+    fn new() -> Result<Ear, Taken> {
         let display = gtk::gdk::Display::default().and_then(|display| x11::name(&display));
-        let display = display.ok_or("this is no X server")?;
+        let display = display.ok_or(Taken::NoXServer)?;
         let (connection, screen) =
-            x11rb::connect(Some(&display)).map_err(|error| error.to_string())?;
+            x11rb::connect(Some(&display)).map_err(|error| Taken::Otherwise(error.to_string()))?;
         let root = connection.setup().roots[screen].root;
         // The connection stays until the program ends.
         let socket = connection.stream().as_raw_fd();
@@ -189,10 +189,9 @@ impl Shortcuts {
     }
 
     fn take(&mut self, shortcut: &Shortcut) -> Result<Grab, Taken> {
-        let missing = "the keyboard does not have this key";
-        let grab = Grab::of(shortcut).ok_or_else(|| Taken::Otherwise(missing.to_owned()))?;
+        let grab = Grab::of(shortcut).ok_or(Taken::NoKey)?;
         if self.ear.is_none() {
-            self.ear = Some(Ear::new().map_err(Taken::Otherwise)?);
+            self.ear = Some(Ear::new()?);
         }
         let ear = self.ear.as_ref().expect("it was made above");
         match ear.take(grab) {

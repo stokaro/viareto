@@ -3,6 +3,7 @@
 
 use viareto_core::checks::{Check, Finding, Fix, Verdict};
 use viareto_core::feature::Platform;
+use viareto_core::say;
 use viareto_ui_model::{Button, Control, Key, Row, Section, Tone};
 
 use super::registration::{self, Attempt};
@@ -99,10 +100,9 @@ impl Diagnostics {
 
     fn summary(&self) -> String {
         match (self.findings.is_some(), self.problems().count()) {
-            (false, _) => "Looking…".to_owned(),
-            (true, 0) => "No problem was found".to_owned(),
-            (true, 1) => "One problem was found".to_owned(),
-            (true, count) => format!("{count} problems were found"),
+            (false, _) => say!("checks-looking"),
+            (true, 0) => say!("checks-fine"),
+            (true, count) => say!("checks-found", count = count),
         }
     }
 
@@ -111,19 +111,17 @@ impl Diagnostics {
         let summary = Row::new(
             "summary",
             self.summary(),
-            Control::Note {
-                tone: match (&self.findings, has_problem) {
+            super::shell::note(
+                match (&self.findings, has_problem) {
                     (None, _) => Tone::Plain,
                     (Some(_), false) => Tone::Success,
                     (Some(_), true) => Tone::Warning,
                 },
-                text: "Viareto looks at everything that a link needs on its way. It changes \
-                       nothing and opens no browser."
-                    .to_owned(),
-                buttons: vec![Button::new(CHECK_AGAIN, "Check Again")],
-            },
+                say!("checks-text"),
+                vec![Button::new(CHECK_AGAIN, say!("checks-again"))],
+            ),
         )
-        .words(&["diagnose", "problem", "help", "check"]);
+        .words(&say!("checks-search"));
         let mut first = vec![summary];
         for finding in self.problems() {
             first.push(row(finding));
@@ -140,37 +138,28 @@ impl Diagnostics {
             .collect();
         let mut sections = vec![Section::new(first), Section::new(vec![self.test_link()])];
         if !others.is_empty() {
-            sections.push(Section::new(others).title("Other Checks"));
+            sections.push(Section::new(others).title(say!("checks-others")));
         }
         sections
     }
 
     fn test_link(&self) -> Row {
-        let send = Button::new(SEND_TEST_LINK, "Send Test Link");
+        let send = Button::new(SEND_TEST_LINK, say!("test-link"));
         let (tone, text, fix) = match &self.test {
-            Test::None => (
-                Tone::Secondary,
-                "Opens a link the way other apps do, and tells you whether it comes to Viareto. \
-                 No browser opens.",
-                None,
-            ),
-            Test::Running => (Tone::Secondary, "The link is on its way…", None),
-            Test::Done(finding) => (
-                tone(finding.verdict),
-                finding.text.as_str(),
-                button(finding),
-            ),
+            Test::None => (Tone::Secondary, say!("test-link-text"), None),
+            Test::Running => (Tone::Secondary, say!("test-link-waits"), None),
+            Test::Done(finding) => (tone(finding.verdict), finding.text.clone(), button(finding)),
         };
         Row::new(
             Check::TestLink.key(),
             Check::TestLink.name(),
-            Control::Note {
+            super::shell::note(
                 tone,
-                text: text.to_owned(),
-                buttons: fix.into_iter().chain([send]).collect(),
-            },
+                text.to_owned(),
+                fix.into_iter().chain([send]).collect(),
+            ),
         )
-        .words(&["try", "receive", "arrive"])
+        .words(&say!("test-link-search"))
     }
 }
 
@@ -192,16 +181,19 @@ fn second_step(rows: &mut Vec<Row>, attempt: &Attempt, platform: Platform) {
             tone: Tone::Plain,
             code: true,
         };
-        rows.push(Row::new("fix-command", "Command", control).words(&["terminal"]));
+        rows.push(
+            Row::new("fix-command", say!("default-command"), control)
+                .words(&say!("command-search")),
+        );
     }
 }
 
 fn row(finding: &Finding) -> Row {
-    let control = Control::Note {
-        tone: tone(finding.verdict),
-        text: finding.text.clone(),
-        buttons: button(finding).into_iter().collect(),
-    };
+    let control = super::shell::note(
+        tone(finding.verdict),
+        finding.text.clone(),
+        button(finding).into_iter().collect(),
+    );
     Row::new(
         Key::from("check").part(finding.check.key()),
         finding.check.name(),
@@ -224,14 +216,14 @@ fn fix_key(check: Check) -> Key {
 
 fn button(finding: &Finding) -> Option<Button> {
     let label = match finding.fix? {
-        Fix::MakeDefault => "Make Default…",
-        Fix::StartAtLogin => "Start at Login",
-        Fix::OpenPermissions => "Open System Settings",
-        Fix::AllowMenus => "Allow…",
-        Fix::AllowTitles => "Allow…",
-        Fix::ChooseBrowser => "Choose a Browser…",
-        Fix::ShowRules => "Show Rules",
-        Fix::ClipboardOptions => "Show Options",
+        Fix::MakeDefault => say!("default-make"),
+        Fix::StartAtLogin => say!("fix-login"),
+        Fix::OpenPermissions => say!("open-system-settings"),
+        Fix::AllowMenus => say!("allow"),
+        Fix::AllowTitles => say!("allow"),
+        Fix::ChooseBrowser => say!("fix-browser"),
+        Fix::ShowRules => say!("fix-rules"),
+        Fix::ClipboardOptions => say!("fix-options"),
     };
     Some(Button::new(fix_key(finding.check), label))
 }
