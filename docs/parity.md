@@ -2,7 +2,7 @@
 
 Generated from `crates/core/src/catalog.rs` by `cargo xtask parity-sync`. Do not edit it by hand.
 
-Each row is one behavior of the [reference application](reference/velja.md). "Planned" links the issue that owns the work and names the platform mechanism; a cell without a mechanism is done by the shared core. "Built" means it works on that platform. "Not available" means the platform offers nothing to build the feature on, with the reason. What Viareto does [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.
+Each row is one behavior of the [reference application](reference/velja.md). "Planned" links the issue that owns the work and names the platform mechanism; a cell without a mechanism is done by the shared core. "Built" means it works on that platform. "Not available" explains which platform capability or [edition](decisions/editions.md) the feature would require. What Viareto does [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.
 
 The Linux column covers both [installed shells](decisions/linux-packages.md). They share the link handler and the [interface model](interface.md). A desktop can limit what a shell can do. The cells name those limits and where GTK and Plasma use different controls.
 
@@ -10,7 +10,7 @@ The Linux column covers both [installed shells](decisions/linux-packages.md). Th
 | --- | ---: | ---: | ---: |
 | macOS | 67 | 4 | 0 |
 | Windows | 62 | 4 | 5 |
-| Linux | 63 | 3 | 5 |
+| Linux | 63 | 2 | 6 |
 
 ## Routing links
 
@@ -144,9 +144,9 @@ The Linux column covers both [installed shells](decisions/linux-packages.md). Th
 
 | Feature | Reference behavior | macOS | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Signed and notarized disk image; the Mac App Store | Built: Installer for one user, and an archive | Built: deb and rpm packages, and an archive |
-| Try before buying<br>`distribution.trial` | The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version. | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) | Planned ([#47](https://github.com/stokaro/viareto/issues/47)) |
-| Stay up to date<br>`distribution.updates` | The store version updates through the store. The trial does not update itself. | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Store updates, and an updater for the direct download | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): An updater for the installer | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Package repositories, and the portable format's own update |
+| Install like any other app<br>`distribution.packages` | Sold in the Mac App Store, with a trial as a direct download. | Planned ([#40](https://github.com/stokaro/viareto/issues/40)): Mac App Store. A universal disk image is available for development | Built: Installer for one user and an archive. The Microsoft Store edition is planned | Built: Free deb and rpm packages and portable archives for GTK and Plasma |
+| Try before buying<br>`distribution.trial` | The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version. | Planned ([#47](https://github.com/stokaro/viareto/issues/47)): Mac App Store free mode with a one-time purchase | Planned ([#47](https://github.com/stokaro/viareto/issues/47)): Microsoft Store free mode with a one-time purchase | Not available: Linux is free. There is no paid edition to try |
+| Stay up to date<br>`distribution.updates` | The store version updates through the store. The trial does not update itself. | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Mac App Store updates | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Microsoft Store updates. Updates for the installer depend on the distribution decision | Planned ([#46](https://github.com/stokaro/viareto/issues/46)): Package repositories and the update path for portable archives |
 
 ## Beyond the reference
 

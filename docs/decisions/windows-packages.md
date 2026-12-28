@@ -1,6 +1,6 @@
 # Decision: an MSI for one user and an archive for Windows
 
-Status: decided on 24 December 2026 for [#41](https://github.com/stokaro/viareto/issues/41). The technology is the one that the owner chose for ArcForge on 9 December 2026. A signature and an edition for the Microsoft Store wait for [#3](https://github.com/stokaro/viareto/issues/3).
+Status: decided on 24 December 2026 for [#41](https://github.com/stokaro/viareto/issues/41). The technology is the one that the owner chose for ArcForge on 9 December 2026. The [Microsoft Store edition](editions.md) is planned. The signature and distribution of the installer and archive outside the store remain open in [#3](https://github.com/stokaro/viareto/issues/3).
 
 ## Decision
 

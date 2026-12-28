@@ -23,7 +23,9 @@ Starting stricter is the reversible choice. Code published under MIT stays under
 
 - The Windows and macOS packages contain code under both licenses, and both texts ship in them: `LICENSE` and `licenses/PolyForm-Strict-1.0.0.txt`. `NOTICE` says which folders are under which.
 - `viareto-cli` and the Linux packages contain Viareto code under MIT only.
-- PolyForm Strict allows no commercial use and no sharing of copies. A paid edition needs terms of its own for its buyers. Those terms and the editions themselves are decided in [#3](https://github.com/stokaro/viareto/issues/3).
+- PolyForm Strict allows no commercial use and no sharing of copies. A paid edition needs terms of its own for its buyers. The terms for buyers remain open in [#3](https://github.com/stokaro/viareto/issues/3).
+
+The [store editions and the free Linux distribution](editions.md) have a price model. The licenses of the source folders, buyer terms and contribution rights are separate decisions in [#3](https://github.com/stokaro/viareto/issues/3).
 
 ## Rules for new code
 

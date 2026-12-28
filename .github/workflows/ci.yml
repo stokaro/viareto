@@ -29,6 +29,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-tools
+      - name: Check that signing is manual and only the report is shared
+        run: |
+          yq -o=json '.' .github/workflows/release.yml | jq -e '
+            (.on | keys == ["workflow_dispatch"]) and
+            ([.jobs[].steps[] | select(.uses // "" | startswith("actions/upload-artifact@")) | .with.path]
+             == ["target/package/universal-apple-darwin/viareto-universal-apple-darwin.evidence.json"])
+          '
       - name: Generate native matrix
         id: targets
         run: |

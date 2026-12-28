@@ -236,7 +236,9 @@ These variables sign the image. The end of the name says what is missing: `-unsi
 | `VIARETO_NOTARY_KEY` | The file with a key for the App Store Connect API |
 | `VIARETO_NOTARY_KEY_ID`, `VIARETO_NOTARY_ISSUER` | The identity of that key and of its issuer |
 
-The workflow `release.yml` does it for a tag `vVERSION`, and by hand to try the credentials. It publishes nothing. It takes these secrets from the environment `release`:
+The [signing check](../.github/workflows/release.yml) starts only on a [manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). A maintainer can choose **Actions → Verify macOS signing → Run workflow** and select a trusted revision. A push, including a version tag, cannot start this job. When a maintainer dispatches it for a tag, the existing check still requires the tag to match `vVERSION`.
+
+The temporary runner builds, signs, notarizes and checks the image. Only the JSON verification report is retained as `viareto-universal-apple-darwin-verification` for 14 days. [Repository readers can download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts), so the signed image stays on the runner. The [public channel](decisions/editions.md) is the Mac App Store. The job uses these secrets from the environment `release`:
 
 | Secret | Value |
 | --- | --- |
@@ -246,7 +248,7 @@ The workflow `release.yml` does it for a tag `vVERSION`, and by hand to try the 
 | `APPLE_API_KEY` | The text of the `.p8` file with the key |
 | `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | The identity of the key and of its issuer |
 
-The owner has not stored them yet, so no signed image exists ([#40](https://github.com/stokaro/viareto/issues/40)).
+An unsigned CI run cannot establish notarization or Gatekeeper acceptance. Record those results in [#40](https://github.com/stokaro/viareto/issues/40) only after a successful manual check.
 
 The icon is `apps/viareto/macos/Viareto.svg`. After a change, make `Viareto.icns` again with `rsvg-convert` and `iconutil`:
 
@@ -353,7 +355,7 @@ Each entry of `checks` has these fields:
 Change a record in the same PR that changes the behavior:
 
 - `Planned` becomes `Implemented` on a platform when the feature works there and the PR has the evidence.
-- `Unavailable` needs the reason: the platform facility that does not exist. "Hard" is not a reason.
+- `Unavailable` needs a reason. Name the missing platform facility or the [edition](decisions/editions.md) that would be needed. For example, a free Linux version has no paid edition to try.
 - A new behavior found in the reference application gets a record, an owning issue and an entry in [reference/velja.md](reference/velja.md).
 
 ## Primary target matrix
