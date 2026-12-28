@@ -2699,6 +2699,10 @@ mod windows {
                 _ => None,
             };
             bench.update(form, Some(dialog));
+            if let Some(title) = &panel {
+                // The first file chooser can take longer than the animation.
+                assert!(bench.probe.sees(title, true), "{title} did not open");
+            }
             bench.probe.wait(Duration::from_millis(700));
             let file = folder.join(format!("dialogs/windows-{at}-{look}.png"));
             println!("{}", file.display());
