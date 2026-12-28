@@ -119,7 +119,7 @@ Build the desktop program with Qt and Kirigami alone on Linux with
 cargo build --locked -p viareto --no-default-features --features plasma
 ```
 
-The default build and the packages use GTK. If both features are enabled, as in the workspace check, the application uses GTK. A build with only `plasma` needs no GTK. To try both shells together, copy each build before the next build replaces it. Use a fresh directory on Linux.
+The default development build uses GTK. [The packages](#packages-for-linux) build both shells separately. If both features are enabled, as in the workspace check, the application uses GTK. A build with only `plasma` needs no GTK. To try both shells together, copy each build before the next build replaces it. Use a fresh directory on Linux.
 
 ```sh
 dir=$(mktemp -d)
@@ -206,13 +206,13 @@ The tests of the clipboard that everybody uses overwrite what you copied, so the
 
 ## Packages for Linux
 
-`cargo xtask package` makes the files that [the decision about packages](decisions/linux-packages.md) names, in `target/package/TARGET`, each with its SHA-256 beside it. It needs `dpkg-dev`, `rpm` and `binutils`, and `git` for the commit. The Debian and the RPM package depend on the version of glibc on the machine that makes them, so packages for users come from Ubuntu 24.04.
+`cargo xtask package` makes the files that [the decision about packages](decisions/linux-packages.md) names, in `target/package/TARGET`, each with its SHA-256 beside it. Install the build dependencies for both GTK and Qt listed above, `dpkg-dev`, `rpm`, `binutils` and `git` for the commit. The builder copies each configuration before Cargo replaces the executable. It emits the common, GTK and Plasma packages in both formats and a portable archive for each shell. The Debian and the RPM package depend on the version of glibc on the machine that makes them, so packages for users come from Ubuntu 24.04.
 
 A version such as `0.1.0-dev` becomes `0.1.0~dev+20261224123518.9a17c04`, with the time and the commit. Package managers put it before `0.1.0` and after an earlier commit. A release has the plain version.
 
 The files that a package brings and those that Viareto writes itself without one are the same, in `crates/system/linux`. The rest is in `release/linux`.
 
-`cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with the hashes and every check. When a check fails, `kept` beside the packages has a picture of the desktop at that moment, what Viareto and the desktop said, and the links that arrived. CI keeps that folder as an artifact, on every system. CI runs both commands for each pull request and keeps the files for 14 days.
+`cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with all eight hashes and the files and results for each of the 13 test installations. When a check fails, `kept` beside the packages has a picture of the desktop at that moment, what Viareto and the desktop said, and the links that arrived. CI keeps that folder as an artifact, on every system. CI runs both commands for each pull request and keeps the files for 14 days.
 
 ## Package for macOS
 

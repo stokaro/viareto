@@ -1,8 +1,15 @@
 Viareto for Linux, without a package
 ====================================
 
-The two programs need glibc 2.39, GTK 4.12 and libadwaita 1.5 or newer from
-your distribution: Ubuntu 24.04, Debian 13, Fedora 40 or anything later.
+This archive contains SHELLNAME. Keep it alongside viareto and
+viareto-cli. Use the libraries from the distribution and glibc 2.39 or later.
+
+viareto-gtk needs GTK 4.14 and libadwaita 1.5 or later.
+viareto-plasma needs Plasma 6, Qt 6.8 or later, the Qt Quick imports,
+Kirigami, Kirigami Addons, KQuickControls, KWindowSystem, LayerShellQt,
+the KDE desktop style, Breeze and the Qt platform plugins.
+For the package names see the Linux installation instructions at
+https://github.com/stokaro/viareto/blob/main/docs/decisions/linux-packages.md
 
 1. Put the folder where it can stay, such as ~/.local/opt/viareto. The desktop
    gets the path of the program. Use a path without spaces, because xdg-open

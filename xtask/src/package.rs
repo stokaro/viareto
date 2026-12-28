@@ -1,4 +1,4 @@
-//! The packages for users. Linux has three of them, macOS a disk image, and
+//! The packages for users. Linux has two shells, macOS a disk image, and
 //! Windows an installer and an archive.
 
 mod linux;
@@ -18,7 +18,7 @@ use crate::{Options, Result, cargo_command, git, read, run, target_folder};
 pub use verify::verify;
 pub use windows::winget;
 
-/// The programs in every package.
+/// The public programs on every platform.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
 
 /// What a package says about its origin.
@@ -140,7 +140,7 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
     } else if is_windows {
         windows::packages(root, &build, &folder)?
     } else {
-        linux::packages(root, &build, &programs(root, &target, &[])?, &folder)?
+        linux::packages(root, &build, &folder)?
     };
     for package in packages {
         let name = name_of(&package)?;
@@ -217,17 +217,36 @@ fn files(folder: &Path) -> Result<Vec<String>> {
 
 /// The one package of a kind, with the hash that its file beside it says.
 fn find(folder: &Path, end: &str) -> Result<PathBuf> {
+    find_version(folder, "", end)
+}
+
+/// Keep the public program's RPM and archive distinct from a
+/// shell's. A version always starts with a digit.
+fn matches_file(name: &str, prefix: &str, end: &str) -> bool {
+    name.ends_with(end)
+        && (prefix.is_empty()
+            || name
+                .strip_prefix(prefix)
+                .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit())))
+}
+
+fn find_version(folder: &Path, prefix: &str, end: &str) -> Result<PathBuf> {
     let mut found = Vec::new();
     let entries = fs::read_dir(folder)
         .map_err(|error| format!("{}: {error}; run cargo xtask package", folder.display()))?;
     for entry in entries {
         let path = entry?.path();
-        if name_of(&path)?.ends_with(end) {
+        if matches_file(&name_of(&path)?, prefix, end) {
             found.push(path);
         }
     }
     let [package] = found.as_slice() else {
-        return Err(format!("{} has {} packages *{end}", folder.display(), found.len()).into());
+        return Err(format!(
+            "{} has {} packages {prefix}*{end}",
+            folder.display(),
+            found.len()
+        )
+        .into());
     };
     let name = name_of(package)?;
     let said = fs::read_to_string(folder.join(format!("{name}.sha256")))?;

@@ -1,18 +1,47 @@
 # Decision: deb, rpm and an archive for Linux
 
-Status: decided on 24 December 2026 for [#42](https://github.com/stokaro/viareto/issues/42). A Flatpak or an AppImage can still come later; this page says what would have to change first.
+Decided on December 24, 2026 for [#42](https://github.com/stokaro/viareto/issues/42). Updated on December 28 for [the Plasma shell](https://github.com/stokaro/viareto/issues/45).
 
 ## Decision
 
-`cargo xtask package` makes three files for each architecture:
+The desktop handlers, command-line tools and licenses are common to both Linux desktops. Each toolkit has its own program. An installation needs the common package and at least one shell from the **same build**. Both shells can coexist. This keeps the application command and its desktop ID stable when a user changes desktops.
 
-| File | For |
+| Files for each architecture | Contents |
 | --- | --- |
-| `viareto_VERSION_ARCH.deb` | Debian 13, Ubuntu 24.04 and later |
-| `viareto-VERSION-1.ARCH.rpm` | Fedora, openSUSE Tumbleweed |
-| `viareto-VERSION-TARGET.tar.gz` | Every other distribution with glibc 2.39, GTK 4.14 and libadwaita 1.5 |
+| `viareto_VERSION_ARCH.deb` or `viareto-VERSION-1.ARCH.rpm` | `viareto`, `viareto-cli`, the desktop entry, service, icon, share action, manual pages and completions |
+| `viareto-gtk_VERSION_ARCH.deb` or `viareto-gtk-VERSION-1.ARCH.rpm` | `viareto-gtk` for GNOME and other desktops |
+| `viareto-plasma_VERSION_ARCH.deb` or `viareto-plasma-VERSION-1.ARCH.rpm` | `viareto-plasma` for KDE Plasma 6 |
+| `viareto-VERSION-TARGET.tar.gz` | Both public commands and the GTK shell |
+| `viareto-plasma-VERSION-TARGET.tar.gz` | Both public commands and the Plasma shell |
 
-The archive is the portable format. It has the two programs and the licenses, and uses the libraries of the system. Viareto writes the files for the desktop itself when it becomes the default browser, and takes them away again.
+### Installing the packages
+
+Use the complete filenames from one build in the same command. For example, on Debian 13 or Ubuntu 26.04, run the line for the desktop you want.
+
+```sh
+sudo apt install ./viareto_VERSION_ARCH.deb ./viareto-gtk_VERSION_ARCH.deb
+sudo apt install ./viareto_VERSION_ARCH.deb ./viareto-plasma_VERSION_ARCH.deb
+```
+
+Ubuntu 24.04 uses the first line. Its desktop packages predate the required Qt Quick and Kirigami versions. On Fedora 45 use the corresponding pair of RPM files. On openSUSE Tumbleweed use `zypper install` in place of `dnf install`.
+
+```sh
+sudo dnf install ./viareto-VERSION-1.ARCH.rpm ./viareto-gtk-VERSION-1.ARCH.rpm
+sudo dnf install ./viareto-VERSION-1.ARCH.rpm ./viareto-plasma-VERSION-1.ARCH.rpm
+```
+
+To install both, pass all three packages together. Upgrade all installed components together. [Debian alternatives](https://www.debian.org/doc/debian-policy/ch-relationships.html) and an [RPM boolean dependency](https://rpm.org/docs/latest/manual/boolean_dependencies.html) require a matching shell. The common package also rejects an older or newer second shell. Files belonging to the two shells have distinct paths, including their licenses and build records.
+
+### Choosing a shell
+
+Start `viareto`. With both shells installed the [launcher](../development.md#trying-the-plasma-windows) prefers Plasma on KDE Plasma 6 and GTK elsewhere. Quit the running application and use `VIARETO_SHELL=gtk viareto` or `VIARETO_SHELL=plasma viareto` to change the preference for that start. The next login, the desktop entry and the session bus keep using the same public command. The CLI loads neither toolkit.
+
+### Portable archives
+
+Choose one archive, unpack it into an empty, permanent directory and keep the three programs together. Start `./viareto`. Viareto writes the files for the desktop itself when it becomes the default browser and can remove them again. A move requires registering it again. Each archive uses the libraries of the system, includes the notices and needs glibc 2.39 or later.
+
+- GTK needs GTK 4.14 and libadwaita 1.5 or later.
+- Plasma needs Qt 6.8 or later, the Qt Quick imports, Breeze, the KDE desktop style, Kirigami, Kirigami Addons, KQuickControls, KWindowSystem, LayerShellQt and the display plugins. See `DEB_PLASMA` and `RPM_PLASMA` in [the package builder](../../xtask/src/package/linux.rs) for the distribution package names. For an installation without a full desktop, use the native package manager to resolve these dependencies.
 
 There is no Flatpak and no AppImage for now.
 
@@ -63,7 +92,7 @@ No AppImage was built. Sources: <https://docs.appimage.org/packaging-guide/envir
 ## What the packages do and leave out
 
 - They run no scripts of their own. The systems notice the new entry, the icon and the type of the files with rules by themselves, because the packages that do this are named as needed.
-- The names of the libraries come from the tools of the distributions. One is written by hand for rpm: GTK loads `libGLESv2.so.2` when it draws and ends the program without it, and nothing on Fedora 45 asks for it.
+- The distribution tools find linked libraries. The GTK RPM adds `libGLESv2.so.2` because GTK loads it when drawing. The Plasma packages also name the imports and plugins Qt loads at runtime. Three Qt library packages have a `t64` suffix in the Ubuntu 24.04 build environment and lack it on Debian 13 and Ubuntu 26.04. Each alternative keeps the minimum version from `dpkg-shlibdeps`.
 - Viareto does not start at login after an installation. A package would do that for every user of the computer, and it is a choice of the user in the settings.
 - There is no entry for `x-www-browser` in the alternatives of Debian. Programs start it to see a page, and the installation would change what they get without asking.
 - A Plasma script is not packaged. Viareto hands it to KWin while it runs.
@@ -71,4 +100,8 @@ No AppImage was built. Sources: <https://docs.appimage.org/packaging-guide/envir
 
 ## Checks
 
-`cargo xtask verify-package` installs each package in new containers of Debian 13, Ubuntu 24.04 and 26.04, Fedora 45 and openSUSE Tumbleweed, and unpacks the archive on Ubuntu 24.04. It installs only what the package asks for, runs `lintian` or `rpmlint`, becomes the default browser as a user, opens links over the session bus and with `xdg-open`, removes the package and looks for what is left. It also opens links in a session of GNOME on Fedora 45 and in one of KDE Plasma on Ubuntu 26.04. The links go to two small browsers made for the check: the primary one, one by a rule, two at once, and one whose browser is not there. [The page about development](../development.md#packages-for-linux) has the commands.
+`cargo xtask verify-package` checks the hashes of all eight files. It installs each shell on its own in new containers of Debian 13, Ubuntu 26.04, Fedora 45 and openSUSE Tumbleweed. It also checks the GTK packages on Ubuntu 24.04 and unpacks each archive on a supported Ubuntu system.
+
+The check looks for an unwanted toolkit before installing test tools or a full desktop. It runs the programs and checks the notices, desktop files, distribution checks where available and registration. The Plasma check loads the Qt display plugin and QML. The check observes the executable started by the session bus, opens links with `gio` and `xdg-open`, removes the packages and checks what is left. Two test browsers record the primary destination, a matching rule, two simultaneous requests and a missing browser. The previous browser must receive the next link after removal.
+
+A Fedora 45 GNOME session exercises GTK. An Ubuntu 26.04 Plasma session with both shells installed must start the Plasma executable. See [the development commands](../development.md#packages-for-linux) for the evidence and where to find the test files.

@@ -17,6 +17,13 @@ Print a help text.
 .TP
 .BR \-V ", " \-\-version
 Print the version.
+.SH ENVIRONMENT
+.TP
+.B VIARETO_SHELL
+Set to gtk or plasma to prefer one installed shell.
+By default the launcher prefers Plasma on KDE Plasma 6 and GTK elsewhere.
+The other shell can run if the preferred program is missing.
+A running instance keeps its windows until it quits.
 .SH FILES
 .TP
 .I $XDG_CONFIG_HOME/viareto/settings.json
