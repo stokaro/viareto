@@ -999,9 +999,12 @@ pub const FEATURES: &[Feature] = &[
         title: "Install like any other app",
         reference: "Sold in the Mac App Store, with a trial as a direct download.",
         platforms: [
-            planned("Signed and notarized disk image; the Mac App Store", 40),
-            built("Installer for one user, and an archive"),
-            built("deb and rpm packages, and an archive"),
+            planned(
+                "Mac App Store. A universal disk image is available for development",
+                40,
+            ),
+            built("Installer for one user and an archive. The Microsoft Store edition is planned"),
+            built("Free deb and rpm packages and portable archives for GTK and Plasma"),
         ],
     },
     Feature {
@@ -1009,7 +1012,11 @@ pub const FEATURES: &[Feature] = &[
         area: Area::Distribution,
         title: "Try before buying",
         reference: "The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version.",
-        platforms: shared(47),
+        platforms: [
+            planned("Mac App Store free mode with a one-time purchase", 47),
+            planned("Microsoft Store free mode with a one-time purchase", 47),
+            unavailable("Linux is free. There is no paid edition to try"),
+        ],
     },
     Feature {
         key: "distribution.updates",
@@ -1018,9 +1025,9 @@ pub const FEATURES: &[Feature] = &[
         reference: "The store version updates through the store. The trial does not update itself.",
         platforms: each(
             46,
-            "Store updates, and an updater for the direct download",
-            "An updater for the installer",
-            "Package repositories, and the portable format's own update",
+            "Mac App Store updates",
+            "Microsoft Store updates. Updates for the installer depend on the distribution decision",
+            "Package repositories and the update path for portable archives",
         ),
     },
 ];
@@ -1265,6 +1272,23 @@ mod tests {
                 .collect();
             assert_eq!(claimed, *keys, "{platform:?}");
         }
+    }
+
+    #[test]
+    fn only_the_store_editions_have_a_purchase_to_plan_for() {
+        let trial = FEATURES
+            .iter()
+            .find(|feature| feature.key == "distribution.trial")
+            .unwrap();
+        for platform in [Platform::Macos, Platform::Windows] {
+            let purchase = trial.support(platform);
+            assert_eq!(purchase.issue(), Some(47));
+            assert!(purchase.note().contains("one-time purchase"));
+        }
+        let linux = trial.support(Platform::Linux);
+        assert!(matches!(linux, Support::Unavailable { .. }));
+        assert_eq!(linux.issue(), None);
+        assert!(linux.note().contains("free"));
     }
 
     #[test]

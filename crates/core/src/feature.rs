@@ -2,9 +2,8 @@
 //!
 //! One record per behavior of the reference that a user can observe. A record says what the
 //! reference application does and, for each platform, how Viareto provides
-//! it and which issue owns the work. A platform that offers nothing to build
-//! a feature on says so with the reason, so "planned", "built" and "not
-//! possible here" stay apart.
+//! it and which issue owns the work. If the platform or edition lacks
+//! a prerequisite, the record explains why the feature is unavailable.
 //!
 //! What Viareto does beyond the reference has a list of its own and does not
 //! count for parity.
@@ -69,9 +68,9 @@ pub enum Support {
         /// The platform mechanism it uses.
         how: &'static str,
     },
-    /// The platform offers nothing to build it on.
+    /// The platform or edition lacks a prerequisite.
     Unavailable {
-        /// The facility that is missing.
+        /// Why the feature does not apply here.
         why: &'static str,
     },
 }
@@ -86,7 +85,7 @@ pub const fn built(how: &'static str) -> Support {
     Support::Implemented { how }
 }
 
-/// Not possible on one platform, with the missing facility.
+/// Unavailable on one platform or edition, with the reason.
 pub const fn unavailable(why: &'static str) -> Support {
     Support::Unavailable { why }
 }
@@ -130,7 +129,7 @@ impl Support {
         }
     }
 
-    /// The mechanism, or the reason the platform cannot provide the feature.
+    /// The mechanism, or the reason the feature is unavailable.
     pub const fn note(self) -> &'static str {
         match self {
             Support::Planned { how, .. } | Support::Implemented { how } => how,
@@ -349,8 +348,8 @@ pub fn markdown(features: &[Feature], beyond: &[Feature]) -> String {
          Generated from `crates/core/src/catalog.rs` by `cargo xtask parity-sync`. Do not edit it by hand.\n\n\
          Each row is one behavior of the [reference application](reference/velja.md). \"Planned\" links the \
          issue that owns the work and names the platform mechanism; a cell without a mechanism is done by \
-         the shared core. \"Built\" means it works on that platform. \"Not available\" means the platform \
-         offers nothing to build the feature on, with the reason. What Viareto does \
+         the shared core. \"Built\" means it works on that platform. \"Not available\" explains which \
+         platform capability or [edition](decisions/editions.md) the feature would require. What Viareto does \
          [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.\n\n\
          The Linux column covers both [installed shells](decisions/linux-packages.md). They share the \
          link handler and the [interface model](interface.md). A desktop can limit what a shell can do. \
