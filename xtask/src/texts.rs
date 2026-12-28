@@ -22,6 +22,7 @@ const FOR_US: &[&str] = &[
     "assert",
     "assert_eq",
     "assert_ne",
+    "compile_error",
     "concat",
     "debug_assert",
     "debug_assert_eq",
@@ -495,6 +496,17 @@ mod tests {
         let root = program(MESSAGES, &code);
         let reason = check(root.path()).unwrap_err().to_string();
         assert!(reason.contains("links wants the values"), "{reason}");
+    }
+
+    #[test]
+    fn only_the_compiler_sees_the_build_diagnostic() {
+        let root = program(MESSAGES, CODE);
+        let path = "apps/viareto/src/start.rs";
+        write(root.path(), path, r#"compile_error!("choose a shell");"#);
+        check(root.path()).unwrap();
+        write(root.path(), path, r#"show!("choose a shell");"#);
+        let reason = check(root.path()).unwrap_err().to_string();
+        assert!(reason.contains("choose a shell"), "{reason}");
     }
 
     #[test]

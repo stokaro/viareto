@@ -218,7 +218,7 @@ fn calendar() -> impl Calendar {
         }
 
         fn day(&self, at: SystemTime) -> String {
-            viareto_platform_linux::day(
+            crate::start::shell::day(
                 at,
                 self.now(),
                 || say!("day-today"),
@@ -227,7 +227,7 @@ fn calendar() -> impl Calendar {
         }
 
         fn time(&self, at: SystemTime, with_seconds: bool) -> String {
-            viareto_platform_linux::time(at, with_seconds)
+            crate::start::shell::time(at, with_seconds)
         }
     }
 

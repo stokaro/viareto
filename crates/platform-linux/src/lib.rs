@@ -13,9 +13,14 @@
 //! builds everywhere.
 #![cfg(target_os = "linux")]
 
+use gtk::gio as desktop_io;
+
+#[path = "../../../shared/linux/bus.rs"]
 mod bus;
 mod calendar;
 mod choices;
+#[path = "../../../shared/linux/calendar.rs"]
+mod dates;
 mod dialog;
 mod field;
 mod form;
@@ -27,6 +32,7 @@ mod link;
 mod list;
 mod menu;
 mod native;
+#[path = "../../../shared/linux/notices.rs"]
 mod notices;
 #[path = "../../../shared/linux/panel.rs"]
 mod panel;

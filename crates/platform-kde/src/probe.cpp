@@ -83,6 +83,22 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         switch (operation) {
         case 0:
             return true;
+        case 45:
+        case 46: {
+            auto *label = findItem(window->contentItem(), QStringLiteral("label/") + key);
+            auto *search = findItem(window->contentItem(), QStringLiteral("settingsSearch"));
+            if (!label || !search || label->property("truncated").toBool())
+                return false;
+            const auto field = item->mapRectToScene(item->boundingRect());
+            const auto words = label->mapRectToScene(label->boundingRect());
+            const auto sidebar = search->mapRectToScene(search->boundingRect());
+            const auto bounds = QRectF(QPointF(), QSizeF(window->size()));
+            if (!bounds.contains(field) || !bounds.contains(words) || !bounds.contains(sidebar))
+                return false;
+            if (operation == 45)
+                return sidebar.right() <= words.left() && words.right() <= field.left();
+            return field.right() <= words.left() && words.right() <= sidebar.left();
+        }
         case 36:
         case 37:
             return item->property("marked").isValid() && item->property("marked").toBool() == (operation == 36);

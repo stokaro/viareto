@@ -6,8 +6,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gtk::prelude::*;
-use gtk::{gio, glib};
+use crate::desktop_io::{self as gio, glib, prelude::*};
 use viareto_ui_model::{Arrived, Sender, ShellProblem, Signal};
 
 use crate::shell::{ID, report};
@@ -47,6 +46,12 @@ const INTERFACE: &str = "
 /// The name on the bus, as long as this is there.
 pub struct Name(gio::DBusConnection);
 
+impl Name {
+    pub fn on_close(&self, closed: impl Fn() + Send + Sync + 'static) {
+        self.0.connect_closed(move |_, _, _| closed());
+    }
+}
+
 impl Drop for Name {
     fn drop(&mut self) {
         // A bus that has ended knows no names.
@@ -74,7 +79,7 @@ pub fn stand_in() -> Result<(), glib::Error> {
     };
     let main = glib::MainLoop::new(None, false);
     let ended = main.clone();
-    name.0.connect_closed(move |_, _, _| ended.quit());
+    name.on_close(move || ended.quit());
     let ended = main.clone();
     LAST.set(Some(Instant::now()));
     let timer = glib::timeout_add_local(PATIENCE / 10, move || {

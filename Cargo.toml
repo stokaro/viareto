@@ -18,6 +18,7 @@ viareto-script = { path = "crates/script" }
 viareto-platform-macos = { path = "crates/platform-macos" }
 viareto-platform-windows = { path = "crates/platform-windows" }
 viareto-platform-linux = { path = "crates/platform-linux" }
+viareto-platform-kde = { path = "crates/platform-kde" }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 base64 = "0.23"
 block2 = "0.6"

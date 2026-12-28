@@ -43,7 +43,14 @@ fn the_help_keeps_the_two_commands_on_separate_lines() {
 #[test]
 fn nothing_after_the_switch_is_an_option() {
     let folder = tempfile::tempdir().unwrap();
-    for text in ["--version", "--help", "--open-link", "javascript:alert(1)"] {
+    for text in [
+        "--version",
+        "--help",
+        "--open-link",
+        #[cfg(all(target_os = "linux", feature = "plasma"))]
+        viareto_platform_kde::CHECK_DISPLAY,
+        "javascript:alert(1)",
+    ] {
         let output = start(folder.path(), &["--open-link", text]);
         assert_eq!(output.status.code(), Some(1), "{text}: {output:?}");
         assert!(output.stdout.is_empty(), "{text}: {output:?}");
@@ -209,6 +216,29 @@ mod with_a_fake_browser {
             thread::sleep(Duration::from_millis(10));
         }
         resident
+    }
+
+    #[cfg(all(feature = "plasma", not(feature = "gtk")))]
+    #[test]
+    fn a_failed_plasma_start_leaves_the_link_with_the_parent() {
+        let desk = Desk::new(SETTINGS);
+        // Qt can initialize this plugin, but it cannot show a real picker.
+        // Leave the display named so the parent actually runs its check.
+        let run = |args: &[&str]| {
+            desk.command(args)
+                .env("DISPLAY", ":test")
+                .env("QT_QPA_PLATFORM", "offscreen")
+                .output()
+                .unwrap()
+        };
+        let check = run(&[viareto_platform_kde::CHECK_DISPLAY]);
+        assert_eq!(check.status.code(), Some(1), "{check:?}");
+        assert!(!desk.at("run").exists());
+        let link = "https://secret.example/only-once";
+        let click = run(&["--open-link", link]);
+        assert!(click.status.success(), "{click:?}");
+        assert_eq!(desk.wait_for(3), ["--private-window", link, "token="]);
+        assert!(!desk.at("run/links.sock").exists());
     }
 
     #[test]

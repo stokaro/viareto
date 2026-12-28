@@ -4,7 +4,7 @@
 #include <QString>
 
 namespace viareto {
-int runDesktop();
+int runDesktop(bool check);
 int keyboardModifiers();
 void endDesktop();
 QByteArray trayPicture(const QString &description, int side, bool png);

@@ -110,7 +110,7 @@ FrameWindow {
             modal: root.width < Kirigami.Units.gridUnit * 38
             drawerOpen: !modal
             handleVisible: modal
-            edge: Qt.LeftEdge
+            edge: root.view.rtl ? Qt.RightEdge : Qt.LeftEdge
             width: Kirigami.Units.gridUnit * 12
             contentItem: ColumnLayout {
                 Kirigami.SearchField {

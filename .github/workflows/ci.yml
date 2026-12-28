@@ -115,6 +115,12 @@ jobs:
               sh -c 'openbox & sleep 1; "$@"' sh)
           fi
           "${screen[@]}" cargo xtask check --target "$TARGET"
+      - name: Check the Plasma application without GTK
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --locked --target "$TARGET" -p viareto --no-default-features --features plasma,probe --all-targets -- -D warnings
+          cargo test --locked --target "$TARGET" -p viareto --no-default-features --features plasma --test click -- \
+            a_failed_plasma_start_leaves_the_link_with_the_parent a_link_over_the_bus_opens_without_windows
       - name: Make the packages
         if: runner.os != 'macOS'
         run: cargo xtask package --target "$TARGET"

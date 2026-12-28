@@ -6,8 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use gtk::prelude::*;
-use gtk::{gio, glib};
+use crate::desktop_io::{self as gio, glib, prelude::*};
 use viareto_ui_model::{Key, Notice, ShellProblem, Signal};
 
 use crate::shell::{ID, report, with};

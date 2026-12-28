@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 mod panel;
+#[cfg(target_os = "linux")]
+mod session;
 
 #[cfg(target_os = "linux")]
 mod on {
@@ -122,6 +124,7 @@ mod on {
         use_control(WELCOME, "done", Operation::Click);
         expect(receiver, &welcome, "done", Change::Pressed(Vec::new()));
         PlasmaShell.hide(WELCOME);
+        crate::session::exercise(receiver);
     }
 
     type Pictures = Option<(PathBuf, String)>;

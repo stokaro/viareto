@@ -8,11 +8,16 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+# A package builds one Linux shell. Workspace checks enable both and run GTK.
+default = ["gtk"]
+gtk = ["dep:viareto-platform-linux"]
+plasma = ["dep:viareto-platform-kde"]
 # Drives the application with its windows, for the tests and pictures.
 probe = [
     "viareto-platform-macos/probe",
     "viareto-platform-windows/probe",
-    "viareto-platform-linux/probe",
+    "viareto-platform-linux?/probe",
+    "viareto-platform-kde?/probe",
 ]
 
 [dependencies]
@@ -25,7 +30,8 @@ viareto-ui-model.workspace = true
 viareto-platform-macos.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-viareto-platform-linux.workspace = true
+viareto-platform-linux = { workspace = true, optional = true }
+viareto-platform-kde = { workspace = true, optional = true, features = ["qt"] }
 
 [target.'cfg(windows)'.dependencies]
 viareto-platform-windows.workspace = true

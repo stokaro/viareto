@@ -47,6 +47,7 @@ ColumnLayout {
                 QQC2.Label {
                     Layout.fillWidth: true
                     visible: text.length > 0
+                    objectName: "label/" + line.key
                     text: line.label
                     textFormat: Text.PlainText
                     font.bold: line.kind === "note"

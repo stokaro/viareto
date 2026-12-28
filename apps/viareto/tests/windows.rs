@@ -9,8 +9,11 @@
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn main() {}
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(all(target_os = "linux", feature = "gtk"), windows))]
 #[path = "windows/translated.rs"]
+mod pictures;
+#[cfg(all(target_os = "linux", feature = "plasma", not(feature = "gtk")))]
+#[path = "windows/plasma.rs"]
 mod pictures;
 
 #[cfg(target_os = "linux")]

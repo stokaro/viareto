@@ -80,6 +80,15 @@ fn stay() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // The isolated Qt startup check has no settings, links or resident.
+    // A build with both shells can check Qt while still opening GTK windows.
+    #[cfg(all(target_os = "linux", feature = "plasma"))]
+    if std::env::args_os()
+        .skip(1)
+        .eq([viareto_platform_kde::CHECK_DISPLAY])
+    {
+        return viareto_platform_kde::check_display();
+    }
     program();
     crash::note();
     viareto_core::text::use_numbers(&viareto_system::RegionalNumbers);
