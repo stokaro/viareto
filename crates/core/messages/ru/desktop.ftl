@@ -8,6 +8,7 @@ start-beside = Viareto уже запущено, этот экземпляр за
 start-silent = запущенное приложение Viareto не отвечает
 start-no-window = запущенное приложение Viareto не может показать окно. Причина — { $why }
 start-display = Viareto не может подключиться к дисплею. Ошибка — { $error }
+start-linux-shell = Установите версию Viareto для GTK или Plasma. Не удалось запустить приложение ({ $error }).
 start-no-display = здесь Viareto не может открыть окно
 start-stays = запущенное приложение Viareto не завершает работу
 start-unsupported = эта система не поддерживается

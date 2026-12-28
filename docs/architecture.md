@@ -23,6 +23,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
 | `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The desktop program can be built with this shell alone. The packages still use GTK |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
+| `apps/viareto-launcher` | `viareto-launcher` | MIT | The public command on Linux. Starts an installed shell without loading a toolkit |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
 
@@ -36,6 +37,8 @@ flowchart TD
     A --> J["viareto-script"]
     S --> M["viareto-ui-model"]
     A --> M
+    D["apps/viareto-launcher"] --> C
+    D --> Y
     L["apps/viareto-cli"] --> C
     L --> Y
     L --> J
@@ -43,11 +46,12 @@ flowchart TD
     J --> C
     X["xtask layers"] -.-> A
     X -.-> L
+    X -.-> D
 ```
 
 [research](../research/README.md) has prototypes outside the workspace. `tools/windows-bindings` is outside as well: it [writes the bindings to WinUI](decisions/ui-toolkit.md#winui-3-from-rust), and only somebody who changes the Windows shell needs it.
 
-`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. The CLI reaches no toolkit through any dependency.
+`cargo xtask layers` enforces the arrows. The core depends on no workspace crate. A shell depends on `viareto-ui-model` only. Neither the CLI nor the Linux launcher reaches a toolkit through any dependency.
 
 ## One click, start to end
 
@@ -226,6 +230,10 @@ One check is there only when the user has a [file with browsers](settings.md#bro
 The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761#section-6.4) keeps `.invalid` for names that never exist, so the link leads nowhere if a browser gets it all the same. The sender puts a file with the number into the folder of the hand-over, opens the link through the system and waits up to ten seconds. A link that takes longer still opens nowhere, because the file stays until the next test or the end of the application. The process that receives a click takes a link with an announced number out of it before the rules, writes the source app into the file and opens nothing. A link of this kind that nobody announced is an ordinary link.
 
 ## Native presentation boundary
+
+On Linux a [launcher](../apps/viareto-launcher) can occupy the public path `viareto`. It asks [the system layer](../crates/system/src/linux/shell.rs) to choose between two programs in the same directory. It does this before reading settings, taking the session bus name or handling any links. The launcher replaces itself in the calling process. Only a failure to start the first program allows an attempt with the second. Once a program starts, it owns all the arguments, including any links. The launcher never sees its exit status.
+
+The two programs use the public path for desktop registration, session bus activation, starting at login, browser integration and the share action. This lets the next login choose again. A restart to use a display and the Qt display check stay with the running build. A development build can still run by itself.
 
 The [Plasma shell](../crates/platform-kde) runs the same desktop application as GTK. A [build feature](development.md#trying-the-plasma-windows) selects it. CXX-Qt links the QML in the executable. Rust sends the visible part of a frame as data. The window sends back a control key and the number it received with the frame. The shell looks up the original serial by that number. Closing a window or showing a new frame invalidates its number. The application still checks each event with `Screen::check`.
 

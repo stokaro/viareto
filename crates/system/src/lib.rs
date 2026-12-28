@@ -55,7 +55,8 @@ use viareto_core::ports::{DesktopKeys, KeyNews, PortError};
 #[cfg(target_os = "linux")]
 pub use linux::{
     LoginItem, Registrar, Shared, System, activation_token, copies, desktop_assigns_keys,
-    desktop_keys, end_watch, languages, only_display, role_changes, start_resident, watch_front,
+    desktop_keys, end_watch, languages, linux_program, only_display, role_changes,
+    start_linux_shell, start_resident, watch_front,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{

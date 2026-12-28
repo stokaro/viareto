@@ -15,7 +15,7 @@ One Rust core, one toolkit-free description of every surface (`viareto-ui-model`
 | macOS | AppKit through `objc2` 0.6 and `objc2-app-kit` 0.3 | Generated bindings for all of AppKit. ArcForge already draws its settings forms, sheets, menus and alerts this way |
 | Windows | WinUI 3 for every window, through [bindings that this repository generates](#winui-3-from-rust) with `windows-bindgen` 0.101; Win32 through `windows` for the tray icon and the dialogs of the system | Real WinUI 3 controls from Rust, no XAML files and no .NET. The runtime lies beside the program |
 | Linux | GTK 4 and libadwaita through `gtk4` 0.11 and `libadwaita` 0.9; `ksni` for the status notifier item; `ashpd` for portals | Mature. `gtk4-layer-shell` [places the picker](layer-shell.md) on compositors that have layer-shell |
-| KDE Plasma | Qt 6 and Kirigami through `cxx-qt` 0.10 | QML is its first-class target. A [separate build](../development.md#trying-the-plasma-windows) runs the application. Desktop selection and packages remain in [#45](https://github.com/stokaro/viareto/issues/45) |
+| KDE Plasma | Qt 6 and Kirigami through `cxx-qt` 0.10 | QML is its first-class target. A [separate build](../development.md#trying-the-plasma-windows) runs the application. The Linux launcher can select it on Plasma |
 
 The application holds all state. It sends a shell a description (pages, rows, controls, tables, menu items, the picker's entries) and gets events back. A shell has no logic and no dependency on the core, so the shells cannot drift apart in behavior and a new one is a renderer.
 
@@ -73,7 +73,7 @@ None of these machines but the first has a graphics card. The goal of 100 ms hol
 
 VoiceOver on macOS 15 and 26, NVDA on Windows Server 2025 and Orca on GNOME read the picker, the menu and every window. [accessibility.md](../accessibility.md) has what they say.
 
-On Plasma the shell for Linux works, and these parts look foreign there: the window has the rounded corners and the header bar of libadwaita with a close button only, and the lists, the switches and the symbols are those of GNOME. The menu of the icon is the one of Plasma. [#45](https://github.com/stokaro/viareto/issues/45) is the answer to the rest.
+On Plasma the GTK shell gives windows, header bars, lists and switches the appearance of GNOME. The Plasma build uses Breeze for those controls. Both shells use the same interface model, tray protocol and link handling. A [launcher](../architecture.md) without a toolkit chooses between executables so a desktop can install either build on its own. This also keeps the public command the same when a user changes desktops.
 
 Not checked: Windows 10, Narrator, Windows and Linux on a computer with a graphics card, and the picture on the display of a real Mac. #43 and the test before a release have to cover them. Two parts of the plan were dropped, because the decision does not need them any more: a settings page in Win32 controls for comparison, and the size of a package that uses an installed runtime.
 
@@ -107,7 +107,7 @@ A shell in Win32 controls needs none of these files. It would look like ArcForge
 | A full settings window with tables in `objc2` is slow to write | ArcForge's form renderer shows it is practical. #2 measures the rule editor, the hardest surface |
 | Three shells must keep the same features | The shells only render. The feature ledger and `cargo xtask layers` keep the logic out of them |
 | A window cannot place itself or stay on top on GNOME Wayland | [#7](https://github.com/stokaro/viareto/issues/7) establishes what each compositor allows. Expected: at the pointer through layer-shell on KDE and wlroots, centered by the compositor on GNOME |
-| GTK does not look like Breeze on Plasma | The tray menu, file dialogs and a layer-shell picker carry no GTK chrome there. Only the settings window looks foreign until #45 |
+| GTK does not look like Breeze on Plasma | Prefer the Kirigami build on Plasma 6. Keep GTK available for other desktops and installations with a single shell |
 | The picker must appear without a visible delay | Independent of the toolkit: the application stays resident with the picker window created and hidden, and the program the system starts for a link only forwards it |
 
 ## Building blocks

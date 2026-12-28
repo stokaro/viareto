@@ -66,7 +66,8 @@ pub fn check(root: &Path) -> Result<()> {
             .parse()
             .map_err(|error| format!("{file} cannot be read: {error}"))?;
         let mut source = Source {
-            desktop: file.starts_with("apps/viareto/src/"),
+            desktop: file.starts_with("apps/viareto/src/")
+                || file.starts_with("apps/viareto-launcher/src/"),
             file: &file,
             english: &english,
             used: &mut used,
@@ -464,6 +465,7 @@ mod tests {
         let root = program(MESSAGES, CODE);
         for path in [
             "apps/viareto/src/start.rs",
+            "apps/viareto-launcher/src/main.rs",
             "apps/viareto/src/app/new/dialog.rs",
         ] {
             for label in [

@@ -1,0 +1,23 @@
+[package]
+name = "viareto-launcher"
+description = "Choose Viareto's installed Linux shell for this desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+viareto-system.workspace = true
+viareto-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile.workspace = true
+
+# Run another copy of this test in place of each shell.
+[[test]]
+name = "selection"
+harness = false
+
+[lints]
+workspace = true

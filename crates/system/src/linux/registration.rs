@@ -816,6 +816,44 @@ mod tests {
     }
 
     #[test]
+    fn a_different_desktop_can_open_the_next_link() {
+        for shell in ["viareto-gtk", "viareto-plasma"] {
+            let Desk {
+                folder,
+                mut registrar,
+            } = desk();
+            let public = folder.path().join("Мои программы/viareto");
+            fs::create_dir(public.parent().unwrap()).unwrap();
+            fs::write(&public, []).unwrap();
+            registrar.program = crate::linux_program(public.with_file_name(shell));
+            registrar.request().unwrap();
+            let own = fs::read_to_string(registrar.own_entry().unwrap()).unwrap();
+            let desktop = desktop::Entry::parse(&own, &[]).unwrap();
+            let name = public.to_str().unwrap();
+            let link = "https://links.example/path?one=%2F&two=2";
+            assert_eq!(
+                desktop.commands(&[link.to_owned()], false),
+                [[name, OPEN_SWITCH, link]]
+            );
+            assert!(
+                registrar
+                    .service()
+                    .unwrap()
+                    .contains(&format!("Exec='{name}' {BUS_SWITCH}\n"))
+            );
+            let share = registrar
+                .share_folder()
+                .unwrap()
+                .join("contents/code/main.sh");
+            assert!(
+                fs::read_to_string(share)
+                    .unwrap()
+                    .contains(&format!("exec '{name}' {SHARE_SWITCH}"))
+            );
+        }
+    }
+
+    #[test]
     fn kde_can_start_what_the_share_menu_has() {
         let Desk { folder, registrar } = desk();
         registrar.request().unwrap();

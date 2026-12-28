@@ -34,11 +34,17 @@ use viareto_core::ports::{LEAVE_SWITCH, UPDATE_SWITCH};
 use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
 use viareto_core::{PRODUCT_NAME, VERSION, say};
 
-/// The path of this program, as it was at the start. While a package replaces
-/// the file, Linux calls the running program "viareto (deleted)".
+/// The command to register, as it was at the start. On Linux a
+/// packaged shell registers the launcher. While a package replaces
+/// a file, Linux appends " (deleted)" to its name.
 fn program() -> &'static Path {
     static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
-    PROGRAM.get_or_init(|| std::env::current_exe().unwrap_or_default())
+    PROGRAM.get_or_init(|| {
+        let own = std::env::current_exe().unwrap_or_default();
+        #[cfg(target_os = "linux")]
+        let own = viareto_system::linux_program(own);
+        own
+    })
 }
 
 fn report(messages: &[String]) {
