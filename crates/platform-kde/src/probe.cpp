@@ -34,6 +34,22 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             continue;
         if (operation == 44)
             return false;
+        if (operation == 49 || operation == 50) {
+            const QSize size(key.section('x', 0, 0).toInt(), key.section('x', 1, 1).toInt());
+            if (size.isEmpty())
+                return false;
+            if (operation == 50)
+                window->resize(size);
+            return window->size() == size;
+        }
+        if (operation == 51) {
+            window->showMaximized();
+            return true;
+        }
+        if (operation == 52)
+            return window->visibility() == QWindow::Maximized;
+        if (operation == 53)
+            return window->isActive();
         if (operation >= 15 && operation <= 17) {
             auto *panel = QGuiApplication::modalWindow();
             if (!panel || !panel->isExposed() || panel == window || !panel->title().contains(key))

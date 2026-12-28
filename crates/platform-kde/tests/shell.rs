@@ -129,13 +129,80 @@ mod on {
         let welcome = Screen::new(WELCOME, samples::content(WELCOME)).unwrap();
         PlasmaShell.show(welcome.frame());
         use_control(WELCOME, "done", Operation::Visible);
-        if let Some((folder, look)) = shots {
-            picture(folder.join(samples::picture(WELCOME, "linux-kde-qt", "", &look)));
+        if let Some((folder, look)) = &shots {
+            picture(folder.join(samples::picture(WELCOME, "linux-kde-qt", "", look)));
         }
         use_control(WELCOME, "done", Operation::Click);
         expect(receiver, &welcome, "done", Change::Pressed(Vec::new()));
         PlasmaShell.hide(WELCOME);
+        exercise_windows(receiver, &shots);
         crate::session::exercise(receiver);
+    }
+
+    fn exercise_windows(receiver: &Receiver<Signal>, shots: &Pictures) {
+        use viareto_ui_model::Extent;
+
+        let mut settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
+        let welcome = Screen::new(WELCOME, samples::content(WELCOME)).unwrap();
+        let before = Extent {
+            width: 850,
+            height: 565,
+        };
+        let other = Extent {
+            width: 706,
+            height: 530,
+        };
+        PlasmaShell.size(&[(SETTINGS, before), (WELCOME, other)]);
+        PlasmaShell.show(settings.frame());
+        use_control(SETTINGS, "850x565", Operation::WindowSize);
+        use_control(SETTINGS, "", Operation::Active);
+        PlasmaShell.say(SETTINGS, "Settings updated");
+        PlasmaShell.show(welcome.frame());
+        use_control(WELCOME, "706x530", Operation::WindowSize);
+        use_control(WELCOME, "", Operation::Active);
+
+        // A redraw must not take focus from the other window.
+        let mut form = form(&settings);
+        form.title.push('!');
+        PlasmaShell.pass("viareto-example-update");
+        PlasmaShell.show(settings.update(Content::Form(form), None).unwrap());
+        use_control(SETTINGS, "language", Operation::Visible);
+        use_control(WELCOME, "", Operation::Active);
+        // Only a compositor can grant activation. Exercise an opaque,
+        // deliberately invalid token and check the normal request too.
+        PlasmaShell.pass("viareto-example-window");
+        PlasmaShell.show(settings.frame());
+        use_control(SETTINGS, "language", Operation::Visible);
+        PlasmaShell.show(settings.frame());
+        use_control(SETTINGS, "", Operation::Active);
+        PlasmaShell.hide(WELCOME);
+        use_control(WELCOME, "", Operation::Hidden);
+        use_control(SETTINGS, "612x504", Operation::Resize);
+        use_control(SETTINGS, "612x504", Operation::WindowSize);
+        PlasmaShell.hide(SETTINGS);
+        let after = Extent {
+            width: 612,
+            height: 504,
+        };
+        assert_eq!(
+            receiver.recv_timeout(WAIT),
+            Ok(Signal::Sized(SETTINGS, after))
+        );
+        use_control(SETTINGS, "", Operation::Hidden);
+        let settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
+        PlasmaShell.show(settings.frame());
+        use_control(SETTINGS, "612x504", Operation::WindowSize);
+        use_control(SETTINGS, "", Operation::Maximize);
+        use_control(SETTINGS, "", Operation::Maximized);
+        PlasmaShell.hide(SETTINGS);
+        use_control(SETTINGS, "", Operation::Hidden);
+        PlasmaShell.show(settings.frame());
+        use_control(SETTINGS, "612x504", Operation::WindowSize);
+        use_control(SETTINGS, "language", Operation::Visible);
+        take(shots, SETTINGS, "restored");
+        PlasmaShell.hide(SETTINGS);
+        use_control(SETTINGS, "", Operation::Hidden);
+        assert!(receiver.try_recv().is_err());
     }
 
     type Pictures = Option<(PathBuf, String)>;
@@ -635,6 +702,7 @@ mod on {
 
             let mut background = sample();
             background.quiet = Some("Click here to use the keys".into());
+            PlasmaShell.pass("viareto-example-quiet");
             let _screen = open(background);
             use_control(PICKER, "firefox", Operation::BesidePointer);
             take(shots, PICKER, "beside-pointer");
@@ -937,6 +1005,9 @@ mod on {
             "opened/0/copy",
             Change::Pressed(Vec::new()),
         );
+        // The action arrives before the exit animation finishes. The
+        // overlay can still receive a click meant for the row below.
+        use_control(history, "opened/0/copy", Operation::Gone);
         // A refresh can also replace a row under the same key. An
         // old command must not operate on a different link.
         use_control(history, "opened/0/1", Operation::RightClick);

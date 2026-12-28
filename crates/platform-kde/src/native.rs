@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QString;
-use viareto_ui_model::{Content, Frame, Key, Notice, Shell, Signal, Surface};
+use viareto_ui_model::{Content, Extent, Frame, Key, Notice, Shell, Signal, Surface};
 
 use crate::notices;
 use crate::shell::{self, report};
@@ -60,7 +60,13 @@ mod ffi {
 
         #[qsignal]
         #[cxx_name = "showMenu"]
-        fn show_menu(self: Pin<&mut Controller>);
+        fn show_menu(self: Pin<&mut Controller>, token: &QString);
+
+        #[qsignal]
+        fn announce(self: Pin<&mut Controller>, surface: &QString, words: &QString);
+
+        #[qinvokable]
+        fn resized(self: &Controller, ticket: &QString, width: i32, height: i32);
 
         #[qinvokable]
         fn respond(self: &Controller, answer: &QString);
@@ -86,7 +92,7 @@ mod ffi {
         fn profile_icon(self: &Controller, description: &QString) -> QString;
 
         #[qsignal]
-        fn draw(self: Pin<&mut Controller>, page: &QString);
+        fn draw(self: Pin<&mut Controller>, page: &QString, token: &QString);
 
         #[qsignal]
         fn dismiss(self: Pin<&mut Controller>, surface: &QString);
@@ -166,6 +172,14 @@ impl ffi::Controller {
         QString::from(&reply.unwrap_or_default().to_string())
     }
 
+    fn resized(&self, ticket: &QString, width: i32, height: i32) {
+        let signal =
+            VIEWS.with_borrow_mut(|views| views.resized(&ticket.to_string(), width, height));
+        if let Some(signal) = signal {
+            report(signal);
+        }
+    }
+
     fn respond(&self, answer: &QString) {
         if let Some(event) = VIEWS.with_borrow(|views| views.event(&answer.to_string())) {
             report(Signal::Used(event));
@@ -217,6 +231,11 @@ pub(crate) fn post_panel(message: Message) {
     });
 }
 
+fn take_token() -> QString {
+    let token = shell::with(|state| std::mem::take(&mut state.token));
+    QString::from(&token)
+}
+
 /// A handle to the windows from any thread.
 #[derive(Clone, Copy, Default)]
 pub struct PlasmaShell;
@@ -225,13 +244,14 @@ impl Shell for PlasmaShell {
     fn show(&self, frame: &Frame) {
         let frame = frame.clone();
         on_main(move |controller| {
+            let token = take_token();
             if let Some(data) = VIEWS.with_borrow_mut(|views| views.draw(&frame)) {
                 if let Content::Tray(tray) = &frame.content {
                     PANEL.with_borrow_mut(|panel| {
                         panel.get_or_insert_with(Panel::default).show(tray)
                     });
                 }
-                controller.draw(&QString::from(&data.to_string()));
+                controller.draw(&QString::from(&data.to_string()), &token);
             } else {
                 controller.dismiss(&QString::from(frame.surface.name()));
             }
@@ -240,16 +260,34 @@ impl Shell for PlasmaShell {
 
     fn hide(&self, surface: Surface) {
         on_main(move |controller| {
-            VIEWS.with_borrow_mut(|views| views.hide(surface));
             if surface == Surface::TrayMenu {
                 PANEL.set(None);
             }
+            // The window can still report its final size as it closes.
             controller.dismiss(&QString::from(surface.name()));
+            VIEWS.with_borrow_mut(|views| views.hide(surface));
+        });
+    }
+
+    fn pass(&self, token: &str) {
+        let token = token.to_owned();
+        on_main(move |_| shell::with(|state| state.token = token));
+    }
+
+    fn size(&self, sizes: &[(Surface, Extent)]) {
+        let sizes = sizes.to_vec();
+        on_main(move |_| VIEWS.with_borrow_mut(|views| views.sizes(&sizes)));
+    }
+
+    fn say(&self, surface: Surface, words: &str) {
+        let words = words.to_owned();
+        on_main(move |controller| {
+            controller.announce(&QString::from(surface.name()), &QString::from(&words))
         });
     }
 
     fn open_menu(&self) {
-        on_main(|controller| controller.show_menu());
+        on_main(|controller| controller.show_menu(&take_token()));
     }
 
     fn ask_for_notices(&self) {
@@ -351,6 +389,11 @@ pub mod probe {
         ValueOnLeft = 46,
         UnderPointer = 47,
         BesidePointer = 48,
+        WindowSize = 49,
+        Resize = 50,
+        Maximize = 51,
+        Maximized = 52,
+        Active = 53,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {
@@ -373,6 +416,13 @@ pub mod probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_next_presentation_can_use_the_token() {
+        shell::with(|state| state.token = "viareto-example".into());
+        assert_eq!(take_token().to_string(), "viareto-example");
+        assert!(take_token().to_string().is_empty());
+    }
 
     #[test]
     fn only_a_local_file_can_answer_the_chooser() {

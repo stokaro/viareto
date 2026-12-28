@@ -18,7 +18,6 @@ QQC2.ApplicationWindow {
                      content.implicitHeight + 4 * pad + answers.implicitHeight)
     LayoutMirroring.enabled: view.rtl
     LayoutMirroring.childrenInherit: true
-    Component.onCompleted: requestActivate()
     function submit(action, key) { owner.submit(action, key) }
     onClosing: function(event) {
         event.accepted = false

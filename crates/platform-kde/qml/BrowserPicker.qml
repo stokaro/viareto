@@ -73,11 +73,11 @@ QQC2.ApplicationWindow {
         data.kind = "place"
         return JSON.parse(controller.navigate(view.ticket, JSON.stringify(data)))
     }
-    function present() {
+    function present(token) {
         place({op:"begin"})
         show()
         if (!quiet)
-            requestActivate()
+            controller.present(root, token)
     }
     // Called at the window boundary before a button sees the press.
     function secondClick(x, y, interval, distance) {

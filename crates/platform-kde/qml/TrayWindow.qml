@@ -10,7 +10,8 @@ QQC2.ApplicationWindow {
     required property var view
     property bool hadFocus: false
     property bool closing: false
-    property bool again: false
+    property var again: null
+    readonly property var message: question.item
     readonly property int pad: Kirigami.Units.smallSpacing
     readonly property bool asking: !!view.dialog
 
@@ -51,7 +52,7 @@ QQC2.ApplicationWindow {
         const wasAsking = asking
         view = next
         if (asking) {
-            again = false
+            again = null
             commands.dismiss()
             hide()
         } else if (wasAsking) {
@@ -60,11 +61,11 @@ QQC2.ApplicationWindow {
             commands.rebuild()
         }
     }
-    function toggle() {
+    function toggle(token) {
         if (asking)
             return
         if (closing) {
-            again = true
+            again = token
             return
         }
         if (commands.visible) {
@@ -74,7 +75,7 @@ QQC2.ApplicationWindow {
         hadFocus = active
         commands.open()
         show()
-        requestActivate()
+        controller.present(root, token)
         controller.opening()
     }
     ContextMenu {
@@ -94,12 +95,12 @@ QQC2.ApplicationWindow {
                 // An immediate reopen must keep the host mapped. The
                 // compositor may deliver the old focus loss after the
                 // new menu has taken the keyboard.
-                if (root.again)
-                    Qt.callLater(root.toggle)
+                if (root.again !== null)
+                    Qt.callLater(root.toggle, root.again)
                 else
                     root.hide()
             }
-            root.again = false
+            root.again = null
         }
     }
     Loader {

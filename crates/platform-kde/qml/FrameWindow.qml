@@ -18,6 +18,33 @@ Kirigami.ApplicationWindow {
     LayoutMirroring.enabled: view.rtl
     LayoutMirroring.childrenInherit: true
 
+    // Extents in the model use the same logical pixels as a Qt window.
+    // Constrain the initial size only. Maximizing is a temporary state.
+    property size normal: Qt.size(0, 0)
+    property size lastTold: Qt.size(0, 0)
+    function restoreSize() {
+        const room = 2 * Kirigami.Units.gridUnit
+        const maxWidth = Math.min(Screen.width, Screen.desktopAvailableWidth) - room
+        const maxHeight = Math.min(Screen.height, Screen.desktopAvailableHeight) - room
+        width = Math.max(minimumWidth, Math.min(view.extent?.width || width, maxWidth))
+        height = Math.max(minimumHeight, Math.min(view.extent?.height || height, maxHeight))
+        lastTold = normal = Qt.size(width, height)
+    }
+    function noteSize() {
+        if (visibility === Window.Windowed && width > 0 && height > 0)
+            normal = Qt.size(width, height)
+    }
+    function tellSize() {
+        noteSize()
+        if (normal.width > 0 && (normal.width !== lastTold.width || normal.height !== lastTold.height)) {
+            lastTold = normal
+            controller.resized(view.ticket, normal.width, normal.height)
+        }
+    }
+    onWidthChanged: Qt.callLater(noteSize)
+    onHeightChanged: Qt.callLater(noteSize)
+    onActiveChanged: if (!active) tellSize()
+
     function held() {
         const flags = controller.modifiers()
         return {
