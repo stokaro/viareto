@@ -1,8 +1,70 @@
 #include "desktop.h"
 
 #include <QApplication>
+#include <QKeyEvent>
+#include <QNetworkAccessManager>
+#include <QQmlNetworkAccessManagerFactory>
+#include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QUrl>
+
+namespace {
+// Controls supplied by a style can choose rich text. A label, a title or a
+// picture in the window must never turn into a request to an outside server.
+class LocalImages final : public QNetworkAccessManager
+{
+public:
+    using QNetworkAccessManager::QNetworkAccessManager;
+
+protected:
+    QNetworkReply *createRequest(Operation operation, const QNetworkRequest &request,
+                                 QIODevice *body) override
+    {
+        const auto url = request.url();
+        if (url.scheme() == QStringLiteral("qrc")
+            || (url.isLocalFile() && url.authority().isEmpty()))
+            return QNetworkAccessManager::createRequest(operation, request, body);
+        return QNetworkAccessManager::createRequest(GetOperation, QNetworkRequest(QUrl()), nullptr);
+    }
+};
+
+struct Factory final : QQmlNetworkAccessManagerFactory
+{
+    QNetworkAccessManager *create(QObject *parent) override { return new LocalImages(parent); }
+};
+
+// KDE consumes a shortcut before the Qt Quick key handlers get it. Give
+// the active recorder the physical position for that same combination.
+// Do not look at the text of a key or change which events Qt delivers.
+class Application final : public QApplication
+{
+public:
+    using QApplication::QApplication;
+
+    bool notify(QObject *receiver, QEvent *event) override
+    {
+        if (event->type() == QEvent::KeyPress && receiver == focusWindow()) {
+            auto *recorder = receiver->property("recordingShortcut").value<QObject *>();
+            if (recorder) {
+                auto *key = static_cast<QKeyEvent *>(event);
+                switch (key->key()) {
+                case Qt::Key_Shift:
+                case Qt::Key_Meta:
+                case Qt::Key_Alt:
+                case Qt::Key_AltGr:
+                case Qt::Key_Control:
+                    break;
+                default:
+                    recorder->setProperty("scan", key->nativeScanCode());
+                    recorder->setProperty("held", static_cast<int>(key->modifiers()));
+                }
+            }
+        }
+        return QApplication::notify(receiver, event);
+    }
+};
+}
 
 namespace viareto {
 int runDesktop()
@@ -11,19 +73,38 @@ int runDesktop()
     int count = 1;
     char name[] = "viareto";
     char *args[] = {name, nullptr};
-    QApplication app(count, args);
+    Application app(count, args);
     app.setApplicationDisplayName(QStringLiteral("Viareto"));
     app.setDesktopFileName(QStringLiteral("com.stokaro.viareto"));
     app.setQuitOnLastWindowClosed(false);
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
 
+    Factory factory;
     QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&factory);
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/com/stokaro/viareto/qml/Main.qml")));
     // The resource is local. Failure must not leave a process with no windows.
     if (engine.rootObjects().isEmpty())
         return 1;
     return app.exec();
+}
+
+int keyboardModifiers()
+{
+    return static_cast<int>(QGuiApplication::keyboardModifiers());
+}
+
+QString localPath(const QString &url)
+{
+    const QUrl location(url, QUrl::StrictMode);
+    if (!location.isValid() || !location.isLocalFile() || !location.authority().isEmpty()
+        || location.hasQuery() || location.hasFragment())
+        return {};
+    const auto path = location.toLocalFile();
+    if (!path.startsWith('/') || path.startsWith(QStringLiteral("//")) || path.contains(QChar::Null))
+        return {};
+    return path;
 }
 
 void endDesktop()

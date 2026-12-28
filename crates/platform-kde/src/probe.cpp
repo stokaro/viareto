@@ -3,6 +3,7 @@
 #include "probe.h"
 
 #include <QGuiApplication>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtTest/qtestkeyboard.h>
@@ -31,12 +32,32 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         auto *window = qobject_cast<QQuickWindow *>(candidate);
         if (!window || window->objectName() != surface || !window->isExposed())
             continue;
+        if (operation >= 15 && operation <= 17) {
+            auto *panel = QGuiApplication::modalWindow();
+            if (!panel || !panel->isExposed() || panel == window || !panel->title().contains(key))
+                return false;
+            if (operation == 17)
+                return true;
+            QTimer::singleShot(150, panel, [panel, operation] {
+                QTest::keyClick(panel, operation == 15 ? Qt::Key_Return : Qt::Key_Escape);
+            });
+            return true;
+        }
         auto *item = findItem(window->contentItem(), key);
         if (!item)
             continue;
         const auto center = item->mapToScene(item->boundingRect().center()).toPoint();
         if (!QRect(QPoint(), window->size()).contains(center))
             return false;
+        // A new delegate receives its position and then its parent's
+        // layout. Wait until its center stays put between two polls.
+        static QPointer<QQuickItem> previous;
+        static QPoint position;
+        if (previous != item || position != center) {
+            previous = item;
+            position = center;
+            return false;
+        }
         // The indices follow probe::Operation.
         switch (operation) {
         case 0:
@@ -59,6 +80,88 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         case 4:
             return item->property("checked").isValid()
                 && item->property("checked").toBool() == (operation == 3);
+        case 5:
+            QTimer::singleShot(0, item, [item] {
+                if (auto *active = item->window()) {
+                    item->forceActiveFocus();
+                    QTest::keyClick(active, Qt::Key_End, Qt::ControlModifier);
+                    QTest::keyClick(active, Qt::Key_Z);
+                }
+            });
+            return true;
+        case 6:
+            return item->hasActiveFocus() && item->property("cursorPosition").toInt() > 0
+                && item->property("cursorPosition").toInt() == item->property("text").toString().size();
+        case 7:
+            QTimer::singleShot(0, item, [item] {
+                if (auto *active = item->window()) {
+                    item->forceActiveFocus();
+                    QTest::keyClick(active, Qt::Key_Up);
+                }
+            });
+            return true;
+        case 8:
+            QTimer::singleShot(0, item, [item, window] {
+                const auto button = item->mapToScene(QPointF(item->width() * 0.3, item->height() / 2));
+                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, button.toPoint());
+                QTest::keyPress(window, Qt::Key_Control);
+                QTest::keyPress(window, Qt::Key_Alt, Qt::ControlModifier);
+                // QTest normally sends zero as the scan code. Give the
+                // physical key the same number as XKB does.
+                const auto held = Qt::ControlModifier | Qt::AltModifier;
+                for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+                    QKeyEvent key(type, Qt::Key_O, held, 32, 0, 0, QStringLiteral("o"));
+                    QCoreApplication::sendEvent(window, &key);
+                }
+                QTest::keyRelease(window, Qt::Key_Alt, Qt::ControlModifier);
+                QTest::keyRelease(window, Qt::Key_Control);
+            });
+            return true;
+        case 9:
+        case 18:
+            QTimer::singleShot(0, item, [item, window, operation] {
+                item->forceActiveFocus();
+                for (char key : QByteArray(operation == 9 ? "primary browser" : "example chat"))
+                    QTest::keyClick(window, key);
+            });
+            return true;
+        case 10:
+            return item->hasActiveFocus();
+        case 11:
+        case 12:
+        case 13:
+            QTimer::singleShot(0, item, [item, window, operation] {
+                item->forceActiveFocus();
+                if (operation == 11)
+                    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+                else
+                    QTest::keyClick(window, operation == 12 ? Qt::Key_Return : Qt::Key_Delete);
+            });
+            return true;
+        case 14: {
+            auto *last = findItem(window->contentItem(), QStringLiteral("rule/start"));
+            if (!last)
+                return false;
+            const auto target = last->mapToScene(last->boundingRect().center()).toPoint();
+            const auto distance = target.y() - center.y();
+            QTimer::singleShot(0, window, [window, center, distance] {
+                QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center);
+                for (int step = 1; step <= 8; ++step)
+                    QTest::mouseMove(window, center + QPoint(0, distance * step / 8), 12);
+                QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, center + QPoint(0, distance));
+            });
+            return true;
+        }
+        case 19:
+            if (item->hasActiveFocus()) {
+                QTimer::singleShot(0, window, [window] { QTest::keyClick(window, Qt::Key_Tab); });
+                return false;
+            }
+            return true;
+        case 34:
+            return item->hasActiveFocus() && item->property("text").toString() == QStringLiteral("Work wiki");
+        case 20:
+            return item->property("text").toString() == QStringLiteral("Research wiki");
         default:
             return false;
         }

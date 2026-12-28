@@ -4,7 +4,11 @@
 
 Every shipping shell draws all surfaces. The samples use example text. The application gets the words of the interface from the [message files](translation.md). It supplies the search field and the other words that find each setting, the name a screen reader gives a sign beside a note, and the label for a press on a whole notice. Where the shell formats dates itself, the application supplies the names for today and yesterday.
 
-The [Plasma test program](development.md#trying-the-plasma-windows) uses the same descriptions for Welcome and the General page of Settings. It opens a Kirigami window with Qt Quick Controls in the KDE desktop style. Its tests send the resulting events through the original screen. The installed Linux application still uses GTK on all desktops.
+The [Plasma test program](development.md#trying-the-plasma-windows) draws Welcome, all ten pages of Settings, both editors and the form for opening each waiting link. It opens Kirigami windows with Qt Quick Controls in the KDE desktop style. A search result opens the page and focuses the matching row. A redraw on that page keeps the field, its selection and the scroll position. If the user typed ahead of an answer from the application, the window sends that text again on the current frame.
+
+A list can have controls in its rows. The handle moves an item by dragging. The buttons below the list move one item at a time. Shift selects a range and Control adds or removes an item. The menu button and a secondary click open the same commands. A time uses a spin box with the desktop's short time format. The shortcut field uses KDE's recorder. It reads a physical key only while that window has the keyboard and the record button is down.
+
+Alerts and sheets stay over the window that asked for them. Files and folders use the Qt Quick dialogs. Choosing an application for a rule needs a desktop entry. The shell uses a searchable list of the installed applications, as in the GTK shell. It accepts no command to run. The tests send every answer through the original screen. The installed Linux application still uses GTK on all desktops.
 
 A shell reports what the system did. It sends a reason such as `Taken::NoKey` or `ShellProblem::NoticesByPolicy` for the application to explain. A message supplied by the operating system passes through in its own words.
 

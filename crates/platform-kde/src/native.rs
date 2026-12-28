@@ -16,8 +16,9 @@ use crate::views::Views;
 
 #[cxx_qt::bridge(namespace = "viareto")]
 mod ffi {
-    // SAFETY: Both functions take no pointers. Only the main thread enters
-    // the loop, and the request to quit runs on that loop.
+    // SAFETY: Only the main thread enters the loop and touches Qt windows.
+    // The string arguments are borrowed for a call. The results are owned
+    // values, with no pointer into the engine or the caller.
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         #[namespace = ""]
@@ -25,6 +26,8 @@ mod ffi {
         include!("viareto-platform-kde/src/desktop.h");
         fn runDesktop() -> i32;
         fn endDesktop();
+        fn localPath(url: &QString) -> QString;
+        fn keyboardModifiers() -> i32;
         #[cfg(feature = "probe")]
         include!("viareto-platform-kde/src/probe.h");
         #[cfg(feature = "probe")]
@@ -41,6 +44,16 @@ mod ffi {
 
         #[qinvokable]
         fn respond(self: &Controller, answer: &QString);
+
+        #[qinvokable]
+        fn find(self: &Controller, ticket: &QString, term: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "localFile"]
+        fn local_file(self: &Controller, url: &QString) -> QString;
+
+        #[qinvokable]
+        fn modifiers(self: &Controller) -> i32;
 
         #[qsignal]
         fn draw(self: Pin<&mut Controller>, page: &QString);
@@ -73,6 +86,19 @@ impl ffi::Controller {
     fn ready(self: Pin<&mut Self>) {
         *DESKTOP.lock().unwrap() = Some(self.qt_thread());
         report(Signal::Started);
+    }
+
+    fn modifiers(&self) -> i32 {
+        ffi::keyboardModifiers()
+    }
+
+    fn local_file(&self, url: &QString) -> QString {
+        ffi::localPath(url)
+    }
+
+    fn find(&self, ticket: &QString, term: &QString) -> QString {
+        let found = VIEWS.with_borrow(|views| views.find(&ticket.to_string(), &term.to_string()));
+        QString::from(&serde_json::Value::Array(found).to_string())
     }
 
     fn respond(&self, answer: &QString) {
@@ -145,7 +171,7 @@ pub mod probe {
     use super::*;
 
     /// Keep these values in step with the switch in probe.cpp.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     #[repr(i32)]
     pub enum Operation {
         Visible = 0,
@@ -153,6 +179,23 @@ pub mod probe {
         LastChoice = 2,
         Checked = 3,
         Unchecked = 4,
+        TypeZ = 5,
+        HasCursor = 6,
+        Up = 7,
+        Record = 8,
+        Find = 9,
+        Focus = 10,
+        Extend = 11,
+        Open = 12,
+        Delete = 13,
+        DragToEnd = 14,
+        SaveFile = 15,
+        CancelFolder = 16,
+        PanelVisible = 17,
+        ChooseApp = 18,
+        LeaveField = 19,
+        NewName = 20,
+        OriginalName = 34,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {
@@ -169,5 +212,28 @@ pub mod probe {
         receive
             .recv_timeout(Duration::from_secs(3))
             .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_local_file_can_answer_the_chooser() {
+        let path = |url: &str| ffi::localPath(&QString::from(url)).to_string();
+        assert_eq!(path("file:///tmp/one%20%23two"), "/tmp/one #two");
+        for name in [
+            "https://example.test/a",
+            "file://example.test/a",
+            "file:relative",
+            "file:////example.test/a",
+            "file:///tmp/a?query",
+            "file:///tmp/a#field",
+            "file:///tmp/a%00b",
+            "file:///tmp/invalid%",
+        ] {
+            assert!(path(name).is_empty(), "{name}");
+        }
     }
 }

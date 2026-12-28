@@ -2,38 +2,51 @@
 //! application owns the settings and checks each event against its screen.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use viareto_ui_model::{
-    Action, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Event, Form, Frame,
-    Icon, Key, Row, Serial, Surface, Symbol, Tone,
+    Action, Badge, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Entry,
+    Event, FileUse, Form, Frame, Icon, Items, Key, Row, Section, Serial, Size, Surface, Symbol,
+    TextKind, Time, Tone,
 };
+
+use crate::keys;
 
 #[derive(Default)]
 pub(crate) struct Views {
     // Decimal strings cross the QML boundary without rounding to a JS number.
     next: u64,
-    shown: HashMap<Surface, (String, Serial)>,
+    shown: HashMap<Surface, Shown>,
+}
+
+struct Shown {
+    ticket: String,
+    serial: Serial,
+    search: Option<Form>,
 }
 
 impl Views {
     pub(crate) fn draw(&mut self, frame: &Frame) -> Option<Value> {
-        // Once the application sends another frame, no control in the former
-        // one may act on it, even if a component is unavailable.
         self.hide(frame.surface);
         let Content::Form(form) = &frame.content else {
             return None;
         };
-        if frame.dialog.is_some() {
-            return None;
-        }
         let mut data = page(form)?;
         self.next += 1;
         let ticket = self.next.to_string();
         data["ticket"] = json!(ticket);
         data["surface"] = json!(frame.surface.name());
         data["rtl"] = json!(frame.is_rtl);
-        self.shown.insert(frame.surface, (ticket, frame.serial));
+        data["dialog"] = frame.dialog.as_ref().map_or(Value::Null, dialog);
+        self.shown.insert(
+            frame.surface,
+            Shown {
+                ticket,
+                serial: frame.serial,
+                search: form.search.as_ref().map(|_| form.clone()),
+            },
+        );
         Some(data)
     }
 
@@ -41,31 +54,92 @@ impl Views {
         self.shown.remove(&surface);
     }
 
+    fn lookup(&self, ticket: &str) -> Option<(Surface, &Shown)> {
+        self.shown
+            .iter()
+            .find(|(_, shown)| shown.ticket == ticket)
+            .map(|(key, shown)| (*key, shown))
+    }
+
+    pub(crate) fn find(&self, ticket: &str, term: &str) -> Vec<Value> {
+        let Some(form) = self.lookup(ticket).and_then(|(_, s)| s.search.as_ref()) else {
+            return Vec::new();
+        };
+        form.find(term)
+            .into_iter()
+            .map(|found| {
+                json!({
+                    "key": found.row.key.as_str(), "label": found.row.label,
+                    "page": found.page.key.as_str(), "heading": found.page.label,
+                })
+            })
+            .collect()
+    }
+
     /// Reject events from a view that has since been replaced. In particular,
     /// never stamp an old click with the new page's serial.
     pub(crate) fn event(&self, answer: &str) -> Option<Event> {
         let data: Value = serde_json::from_str(answer).ok()?;
-        let ticket = data["ticket"].as_str()?;
-        let (&surface, (_, serial)) = self.shown.iter().find(|(_, (n, _))| n == ticket)?;
+        let (surface, shown) = self.lookup(data["ticket"].as_str()?)?;
         let action = match data["action"].as_str()? {
             "close" => Action::Dismissed,
             operation => {
                 let key = Key::from(data["key"].as_str()?);
-                let change = match operation {
-                    "press" => Change::Pressed(Vec::new()),
-                    "toggle" => Change::Switched(data["value"].as_bool()?),
-                    "choose" => Change::Chosen(Key::from(data["value"].as_str()?)),
-                    _ => return None,
-                };
-                Action::Used(key, change)
+                Action::Used(key, change(operation, &data["value"])?)
             }
         };
         Some(Event {
             surface,
-            serial: *serial,
+            serial: shown.serial,
             action,
         })
     }
+}
+
+fn change(operation: &str, value: &Value) -> Option<Change> {
+    let list = || {
+        value
+            .as_array()?
+            .iter()
+            .map(|s| Some(Key::from(s.as_str()?)))
+            .collect::<Option<Vec<_>>>()
+    };
+    Some(match operation {
+        "press" => Change::Pressed(keys::held(value)),
+        "toggle" => Change::Switched(value.as_bool()?),
+        "choose" => Change::Chosen(Key::from(value.as_str()?)),
+        "type" => Change::Typed(value.as_str()?.to_owned()),
+        "time" => {
+            let time = value.as_u64().filter(|n| *n < 24 * 60)?;
+            Change::Timed(Time {
+                hour: u8::try_from(time / 60).ok()?,
+                minute: u8::try_from(time % 60).ok()?,
+            })
+        }
+        "clear" => Change::Recorded(None),
+        "record" => Change::Recorded(Some(keys::recorded(value)?)),
+        "select" => Change::Selected(list()?),
+        "remove" => Change::Removed(list()?),
+        "open" => Change::Opened(Key::from(value.as_str()?)),
+        "move" => Change::Moved {
+            item: Key::from(value["item"].as_str()?),
+            before: match &value["before"] {
+                Value::Null => None,
+                other => Some(Key::from(other.as_str()?)),
+            },
+        },
+        "file" => {
+            let path = PathBuf::from(value.as_str()?);
+            if !path.is_absolute()
+                || value.as_str()?.contains('\0')
+                || value.as_str()?.starts_with("//")
+            {
+                return None;
+            }
+            Change::Files(vec![path])
+        }
+        _ => return None,
+    })
 }
 
 fn page(form: &Form) -> Option<Value> {
@@ -79,27 +153,149 @@ fn page(form: &Form) -> Option<Value> {
             })
         })
         .collect();
-    let mut groups = Vec::new();
-    for section in &current.sections {
-        let fields = section.rows.iter().map(row).collect::<Option<Vec<_>>>()?;
-        groups.push(json!({"title": section.title, "note": section.note, "rows": fields}));
-    }
+    let search = form
+        .search
+        .as_ref()
+        .map(|s| json!({"label":s.label,"empty":s.empty}));
+    let reveal = form.reveal.as_ref().map(|r| {
+        json!({
+            "rows": r.rows.iter().map(Key::as_str).collect::<Vec<_>>(), "turn": r.turn.to_string(),
+        })
+    });
     Some(json!({
-        "title": form.title,
+        "title": form.title, "search": search, "reveal": reveal,
         "pages": tabs, "page": current.key.as_str(), "heading": current.label,
-        "sections": groups, "buttons": buttons(&form.buttons),
+        "sections": sections(&current.sections), "buttons": buttons(&form.buttons),
     }))
 }
 
-fn row(row: &Row) -> Option<Value> {
+fn sections(groups: &[Section]) -> Vec<Value> {
+    groups
+        .iter()
+        .map(|section| {
+            json!({
+                "title": section.title, "note": section.note,
+                "rows": section.rows.iter().map(row).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+fn dialog(dialog: &Dialog) -> Value {
+    match dialog {
+        Dialog::Alert(alert) => json!({
+            "kind": "alert", "title": alert.title, "text": alert.text,
+            "tone": tone(alert.tone), "buttons": buttons(&alert.buttons),
+        }),
+        Dialog::Sheet(sheet) => json!({
+            "kind": "sheet", "title": sheet.title, "sections": sections(&sheet.sections),
+            "buttons": buttons(&sheet.buttons),
+        }),
+        Dialog::File(file) => {
+            let filters: Vec<_> = file
+                .kinds
+                .iter()
+                .map(|kind| {
+                    let suffixes: Vec<_> = kind
+                        .extensions
+                        .iter()
+                        .map(|ext| format!("*.{ext}"))
+                        .collect();
+                    format!("{} ({})", kind.label, suffixes.join(" "))
+                })
+                .collect();
+            let (purpose, name) = match &file.purpose {
+                FileUse::Open => ("open", ""),
+                FileUse::App => ("app", ""),
+                FileUse::Save { name } => ("save", name.as_str()),
+                FileUse::Folder => ("folder", ""),
+            };
+            #[cfg(feature = "qt")]
+            let apps = if file.purpose == FileUse::App {
+                crate::applications::list()
+            } else {
+                Vec::new()
+            };
+            #[cfg(not(feature = "qt"))]
+            let apps: Vec<Value> = Vec::new();
+            json!({
+                "kind": "file", "title": file.title, "key": file.key.as_str(), "apps":apps,
+                "accept": file.accept, "purpose": purpose, "name": name, "filters": filters,
+            })
+        }
+    }
+}
+
+fn items(list: &Items) -> Value {
+    let lines: Vec<_> = list.items.iter().map(|item| json!({
+        "key":item.key.as_str(), "label":item.label, "detail": item.detail,
+        "problem":item.problem, "icon":icon(item.icon.as_ref()), "badge":badge(item.badge.as_ref()),
+        "rows":item.rows.iter().map(row).collect::<Vec<_>>(), "menu":menu(&item.menu),
+    })).collect();
+    json!({
+        "kind":"items", "lines":lines, "empty":list.empty, "remove":list.remove,
+        "selected":list.selected.iter().map(Key::as_str).collect::<Vec<_>>(),
+        "reorder": list.reorder.as_ref().map(|r|json!({"up":r.up,"down":r.down})),
+        "buttons":buttons(&list.buttons),
+    })
+}
+
+fn menu(entries: &[Entry]) -> Vec<Value> {
+    entries.iter().map(|entry| match entry {
+        Entry::Command(c) => json!({
+            "kind":"command", "key": c.key.as_str(), "label":c.label,
+            "checked":c.checked, "enabled":c.enabled, "icon":icon(c.icon.as_ref()),
+            "sequence":c.shortcut.as_ref().map(keys::sequence),
+        }),
+        Entry::Submenu(sub) => json!({
+            "kind":"submenu","label":sub.label, "enabled":sub.enabled, "icon":icon(sub.icon.as_ref()),
+            "items":menu(&sub.entries),
+        }),
+        Entry::Heading(label) => json!({"kind":"heading","label":label}),
+        Entry::Separator => json!({"kind":"separator"}),
+    }).collect()
+}
+
+fn badge(badge: Option<&Badge>) -> Value {
+    match badge {
+        Some(Badge::Picture(picture)) => json!({"icon":icon(Some(picture))}),
+        Some(Badge::Initials(name)) => json!({"label":name}),
+        Some(Badge::Colored(name, [r, g, b])) => {
+            json!({"label":name, "color":format!("#{r:02x}{g:02x}{b:02x}")})
+        }
+        None => Value::Null,
+    }
+}
+
+fn row(row: &Row) -> Value {
     let field = match &row.control {
-        Control::Switch(on) => json!({"kind": "toggle", "on": on}),
+        Control::Text(description) => {
+            let (kind, lines) = match description.kind {
+                TextKind::Letter => ("letter", 1),
+                TextKind::Line => ("line", 1),
+                TextKind::Search => ("search", 1),
+                TextKind::Lines(size) => ("lines", height(size)),
+                TextKind::Code(size) => ("code", height(size)),
+            };
+            json!({
+                "kind": kind, "value": description.text, "example": description.example, "lines":lines,
+            })
+        }
+        Control::Time(t) => {
+            json!({"kind":"time","minutes":u16::from(t.hour) * 60 + u16::from(t.minute)})
+        }
+        Control::Shortcut(s) => json!({
+            "kind":"record", "sequence":s.shortcut.as_ref().map(keys::sequence),
+            "empty":s.empty, "waiting":s.waiting, "clear":s.clear,
+        }),
+        Control::Items(list) => items(list),
+        Control::Switch(on) => json!({"kind":"toggle","on":on}),
         Control::Choice { options, chosen } => {
             let values: Vec<_> = options.iter().map(option).collect();
             let index = options
                 .iter()
                 .position(|choice| chosen.as_ref() == Some(&choice.key));
-            json!({"kind": "choice", "options": values, "index": index})
+            json!({"kind":"choice","options":values,"index":index})
         }
         Control::Note {
             tone: kind,
@@ -115,24 +311,29 @@ fn row(row: &Row) -> Option<Value> {
             tone: kind,
             code,
         } => json!({
-            "kind": "value", "text": text, "tone": tone(*kind), "code": code,
+            "kind":"value","text":text,"tone":tone(*kind),"code":code,
         }),
-        Control::Buttons(actions) => json!({"kind": "buttons", "buttons": buttons(actions)}),
-        Control::Text(_) | Control::Time(_) | Control::Shortcut(_) | Control::Items(_) => {
-            return None;
-        }
+        Control::Buttons(actions) => json!({"kind":"buttons","buttons":buttons(actions)}),
     };
-    Some(json!({
+    json!({
         "key": row.key.as_str(), "label": row.label, "help": row.help, "problem": row.problem,
         "enabled": row.enabled, "managed": row.is_managed, "field": field,
-    }))
+    })
+}
+
+fn height(size: Size) -> u8 {
+    match size {
+        Size::Small => 3,
+        Size::Medium => 5,
+        Size::Large => 9,
+    }
 }
 
 fn option(choice: &Choice) -> Value {
     json!({
         "key": choice.key.as_str(), "label": choice.label,
         "enabled": choice.enabled, "icon": icon(choice.icon.as_ref()),
-        "group": choice.group,
+        "group": choice.group, "badge": badge(choice.badge.as_ref()),
     })
 }
 
@@ -154,13 +355,15 @@ fn buttons(buttons: &[Button]) -> Vec<Value> {
             json!({
                 "key": b.key.as_str(), "label": b.label, "enabled": b.enabled,
                 "icon": icon(b.icon.as_ref()), "link": b.look == ButtonLook::Link,
-                "primary": b.role == ButtonRole::Default,
+                "primary": b.role == ButtonRole::Default, "cancel":b.role == ButtonRole::Cancel,
+                "destructive": b.role == ButtonRole::Destructive,
+                "onlyIcon": b.look == ButtonLook::Icon, "sequence":b.shortcut.as_ref().map(keys::sequence),
             })
         })
         .collect()
 }
 
-fn icon(icon: Option<&Icon>) -> &'static str {
+fn icon(icon: Option<&Icon>) -> String {
     match icon {
         Some(Icon::Symbol(symbol)) => match symbol {
             Symbol::Settings => "configure",
@@ -173,9 +376,32 @@ fn icon(icon: Option<&Icon>) -> &'static str {
             Symbol::Keyboard => "preferences-desktop-keyboard",
             Symbol::Diagnostics => "tools-report-bug",
             Symbol::Advanced => "configure",
-            _ => "",
-        },
-        _ => "",
+            Symbol::Add => "list-add",
+            Symbol::Remove => "list-remove",
+            Symbol::Edit => "document-edit",
+            Symbol::Duplicate => "edit-duplicate",
+            Symbol::Copy => "edit-copy",
+            Symbol::Share => "document-share",
+            Symbol::Open => "document-open",
+            Symbol::PrivateWindow => "view-private",
+            Symbol::NewWindow => "window-new",
+            Symbol::Script => "text-x-script",
+            Symbol::QrCode => "view-barcode-qr",
+            Symbol::History => "view-history",
+            Symbol::Log => "text-x-log",
+            Symbol::Info => "dialog-information",
+            Symbol::Success => "dialog-positive",
+            Symbol::Warning => "dialog-warning",
+            Symbol::Error => "dialog-error",
+            Symbol::Managed => "object-locked",
+            Symbol::Nothing => "",
+        }
+        .to_owned(),
+        #[cfg(feature = "qt")]
+        Some(Icon::App { path, .. }) => crate::applications::icon(path),
+        #[cfg(feature = "qt")]
+        Some(Icon::File(path)) => crate::applications::file(path),
+        _ => String::new(),
     }
 }
 
@@ -186,6 +412,139 @@ mod tests {
 
     fn sample(surface: Surface) -> Screen {
         Screen::new(surface, samples::content(surface)).unwrap()
+    }
+
+    #[test]
+    fn every_form_keeps_the_rows_of_its_page_in_order() {
+        let mut views = Views::default();
+        for surface in [
+            Surface::Welcome,
+            Surface::Settings,
+            Surface::Waiting,
+            Surface::RuleEditor,
+            Surface::ScriptEditor,
+        ] {
+            let mut frame = sample(surface).frame().clone();
+            let Content::Form(form) = &frame.content else {
+                unreachable!()
+            };
+            for page in &form.clone().pages {
+                let Content::Form(current) = &mut frame.content else {
+                    unreachable!()
+                };
+                current.page = page.key.clone();
+                let data = views.draw(&frame).unwrap();
+                assert_eq!(data["page"], page.key.as_str());
+                let sections = data["sections"].as_array().unwrap();
+                assert_eq!(sections.len(), page.sections.len());
+                for (group, actual) in page.sections.iter().zip(sections) {
+                    let rows = actual["rows"].as_array().unwrap();
+                    assert_eq!(rows.len(), group.rows.len());
+                    for (row, field) in group.rows.iter().zip(rows) {
+                        assert_eq!(field["key"], row.key.as_str());
+                        assert_eq!(field["label"], row.label);
+                        assert_eq!(field["enabled"], row.enabled);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn settings_search_belongs_to_the_frame_with_the_matching_rows() {
+        let screen = sample(Surface::Settings);
+        let mut views = Views::default();
+        let data = views.draw(screen.frame()).unwrap();
+        let ticket = data["ticket"].as_str().unwrap();
+        let found = views.find(ticket, "primary browser");
+        assert!(
+            found
+                .iter()
+                .any(|entry| entry["key"] == "primary" && entry["page"] == "browsers")
+        );
+        assert!(views.find(ticket, "no such name in settings").is_empty());
+        views.hide(Surface::Settings);
+        assert!(views.find(ticket, "primary browser").is_empty());
+        let next = views.draw(sample(Surface::Welcome).frame()).unwrap();
+        assert!(
+            views
+                .find(next["ticket"].as_str().unwrap(), "primary browser")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn every_dialog_covers_the_underlying_controls() {
+        let mut views = Views::default();
+        for (surface, question) in samples::dialogs() {
+            let mut screen = sample(surface);
+            let body = screen.frame().content.clone();
+            let frame = screen.update(body, Some(question.clone())).unwrap();
+            let data = views.draw(frame).unwrap();
+            let modal = &data["dialog"];
+            let answer =
+                |operation: &str, key: &str, value: &Value| {
+                    views.event(&json!({
+                    "ticket": data["ticket"], "action":operation, "key":key, "value":value,
+                }).to_string()).unwrap()
+                };
+            let event = match question {
+                Dialog::Alert(alert) => {
+                    assert_eq!(modal["kind"], "alert");
+                    answer("press", alert.buttons[0].key.as_str(), &Value::Null)
+                }
+                Dialog::Sheet(sheet) => {
+                    assert_eq!(modal["kind"], "sheet");
+                    let button = sheet.buttons.iter().find(|button| button.enabled).unwrap();
+                    answer("press", button.key.as_str(), &Value::Null)
+                }
+                Dialog::File(file) => {
+                    assert_eq!(modal["kind"], "file");
+                    if matches!(file.purpose, FileUse::Save { .. }) {
+                        assert_eq!(modal["filters"], json!(["Viareto Rules (*.viareto-rules)"]));
+                    }
+                    answer("file", file.key.as_str(), &json!("/tmp/a #1.viareto-rules"))
+                }
+            };
+            assert_eq!(screen.check(&event), Ok(()));
+            let behind = if surface == Surface::Settings {
+                answer("toggle", "start-at-login", &json!(true))
+            } else {
+                answer("type", "name", &json!("underneath"))
+            };
+            assert!(matches!(
+                screen.check(&behind),
+                Err(viareto_ui_model::Refused::Covered(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn incomplete_edits_do_not_become_a_change() {
+        assert_eq!(
+            change("time", &json!(1439)),
+            Some(Change::Timed(Time {
+                hour: 23,
+                minute: 59
+            }))
+        );
+        for (op, value) in [
+            ("time", json!(1440)),
+            ("time", json!(-1)),
+            ("time", json!(1.5)),
+            ("remove", json!(["rule/wiki", false])),
+            ("move", json!({"item":false})),
+            ("move", json!({"item":"a","before":false})),
+            ("record", json!({"scan":0})),
+            ("file", json!("")),
+            ("file", json!("../relative")),
+            ("file", json!("//example.test/path")),
+            ("file", json!("/a\0b")),
+            ("file", json!("https://example.test/")),
+            ("type", json!(null)),
+        ] {
+            assert_eq!(change(op, &value), None, "{op} {value:?}");
+        }
     }
 
     #[test]
@@ -230,7 +589,7 @@ mod tests {
         let screen = sample(Surface::Settings);
         let old = views.draw(screen.frame()).unwrap();
         let mut next = screen.frame().clone();
-        next.dialog = Some(samples::dialogs().remove(0).1);
+        next.content = samples::content(Surface::TrayMenu);
         assert!(views.draw(&next).is_none());
         let reply = json!({"ticket": old["ticket"], "action": "close"});
         assert!(views.event(&reply.to_string()).is_none());

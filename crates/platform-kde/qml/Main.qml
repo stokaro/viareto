@@ -12,7 +12,7 @@ Controller {
         const view = JSON.parse(text)
         let window = windows[view.surface]
         if (window) {
-            window.view = view
+            window.replace(view)
         } else {
             window = preferences.createObject(null, {view: view, controller: controller})
             if (!window) {
