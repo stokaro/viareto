@@ -38,7 +38,7 @@ The [layout examples](../apps/viareto/src/app/tests/layout.rs) start with the ac
 - `general-long` uses longer English phrases. Each replacement has at least 40 percent more characters than the original. The test counts Unicode characters for each string, including the button, search prompt and choices. Width depends on the system font.
 - `general-rtl` uses Arabic for the same controls. Check the side of the navigation, the names beside the pop-ups, the check boxes, the warning and the alignment of a second line. Viareto and the names of the systems stay in Latin script.
 
-Both examples run only in the tests. They exercise one page, with the same keys, choices and actions. Arabic is not in the language menu. `cargo xtask gui-capture` draws them on a test desktop in both appearances.
+Both examples run only in the tests. They exercise one page, with the same keys, choices and actions. Arabic is not in the language menu. `cargo xtask gui-capture` draws them on a test desktop in both appearances. The GNOME test image includes [Noto Sans Arabic](https://packages.fedoraproject.org/pkgs/google-noto-fonts/google-noto-sans-arabic-fonts/). The GTK test asks [Pango](https://docs.gtk.org/Pango/method.Layout.get_unknown_glyphs_count.html) for missing glyphs in the visible labels. A row can fit even when every letter is a square.
 
 ## Write a text in the code
 

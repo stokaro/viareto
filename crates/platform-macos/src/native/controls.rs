@@ -268,6 +268,7 @@ fn switch(key: &Key, name: &str, title: &str, mtm: MainThreadMarker) -> Retained
     let button =
         unsafe { NSButton::checkboxWithTitle_target_action(&text(title), None, None, mtm) };
     connect(&button, key, name, mtm);
+    button.setImagePosition(NSCellImagePosition::ImageLeading);
     button.setTag(SWITCH);
     button
 }
@@ -656,8 +657,15 @@ pub fn direction(root: &NSView, rtl: bool) {
                 });
             }
         }
-        // A control draws its own parts.
-        if view.downcast_ref::<NSControl>().is_none() {
+        // The view positions the control. Its cell positions the check
+        // mark and the title inside it, separately on macOS 26.
+        if let Some(control) = view.downcast_ref::<NSControl>() {
+            if let Some(cell) = control.cell()
+                && cell.userInterfaceLayoutDirection() != direction
+            {
+                cell.setUserInterfaceLayoutDirection(direction);
+            }
+        } else {
             for child in view.subviews() {
                 arrange(&child, direction);
             }

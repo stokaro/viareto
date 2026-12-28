@@ -512,6 +512,17 @@ impl Probe {
         (areas, [size.width, size.height])
     }
 
+    /// Left edges of the square and its title inside a check box.
+    pub fn check_edges(&self, surface: Surface, key: &str) -> Option<(f64, f64)> {
+        let view = self.view(surface, key)?;
+        let button = view.downcast_ref::<NSButton>()?;
+        let cell = button.cell()?;
+        let bounds = button.bounds();
+        let mark = cell.imageRectForBounds(bounds);
+        let title = cell.titleRectForBounds(bounds);
+        Some((mark.origin.x, title.origin.x))
+    }
+
     /// The height that the screen has for a window.
     pub fn room(&self) -> f64 {
         NSScreen::mainScreen(self.mtm)

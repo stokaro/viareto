@@ -16,7 +16,7 @@ Viareto calls the [Core Foundation decimal formatter](https://developer.apple.co
 
 ### Reading direction
 
-- AppKit has a [layout direction on each view](https://developer.apple.com/documentation/appkit/nsview/userinterfacelayoutdirection). On macOS 27.3 changing the direction of the grid moved a name across its pop-up button. The check boxes and explanations in each row needed the direction on their own stacks as well. The [window test](../../apps/viareto/tests/windows.rs) compares their positions.
+- AppKit has a [layout direction on each view](https://developer.apple.com/documentation/appkit/nsview/userinterfacelayoutdirection). On macOS 27.3 changing the direction of the grid moved a name across its pop-up button. The check boxes and explanations in each row needed the direction on their own stacks as well. On macOS 26.7.3 the [first pictures](https://github.com/stokaro/viareto/actions/runs/52308917392) showed that a check box could move to the right while its square stayed on the left of the title. The [window test](../../apps/viareto/tests/windows.rs) also measures the two parts of the [cell](https://developer.apple.com/documentation/appkit/nscell) inside the button.
 - In WinUI, an element inherits [FlowDirection](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.frameworkelement.flowdirection) from its parent. Viareto sets it on the root grid.
 - GTK widgets use the [application default](https://docs.gtk.org/gtk4/type_func.Widget.set_default_direction.html) unless they have an [explicit direction](https://docs.gtk.org/gtk4/method.Widget.set_direction.html). This also determines how a container places its children.
 

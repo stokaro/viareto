@@ -346,6 +346,15 @@ mod mac {
                 "{name} label {left}..{right}, control {x}..{}",
                 x + width
             );
+            for key in ["warn-default", "start-at-login", "full-address"] {
+                let (mark, title) = bench.probe.check_edges(SETTINGS, key).expect("a check box");
+                let before = if frame.is_rtl {
+                    mark > title
+                } else {
+                    mark < title
+                };
+                assert!(before, "{name} {key} mark at {mark}, title at {title}");
+            }
             // The check boxes and the two pop-ups share the leading edge.
             for ([start, _, w, _], key) in areas.into_iter().zip(keys) {
                 assert!(start >= 0.0 && start + w <= room[0], "{name} {key}");

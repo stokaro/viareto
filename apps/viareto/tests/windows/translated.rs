@@ -18,7 +18,12 @@ fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
         Native.show(&frame);
         probe.wait(Duration::from_millis(450));
         #[cfg(target_os = "linux")]
-        probe.shoot(frame.surface, &file);
+        {
+            probe.shoot(frame.surface, &file);
+            if let Some(text) = probe.missing_glyphs(frame.surface) {
+                panic!("{name} missing glyphs in {text}");
+            }
+        }
         #[cfg(windows)]
         {
             probe.picture(frame.surface, &file);
