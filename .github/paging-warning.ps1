@@ -13,7 +13,7 @@ $optionText = 'A paging file is an area on the hard disk that Windows uses as if
 
 # Windows may have attached the page and its explanation before the
 # property sheet has finished creating and enabling its own buttons.
-function Wait-PagingButton([string]$Title, [bool]$Options, [scriptblock]$ReadButtons) {
+function Wait-PagingControl([string]$Title, [bool]$Options, [scriptblock]$ReadButtons, $Sheet) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         $buttons = @(& $ReadButtons)
@@ -31,11 +31,22 @@ function Wait-PagingButton([string]$Title, [bool]$Options, [scriptblock]$ReadBut
         Start-Sleep -Milliseconds 100
     } while ($clock.ElapsedMilliseconds -lt 4000)
 
+    # Some hosted desktops expose the paging text but no buttons, even
+    # after the sheet has settled. Closing the sheet via its title bar
+    # is also Cancel. Never choose an unknown button or use a global key.
+    # https://learn.microsoft.com/windows/win32/controls/psn-querycancel
+    if ($Options -and $buttons.Count -eq 0 -and $Sheet -and
+        $Sheet.Current.IsEnabled -and -not $Sheet.Current.IsOffscreen -and
+        $Sheet.Current.Name -ceq $Title -and $Sheet.Current.ClassName -ceq '#32770' -and
+        $Sheet.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) {
+        return $Sheet
+    }
+
     $enabled = @($buttons | Where-Object { $_.Current.IsEnabled })
     throw "Unexpected controls in $Title. Buttons $($buttons.Count), enabled $($enabled.Count), OK $($ok.Count), Cancel $($cancel.Count). Left the dialog alone."
 }
 
-function Find-PagingButton([string]$Title, [switch]$Options) {
+function Find-PagingControl([string]$Title, [switch]$Options, [switch]$TestWithoutButtons) {
     $desktop = [System.Windows.Automation.AutomationElement]::RootElement
     $name = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Title)
@@ -50,7 +61,8 @@ function Find-PagingButton([string]$Title, [switch]$Options) {
             ([string]$_.Current.Name -replace '\s+', ' ').Trim().StartsWith($prefix, [StringComparison]::Ordinal)
         })
         if ($matching.Count -eq 0) { continue }
-        return Wait-PagingButton $Title $Options.IsPresent {
+        $read = {
+            if ($Mode -eq 'Test' -and $TestWithoutButtons) { return }
             $controls = $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                 [System.Windows.Automation.Condition]::TrueCondition)
             $controls | Where-Object {
@@ -58,11 +70,18 @@ function Find-PagingButton([string]$Title, [switch]$Options) {
                     $_.Current.ClassName -ieq 'Button' -and -not $_.Current.IsOffscreen
             }
         }
+        return Wait-PagingControl $Title $Options.IsPresent $read $dialog
     }
 }
 
-function Invoke-PagingButton($Button) {
-    $invoke = $Button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+function Invoke-PagingControl($Control) {
+    if ($Control.Current.ClassName -ceq '#32770') {
+        $pattern = $Control.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+        $pattern.Close()
+        Write-Output 'Requested Cancel through the paging property sheet window.'
+        return
+    }
+    $invoke = $Control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     $invoke.Invoke()
 }
 
@@ -72,7 +91,7 @@ if ($Mode -eq 'Test') {
     $accept = [pscustomobject]@{ Current = @{ Name = 'OK'; IsEnabled = $true } }
     $decline = [pscustomobject]@{ Current = @{ Name = 'Cancel'; IsEnabled = $false } }
     $reads = [pscustomobject]@{ Count = 0 }
-    $chosen = Wait-PagingButton 'test' $true {
+    $chosen = Wait-PagingControl 'test' $true {
         $reads.Count++
         if ($reads.Count -gt 1) {
             $decline.Current.IsEnabled = $reads.Count -ge 3
@@ -84,56 +103,59 @@ if ($Mode -eq 'Test') {
         throw 'Did not wait for the test Cancel button.'
     }
     try {
-        Wait-PagingButton 'test' $true { $accept; $decline; $decline }
+        Wait-PagingControl 'test' $true { $accept; $decline; $decline }
         throw 'Accepted an ambiguous test dialog.'
     } catch {
         if ($_.Exception.Message -notlike 'Unexpected controls in test.*') { throw }
     }
     Write-Output 'Waited for Cancel and refused duplicate buttons.'
 
-    # Two dialogs in succession, both with private titles. Verify the actual
-    # return values, including Cancel on a warning's follow-up.
+    # Private titles. Exercise both ways to cancel a follow-up and
+    # verify the actual dialog results.
     $title = "Viareto capture test $PID"
     $job = Start-Job -ArgumentList $title, $warningText, $optionText -ScriptBlock {
         param($Title, $Warning, $Options)
         Add-Type -AssemblyName System.Windows.Forms
         $split = $Warning.Replace(' because', [Environment]::NewLine + 'because')
         [System.Windows.Forms.MessageBox]::Show($split, $Title).ToString()
-        [System.Windows.Forms.MessageBox]::Show(
-            $Options, "$Title options", [System.Windows.Forms.MessageBoxButtons]::OKCancel
-        ).ToString()
+        foreach ($suffix in 'options', 'sheet') {
+            [System.Windows.Forms.MessageBox]::Show(
+                $Options, "$Title $suffix", [System.Windows.Forms.MessageBoxButtons]::OKCancel
+            ).ToString()
+        }
     }
     try {
-        foreach ($second in $false, $true) {
-            $caption = if ($second) { "$title options" } else { $title }
+        foreach ($caption in $title, "$title options", "$title sheet") {
+            $second = $caption -cne $title
+            $window = $caption -ceq "$title sheet"
             for ($i = 0; $i -lt 100; $i++) {
-                $button = Find-PagingButton $caption -Options:$second
+                $button = Find-PagingControl $caption -Options:$second -TestWithoutButtons:$window
                 if ($button) { break }
                 Start-Sleep -Milliseconds 100
             }
             if (-not $button) { throw "Could not find $caption." }
-            if (Find-PagingButton $caption -Options:(-not $second)) {
+            if (Find-PagingControl $caption -Options:(-not $second)) {
                 throw 'The test confused the paging dialogs.'
             }
-            Invoke-PagingButton $button
+            Invoke-PagingControl $button
         }
-        if (-not (Wait-Job -Job $job -Timeout 10) -or ((Receive-Job -Job $job) -join ',') -cne 'OK,Cancel') {
+        if (-not (Wait-Job -Job $job -Timeout 10) -or ((Receive-Job -Job $job) -join ',') -cne 'OK,Cancel,Cancel') {
             throw 'Unexpected answers to the test dialogs.'
         }
-        Write-Output 'Acknowledged the test warning and canceled its follow-up.'
+        Write-Output 'Acknowledged the test warning and canceled both follow-ups.'
     } finally {
         Remove-Job -Job $job -Force
     }
     return
 }
 
-$button = Find-PagingButton 'System Properties'
+$button = Find-PagingControl 'System Properties'
 if ($button) {
     if ($Mode -ne 'Before') { throw 'A paging warning appeared during capture.' }
-    Invoke-PagingButton $button
+    Invoke-PagingControl $button
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 100
-        if (-not (Find-PagingButton 'System Properties')) { break }
+        if (-not (Find-PagingControl 'System Properties')) { break }
     }
     if ($i -eq 30) { throw 'The paging warning is still visible.' }
     Write-Output 'Acknowledged the runner paging warning before capture.'
@@ -145,7 +167,7 @@ if ($button) {
 # Also look when the runner starts with just that page on the screen.
 $tries = if ($button) { 40 } else { 1 }
 for ($i = 0; $i -lt $tries; $i++) {
-    $cancel = Find-PagingButton 'Performance Options' -Options
+    $cancel = Find-PagingControl 'Performance Options' -Options
     if ($cancel) { break }
     if ($button) { Start-Sleep -Milliseconds 100 }
 }
@@ -154,10 +176,10 @@ if (-not $cancel) {
     return
 }
 if ($Mode -ne 'Before') { throw 'Performance Options appeared during capture.' }
-Invoke-PagingButton $cancel
+Invoke-PagingControl $cancel
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Milliseconds 100
-    if (-not (Find-PagingButton 'Performance Options' -Options)) {
+    if (-not (Find-PagingControl 'Performance Options' -Options)) {
         Write-Output 'Canceled the runner Performance Options dialog before capture.'
         return
     }
