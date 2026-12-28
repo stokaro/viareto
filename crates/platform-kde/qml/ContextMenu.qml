@@ -5,7 +5,10 @@ QQC2.Menu {
     id: root
     required property var owner
     required property var entries
-    readonly property string ticket: owner.view.ticket
+    // A table may renew this ticket after checking the entire row. A
+    // delegate from an earlier opening must never use the new ticket.
+    property int opening: 0
+    property string ticket
 
     function fill(menu, list, original) {
         for (const entry of list) {
@@ -24,16 +27,19 @@ QQC2.Menu {
         id: action
         QQC2.MenuItem {
             required property var description
-            required property string original
+            required property int original
             objectName: description.key ?? ""
             enabled: !!description.enabled
             text: description.label
             icon.name: description.icon ?? ""
             checkable: description.checked !== null && description.checked !== undefined
             checked: !!description.checked
-            onTriggered: root.owner.controller.respond(JSON.stringify({
-                ticket: original, action: "press", key: description.key, value: root.owner.held()
-            }))
+            onTriggered: {
+                if (original === root.opening)
+                    root.owner.controller.respond(JSON.stringify({
+                        ticket: root.ticket, action: "press", key: description.key, value: root.owner.held()
+                    }))
+            }
         }
     }
     Component { id: submenu; QQC2.Menu {} }
@@ -45,6 +51,7 @@ QQC2.Menu {
             else
                 removeItem(itemAt(0))
         }
-        fill(root, entries, ticket)
+        ticket = owner.view.ticket
+        fill(root, entries, ++opening)
     }
 }

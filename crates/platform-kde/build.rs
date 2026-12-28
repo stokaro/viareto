@@ -9,6 +9,8 @@ fn main() {
     let module = QmlModule::new("com.stokaro.viareto").qml_files([
         "qml/Main.qml",
         "qml/Preferences.qml",
+        "qml/FrameWindow.qml",
+        "qml/RecordsWindow.qml",
         "qml/Field.qml",
         "qml/Sections.qml",
         "qml/Question.qml",
@@ -27,7 +29,8 @@ fn main() {
         .qt_module("Qml")
         .qt_module("QuickControls2")
         .file("src/native.rs")
-        .cpp_file("src/desktop.cpp");
+        .cpp_file("src/desktop.cpp")
+        .cpp_file("src/records.h");
     #[cfg(feature = "probe")]
     let builder = builder.qt_module("Test").cpp_file("src/probe.cpp");
     builder.build();

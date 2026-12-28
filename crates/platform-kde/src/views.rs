@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use viareto_ui_model::{
     Action, Badge, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Entry,
-    Event, FileUse, Form, Frame, Icon, Items, Key, Row, Section, Serial, Size, Surface, Symbol,
-    TextKind, Time, Tone,
+    Event, FileUse, Form, Frame, Icon, Items, Key, Room, Row, Section, Serial, Size, Surface,
+    Symbol, Table, TextKind, Time, Tone,
 };
 
 use crate::keys;
@@ -29,10 +29,11 @@ struct Shown {
 impl Views {
     pub(crate) fn draw(&mut self, frame: &Frame) -> Option<Value> {
         self.hide(frame.surface);
-        let Content::Form(form) = &frame.content else {
-            return None;
+        let (mut data, search) = match &frame.content {
+            Content::Form(form) => (page(form)?, form.search.as_ref().map(|_| form.clone())),
+            Content::Table(list) => (table(list), None),
+            Content::Tray(_) | Content::Picker(_) => return None,
         };
-        let mut data = page(form)?;
         self.next += 1;
         let ticket = self.next.to_string();
         data["ticket"] = json!(ticket);
@@ -44,7 +45,7 @@ impl Views {
             Shown {
                 ticket,
                 serial: frame.serial,
-                search: form.search.as_ref().map(|_| form.clone()),
+                search,
             },
         );
         Some(data)
@@ -119,6 +120,7 @@ fn change(operation: &str, value: &Value) -> Option<Change> {
         "clear" => Change::Recorded(None),
         "record" => Change::Recorded(Some(keys::recorded(value)?)),
         "select" => Change::Selected(list()?),
+        "copy" => Change::Copied(list()?),
         "remove" => Change::Removed(list()?),
         "open" => Change::Opened(Key::from(value.as_str()?)),
         "move" => Change::Moved {
@@ -139,6 +141,53 @@ fn change(operation: &str, value: &Value) -> Option<Change> {
             Change::Files(vec![path])
         }
         _ => return None,
+    })
+}
+
+fn table(description: &Table) -> Value {
+    let columns: Vec<_> = description
+        .columns
+        .iter()
+        .map(|column| {
+            let example = match &column.room {
+                Room::For(sample) => Some(sample),
+                Room::Rest => None,
+            };
+            json!({"label":column.label, "example":example})
+        })
+        .collect();
+    let mut rows = Vec::new();
+    for group in &description.groups {
+        if group.records.is_empty() {
+            continue;
+        }
+        if let Some(heading) = &group.label {
+            rows.push(json!({"heading":heading}));
+        }
+        for record in &group.records {
+            let cells: Vec<_> = record
+                .cells
+                .iter()
+                .map(|cell| {
+                    json!({
+                        "text":cell.text, "icon":icon(cell.icon.as_ref()), "tone":tone(cell.tone),
+                    })
+                })
+                .collect();
+            rows.push(json!({
+                "key":record.key.as_str(), "label":record.label,
+                "cells":cells, "menu":menu(&record.menu),
+            }));
+        }
+    }
+    let fields = |rows: &[Row]| rows.iter().map(row).collect::<Vec<_>>();
+    json!({
+        "kind":"table", "title":description.title, "key":description.key.as_str(),
+        "label":description.label, "columns":columns, "lines":rows,
+        "empty":description.empty, "tools":fields(&description.tools),
+        "notes":fields(&description.notes), "buttons":buttons(&description.buttons),
+        "selected":description.selected.iter().map(Key::as_str).collect::<Vec<_>>(),
+        "removes":description.removes, "follows":description.follows,
     })
 }
 
@@ -446,6 +495,64 @@ mod tests {
                         assert_eq!(field["enabled"], row.enabled);
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn headings_have_no_record_key_and_only_history_removes_records() {
+        for surface in [Surface::History, Surface::Log] {
+            let mut screen = sample(surface);
+            let Content::Table(mut list) = screen.frame().content.clone() else {
+                unreachable!()
+            };
+            let last = list.groups[0].records.pop().unwrap();
+            let key = last.key.clone();
+            list.groups.push(viareto_ui_model::Group {
+                label: Some("Nothing here".into()),
+                records: vec![],
+            });
+            list.groups.push(viareto_ui_model::Group {
+                label: Some("Earlier".into()),
+                records: vec![last],
+            });
+            let expected: Vec<_> = list
+                .groups
+                .iter()
+                .flat_map(|group| &group.records)
+                .map(|record| record.key.as_str().to_owned())
+                .collect();
+            let mut views = Views::default();
+            let data = views
+                .draw(screen.update(Content::Table(list), None).unwrap())
+                .unwrap();
+            let rows = data["lines"].as_array().unwrap();
+            let keys: Vec<_> = rows.iter().filter_map(|row| row["key"].as_str()).collect();
+            assert_eq!(keys, expected);
+            let headings: Vec<_> = rows
+                .iter()
+                .filter_map(|row| row["heading"].as_str())
+                .collect();
+            assert_eq!(headings.len(), 2);
+            assert_eq!(headings[1], "Earlier");
+            assert_eq!(data["removes"], surface == Surface::History);
+            assert_eq!(data["follows"], surface == Surface::Log);
+            for (operation, value, allowed) in [
+                ("select", json!([key.as_str()]), true),
+                ("copy", json!([key.as_str()]), true),
+                ("open", json!(key.as_str()), true),
+                ("remove", json!([key.as_str()]), surface == Surface::History),
+                ("copy", json!(["Earlier"]), false),
+                ("open", json!("expired"), false),
+            ] {
+                let event = views.event(&json!({
+                    "ticket": data["ticket"], "action":operation, "key":data["key"], "value":value,
+                }).to_string()).unwrap();
+                assert_eq!(
+                    screen.check(&event).is_ok(),
+                    allowed,
+                    "{surface:?} {operation}"
+                );
             }
         }
     }

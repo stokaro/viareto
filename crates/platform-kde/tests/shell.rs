@@ -59,7 +59,7 @@ mod on {
         let tested = tester.join().expect("the test thread");
         result?;
         tested?;
-        println!("test controls_in_settings_editors_and_welcome ... ok");
+        println!("test plasma_forms_and_tables ... ok");
         Ok(())
     }
 
@@ -106,6 +106,7 @@ mod on {
             Change::Pressed(Vec::new()),
         );
         exercise_forms(receiver, &mut settings, &shots);
+        exercise_tables(receiver, &shots);
 
         let welcome = Screen::new(WELCOME, samples::content(WELCOME)).unwrap();
         PlasmaShell.show(welcome.frame());
@@ -451,6 +452,165 @@ mod on {
             Change::Chosen("discard".into()),
         );
         PlasmaShell.hide(each);
+    }
+
+    fn exercise_tables(receiver: &Receiver<Signal>, shots: &Pictures) {
+        use viareto_ui_model::Table;
+
+        fn table(screen: &Screen) -> Table {
+            let Content::Table(list) = &screen.frame().content else {
+                unreachable!()
+            };
+            list.clone()
+        }
+
+        let history = Surface::History;
+        let mut screen = Screen::new(history, samples::content(history)).unwrap();
+        PlasmaShell.show(screen.frame());
+        use_control(history, "opened/0/1", Operation::HistoryLink);
+        take(shots, history, "");
+        use_control(history, "opened/0/0", Operation::Widen);
+        use_control(history, "opened/0/0", Operation::Wider);
+        use_control(history, "opened", Operation::Extend);
+        let both = vec!["opened/0".into(), "opened/1".into()];
+        expect(receiver, &screen, "opened", Change::Selected(both.clone()));
+        let mut list = table(&screen);
+        list.selected = both.clone();
+        PlasmaShell.show(screen.update(Content::Table(list), None).unwrap());
+        use_control(history, "opened/0/0", Operation::Wider);
+        use_control(history, "opened", Operation::Copy);
+        expect(receiver, &screen, "opened", Change::Copied(both.clone()));
+        use_control(history, "opened", Operation::Delete);
+        expect(receiver, &screen, "opened", Change::Removed(both));
+        use_control(history, "opened", Operation::Open);
+        expect(
+            receiver,
+            &screen,
+            "opened",
+            Change::Opened("opened/1".into()),
+        );
+        use_control(history, "opened", Operation::StartSearch);
+        use_control(history, "search", Operation::Focus);
+        use_control(history, "opened/0/1", Operation::RightClick);
+        expect(
+            receiver,
+            &screen,
+            "opened",
+            Change::Selected(vec!["opened/0".into()]),
+        );
+        // A right click first selects its target. The application may
+        // reply before the user has time to choose a menu entry.
+        let mut list = table(&screen);
+        list.selected = vec!["opened/0".into()];
+        PlasmaShell.show(screen.update(Content::Table(list), None).unwrap());
+        use_control(history, "opened/0/copy", Operation::Click);
+        expect(
+            receiver,
+            &screen,
+            "opened/0/copy",
+            Change::Pressed(Vec::new()),
+        );
+        // A refresh can also replace a row under the same key. An
+        // old command must not operate on a different link.
+        use_control(history, "opened/0/1", Operation::RightClick);
+        use_control(history, "opened/0/copy", Operation::Visible);
+        let mut list = table(&screen);
+        list.groups[0].records[0].cells[1].text = "https://example.test/other".into();
+        PlasmaShell.show(screen.update(Content::Table(list), None).unwrap());
+        use_control(history, "opened/0/copy", Operation::Gone);
+        use_control(history, "opened", Operation::StartTyping);
+        expect(receiver, &screen, "search", Change::Typed("z".into()));
+        let mut list = table(&screen);
+        let Control::Text(query) = &mut list.tools[0].control else {
+            unreachable!()
+        };
+        query.text = "z".into();
+        list.groups.clear();
+        list.selected.clear();
+        PlasmaShell.show(screen.update(Content::Table(list), None).unwrap());
+        use_control(history, "search", Operation::HasCursor);
+        use_control(history, "emptyTable", Operation::Visible);
+        take(shots, history, "empty");
+        // Once the search has caught up, a focused field takes the next
+        // text the application supplies without echoing the previous one.
+        let mut list = table(&screen);
+        let Control::Text(query) = &mut list.tools[0].control else {
+            unreachable!()
+        };
+        query.text = "Research wiki".into();
+        PlasmaShell.show(screen.update(Content::Table(list), None).unwrap());
+        use_control(history, "search", Operation::NewName);
+        assert!(receiver.try_recv().is_err());
+        PlasmaShell.hide(history);
+
+        let log = Surface::Log;
+        let mut screen = Screen::new(log, samples::content(log)).unwrap();
+        PlasmaShell.show(screen.frame());
+        use_control(log, "event/6/0", Operation::Visible);
+        use_control(log, "events", Operation::AtEnd);
+        take(shots, log, "");
+        use_control(log, "filter", Operation::LastChoice);
+        expect(receiver, &screen, "filter", Change::Chosen("errors".into()));
+        use_control(log, "log-note-close", Operation::Click);
+        expect(
+            receiver,
+            &screen,
+            "log-note-close",
+            Change::Pressed(Vec::new()),
+        );
+
+        let mut list = table(&screen);
+        list.notes.clear();
+        let prototype = list.groups[0].records[0].clone();
+        let add = |list: &mut Table, n: usize| {
+            let mut line = prototype.clone();
+            line.key = viareto_ui_model::Key::new(format!("event/{n}"));
+            line.cells[1].text = format!("https://example.test/{n}");
+            list.groups[0].records.push(line);
+        };
+        for index in 7..100 {
+            add(&mut list, index);
+        }
+        PlasmaShell.show(screen.update(Content::Table(list.clone()), None).unwrap());
+        use_control(log, "event/99/0", Operation::Visible);
+        use_control(log, "events", Operation::AtEnd);
+        add(&mut list, 100);
+        PlasmaShell.show(screen.update(Content::Table(list.clone()), None).unwrap());
+        use_control(log, "event/100/0", Operation::Visible);
+        use_control(log, "events", Operation::AtEnd);
+        use_control(log, "events", Operation::FirstRow);
+        expect(
+            receiver,
+            &screen,
+            "events",
+            Change::Selected(vec!["event/0".into()]),
+        );
+        use_control(log, "event/0/0", Operation::Visible);
+        list.selected = vec!["event/0".into()];
+        add(&mut list, 101);
+        PlasmaShell.show(screen.update(Content::Table(list.clone()), None).unwrap());
+        use_control(log, "events", Operation::AwayFromEnd);
+        use_control(log, "event/0/0", Operation::Visible);
+        use_control(log, "events", Operation::Delete);
+        use_control(log, "events", Operation::Copy);
+        expect(
+            receiver,
+            &screen,
+            "events",
+            Change::Copied(vec!["event/0".into()]),
+        );
+        // The middle of 103 rows starts with row 51. After two older
+        // lines expire, the same record now occupies row 49.
+        use_control(log, "events", Operation::Middle);
+        use_control(log, "event/50/0", Operation::Visible);
+        list.groups[0].records.drain(0..2);
+        list.selected.clear();
+        add(&mut list, 102);
+        add(&mut list, 103);
+        PlasmaShell.show(screen.update(Content::Table(list), None).unwrap());
+        use_control(log, "events", Operation::MiddleKept);
+        use_control(log, "event/50/0", Operation::Visible);
+        PlasmaShell.hide(log);
     }
 
     // Typing narrows the list. Only Return or a click chooses the result.

@@ -6,6 +6,7 @@ Controller {
 
     property var windows: ({})
     property Component preferences: Component { Preferences {} }
+    property Component records: Component { RecordsWindow {} }
 
     Component.onCompleted: ready()
     onDraw: function(text) {
@@ -14,7 +15,8 @@ Controller {
         if (window) {
             window.replace(view)
         } else {
-            window = preferences.createObject(null, {view: view, controller: controller})
+            const kind = view.kind === "table" ? records : preferences
+            window = kind.createObject(null, {view: view, controller: controller})
             if (!window) {
                 Qt.exit(1)
                 return
