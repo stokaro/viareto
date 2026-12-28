@@ -60,14 +60,6 @@ QQC2.Menu {
             required property bool available
             objectName: description.key ?? ""
             id: item
-            Keys.onPressed: function(event) {
-                if (root.keysEnabled && event.key === Qt.Key_Alt)
-                    root.alternate = true
-            }
-            Keys.onReleased: function(event) {
-                if (event.key === Qt.Key_Alt)
-                    root.alternate = false
-            }
             action: QQC2.Action {
                 enabled: item.available && !!item.description.enabled
                 text: root.alternate && item.description.alternate

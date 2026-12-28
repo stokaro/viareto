@@ -12,6 +12,7 @@ QQC2.ApplicationWindow {
     required property var view
     property bool quiet: !!view.quiet
     property bool layered: false
+    property var workArea: null
     property bool appeared: false
     signal outputClosed()
     signal stopLooking()
@@ -31,7 +32,7 @@ QQC2.ApplicationWindow {
         : iconSide + unit * (view.names ? 3 : 2) + pad
     readonly property int listingWidth: view.list ? width : Math.min(width, Math.max(1, view.room) * entryWidth)
     readonly property int columns: view.list ? 1 : Math.max(1, Math.floor(grid.width / entryWidth))
-    readonly property int maxPickerHeight: Math.floor((Screen.desktopAvailableHeight - 2*pad) / 2) + 3*unit
+    readonly property int maxPickerHeight: Math.floor(((workArea?.y ?? Screen.desktopAvailableHeight) - 2*pad) / 2) + 3*unit
     readonly property int rows: Math.max(1, Math.ceil(view.room / columns))
     readonly property bool filtering: !!view.filter && (search.activeFocus || search.text.length > 0)
     readonly property bool hasSearch: !!view.filter && (view.filter.stays || filtering || mark.key === view.filter.key)
@@ -46,7 +47,7 @@ QQC2.ApplicationWindow {
     objectName: view.surface
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
         | (quiet && !layered ? Qt.WindowDoesNotAcceptFocus : 0)
-    width: Math.min(Screen.desktopAvailableWidth - 2 * pad,
+    width: Math.min((workArea?.x ?? Screen.desktopAvailableWidth) - 2 * pad,
         Math.max(popover.visible ? popover.implicitWidth + 2 * pad : 0,
             unit * (view.list || view.waiting ? 24 : 21), view.list ? 0
             : Math.min(view.room, 8) * entryWidth + 2 * pad + unit))
@@ -74,11 +75,32 @@ QQC2.ApplicationWindow {
         return JSON.parse(controller.navigate(view.ticket, JSON.stringify(data)))
     }
     function present(token) {
-        place({op:"begin"})
+        const description = controller.xPosition()
+        const spot = description ? JSON.parse(description) : {}
+        if (spot.size) {
+            workArea = spot.size
+            const output = Qt.application.screens[spot.index]
+            if (output)
+                screen = output
+        }
+        spot.op = "begin"
+        place(spot)
+        moveOnX()
         show()
         if (!quiet)
             controller.present(root, token)
     }
+    function moveOnX() {
+        if (!workArea)
+            return
+        const corner = place({op:"corner", width:width, height:height, under:targetPoint()})
+        if (corner) {
+            x = corner.x
+            y = corner.y
+        }
+    }
+    onWidthChanged: if (visible && workArea) Qt.callLater(moveOnX)
+    onHeightChanged: if (visible && workArea) Qt.callLater(moveOnX)
     // Called at the window boundary before a button sees the press.
     function secondClick(x, y, interval, distance) {
         return place({op:"press", x:x, y:y, interval:interval, distance:distance})

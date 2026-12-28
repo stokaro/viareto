@@ -102,13 +102,17 @@ impl Views {
     // A panel sends action keys, never indices. Screen::check will
     // also refuse a command that the application has since disabled.
     #[cfg(feature = "qt")]
-    pub(crate) fn tray_command(&self, key: Key) -> Option<Event> {
+    pub(crate) fn tray_command(
+        &self,
+        key: Key,
+        held: Vec<viareto_ui_model::Modifier>,
+    ) -> Option<Event> {
         let surface = Surface::TrayMenu;
         let serial = self.shown.get(&surface)?.serial;
         Some(Event {
             surface,
             serial,
-            action: Action::Used(key, Change::Pressed(Vec::new())),
+            action: Action::Used(key, Change::Pressed(held)),
         })
     }
 

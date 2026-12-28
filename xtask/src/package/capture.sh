@@ -16,6 +16,7 @@ gnome) set -- "$1" "$2" google-noto-sans-fonts google-noto-sans-mono-fonts \
     google-noto-sans-arabic-fonts gtk4 libadwaita ;;
 plasma)
     set -- "$1" "$2" fonts-hack fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 \
+        xvfb xauth x11-utils x11-xserver-utils openbox scrot \
         kde-style-breeze libqt6test6 qt6-wayland qml6-module-qtquick-controls \
         qml6-module-qtcore qml6-module-qtquick-dialogs qml6-module-org-kde-kquickcontrols \
         qml6-module-org-kde-kirigamiaddons-components qml6-module-org-kde-layershell \
@@ -72,12 +73,46 @@ DESKTOP
             exit 1
         fi
     }
+    # XTest must never run on the surrounding desktop. A new Xvfb owns
+    # the keyboard and pointer. The panel still uses our Plasma session bus.
+    cat > "$HOME/take-x11" <<'CAMERA'
+#!/bin/sh
+exec scrot --pointer --overwrite "$1"
+CAMERA
+    chmod 755 "$HOME/take-x11"
+    cat > "$HOME/test-x11" <<'PRIVATE'
+set -eu
+unset WAYLAND_DISPLAY VIARETO_TEST_KDE_POINTER
+export XDG_SESSION_TYPE=x11 QT_QPA_PLATFORM=xcb VIARETO_TEST_KDE_X11="$DISPLAY"
+export VIARETO_TEST_CAMERA="$HOME/take-x11"
+openbox >"$HOME/openbox.log" 2>&1 &
+wm=$!
+trap 'kill "$wm" 2>/dev/null || true' EXIT
+for n in $(seq 1 80); do
+    if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; then
+        xsetroot -solid '#3d6c9e' -cursor_name left_ptr
+        /checks/kirigami pictures "$1" "$2"
+        if [ "$2" = dark ]; then
+            VIARETO_TEST_PLASMA=1 QT_SCALE_FACTOR=1.5 /checks/kirigami
+        fi
+        exit 0
+    fi
+    sleep .1
+done
+cat "$HOME/openbox.log"
+exit 1
+PRIVATE
+    x11_windows() {
+        xvfb-run -a -s '-screen 0 1400x1000x24 -noreset' sh "$HOME/test-x11" "$1" "$2"
+    }
     plasma-apply-colorscheme BreezeLight
     /checks/kirigami pictures "$2" light
     translated_windows "$2" light
+    x11_windows "$2" light
     plasma-apply-colorscheme BreezeDark
     /checks/kirigami pictures "$2" dark
     translated_windows "$2" dark
+    x11_windows "$2" dark
     VIARETO_TEST_PACKED=1 /checks/qt-click --test-threads=1
 fi
 END

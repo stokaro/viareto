@@ -10,6 +10,8 @@ mod session;
 
 #[cfg(target_os = "linux")]
 mod on {
+    mod x11;
+
     use std::env;
     use std::path::PathBuf;
     use std::process::Command;
@@ -80,6 +82,13 @@ mod on {
     }
 
     fn test(receiver: &Receiver<Signal>, shots: Option<(PathBuf, String)>) {
+        if env::var_os("VIARETO_TEST_KDE_X11").is_some() {
+            x11::exercise(receiver, &shots);
+            return;
+        }
+        if env::var_os("VIARETO_TEST_KDE_POINTER").is_some() {
+            x11::no_xwayland_grab(receiver);
+        }
         exercise_tray(receiver, &shots);
         exercise_picker(receiver, &shots);
         let mut settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();

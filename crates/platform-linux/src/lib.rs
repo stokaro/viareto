@@ -41,6 +41,7 @@ mod picker;
 pub mod probe;
 mod search;
 mod shell;
+#[path = "../../../shared/linux/shortcuts.rs"]
 mod shortcuts;
 #[path = "../../../shared/linux/signs.rs"]
 mod signs;
@@ -51,6 +52,12 @@ use tray::post as post_panel;
 mod waiting;
 mod window;
 mod x11;
+
+use tray_menu::close as close_menu;
+
+fn x_display() -> Option<String> {
+    gtk::gdk::Display::default().and_then(|display| x11::name(&display))
+}
 
 use std::fmt;
 

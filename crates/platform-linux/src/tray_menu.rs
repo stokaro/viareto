@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::glib;
-use viareto_ui_model::{Content, Entry, Key, Signal, Surface, Tray};
+use viareto_ui_model::{Content, Entry, Key, KeyName, Shortcut, Signal, Surface, Tray};
 
 use crate::menu::Menu;
 use crate::shell::{press, report, server, with};
@@ -166,7 +166,13 @@ impl Opened {
         typing.connect_key_pressed({
             let pressed = pressed.clone();
             move |_, _, code, held| {
-                let Some(key) = shortcuts::find(code, &keys::modifiers(held)) else {
+                let Some(place) = keys::place(code) else {
+                    return glib::Propagation::Proceed;
+                };
+                let shortcut = Shortcut::new(&keys::modifiers(held), KeyName::Place(place));
+                let grab = shortcuts::Grab::of(&shortcut);
+                let Some(key) = grab.and_then(|grab| with(|state| state.shortcuts.find(grab)))
+                else {
                     return glib::Propagation::Proceed;
                 };
                 pressed.replace(Some((code, key)));

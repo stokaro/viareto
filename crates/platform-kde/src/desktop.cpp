@@ -1,6 +1,10 @@
 #include "desktop.h"
 
 #include <QApplication>
+#include <QCursor>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QScreen>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QStyleHints>
@@ -85,7 +89,7 @@ struct Factory final : public QQmlNetworkAccessManagerFactory
 
 // KDE consumes a shortcut before the Qt Quick key handlers get it. Give
 // the active recorder the physical position for that same combination.
-// Do not look at the text of a key or change which events Qt delivers.
+// No key text is needed. Only an armed field receives the combination.
 class Application final : public QApplication
 {
 public:
@@ -96,6 +100,7 @@ public:
         // Consume a second press on the original link before Qt Quick
         // gives it to a destination. Other windows receive every press.
         if ((event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)
+            && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton
             && qobject_cast<QQuickWindow *>(receiver) && receiver->property("appeared").toBool()) {
             const auto point = static_cast<QMouseEvent *>(event)->position();
             QVariant second;
@@ -107,10 +112,41 @@ public:
                 return true;
             }
         }
-        if (event->type() == QEvent::KeyPress && receiver == focusWindow()) {
+        // A Qt Quick menu normally closes on Alt to return to a menu
+        // bar. The tray has no bar. Alt shows alternate commands, and
+        // may also be the first part of the shortcut that toggles it.
+        if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+            && receiver == focusWindow() && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Alt
+            && receiver->property("showsCommands").toBool()) {
+            receiver->setProperty("alternate", event->type() == QEvent::KeyPress);
+            event->accept();
+            return true;
+        }
+        if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+            && receiver == focusWindow()) {
             auto *recorder = receiver->property("recordingShortcut").value<QObject *>();
             if (recorder) {
                 auto *key = static_cast<QKeyEvent *>(event);
+                // The KDE field can finish on the press. Keep the keys
+                // paused until the same physical key has come up.
+                if (event->type() == QEvent::KeyPress && key->nativeScanCode()
+                    && key->nativeScanCode() == recorder->property("scan").toUInt()
+                    && recorder->property("pending").toBool()) {
+                    QMetaObject::invokeMethod(recorder, "stillDown", Qt::DirectConnection);
+                    event->accept();
+                    return true;
+                }
+                if (key->isAutoRepeat()) {
+                    event->accept();
+                    return true;
+                }
+                if (event->type() == QEvent::KeyRelease) {
+                    if (key->nativeScanCode() && key->nativeScanCode() == recorder->property("scan").toUInt())
+                        QMetaObject::invokeMethod(recorder, "keyUp", Qt::DirectConnection);
+                    return QApplication::notify(receiver, event);
+                }
+                if (recorder->property("pending").toBool())
+                    return QApplication::notify(receiver, event);
                 switch (key->key()) {
                 case Qt::Key_Shift:
                 case Qt::Key_Meta:
@@ -119,6 +155,7 @@ public:
                 case Qt::Key_Control:
                     break;
                 default:
+                    recorder->setProperty("logicalKey", key->key());
                     recorder->setProperty("scan", key->nativeScanCode());
                     recorder->setProperty("held", static_cast<int>(key->modifiers()));
                 }
@@ -160,6 +197,56 @@ int runDesktop(bool check)
     if (check)
         QTimer::singleShot(3000, &app, [] { QCoreApplication::exit(1); });
     return app.exec();
+}
+
+bool isX11()
+{
+    return QGuiApplication::platformName() == QStringLiteral("xcb");
+}
+
+// Qt expresses all of these in the same logical coordinates as
+// QQuickWindow. Wayland has no global pointer position.
+QString xPointer()
+{
+    if (!isX11())
+        return {};
+    const auto at = QCursor::pos();
+    auto *screen = QGuiApplication::screenAt(at);
+    if (!screen)
+        return {};
+    const auto area = screen->availableGeometry();
+    if (area.isEmpty())
+        return {};
+    const auto pair = [](int x, int y) {
+        return QJsonObject{{QStringLiteral("x"), x}, {QStringLiteral("y"), y}};
+    };
+    const QJsonObject spot{
+        {QStringLiteral("index"), int(QGuiApplication::screens().indexOf(screen))},
+        {QStringLiteral("pointer"), pair(at.x(), at.y())},
+        {QStringLiteral("origin"), pair(area.x(), area.y())},
+        {QStringLiteral("size"), pair(area.width(), area.height())},
+    };
+    return QString::fromUtf8(QJsonDocument(spot).toJson(QJsonDocument::Compact));
+}
+
+bool closeMenu()
+{
+    for (auto *window : QGuiApplication::allWindows()) {
+        if (window->isVisible() && window->property("showsCommands").toBool())
+            return QMetaObject::invokeMethod(window, "closeCommands", Qt::DirectConnection);
+    }
+    return false;
+}
+
+quint8 panelModifiers()
+{
+    if (!isX11())
+        return 0;
+    const auto held = QGuiApplication::queryKeyboardModifiers();
+    return (held.testFlag(Qt::ControlModifier) ? 1 : 0)
+         | (held.testFlag(Qt::AltModifier) ? 2 : 0)
+         | (held.testFlag(Qt::ShiftModifier) ? 4 : 0)
+         | (held.testFlag(Qt::MetaModifier) ? 8 : 0);
 }
 
 int keyboardModifiers()
