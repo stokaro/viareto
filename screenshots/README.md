@@ -10,7 +10,7 @@ cargo xtask gui-capture
 
 The command writes to `target/gui-capture`, with the folders and names of this one:
 
-- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. The test rejects a window whose interior comes back transparent. Retry in an active desktop session. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
+- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. If the window comes back transparent the test waits for up to three more frames of the same appearance. After four unsuccessful attempts it names the missing picture. Retry in an active desktop session. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
 - **Windows.** The windows are on the screen and take the keyboard, so it needs `VIARETO_TEST_SCREEN`, on a machine that nobody uses. They have the colors that the user chose for apps. Run it once with the light and once with the dark ones.
 - **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop.
 

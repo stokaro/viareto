@@ -1082,18 +1082,25 @@ impl Probe {
         let level = window.level();
         window.setLevel(CGWindowLevelForKey(CGWindowLevelKey::DesktopWindowLevelKey) as isize - 1);
         window.orderFrontRegardless();
-        self.wait(Duration::from_millis(400));
-        let image = image_of(&window);
+        // WindowServer can return an empty frame while changing appearance.
+        // Leave this window in place while AppKit finishes the same drawing.
+        let picture = visible_frame(|delay| {
+            self.wait(delay);
+            let image = image_of(&window)?;
+            Some(NSBitmapImageRep::initWithCGImage(
+                NSBitmapImageRep::alloc(),
+                &image,
+            ))
+        });
         window.orderOut(None);
         window.setLevel(level);
         window.setAppearance(None);
-        let image = image.ok_or_else(missing)?;
-        let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
-        if !has_window(&picture) {
-            return Err(std::io::Error::other(
-                "the window image is transparent, retry in an active desktop session",
-            ));
-        }
+        let picture = picture.ok_or_else(|| {
+            std::io::Error::other(format!(
+                "{}: no visible window after four attempts, retry in an active desktop session",
+                file.display()
+            ))
+        })?;
         save(&picture, file)
     }
 
@@ -1274,6 +1281,14 @@ fn write(view: &NSView, file: &Path) -> std::io::Result<()> {
         .ok_or_else(missing)?;
     view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
     save(&picture, file)
+}
+
+fn visible_frame(
+    mut capture: impl FnMut(Duration) -> Option<Retained<NSBitmapImageRep>>,
+) -> Option<Retained<NSBitmapImageRep>> {
+    [400, 250, 250, 250]
+        .into_iter()
+        .find_map(|ms| capture(Duration::from_millis(ms)).filter(|frame| has_window(frame)))
 }
 
 /// A window can have a real size and still come back entirely transparent.
