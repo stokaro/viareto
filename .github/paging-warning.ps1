@@ -11,6 +11,30 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $warningText = 'Windows created a temporary paging file on your computer because of a problem'
 $optionText = 'A paging file is an area on the hard disk that Windows uses as if it were RAM'
 
+# Windows may have attached the page and its explanation before the
+# property sheet has finished creating and enabling its own buttons.
+function Wait-PagingButton([string]$Title, [bool]$Options, [scriptblock]$ReadButtons) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $buttons = @(& $ReadButtons)
+        $ok = @($buttons | Where-Object { $_.Current.Name -ceq 'OK' })
+        $cancel = @($buttons | Where-Object { $_.Current.Name -ceq 'Cancel' })
+        if ($ok.Count -gt 1 -or $cancel.Count -gt 1) { break }
+        if ($Options) {
+            # Never apply the settings in the follow-up, even on a test runner.
+            if ($ok.Count -eq 1 -and $cancel.Count -eq 1 -and $cancel[0].Current.IsEnabled) {
+                return $cancel[0]
+            }
+        } elseif ($buttons.Count -eq 1 -and $ok.Count -eq 1 -and $ok[0].Current.IsEnabled) {
+            return $ok[0]
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.ElapsedMilliseconds -lt 4000)
+
+    $enabled = @($buttons | Where-Object { $_.Current.IsEnabled })
+    throw "Unexpected controls in $Title. Buttons $($buttons.Count), enabled $($enabled.Count), OK $($ok.Count), Cancel $($cancel.Count). Left the dialog alone."
+}
+
 function Find-PagingButton([string]$Title, [switch]$Options) {
     $desktop = [System.Windows.Automation.AutomationElement]::RootElement
     $name = [System.Windows.Automation.PropertyCondition]::new(
@@ -26,21 +50,14 @@ function Find-PagingButton([string]$Title, [switch]$Options) {
             ([string]$_.Current.Name -replace '\s+', ' ').Trim().StartsWith($prefix, [StringComparison]::Ordinal)
         })
         if ($matching.Count -eq 0) { continue }
-        $buttons = @($parts | Where-Object {
-            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
-                $_.Current.ClassName -ceq 'Button' -and -not $_.Current.IsOffscreen
-        })
-        $ok = @($buttons | Where-Object { $_.Current.Name -ceq 'OK' })
-        if ($Options) {
-            # Never apply the settings in the follow-up, even on a test runner.
-            $cancel = @($buttons | Where-Object { $_.Current.Name -ceq 'Cancel' })
-            if ($ok.Count -eq 1 -and $cancel.Count -eq 1 -and $cancel[0].Current.IsEnabled) {
-                return $cancel[0]
+        return Wait-PagingButton $Title $Options.IsPresent {
+            $controls = $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition)
+            $controls | Where-Object {
+                $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+                    $_.Current.ClassName -ieq 'Button' -and -not $_.Current.IsOffscreen
             }
-        } elseif ($buttons.Count -eq 1 -and $ok.Count -eq 1 -and $ok[0].Current.IsEnabled) {
-            return $ok[0]
         }
-        throw "Unexpected controls in $Title. Left the dialog alone."
     }
 }
 
@@ -50,6 +67,30 @@ function Invoke-PagingButton($Button) {
 }
 
 if ($Mode -eq 'Test') {
+    # Reproduce a property sheet with no buttons at first, then a
+    # disabled Cancel. Nothing can be invoked in these test inventories.
+    $accept = [pscustomobject]@{ Current = @{ Name = 'OK'; IsEnabled = $true } }
+    $decline = [pscustomobject]@{ Current = @{ Name = 'Cancel'; IsEnabled = $false } }
+    $reads = [pscustomobject]@{ Count = 0 }
+    $chosen = Wait-PagingButton 'test' $true {
+        $reads.Count++
+        if ($reads.Count -gt 1) {
+            $decline.Current.IsEnabled = $reads.Count -ge 3
+            $accept
+            $decline
+        }
+    }
+    if ($reads.Count -ne 3 -or $chosen -ne $decline) {
+        throw 'Did not wait for the test Cancel button.'
+    }
+    try {
+        Wait-PagingButton 'test' $true { $accept; $decline; $decline }
+        throw 'Accepted an ambiguous test dialog.'
+    } catch {
+        if ($_.Exception.Message -notlike 'Unexpected controls in test.*') { throw }
+    }
+    Write-Output 'Waited for Cancel and refused duplicate buttons.'
+
     # Two dialogs in succession, both with private titles. Verify the actual
     # return values, including Cancel on a warning's follow-up.
     $title = "Viareto capture test $PID"
