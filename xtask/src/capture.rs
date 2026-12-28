@@ -148,28 +148,43 @@ fn on_windows(root: &Path, folder: &Path) -> Result<Taken> {
     let look = if is_dark { "dark" } else { "light" };
     let to = folder.display().to_string();
     let arguments = ["pictures", &to, look];
-    let mut command = test_command(root, "viareto-platform-windows", "shell", &arguments);
-    command.env("VIARETO_AXE", axe(root)?);
+    let tool = axe(root)?;
+    let mut said = String::new();
+    for (package, test) in [
+        ("viareto-platform-windows", "shell"),
+        ("viareto", "windows"),
+    ] {
+        let mut command = test_command(root, package, test, &arguments);
+        command.env("VIARETO_AXE", &tool);
+        said.push_str(&read(&mut command)?);
+        said.push('\n');
+    }
     Ok(Taken {
         name: format!("windows-{look}"),
         system: read(Command::new("cmd").args(["/c", "ver"]))?
             .trim()
             .to_owned(),
         desktop: None,
-        said: read(&mut command)?,
+        said,
     })
 }
 
 /// A desktop of its own draws the windows, with its panel around them.
 fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
     let platform = container::platform(std::env::consts::ARCH)?;
-    let program = program(root)?;
     let checks = folder.join("checks");
     fs::create_dir_all(&checks)?;
     for (name, text) in [SCRIPT].into_iter().chain(container::DESKTOP) {
         fs::write(checks.join(name), text)?;
     }
-    fs::copy(program, checks.join("pictures"))?;
+    fs::copy(
+        program(root, "viareto-platform-linux", "shell")?,
+        checks.join("pictures"),
+    )?;
+    fs::copy(
+        program(root, "viareto", "windows")?,
+        checks.join("translated"),
+    )?;
     let mut all = Vec::new();
     for (desktop, name, image) in DESKTOPS {
         let command = ["/checks/capture.sh", desktop, name];
@@ -205,24 +220,24 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
     Ok(all)
 }
 
-/// Builds the test of the shell for Linux and returns where it is.
-fn program(root: &Path) -> Result<PathBuf> {
+/// Builds the test that takes pictures on Linux and returns where it is.
+fn program(root: &Path, package: &str, test: &str) -> Result<PathBuf> {
     let messages = read(
         cargo_command()
             .current_dir(root)
             .args(["test", "--locked", "--all-features", "--no-run"])
-            .args(["--package", "viareto-platform-linux", "--test", "shell"])
+            .args(["--package", package, "--test", test])
             .args(["--message-format", "json-render-diagnostics"])
             .stderr(Stdio::inherit()),
     )?;
     let mut programs = messages.lines().filter_map(|line| {
         let message: Value = serde_json::from_str(line).ok()?;
         let program = message["executable"].as_str()?;
-        (message["target"]["name"] == "shell").then(|| PathBuf::from(program))
+        (message["target"]["name"] == test).then(|| PathBuf::from(program))
     });
     Ok(programs
         .next_back()
-        .ok_or("cargo names no test of the shell")?)
+        .ok_or("cargo names no test that takes pictures")?)
 }
 
 /// The pictures that a test names, each below the folder of its topic.

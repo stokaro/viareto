@@ -5,10 +5,11 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::Path;
+use std::process::{Command, ExitCode};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use viareto_ui_model::Surface;
+use viareto_ui_model::{Shell as _, Signal, Surface};
 use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_ComboBoxControlTypeId, UIA_EditControlTypeId,
     UIA_HyperlinkControlTypeId, UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId,
@@ -21,11 +22,87 @@ use crate::native::win32;
 use crate::native::winui::ListView;
 use crate::shell::{self, on_main};
 use crate::ui::key_of;
+use crate::{WindowsShell, run};
 
 pub use crate::native::hand::{
     click_right, held, hold, keys, let_go, let_go_of_all, point, press as press_pointer, release,
     write,
 };
+
+/// Windows looks for the files of WinUI beside the program, and Cargo puts
+/// a test into a folder of its own. So the test runs again where the files
+/// are.
+fn beside_the_files(name: &str) -> Option<ExitCode> {
+    let own = std::env::current_exe().expect("a program has a path");
+    let Some(folder) = option_env!("VIARETO_PROGRAMS") else {
+        panic!("run cargo xtask windows-runtime before the build");
+    };
+    let there = Path::new(folder).join(name);
+    if own.file_name() == there.file_name() {
+        return None;
+    }
+    std::fs::copy(&own, &there).expect("the folder can be written to");
+    let status = Command::new(&there)
+        .args(std::env::args_os().skip(1))
+        .status()
+        .expect("the test starts");
+    let code = u8::try_from(status.code().unwrap_or(1)).unwrap_or(1);
+    Some(ExitCode::from(code))
+}
+
+/// Run a native window test beside the WinUI runtime. Both the shell and
+/// the application put the work on a second thread and free the first for WinUI.
+pub fn run_tests(name: &str, work: fn(mpsc::Receiver<Signal>) -> usize) -> ExitCode {
+    // Nobody wants windows on their screen because of a test.
+    if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
+        println!("skipped: set VIARETO_TEST_SCREEN to use the screen of this machine");
+        return ExitCode::SUCCESS;
+    }
+    if let Some(code) = beside_the_files(name) {
+        return code;
+    }
+    let (sender, signals) = mpsc::channel();
+    // The windows have this thread, so the cases need another one.
+    let cases = std::thread::spawn(move || {
+        let result = std::panic::catch_unwind(|| work(signals));
+        WindowsShell.quit();
+        result.unwrap_or(1)
+    });
+    let result = run(move |signal| {
+        let _ = sender.send(signal);
+    });
+    result.expect("WinUI starts");
+    match cases.join() {
+        Ok(0) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    }
+}
+
+/// Lets Axe.Windows look at the windows that are open now, if the tests
+/// know where it is, and says what it found. `cargo xtask gui-capture`
+/// looks for these lines.
+pub fn audit(name: &str) {
+    let Some(axe) = std::env::var_os("VIARETO_AXE") else {
+        return;
+    };
+    let folder = Path::new(&axe).with_file_name("found");
+    let output = Command::new(&axe)
+        .args(["--processid", &std::process::id().to_string()])
+        .args(["--scanid", name, "--verbosity", "verbose"])
+        .arg("--outputdirectory")
+        .arg(&folder)
+        .output()
+        .expect("Axe.Windows starts");
+    if output.status.success() {
+        return;
+    }
+    println!("Axe.Windows, {name}: {}", output.status);
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if !line.trim().is_empty() {
+            println!("Axe.Windows, {name}: {line}");
+        }
+    }
+}
 
 pub struct Probe {
     reader: Reader,

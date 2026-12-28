@@ -531,6 +531,22 @@ impl Probe {
         missing
     }
 
+    /// Takes a picture of the window, or of the whole desktop where a program
+    /// for that is known.
+    pub fn shoot(&self, surface: Surface, file: &Path) {
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder is there");
+        if let Some(camera) = std::env::var_os("VIARETO_TEST_CAMERA") {
+            // The desktop may still move the window into its place.
+            self.wait(Duration::from_millis(700));
+            let mut camera = std::process::Command::new(camera);
+            let taken = camera.arg(file).status();
+            assert!(taken.is_ok_and(|status| status.success()), "no picture");
+        } else {
+            self.photograph(surface, file).expect("a picture");
+        }
+        println!("{}", file.display());
+    }
+
     /// Writes a picture of the window as it is drawn on the screen.
     pub fn photograph(&self, surface: Surface, file: &Path) -> Result<(), String> {
         let window = self.window(surface).ok_or("the window is not open")?;

@@ -66,7 +66,7 @@ rule-join-each-one = One of the conditions has to match.
 # Below that choice.
 rule-join-each-apps = One of the apps below has to match.
 # Below that choice.
-rule-join-each = Of the conditions about the link one has to match. Of the held keys, the ways and the titles one has to match as well, if there are any.
+rule-join-each = At least one condition of each kind in the rule must match. The address and its parameters count as separate kinds.
 # Below that choice.
 rule-join-all-apps = Every condition has to match, and the click has to be in one of the apps below.
 # Below that choice.
@@ -231,8 +231,8 @@ condition-or = {" "}or{" "}
 condition-empty = Type a value, or remove the condition.
 # The rule comes from a newer version.
 condition-unknown = This version does not know this kind of condition.
-# A choice: how many conditions have to match. The kinds are the link, the
-# keys, the way it came and the title.
+# A choice: how many conditions have to match. The address, parameters, keys,
+# way the link came, window title and source apps are separate kinds.
 join-each = One of each kind
 # A choice.
 join-all = All of them

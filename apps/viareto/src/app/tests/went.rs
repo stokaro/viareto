@@ -89,6 +89,25 @@ fn a_rule_has_a_notice_that_names_it() {
 }
 
 #[test]
+fn a_russian_notice_keeps_the_rule_name_and_hides_the_address() {
+    use viareto_core::text::{best, speaking};
+
+    speaking(best(["ru"]), || {
+        let mut bench = with_rule(Level::Rules);
+        bench.click(&["https://work.example/a?secret=1"]);
+        bench.send(Message::Gathered);
+        let notice = notice(&bench);
+        assert_eq!(notice.title, "Открыто в Chrome");
+        assert!(notice.text.starts_with("work.example — по правилу «work»."));
+        assert!(!notice.text.contains("secret"));
+        assert_eq!(
+            labels(notice),
+            ["Открыть в другом месте…", "Изменить правило…"]
+        );
+    });
+}
+
+#[test]
 fn by_default_only_a_failure_has_a_notice() {
     let mut bench = Bench::new(|settings| {
         settings.primary = Some(Target::browser("safari"));

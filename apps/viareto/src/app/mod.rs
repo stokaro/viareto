@@ -34,7 +34,7 @@ mod several;
 mod shell;
 mod shortcuts;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod welcome;
 mod went;
 

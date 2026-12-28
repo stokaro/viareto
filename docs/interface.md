@@ -330,7 +330,9 @@ The page Rules has the list of all rules in their order, each with a switch, its
 
 The editor works on a copy, and nothing changes before "Save". Closing it with changes asks whether to save them. It refuses a rule without a name or without a condition, and a regular expression that is not valid has the reason below its field while the user types. The explanation below the conditions covers the types that the rule uses.
 
-Each condition is a line with its type and its value. The value is a text, or a choice for the held keys and for the way a link came. "Needed" chooses [how the conditions belong together](rules.md#how-conditions-belong-together). It is there as soon as the rule has two conditions, or a condition and an app, and the text below says what the choice means for this rule. The section Exceptions has lines of the same kind and apps. A type that this computer cannot tell, such as the held keys under Wayland, is not offered. When a rule from another computer has it, the reason is below its value. For the title of a window macOS wants a permission, and a note with the button "Allow…" is there while it is missing and the rule uses a title.
+Each condition is a line with its type and its value. The value is a text, or a choice for the held keys and for the way a link came. "Needed" chooses [how the conditions belong together](rules.md#how-conditions-belong-together). It is there as soon as the rule has two conditions, or a condition and an app. With "One of each kind", the hint explains that an address and a parameter are separate kinds. A rule with a domain and a parameter needs both.
+
+The section Exceptions has lines of the same kind and apps. A type that this computer cannot tell, such as the held keys under Wayland, is not offered. When a rule from another computer has it, the reason is below its value. For the title of a window macOS wants a permission, and a note with the button "Allow…" is there while it is missing and the rule uses a title.
 
 When the user has [modes](modes.md), the section Modes has a switch for each. All of them are on for a rule without a limit, and at least one has to be.
 

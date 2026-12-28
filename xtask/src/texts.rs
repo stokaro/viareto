@@ -88,6 +88,9 @@ pub fn check(root: &Path) -> Result<()> {
                     for value in message.values.difference(&original.values) {
                         problems.push(format!("{}: {name} has no ${value}", message.file));
                     }
+                    for value in original.values.difference(&message.values) {
+                        problems.push(format!("{}: {name} leaves out ${value}", message.file));
+                    }
                 }
             }
         }
@@ -487,6 +490,24 @@ mod tests {
             root.path(),
             "crates/core/messages/de/a.ftl",
             "quit = Beenden\n",
+        );
+        check(root.path()).unwrap();
+    }
+
+    #[test]
+    fn a_translation_keeps_the_values_even_when_it_changes_the_forms() {
+        let root = program(MESSAGES, CODE);
+        let file = "crates/core/messages/ru/a.ftl";
+        write(root.path(), file, "links = Ссылки\n");
+        let error = check(root.path()).unwrap_err().to_string();
+        assert!(
+            error.contains("ru/a.ftl: links leaves out $count"),
+            "{error}"
+        );
+        write(
+            root.path(),
+            file,
+            "links = { $count ->\n    [one] { $count } ссылка\n    [few] { $count } ссылки\n   *[other] { $count } ссылок\n}\n",
         );
         check(root.path()).unwrap();
     }

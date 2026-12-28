@@ -12,5 +12,8 @@ fn main() {
     if let Ok(manifest) = env::var("DEP_VIARETO_WINDOWS_RUNTIME_MANIFEST") {
         println!("cargo::rustc-link-arg-bins=/MANIFEST:EMBED");
         println!("cargo::rustc-link-arg-bins=/MANIFESTINPUT:{manifest}");
+        // The application tests that draw the translated windows use WinUI too.
+        println!("cargo::rustc-link-arg-tests=/MANIFEST:EMBED");
+        println!("cargo::rustc-link-arg-tests=/MANIFESTINPUT:{manifest}");
     }
 }

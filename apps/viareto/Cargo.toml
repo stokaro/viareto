@@ -8,8 +8,12 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-# Drives the application with its windows beside the screen, for the tests.
-probe = ["viareto-platform-macos/probe"]
+# Drives the application with its windows, for the tests and pictures.
+probe = [
+    "viareto-platform-macos/probe",
+    "viareto-platform-windows/probe",
+    "viareto-platform-linux/probe",
+]
 
 [dependencies]
 viareto-core.workspace = true
