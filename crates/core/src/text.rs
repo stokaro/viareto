@@ -40,9 +40,14 @@ pub struct Language {
 macro_rules! files {
     ($tag:literal) => {
         &[
+            include_str!(concat!("../messages/", $tag, "/common.ftl")),
+            include_str!(concat!("../messages/", $tag, "/desktop.ftl")),
+            include_str!(concat!("../messages/", $tag, "/editors.ftl")),
             include_str!(concat!("../messages/", $tag, "/menu.ftl")),
             include_str!(concat!("../messages/", $tag, "/notices.ftl")),
+            include_str!(concat!("../messages/", $tag, "/settings.ftl")),
             include_str!(concat!("../messages/", $tag, "/welcome.ftl")),
+            include_str!(concat!("../messages/", $tag, "/windows.ftl")),
         ]
     };
 }
@@ -110,6 +115,11 @@ pub fn speak(language: &'static Language) {
     CURRENT.store(at.unwrap_or(0), Ordering::Relaxed);
 }
 
+/// A command, protocol reply or support report always uses English.
+pub fn english<T>(work: impl FnOnce() -> T) -> T {
+    speaking(&LANGUAGES[0], work)
+}
+
 /// Does something in a language on this thread only.
 pub fn speaking<T>(language: &'static Language, work: impl FnOnce() -> T) -> T {
     struct Before(Option<usize>);
@@ -145,6 +155,12 @@ impl From<String> for Value {
 impl From<&String> for Value {
     fn from(text: &String) -> Value {
         Value::Text(text.clone())
+    }
+}
+
+impl From<bool> for Value {
+    fn from(flag: bool) -> Value {
+        Value::Text(flag.to_string())
     }
 }
 

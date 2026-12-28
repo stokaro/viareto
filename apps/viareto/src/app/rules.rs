@@ -110,7 +110,7 @@ pub fn describe(
     let mut findings = findings.iter().peekable();
     let list = Row::new(
         LIST,
-        "Rules",
+        say!("rules"),
         Control::Items(Items {
             items: rules
                 .iter()
@@ -123,57 +123,52 @@ pub fn describe(
                     line(rule, &own, here)
                 })
                 .collect(),
-            empty: "Every link opens in the primary browser. Add a rule for links that belong \
-                    elsewhere."
-                .to_owned(),
-            remove: Some("Delete".to_owned()),
+            empty: say!("rules-none"),
+            remove: Some(say!("delete")),
             reorder: Some(Reorder {
-                up: "Move Up".to_owned(),
-                down: "Move Down".to_owned(),
+                up: say!("move-up"),
+                down: say!("move-down"),
             }),
             buttons: vec![
-                Button::new(ADD, "Add…").icon(symbol(Symbol::Add)),
-                Button::new(EDIT, "Edit…")
+                Button::new(ADD, say!("add-more")).icon(symbol(Symbol::Add)),
+                Button::new(EDIT, say!("edit"))
                     .icon(symbol(Symbol::Edit))
                     .enabled(selected.len() == 1 && is_own),
-                Button::new(DUPLICATE, "Duplicate")
+                Button::new(DUPLICATE, say!("duplicate"))
                     .icon(symbol(Symbol::Duplicate))
                     .enabled(selected.len() == 1),
             ],
             selected,
         }),
     )
-    .words(&["condition", "match", "domain", "order"]);
+    .words(&say!("rules-search"));
     let has_own = rules.iter().any(|rule| !rule.managed);
     let all = Row::new(
         "all-rules",
-        "All rules",
+        say!("rules-all"),
         Control::Buttons(vec![
-            Button::new(IMPORT, "Import…"),
-            Button::new(EXPORT, "Export…").enabled(has_own),
-            Button::new(REMOVE_ALL, "Remove All…")
+            Button::new(IMPORT, say!("setup-import")),
+            Button::new(EXPORT, say!("rules-export")).enabled(has_own),
+            Button::new(REMOVE_ALL, say!("rules-remove-all"))
                 .role(ButtonRole::Destructive)
                 .enabled(has_own),
         ]),
     )
-    .words(&["file", "backup", "share"]);
+    .words(&say!("rules-all-search"));
     let others = setups(seen);
-    let key = match platform {
-        Platform::Macos => "Option",
-        Platform::Windows | Platform::Linux => "Alt",
-    };
     let count = rules.iter().filter(|rule| rule.managed).count();
     let managed = settings.managed_by().map(|by| match count {
         0 => String::new(),
-        1 => format!(" One rule is managed by {by} and comes before yours."),
-        _ => format!(" {count} rules are managed by {by} and come before yours."),
+        count => say!("rules-managed", count = count, name = by),
     });
-    let managed = managed.unwrap_or_default();
+    let order = match platform {
+        Platform::Macos => say!("rules-note-option"),
+        Platform::Windows | Platform::Linux => say!("rules-note-alt"),
+    };
+    let managed = managed.filter(|text| !text.is_empty());
+    let note: Vec<String> = [order].into_iter().chain(managed).collect();
     vec![
-        Section::new(vec![list]).note(format!(
-            "The first rule that matches decides. Drag a rule to change the order, or press {key} \
-             and an arrow key.{managed}"
-        )),
+        Section::new(vec![list]).note(note.join(" ")),
         Section::new(vec![all].into_iter().chain(others).collect()),
     ]
 }
@@ -188,15 +183,15 @@ fn line(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Item {
     item.problem = problem(rule, findings, here).or(stored.problem);
     let mut switch = Row::new(
         own.part(ON),
-        format!("Use the rule {}", short(&rule.name, 80)),
+        say!("rule-use", rule = short(&rule.name, 80)),
         Control::Switch(rule.enabled),
     );
     // Nobody has allowed it to run something yet, or it can never match.
     let is_ready = !rule.waits_for_consent() && !rule.is_of_another_version();
     switch.enabled = rule.enabled || is_ready;
     item.menu = vec![
-        Command::new(own.part(EDIT_ONE), "Edit…").into(),
-        Command::new(own.part(DUPLICATE_ONE), "Duplicate").into(),
+        Command::new(own.part(EDIT_ONE), say!("edit")).into(),
+        Command::new(own.part(DUPLICATE_ONE), say!("duplicate")).into(),
     ];
     if let Some(by) = here.managed_by.filter(|_| rule.managed) {
         switch.manage(managed::sentence(by));
@@ -236,11 +231,7 @@ fn problem(rule: &Rule, findings: &[&Finding], here: Here<'_>) -> Option<String>
     }
     let mut kinds = rule.matchers.iter().map(|matcher| &matcher.kind);
     let asks = matches!(here.seen.titles, TitleAccess::Asks(_));
-    (asks && kinds.any(|kind| *kind == MatcherKind::WindowTitle)).then(|| {
-        "No link matches yet: Viareto needs a permission to read the titles of windows. The \
-         editor of the rule asks for it."
-            .to_owned()
-    })
+    (asks && kinds.any(|kind| *kind == MatcherKind::WindowTitle)).then(|| say!("rule-needs-titles"))
 }
 
 /// What the rule does, in one line.
@@ -252,9 +243,9 @@ fn summary(rule: &Rule, destination: &str, here: Here<'_>) -> String {
         if words.len() > MOST {
             let more = words.len() - MOST;
             words.truncate(MOST);
-            words.push(format!("{more} more"));
+            words.push(say!("rule-line-more", count = more));
         }
-        words.join(", ")
+        words.join(&say!("list-comma"))
     };
     let values = |about: About| {
         let matchers = rule.matchers.iter();
@@ -268,76 +259,82 @@ fn summary(rule: &Rule, destination: &str, here: Here<'_>) -> String {
             });
         if rule.join == Join::All {
             let lists = lists.map(|mut values| some(&mut values));
-            return lists.collect::<Vec<_>>().join(" and ");
+            let lists: Vec<String> = lists.collect();
+            return lists.join(&say!("rule-line-and"));
         }
         some(&mut lists.by_ref().flatten())
     };
     let apps = rule.sources.iter();
     let mut apps = apps.map(|source| app_name(&source.app, source.label.as_deref(), here.seen));
-    let parts = [
-        ("", values(About::Link), ""),
-        ("from ", some(&mut apps), ""),
-        ("", values(About::Channel), ""),
-        ("with ", values(About::Keys), " held"),
-        ("in a window ", values(About::Title), ""),
-    ];
-    let parts = parts.into_iter().filter(|(_, words, _)| !words.is_empty());
-    let parts: Vec<String> = parts
-        .map(|(before, words, after)| format!("{before}{words}{after}"))
-        .collect();
-    let between = if rule.join == Join::Any { " or " } else { " " };
+    let (links, ways) = (values(About::Link), values(About::Channel));
+    let (apps, keys, titles) = (some(&mut apps), values(About::Keys), values(About::Title));
+    let mut parts = Vec::new();
+    if !links.is_empty() {
+        parts.push(links);
+    }
+    if !apps.is_empty() {
+        parts.push(say!("rule-line-apps", apps = apps));
+    }
+    if !ways.is_empty() {
+        parts.push(ways);
+    }
+    if !keys.is_empty() {
+        parts.push(say!("rule-line-keys", keys = keys));
+    }
+    if !titles.is_empty() {
+        parts.push(say!("rule-line-titles", titles = titles));
+    }
+    let between = match rule.join {
+        Join::Any => say!("rule-line-or"),
+        _ => " ".to_owned(),
+    };
     let except = &rule.except;
-    let except = if except.matchers.is_empty() && except.sources.is_empty() {
-        ""
-    } else {
-        ", with exceptions"
-    };
-    let script = if rule.script.is_some() {
-        ", with a script"
-    } else {
-        ""
-    };
-    let conditions = parts.join(between);
     let modes = modes::only_in(&rule.modes, here.local.modes);
-    let modes = modes.map_or_else(String::new, |names| format!(", only in {names}"));
-    let destination = short(destination, 60);
-    format!("{conditions}{except} → {destination}{script}{modes}")
-        .trim_start()
-        .to_owned()
+    say!(
+        "rule-line",
+        conditions = parts.join(&between),
+        exceptions = !except.matchers.is_empty() || !except.sources.is_empty(),
+        destination = short(destination, 60),
+        script = rule.script.is_some(),
+        limited = modes.is_some(),
+        modes = modes.unwrap_or_default(),
+    )
+    .trim_start()
+    .to_owned()
 }
 
 /// A value in the line of a rule.
 fn text(kind: &MatcherKind, value: &str, here: Here<'_>) -> String {
     match kind {
         MatcherKind::Channel => match Channel::from_key(value) {
-            Some(way) => arrival(way).to_owned(),
+            Some(way) => arrival(way),
             None => short(value, 40),
         },
         MatcherKind::Keys => match Keys::parse(value) {
-            Some(Keys::NONE) => "no key".to_owned(),
+            Some(Keys::NONE) => say!("rule-line-no-key"),
             Some(keys) => keys_name(keys, here.platform),
             None => short(value, 40),
         },
-        MatcherKind::WindowTitle => format!("“{}”", short(value, 40)),
+        MatcherKind::WindowTitle => say!("rule-line-title", title = short(value, 40)),
         _ => short(value, 40),
     }
 }
 
 /// The way a link has to arrive, after the words of a condition.
-const fn arrival(channel: Channel) -> &'static str {
+fn arrival(channel: Channel) -> String {
     match channel {
-        Channel::Click => "from a click in an app",
-        Channel::File => "from a file",
-        Channel::Handoff => "from another device",
-        Channel::Airdrop => "through AirDrop",
-        Channel::Share => "from the share menu",
-        Channel::Services => "from the Services menu",
-        Channel::Clipboard => "from the clipboard",
-        Channel::Extension => "from the browser extension",
-        Channel::Page => "from a link on a page",
-        Channel::UrlScheme => "from a viareto: link",
-        Channel::Automation => "from an automation",
-        Channel::CommandLine => "from the command line",
+        Channel::Click => say!("rule-line-click"),
+        Channel::File => say!("rule-line-file"),
+        Channel::Handoff => say!("rule-line-handoff"),
+        Channel::Airdrop => say!("rule-line-airdrop"),
+        Channel::Share => say!("rule-line-share"),
+        Channel::Services => say!("rule-line-services"),
+        Channel::Clipboard => say!("rule-line-clipboard"),
+        Channel::Extension => say!("rule-line-extension"),
+        Channel::Page => say!("rule-line-page"),
+        Channel::UrlScheme => say!("rule-line-scheme"),
+        Channel::Automation => say!("rule-line-automation"),
+        Channel::CommandLine => say!("rule-line-command"),
     }
 }
 
@@ -352,7 +349,7 @@ pub fn setups(seen: &Seen) -> Vec<Row> {
             Control::Buttons(vec![button]),
         )
         .help(say!("setup-rules-help", router = name))
-        .words(&[&say!("setup-rules-search")])
+        .words(&say!("setup-rules-search"))
     });
     rows.collect()
 }
@@ -375,13 +372,11 @@ pub fn setup(key: &Key, seen: &Seen) -> Option<Wish> {
 pub fn import_panel() -> FileDialog {
     let mut kinds = kinds();
     kinds[0].extensions.extend(OTHERS.map(str::to_owned));
-    "Rules of Viareto and other routers".clone_into(&mut kinds[0].label);
+    kinds[0].label = say!("import-kind");
     FileDialog {
         key: IMPORT_FILE.into(),
-        title: "Choose a file with rules, or the settings of Finicky, Browsers or Browser Picker. \
-                You see the rules before they are added."
-            .to_owned(),
-        accept: "Open".to_owned(),
+        title: say!("import-choose"),
+        accept: say!("open"),
         purpose: FileUse::Open,
         kinds,
     }
@@ -391,10 +386,10 @@ pub fn import_panel() -> FileDialog {
 pub fn export_panel() -> FileDialog {
     FileDialog {
         key: EXPORT_FILE.into(),
-        title: "The file gets all rules.".to_owned(),
-        accept: "Export".to_owned(),
+        title: say!("export-choose"),
+        accept: say!("export"),
         purpose: FileUse::Save {
-            name: format!("Rules.{EXTENSION}"),
+            name: format!("{}.{EXTENSION}", say!("export-filename")),
         },
         kinds: kinds(),
     }
@@ -402,7 +397,7 @@ pub fn export_panel() -> FileDialog {
 
 fn kinds() -> Vec<FileKind> {
     vec![FileKind {
-        label: "Viareto rules".to_owned(),
+        label: say!("rules-kind"),
         extensions: vec![EXTENSION.to_owned()],
     }]
 }
@@ -457,11 +452,11 @@ pub fn preview(
     platform: Platform,
     cancel: Button,
 ) -> Sheet {
-    let list = |key: &str, label: &str, empty: &str, mut items: Vec<Item>, count: usize| {
+    let list = |key: &str, label: String, empty: String, mut items: Vec<Item>, count: usize| {
         if count > items.len() {
             items.push(Item::new(
                 Key::from(key).part("more"),
-                format!("and {} more", count - items.len()),
+                say!("import-more", count = count - items.len()),
             ));
         }
         Row::new(
@@ -469,7 +464,7 @@ pub fn preview(
             label,
             Control::Items(Items {
                 items,
-                empty: empty.to_owned(),
+                empty,
                 ..Items::default()
             }),
         )
@@ -491,16 +486,16 @@ pub fn preview(
             item.menu.clear();
             let why = if rule.waits_for_consent() {
                 Some(match rule.target {
-                    Target::Automation(_) => "It runs something on this computer.",
-                    _ => "It starts its browser with more arguments.",
+                    Target::Automation(_) => say!("import-off-automation"),
+                    _ => say!("import-off-arguments"),
                 })
             } else if rule.is_of_another_version() {
-                Some("This version does not know one of its conditions.")
+                Some(say!("import-off-version"))
             } else {
                 None
             };
             if let Some(why) = why {
-                item.problem = Some(format!("{why} The rule is added switched off."));
+                item.problem = Some(why);
             } else if !rule.enabled
                 && let Some(notes) = import.notes.get(&at)
             {
@@ -512,13 +507,13 @@ pub fn preview(
     let mut sections = vec![
         Section::new(vec![list(
             "import-new",
-            "New rules",
-            "Every rule of the file is there already, or cannot be used.",
+            say!("import-new"),
+            say!("import-new-none"),
             items,
             count,
         )])
-        .title("New Rules")
-        .note("They go to the end of the list, so your own rules decide first."),
+        .title(say!("import-new-title"))
+        .note(say!("import-new-note")),
     ];
     if !import.refused.is_empty() {
         let items = import
@@ -538,12 +533,12 @@ pub fn preview(
         sections.push(
             Section::new(vec![list(
                 "import-refused",
-                "Rules that cannot be used",
-                "",
+                say!("import-refused"),
+                String::new(),
                 items,
                 import.refused.len(),
             )])
-            .title("Left Out"),
+            .title(say!("import-refused-title")),
         );
     }
     sections.extend(differences(import, settings));
@@ -551,22 +546,21 @@ pub fn preview(
     if !new_modes.is_empty() {
         let names: Vec<String> = new_modes.iter().map(|mode| short(&mode.name, 60)).collect();
         let control = Control::Value {
-            text: names.join(", "),
+            text: names.join(&say!("list-comma")),
             tone: Tone::Plain,
             code: false,
         };
         notes.push(
-            Row::new("import-modes", "New modes", control)
-                .help("Rules of the file are limited to them. They have the browsers of the default mode until you choose others."),
+            Row::new("import-modes", say!("import-modes"), control).help(say!("import-modes-help")),
         );
     }
     let known = import.rules.len() - count;
     if known > 0 {
         notes.push(Row::new(
             "import-known",
-            "Already there",
+            say!("import-known"),
             Control::Value {
-                text: rules(known),
+                text: say!("import-count", count = known),
                 tone: Tone::Plain,
                 code: false,
             },
@@ -575,26 +569,20 @@ pub fn preview(
     if let Some(from) = import.platform.filter(|from| *from != platform) {
         notes.push(Row::new(
             "import-platform",
-            format!("The file comes from {}", from.name()),
-            Control::Note {
-                tone: Tone::Warning,
-                text: "Browsers and apps have other names there. Check where the new rules open \
-                       links."
-                    .to_owned(),
-                buttons: Vec::new(),
-            },
+            say!("import-platform", system = from.name()),
+            super::shell::note(Tone::Warning, say!("import-platform-text"), Vec::new()),
         ));
     }
     if !notes.is_empty() {
         sections.push(Section::new(notes));
     }
     let add = match count {
-        0 => "Add".to_owned(),
-        count => format!("Add {}", rules(count)),
+        0 => say!("add"),
+        count => say!("import-add", count = count),
     };
     let title = import.tool.map_or_else(
-        || "Import Rules".to_owned(),
-        |tool| format!("Import from {}", tool.name()),
+        || say!("import-title"),
+        |tool| say!("import-title-from", program = tool.name()),
     );
     Sheet {
         title,
@@ -625,7 +613,7 @@ fn differences(import: &Import, settings: &Settings) -> Option<Section> {
     let noted = noted.filter_map(|(at, rule)| Some((rule.name.as_str(), import.notes.get(&at)?)));
     let noted = noted.map(|(name, notes)| (short(name, 80), notes.join(" ")));
     let remarks = import.remarks.iter();
-    let remarks = remarks.map(|text| ("The whole file".to_owned(), text.clone()));
+    let remarks = remarks.map(|text| (say!("import-whole"), text.clone()));
     let all: Vec<(String, String)> = remarks.chain(noted).collect();
     if all.is_empty() {
         return None;
@@ -642,15 +630,19 @@ fn differences(import: &Import, settings: &Settings) -> Option<Section> {
         })
         .collect();
     if count > items.len() {
-        let more = format!("and {} more", count - items.len());
+        let more = say!("import-more", count = count - items.len());
         items.push(Item::new(Key::from("changed").part("more"), more));
     }
     let control = Control::Items(Items {
         items,
         ..Items::default()
     });
-    let rows = vec![Row::new("import-changed", "Different in Viareto", control)];
-    Some(Section::new(rows).title("Different in Viareto"))
+    let rows = vec![Row::new(
+        "import-changed",
+        say!("import-different"),
+        control,
+    )];
+    Some(Section::new(rows).title(say!("import-different")))
 }
 
 /// The switches for what the other router has besides its rules.
@@ -670,35 +662,24 @@ fn also(taken: &Taken, settings: &Settings, seen: &Seen) -> Vec<Row> {
             Row::new(
                 TAKE_PRIMARY,
                 match primary.target {
-                    Target::Prompt => "Ask for all other links".to_owned(),
-                    _ => format!("Open all other links in {}", short(&primary.name, 60)),
+                    Target::Prompt => say!("import-primary-ask"),
+                    _ => say!("import-primary", browser = short(&primary.name, 60)),
                 },
                 Control::Switch(taken.primary),
             )
             .help(now.map_or_else(
-                || format!("{} does it that way.", tool.name()),
-                |now| format!("Now they open in {}.", short(&now, 60)),
+                || say!("import-primary-help", program = tool.name()),
+                |now| say!("import-primary-now", browser = short(&now, 60)),
             )),
         );
     }
     if !taken.import.list.is_empty() {
         rows.push(
-            Row::new(
-                TAKE_LIST,
-                "Take over the list of browsers",
-                Control::Switch(taken.list),
-            )
-            .help("The order in the picker and the menu, and what is hidden there."),
+            Row::new(TAKE_LIST, say!("import-list"), Control::Switch(taken.list))
+                .help(say!("import-list-help")),
         );
     }
     rows
-}
-
-fn rules(count: usize) -> String {
-    match count {
-        1 => "1 Rule".to_owned(),
-        count => format!("{count} Rules"),
-    }
 }
 
 #[cfg(test)]

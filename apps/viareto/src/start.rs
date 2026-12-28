@@ -4,6 +4,7 @@
 use std::fmt::Display;
 use std::process::ExitCode;
 
+use viareto_core::say;
 use viareto_system::handover::{self, Resident};
 use viareto_system::store::FileStore;
 use viareto_ui_model::Signal;
@@ -75,7 +76,7 @@ fn beside() -> ExitCode {
     /// Another link can still come within this time.
     const LATE: Duration = Duration::from_millis(1500);
 
-    report(&["another Viareto is running, so this one ends".to_owned()]);
+    report(&[say!("start-beside")]);
     let has_link = Arc::new(AtomicBool::new(false));
     let result = shell::run(move |signal| match signal {
         Signal::Started => {
@@ -154,8 +155,8 @@ mod each {
         let start = Click::from_start(viareto_system::activation_token());
         let answered = |sent| match sent {
             Sent::Taken => ExitCode::SUCCESS,
-            Sent::NoResident => failed(&"the running Viareto does not answer"),
-            Sent::Refused(why) => failed(&format!("the running Viareto shows no window: {why}")),
+            Sent::NoResident => failed(&say!("start-silent")),
+            Sent::Refused(why) => failed(&say!("start-no-window", why = why)),
         };
         // The windows take a moment to load, and often they are there.
         let sent = click::hand_over(&start);
@@ -182,7 +183,7 @@ mod each {
     pub fn with_session() -> ExitCode {
         match resident() {
             Ok(Some(resident)) => run(resident, Inbox::signal),
-            Ok(None) => failed(&"another Viareto is running"),
+            Ok(None) => failed(&say!("start-another")),
             Err(code) => code,
         }
     }
@@ -293,7 +294,7 @@ mod service {
             .args(env::args_os().skip(1))
             .envs(display.iter().map(|(name, value)| (name, value)))
             .exec();
-        report(&[format!("Viareto cannot use the display: {error}")]);
+        report(&[say!("start-display", error = error.to_string())]);
     }
 
     /// Does what a start of the program with the same link would do.
@@ -319,7 +320,7 @@ mod service {
         if click.about == About::Links {
             report(&click::settle(&click, sent).messages);
         } else if sent != Sent::Taken {
-            report(&["Viareto can show no window here".to_owned()]);
+            report(&[say!("start-no-display")]);
         }
     }
 }

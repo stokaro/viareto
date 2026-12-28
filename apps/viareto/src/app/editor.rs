@@ -17,6 +17,7 @@ use viareto_core::rules::{
     About, Exceptions, Hit, Join, Matcher, MatcherKind, Miss, Position, Rule, RuleProblem, Rules,
     SourceMatch, Subject, move_above, put,
 };
+use viareto_core::say;
 use viareto_core::senders;
 use viareto_core::settings::{Level, Settings};
 use viareto_core::target::{AppId, AutomationTarget, Extra, Launch, Target};
@@ -28,7 +29,7 @@ use viareto_ui_model::{
 use super::automation::{self, Shortcuts};
 use super::conditions::{self, Condition, Doubts, Here};
 use super::options::{CLOSE, failure};
-use super::place::{self, CHOOSE_APP, NOT_USABLE, short};
+use super::place::{self, CHOOSE_APP, not_usable, short};
 use super::rules::{app_name, apps_of};
 use super::{launch, managed, modes, several};
 use crate::work::{Asker, Seen};
@@ -112,14 +113,14 @@ enum Open {
     App(Use),
     Identity {
         typed: String,
-        problem: Option<&'static str>,
+        problem: Option<String>,
     },
     /// The window closes, and there are changes.
     Unsaved,
     /// The rule can be saved, but the user probably means something else.
     Doubt(Vec<Finding>),
     Failed {
-        title: &'static str,
+        title: String,
         text: String,
     },
 }
@@ -329,7 +330,7 @@ impl Editor {
 
     pub fn fail(&mut self, problem: String) {
         self.open = Some(Open::Failed {
-            title: "The rule was not saved",
+            title: say!("rule-not-saved"),
             text: problem,
         });
     }
@@ -356,7 +357,7 @@ impl Editor {
             Ok(app) => app,
             Err(text) => {
                 self.open = Some(Open::Failed {
-                    title: NOT_USABLE,
+                    title: not_usable(),
                     text,
                 });
                 return;
@@ -371,7 +372,7 @@ impl Editor {
                 Ok(target) => self.draft.target = target,
                 Err(text) => {
                     self.open = Some(Open::Failed {
-                        title: NOT_USABLE,
+                        title: not_usable(),
                         text,
                     });
                 }
@@ -465,19 +466,19 @@ impl Editor {
         sections.extend(modes::limits(&self.draft.modes, settings));
         sections.push(self.options(settings, seen));
         sections.push(self.test(here));
-        let page = Page::new("rule", "Rule", sections);
+        let page = Page::new("rule", say!("rule"), sections);
         let form = Form {
             title: if self.rule.id.is_empty() {
-                "New Rule".to_owned()
+                say!("rule-new")
             } else {
-                "Edit Rule".to_owned()
+                say!("rule-edit")
             },
             page: page.key.clone(),
             pages: vec![page],
             search: None,
             buttons: vec![
-                Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
-                Button::new(SAVE, "Save").role(ButtonRole::Default),
+                Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel),
+                Button::new(SAVE, say!("save")).role(ButtonRole::Default),
             ],
             reveal: None,
         };
@@ -489,9 +490,14 @@ impl Editor {
     }
 
     fn what(&self, settings: &Settings, seen: &Seen, problems: &[RuleProblem]) -> Section {
-        let mut name = line(NAME, "Name", &self.draft.name, "Work links");
+        let mut name = line(
+            NAME,
+            say!("name"),
+            &self.draft.name,
+            &say!("rule-name-example"),
+        );
         if self.tried && problems.contains(&RuleProblem::NoName) {
-            name = name.problem("Type a name.");
+            name = name.problem(say!("rule-name-missing"));
         }
         let list = choice::all(settings, &seen.browsers);
         let places = places(settings, seen);
@@ -508,8 +514,9 @@ impl Editor {
         options.push(place::another_app());
         let can_run = settings.allows(Permission::Automations);
         options.push(automation::choice(self.platform).enabled(can_run));
-        options.push(Choice::new(COPY, "Copy the link").icon(Icon::Symbol(Symbol::Copy)));
-        options.push(Choice::new(NOTHING, "Do not open").icon(Icon::Symbol(Symbol::Nothing)));
+        options.push(Choice::new(COPY, say!("target-copy")).icon(Icon::Symbol(Symbol::Copy)));
+        options
+            .push(Choice::new(NOTHING, say!("target-nothing")).icon(Icon::Symbol(Symbol::Nothing)));
         match target {
             Target::Nothing => chosen = Some(NOTHING.into()),
             Target::Copy => chosen = Some(COPY.into()),
@@ -517,7 +524,11 @@ impl Editor {
         }
         if let Some(runs) = runs {
             chosen = Some(automation::CHOICE.into());
-            let row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
+            let row = Row::new(
+                TARGET,
+                say!("rule-target"),
+                Control::Choice { options, chosen },
+            );
             let mut rows = vec![name, row];
             let mut own = automation::rows(
                 runs,
@@ -530,7 +541,11 @@ impl Editor {
             rows.extend(own);
             return Section::new(rows);
         }
-        let mut row = Row::new(TARGET, "Open in", Control::Choice { options, chosen });
+        let mut row = Row::new(
+            TARGET,
+            say!("rule-target"),
+            Control::Choice { options, chosen },
+        );
         let stored = place::stored(target, seen);
         row.problem = stored.problem;
         let mut rows = vec![name, row];
@@ -541,9 +556,9 @@ impl Editor {
         {
             rows.push(note(
                 "web-app",
-                format!("{} is an app made from a web page", app.name),
+                say!("rule-web-app", app = app.name),
                 Tone::Warning,
-                "It takes links of its own site only.",
+                &say!("rule-web-app-text"),
             ));
         }
         Section::new(rows)
@@ -570,27 +585,27 @@ impl Editor {
         let conditions = draft.conditions.iter().enumerate();
         let mut row = Row::new(
             MATCHERS,
-            "Conditions",
+            say!("rule-conditions"),
             Control::Items(Items {
                 items: conditions
                     .map(|(index, condition)| condition.item(index, &doubts, here))
                     .collect(),
                 selected: self.selected_conditions.clone(),
                 empty: if draft.sources.is_empty() {
-                    "Add a condition, or an app below."
+                    say!("rule-conditions-none")
                 } else {
-                    "Every link from the apps below matches."
-                }
-                .to_owned(),
-                remove: Some("Remove".to_owned()),
+                    say!("rule-conditions-apps")
+                },
+                remove: Some(say!("remove")),
                 buttons: vec![
-                    Button::new(MATCHER_ADD, "Add Condition").icon(Icon::Symbol(Symbol::Add)),
+                    Button::new(MATCHER_ADD, say!("rule-condition-add"))
+                        .icon(Icon::Symbol(Symbol::Add)),
                 ],
                 ..Items::default()
             }),
         );
         if self.tried && problems.contains(&RuleProblem::NoCondition) {
-            row = row.problem("A rule needs a condition or an app.");
+            row = row.problem(say!("rule-conditions-missing"));
         }
         let mut rows = Vec::new();
         // One condition needs no join.
@@ -607,7 +622,7 @@ impl Editor {
         if let Some(Check::CannotMatch(why)) = dead.filter(is_whole).map(|one| &one.check) {
             rows.push(note(
                 "dead",
-                "This rule matches no link".to_owned(),
+                say!("rule-dead"),
                 Tone::Warning,
                 &sentence(&why.to_string()),
             ));
@@ -619,7 +634,7 @@ impl Editor {
             words.insert(0, self.explain_join().to_owned());
         }
         Section::new(rows)
-            .title("Conditions")
+            .title(say!("rule-conditions"))
             .note(words.join("\n"))
     }
 
@@ -635,32 +650,31 @@ impl Editor {
             options.push(unknown);
         }
         let chosen = Some(join.key().into());
-        let mut row = Row::new(JOIN, "Needed", Control::Choice { options, chosen });
+        let mut row = Row::new(JOIN, say!("rule-join"), Control::Choice { options, chosen });
         if matches!(join, Join::Unknown(_)) {
-            row = row.problem("This version does not know this choice, so the rule never matches.");
+            row = row.problem(say!("rule-join-unknown"));
         }
         row
     }
 
-    fn explain_join(&self) -> &'static str {
+    fn explain_join(&self) -> String {
         let draft = &self.draft;
         let mut kinds: Vec<About> = draft.conditions.iter().map(Condition::about).collect();
         kinds.sort();
         kinds.dedup();
         match draft.join {
-            Join::Each if kinds.len() == 1 => "One of the conditions has to match.",
-            Join::Each if kinds.is_empty() => "One of the apps below has to match.",
+            Join::Each if kinds.len() == 1 => say!("rule-join-each-one"),
+            Join::Each if kinds.is_empty() => say!("rule-join-each-apps"),
             Join::Each => {
-                "Of the conditions about the link one has to match. Of the held keys, the ways and \
-                 the titles one has to match as well, if there are any."
+                say!("rule-join-each")
             }
-            Join::All if draft.sources.is_empty() => "Every condition has to match.",
+            Join::All if draft.sources.is_empty() => say!("rule-join-all"),
             Join::All => {
-                "Every condition has to match, and the click has to be in one of the apps below."
+                say!("rule-join-all-apps")
             }
-            Join::Any if draft.sources.is_empty() => "One of the conditions is enough.",
-            Join::Any => "One of the conditions is enough, or a click in one of the apps below.",
-            Join::Unknown(_) => "",
+            Join::Any if draft.sources.is_empty() => say!("rule-join-any"),
+            Join::Any => say!("rule-join-any-apps"),
+            Join::Unknown(_) => String::new(),
         }
     }
 
@@ -677,15 +691,12 @@ impl Editor {
         };
         let row = Row::new(
             "titles",
-            "Viareto cannot read the titles of windows yet",
-            Control::Note {
-                tone: Tone::Warning,
-                text: format!(
-                    "Allow it in System Settings, under “Privacy & Security” and “{name}”. \
-                     Viareto reads the title only when a link comes, and stores it nowhere."
-                ),
-                buttons: vec![Button::new(ALLOW_TITLES, "Allow…")],
-            },
+            say!("titles-refused"),
+            super::shell::note(
+                Tone::Warning,
+                say!("titles-refused-text", name = name),
+                vec![Button::new(ALLOW_TITLES, say!("allow"))],
+            ),
         );
         self.looks_at(About::Title).then_some(row)
     }
@@ -709,33 +720,31 @@ impl Editor {
         let apps = app_items(&draft.except_sources, EXCEPT_SOURCE, here.seen);
         let list = Row::new(
             EXCEPTIONS,
-            "Exceptions",
+            say!("rule-exceptions"),
             Control::Items(Items {
                 items: conditions.chain(apps).collect(),
                 selected: self.selected_exceptions.clone(),
-                empty: "There are no exceptions.".to_owned(),
-                remove: Some("Remove".to_owned()),
+                empty: say!("rule-exceptions-none"),
+                remove: Some(say!("remove")),
                 buttons: vec![
-                    Button::new(EXCEPTION_ADD, "Add Exception").icon(Icon::Symbol(Symbol::Add)),
-                    Button::new(EXCEPTION_APP, "Add App…"),
+                    Button::new(EXCEPTION_ADD, say!("rule-exception-add"))
+                        .icon(Icon::Symbol(Symbol::Add)),
+                    Button::new(EXCEPTION_APP, say!("rule-app-add")),
                 ],
                 ..Items::default()
             }),
         );
         let mut words = conditions::explain(&draft.exceptions, here);
-        words.insert(
-            0,
-            "A link that matches an exception goes past this rule.".to_owned(),
-        );
+        words.insert(0, say!("rule-exceptions-help"));
         Section::new(vec![list])
-            .title("Exceptions")
+            .title(say!("rule-exceptions"))
             .note(words.join("\n"))
     }
 
     /// Notes about the place of the rule among the others.
     fn order(&self, findings: &[Finding], rules: &[Rule]) -> Vec<Row> {
-        let note = |key: &str, label, tone, text: &str, button: Option<(&str, &str)>| {
-            let mut row = note(key, label, tone, text);
+        let note = |key: &str, label, tone, text: String, button: Option<(&str, String)>| {
+            let mut row = note(key, label, tone, &text);
             if let Control::Note { buttons, .. } = &mut row.control {
                 buttons.extend(button.map(|(key, label)| Button::new(key, label)));
             }
@@ -746,16 +755,16 @@ impl Editor {
             match &finding.check {
                 Check::Hidden { name, .. } => rows.push(note(
                     "hidden",
-                    format!("“{}” comes first", short(name, 60)),
+                    say!("rule-hidden", rule = short(name, 60)),
                     Tone::Warning,
-                    "It matches the same links, so this rule does not get them.",
-                    Some((MOVE_ABOVE, "Move Above It")),
+                    say!("rule-hidden-text"),
+                    Some((MOVE_ABOVE, say!("rule-hidden-move"))),
                 )),
                 Check::Equal { name, .. } => rows.push(note(
                     "equal",
-                    format!("“{}” does the same", short(name, 60)),
+                    say!("rule-equal", rule = short(name, 60)),
                     Tone::Info,
-                    "It comes first, so nothing is left for this rule.",
+                    say!("rule-equal-text"),
                     None,
                 )),
                 _ => {}
@@ -765,10 +774,10 @@ impl Editor {
         if let Some(other) = above.and_then(|(id, _)| rules.iter().find(|rule| rule.id == *id)) {
             rows.push(note(
                 "above",
-                format!("This rule goes above “{}”", short(&other.name, 60)),
+                say!("rule-above", rule = short(&other.name, 60)),
                 Tone::Info,
-                "The order changes when you save the rule.",
-                Some((KEEP_PLACE, "Keep the Order")),
+                say!("rule-above-text"),
+                Some((KEEP_PLACE, say!("rule-above-undo"))),
             ));
         }
         rows
@@ -777,15 +786,15 @@ impl Editor {
     fn apps_section(&self, seen: &Seen, platform: Platform) -> Section {
         let list = Row::new(
             SOURCES,
-            "Apps",
+            say!("rule-apps"),
             Control::Items(Items {
                 items: app_items(&self.draft.sources, SOURCE, seen).collect(),
                 selected: self.selected_sources.clone(),
-                empty: "A click in any app counts.".to_owned(),
-                remove: Some("Remove".to_owned()),
+                empty: say!("rule-apps-none"),
+                remove: Some(say!("remove")),
                 buttons: vec![
-                    Button::new(SOURCE_ADD, "Add App…").icon(Icon::Symbol(Symbol::Add)),
-                    Button::new(SOURCE_IDENTITY, "Add by Identity…"),
+                    Button::new(SOURCE_ADD, say!("rule-app-add")).icon(Icon::Symbol(Symbol::Add)),
+                    Button::new(SOURCE_IDENTITY, say!("rule-app-identity")),
                 ],
                 ..Items::default()
             }),
@@ -796,7 +805,7 @@ impl Editor {
             rows.push(
                 Row::new(
                     LIKELY,
-                    "Also when Viareto only guesses the app",
+                    say!("rule-likely"),
                     Control::Switch(self.draft.accept_likely_source),
                 )
                 .enabled(!self.draft.sources.is_empty()),
@@ -806,17 +815,17 @@ impl Editor {
             rows.extend(self.unsure(seen, platform));
         }
         let what = if self.draft.join == Join::Any && !self.draft.conditions.is_empty() {
-            "A click in one of these apps is enough for the rule."
+            say!("rule-apps-any")
         } else {
-            "The rule then applies only to clicks in these apps."
+            say!("rule-apps-only")
         };
         let unnamed = if can_guess {
-            "When the system does not name the app, Viareto takes the one in front as a guess."
+            say!("rule-guess")
         } else {
-            "When the desktop does not name the app, the rule does not match."
+            say!("rule-no-guess")
         };
         Section::new(rows)
-            .title("Clicked In")
+            .title(say!("rule-apps-title"))
             .note(format!("{what} {unnamed}"))
     }
 
@@ -825,7 +834,7 @@ impl Editor {
         if seen.guesses == Guesses::Mostly && !self.draft.sources.is_empty() {
             return vec![note(
                 "unsure",
-                "Links from most apps may not match".to_owned(),
+                say!("rule-unsure"),
                 Tone::Warning,
                 senders::WHY_MOSTLY,
             )];
@@ -837,7 +846,7 @@ impl Editor {
             let name = app_name(&source.app, source.label.as_deref(), seen);
             Some(note(
                 &format!("unsure/{index}"),
-                format!("Links from {name} may not match"),
+                say!("rule-unsure-app", name = name),
                 Tone::Warning,
                 why,
             ))
@@ -852,35 +861,32 @@ impl Editor {
         // counts again with another destination.
         if takes.background {
             let control = Control::Switch(self.draft.background);
-            rows.push(Row::new(BACKGROUND, "Open in the background", control));
+            rows.push(Row::new(BACKGROUND, say!("rule-background"), control));
         }
         if takes.new_window {
             let control = Control::Switch(self.draft.new_window);
-            rows.push(Row::new(NEW_WINDOW, "Open in a new window", control));
+            rows.push(Row::new(NEW_WINDOW, say!("rule-new-window"), control));
         }
         if takes.app_window {
             let control = Control::Switch(self.draft.app_window);
             rows.push(
-                Row::new(APP_WINDOW, "Open as an app window", control)
-                    .help("A window without tabs and an address bar."),
+                Row::new(APP_WINDOW, say!("rule-app-window"), control)
+                    .help(say!("rule-app-window-help")),
             );
         }
         // The user knows where a link goes that asks.
         if is_built("routing.notices", self.platform) && self.draft.target != Target::Prompt {
             let control = Control::Switch(!self.draft.quiet);
-            let row = Row::new(NOTICE, "Say where its links went", control);
+            let row = Row::new(NOTICE, say!("rule-notice"), control);
             rows.push(match settings.notices.links {
                 Level::Rules | Level::Every => row,
-                Level::Never | Level::Failures => row.help(
-                    "This has no effect now. On the page General of the settings, choose “When a \
-                     rule opened it”.",
-                ),
+                Level::Never | Level::Failures => row.help(say!("rule-notice-off")),
             });
         }
         rows.push(
             Row::new(
                 POSITION,
-                "Order",
+                say!("rule-position"),
                 Control::Choice {
                     options: POSITIONS
                         .map(|position| {
@@ -890,33 +896,32 @@ impl Editor {
                     chosen: Some(position_key(self.draft.position).into()),
                 },
             )
-            .help(
-                "Links of a service such as Zoom open in its desktop app. A rule for the same \
-                 links has to come before that.",
-            ),
+            .help(say!("rule-position-help")),
         );
         if takes.arguments {
             let needs_consent = self.rule.launch.waits_for_consent();
-            let mut own = launch::rows(&self.draft.launch, needs_consent, "The rule comes");
+            let mut own = launch::rows(&self.draft.launch, needs_consent, launch::Whose::Rule);
             managed::forbid(&mut own, Permission::LaunchArguments, settings);
             rows.extend(own);
         }
         let mut buttons = vec![Button::new(
             EDIT_SCRIPT,
             if self.draft.script.is_some() {
-                "Edit Script…"
+                say!("script-edit")
             } else {
-                "Write Script…"
+                say!("script-write")
             },
         )];
         if self.draft.script.is_some() {
-            buttons.push(Button::new(REMOVE_SCRIPT, "Remove Script"));
+            buttons.push(Button::new(REMOVE_SCRIPT, say!("script-remove")));
         }
-        let mut script = [Row::new("script", "Script", Control::Buttons(buttons))
-            .help("It changes the link after the rule has matched.")];
+        let mut script = [
+            Row::new("script", say!("script"), Control::Buttons(buttons))
+                .help(say!("rule-script-help")),
+        ];
         managed::forbid(&mut script, Permission::Scripts, settings);
         rows.extend(script);
-        Section::new(rows).title("Options")
+        Section::new(rows).title(say!("rule-options"))
     }
 
     /// The apps that the rule names, once each.
@@ -974,7 +979,7 @@ impl Editor {
     fn test(&self, here: Here<'_>) -> Section {
         let mut rows = vec![line(
             SAMPLE,
-            "Try a link",
+            say!("sample-link"),
             &self.sample.link,
             "https://example.com/",
         )];
@@ -984,47 +989,52 @@ impl Editor {
                 let name = app_name(&one.app, one.label.as_deref(), here.seen);
                 Choice::new(Key::from(SAMPLE_APP).part(&index.to_string()), name)
             });
-            let options = apps.chain([Choice::new(OTHER_APP, "Another app")]);
+            let options = apps.chain([Choice::new(OTHER_APP, say!("sample-app-other"))]);
             let options = options.collect();
             let chosen = Some(self.sample_app());
             let control = Control::Choice { options, chosen };
-            rows.push(Row::new(SAMPLE_APP, "Clicked in", control));
+            rows.push(Row::new(SAMPLE_APP, say!("sample-app"), control));
         }
         if self.looks_at(About::Keys) {
             let keys = self.sample_keys().to_string();
             let control = here.choice(&MatcherKind::Keys, &keys);
-            rows.push(Row::new(SAMPLE_KEYS, "Held keys", control));
+            rows.push(Row::new(SAMPLE_KEYS, say!("condition-keys"), control));
         }
         if self.looks_at(About::Channel) {
             let control = here.choice(&MatcherKind::Channel, self.sample_way().key());
-            rows.push(Row::new(SAMPLE_WAY, "Way it came", control));
+            rows.push(Row::new(SAMPLE_WAY, say!("condition-channel"), control));
         }
         if self.looks_at(About::Title) {
             let title = self.sample_title();
-            rows.push(line(SAMPLE_TITLE, "Window title", title, "Team Acme"));
+            rows.push(line(
+                SAMPLE_TITLE,
+                say!("condition-title"),
+                title,
+                &say!("condition-title-example"),
+            ));
         }
         let (text, tone) = self.tried_click(here);
         rows.push(Row::new(
             "sample-result",
-            "Result",
+            say!("result"),
             Control::Value {
                 text,
                 tone,
                 code: false,
             },
         ));
-        Section::new(rows).title("Test")
+        Section::new(rows).title(say!("test"))
     }
 
     /// What the rule says about the click in the test.
     fn tried_click(&self, here: Here<'_>) -> (String, Tone) {
         let typed = self.sample.link.trim();
         if typed.is_empty() {
-            let text = "Type a link to see whether the rule matches it.";
-            return (text.to_owned(), Tone::Secondary);
+            let text = say!("sample-none");
+            return (text, Tone::Secondary);
         }
         let Some(link) = read_link(typed) else {
-            return ("This is not a link.".to_owned(), Tone::Error);
+            return (say!("sample-no-link"), Tone::Error);
         };
         let draft = &self.draft;
         // The others can be tried while one has a mistake.
@@ -1039,8 +1049,8 @@ impl Editor {
         rule.except.matchers = fine(&draft.exceptions);
         rule.except.sources.clone_from(&draft.except_sources);
         if rule.matchers.is_empty() && rule.sources.is_empty() {
-            let text = "The rule has no condition.";
-            return (text.to_owned(), Tone::Secondary);
+            let text = say!("sample-no-condition");
+            return (text, Tone::Secondary);
         }
         let way = self.sample_way();
         let app = self.sample_app();
@@ -1049,7 +1059,7 @@ impl Editor {
         let index = index.and_then(|index| index.parse::<usize>().ok());
         let named = index.and_then(|index| apps.get(index));
         let source = match named {
-            _ if !way.has_app() => Source::Unknown("this is a test".to_owned()),
+            _ if !way.has_app() => Source::Unknown(say!("sample-source")),
             Some(one) => Source::Known(SourceApp {
                 id: one.app.clone(),
                 name: app_name(&one.app, one.label.as_deref(), here.seen),
@@ -1071,24 +1081,23 @@ impl Editor {
         };
         let text = match result {
             Ok(_) if left_out > 0 && draft.join == Join::All => {
-                let text = "The link matches the conditions without a mistake.";
-                return (text.to_owned(), Tone::Plain);
+                let text = say!("sample-hit-fine");
+                return (text, Tone::Plain);
             }
             Ok(_) if draft.join == Join::All => {
-                "The rule matches by all of its conditions.".to_owned()
+                say!("sample-hit-all")
             }
             Ok(Hit::Value { matcher, value }) => {
                 let matcher = &rule.matchers[matcher];
                 let value = here.name(&matcher.kind, &matcher.values[value]);
-                let by = conditions::hit_words(&matcher.kind);
-                format!("The rule matches by {by} {value}.")
+                conditions::hit(&matcher.kind, &value)
             }
-            Ok(Hit::Origin) => "The rule matches by the app.".to_owned(),
+            Ok(Hit::Origin) => say!("sample-hit-app"),
             Err(Miss::Link) => {
-                let text = "The rule does not match this link.";
-                return (text.to_owned(), Tone::Plain);
+                let text = say!("sample-miss");
+                return (text, Tone::Plain);
             }
-            Err(why) => return (format!("The rule does not match: {why}."), Tone::Plain),
+            Err(why) => return (say!("sample-miss-why", why = why.to_string()), Tone::Plain),
         };
         (text, Tone::Success)
     }
@@ -1229,7 +1238,7 @@ impl Editor {
                 if let Some(Open::Identity { typed, problem }) = &mut self.open {
                     let id = typed.trim();
                     if id.is_empty() {
-                        *problem = Some("Type the identity of an app.");
+                        *problem = Some(say!("identity-missing"));
                     } else {
                         let id = AppId::new(id);
                         self.open = None;
@@ -1388,10 +1397,10 @@ fn first_target(settings: &Settings, seen: &Seen) -> Target {
         .map_or(Target::Prompt, |choice| choice.place.target())
 }
 
-const fn target_field(target: &Target) -> several::Field<'_> {
+fn target_field(target: &Target) -> several::Field<'_> {
     several::Field {
         key: TARGET,
-        label: "Browsers",
+        label: say!("target-browsers"),
         target,
         is_primary: false,
     }
@@ -1481,10 +1490,10 @@ const fn position_key(position: Position) -> &'static str {
     }
 }
 
-const fn position_name(position: Position) -> &'static str {
+fn position_name(position: Position) -> String {
     match position {
-        Position::BeforeApps => "Before the desktop apps",
-        Position::AfterApps => "After the desktop apps",
+        Position::BeforeApps => say!("position-before"),
+        Position::AfterApps => say!("position-after"),
     }
 }
 
@@ -1498,7 +1507,7 @@ pub fn sentence(words: &str) -> String {
     text
 }
 
-fn line(key: impl Into<Key>, label: &str, text: &str, example: &str) -> Row {
+fn line(key: impl Into<Key>, label: String, text: &str, example: &str) -> Row {
     Row::new(
         key,
         label,
@@ -1514,48 +1523,35 @@ fn note(key: &str, label: String, tone: Tone, text: &str) -> Row {
     Row::new(
         key,
         label,
-        Control::Note {
-            tone,
-            text: text.to_owned(),
-            buttons: Vec::new(),
-        },
+        super::shell::note(tone, text.to_owned(), Vec::new()),
     )
 }
 
 fn dialog(open: &Open, name: &str, platform: Platform) -> Dialog {
-    let cancel = || Button::new(DIALOG_CANCEL, "Cancel").role(ButtonRole::Cancel);
+    let cancel = || Button::new(DIALOG_CANCEL, say!("cancel")).role(ButtonRole::Cancel);
     match open {
         Open::App(wanted) => Dialog::File(place::app_panel(
             APP_FILE,
-            match wanted {
-                Use::Target => "Choose the app that opens the links.",
-                Use::Source => "Choose the app that the links come from.",
-                Use::Exception => "Choose the app whose links go past this rule.",
+            &match wanted {
+                Use::Target => say!("choose-app-target"),
+                Use::Source => say!("choose-app-source"),
+                Use::Exception => say!("choose-app-exception"),
             },
         )),
         Open::Identity { typed, problem } => {
             let (example, help) = match platform {
-                Platform::Macos => (
-                    "com.example.chat",
-                    "The bundle identifier of the app, as its Info.plist has it.",
-                ),
-                Platform::Windows => (
-                    "chat.exe",
-                    "The name that the app registers for links, or its program.",
-                ),
-                Platform::Linux => (
-                    "org.example.Chat",
-                    "The name of the app's desktop entry, without .desktop at the end.",
-                ),
+                Platform::Macos => ("com.example.chat", say!("identity-macos")),
+                Platform::Windows => ("chat.exe", say!("identity-windows")),
+                Platform::Linux => ("org.example.Chat", say!("identity-linux")),
             };
-            let mut row = line(IDENTITY, "Identity", typed, example).help(help);
-            row.problem = problem.map(str::to_owned);
+            let mut row = line(IDENTITY, say!("identity"), typed, example).help(help);
+            row.problem.clone_from(problem);
             Dialog::Sheet(Sheet {
-                title: "Add an App by Its Identity".to_owned(),
+                title: say!("identity-title"),
                 sections: vec![Section::new(vec![row])],
                 buttons: vec![
                     cancel(),
-                    Button::new(IDENTITY_ADD, "Add").role(ButtonRole::Default),
+                    Button::new(IDENTITY_ADD, say!("add")).role(ButtonRole::Default),
                 ],
             })
         }
@@ -1563,21 +1559,21 @@ fn dialog(open: &Open, name: &str, platform: Platform) -> Dialog {
             let name = name.trim();
             Dialog::Alert(Alert {
                 title: if name.is_empty() {
-                    "Save the new rule?".to_owned()
+                    say!("rule-save-new")
                 } else {
-                    format!("Save the changes to “{}”?", short(name, 60))
+                    say!("rule-save-changes", rule = short(name, 60))
                 },
-                text: "Without saving, your changes are lost.".to_owned(),
+                text: say!("save-lost"),
                 tone: Tone::Warning,
                 buttons: vec![
-                    Button::new(SAVE_FIRST, "Save").role(ButtonRole::Default),
+                    Button::new(SAVE_FIRST, say!("save")).role(ButtonRole::Default),
                     cancel(),
-                    Button::new(DISCARD, "Don’t Save").role(ButtonRole::Destructive),
+                    Button::new(DISCARD, say!("save-not")).role(ButtonRole::Destructive),
                 ],
             })
         }
         Open::Doubt(findings) => Dialog::Alert(doubt(findings)),
-        Open::Failed { title, text } => failure(title, text),
+        Open::Failed { title, text } => failure(title.clone(), text),
     }
 }
 
@@ -1591,7 +1587,8 @@ fn doubt(findings: &[Finding]) -> Alert {
             let sentence = short(&finding.check.to_string(), 200);
             match &finding.fix {
                 Some(Fix::Text(text)) => {
-                    format!("{sentence} Viareto can use “{}” instead.", short(text, 80))
+                    let instead = say!("rule-doubt-instead", text = short(text, 80));
+                    [sentence, instead].join(" ")
                 }
                 _ => sentence,
             }
@@ -1599,18 +1596,18 @@ fn doubt(findings: &[Finding]) -> Alert {
         .collect();
     let can_correct = findings.iter().any(|finding| finding.fix.is_some());
     let mut buttons = vec![
-        Button::new(SAVE_ANYWAY, "Save Anyway"),
-        Button::new(DIALOG_CANCEL, "Cancel").role(ButtonRole::Cancel),
+        Button::new(SAVE_ANYWAY, say!("rule-save-anyway")),
+        Button::new(DIALOG_CANCEL, say!("cancel")).role(ButtonRole::Cancel),
     ];
     if can_correct {
-        let correct = Button::new(CORRECT, "Correct and Save");
+        let correct = Button::new(CORRECT, say!("rule-correct"));
         buttons.insert(0, correct.role(ButtonRole::Default));
     }
     Alert {
         title: if findings.iter().any(is_dead) {
-            "This rule will never match".to_owned()
+            say!("rule-doubt-dead")
         } else {
-            "Do you want to save this rule?".to_owned()
+            say!("rule-doubt")
         },
         text: sentences.join("\n"),
         tone: Tone::Warning,

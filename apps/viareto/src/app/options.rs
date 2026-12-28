@@ -116,14 +116,12 @@ struct Toggle {
     key: &'static str,
     /// The same in the settings file.
     option: &'static str,
-    label: &'static str,
-    help: Option<&'static str>,
-    words: &'static [&'static str],
+    label: super::Label,
+    help: Option<super::Label>,
+    words: super::Label,
     get: fn(&Settings) -> bool,
     set: fn(&mut Settings, bool),
 }
-
-const MUSIC: &str = "Links to songs and albums of Spotify, Apple Music, Tidal and Deezer, and to songs of YouTube Music, become links to song.link, a site of another company. Nothing is sent for this.";
 
 const TOGGLES: [Toggle; 19] = [
     Toggle {
@@ -131,11 +129,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "routing.notices",
         key: "full-address",
         option: "notices.full_address",
-        label: "Show the whole address of a link",
-        help: Some(
-            "Otherwise a notice and the menu name only the site, because others may see the screen.",
-        ),
-        words: &["URL", "host", "privacy", "notification"],
+        label: || say!("set-full-address"),
+        help: Some(|| say!("set-full-address-help")),
+        words: || say!("set-full-address-search"),
         get: |settings| settings.notices.full_address,
         set: |settings, on| settings.notices.full_address = on,
     },
@@ -144,11 +140,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "tray.hide-icon",
         key: "tray-visible",
         option: "tray.hidden",
-        label: "Show the icon",
-        help: Some(
-            "Without the icon, start Viareto again to open the settings. The icon comes back when there is a problem.",
-        ),
-        words: &["tray", "status", "menu bar", "hide"],
+        label: || say!("set-tray-visible"),
+        help: Some(|| say!("set-tray-visible-help")),
+        words: || say!("set-tray-visible-search"),
         get: |settings| !settings.tray.hidden,
         set: |settings, on| settings.tray.hidden = !on,
     },
@@ -157,9 +151,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "picker.appearance",
         key: NAMES,
         option: "picker.names",
-        label: "Show names",
+        label: || say!("set-names"),
         help: None,
-        words: &["title", "label"],
+        words: || say!("set-names-search"),
         get: |settings| settings.picker.names,
         set: |settings, on| settings.picker.names = on,
     },
@@ -168,9 +162,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "picker.appearance",
         key: "link",
         option: "picker.link",
-        label: "Show the link",
+        label: || say!("set-link"),
         help: None,
-        words: &["address", "URL"],
+        words: || say!("set-link-search"),
         get: |settings| settings.picker.link,
         set: |settings, on| settings.picker.link = on,
     },
@@ -179,9 +173,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "browsers.profiles",
         key: "badges",
         option: "picker.badges",
-        label: "Mark profiles with their picture",
+        label: || say!("set-badges"),
         help: None,
-        words: &["badge", "avatar", "initials"],
+        words: || say!("set-badges-search"),
         get: |settings| settings.picker.badges,
         set: |settings, on| settings.picker.badges = on,
     },
@@ -190,11 +184,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "picker.last-choice",
         key: "last-choice",
         option: "picker.last_choice",
-        label: "Mark the last choice for a site",
-        help: Some(
-            "Return opens it. Viareto stores the sites and the choices until you turn this off or clear the history.",
-        ),
-        words: &["remember", "previous", "recent"],
+        label: || say!("set-last-choice"),
+        help: Some(|| say!("set-last-choice-help")),
+        words: || say!("set-last-choice-search"),
         get: |settings| settings.picker.last_choice,
         set: |settings, on| settings.picker.last_choice = on,
     },
@@ -203,9 +195,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "picker.prompt",
         key: "running-only",
         option: "picker.running_only",
-        label: "Offer only browsers that are running",
-        help: Some("When none is running, all are offered."),
-        words: &["open", "active"],
+        label: || say!("set-running-only"),
+        help: Some(|| say!("set-running-only-help")),
+        words: || say!("set-running-only-search"),
         get: |settings| settings.picker.running_only,
         set: |settings, on| settings.picker.running_only = on,
     },
@@ -214,11 +206,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "picker.skip-when-locked",
         key: "skip-when-locked",
         option: "picker.skip_when_locked",
-        label: "Do not ask while the screen is locked",
-        help: Some(
-            "The link opens in the primary browser. If that is the picker, it opens in the first browser of the list.",
-        ),
-        words: &["lock"],
+        label: || say!("set-skip-when-locked"),
+        help: Some(|| say!("set-skip-when-locked-help")),
+        words: || say!("set-skip-when-locked-search"),
         get: |settings| settings.picker.skip_when_locked,
         set: |settings, on| settings.picker.skip_when_locked = on,
     },
@@ -229,9 +219,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "integration.url-scheme",
         key: FOR_EXTENSION,
         option: "picker.for_extension",
-        label: "Always ask for links from the browser extension",
-        help: Some("Hold the key for the alternative browser to do the opposite for one link."),
-        words: &["add-on", "toolbar", "page"],
+        label: || say!("set-for-extension"),
+        help: Some(|| say!("set-for-extension-help")),
+        words: || say!("set-for-extension-search"),
         get: |settings| settings.picker.for_extension,
         set: |settings, on| settings.picker.for_extension = on,
     },
@@ -240,11 +230,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "links.unwrap",
         key: "unwrap",
         option: "links.unwrap",
-        label: "Take links out of redirect pages",
-        help: Some(
-            "Opens the destination directly, without the check that a mail protection service makes. Nothing is sent for this.",
-        ),
-        words: &["redirect", "safe links", "protection"],
+        label: || say!("set-unwrap"),
+        help: Some(|| say!("set-unwrap-help")),
+        words: || say!("set-unwrap-search"),
         get: |settings| settings.links.unwrap,
         set: |settings, on| settings.links.unwrap = on,
     },
@@ -253,9 +241,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "links.unwrap",
         key: "open-protected",
         option: "links.open_protected",
-        label: "Use the destination for the rules only",
-        help: Some("The link opens the way it came, so your organization still checks it."),
-        words: &["redirect", "safe links", "protection"],
+        label: || say!("set-open-protected"),
+        help: Some(|| say!("set-open-protected-help")),
+        words: || say!("set-open-protected-search"),
         get: |settings| settings.links.open_protected,
         set: |settings, on| settings.links.open_protected = on,
     },
@@ -264,11 +252,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "links.expand",
         key: "expand",
         option: "links.expand",
-        label: "Follow shortened links",
-        help: Some(
-            "Asks the shortening service where the link leads. Without it, rules see the short link.",
-        ),
-        words: &["short", "expand", "network"],
+        label: || say!("set-expand"),
+        help: Some(|| say!("set-expand-help")),
+        words: || say!("set-expand-search"),
         get: |settings| settings.links.expand,
         set: |settings, on| settings.links.expand = on,
     },
@@ -277,9 +263,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "links.tracking",
         key: "clean",
         option: "links.clean",
-        label: "Remove tracking parameters",
+        label: || say!("set-clean"),
         help: None,
-        words: &["privacy", "clean", "utm"],
+        words: || say!("set-clean-search"),
         get: |settings| settings.links.clean,
         set: |settings, on| settings.links.clean = on,
     },
@@ -288,9 +274,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "links.https",
         key: "https",
         option: "links.https",
-        label: "Prefer HTTPS",
-        help: Some("For links that no rule handles, except local addresses."),
-        words: &["secure", "http", "encryption"],
+        label: || say!("set-https"),
+        help: Some(|| say!("set-https-help")),
+        words: || say!("set-https-search"),
         get: |settings| settings.links.https,
         set: |settings, on| settings.links.https = on,
     },
@@ -300,11 +286,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "integration.url-scheme",
         key: EXTENSION,
         option: "links.extension",
-        label: "Answer the browser extension",
-        help: Some(
-            "It can then ask where a link opens that you click on a web page, and open links in the containers of Firefox. You choose both in its options.",
-        ),
-        words: &["browser", "add-on", "page", "click", "inside", "container"],
+        label: || say!("set-answer-extension"),
+        help: Some(|| say!("set-answer-extension-help")),
+        words: || say!("set-answer-extension-search"),
         get: |settings| settings.links.extension,
         set: |settings, on| settings.links.extension = on,
     },
@@ -313,9 +297,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "clipboard.clean-links",
         key: "clean-copied",
         option: "clipboard.clean",
-        label: "Remove tracking parameters from copied links",
+        label: || say!("set-clean-copied"),
         help: None,
-        words: &["privacy", "clean", "utm", "copy", "paste"],
+        words: || say!("set-clean-copied-search"),
         get: |settings| settings.clipboard.clean,
         set: |settings, on| settings.clipboard.clean = on,
     },
@@ -324,9 +308,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "clipboard.mailto",
         key: "strip-mailto",
         option: "clipboard.mail",
-        label: "Copy mail addresses without “mailto:”",
+        label: || say!("set-strip-mailto"),
         help: None,
-        words: &["email", "address", "copy", "paste"],
+        words: || say!("set-strip-mailto-search"),
         get: |settings| settings.clipboard.mail,
         set: |settings, on| settings.clipboard.mail = on,
     },
@@ -335,9 +319,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "clipboard.music-links",
         key: "convert-music",
         option: "clipboard.music",
-        label: "Make copied music links work in every service",
-        help: Some(MUSIC),
-        words: &["song", "album", "song.link", "Odesli", "copy", "share"],
+        label: || say!("set-convert-music"),
+        help: Some(|| say!("set-convert-music-help")),
+        words: || say!("set-convert-music-search"),
         get: |settings| settings.clipboard.music,
         set: |settings, on| settings.clipboard.music = on,
     },
@@ -346,11 +330,9 @@ const TOGGLES: [Toggle; 19] = [
         feature: "history.recent",
         key: KEEP_HISTORY,
         option: "history.keep",
-        label: "Keep a history of opened links",
-        help: Some(
-            "The last 100 links, on this computer only. Links in private windows are left out.",
-        ),
-        words: &["recent", "privacy", "record"],
+        label: || say!("set-keep-history"),
+        help: Some(|| say!("set-keep-history-help")),
+        words: || say!("set-keep-history-search"),
         get: |settings| settings.history.keep,
         set: |settings, on| settings.history.keep = on,
     },
@@ -425,7 +407,7 @@ enum Open {
     /// The host that the user types.
     Host {
         typed: String,
-        problem: Option<&'static str>,
+        problem: Option<String>,
     },
     /// The arguments for a browser of the list, while the user types them.
     Launch {
@@ -450,7 +432,7 @@ enum Open {
     /// Modes to delete that rules are limited to.
     DeleteModes(Gone),
     Failed {
-        title: &'static str,
+        title: String,
         text: String,
     },
 }
@@ -502,10 +484,10 @@ impl Window {
 
     /// Tells the user that a change was not saved.
     pub fn fail(&mut self, problem: String) {
-        self.fail_with(NOT_SAVED, problem);
+        self.fail_with(not_saved(), problem);
     }
 
-    pub fn fail_with(&mut self, title: &'static str, text: String) {
+    pub fn fail_with(&mut self, title: String, text: String) {
         self.open = Some(Open::Failed { title, text });
     }
 
@@ -540,7 +522,7 @@ impl Window {
         match found.and_then(|app| place::target_for(app, seen)) {
             Ok(target) => Some(services::edit(service, Use::Target(target))),
             Err(problem) => {
-                self.fail_with(place::NOT_USABLE, problem);
+                self.fail_with(place::not_usable(), problem);
                 None
             }
         }
@@ -594,7 +576,7 @@ impl Window {
     ) -> (Content, Option<Dialog>) {
         let platform = desktop.platform;
         let form = Form {
-            title: "Settings".to_owned(),
+            title: say!("settings-title"),
             page: self.page.clone(),
             pages: PAGES
                 .into_iter()
@@ -606,24 +588,32 @@ impl Window {
                 .map(|page| {
                     let (label, symbol, mut sections) = match page {
                         GENERAL => (
-                            "General",
+                            say!("page-general"),
                             Symbol::Settings,
                             general(settings, seen, attempt, desktop),
                         ),
                         BROWSERS => (
-                            "Browsers",
+                            say!("page-browsers"),
                             Symbol::Browser,
                             self.browsers(settings, seen, platform, moment),
                         ),
-                        PICKER => ("Picker", Symbol::Ask, picker(settings, seen, platform)),
-                        LINKS => ("Links", Symbol::Link, self.links(settings, seen, platform)),
+                        PICKER => (
+                            say!("page-picker"),
+                            Symbol::Ask,
+                            picker(settings, seen, platform),
+                        ),
+                        LINKS => (
+                            say!("page-links"),
+                            Symbol::Link,
+                            self.links(settings, seen, platform),
+                        ),
                         APPS => (
-                            "Apps",
+                            say!("page-apps"),
                             Symbol::App,
                             services::describe(settings, seen, platform),
                         ),
                         RULES => (
-                            "Rules",
+                            say!("page-rules"),
                             Symbol::Rule,
                             rules::describe(settings, seen, self.selected(rules::LIST), platform),
                         ),
@@ -631,19 +621,23 @@ impl Window {
                             let selected = self.selected(modes::LIST);
                             let sections =
                                 modes::describe(settings, seen, selected, platform, moment);
-                            ("Modes", Symbol::Mode, sections)
+                            (say!("page-modes"), Symbol::Mode, sections)
                         }
                         SHORTCUTS => (
-                            "Shortcuts",
+                            say!("page-shortcuts"),
                             Symbol::Keyboard,
                             shortcuts.describe(settings, platform),
                         ),
                         DIAGNOSTICS => (
-                            "Diagnostics",
+                            say!("page-diagnostics"),
                             Symbol::Diagnostics,
                             self.diagnostics.describe(attempt, platform),
                         ),
-                        _ => ("Advanced", Symbol::Advanced, advanced(settings, desktop)),
+                        _ => (
+                            say!("page-advanced"),
+                            Symbol::Advanced,
+                            advanced(settings, desktop),
+                        ),
                     };
                     managed::lock(&mut sections, settings);
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
@@ -651,7 +645,7 @@ impl Window {
                 .collect(),
             // A window with a toolbar of panes has no search on macOS.
             search: (platform != Platform::Macos)
-                .then(|| Search::new("Find a setting", "No setting has these words")),
+                .then(|| Search::new(say!("settings-search"), say!("settings-search-none"))),
             buttons: Vec::new(),
             reveal: None,
         };
@@ -670,7 +664,7 @@ impl Window {
         moment: Moment<'_>,
     ) -> Vec<Section> {
         let list = choice::all(settings, &seen.browsers);
-        let mut help = "Opens every link that no rule handles.".to_owned();
+        let mut help = say!("primary-help");
         if let Some(instead) = modes::instead(settings, seen, moment) {
             help.push(' ');
             help.push_str(&instead);
@@ -683,14 +677,14 @@ impl Window {
         if let Some(target) = &settings.primary {
             rows.extend(below(PRIMARY, target));
         }
-        let label = "Alternative browser";
+        let label = say!("alternative-browser");
         rows.extend(match &seen.keys_unknown {
             None => {
                 let target = &settings.alternative;
                 let mut rows = vec![
                     destination(ALTERNATIVE, label, &list, Some(target), seen)
-                        .help("Opens the link while you hold the key below.")
-                        .words(&["second", "modifier"]),
+                        .help(say!("alternative-help"))
+                        .words(&say!("alternative-search")),
                 ];
                 rows.extend(below(ALTERNATIVE, target));
                 rows.push(alternative_key(settings, platform));
@@ -700,19 +694,16 @@ impl Window {
                 "no-keys",
                 label,
                 Tone::Plain,
-                &format!(
-                    "Another browser could open a link while you hold a key. That does not work \
-                     here, because {why}."
-                ),
+                &say!("alternative-not-here", why = why),
             )],
         });
         let mut sections = vec![Section::new(rows)];
         let reorder = match platform {
             Platform::Macos => {
-                "Drag a browser to change the order, or press Option and an arrow key."
+                say!("shown-order-option")
             }
             Platform::Windows | Platform::Linux => {
-                "Drag a browser to change the order, or press Alt and an arrow key."
+                say!("shown-order-alt")
             }
         };
         let can_launch = settings.allows(Permission::LaunchArguments);
@@ -720,47 +711,36 @@ impl Window {
             let one = list.iter().find(|one| line_key(one) == *item);
             can_launch && one.is_some_and(|one| one.place.takes().arguments)
         };
-        let mut edit = Button::new(LAUNCH, "Launch Arguments…");
+        let mut edit = Button::new(LAUNCH, say!("arguments-edit"));
         edit.enabled = matches!(self.selected(SHOWN).as_slice(), [one] if takes(one));
         let lines = list.iter().map(|choice| self.line(choice, settings));
         let shown = Row::new(
             SHOWN,
-            "Shown browsers",
+            say!("shown-browsers"),
             Control::Items(Items {
                 items: lines.collect(),
                 selected: self.selected(SHOWN),
-                empty: "No browser was found.".to_owned(),
+                empty: say!("shown-none"),
                 reorder: Some(Reorder {
-                    up: "Move Up".to_owned(),
-                    down: "Move Down".to_owned(),
+                    up: say!("move-up"),
+                    down: say!("move-down"),
                 }),
                 buttons: vec![edit],
                 ..Items::default()
             }),
         )
-        .words(&[
-            "order",
-            "hide",
-            "letter",
-            "profile",
-            "private",
-            "command line",
-            "switch",
-            "option",
-            "flag",
-        ]);
+        .words(&say!("shown-search"));
+        let letters = say!("shown-letters");
         sections.push(
             Section::new(vec![shown])
-                .title("In the Picker and the Menu")
-                .note(format!(
-                    "A letter chooses the browser in the picker. {reorder}"
-                )),
+                .title(say!("shown-title"))
+                .note([letters, reorder].join(" ")),
         );
         let mut notes: Vec<Row> = Vec::new();
         if let Some(problem) = &seen.problem {
             notes.push(note(
                 "no-browsers",
-                "The browsers cannot be listed",
+                say!("shown-problem"),
                 Tone::Error,
                 problem,
             ));
@@ -789,25 +769,25 @@ impl Window {
         item.badge = place::badge(&listed.place);
         item.problem = refused.map(|(.., problem)| problem.to_string());
         if listed.place.takes().arguments {
-            let edit = viareto_ui_model::Command::new(key.part(LAUNCH), "Launch Arguments…")
+            let edit = viareto_ui_model::Command::new(key.part(LAUNCH), say!("arguments-edit"))
                 .enabled(settings.allows(Permission::LaunchArguments));
             item.menu = vec![edit.into()];
             let launch = settings.launch_of(&listed.place.target());
             let launch = launch.filter(|launch| !launch.arguments.is_empty());
             item.detail = launch.map(|launch| match launch.confirmed {
                 true => place::short(&launch.arguments.join(" "), 60),
-                false => "Has launch arguments that wait for you".to_owned(),
+                false => say!("arguments-wait"),
             });
         }
         item.rows = vec![
             Row::new(
                 key.part("on"),
-                format!("Show {}", listed.name),
+                say!("shown-switch", browser = &listed.name),
                 Control::Switch(listed.shown),
             ),
             Row::new(
                 key.part("letter"),
-                format!("Letter for {}", listed.name),
+                say!("shown-letter", browser = &listed.name),
                 Control::Text(TextField {
                     text: letter,
                     example: String::new(),
@@ -830,72 +810,65 @@ impl Window {
         let mut script = Section::new(vec![
             Row::new(
                 RUN_SCRIPT,
-                "Change every link with a script",
+                say!("run-script"),
                 Control::Switch(settings.links.run_script && has_script),
             )
-            .words(&["JavaScript", "transform", "rewrite"])
+            .words(&say!("run-script-search"))
             .enabled(has_script),
             Row::new(
                 SCRIPT,
-                "Script",
+                say!("script"),
                 Control::Buttons(vec![Button::new(
                     EDIT_SCRIPT,
                     if has_script {
-                        "Edit Script…"
+                        say!("script-edit")
                     } else {
-                        "Write Script…"
+                        say!("script-write")
                     },
                 )]),
             )
-            .words(&["JavaScript", "transform", "rewrite"]),
+            .words(&say!("run-script-search")),
         ]);
         managed::forbid(&mut script.rows, Permission::Scripts, settings);
-        let script = script.title("Script").note(
-            "It runs before the rules look at the link. A rule can have a script of its own.",
-        );
+        let script = script.title(say!("script")).note(say!("script-note"));
         let hosts = settings.links.expand_hosts.iter().enumerate();
         let hosts = Row::new(
             EXPAND_HOSTS,
-            "More shortening services",
+            say!("expand-hosts"),
             Control::Items(Items {
                 items: hosts
                     .map(|(index, host)| Item::new(host_key(index), host))
                     .collect(),
                 selected: self.selected(EXPAND_HOSTS),
-                empty: "Viareto knows the common services.".to_owned(),
-                remove: Some("Remove".to_owned()),
+                empty: say!("expand-hosts-none"),
+                remove: Some(say!("remove")),
                 buttons: vec![
-                    Button::new(ADD_HOST, "Add…")
+                    Button::new(ADD_HOST, say!("add-more"))
                         .icon(Icon::Symbol(Symbol::Add))
                         .enabled(settings.links.expand),
                 ],
                 ..Items::default()
             }),
         )
-        .words(&["short", "host", "domain"])
+        .words(&say!("expand-hosts-search"))
         .enabled(settings.links.expand);
         let mut sections = vec![
             Section::new(rows),
             Section::new(vec![hosts])
-                .title("More Shortening Services")
-                .note("Your company may have its own, such as go.example.com."),
+                .title(say!("expand-hosts-title"))
+                .note(say!("expand-hosts-note")),
             script,
         ];
         let copied = match &seen.copies_unseen {
-            None => Section::new(toggles(COPIED, settings, platform)).note(
-                "Viareto looks at what you copy only while one of these is on, and never at what a password manager marks as secret.",
-            ),
+            None => Section::new(toggles(COPIED, settings, platform)).note(say!("copied-note")),
             Some(why) => Section::new(vec![note(
                 "no-copies",
-                "Copied links",
+                say!("copied-label"),
                 Tone::Plain,
-                &format!(
-                    "Viareto could tidy the links that you copy. That does not work here, \
-                     because {why}."
-                ),
+                &say!("copied-not-here", why = why),
             )]),
         };
-        sections.push(copied.title("Clipboard"));
+        sections.push(copied.title(say!("copied-title")));
         sections
     }
 
@@ -1272,7 +1245,7 @@ impl Window {
         };
         let host = typed.trim().to_lowercase();
         if ShortHost::parse(&host).is_none() {
-            *problem = Some("Type a host such as go.example.com, or *.example.com.");
+            *problem = Some(say!("expand-host-wrong"));
             return Wish::Nothing;
         }
         self.open = None;
@@ -1342,23 +1315,16 @@ fn general(
         rows.push(
             Row::new(
                 "no-tray",
-                "No place for the icon",
-                Control::Note {
-                    tone: Tone::Plain,
-                    text: "The panel of this desktop shows no icons of apps, so the menu is in \
-                           the title bar of this window. On GNOME, the extension AppIndicator \
-                           and KStatusNotifierItem Support adds a place."
-                        .to_owned(),
-                    buttons: Vec::new(),
-                },
+                say!("icon-none"),
+                super::shell::note(Tone::Plain, say!("icon-none-text"), Vec::new()),
             )
-            .words(&["tray", "status", "panel", "gnome"]),
+            .words(&say!("icon-none-search")),
         );
     } else if is_built("tray.icon-style", platform) {
         let label = match platform {
-            Platform::Macos => "Icon in the menu bar",
-            Platform::Windows => "Icon in the notification area",
-            Platform::Linux => "Icon in the panel",
+            Platform::Macos => say!("icon-macos"),
+            Platform::Windows => say!("icon-windows"),
+            Platform::Linux => say!("icon-linux"),
         };
         let styles = [
             TrayIcon::Outline,
@@ -1376,7 +1342,7 @@ fn general(
                     chosen: Some(style_key(settings.tray.icon).into()),
                 },
             )
-            .words(&["tray", "status", "menu bar"]),
+            .words(&say!("icon-search")),
         );
     }
     if has_tray {
@@ -1385,13 +1351,9 @@ fn general(
     let mut default = registration::rows(seen, attempt, platform);
     if is_built("routing.default-lost", platform) {
         let warns = settings.default_browser.warn;
-        let mut row = Row::new(
-            WARN,
-            "Warn when another app becomes the default browser",
-            Control::Switch(warns),
-        )
-        .help("Shows one notice and marks the icon. Viareto never changes the default browser by itself.")
-        .words(&["notification", "notice", "lost", "change"]);
+        let mut row = Row::new(WARN, say!("warn-default"), Control::Switch(warns))
+            .help(say!("warn-default-help"))
+            .words(&say!("warn-default-search"));
         row.problem = no_notices.filter(|_| warns).map(str::to_owned);
         default.push(row);
     }
@@ -1406,7 +1368,7 @@ fn link_notices(settings: &Settings, no_notices: Option<&str>, platform: Platfor
     let level = settings.notices.links;
     let mut row = Row::new(
         LINK_NOTICES,
-        "Say where a link went",
+        say!("link-notices"),
         Control::Choice {
             options: LEVELS
                 .map(|level| Choice::new(level_key(level), level_name(level)))
@@ -1414,8 +1376,8 @@ fn link_notices(settings: &Settings, no_notices: Option<&str>, platform: Platfor
             chosen: Some(level_key(level).into()),
         },
     )
-    .help("Shows a notice after the link has opened. The menu has the last links in any case.")
-    .words(&["notification", "notice", "tell", "rule"]);
+    .help(say!("link-notices-help"))
+    .words(&say!("link-notices-search"));
     row.problem = no_notices
         .filter(|_| level != Level::Never)
         .map(str::to_owned);
@@ -1440,7 +1402,7 @@ pub fn start_at_login(state: AtLogin, platform: Platform) -> Row {
         say!("login-start"),
         Control::Switch(state == AtLogin::On),
     )
-    .words(&[&say!("login-start-search")]);
+    .words(&say!("login-start-search"));
     row.help(match (state, platform) {
         (AtLogin::Refused, Platform::Macos) => say!("login-refused-macos"),
         (AtLogin::Refused, Platform::Windows) => say!("login-refused-windows"),
@@ -1458,19 +1420,19 @@ fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> 
         rows.push(
             Row::new(
                 LAYOUT,
-                "Layout",
+                say!("picker-layout"),
                 Control::Choice {
                     options: layouts.to_vec(),
                     chosen: Some(layout_key(settings.picker.layout).into()),
                 },
             )
-            .words(&["row", "list", "vertical", "horizontal"]),
+            .words(&say!("picker-layout-search")),
         );
     }
     if is_built("picker.appearance", platform) {
         rows.push(Row::new(
             ICON_SIZE,
-            "Icon size",
+            say!("picker-size"),
             Control::Choice {
                 options: sizes
                     .map(|size| Choice::new(size_key(size), size_name(size)))
@@ -1502,32 +1464,33 @@ fn advanced(settings: &Settings, desktop: Desktop<'_>) -> Vec<Section> {
     managed::forbid(&mut several.rows, Permission::SettingsFolder, settings);
     let removal = Row::new(
         "removal",
-        "Before you remove Viareto",
-        Control::Buttons(vec![Button::new(GIVE_BACK, "Give the Links Back…")]),
+        say!("removal"),
+        Control::Buttons(vec![Button::new(GIVE_BACK, say!("give-back"))]),
     )
-    .help("The browser from before gets the links again, and Viareto does not start at login any more.")
-    .words(&["uninstall", "default", "browser", "delete"]);
+    .help(say!("give-back-help"))
+    .words(&say!("give-back-search"));
     let data = Section::new(vec![
         Row::new(
             "data",
-            "Settings and data",
+            say!("data"),
             Control::Buttons(vec![
-                Button::new(DELETE_DATA, "Delete Everything…").role(ButtonRole::Destructive),
+                Button::new(DELETE_DATA, say!("delete-everything-ask"))
+                    .role(ButtonRole::Destructive),
             ]),
         )
-        .words(&["reset", "erase", "remove"]),
+        .words(&say!("data-search")),
         Row::new(
             "support",
-            "Support",
+            say!("support"),
             Control::Buttons(vec![
-                Button::new(REPORT, "Show Report…"),
-                Button::new(FEEDBACK, "Send Feedback").look(ButtonLook::Link),
-                Button::new(PRIVACY, "Privacy").look(ButtonLook::Link),
-                Button::new(WELCOME, "Show Welcome Window").look(ButtonLook::Link),
+                Button::new(REPORT, say!("report-show")),
+                Button::new(FEEDBACK, say!("feedback")).look(ButtonLook::Link),
+                Button::new(PRIVACY, say!("privacy")).look(ButtonLook::Link),
+                Button::new(WELCOME, say!("show-welcome")).look(ButtonLook::Link),
             ]),
         )
-        .help("The report says how Viareto is set up here. It has no link, no rule and no path in it.")
-        .words(&["help", "contact", "bug", "debug", "crash", "privacy"]),
+        .help(say!("support-help"))
+        .words(&say!("support-search")),
     ]);
     vec![options, several, Section::new(vec![removal]), data]
 }
@@ -1538,69 +1501,64 @@ fn edit_rules(edit: impl FnOnce(&mut Vec<Rule>) + 'static) -> Wish {
 
 fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -> Dialog {
     let platform = desktop.platform;
-    let cancel = || Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel);
+    let cancel = || Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel);
     match open {
         Open::DeleteAll => Dialog::Alert(Alert {
-            title: "Delete all settings, rules and history?".to_owned(),
+            title: say!("delete-everything-title"),
             text: match desktop.folder {
-                None => "Viareto then behaves as if it had just been installed. This cannot be \
-                         undone."
-                    .to_owned(),
-                Some(folder) => format!(
-                    "Viareto then behaves as if it had just been installed. This cannot be \
-                     undone. The settings in {} stay there for your other computers.",
-                    folder.path.display()
+                None => say!("delete-everything-text"),
+                Some(folder) => say!(
+                    "delete-everything-shared",
+                    folder = folder.path.display().to_string()
                 ),
             },
             tone: Tone::Warning,
             buttons: vec![
-                Button::new(DELETE, "Delete Everything").role(ButtonRole::Destructive),
+                Button::new(DELETE, say!("delete-everything")).role(ButtonRole::Destructive),
                 cancel(),
             ],
         }),
         Open::GiveBack(names) => Dialog::Alert(Alert {
-            title: "Give the links back?".to_owned(),
+            title: say!("give-back-title"),
             text: gives_back(names, platform),
             tone: Tone::Info,
             buttons: vec![
-                Button::new(GIVE, "Give Back").role(ButtonRole::Default),
+                Button::new(GIVE, say!("give-back-now")).role(ButtonRole::Default),
                 cancel(),
             ],
         }),
         Open::History(count) => Dialog::Alert(Alert {
-            title: if *count == 1 {
-                "Remove the link that is in the history?".to_owned()
-            } else {
-                format!("Remove the {count} links that are in the history?")
-            },
-            text: "New links are not kept any more. The old ones stay until you remove them."
-                .to_owned(),
+            title: say!("clear-history-title", count = *count),
+            text: say!("clear-history-text"),
             tone: Tone::Info,
             buttons: vec![
-                Button::new(CLEAR_HISTORY, "Remove Links").role(ButtonRole::Destructive),
-                Button::new(CANCEL, "Keep Them").role(ButtonRole::Cancel),
+                Button::new(CLEAR_HISTORY, say!("clear-history-now")).role(ButtonRole::Destructive),
+                Button::new(CANCEL, say!("clear-history-keep")).role(ButtonRole::Cancel),
             ],
         }),
         Open::AppFor(service) => Dialog::File(place::app_panel(
             APP_FILE,
-            &format!("Choose the app that opens the links of {}.", service.name),
+            &say!("choose-app-for", service = service.name),
         )),
         Open::Host { typed, problem } => {
             let mut row = Row::new(
                 HOST,
-                "Host",
+                say!("expand-host"),
                 Control::Text(TextField {
                     text: typed.clone(),
                     example: "go.example.com".to_owned(),
                     kind: TextKind::Line,
                 }),
             )
-            .help("Viareto asks this host where its links lead. *.example.com includes every host below it.");
-            row.problem = problem.map(str::to_owned);
+            .help(say!("expand-host-help"));
+            row.problem.clone_from(problem);
             Dialog::Sheet(Sheet {
-                title: "Add a Shortening Service".to_owned(),
+                title: say!("expand-host-title"),
                 sections: vec![Section::new(vec![row])],
-                buttons: vec![cancel(), Button::new(ADD, "Add").role(ButtonRole::Default)],
+                buttons: vec![
+                    cancel(),
+                    Button::new(ADD, say!("add")).role(ButtonRole::Default),
+                ],
             })
         }
         Open::Launch {
@@ -1609,32 +1567,27 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
             needs_consent,
             ..
         } => Dialog::Sheet(Sheet {
-            title: format!("Launch Arguments for {name}"),
+            title: say!("arguments-title", name = name),
             sections: vec![Section::new(launch::rows(
                 launch,
                 *needs_consent,
-                "They come",
+                launch::Whose::Several,
             ))],
             buttons: vec![
                 cancel(),
-                Button::new(SAVE_LAUNCH, "Save").role(ButtonRole::Default),
+                Button::new(SAVE_LAUNCH, say!("save")).role(ButtonRole::Default),
             ],
         }),
         Open::RemoveRules => {
             let own = settings.rules.iter().filter(|rule| !rule.managed);
             let count = own.count();
             Dialog::Alert(Alert {
-                title: if count == 1 {
-                    "Remove the rule?".to_owned()
-                } else {
-                    format!("Remove all {count} rules?")
-                },
-                text: "Every link then opens in the primary browser. This cannot be undone. \
-                       Export the rules first to keep them."
-                    .to_owned(),
+                title: say!("remove-rules-title", count = count),
+                text: say!("remove-rules-text"),
                 tone: Tone::Warning,
                 buttons: vec![
-                    Button::new(REMOVE_RULES, "Remove All").role(ButtonRole::Destructive),
+                    Button::new(REMOVE_RULES, say!("remove-rules-now"))
+                        .role(ButtonRole::Destructive),
                     cancel(),
                 ],
             })
@@ -1642,7 +1595,7 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
         Open::Report(text) => {
             let text = Row::new(
                 "report",
-                "Report",
+                say!("report"),
                 Control::Value {
                     text: text.clone(),
                     tone: Tone::Plain,
@@ -1651,16 +1604,16 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
             );
             let first = note(
                 "report-note",
-                "Nothing is sent",
+                say!("report-note"),
                 Tone::Info,
-                "Read the report, copy it, and paste it into your message or issue.",
+                &say!("report-note-text"),
             );
             Dialog::Sheet(Sheet {
-                title: "Report About This Computer".to_owned(),
+                title: say!("report-title"),
                 sections: vec![Section::new(vec![first]), Section::new(vec![text])],
                 buttons: vec![
-                    Button::new(CANCEL, "Close").role(ButtonRole::Cancel),
-                    Button::new(COPY_REPORT, "Copy").role(ButtonRole::Default),
+                    Button::new(CANCEL, say!("close")).role(ButtonRole::Cancel),
+                    Button::new(COPY_REPORT, say!("copy")).role(ButtonRole::Default),
                 ],
             })
         }
@@ -1673,47 +1626,45 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
         }
         Open::Mode(draft) => Dialog::Sheet(draft.sheet(settings, seen)),
         Open::DeleteModes(gone) => Dialog::Alert(gone.alert(settings)),
-        Open::Failed { title, text } => failure(title, text),
+        Open::Failed { title, text } => failure(title.clone(), text),
     }
 }
 
 /// What happens to the links when Viareto gives them back.
 fn gives_back(names: &[String], platform: Platform) -> String {
-    let who = names.join(" and ");
-    let then = "You can remove Viareto afterwards. Your rules and settings stay until you delete \
-                them.";
-    match platform {
-        _ if names.is_empty() && platform == Platform::Linux => {
-            format!("No other browser is known, so the desktop chooses the next one. {then}")
+    let links = match (platform, names) {
+        (Platform::Linux, []) => say!("give-back-linux-unknown"),
+        (Platform::Macos, []) => say!("give-back-macos-unknown"),
+        (Platform::Windows, []) => say!("give-back-windows-unknown"),
+        (Platform::Linux, [one]) => say!("give-back-linux", browser = one),
+        (Platform::Macos, [one]) => say!("give-back-macos", browser = one),
+        (Platform::Windows, [one]) => say!("give-back-windows", browser = one),
+        // One gets the links of http and the other one those of https.
+        (Platform::Linux, [one, other, ..]) => {
+            say!("give-back-linux-two", browser = one, other = other)
         }
-        Platform::Linux => format!("The links go to {who}. {then}"),
-        Platform::Macos if names.is_empty() => {
-            format!("No other browser is known. macOS chooses one when Viareto is gone. {then}")
+        (Platform::Macos, [one, other, ..]) => {
+            say!("give-back-macos-two", browser = one, other = other)
         }
-        Platform::Macos => {
-            format!("The links go to {who}, and macOS asks you to confirm it. {then}")
+        (Platform::Windows, [one, other, ..]) => {
+            say!("give-back-windows-two", browser = one, other = other)
         }
-        Platform::Windows if names.is_empty() => format!(
-            "Viareto leaves the list of browsers, and Windows asks at the next link which one \
-             to use. {then}"
-        ),
-        Platform::Windows => format!(
-            "Viareto leaves the list of browsers, and Windows asks at the next link which one \
-             to use. Before Viareto it was {who}. {then}"
-        ),
-    }
+    };
+    [links, say!("give-back-then")].join(" ")
 }
 
 /// The title of an alert when the settings could not be written.
-pub const NOT_SAVED: &str = "The change was not saved";
+pub fn not_saved() -> String {
+    say!("not-saved")
+}
 
 /// Says that something did not work.
-pub fn failure(title: &str, text: &str) -> Dialog {
+pub fn failure(title: String, text: &str) -> Dialog {
     Dialog::Alert(Alert {
-        title: title.to_owned(),
+        title,
         text: text.to_owned(),
         tone: Tone::Error,
-        buttons: vec![Button::new(CLOSE, "OK").role(ButtonRole::Default)],
+        buttons: vec![Button::new(CLOSE, say!("ok")).role(ButtonRole::Default)],
     })
 }
 
@@ -1727,16 +1678,16 @@ fn missing(settings: &Settings, seen: &Seen) -> Option<Row> {
     if names.is_empty() {
         return None;
     }
-    let text = format!(
-        "{}. Viareto keeps their place, letter and switch for the day they come back.",
-        names.join(", ")
+    let text = say!(
+        "browsers-missing-text",
+        browsers = names.join(&say!("list-comma"))
     );
-    let control = Control::Note {
-        tone: Tone::Plain,
+    let control = super::shell::note(
+        Tone::Plain,
         text,
-        buttons: vec![Button::new(FORGET_MISSING, "Remove from the List")],
-    };
-    Some(Row::new("missing", "Not on this computer", control))
+        vec![Button::new(FORGET_MISSING, say!("browsers-missing-forget"))],
+    );
+    Some(Row::new("missing", say!("browsers-missing"), control))
 }
 
 /// Says which browsers are without their profiles in the list, and why.
@@ -1760,24 +1711,16 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
         reasons.join(" ")
     };
     if !refused.is_empty() {
-        let mut text = why(&refused);
+        let mut text = vec![why(&refused)];
         let mut buttons = Vec::new();
         if platform == Platform::Macos {
-            text.push_str(
-                " To see the profiles, allow it in System Settings, under Privacy & Security and \
-                 Full Disk Access, and start Viareto again. Viareto reads only the list of the \
-                 profiles and their pictures.",
-            );
-            buttons.push(Button::new(OPEN_PERMISSIONS, "Open System Settings"));
+            text.push(say!("browsers-refused-how"));
+            buttons.push(Button::new(OPEN_PERMISSIONS, say!("open-system-settings")));
         }
-        let control = Control::Note {
-            tone: Tone::Warning,
-            text,
-            buttons,
-        };
+        let control = super::shell::note(Tone::Warning, text.join(" "), buttons);
         rows.push(Row::new(
             "profiles-refused",
-            "Profiles that Viareto may not read",
+            say!("browsers-refused"),
             control,
         ));
     }
@@ -1786,7 +1729,7 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
     if !text.is_empty() {
         rows.push(note(
             "no-profiles",
-            "Browsers without profiles in the list",
+            say!("browsers-no-profiles"),
             Tone::Plain,
             &text,
         ));
@@ -1803,43 +1746,29 @@ fn menu(browser: &Browser, seen: &Seen) -> Option<Row> {
         TitleAccess::Open | TitleAccess::Never(_) => None,
     };
     let (tone, text, button) = match browser.profiles_unknown? {
-        ProfilesUnknown::MenuUnused => (
-            Tone::Info,
-            format!(
-                "Links can open there through the menu of {name}.{} A new version of {name} can \
-                 change its menu. Then the links open in {name} without the profile, and Viareto \
-                 says so.",
-                page.map_or_else(String::new, |page| format!(
-                    " macOS asks you before Viareto may use it, and names the permission “{page}”."
-                )),
-            ),
-            Button::new(USE_MENUS, format!("Use the Menu of {name}…")),
-        ),
-        ProfilesUnknown::MenuNotPermitted => (
-            Tone::Warning,
-            format!(
-                "macOS does not let Viareto use the menu of {name}.{}",
-                page.map_or_else(String::new, |page| format!(
-                    " Allow it in System Settings, under “Privacy & Security” and “{page}”."
-                )),
-            ),
-            Button::new(USE_MENUS, "Allow…"),
-        ),
+        ProfilesUnknown::MenuUnused => {
+            let asks = page.map(|page| say!("browser-menu-asks", permission = page));
+            let mut text = vec![say!("browser-menu-unused", browser = name)];
+            text.extend(asks);
+            text.push(say!("browser-menu-changes", browser = name));
+            let button = Button::new(USE_MENUS, say!("browser-menu-use", browser = name));
+            (Tone::Info, text.join(" "), button)
+        }
+        ProfilesUnknown::MenuNotPermitted => {
+            let mut text = vec![say!("browser-menu-refused", browser = name)];
+            text.extend(page.map(|page| say!("browser-menu-allow-in", permission = page)));
+            let button = Button::new(USE_MENUS, say!("allow"));
+            (Tone::Warning, text.join(" "), button)
+        }
         ProfilesUnknown::MenuNotSeen => (
             Tone::Info,
-            format!(
-                "Viareto reads the names of the profiles from the menu of {name}. Open {name}."
-            ),
-            Button::new(USE_MENUS, "Look Again"),
+            say!("browser-menu-unseen", browser = name),
+            Button::new(USE_MENUS, say!("browser-menu-look")),
         ),
         ProfilesUnknown::NotPermitted | ProfilesUnknown::Unreadable => return None,
     };
-    let control = Control::Note {
-        tone,
-        text,
-        buttons: vec![button],
-    };
-    let label = format!("Profiles and private windows of {name}");
+    let control = super::shell::note(tone, text, vec![button]);
+    let label = say!("browser-menu", name = name);
     Some(Row::new("menu-profiles", label, control))
 }
 
@@ -1849,23 +1778,15 @@ fn menu(browser: &Browser, seen: &Seen) -> Option<Row> {
 fn closed_containers(seen: &Seen, settings: &Settings) -> Option<Row> {
     let mut browsers = seen.browsers.iter();
     let closed = browsers.find(|browser| browser.closed_containers && settings.links.extension)?;
-    let text = format!(
-        "Links can open in the containers of {} too. Add the extension of Viareto there, and \
-         choose “Open links in containers” in its options.",
-        closed.name
-    );
-    Some(note("containers", "Containers", Tone::Plain, &text))
+    let text = say!("containers-text", browser = &closed.name);
+    Some(note("containers", say!("containers"), Tone::Plain, &text))
 }
 
-fn note(key: &str, label: &str, tone: Tone, text: &str) -> Row {
+fn note(key: &str, label: String, tone: Tone, text: &str) -> Row {
     Row::new(
         key,
         label,
-        Control::Note {
-            tone,
-            text: text.to_owned(),
-            buttons: Vec::new(),
-        },
+        super::shell::note(tone, text.to_owned(), Vec::new()),
     )
 }
 
@@ -1899,12 +1820,12 @@ fn toggles(page: &str, settings: &Settings, platform: Platform) -> Vec<Row> {
         .map(|toggle| {
             let row = Row::new(
                 toggle.key,
-                toggle.label,
+                (toggle.label)(),
                 Control::Switch((toggle.get)(settings)),
             )
-            .words(toggle.words);
+            .words(&(toggle.words)());
             match toggle.help {
-                Some(help) => row.help(help),
+                Some(help) => row.help(help()),
                 None => row,
             }
         })
@@ -1919,15 +1840,14 @@ pub fn primary(settings: &Settings, list: &[Listed], seen: &Seen) -> Row {
     // A destination that is gone is shown as such.
     let target = settings.primary.clone().or(stands_in);
     let label = say!("primary-browser");
-    destination(PRIMARY, &label, list, target.as_ref(), seen)
-        .words(&[&say!("primary-browser-search")])
+    destination(PRIMARY, label, list, target.as_ref(), seen).words(&say!("primary-browser-search"))
 }
 
 /// A row that chooses a browser, a profile, a private window, the picker, or
 /// a way to choose among several browsers.
 fn destination(
     key: &str,
-    label: &str,
+    label: String,
     list: &[Listed],
     target: Option<&Target>,
     seen: &Seen,
@@ -1944,8 +1864,8 @@ fn several_field<'a>(key: &'static str, target: &'a Target) -> several::Field<'a
     several::Field {
         key,
         label: match is_primary {
-            true => "Primary browsers",
-            false => "Alternative browsers",
+            true => say!("primary-browsers"),
+            false => say!("alternative-browsers"),
         },
         target,
         is_primary,
@@ -1953,13 +1873,8 @@ fn several_field<'a>(key: &'static str, target: &'a Target) -> several::Field<'a
 }
 
 fn alternative_key(settings: &Settings, platform: Platform) -> Row {
-    let (keys, help): (&[HeldKey], &str) = match platform {
-        Platform::Macos => (
-            &HeldKey::ALL,
-            "In most browsers the other keys mean something in a click already: Command opens a \
-             tab in the background, Shift a new window, Option downloads the link, and Control \
-             opens a menu.",
-        ),
+    let (keys, help): (&[HeldKey], String) = match platform {
+        Platform::Macos => (&HeldKey::ALL, say!("alternative-keys-macos")),
         Platform::Windows | Platform::Linux => (
             &[
                 HeldKey::Shift,
@@ -1967,8 +1882,7 @@ fn alternative_key(settings: &Settings, platform: Platform) -> Row {
                 HeldKey::Alt,
                 HeldKey::Meta,
             ],
-            "In most browsers these keys mean something in a click already: Ctrl opens a tab in \
-             the background, Shift a new window, and Alt downloads the link.",
+            say!("alternative-keys"),
         ),
     };
     let chosen = settings.held_key(platform);
@@ -1984,27 +1898,27 @@ fn alternative_key(settings: &Settings, platform: Platform) -> Row {
     }
     Row::new(
         ALTERNATIVE_KEY,
-        "Key for the alternative",
+        say!("alternative-key"),
         Control::Choice {
             options,
             chosen: Some(chosen.key().into()),
         },
     )
     .help(help)
-    .words(&["modifier", "hold", "shortcut"])
+    .words(&say!("alternative-key-search"))
 }
 
-pub const fn key_name(key: HeldKey, platform: Platform) -> &'static str {
+pub fn key_name(key: HeldKey, platform: Platform) -> String {
     match (key, platform) {
-        (HeldKey::Fn, _) => "Fn",
-        (HeldKey::Shift, _) => "Shift",
-        (HeldKey::Control, Platform::Macos) => "Control",
-        (HeldKey::Control, _) => "Ctrl",
-        (HeldKey::Alt, Platform::Macos) => "Option",
-        (HeldKey::Alt, _) => "Alt",
-        (HeldKey::Meta, Platform::Macos) => "Command",
-        (HeldKey::Meta, Platform::Windows) => "Windows key",
-        (HeldKey::Meta, Platform::Linux) => "Super",
+        (HeldKey::Fn, _) => say!("key-fn"),
+        (HeldKey::Shift, _) => say!("key-shift"),
+        (HeldKey::Control, Platform::Macos) => say!("key-control"),
+        (HeldKey::Control, _) => say!("key-ctrl"),
+        (HeldKey::Alt, Platform::Macos) => say!("key-option"),
+        (HeldKey::Alt, _) => say!("key-alt"),
+        (HeldKey::Meta, Platform::Macos) => say!("key-command"),
+        (HeldKey::Meta, Platform::Windows) => say!("key-windows"),
+        (HeldKey::Meta, Platform::Linux) => say!("key-super"),
     }
 }
 
@@ -2019,12 +1933,12 @@ const fn level_key(level: Level) -> &'static str {
     }
 }
 
-const fn level_name(level: Level) -> &'static str {
+fn level_name(level: Level) -> String {
     match level {
-        Level::Never => "Never",
-        Level::Failures => "When something failed",
-        Level::Rules => "When a rule opened it",
-        Level::Every => "Every time",
+        Level::Never => say!("notices-never"),
+        Level::Failures => say!("notices-failures"),
+        Level::Rules => say!("notices-rules"),
+        Level::Every => say!("notices-every"),
     }
 }
 
@@ -2036,11 +1950,11 @@ const fn style_key(style: TrayIcon) -> &'static str {
     }
 }
 
-const fn style_name(style: TrayIcon) -> &'static str {
+fn style_name(style: TrayIcon) -> String {
     match style {
-        TrayIcon::Outline => "Outline",
-        TrayIcon::Filled => "Filled",
-        TrayIcon::PrimaryBrowser => "Icon of the primary browser",
+        TrayIcon::Outline => say!("icon-outline"),
+        TrayIcon::Filled => say!("icon-filled"),
+        TrayIcon::PrimaryBrowser => say!("icon-primary"),
     }
 }
 
@@ -2051,10 +1965,10 @@ const fn layout_key(layout: Layout) -> &'static str {
     }
 }
 
-const fn layout_name(layout: Layout) -> &'static str {
+fn layout_name(layout: Layout) -> String {
     match layout {
-        Layout::Row => "Icons in a row",
-        Layout::List => "List of names",
+        Layout::Row => say!("picker-row"),
+        Layout::List => say!("picker-list"),
     }
 }
 
@@ -2066,11 +1980,11 @@ const fn size_key(size: IconSize) -> &'static str {
     }
 }
 
-const fn size_name(size: IconSize) -> &'static str {
+fn size_name(size: IconSize) -> String {
     match size {
-        IconSize::Small => "Small",
-        IconSize::Medium => "Medium",
-        IconSize::Large => "Large",
+        IconSize::Small => say!("size-small"),
+        IconSize::Medium => say!("size-medium"),
+        IconSize::Large => say!("size-large"),
     }
 }
 

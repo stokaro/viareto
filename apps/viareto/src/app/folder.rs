@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use viareto_core::managed::Permission;
 use viareto_core::ports::Store;
+use viareto_core::say;
 use viareto_core::sync::{self, Exchanged, Folder, Found, Start};
 use viareto_ui_model::{
     Alert, Button, ButtonRole, Control, Dialog, FileDialog, FileUse, Row, Tone,
@@ -24,7 +25,9 @@ pub const TAKE_AND_ADD: &str = "take-folder-and-add";
 /// The panel.
 pub const FOLDER: &str = "folder";
 
-const NOT_USED: &str = "The folder cannot be used";
+fn not_used() -> String {
+    say!("folder-not-used")
+}
 
 /// A disk that comes later than Viareto, or a file that a sync tool is still
 /// writing, is nobody's concern. After so many looks in a row it is.
@@ -62,22 +65,17 @@ impl Chosen {
 
     /// `own` is how many rules this computer has.
     pub fn alert(&self, own: usize, cancel: Button) -> Dialog {
-        let count = match self.rules {
-            0 => "settings without a rule".to_owned(),
-            1 => "settings with one rule".to_owned(),
-            count => format!("settings with {count} rules"),
-        };
-        let mut buttons = vec![Button::new(TAKE, "Use Them").role(ButtonRole::Default)];
+        let mut buttons = vec![Button::new(TAKE, say!("folder-take")).role(ButtonRole::Default)];
         if own > 0 {
-            buttons.push(Button::new(TAKE_AND_ADD, "Use Them and Add My Rules"));
+            buttons.push(Button::new(TAKE_AND_ADD, say!("folder-take-and-add")));
         }
         buttons.push(cancel);
         Dialog::Alert(Alert {
-            title: "Use the settings that are in this folder?".to_owned(),
-            text: format!(
-                "{} has {count}. They take the place of the settings on this computer, and a copy \
-                 of yours is kept.",
-                self.folder.display()
+            title: say!("folder-found"),
+            text: say!(
+                "folder-has",
+                folder = self.folder.display().to_string(),
+                count = self.rules
             ),
             tone: Tone::Info,
             buttons,
@@ -88,61 +86,34 @@ impl Chosen {
 pub fn panel() -> FileDialog {
     FileDialog {
         key: FOLDER.into(),
-        title: "Choose the folder for the settings of your computers.".to_owned(),
-        accept: "Use This Folder".to_owned(),
+        title: say!("folder-choose-title"),
+        accept: say!("folder-choose-now"),
         purpose: FileUse::Folder,
         kinds: Vec::new(),
     }
 }
 
 pub fn row(folder: Option<&Folder>) -> Row {
-    let words = [
-        "sync",
-        "share",
-        "cloud",
-        "icloud",
-        "dropbox",
-        "syncthing",
-        "git",
-        "dotfiles",
-        "backup",
-        "computers",
-    ];
     let Some(folder) = folder else {
-        let choose = Button::new(CHOOSE, "Choose a Folder…");
+        let choose = Button::new(CHOOSE, say!("folder-choose"));
         return Row::new(
             "several-computers",
-            "Settings for several computers",
+            say!("folder"),
             Control::Buttons(vec![choose]),
         )
-        .help("Put them into a folder that iCloud Drive, Dropbox, Syncthing or Git keeps in step. Viareto itself sends nothing.")
-        .words(&words);
+        .help(say!("folder-help"))
+        .words(&say!("folder-search"));
     };
-    let path = folder.path.display();
+    let path = folder.path.display().to_string();
     let (tone, text) = match &folder.trouble {
-        None => (
-            Tone::Plain,
-            format!("Your settings and rules are in {path}."),
-        ),
+        None => (Tone::Plain, say!("folder-in-use", folder = path)),
         Some(why) => (
             Tone::Warning,
-            format!(
-                "The settings in {path} cannot be used at the moment: {why}. Viareto goes on \
-                 with the ones it knows, and your changes wait on this computer."
-            ),
+            say!("folder-trouble", folder = path, why = why),
         ),
     };
-    let control = Control::Note {
-        tone,
-        text,
-        buttons: vec![Button::new(LEAVE, "Stop Using the Folder")],
-    };
-    Row::new(
-        "several-computers",
-        "Settings for several computers",
-        control,
-    )
-    .words(&words)
+    let control = super::shell::note(tone, text, vec![Button::new(LEAVE, say!("folder-leave"))]);
+    Row::new("several-computers", say!("folder"), control).words(&say!("folder-search"))
 }
 
 impl<S: Store> App<S> {
@@ -173,7 +144,7 @@ impl<S: Store> App<S> {
         self.looks.waits = false;
         if self.looks.runs {
             // A folder on a network can take forever.
-            self.has_failed("it does not answer");
+            self.has_failed(&say!("folder-silent"));
         } else {
             self.look_into_folder();
         }
@@ -182,10 +153,7 @@ impl<S: Store> App<S> {
     fn has_failed(&mut self, why: &str) {
         self.looks.failed = self.looks.failed.saturating_add(1);
         if self.looks.failed == PATIENCE {
-            self.tell(format!(
-                "The settings in the folder cannot be used: {why}. Viareto goes on with the ones \
-                 it knows, and your changes wait on this computer."
-            ));
+            self.tell(say!("folder-trouble-now", why = why));
         }
     }
 
@@ -234,7 +202,7 @@ impl<S: Store> App<S> {
                 self.start(Job::UseFolder { folder, start });
             }
             Ok(Found::Settings { rules }) => window.ask_about_folder(Chosen { folder, rules }),
-            Err(why) => window.fail_with(NOT_USED, why),
+            Err(why) => window.fail_with(not_used(), why),
         }
         self.draw_options();
     }
@@ -244,12 +212,12 @@ impl<S: Store> App<S> {
             Ok(kept) => {
                 self.looks.failed = 0;
                 if let Some(kept) = kept {
-                    self.tell(format!("Your settings from before are kept as {kept}."));
+                    self.tell(say!("folder-kept", file = kept));
                 }
             }
             Err(why) => {
                 if let Some((window, _)) = &mut self.options {
-                    window.fail_with(NOT_USED, why);
+                    window.fail_with(not_used(), why);
                 }
             }
         }
@@ -261,7 +229,7 @@ impl<S: Store> App<S> {
         if let Err(error) = sync::end(self.file.store())
             && let Some((window, _)) = &mut self.options
         {
-            window.fail_with(options::NOT_SAVED, error.to_string());
+            window.fail_with(options::not_saved(), error.to_string());
         }
         self.refresh();
     }

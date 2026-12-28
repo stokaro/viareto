@@ -4,6 +4,7 @@
 use std::time::SystemTime;
 
 use viareto_core::ports::Calendar;
+use viareto_core::say;
 
 use super::{System, ffi};
 
@@ -29,10 +30,10 @@ fn day(at: SystemTime, now: SystemTime) -> Option<String> {
     let is_same =
         |day: &ffi::Local| (day.wYear, day.wMonth, day.wDay) == (at.wYear, at.wMonth, at.wDay);
     if is_same(&now) {
-        return Some("Today".to_owned());
+        return Some(say!("day-today"));
     }
     if ffi::day_before(&now).is_some_and(|day| is_same(&day)) {
-        return Some("Yesterday".to_owned());
+        return Some(say!("day-yesterday"));
     }
     ffi::written_day(&at)
 }

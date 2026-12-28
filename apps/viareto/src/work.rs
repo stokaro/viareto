@@ -10,7 +10,7 @@ use viareto_core::event::Listener;
 use viareto_core::feature::Platform;
 use viareto_core::held::Held;
 use viareto_core::import::{self, Here, Setup, Tool};
-use viareto_core::link::{Link, OWN_SCHEME};
+use viareto_core::link::Link;
 use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Folders, Guesses, HeldKeys,
@@ -23,6 +23,7 @@ use viareto_core::role;
 use viareto_core::route::{Closed, Lost, Opened, Question, Report, Router};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, Rules};
+use viareto_core::say;
 use viareto_core::scheme::{Command, Refusal};
 use viareto_core::script::{self, Ran};
 use viareto_core::services::{SERVICES, Service};
@@ -170,7 +171,7 @@ pub fn route(
 }
 
 fn refused(refusal: Refusal) -> String {
-    format!("A {OWN_SCHEME}: link did nothing: {refusal}.")
+    say!("own-link-refused", why = refusal.to_string())
 }
 
 /// Opens the links of a question where the user chose, or without asking
@@ -508,13 +509,13 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 Err(error) => return Outcome::Done(Err(error.to_string())),
             };
             let Some(link) = copied::link_in(&text) else {
-                return Outcome::Done(Err("There is no link on the clipboard.".to_owned()));
+                return Outcome::Done(Err(say!("clipboard-no-link")));
             };
             let arrival = Arrival {
                 texts: vec![link.to_string()],
                 channel: Channel::Clipboard,
                 keys,
-                source: Source::Unknown("the link came from the clipboard".to_owned()),
+                source: Source::Unknown(say!("sender-clipboard")),
                 force: Force::default(),
                 clicked: true,
                 held: None,
@@ -534,32 +535,31 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 ..OpenOptions::default()
             };
             let result = desk.ports.launcher.open(&place, &[], &options);
-            Outcome::Done(
-                result.map_err(|failure| {
-                    format!("{} did not start: {}", place.name(), failure.error)
-                }),
-            )
+            Outcome::Done(result.map_err(|failure| {
+                let why = failure.error.to_string();
+                say!("app-not-started", name = place.name(), error = why)
+            }))
         }
         Job::Copy(text) => Outcome::Done(
             desk.clipboard
                 .set_text(&text)
-                .map_err(|error| format!("The link was not copied: {error}")),
+                .map_err(|error| say!("link-not-copied", error = error.to_string())),
         ),
         Job::OpenPermissions => Outcome::Done(
             desk.ports
                 .catalog
                 .open_permissions()
-                .map_err(|error| format!("System Settings did not open: {error}")),
+                .map_err(|error| say!("system-settings-failed", error = error.to_string())),
         ),
         Job::AskForTitles => Outcome::Done(
             desk.ports
                 .titles
                 .ask_for_access()
-                .map_err(|error| format!("The system did not ask: {error}")),
+                .map_err(|error| say!("system-did-not-ask", error = error.to_string())),
         ),
         Job::UseMenus { apps } => match desk.ports.catalog.use_menus() {
             Ok(()) => Outcome::Seen(look(apps, desk)),
-            Err(error) => Outcome::Done(Err(format!("That did not work: {error}."))),
+            Err(error) => Outcome::Done(Err(say!("did-not-work", error = error.to_string()))),
         },
         Job::Register => Outcome::Registered(
             desk.registration
@@ -581,13 +581,12 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 Asker::Sources => desk
                     .source_apps
                     .source_at(&path)
-                    .ok_or("Links from it would carry the name of another app, or of none."),
+                    .ok_or_else(|| say!("app-is-helper")),
                 Asker::Settings | Asker::Editor => {
                     let app = desk.ports.catalog.app_at(&path);
-                    app.ok_or("The chosen app takes no links.")
+                    app.ok_or_else(|| say!("app-takes-no-links"))
                 }
-            }
-            .map_err(str::to_owned),
+            },
             by,
         },
         Job::ListAutomations => Outcome::Automations(desk.ports.automations.list()),
@@ -627,7 +626,10 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
         Job::WriteRules { path, rules, modes } => Outcome::RulesWritten(
             desk.files
                 .write(&path, &file::write(&rules, &modes, Some(desk.platform)))
-                .map_err(|error| format!("{} was not written: {error}.", path.display())),
+                .map_err(|error| {
+                    let file = path.display().to_string();
+                    say!("file-not-written", file = file, error = error.to_string())
+                }),
         ),
     }
 }
@@ -649,17 +651,18 @@ fn read_rules(paths: &[PathBuf], tool: Option<Tool>, desk: Desk<'_>) -> Result<I
     let mut contents = Vec::with_capacity(paths.len());
     for path in paths {
         let content = desk.files.read(path, file::MOST_BYTES);
-        contents.push(
-            content
-                .map_err(|error| format!("{} cannot be read: {error}.", name(path).display()))?,
-        );
+        contents.push(content.map_err(|error| {
+            let file = name(path).display().to_string();
+            say!("file-not-read", file = file, error = error.to_string())
+        })?);
     }
     let first = contents.first().map(Vec::as_slice).unwrap_or_default();
     let Some(tool) = tool.or_else(|| import::guess(first)) else {
         return file::read(first).map_err(|problem| problem.to_string());
     };
     let browsers = desk.ports.catalog.browsers();
-    let browsers = browsers.map_err(|error| format!("The browsers cannot be listed: {error}"))?;
+    let browsers =
+        browsers.map_err(|error| say!("browsers-not-listed", error = error.to_string()))?;
     let here = Here {
         browsers: &browsers,
         catalog: desk.ports.catalog,
@@ -670,7 +673,8 @@ fn read_rules(paths: &[PathBuf], tool: Option<Tool>, desk: Desk<'_>) -> Result<I
             .iter()
             .map(|path| name(path).display().to_string())
             .collect();
-        format!("{} cannot be read: {why}.", names.join(" and "))
+        let files = names.join(&say!("list-and"));
+        say!("file-not-read", file = files, error = why)
     })
 }
 
@@ -691,7 +695,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         Ok(browsers) => (browsers, None),
         Err(error) => (
             Vec::new(),
-            Some(format!("The browsers cannot be listed: {error}")),
+            Some(say!("browsers-not-listed", error = error.to_string())),
         ),
     };
     let at_login = desk

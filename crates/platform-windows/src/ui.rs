@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use viareto_ui_model::{Key, Signal, Tone};
+use viareto_ui_model::{Key, ShellProblem, Signal, Tone};
 use windows_core::{HSTRING, IInspectable, InRef, Interface, Result, RuntimeType};
 
 use crate::native::Local;
@@ -14,7 +14,7 @@ use crate::shell::report;
 /// part is still better than none.
 pub fn failed(result: Result<()>) {
     if let Err(error) = result {
-        report(Signal::Failed(error.message()));
+        report(Signal::Failed(ShellProblem::System(error.message())));
     }
 }
 

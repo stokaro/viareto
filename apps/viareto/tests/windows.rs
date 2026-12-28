@@ -48,7 +48,8 @@ mod mac {
     use viareto_platform_macos::probe::{Probe, press_for_real};
     use viareto_script::Scripts;
     use viareto_ui_model::{
-        Arrived, KeyName, Modifier, Sender, Shell as _, Shortcut, Signal, Surface, Taken, Time,
+        Arrived, KeyName, Modifier, Sender, Shell as _, ShellProblem, Shortcut, Signal, Surface,
+        Taken, Time,
     };
 
     use crate::app::{App, Effect, Message};
@@ -557,7 +558,7 @@ mod mac {
         assert!(bench.probe.press(WELCOME, "become-default"));
         bench.go();
         assert_eq!(bench.claims, claims + 1);
-        let refused = Signal::Claimed(Err("The user said no.".to_owned()));
+        let refused = Signal::Claimed(Err(ShellProblem::System("The user said no.".to_owned())));
         bench.signals.borrow_mut().push_back(refused);
         bench.go();
         assert!(has(bench, "The user said no."), "{:#?}", lines(bench));

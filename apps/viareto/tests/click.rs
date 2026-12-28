@@ -29,6 +29,18 @@ fn start(folder: &std::path::Path, arguments: &[&str]) -> Output {
 }
 
 #[test]
+fn the_help_keeps_the_two_commands_on_separate_lines() {
+    let folder = tempfile::tempdir().unwrap();
+    let output = start(folder.path(), &["--help"]);
+    assert!(output.status.success(), "{output:?}");
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("\n\nUsage: viareto [LINK...]\n\n"), "{help}");
+    assert!(help.ends_with(
+        "\n  viareto-cli features    what is planned and built on each platform\n  viareto-cli --help      every command\n"
+    ), "{help}");
+}
+
+#[test]
 fn nothing_after_the_switch_is_an_option() {
     let folder = tempfile::tempdir().unwrap();
     for text in ["--version", "--help", "--open-link", "javascript:alert(1)"] {

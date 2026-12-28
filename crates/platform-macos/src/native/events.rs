@@ -24,7 +24,7 @@ use objc2_foundation::{
     NSObjectProtocol, NSString, NSURL, NSUnderlyingErrorKey, NSUserActivity,
     NSUserActivityTypeBrowsingWeb,
 };
-use viareto_ui_model::{Arrived, Origin, Selected, Sender, Signal, Surface};
+use viareto_ui_model::{Arrived, Origin, Selected, Sender, ShellProblem, Signal, Surface};
 
 use super::{menu, on_main, report, selection, terminal, text, with};
 
@@ -147,7 +147,7 @@ define_class!(
             if let Some(page) = page {
                 report(Signal::Arrived(Arrived {
                     links: vec![page.to_string()],
-                    sender: Sender::Unknown("the page came from another device".to_owned()),
+                    sender: Sender::OtherDevice,
                     origin: Origin::Handoff,
                     clicked: true,
                     ..Arrived::default()
@@ -158,10 +158,7 @@ define_class!(
 
         #[unsafe(method(application:didFailToContinueUserActivityWithType:error:))]
         fn activity_failed(&self, _: &NSApplication, _: &NSString, error: &NSError) {
-            report(Signal::Failed(format!(
-                "The page from another device did not arrive: {}",
-                error.localizedDescription()
-            )));
+            report(Signal::Failed(ShellProblem::Handoff(error.localizedDescription().to_string())));
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
@@ -295,7 +292,7 @@ impl Delegate {
         let process = sending_process(event);
         if process.and_then(program).is_some_and(|path| shares(&path)) {
             return Arrived {
-                sender: Sender::Unknown("the link came through AirDrop".to_owned()),
+                sender: Sender::AirDrop,
                 origin: Origin::Airdrop,
                 clicked: true,
                 ..Arrived::default()
@@ -381,7 +378,7 @@ impl Delegate {
         let other = front.other.as_ref().filter(|_| is_coming);
         other
             .and_then(|app| named(app, false))
-            .unwrap_or_else(|| Sender::Unknown("a program that is no app sent the link".to_owned()))
+            .unwrap_or(Sender::Program)
     }
 
     pub fn as_menu_delegate(&self) -> &ProtocolObject<dyn NSMenuDelegate> {
@@ -455,10 +452,7 @@ fn parent(process: i32) -> Option<i32> {
 pub fn claim_links(_: MainThreadMarker) {
     let bundle = NSBundle::mainBundle();
     if bundle.bundleIdentifier().is_none() {
-        report(Signal::Claimed(Err(
-            "macOS makes only an app bundle the default browser. This program runs without one."
-                .to_owned(),
-        )));
+        report(Signal::Claimed(Err(ShellProblem::DefaultNeedsBundle)));
         return;
     }
     if let Some(path) = bundle.bundleURL().path() {
@@ -505,7 +499,7 @@ fn ask_for(app: &Path, scheme: &str, then: impl Fn() + 'static) {
         match unsafe { error.as_ref() } {
             None => then(),
             Some(error) => {
-                let answer = answer(error);
+                let answer = answer(error).map_err(ShellProblem::System);
                 on_main(move |_| report(Signal::Claimed(answer)));
             }
         }

@@ -1,6 +1,7 @@
 //! The window where each waiting link gets a destination of its own.
 
 use viareto_core::ports::Calendar;
+use viareto_core::say;
 use viareto_core::target::Target;
 use viareto_core::waiting::{List, Waiting};
 use viareto_ui_model::{
@@ -57,14 +58,14 @@ impl Each {
     }
 
     pub fn describe(&self, list: &List, calendar: &dyn Calendar) -> Content {
-        let mut options = vec![Offered::new(LATER, "Later")];
+        let mut options = vec![Offered::new(LATER, say!("each-later"))];
         options.extend(list.choices().iter().map(|choice| {
             let mut option = Offered::new(Key::new(place::key(&choice.place)), &choice.name)
                 .icon(place::icon(&choice.place));
             option.badge = place::badge(&choice.place);
             option
         }));
-        options.push(Offered::new(DISCARD, "Discard").icon(Icon::Symbol(Symbol::Remove)));
+        options.push(Offered::new(DISCARD, say!("discard")).icon(Icon::Symbol(Symbol::Remove)));
 
         let row = |link: &Waiting| {
             let control = Control::Choice {
@@ -84,7 +85,7 @@ impl Each {
         let chosen = match &chosen[..] {
             [one] => one.clone(),
             _ => {
-                let mixed = Offered::new(MIXED, "Different Destinations").enabled(false);
+                let mixed = Offered::new(MIXED, say!("each-mixed")).enabled(false);
                 for_all.insert(0, mixed);
                 MIXED.into()
             }
@@ -94,31 +95,28 @@ impl Each {
             chosen: Some(chosen),
         };
         let send = match (opened, discarded) {
-            (0, 0) => "Open".to_owned(),
-            (0, 1) => "Discard 1 Link".to_owned(),
-            (0, _) => format!("Discard {discarded} Links"),
-            (1, 0) => "Open 1 Link".to_owned(),
-            (_, 0) => format!("Open {opened} Links"),
-            (_, _) => format!("Open {opened}, Discard {discarded}"),
+            (0, 0) => say!("open"),
+            (0, _) => say!("discard-links", count = discarded),
+            (_, 0) => say!("open-links", count = opened),
+            (_, _) => say!("open-and-discard", opened = opened, discarded = discarded),
         };
         let page = Page::new(
             PAGE,
-            "Waiting Links",
+            say!("each-title"),
             vec![
                 Section::new(vec![
-                    Row::new(ALL, "All links", all)
-                        .help("Then change the links that belong somewhere else."),
+                    Row::new(ALL, say!("each-all"), all).help(say!("each-all-help")),
                 ]),
                 Section::new(list.asked().map(row).collect()),
             ],
         );
         Content::Form(Form {
-            title: "Waiting Links".to_owned(),
+            title: say!("each-title"),
             page: page.key.clone(),
             pages: vec![page],
             search: None,
             buttons: vec![
-                Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
+                Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel),
                 Button::new(OPEN, send)
                     .role(ButtonRole::Default)
                     .enabled(opened + discarded > 0),

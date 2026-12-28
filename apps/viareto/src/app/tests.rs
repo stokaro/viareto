@@ -8,7 +8,8 @@ use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
 use viareto_ui_model::{
-    Arrived, Control, Entry, Form, Item, Picker, Row, Sender, Table, Taken, Tray, audit,
+    Arrived, Control, Entry, Form, Item, Picker, Row, Sender, ShellProblem, Table, Taken, Tray,
+    audit,
 };
 
 use crate::work::{self, Desk};
@@ -1752,7 +1753,9 @@ fn a_hidden_icon_comes_back_for_a_problem_only() {
     bench.app.inform("A new rule".to_owned());
     bench.signal(Signal::Reopened);
     assert!(!is_visible(&bench));
-    bench.signal(Signal::Failed("Something broke".to_owned()));
+    bench.signal(Signal::Failed(ShellProblem::System(
+        "Something broke".to_owned(),
+    )));
     assert!(is_visible(&bench));
     bench.press(Surface::TrayMenu, "messages", &[]);
     bench.press(Surface::TrayMenu, "close", &[]);
@@ -1810,7 +1813,9 @@ fn the_welcome_window_reacts_to_both_answers_of_the_system() {
     });
     bench.press(Surface::Welcome, "become-default", &[]);
     assert_eq!(bench.claims, 1);
-    bench.signal(Signal::Claimed(Err("the user said no".to_owned())));
+    bench.signal(Signal::Claimed(Err(ShellProblem::System(
+        "the user said no".to_owned(),
+    ))));
     let row = bench.greeting("not-default").unwrap();
     assert_eq!(row.problem.as_deref(), Some("the user said no"));
     // The window says it, so the menu does not have to.
@@ -1833,7 +1838,9 @@ fn an_error_about_the_default_browser_is_checked_before_it_is_told() {
     let mut bench = Bench::new(|_| {});
     // macOS has changed it and reports an error all the same.
     bench.default_browser(true, None);
-    bench.signal(Signal::Claimed(Err("no file".to_owned())));
+    bench.signal(Signal::Claimed(Err(ShellProblem::System(
+        "no file".to_owned(),
+    ))));
     assert_eq!(bench.told, [""; 0]);
 
     // The user refused, and knows it.
@@ -1841,7 +1848,9 @@ fn an_error_about_the_default_browser_is_checked_before_it_is_told() {
     bench.signal(Signal::Claimed(Ok(())));
     assert_eq!(bench.told, [""; 0]);
 
-    bench.signal(Signal::Claimed(Err("no file".to_owned())));
+    bench.signal(Signal::Claimed(Err(ShellProblem::System(
+        "no file".to_owned(),
+    ))));
     assert_eq!(bench.told, ["Viareto is not the default browser: no file"]);
 }
 
@@ -1975,7 +1984,9 @@ fn a_token_goes_to_the_window_that_opens() {
 
     // Nothing that draws the menu needs it, except the messages.
     bench.signal(with(Signal::Opening(Surface::TrayMenu)));
-    bench.signal(with(Signal::Failed("Something broke".to_owned())));
+    bench.signal(with(Signal::Failed(ShellProblem::System(
+        "Something broke".to_owned(),
+    ))));
     assert_eq!(taken(&mut bench), []);
     let serial = bench.tray.as_ref().unwrap().serial;
     bench.signal(with(Signal::Used(Event {
@@ -2003,6 +2014,23 @@ fn the_first_start_by_the_user_opens_one_window() {
     bench.act(Surface::Welcome, Action::Dismissed);
     bench.signal(Signal::Reopened);
     assert!(bench.options.is_some());
+}
+
+#[test]
+fn the_search_words_belong_to_their_own_settings() {
+    let mut bench = Bench::on(Platform::Linux, |_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let finds = |words, key| {
+        bench
+            .form()
+            .find(words)
+            .iter()
+            .any(|found| found.row.key.as_str() == key)
+    };
+    assert!(finds("menu bar", "tray-style"));
+    assert!(finds("notification tell", "link-notices"));
+    assert!(finds("notification lost", "warn-default"));
+    assert!(!finds("notification lost", "link-notices"));
 }
 
 #[test]

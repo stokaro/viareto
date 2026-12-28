@@ -100,8 +100,7 @@ fn update() {
 
 fn take(shortcut: &Shortcut, number: i32) -> std::result::Result<HotKey, Taken> {
     let Some(key) = keys::number(shortcut.key) else {
-        let why = "the keyboard does not have this key";
-        return Err(Taken::Otherwise(why.into()));
+        return Err(Taken::NoKey);
     };
     match ear().and_then(|ear| hot_keys::take(ear, number, &shortcut.modifiers, key)) {
         Ok(Some(taken)) => Ok(taken),

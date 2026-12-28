@@ -28,7 +28,15 @@ impl Bench {
                 tone,
                 text,
                 buttons,
+                spoken,
             } => {
+                let sign = match tone {
+                    Tone::Success => Some("OK"),
+                    Tone::Warning => Some("Warning"),
+                    Tone::Error => Some("Problem"),
+                    _ => None,
+                };
+                assert_eq!(spoken.as_deref(), sign, "{key}");
                 let labels = buttons.iter().map(|button| button.label.clone());
                 (*tone, text.clone(), labels.collect())
             }
@@ -114,7 +122,9 @@ fn a_second_step_to_the_default_browser_is_on_the_page() {
     assert!(text.ends_with("Run the command below in a terminal."));
 
     bench.press(Surface::Settings, "fix/default-browser", &[]);
-    bench.signal(Signal::Claimed(Err("the bus is gone".to_owned())));
+    bench.signal(Signal::Claimed(Err(ShellProblem::System(
+        "the bus is gone".to_owned(),
+    ))));
     assert_eq!(bench.first_rows(), ["summary", "check/default-browser"]);
     let problem = bench.row("check/default-browser").problem.as_deref();
     assert_eq!(problem, Some("the bus is gone"));

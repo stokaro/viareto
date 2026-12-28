@@ -4,6 +4,7 @@
 use viareto_core::automation::PLACEHOLDER;
 use viareto_core::feature::Platform;
 use viareto_core::ports::Availability;
+use viareto_core::say;
 use viareto_core::target::{AutomationTarget, Extra};
 use viareto_ui_model::{
     Button, Choice, Control, Icon, Key, Row, Size, Symbol, TextField, TextKind, Tone,
@@ -26,8 +27,8 @@ pub type Shortcuts = Option<Availability<Vec<String>>>;
 
 pub fn choice(platform: Platform) -> Choice {
     let label = match platform {
-        Platform::Macos => "A Shortcut",
-        Platform::Windows | Platform::Linux => "A Program",
+        Platform::Macos => say!("target-shortcut"),
+        Platform::Windows | Platform::Linux => say!("target-program"),
     };
     Choice::new(CHOICE, label).icon(Icon::Symbol(Symbol::Script))
 }
@@ -64,7 +65,7 @@ pub fn rows(
         rows.push(
             Row::new(
                 ALLOW,
-                "Allow this rule to run it",
+                say!("automation-allow"),
                 Control::Switch(automation.confirmed),
             )
             .help(consent(automation, platform)),
@@ -76,16 +77,12 @@ pub fn rows(
 /// The field shows a few lines, so the number of arguments tells whether there
 /// are more below.
 fn consent(automation: &AutomationTarget, platform: Platform) -> String {
-    let what = match (platform, automation.arguments.len()) {
-        (Platform::Macos, _) => "the shortcut".to_owned(),
-        (_, 0) => "the program, which gets no arguments,".to_owned(),
-        (_, 1) => "the program and its argument".to_owned(),
-        (_, count) => format!("the program and its {count} arguments"),
-    };
-    format!(
-        "The rule comes from a file. Look at {what} before you allow it. The rule is switched on \
-         when you save it."
-    )
+    match platform {
+        Platform::Macos => say!("automation-consent-shortcut"),
+        Platform::Windows | Platform::Linux => {
+            say!("automation-consent", count = automation.arguments.len())
+        }
+    }
 }
 
 fn of_shortcut(automation: &AutomationTarget, shortcuts: &Shortcuts, tried: bool) -> Vec<Row> {
@@ -105,7 +102,7 @@ fn of_shortcut(automation: &AutomationTarget, shortcuts: &Shortcuts, tried: bool
         let name = short(run, 80);
         let is_missing = matches!(shortcuts, Some(Availability::Available(_)));
         let label = if is_missing {
-            format!("{name} (not found)")
+            say!("automation-gone", name = name)
         } else {
             name
         };
@@ -114,46 +111,44 @@ fn of_shortcut(automation: &AutomationTarget, shortcuts: &Shortcuts, tried: bool
     let has_options = !options.is_empty();
     let mut row = Row::new(
         RUN,
-        "Shortcut",
+        say!("automation-shortcut"),
         Control::Choice {
             options,
-            chosen: chosen
-                .map(key)
-                .or_else(|| is_gone.then(|| Key::from(GONE))),
+            chosen: chosen.map(key).or_else(|| is_gone.then(|| Key::from(GONE))),
         },
     )
     .enabled(has_options)
-    .help("The shortcut gets a file about the link as its input. When it fails, the link opens in the primary browser.");
+    .help(say!("automation-shortcut-help"));
     if tried && run.trim().is_empty() {
-        row = row.problem("Choose a shortcut.");
+        row = row.problem(say!("automation-shortcut-missing"));
     }
     let mut rows = vec![row];
-    let again = |label: &str, tone: Tone, text: String| {
+    let again = |label: String, tone: Tone, text: String| {
         Row::new(
             "shortcuts-note",
             label,
-            Control::Note {
+            super::shell::note(
                 tone,
                 text,
-                buttons: vec![Button::new(LOOK_AGAIN, "Look Again")],
-            },
+                vec![Button::new(LOOK_AGAIN, say!("browser-menu-look"))],
+            ),
         )
     };
     match shortcuts {
         Some(Availability::Unavailable(why)) => rows.push(again(
-            "Viareto cannot list your shortcuts",
+            say!("automation-list-failed"),
             Tone::Error,
             super::editor::sentence(why),
         )),
         Some(Availability::Available(names)) if names.is_empty() => rows.push(again(
-            "You have no shortcuts",
+            say!("automation-list-empty"),
             Tone::Info,
-            "Make one in the Shortcuts app.".to_owned(),
+            say!("automation-list-empty-text"),
         )),
         Some(Availability::Available(_)) if is_gone => rows.push(again(
-            "You have no shortcut with this name",
+            say!("automation-gone-label"),
             Tone::Warning,
-            "Until there is one, the link opens in the primary browser.".to_owned(),
+            say!("automation-gone-text"),
         )),
         _ => {}
     }
@@ -170,25 +165,23 @@ fn of_program(automation: &AutomationTarget, example: &str, tried: bool) -> Vec<
     };
     let mut program = Row::new(
         RUN,
-        "Program",
+        say!("automation-program"),
         field(automation.run.clone(), example, TextKind::Line),
     )
-    .help("It has a minute. When it fails or does not end, the link opens in the primary browser.");
+    .help(say!("automation-program-help"));
     if tried && automation.run.trim().is_empty() {
-        program = program.problem("Type the path of a program.");
+        program = program.problem(say!("automation-program-missing"));
     }
     let arguments = Row::new(
         ARGUMENTS,
-        "Arguments",
+        say!("automation-arguments"),
         field(
             automation.arguments.join("\n"),
             PLACEHOLDER,
             TextKind::Lines(Size::Medium),
         ),
     )
-    .help(format!(
-        "One on each line. {PLACEHOLDER} stands for the path of a file about the link."
-    ));
+    .help(say!("automation-arguments-help", file = PLACEHOLDER));
     vec![program, arguments]
 }
 

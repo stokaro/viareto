@@ -9,6 +9,7 @@ use viareto_core::event::{Event, EventKind, Stage};
 use viareto_core::modes::Why;
 use viareto_core::ports::Calendar;
 use viareto_core::request::{Channel, Confidence, RequestId, Source};
+use viareto_core::say;
 use viareto_core::target::Target;
 use viareto_ui_model::{
     Button, Cell, Change, Choice, Column, Content, Control, Group, Key, Record, Room, Row, Table,
@@ -41,14 +42,14 @@ enum Filter {
 }
 
 impl Filter {
-    const ALL: [(Filter, &'static str, &'static str); 7] = [
-        (Filter::All, "all", "Everything"),
-        (Filter::Received, "received", "Received links"),
-        (Filter::Changed, "changed", "Changes of the link"),
-        (Filter::Console, "console", "Output of scripts"),
-        (Filter::Decided, "decided", "Rules and decisions"),
-        (Filter::Opened, "opened", "Opened links"),
-        (Filter::Problems, "problems", "Problems"),
+    const ALL: [(Filter, &'static str, super::Label); 7] = [
+        (Filter::All, "all", || say!("log-all")),
+        (Filter::Received, "received", || say!("log-received")),
+        (Filter::Changed, "changed", || say!("log-changed")),
+        (Filter::Console, "console", || say!("log-console")),
+        (Filter::Decided, "decided", || say!("log-decided")),
+        (Filter::Opened, "opened", || say!("log-opened")),
+        (Filter::Problems, "problems", || say!("log-problems")),
     ];
 
     fn key(self) -> &'static str {
@@ -183,16 +184,16 @@ impl Log {
         let selected = self.selected.iter().filter(shown).cloned().collect();
         let is_empty = groups.is_empty();
         Content::Table(Table {
-            title: "Log".to_owned(),
+            title: say!("log-title"),
             key: LIST.into(),
-            label: "What happened to each link".to_owned(),
+            label: say!("log-list"),
             tools: vec![
                 Row::new(
                     FILTER,
-                    "Show",
+                    say!("log-show"),
                     Control::Choice {
                         options: Filter::ALL
-                            .map(|(_, key, label)| Choice::new(key, label))
+                            .map(|(_, key, label)| Choice::new(key, label()))
                             .to_vec(),
                         chosen: Some(self.filter.key().into()),
                     },
@@ -201,23 +202,22 @@ impl Log {
             ],
             notes: self.note().into_iter().collect(),
             columns: vec![
-                Column::new("Event", Room::For("Rule's script skipped".to_owned())),
-                Column::new("Link", Room::Rest),
-                Column::new("Details", Room::Rest),
+                Column::new(say!("column-event"), Room::For(failed(Stage::RuleScript))),
+                Column::new(say!("column-link"), Room::Rest),
+                Column::new(say!("column-details"), Room::Rest),
             ],
             groups,
             selected,
             removes: false,
             empty: if self.count == 0 {
-                "Click a link in another app to see what happens to it."
+                say!("log-none")
             } else {
-                "Nothing of this kind has happened."
-            }
-            .to_owned(),
+                say!("log-none-kind")
+            },
             follows: true,
             buttons: vec![
-                Button::new(CLEAR, "Clear").enabled(self.count > 0),
-                Button::new(COPY, "Copy as Text").enabled(!is_empty),
+                Button::new(CLEAR, say!("log-clear")).enabled(self.count > 0),
+                Button::new(COPY, say!("log-copy")).enabled(!is_empty),
             ],
         })
     }
@@ -226,14 +226,12 @@ impl Log {
         (!self.is_explained).then(|| {
             Row::new(
                 EXPLAINED,
-                "The log exists only while this window is open",
-                Control::Note {
-                    tone: Tone::Info,
-                    text: format!(
-                        "It holds the last {MOST} lines, and nothing is written to a file."
-                    ),
-                    buttons: vec![Button::new("got-it", "OK")],
-                },
+                say!("log-note"),
+                super::shell::note(
+                    Tone::Info,
+                    say!("log-note-text", count = MOST),
+                    vec![Button::new("got-it", say!("ok"))],
+                ),
             )
         })
     }
@@ -282,13 +280,12 @@ impl Log {
 }
 
 fn record(line: &Line) -> Record {
-    let mut label = line.what.clone();
-    for part in [&line.link, &line.details] {
-        if !part.is_empty() {
-            label.push_str(", ");
-            label.push_str(part);
-        }
-    }
+    let label = [&line.what, &line.link, &line.details]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(&say!("list-comma"));
     Record {
         key: line_key(line),
         label,
@@ -312,9 +309,9 @@ struct Told {
 }
 
 fn tell(event: EventKind) -> Told {
-    let told = |kind: Filter, what: &str, details: String| Told {
+    let told = |kind: Filter, what: String, details: String| Told {
         kind,
-        what: what.to_owned(),
+        what,
         link: None,
         details,
         tone: if kind == Filter::Problems {
@@ -330,16 +327,20 @@ fn tell(event: EventKind) -> Told {
             source,
         } => Told {
             link: Some(link.to_string()),
-            ..told(Filter::Received, "Received", origin(channel, &source))
+            ..told(
+                Filter::Received,
+                say!("event-received"),
+                origin(channel, &source),
+            )
         },
         EventKind::InMode { name, why } => {
-            let why = match why {
-                Why::Nothing => "",
-                Why::Chosen => ", as you chose",
-                Why::Schedule => ", by its schedule",
-                Why::Focus => ", while the Focus is on",
+            let text = match why {
+                Why::Nothing => name,
+                Why::Chosen => say!("log-mode-chosen", mode = name),
+                Why::Schedule => say!("log-mode-schedule", mode = name),
+                Why::Focus => say!("log-mode-focus", mode = name),
             };
-            told(Filter::Decided, "Mode", format!("{name}{why}"))
+            told(Filter::Decided, say!("event-mode"), text)
         }
         EventKind::Changed {
             stage,
@@ -347,30 +348,27 @@ fn tell(event: EventKind) -> Told {
             after,
             how,
         } => {
-            let how = if how.is_empty() {
-                String::new()
+            let before = before.to_string();
+            let details = if how.is_empty() {
+                say!("log-before", before = before)
             } else {
-                format!("{how}. ")
+                say!("log-how-before", how = how, before = before)
             };
             Told {
                 link: Some(after.to_string()),
-                ..told(
-                    Filter::Changed,
-                    &capital(stage.done()),
-                    format!("{how}Before: {before}"),
-                )
+                ..told(Filter::Changed, changed(stage), details)
             }
         }
-        EventKind::StageFailed { stage, error } => {
-            told(Filter::Problems, &capital(failed(stage)), error)
+        EventKind::StageFailed { stage, error } => told(Filter::Problems, failed(stage), error),
+        EventKind::Console { line, .. } => {
+            told(Filter::Console, say!("script-console-title"), line)
         }
-        EventKind::Console { line, .. } => told(Filter::Console, "Console", line),
         EventKind::KeptProtected { link } => Told {
             link: Some(link.to_string()),
             ..told(
                 Filter::Changed,
-                "Kept as it came",
-                "The rules saw the destination, and the browser gets the redirect page.".to_owned(),
+                say!("event-protected"),
+                say!("event-protected-text"),
             )
         },
         EventKind::RuleMatched {
@@ -378,35 +376,46 @@ fn tell(event: EventKind) -> Told {
             managed_by,
             value,
             ..
-        } => told(Filter::Decided, "Rule matched", {
-            let value = value.map(|value| format!(", by {value}"));
-            let managed = managed_by.map(|by| format!(" (managed by {by})"));
-            format!(
-                "{name}{}{}",
-                value.unwrap_or_default(),
-                managed.unwrap_or_default()
-            )
+        } => told(Filter::Decided, say!("event-rule"), {
+            match (value, managed_by) {
+                (None, None) => name,
+                (Some(value), None) => say!("log-rule-by", rule = name, value = value),
+                (None, Some(by)) => say!("log-rule-managed", rule = name, organization = by),
+                (Some(value), Some(by)) => say!(
+                    "log-rule-by-managed",
+                    rule = name,
+                    value = value,
+                    organization = by
+                ),
+            }
         }),
         EventKind::RuleSkipped { name, why, .. } => told(
             Filter::Decided,
-            "Rule passed over",
-            format!("{name}: {why}"),
+            say!("event-rule-skipped"),
+            say!("log-reason", name = name, why = why),
         ),
-        EventKind::ServiceMatched { name, .. } => told(Filter::Decided, "Service matched", name),
+        EventKind::ServiceMatched { name, .. } => {
+            told(Filter::Decided, say!("event-service"), name)
+        }
         EventKind::ServiceSkipped { name, why, .. } => told(
             Filter::Decided,
-            "Service passed over",
-            format!("{name}: {why}"),
+            say!("event-service-skipped"),
+            say!("log-reason", name = name, why = why),
         ),
         EventKind::OptionDropped { option, why } => told(
             Filter::Decided,
-            "Option left out",
-            format!("{option}: {why}"),
+            say!("event-option"),
+            say!("log-reason", name = option, why = why),
         ),
         EventKind::Picked { from, name, why } => told(
             Filter::Decided,
-            "One of several",
-            format!("{}: {name}, because {why}", capital(&from)),
+            say!("event-picked"),
+            say!(
+                "log-picked",
+                from = capital(&from),
+                name = name,
+                why = why.to_string()
+            ),
         ),
         EventKind::Decided {
             link,
@@ -415,73 +424,97 @@ fn tell(event: EventKind) -> Told {
             options,
             reason,
         } => {
-            let (what, to) = match to {
-                Target::Nothing => ("Stays closed", String::new()),
-                Target::Copy => ("Is copied", String::new()),
-                _ => ("Goes to", format!("{name}{}, ", options.in_words())),
+            let reason = reason.to_string();
+            let (what, text) = match to {
+                Target::Nothing => (
+                    say!("event-stays-closed"),
+                    say!("log-because", reason = reason),
+                ),
+                Target::Copy => (
+                    say!("event-is-copied"),
+                    say!("log-because", reason = reason),
+                ),
+                _ => {
+                    let place = name + &options.in_words();
+                    let text = say!("log-goes-to", place = place, reason = reason);
+                    (say!("event-goes-to"), text)
+                }
             };
             Told {
                 link: Some(link.to_string()),
-                ..told(Filter::Decided, what, format!("{to}because {reason}"))
+                ..told(Filter::Decided, what, text)
             }
         }
-        EventKind::Asked => told(Filter::Opened, "Picker shown", String::new()),
-        EventKind::Opened { name } => told(Filter::Opened, "Opened", name),
-        EventKind::Stayed { name } => told(Filter::Opened, "Stayed in its tab", name),
+        EventKind::Asked => told(Filter::Opened, say!("event-asked"), String::new()),
+        EventKind::Opened { name } => told(Filter::Opened, say!("event-opened"), name),
+        EventKind::Stayed { name } => told(Filter::Opened, say!("event-stayed"), name),
         EventKind::Ran { name } => told(
             Filter::Opened,
-            "Automation ended",
-            format!("{name}, without an error"),
+            say!("event-ran"),
+            say!("log-ran-fine", name = name),
         ),
-        EventKind::Dropped => told(Filter::Opened, "Kept closed", String::new()),
-        EventKind::Copied => told(Filter::Opened, "Copied", String::new()),
+        EventKind::Dropped => told(Filter::Opened, say!("event-dropped"), String::new()),
+        EventKind::Copied => told(Filter::Opened, say!("event-copied"), String::new()),
         EventKind::TargetFailed { name, error } => told(
             Filter::Problems,
-            "Cannot be used",
-            format!("{name}: {error}"),
+            say!("event-failed"),
+            say!("log-reason", name = name, why = error),
         ),
-        EventKind::NotOpened { error } => told(Filter::Problems, "Did not open", error),
+        EventKind::NotOpened { error } => told(Filter::Problems, say!("event-not-opened"), error),
     }
 }
 
 /// How a link arrived, and from where.
 fn origin(channel: Channel, source: &Source) -> String {
     let way = match channel {
-        Channel::Click => "Clicked",
-        Channel::File => "Opened as a file",
-        Channel::Handoff => "Handed over from another device",
-        Channel::Airdrop => "Received through AirDrop",
-        Channel::Share => "Shared",
-        Channel::Services => "Sent from the Services menu",
-        Channel::Clipboard => "Taken from the clipboard",
-        Channel::Extension => "Sent by the browser extension",
-        Channel::Page => "Clicked on a page",
-        Channel::UrlScheme => "Sent as a viareto: link",
-        Channel::Automation => "Sent by an automation",
-        Channel::CommandLine => "Sent from the command line",
+        Channel::Click => say!("log-way-click"),
+        Channel::File => say!("log-way-file"),
+        Channel::Handoff => say!("log-way-handoff"),
+        Channel::Airdrop => say!("log-way-airdrop"),
+        Channel::Share => say!("log-way-share"),
+        Channel::Services => say!("log-way-services"),
+        Channel::Clipboard => say!("log-way-clipboard"),
+        Channel::Extension => say!("log-way-extension"),
+        Channel::Page => say!("log-way-page"),
+        Channel::UrlScheme => say!("log-way-scheme"),
+        Channel::Automation => say!("log-way-automation"),
+        Channel::CommandLine => say!("log-way-command"),
     };
     match source {
         Source::Known(app) if app.confidence == Confidence::Likely => {
-            format!("{way}, probably in {}", app.name)
+            say!("log-from-likely", way = way, app = &app.name)
         }
-        Source::Known(app) => format!("{way} in {}", app.name),
+        Source::Known(app) => say!("log-from", way = way, app = &app.name),
         // The clipboard has no sender.
-        Source::Unknown(_) if channel == Channel::Clipboard => way.to_owned(),
-        Source::Unknown(why) => format!("{way}. App unknown: {why}"),
+        Source::Unknown(_) if channel == Channel::Clipboard => way,
+        Source::Unknown(why) => say!("log-from-unknown", way = way, why = why),
     }
 }
 
-const fn failed(stage: Stage) -> &'static str {
+fn changed(stage: Stage) -> String {
     match stage {
-        Stage::Unwrap => "not unwrapped",
-        Stage::Expand => "not expanded",
-        Stage::Clean => "not cleaned",
-        Stage::Script => "script skipped",
-        Stage::RuleScript => "rule's script skipped",
-        Stage::Rules => "rules skipped",
-        Stage::Https => "not moved to HTTPS",
-        Stage::Edit => "not changed",
-        Stage::Open => "not opened",
+        Stage::Unwrap => say!("event-unwrapped"),
+        Stage::Expand => say!("event-expanded"),
+        Stage::Clean => say!("event-cleaned"),
+        Stage::Script => say!("event-script"),
+        Stage::RuleScript => say!("event-rule-script"),
+        Stage::Https => say!("event-https"),
+        Stage::Edit => say!("event-edit"),
+        Stage::Rules | Stage::Open => say!("event-changed"),
+    }
+}
+
+fn failed(stage: Stage) -> String {
+    match stage {
+        Stage::Unwrap => say!("event-no-unwrap"),
+        Stage::Expand => say!("event-no-expand"),
+        Stage::Clean => say!("event-no-clean"),
+        Stage::Script => say!("event-no-script"),
+        Stage::RuleScript => say!("event-no-rule-script"),
+        Stage::Rules => say!("event-no-rules"),
+        Stage::Https => say!("event-no-https"),
+        Stage::Edit => say!("event-no-edit"),
+        Stage::Open => say!("event-no-open"),
     }
 }
 

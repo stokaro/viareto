@@ -26,10 +26,11 @@ What Viareto does not translate: its own name, the names of browsers and apps, w
 
 - Put it into the file of its place in `en`, with a comment for somebody who does not see the window: where it stands, what a button does, and what each value is.
 - Ask for it with `say!("name", value = ...)`. Pass a number as a number.
-- Keep a sentence in one piece. Two sentences can follow each other, but nothing is added to the middle or the end of one.
+- Keep a sentence in one piece. Two sentences can follow each other. When a part is optional, pass a flag and select on `true` and `false` in the same message. See `rule-line` in [editors.ftl](../crates/core/messages/en/editors.ftl).
 - Where the systems have different words, write one text for each.
-- Words for the search of the settings are one text, with commas between them. A translator can put others there.
+- Words for the search of a setting are one text, with commas between them. The application trims the spaces and ignores empty entries. A translator can put other words there.
+- A shell receives the words from the application. Send back a reason for the application to explain, keeping the system’s own error message intact.
 
-`cargo xtask check` fails on a name that no file has, on a text that nobody asks for, on values that do not fit, on a text without a comment, and on a text in the code. The last one looks only at the files in the list `MOVED` of `xtask/src/texts.rs`, until all of them are there.
+`cargo xtask check` fails on a name that no file has, on a text that nobody asks for, on values that do not fit, on a text without a comment, and on a text in the code. The last check looks for likely interface text in every Rust source file under `apps/viareto/src`, including new files. It skips tests and messages for the programmer, such as a failed assertion. It cannot tell every label from a key, so also check the wording when reviewing a change.
 
 `viareto-cli` speaks English, and so does the report for somebody who helps.

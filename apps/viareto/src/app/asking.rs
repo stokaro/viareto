@@ -12,6 +12,7 @@
 
 use viareto_core::choice;
 use viareto_core::rules::{HostRule, add_for_host, host_for_rule};
+use viareto_core::say;
 use viareto_core::target::OpenOptions;
 use viareto_core::waiting::Waiting;
 use viareto_core::went::Went;
@@ -208,7 +209,7 @@ impl<S: Store> App<S> {
     fn find_choices(&mut self) -> bool {
         let choices = choice::shown(self.file.settings(), &self.seen.browsers);
         if choices.is_empty() {
-            self.tell("There is nothing to choose from, because no browser was found.".to_owned());
+            self.tell(say!("picker-nothing"));
             return false;
         }
         self.waiting.set_choices(choices);
@@ -541,7 +542,7 @@ impl<S: Store> App<S> {
             return;
         }
         let result = if self.forgets {
-            Err("everything was deleted".to_owned())
+            Err(say!("picker-deleted"))
         } else {
             let result = list.write(self.file.store());
             result.map_err(|error| error.to_string())
@@ -558,7 +559,7 @@ impl<S: Store> App<S> {
             }
             Err(error) => {
                 self.not_written = Some(written);
-                self.tell(format!("The waiting links were not written: {error}"));
+                self.tell(say!("waiting-not-written", error = error.to_string()));
             }
         }
     }
@@ -592,17 +593,19 @@ impl<S: Store> App<S> {
             );
         });
         match (saved, result) {
-            (Err(error), _) => self.tell(format!("The rule for {host} was not saved: {error}")),
+            (Err(error), _) => self.tell(say!(
+                "site-rule-failed",
+                host = host,
+                error = error.to_string()
+            )),
             (Ok(()), HostRule::Added) => {
-                self.inform(format!("A new rule opens links to {host} in {place}."));
+                self.inform(say!("site-rule-new", host = host, place = place));
             }
             (Ok(()), HostRule::Changed) => {
-                self.inform(format!(
-                    "The rule for {host} opens its links in {place} now."
-                ));
+                self.inform(say!("site-rule-changed", host = host, place = place));
             }
             (Ok(()), HostRule::Exists) => {
-                self.inform(format!("A rule opens links to {host} in {place} already."));
+                self.inform(say!("site-rule-same", host = host, place = place));
             }
         }
     }

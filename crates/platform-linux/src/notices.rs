@@ -8,7 +8,7 @@ use std::collections::{HashMap, VecDeque};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use viareto_ui_model::{Key, Notice, Signal};
+use viareto_ui_model::{Key, Notice, ShellProblem, Signal};
 
 use crate::shell::{ID, report, with};
 
@@ -83,7 +83,7 @@ fn next() {
         if can_fail {
             report(Signal::Notices(result.map_err(|error| {
                 eprintln!("viareto: no notices: {error}");
-                "This desktop does not show notices.".to_owned()
+                ShellProblem::NoDesktopNotices
             })));
         }
         next();
@@ -231,7 +231,7 @@ impl Service {
         let mut actions = Vec::new();
         if self.has_buttons {
             // Some desktops show the words for a press on the notice itself.
-            actions.extend([WHOLE, "Show"]);
+            actions.extend([WHOLE, notice.action.as_str()]);
             let buttons = notice.buttons.iter();
             actions.extend(buttons.flat_map(|button| [button.key.as_str(), button.label.as_str()]));
         }

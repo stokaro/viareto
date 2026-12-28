@@ -4,6 +4,7 @@ use viareto_core::browsers::is_router;
 use viareto_core::choice::{self, Choice};
 use viareto_core::ports::{App, Place};
 use viareto_core::route::{Destination, resolve, unusable, usable};
+use viareto_core::say;
 use viareto_core::settings::Settings;
 use viareto_core::target::{AppId, AppTarget, Browser, Extra, Target, Way};
 use viareto_ui_model::{Badge, Choice as Offered, FileDialog, FileUse, Icon, Key, Symbol};
@@ -19,7 +20,9 @@ const OTHER: &str = "other";
 /// The choice that opens the panel for an app.
 pub const CHOOSE_APP: &str = "choose-app";
 /// The title of an alert after the user chose an app there.
-pub const NOT_USABLE: &str = "This app cannot be used";
+pub fn not_usable() -> String {
+    say!("app-not-usable")
+}
 
 /// The name of a place that stays the same while the list changes.
 pub fn key(place: &Place) -> String {
@@ -138,48 +141,41 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
     };
     match target {
         Target::Prompt => {
-            stored.name = "Ask every time".to_owned();
+            stored.name = say!("target-ask");
             stored.icon = Some(Icon::Symbol(Symbol::Ask));
             return stored;
         }
         Target::Nothing => {
-            stored.name = "Do not open".to_owned();
+            stored.name = say!("target-nothing");
             stored.icon = Some(Icon::Symbol(Symbol::Nothing));
             return stored;
         }
         Target::Copy => {
-            stored.name = "Copy the link".to_owned();
+            stored.name = say!("target-copy");
             stored.icon = Some(Icon::Symbol(Symbol::Copy));
             return stored;
         }
         Target::Absent => {
-            stored.name = "No destination yet".to_owned();
+            stored.name = say!("target-absent");
             stored.icon = Some(Icon::Symbol(Symbol::App));
-            stored.problem = Some(
-                "The rule comes from another system. Choose where its links open on this one."
-                    .to_owned(),
-            );
+            stored.problem = Some(say!("target-absent-text"));
             return stored;
         }
         Target::Automation(automation) => {
-            stored.name = format!("the automation “{}”", short(&automation.run, 40));
+            stored.name = say!("target-automation", name = short(&automation.run, 40));
             stored.icon = Some(Icon::Symbol(Symbol::Script));
-            stored.problem = (!automation.confirmed).then(|| {
-                "Viareto does not run it until you allow it in the editor of the rule.".to_owned()
-            });
+            stored.problem = (!automation.confirmed).then(|| say!("target-automation-off"));
             return stored;
         }
         _ => {}
     }
     let looked = |id: &AppId| seen.apps.iter().find(|(app, _)| app == id);
     if let Some((way, _)) = target.several() {
-        several::name(way).clone_into(&mut stored.name);
+        stored.name = several::name(way);
         stored.icon = Some(several::icon(way));
         let unseen = seen.fronts_unseen.as_ref();
         stored.problem = match unseen.filter(|_| way == Way::LastUsed) {
-            Some(why) => Some(format!(
-                "Nobody can tell which browser was used last, because {why}."
-            )),
+            Some(why) => Some(say!("target-last-used-unknown", why = why)),
             None => usable(target, &seen.browsers, |id| looked(id)?.1.clone())
                 .unwrap_or_else(|why| seen.problem.is_none().then(|| unusable(target, &why))),
         };
@@ -238,7 +234,7 @@ pub fn choices(
     seen: &Seen,
 ) -> (Vec<Offered>, Option<Key>) {
     let mut options = offered(list);
-    options.push(Offered::new(PROMPT, "Ask every time").icon(Icon::Symbol(Symbol::Ask)));
+    options.push(Offered::new(PROMPT, say!("target-ask")).icon(Icon::Symbol(Symbol::Ask)));
     let chosen = target.map(|target| match target {
         Target::Prompt => PROMPT.into(),
         _ => chosen_of(list, target, seen, &mut options),
@@ -269,7 +265,7 @@ fn chosen_of(list: &[Choice], target: &Target, seen: &Seen, options: &mut Vec<Of
     let mut other = Offered::new(
         OTHER,
         if is_missing {
-            format!("{} (not installed)", stored.name)
+            say!("target-missing", name = stored.name)
         } else {
             stored.name
         },
@@ -292,7 +288,7 @@ pub fn chosen(list: &[Choice], chosen: &Key) -> Option<Target> {
 
 /// The last choice of a list, for an app that is not in it.
 pub fn another_app() -> Offered {
-    Offered::new(CHOOSE_APP, "Another App…").icon(Icon::Symbol(Symbol::App))
+    Offered::new(CHOOSE_APP, say!("target-other-app")).icon(Icon::Symbol(Symbol::App))
 }
 
 /// The panel in which the user finds an app.
@@ -300,7 +296,7 @@ pub fn app_panel(key: &str, title: &str) -> FileDialog {
     FileDialog {
         key: key.into(),
         title: title.to_owned(),
-        accept: "Choose".to_owned(),
+        accept: say!("choose-now"),
         purpose: FileUse::App,
         kinds: Vec::new(),
     }
@@ -309,10 +305,7 @@ pub fn app_panel(key: &str, title: &str) -> FileDialog {
 /// The destination for an app from the panel, or why it cannot be one.
 pub fn target_for(app: App, seen: &Seen) -> Result<Target, String> {
     if is_router(&app.id) {
-        return Err(format!(
-            "{} is a link router, and the link would come back from there.",
-            app.name
-        ));
+        return Err(say!("target-router", name = app.name));
     }
     if seen.browsers.iter().any(|browser| browser.id == app.id) {
         return Ok(Target::browser(app.id));

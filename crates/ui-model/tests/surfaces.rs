@@ -318,6 +318,17 @@ fn the_audit_reads_every_kind_of_surface() {
     });
     assert_eq!(picker.len(), 2, "{picker:?}");
     assert!(picker.contains(&Problem::HintTwice('F')), "{picker:?}");
+    let warning = broken(Surface::Settings, &|content| {
+        if let Content::Form(form) = content
+            && let Control::Note { spoken, .. } = &mut form.pages[0].sections[0].rows[0].control
+        {
+            *spoken = None;
+        }
+    });
+    assert_eq!(
+        warning,
+        [Problem::NoLabel("the sign of not-default".into())]
+    );
     let table = broken(Surface::History, &|content| {
         if let Content::Table(table) = content {
             table.columns.pop();

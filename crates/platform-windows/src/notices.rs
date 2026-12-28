@@ -4,7 +4,7 @@
 //! which is part of Viareto's registration as a browser. A press comes to this
 //! process as long as it runs, so the notices go when it ends.
 
-use viareto_ui_model::{Key, Notice, Signal};
+use viareto_ui_model::{Key, Notice, ShellProblem, Signal};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
@@ -60,25 +60,17 @@ fn describe(notice: &Notice) -> String {
 }
 
 /// Why Windows shows no notices, if it says so.
-fn refusal(setting: NotificationSetting) -> Option<&'static str> {
+fn refusal(setting: NotificationSetting) -> Option<ShellProblem> {
     Some(match setting {
-        NotificationSetting::DisabledForApplication => {
-            "Windows does not show the notices of Viareto. You can allow them in Settings, under \
-             System, Notifications."
-        }
-        NotificationSetting::DisabledForUser => {
-            "Windows shows no notices of any app. You can allow them in Settings, under System, \
-             Notifications."
-        }
-        NotificationSetting::DisabledByGroupPolicy => {
-            "The administrator of this computer has turned the notices off."
-        }
+        NotificationSetting::DisabledForApplication => ShellProblem::WindowsNoticesOff,
+        NotificationSetting::DisabledForUser => ShellProblem::WindowsAllNoticesOff,
+        NotificationSetting::DisabledByGroupPolicy => ShellProblem::NoticesByPolicy,
         _ => return None,
     })
 }
 
 /// The way to the notices, when Windows shows them.
-fn notifier() -> Result<std::result::Result<ToastNotifier, String>> {
+fn notifier() -> Result<std::result::Result<ToastNotifier, ShellProblem>> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(APP)?;
     let setting = match notifier.Setting() {
         // Windows has no setting for an app before its first notice.
@@ -86,15 +78,15 @@ fn notifier() -> Result<std::result::Result<ToastNotifier, String>> {
         setting => setting?,
     };
     Ok(match refusal(setting) {
-        Some(why) => Err(why.to_owned()),
+        Some(why) => Err(why),
         None => Ok(notifier),
     })
 }
 
-fn say(result: Result<std::result::Result<(), String>>) {
+fn say(result: Result<std::result::Result<(), ShellProblem>>) {
     report(Signal::Notices(result.unwrap_or_else(|error| {
         eprintln!("viareto: no notices: {error}");
-        Err("Windows does not show the notices of Viareto.".to_owned())
+        Err(ShellProblem::NoWindowsNotices)
     })));
 }
 
@@ -106,7 +98,7 @@ pub fn show(notice: &Notice) {
     say(show_now(notice));
 }
 
-fn show_now(notice: &Notice) -> Result<std::result::Result<(), String>> {
+fn show_now(notice: &Notice) -> Result<std::result::Result<(), ShellProblem>> {
     let notifier = match notifier()? {
         Ok(notifier) => notifier,
         Err(why) => return Ok(Err(why)),
@@ -184,6 +176,7 @@ mod tests {
     #[test]
     fn a_notice_is_described() {
         let notice = Notice {
+            action: "Show".to_owned(),
             key: "a".into(),
             title: "<Firefox> & others".to_owned(),
             text: "First\u{7}\nsecond".to_owned(),

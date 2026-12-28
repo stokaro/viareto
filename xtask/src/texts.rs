@@ -17,15 +17,6 @@ use crate::Result;
 const MESSAGES: &str = "crates/core/messages";
 const ENGLISH: &str = "en";
 
-/// The files whose texts have all moved. The others follow with #256 and #257.
-const MOVED: &[&str] = &[
-    "apps/viareto/src/app/managed.rs",
-    "apps/viareto/src/app/menu.rs",
-    "apps/viareto/src/app/registration.rs",
-    "apps/viareto/src/app/welcome.rs",
-    "apps/viareto/src/app/went.rs",
-];
-
 /// The macros whose texts are for whoever reads the code or a crash.
 const FOR_US: &[&str] = &[
     "assert",
@@ -74,20 +65,13 @@ pub fn check(root: &Path) -> Result<()> {
             .parse()
             .map_err(|error| format!("{file} cannot be read: {error}"))?;
         let mut source = Source {
-            moved: MOVED.contains(&file.as_str()),
+            desktop: file.starts_with("apps/viareto/src/"),
             file: &file,
             english: &english,
             used: &mut used,
             problems: &mut problems,
         };
         source.walk(tokens, false);
-    }
-    for file in MOVED {
-        if !root.join(file).is_file() {
-            problems.push(format!(
-                "{file} is in the list of `xtask texts` and does not exist"
-            ));
-        }
     }
     for (name, message) in &english {
         if !used.contains(name) {
@@ -242,7 +226,7 @@ fn sources(root: &Path) -> Result<Vec<PathBuf>> {
 
 struct Source<'a> {
     file: &'a str,
-    moved: bool,
+    desktop: bool,
     english: &'a Messages,
     used: &'a mut BTreeSet<String>,
     problems: &'a mut Vec<String>,
@@ -289,7 +273,7 @@ impl Source<'_> {
                     }
                 }
                 TokenTree::Group(group) => self.walk(group.stream(), for_us),
-                TokenTree::Literal(literal) if self.moved && !for_us => {
+                TokenTree::Literal(literal) if self.desktop && !for_us => {
                     let Some(text) = string(&literal.to_string()) else {
                         continue;
                     };
@@ -390,23 +374,41 @@ fn string(literal: &str) -> Option<String> {
 /// Whether somebody reads this, and no program: two words, or one that begins
 /// with a capital letter.
 fn is_text(text: &str) -> bool {
-    let is_word = |word: &str| {
-        let word = word.trim_matches(|sign: char| !sign.is_alphanumeric() && sign != '{');
-        word.starts_with('{') || word.chars().filter(|one| one.is_alphabetic()).count() > 1
-    };
-    let words: Vec<&str> = text.split_whitespace().collect();
-    if words.len() > 1 {
-        return words.windows(2).any(|pair| {
-            is_word(pair[0])
-                && is_word(pair[1])
-                && !(pair[0].starts_with('{') && pair[1].starts_with('{'))
-        });
+    // A word can sit next to a placeholder. A template with only
+    // placeholders, such as a pair of numbers, has no words.
+    if text.split_whitespace().nth(1).is_some() {
+        let mut words = 0;
+        let mut literal = false;
+        for word in text.split_whitespace() {
+            if word.starts_with('{') {
+                words += 1;
+                if let Some((_, rest)) = word.rsplit_once('}') {
+                    literal |= rest.chars().any(char::is_alphabetic);
+                }
+            } else if word.chars().any(char::is_alphabetic) {
+                words += 1;
+                literal = true;
+            }
+        }
+        return words > 1 && literal;
+    }
+    // A word between spaces can be a conjunction between list items.
+    let trimmed = text.trim();
+    if text != trimmed && !trimmed.is_empty() && trimmed.chars().all(char::is_lowercase) {
+        return true;
     }
     let word = text.trim_end_matches(['…', '.', '!', '?', ':']);
     let mut letters = word.chars();
-    letters.next().is_some_and(char::is_uppercase)
-        && word.chars().count() > 2
-        && letters.all(char::is_lowercase)
+    if !letters.next().is_some_and(char::is_uppercase) {
+        return false;
+    }
+    // Include two-letter buttons such as OK and No. Long words in capitals
+    // are names such as DISPLAY.
+    match letters.next() {
+        Some(second) if letters.as_str().is_empty() => second.is_alphabetic(),
+        Some(second) => second.is_lowercase() && letters.all(char::is_lowercase),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -419,15 +421,12 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    /// A program with one window that has moved.
+    /// A desktop program with one source file.
     fn program(english: &str, code: &str) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
-        for file in MOVED {
-            write(root.path(), file, "");
-        }
         write(root.path(), "crates/core/src/lib.rs", "");
         write(root.path(), "crates/core/messages/en/a.ftl", english);
-        write(root.path(), MOVED[0], code);
+        write(root.path(), "apps/viareto/src/main.rs", code);
         root
     }
 
@@ -439,6 +438,34 @@ mod tests {
         #[cfg(test)]
         mod tests { fn t() { assert_eq!(a(), "Quit it now"); x("Two words"); } }
     "#;
+
+    #[test]
+    fn new_desktop_files_are_checked_without_a_list() {
+        let root = program(MESSAGES, CODE);
+        for path in [
+            "apps/viareto/src/start.rs",
+            "apps/viareto/src/app/new/dialog.rs",
+        ] {
+            for label in [
+                "A file",
+                "A Shortcut",
+                "{how}Before: {before}",
+                "Find a setting",
+                " or ",
+                "OK",
+                "No",
+            ] {
+                write(
+                    root.path(),
+                    path,
+                    &format!("fn view() {{ show(\"{label}\"); }}"),
+                );
+                let error = check(root.path()).unwrap_err().to_string();
+                assert!(error.contains(path) && error.contains(label), "{error}");
+            }
+            write(root.path(), path, "");
+        }
+    }
 
     #[test]
     fn texts_and_code_that_fit_pass() {
@@ -517,6 +544,7 @@ mod tests {
             "{count} links",
             ", mode {name}",
             "by the rule",
+            "Find a setting",
         ] {
             assert!(is_text(text), "{text}");
         }

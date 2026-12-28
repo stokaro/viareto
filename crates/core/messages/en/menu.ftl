@@ -85,17 +85,22 @@ menu-mode-focus = As long as the Focus is on
 # The times of the modes decide again.
 menu-mode-follow = Follow the Schedule
 
-## What a screen reader says about the icon, and its tooltip. Each part is
-## added to the name "Viareto" when it applies.
+## What a screen reader says about the icon, and its tooltip.
 
-# $mode: the name of the mode in force.
-menu-icon-mode = , mode { $mode }
-# $browser: who gets the links for a while. $time: until when.
-menu-icon-while = , { $browser } until { $time }
-# Another app is the default browser.
-menu-icon-lost = , not the default browser
-# $count (number): links without an answer.
-menu-icon-waiting = { $count ->
+# $app is Viareto. $modes, $temporary and $lost are true or false. $mode is
+# the current mode, $browser receives links until $time and $lost means
+# another app has the links. $count (number) counts the ones still waiting.
+menu-icon = { $app }{ $modes ->
+    [true] , mode { $mode }
+   *[false] { "" }
+    }{ $temporary ->
+    [true] , { $browser } until { $time }
+   *[false] { "" }
+    }{ $lost ->
+    [true] , not the default browser
+   *[false] { "" }
+    }{ $count ->
+    [0] { "" }
     [one] , 1 link is waiting
    *[other] , { $count } links are waiting
 }

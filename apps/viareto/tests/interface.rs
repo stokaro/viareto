@@ -3,7 +3,7 @@
 //! surface.
 
 use viareto_core::catalog::FEATURES;
-use viareto_ui_model::{Content, Screen, Surface, samples};
+use viareto_ui_model::{Content, Control, Screen, Surface, Tone, samples};
 
 /// Where a feature shows up.
 enum Shown {
@@ -396,4 +396,26 @@ fn the_picker_names_the_links_and_the_held_keys() {
     assert!(samples::waiting().note.is_some());
     assert!(picker.held.len() >= 2);
     assert!(picker.actions.len() >= 2);
+}
+
+/// The shell gets the words of the search and of the warning sign.
+#[test]
+fn the_settings_supply_search_words_and_spoken_signs() {
+    let Content::Form(form) = samples::content(Settings) else {
+        panic!("the settings are a form");
+    };
+    let search = form.search.as_ref().unwrap();
+    assert!(!search.label.is_empty() && !search.empty.is_empty());
+    assert_eq!(form.find("boot")[0].row.key.as_str(), "start-at-login");
+    let mut rows = form
+        .pages
+        .iter()
+        .flat_map(|page| &page.sections)
+        .flat_map(|section| &section.rows);
+    let warning = rows.find(|row| row.key.as_str() == "not-default").unwrap();
+    let Control::Note { tone, spoken, .. } = &warning.control else {
+        panic!("the status is a note");
+    };
+    assert_eq!(*tone, Tone::Warning);
+    assert_eq!(spoken.as_deref(), Some("Warning"));
 }

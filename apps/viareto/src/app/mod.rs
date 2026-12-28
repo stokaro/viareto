@@ -31,6 +31,7 @@ mod rules;
 mod script;
 mod services;
 mod several;
+mod shell;
 mod shortcuts;
 #[cfg(test)]
 mod tests;
@@ -59,6 +60,7 @@ use viareto_core::role;
 use viareto_core::route::{Lost, Opened, Question};
 use viareto_core::rules::file::{self, Import};
 use viareto_core::rules::{Rule, move_above, put};
+use viareto_core::say;
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
@@ -83,6 +85,9 @@ use script::{Owner, ScriptEditor};
 use shortcuts::Shortcuts;
 pub use shortcuts::{KeysWish, Said};
 
+/// Reads a label in the current language when a window needs it.
+type Label = fn() -> String;
+
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
 const PRIVACY_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/privacy.md";
@@ -90,7 +95,9 @@ const PRIVACY_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/pr
 const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/scripts.md";
 
 /// The title of an alert when links are still in the history.
-const NOT_CLEARED: &str = "The links were not removed";
+fn not_cleared() -> String {
+    say!("history-not-cleared")
+}
 
 /// The mode is looked at again at least this often while it changes by itself.
 /// A computer that sleeps does not count the time, and the menu says how many
@@ -474,7 +481,7 @@ impl<S: Store> App<S> {
             Signal::CameForward(_) => {}
             Signal::Ending => self.leave(),
             Signal::Claimed(result) if self.gives_back => {
-                self.not_given = result.err();
+                self.not_given = result.err().map(shell::explain);
                 self.gave_back();
             }
             Signal::Claimed(Ok(())) => {
@@ -482,7 +489,7 @@ impl<S: Store> App<S> {
                 self.start(Job::LookAtDefault);
                 self.examine();
             }
-            Signal::Claimed(Err(problem)) => self.not_claimed(problem),
+            Signal::Claimed(Err(problem)) => self.not_claimed(shell::explain(problem)),
             Signal::Shortcut { key, closed_menu } => self.shortcut_pressed(&key, closed_menu),
             Signal::Listening(listened) => self.listening(&listened),
             Signal::HasTray(has_tray) => {
@@ -498,10 +505,10 @@ impl<S: Store> App<S> {
             }
             Signal::Noticed { notice, button } => self.noticed(&notice, button.as_ref()),
             Signal::Notices(result) => {
-                self.no_notices = result.err();
+                self.no_notices = result.err().map(shell::explain);
                 self.draw_options();
             }
-            Signal::Failed(problem) => self.tell(problem),
+            Signal::Failed(problem) => self.tell(shell::explain(problem)),
             // `handle` has taken it apart.
             Signal::WithToken(_, signal) => self.signal(*signal, keys),
         }
@@ -575,7 +582,7 @@ impl<S: Store> App<S> {
             Outcome::FolderSeen { folder, found } => self.folder_seen(folder, found),
             Outcome::FolderUsed(result) => self.folder_used(result),
             Outcome::RulesWritten(Err(problem)) => {
-                self.rules_failed("The rules were not exported", problem);
+                self.rules_failed(say!("rules-not-exported"), problem);
             }
             Outcome::Done(Ok(())) => self.draw_tray(),
             Outcome::Done(Err(problem)) => self.tell(problem),
@@ -591,12 +598,7 @@ impl<S: Store> App<S> {
         crash.told = true;
         // Otherwise the message comes again, which is better than never.
         let _ = crash.write(store);
-        self.tell(
-            "Viareto made a mistake the last time, and may have ended. “Show Report…” on the page \
-             Advanced of the settings has a note about it. It would help to get it with “Send \
-             Feedback”. Nothing is sent by itself."
-                .to_owned(),
-        );
+        self.tell(say!("crash-told"));
     }
 
     fn start(&mut self, job: Job) {
@@ -670,7 +672,7 @@ impl<S: Store> App<S> {
     fn change_now(&mut self, change: impl FnOnce(&mut Settings, SystemTime, &dyn Zone)) {
         let (at, zone) = (self.calendar.now(), &*self.zone);
         if let Err(error) = self.file.update(|settings| change(settings, at, zone)) {
-            self.tell(format!("The settings were not saved: {error}"));
+            self.tell(say!("settings-not-saved", error = error.to_string()));
         }
         self.draw_tray();
         self.draw_windows();
@@ -778,10 +780,10 @@ impl<S: Store> App<S> {
         let dialog = self.front.as_ref().map(|front| {
             Dialog::Alert(match front {
                 Front::Messages => Alert {
-                    title: "Messages from Viareto".to_owned(),
+                    title: say!("messages-title"),
                     text: self.messages.join("\n\n"),
                     tone: Tone::Info,
-                    buttons: vec![Button::new(menu::CLOSE, "OK").role(ButtonRole::Default)],
+                    buttons: vec![Button::new(menu::CLOSE, say!("ok")).role(ButtonRole::Default)],
                 },
                 Front::Links(links) => went::alert(links, self.settings(), self.platform),
             })
@@ -934,7 +936,7 @@ impl<S: Store> App<S> {
             }
         }
         if texts.is_empty() {
-            return self.tell("There is no link in the selected text.".to_owned());
+            return self.tell(say!("service-no-link"));
         }
         self.route(Arrival {
             texts,
@@ -1001,7 +1003,7 @@ impl<S: Store> App<S> {
             }
             // With the window open, the page says it.
             Said::Assigned(Err(why)) if self.options.is_none() => {
-                self.tell(format!("The shortcuts do not work: {why}"));
+                self.tell(say!("shortcuts-broken", why = why));
             }
             _ => {}
         }
@@ -1239,7 +1241,7 @@ impl<S: Store> App<S> {
             }
             options::Wish::ClearHistory => {
                 if let Err(error) = kept::clear(self.file.store()) {
-                    window.fail_with(NOT_CLEARED, error.to_string());
+                    window.fail_with(not_cleared(), error.to_string());
                 }
                 self.forget_choices();
             }
@@ -1335,7 +1337,12 @@ impl<S: Store> App<S> {
         };
         let all = &items.items;
         if let Some(at) = all.iter().position(|other| other.key == *item) {
-            let words = format!("{}, {} of {}", all[at].label, at + 1, all.len());
+            let words = say!(
+                "line-moved",
+                line = &all[at].label,
+                place = at + 1,
+                count = all.len()
+            );
             self.effects.push(Effect::Say(Surface::Settings, words));
         }
     }
@@ -1351,14 +1358,14 @@ impl<S: Store> App<S> {
                     self.draw_options();
                 }
             }
-            Err(problem) => self.rules_failed("The rules were not imported", problem),
+            Err(problem) => self.rules_failed(say!("rules-not-imported"), problem),
         }
     }
 
-    fn rules_failed(&mut self, title: &'static str, problem: String) {
+    fn rules_failed(&mut self, title: String, problem: String) {
         match &mut self.options {
             Some((window, _)) => window.fail_with(title, problem),
-            None => self.tell(format!("{title}: {problem}")),
+            None => self.tell(say!("message-detail", title = title, problem = problem)),
         }
         self.draw_options();
     }
@@ -1657,7 +1664,7 @@ impl<S: Store> App<S> {
         }
         let now = self.calendar.now();
         if let Err(error) = kept::add(self.file.store(), now, opened) {
-            self.tell(format!("The history was not written: {error}"));
+            self.tell(say!("history-not-written", error = error.to_string()));
         }
         self.read_history();
         self.look_for_apps();
@@ -1691,7 +1698,7 @@ impl<S: Store> App<S> {
         if let Some((history, _)) = &mut self.history {
             match kept::read(self.file.store()) {
                 Ok(links) => history.set(links),
-                Err(error) => history.fail("The history cannot be read", error.to_string()),
+                Err(error) => history.fail(say!("history-not-read"), error.to_string()),
             }
         }
     }
@@ -1739,7 +1746,7 @@ impl<S: Store> App<S> {
             return;
         };
         let store = self.file.store();
-        let not_removed = |error: PortError| (NOT_CLEARED, error.to_string());
+        let not_removed = |error: PortError| (not_cleared(), error.to_string());
         let mut result = Ok(());
         match history.used(key, change, self.file.settings(), &self.seen) {
             history::Wish::Nothing => {}
@@ -1754,7 +1761,7 @@ impl<S: Store> App<S> {
                 result = self
                     .file
                     .update(|settings| settings.history.keep = true)
-                    .map_err(|error| (options::NOT_SAVED, error.to_string()));
+                    .map_err(|error| (options::not_saved(), error.to_string()));
             }
             history::Wish::Copy(text) => self.start(Job::Copy(text)),
             history::Wish::Again(links) => self.open_again(&links),
@@ -1847,7 +1854,7 @@ impl<S: Store> App<S> {
         match result {
             Ok(state) => self.seen.at_login = Some(state),
             Err(problem) => {
-                let problem = format!("The system did not change the start at login: {problem}");
+                let problem = say!("login-not-changed", problem = problem);
                 if self.welcome.is_some() {
                     self.welcome_failed = Some(problem);
                 } else if let Some((window, _)) = &mut self.options {
@@ -1877,9 +1884,7 @@ impl<S: Store> App<S> {
             Ok(NextStep::Settings) => self.attempt = Attempt::InSettings,
             Ok(NextStep::Command(command)) => {
                 if !self.has_window() {
-                    self.tell(format!(
-                        "Run this command to make Viareto the default browser: {command}"
-                    ));
+                    self.tell(say!("default-run-command", command = &command));
                 }
                 self.attempt = Attempt::Command(command);
             }
@@ -1931,7 +1936,7 @@ impl<S: Store> App<S> {
                 self.effects.push(Effect::AskForNotices);
             }
         } else if let Some(problem) = unclaimed {
-            self.tell(format!("Viareto is not the default browser: {problem}"));
+            self.tell(say!("default-not-now", problem = problem));
         }
         let has_changed = self.seen.standing != standing;
         self.seen.standing = standing;
@@ -2016,10 +2021,10 @@ impl<S: Store> App<S> {
     }
 
     fn tell_not_given(&mut self, problem: String) {
-        let title = "The links were not given back";
+        let title = say!("give-back-failed");
         match &mut self.options {
             Some((window, _)) => window.fail_with(title, problem),
-            None => self.tell(format!("{title}: {problem}")),
+            None => self.tell(say!("message-detail", title = title, problem = problem)),
         }
     }
 
@@ -2268,7 +2273,11 @@ pub fn source(sender: Sender) -> Source {
                 Confidence::Likely
             },
         }),
-        Sender::Process(_) => Source::Unknown("nobody looked up the process".to_owned()),
+        Sender::Process(_) => Source::Unknown(say!("sender-no-process")),
+        Sender::OtherDevice => Source::Unknown(say!("sender-other-device")),
+        Sender::AirDrop => Source::Unknown(say!("sender-airdrop")),
+        Sender::Program => Source::Unknown(say!("sender-program")),
+        Sender::Unnamed => Source::Unknown(say!("sender-unnamed")),
         Sender::Unknown(why) => Source::Unknown(why),
     }
 }
@@ -2279,7 +2288,7 @@ fn own_arrival(link: &str) -> Arrival {
         texts: vec![link.to_owned()],
         channel: Channel::Click,
         keys: Availability::Available(Keys::NONE),
-        source: Source::Unknown("Viareto itself".to_owned()),
+        source: Source::Unknown(say!("sender-self")),
         force: Force::default(),
         clicked: true,
         held: None,

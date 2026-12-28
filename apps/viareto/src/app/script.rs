@@ -7,6 +7,7 @@
 use viareto_core::feature::Platform;
 use viareto_core::link::Link;
 use viareto_core::request::SourceApp;
+use viareto_core::say;
 use viareto_core::script::Ran;
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Content, Control, Dialog, Form, Key, KeyName,
@@ -165,19 +166,22 @@ impl ScriptEditor {
     // The description.
 
     pub fn describe(&self, platform: Platform) -> (Content, Option<Dialog>) {
-        let page = Page::new("script", "Script", vec![self.script(), self.test(platform)]);
+        let page = Page::new(
+            "script",
+            say!("script"),
+            vec![self.script(), self.test(platform)],
+        );
         let form = Form {
             title: match self.owner {
-                Owner::EveryLink => "Script for Every Link",
-                Owner::Rule => "Script of the Rule",
-            }
-            .to_owned(),
+                Owner::EveryLink => say!("script-title"),
+                Owner::Rule => say!("script-title-rule"),
+            },
             page: page.key.clone(),
             pages: vec![page],
             search: None,
             reveal: self.reveal.clone(),
             buttons: vec![
-                Button::new(CANCEL, "Cancel").role(ButtonRole::Cancel),
+                Button::new(CANCEL, say!("cancel")).role(ButtonRole::Cancel),
                 Button::new(KEEP, self.keep_word()).role(ButtonRole::Default),
             ],
         };
@@ -186,22 +190,22 @@ impl ScriptEditor {
     }
 
     /// The script of a rule is saved with the rule.
-    const fn keep_word(&self) -> &'static str {
+    fn keep_word(&self) -> String {
         match self.owner {
-            Owner::EveryLink => "Save",
-            Owner::Rule => "Use Script",
+            Owner::EveryLink => say!("save"),
+            Owner::Rule => say!("script-use"),
         }
     }
 
     fn script(&self) -> Section {
         let when = match self.owner {
-            Owner::EveryLink => "It runs for every link, before the rules look at it.",
-            Owner::Rule => "It runs after the rule has matched. What it leaves is what opens.",
+            Owner::EveryLink => say!("script-when"),
+            Owner::Rule => say!("script-when-rule"),
         };
         Section::new(vec![
             Row::new(
                 CODE,
-                "Script",
+                say!("script"),
                 Control::Text(TextField {
                     text: self.code.clone(),
                     example: String::new(),
@@ -210,26 +214,27 @@ impl ScriptEditor {
             ),
             Row::new(
                 "help",
-                "Help",
+                say!("help"),
                 Control::Buttons(vec![
-                    Button::new(HELP, "What a Script Can Do").look(ButtonLook::Link),
+                    Button::new(HELP, say!("script-help")).look(ButtonLook::Link),
                 ]),
             ),
         ])
-        .note(format!(
-            "{when} The language is JavaScript.\n\
-             $.url is the link. Change it, for example with $.url.hostname = 'example.org', or \
-             put another link there.\n\
-             $.sourceApp has the id and the name of the app that the link comes from, if Viareto \
-             knows it.\n\
-             console.log() writes a line below."
-        ))
+        .note(
+            [
+                [when, say!("script-language")].join(" "),
+                say!("script-url"),
+                say!("script-source"),
+                say!("script-console"),
+            ]
+            .join("\n"),
+        )
     }
 
     fn test(&self, platform: Platform) -> Section {
         let mut sample = Row::new(
             SAMPLE,
-            "Test link",
+            say!("script-sample"),
             Control::Text(TextField {
                 text: self.sample.clone(),
                 example: "https://example.com/".to_owned(),
@@ -237,7 +242,7 @@ impl ScriptEditor {
             }),
         );
         if self.needs_link && read_link(self.sample.trim()).is_none() {
-            sample = sample.problem("Type a link to run the script on.");
+            sample = sample.problem(say!("script-sample-missing"));
         }
         let held = match platform {
             Platform::Macos => Modifier::Command,
@@ -246,22 +251,22 @@ impl ScriptEditor {
         let has_result = self.result().is_some();
         let run = Row::new(
             "test",
-            "Actions",
+            say!("actions"),
             Control::Buttons(vec![
-                Button::new(RUN, "Run")
+                Button::new(RUN, say!("script-run"))
                     .shortcut(Shortcut::new(&[held], KeyName::Return))
                     .enabled(!self.code.trim().is_empty()),
-                Button::new(COPY, "Copy Result").enabled(has_result),
-                Button::new(OPEN, "Open Result").enabled(has_result),
+                Button::new(COPY, say!("script-copy")).enabled(has_result),
+                Button::new(OPEN, say!("script-open")).enabled(has_result),
             ]),
         );
         let (result, tone) = self.outcome();
         let result = Row::new(
             RESULT,
             if self.is_old {
-                "Earlier result"
+                say!("script-result-old")
             } else {
-                "Result"
+                say!("result")
             },
             Control::Value {
                 text: result,
@@ -272,20 +277,17 @@ impl ScriptEditor {
         let (console, tone) = self.console();
         let console = Row::new(
             CONSOLE,
-            "Console",
+            say!("script-console-title"),
             Control::Value {
                 text: console,
                 tone,
                 code: true,
             },
         );
-        let section = Section::new(vec![sample, run, result, console]).title("Test");
+        let section = Section::new(vec![sample, run, result, console]).title(say!("test"));
         match &self.source {
-            Some(app) => section.note(format!(
-                "In the test the link comes from {}.",
-                short(&app.name, 60)
-            )),
-            None => section.note("In the test no app is known, so $.sourceApp is undefined."),
+            Some(app) => section.note(say!("script-sample-source", app = short(&app.name, 60))),
+            None => section.note(say!("script-sample-no-source")),
         }
     }
 
@@ -296,16 +298,10 @@ impl ScriptEditor {
 
     fn outcome(&self) -> (String, Tone) {
         match self.ran.as_ref().map(|ran| &ran.link) {
-            None => (
-                "Run the script to see the link that it leaves.".to_owned(),
-                Tone::Secondary,
-            ),
+            None => (say!("script-result-none"), Tone::Secondary),
             Some(Ok(link)) => (short(link.as_str(), 2000), Tone::Success),
             Some(Err(problem)) => (
-                format!(
-                    "{} The link stays as it was.",
-                    sentence(&short(problem, 600))
-                ),
+                [sentence(&short(problem, 600)), say!("script-failed")].join(" "),
                 Tone::Error,
             ),
         }
@@ -314,7 +310,7 @@ impl ScriptEditor {
     fn console(&self) -> (String, Tone) {
         let lines = self.ran.as_ref().map_or(&[][..], |ran| &ran.console);
         if lines.is_empty() {
-            return ("No output".to_owned(), Tone::Secondary);
+            return (say!("script-console-none"), Tone::Secondary);
         }
         let mut shown: Vec<String> = lines
             .iter()
@@ -324,7 +320,7 @@ impl ScriptEditor {
             .collect();
         let all: usize = lines.iter().map(|line| line.split('\n').count()).sum();
         if all > MOST_LINES {
-            shown.push(format!("… and {} more lines", all - MOST_LINES));
+            shown.push(say!("script-more-lines", count = all - MOST_LINES));
         }
         (shown.join("\n"), Tone::Plain)
     }
@@ -333,21 +329,25 @@ impl ScriptEditor {
         match open {
             Asking::Unsaved => {
                 let (title, keep, discard) = match self.owner {
-                    Owner::EveryLink => ("Save the changes to the script?", "Save", "Don’t Save"),
-                    Owner::Rule => ("Use the changed script?", "Use Script", "Don’t Use"),
+                    Owner::EveryLink => (say!("script-save"), say!("save"), say!("save-not")),
+                    Owner::Rule => (
+                        say!("script-use-changed"),
+                        say!("script-use"),
+                        say!("script-use-not"),
+                    ),
                 };
                 Dialog::Alert(Alert {
-                    title: title.to_owned(),
-                    text: "Otherwise your changes are lost.".to_owned(),
+                    title,
+                    text: say!("script-lost"),
                     tone: Tone::Warning,
                     buttons: vec![
                         Button::new(KEEP_FIRST, keep).role(ButtonRole::Default),
-                        Button::new(DIALOG_CANCEL, "Cancel").role(ButtonRole::Cancel),
+                        Button::new(DIALOG_CANCEL, say!("cancel")).role(ButtonRole::Cancel),
                         Button::new(DISCARD, discard).role(ButtonRole::Destructive),
                     ],
                 })
             }
-            Asking::Failed(problem) => failure("The script was not saved", problem),
+            Asking::Failed(problem) => failure(say!("script-not-saved"), problem),
         }
     }
 

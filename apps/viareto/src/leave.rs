@@ -12,6 +12,7 @@ use viareto_core::ports::{
     Startup as _, Store as _,
 };
 use viareto_core::role;
+use viareto_core::say;
 use viareto_core::settings::SettingsFile;
 use viareto_platform_windows as shell;
 use viareto_system::store::FileStore;
@@ -22,21 +23,21 @@ use crate::{program, report};
 
 /// How long the running application may take to end.
 const LIMIT: Duration = Duration::from_secs(10);
-const STAYS: &str = "the running Viareto does not end";
 const DELETE: &str = "delete";
 const KEEP: &str = "keep";
 
 fn question(links: &str) -> Alert {
     Alert {
-        title: "Delete your settings too?".to_owned(),
-        text: format!(
-            "Viareto is being removed.{links} Your settings, rules and history can stay for a \
-             later installation."
-        ),
+        title: say!("leave-title"),
+        text: [say!("leave-going").as_str(), links, &say!("leave-keep")]
+            .into_iter()
+            .filter(|sentence| !sentence.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
         tone: Tone::Plain,
         buttons: vec![
-            Button::new(KEEP, "Keep Settings").role(ButtonRole::Default),
-            Button::new(DELETE, "Delete Everything").role(ButtonRole::Destructive),
+            Button::new(KEEP, say!("leave-settings")).role(ButtonRole::Default),
+            Button::new(DELETE, say!("delete-everything")).role(ButtonRole::Destructive),
         ],
     }
 }
@@ -57,13 +58,13 @@ fn links() -> Result<String, PortError> {
     let (file, _) = SettingsFile::open(FileStore::standard()?);
     let primary = file.settings().primary.as_ref();
     let names = role::names(&roles.successors(primary, &browsers), &browsers);
-    let before = match names.join(" and ") {
-        names if names.is_empty() => String::new(),
-        names => format!(" Before Viareto it was {names}."),
-    };
-    Ok(format!(
-        " Windows asks at the next link which browser to use.{before}"
-    ))
+    Ok(match names.as_slice() {
+        [] => say!("leave-windows"),
+        names => say!(
+            "leave-windows-before",
+            browsers = names.join(&say!("list-and"))
+        ),
+    })
 }
 
 /// Without this a later installation would take the removal for a loss.
@@ -92,7 +93,7 @@ pub fn make_room() -> ExitCode {
     if shell::end_running(program(), LIMIT) {
         return ExitCode::SUCCESS;
     }
-    report(&[STAYS.to_owned()]);
+    report(&[say!("start-stays")]);
     ExitCode::FAILURE
 }
 
@@ -101,7 +102,7 @@ pub fn leave(settings: &str) -> ExitCode {
     let mut problems = Vec::new();
     // It would write its files once more while it ends.
     if !shell::end_running(program(), LIMIT) {
-        problems.push(STAYS.to_owned());
+        problems.push(say!("start-stays"));
     }
     if let Err(error) = not_at_login() {
         problems.push(error.to_string());

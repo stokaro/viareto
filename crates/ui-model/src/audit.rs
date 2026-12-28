@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::{
     Accepts, Button, ButtonRole, Choice, Content, Control, Dialog, Entry, Frame, Key, Picker, Row,
-    Section, Table,
+    Section, Table, Tone,
 };
 
 /// What is wrong with a description. Each one is a mistake of the program,
@@ -248,6 +248,16 @@ impl Audit {
                     self.known(&row.key, chosen, |key| {
                         options.iter().any(|option| option.key == *key)
                     });
+                }
+                Control::Note {
+                    tone: Tone::Success | Tone::Warning | Tone::Error,
+                    spoken,
+                    ..
+                } => {
+                    self.label(
+                        spoken.as_deref().unwrap_or_default(),
+                        format!("the sign of {}", row.key),
+                    );
                 }
                 Control::Shortcut(recorder) => {
                     for text in [&recorder.empty, &recorder.waiting, &recorder.clear] {

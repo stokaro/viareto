@@ -706,6 +706,7 @@ mod windows {
 
         // A note keeps its words, and its button has all of them.
         let note = Control::Note {
+            spoken: Some("Warning".into()),
             tone: Tone::Warning,
             text: "Do it now.".into(),
             buttons: vec![Button::new("do", "Do It")],
@@ -800,6 +801,7 @@ mod windows {
         assert_eq!(bench.changes(), [typed("abcd")]);
         // A row that comes does not take the focus or the cursor away.
         let note = Control::Note {
+            spoken: Some("Problem".into()),
             tone: Tone::Error,
             text: "This is wrong.".into(),
             buttons: Vec::new(),

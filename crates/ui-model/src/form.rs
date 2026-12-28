@@ -105,6 +105,8 @@ pub enum Control {
     /// Information or a warning. The label is its first line.
     Note {
         tone: Tone,
+        /// What a screen reader says for the sign. None if the text says it all.
+        spoken: Option<String>,
         text: String,
         buttons: Vec<Button>,
     },
@@ -332,8 +334,14 @@ impl Row {
         self
     }
 
-    pub fn words(mut self, words: &[&str]) -> Row {
-        self.words = words.iter().map(|&word| word.to_owned()).collect();
+    /// Other words for the search, one list in the language of the row.
+    pub fn words(mut self, words: &str) -> Row {
+        self.words = words
+            .split(',')
+            .map(str::trim)
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect();
         self
     }
 
@@ -421,6 +429,7 @@ mod tests {
     #[test]
     fn a_note_keeps_its_words_when_something_is_wrong() {
         let note = Control::Note {
+            spoken: Some("Warning".into()),
             tone: Tone::Warning,
             text: "It is not the default.".into(),
             buttons: Vec::new(),
@@ -437,6 +446,7 @@ mod tests {
     fn a_row_is_found_by_its_label_first_and_by_other_words() {
         let switch = |key: &str, label: &str| Row::new(key, label, Control::Switch(false));
         let note = Control::Note {
+            spoken: None,
             tone: Tone::Plain,
             text: String::new(),
             buttons: Vec::new(),
@@ -451,7 +461,7 @@ mod tests {
                     vec![
                         Section::new(vec![
                             Row::new("note", "Show the Icon", note),
-                            switch("icon", "Show the icon").words(&["tray", "Menu bar"]),
+                            switch("icon", "Show the icon").words("tray, Menu bar"),
                         ]),
                         Section::new(vec![switch("on", "Mark it")]).title("Tray"),
                     ],

@@ -59,7 +59,8 @@ pub use picker::{
 pub use place::{Area, Opening, Point};
 pub use screen::{Action, Change, Event, Frame, Refused, Screen, Serial};
 pub use shell::{
-    Arrived, Extent, Listened, Notice, Origin, Piece, Selected, Sender, Shell, Signal, Taken,
+    Arrived, Extent, Listened, Notice, Origin, Piece, Selected, Sender, Shell, ShellProblem,
+    Signal, Taken,
 };
 pub use table::{Cell, Column, Group, Record, Room, Table};
 

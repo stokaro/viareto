@@ -127,3 +127,6 @@ default-lost = Viareto is no longer the default browser
 default-make = Make Default…
 # Viareto stays silent when this happens again.
 default-do-not-warn = Do Not Warn Me
+
+# Label of the action on the notice itself, when the desktop has one.
+notice-show = Show

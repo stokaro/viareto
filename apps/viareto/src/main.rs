@@ -32,7 +32,7 @@ use viareto_core::ports::{BUS_SWITCH, SHARE_SWITCH};
 #[cfg(windows)]
 use viareto_core::ports::{LEAVE_SWITCH, UPDATE_SWITCH};
 use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
-use viareto_core::{PRODUCT_NAME, VERSION};
+use viareto_core::{PRODUCT_NAME, VERSION, say};
 
 /// The path of this program, as it was at the start. While a package replaces
 /// the file, Linux calls the running program "viareto (deleted)".
@@ -43,7 +43,8 @@ fn program() -> &'static Path {
 
 fn report(messages: &[String]) {
     for message in messages {
-        eprintln!("viareto: {message}");
+        const PREFIX: &str = "viareto:";
+        eprintln!("{PREFIX} {message}");
     }
 }
 
@@ -110,19 +111,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some((first, _)) if first == "--help" || first == "-h" => {
-            println!(
-                "{PRODUCT_NAME} {VERSION}\n\n\
-                 Usage: viareto [LINK...]\n\n\
-                 Opens each link where the rules say. Without a link it starts the \
-                 application, or shows the settings of the one that runs.\n\n\
-                 The settings and the rules on the command line:\n  \
-                 viareto-cli features    what is planned and built on each platform\n  \
-                 viareto-cli --help      every command"
-            );
+            println!("{PRODUCT_NAME} {VERSION}\n\n{}", say!("start-help"));
             ExitCode::SUCCESS
         }
         Some((first, _)) => {
-            report(&[format!("{first} is no link; see viareto --help")]);
+            report(&[say!("start-argument", argument = first)]);
             ExitCode::FAILURE
         }
     }

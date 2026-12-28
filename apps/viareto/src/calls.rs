@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 
+use viareto_core::say;
 use viareto_system::handover::{Answer, Call};
 
 const PROGRAM: &str = "viareto-cli";
@@ -38,15 +39,18 @@ pub fn answer(call: Call) -> Answer {
         problem,
     };
     if !is_known(&call.command) {
-        return failed(format!(
-            "{} is no command for an action",
-            call.command.join(" ")
-        ));
+        return failed(say!("action-unknown", command = call.command.join(" ")));
     }
     let program = env::current_exe().map(|own| own.with_file_name(PROGRAM));
     program
         .and_then(|program| run(&program, call))
-        .unwrap_or_else(|error| failed(format!("{PROGRAM} does not start: {error}")))
+        .unwrap_or_else(|error| {
+            failed(say!(
+                "action-failed",
+                program = PROGRAM,
+                error = error.to_string()
+            ))
+        })
 }
 
 /// The name of a command is what stands before the first option.

@@ -584,6 +584,7 @@ mod linux {
                 "note",
                 "Wrong",
                 Control::Note {
+                    spoken: Some("Problem".into()),
                     tone: Tone::Error,
                     text: "This is wrong.".into(),
                     buttons: Vec::new(),
@@ -2218,6 +2219,7 @@ mod linux {
     fn the_notices_go_with_the_application(bench: &mut Bench) {
         let service = Service::start();
         LinuxShell.notify(&Notice {
+            action: "Show".to_owned(),
             key: "a".into(),
             title: "Another browser".to_owned(),
             text: "Firefox".to_owned(),
@@ -2617,6 +2619,7 @@ mod linux {
 
     fn a_notice_is_shown_and_answered(bench: &mut Bench) {
         let notice = |key: &str, text: &str| Notice {
+            action: "Show This".to_owned(),
             key: key.into(),
             title: "Another browser".to_owned(),
             text: text.to_owned(),
@@ -2639,7 +2642,10 @@ mod linux {
         let first = service.notices.borrow()[0].clone();
         assert_eq!(first.title, "Another browser");
         assert_eq!(first.text, "Firefox &amp; &lt;others&gt;");
-        assert_eq!(first.actions, ["default", "Show", "back", "Get Them Back"]);
+        assert_eq!(
+            first.actions,
+            ["default", "Show This", "back", "Get Them Back"]
+        );
         assert_eq!(first.entry.as_deref(), Some("com.stokaro.viareto"));
         assert_eq!((first.old, last.old), (0, 0));
         assert_eq!(*service.closed.borrow(), [1]);

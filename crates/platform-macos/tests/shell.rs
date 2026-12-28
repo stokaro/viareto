@@ -1387,7 +1387,7 @@ mod mac {
         };
         assert_eq!(arrived.links, [link]);
         assert_eq!(arrived.origin, Origin::Handoff);
-        assert!(matches!(arrived.sender, Sender::Unknown(_)));
+        assert_eq!(arrived.sender, Sender::OtherDevice);
 
         assert!(!bench.probe.hand_over(PAGE, None));
         assert!(!bench.probe.hand_over("com.example.writing", Some(link)));
@@ -1414,7 +1414,7 @@ mod mac {
             ("twice".into(), free.clone()),
             ("missing".into(), missing.clone()),
         ]);
-        let why = Taken::Otherwise("macOS has no number for the key".into());
+        let why = Taken::NoKeyCode;
         assert_eq!(
             heard(bench),
             listening(&[
