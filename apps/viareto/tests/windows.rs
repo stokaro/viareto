@@ -294,6 +294,20 @@ mod mac {
         system
     }
 
+    fn both_condition_numbers_fit(bench: &mut Bench) {
+        bench.restart(|_| {});
+        for (name, frame) in super::translated() {
+            if frame.surface == EDITOR {
+                MacShell.show(&frame);
+                bench.probe.wait(Duration::from_millis(100));
+                bench.probe.show_scroller(EDITOR, "matchers");
+                bench.probe.wait(Duration::from_millis(100));
+                assert_eq!(bench.probe.full_names(EDITOR, "matchers"), 2, "{name}");
+                MacShell.hide(EDITOR);
+            }
+        }
+    }
+
     fn a_click_in_the_window_changes_the_settings(bench: &mut Bench) {
         bench.restart(|_| {});
         bench.open();
@@ -1853,6 +1867,7 @@ mod mac {
                 "a_click_in_the_window_changes_the_settings",
                 a_click_in_the_window_changes_the_settings as fn(&mut Bench),
             ),
+            ("both_condition_numbers_fit", both_condition_numbers_fit),
             (
                 "a_loss_is_told_and_the_links_go_back",
                 a_loss_is_told_and_the_links_go_back,
