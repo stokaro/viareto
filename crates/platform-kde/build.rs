@@ -10,10 +10,18 @@ fn main() {
         "qml/Main.qml",
         "qml/Preferences.qml",
         "qml/Field.qml",
+        "qml/Sections.qml",
+        "qml/Question.qml",
+        "qml/Applications.qml",
+        "qml/FilePanel.qml",
+        "qml/LineItems.qml",
+        "qml/ContextMenu.qml",
+        "qml/Recorder.qml",
         "qml/ActionButton.qml",
     ]);
     let builder = CxxQtBuilder::new_qml_module(module)
         .qt_module("Gui")
+        .qt_module("Network")
         .qt_module("Widgets")
         .qt_module("Quick")
         .qt_module("Qml")

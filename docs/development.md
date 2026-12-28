@@ -119,7 +119,9 @@ The test starts the [Kirigami shell](../crates/platform-kde) on a display reserv
 VIARETO_TEST_SCREEN=1 VIARETO_TEST_PLASMA=1 cargo test --locked -p viareto-platform-kde --all-features
 ```
 
-The test clicks a switch in General, redraws it from a new frame, changes the language with the keyboard and presses a button in each window. It checks every answer against the screen. The default browser and the settings of the machine stay as they were. Without a test desktop, the tests of the model still run. `cargo xtask gui-capture` runs the window test in both appearances on Plasma.
+The test clicks a switch in General, redraws it from a new frame, changes the language with the keyboard and visits every page. It tries search, time entry, a shortcut, a range selection, a drag, a menu, both editors, an alert, sheets and the choices for waiting links. It checks every answer against the screen.
+
+The [picture script](../xtask/src/package/capture.sh) also sets `VIARETO_TEST_KDE_DIALOGS=1` in its disposable home on Plasma. That test needs the in-process KDE chooser, a Documents folder and the sample desktop entry that the script writes. It accepts a name without writing the file, cancels the folder chooser and finds the sample application. It cannot drive a chooser that a portal opens in another process. The default browser and the settings of the machine stay as they were. Without a test desktop, the tests of the model still run. `cargo xtask gui-capture` runs the window test in both appearances on Plasma.
 
 ### Trying the Windows windows
 

@@ -59,7 +59,7 @@ mod on {
         let tested = tester.join().expect("the test thread");
         result?;
         tested?;
-        println!("test controls_in_general_and_welcome ... ok");
+        println!("test controls_in_settings_editors_and_welcome ... ok");
         Ok(())
     }
 
@@ -105,7 +105,7 @@ mod on {
             "become-default",
             Change::Pressed(Vec::new()),
         );
-        PlasmaShell.hide(SETTINGS);
+        exercise_forms(receiver, &mut settings, &shots);
 
         let welcome = Screen::new(WELCOME, samples::content(WELCOME)).unwrap();
         PlasmaShell.show(welcome.frame());
@@ -118,21 +118,380 @@ mod on {
         PlasmaShell.hide(WELCOME);
     }
 
+    type Pictures = Option<(PathBuf, String)>;
+
+    fn take(shots: &Pictures, surface: Surface, part: &str) {
+        if let Some((folder, look)) = shots {
+            picture(folder.join(samples::picture(surface, "linux-kde-qt", part, look)));
+        }
+    }
+
+    fn form(screen: &Screen) -> viareto_ui_model::Form {
+        let Content::Form(form) = &screen.frame().content else {
+            unreachable!()
+        };
+        form.clone()
+    }
+
+    fn exercise_forms(receiver: &Receiver<Signal>, settings: &mut Screen, shots: &Pictures) {
+        for (page, key) in [
+            ("browsers", "primary"),
+            ("picker", "names"),
+            ("links", "unwrap"),
+            ("apps", "app/meetings"),
+            ("rules", "rule/wiki/on"),
+            ("modes", "mode"),
+            ("shortcuts", "key-menu"),
+            ("diagnostics", "check-again"),
+            ("advanced", "keep-history"),
+        ] {
+            use_control(SETTINGS, page, Operation::Click);
+            expect(receiver, settings, page, Change::Pressed(Vec::new()));
+            let mut view = form(settings);
+            view.page = page.into();
+            PlasmaShell.show(settings.update(Content::Form(view), None).unwrap());
+            use_control(SETTINGS, key, Operation::Visible);
+            take(shots, SETTINGS, page);
+            if page == "modes" {
+                let mode = samples::dialogs().remove(6).1;
+                PlasmaShell.show(
+                    settings
+                        .update(settings.frame().content.clone(), Some(mode))
+                        .unwrap(),
+                );
+                let time = "mode-period/0/from";
+                use_control(SETTINGS, time, Operation::Visible);
+                take(shots, SETTINGS, "mode");
+                use_control(SETTINGS, time, Operation::Up);
+                expect(
+                    receiver,
+                    settings,
+                    time,
+                    Change::Timed(viareto_ui_model::Time { hour: 9, minute: 1 }),
+                );
+                use_control(SETTINGS, "mode-save", Operation::Click);
+                expect(receiver, settings, "mode-save", Change::Pressed(Vec::new()));
+                PlasmaShell.show(
+                    settings
+                        .update(settings.frame().content.clone(), None)
+                        .unwrap(),
+                );
+            }
+            if page == "shortcuts" {
+                use_control(SETTINGS, "key-menu", Operation::Record);
+                expect(
+                    receiver,
+                    settings,
+                    "key-menu",
+                    Change::Recorded(Some(viareto_ui_model::Shortcut::new(
+                        &[
+                            viareto_ui_model::Modifier::Control,
+                            viareto_ui_model::Modifier::Alt,
+                        ],
+                        viareto_ui_model::KeyName::Place("KeyO"),
+                    ))),
+                );
+            }
+            if page == "rules" {
+                use_control(SETTINGS, key, Operation::Click);
+                expect(receiver, settings, key, Change::Switched(false));
+                use_control(SETTINGS, "rule/wiki/menu", Operation::Click);
+                use_control(SETTINGS, "rule/wiki/edit", Operation::Click);
+                expect(
+                    receiver,
+                    settings,
+                    "rule/wiki/edit",
+                    Change::Pressed(Vec::new()),
+                );
+                use_control(SETTINGS, "rule-list", Operation::Extend);
+                expect(
+                    receiver,
+                    settings,
+                    "rule-list",
+                    Change::Selected(vec!["rule/wiki".into(), "rule/later".into()]),
+                );
+                // Only a new frame can change the selection. The following
+                // commands still refer to the first rule.
+                use_control(SETTINGS, "rule-list", Operation::Open);
+                expect(
+                    receiver,
+                    settings,
+                    "rule-list",
+                    Change::Opened("rule/wiki".into()),
+                );
+                use_control(SETTINGS, "rule-list", Operation::Delete);
+                expect(
+                    receiver,
+                    settings,
+                    "rule-list",
+                    Change::Removed(vec!["rule/wiki".into()]),
+                );
+                use_control(SETTINGS, "rule/wiki/handle", Operation::DragToEnd);
+                expect(
+                    receiver,
+                    settings,
+                    "rule-list",
+                    Change::Moved {
+                        item: "rule/wiki".into(),
+                        before: None,
+                    },
+                );
+                use_control(SETTINGS, "rule-list/down", Operation::Click);
+                expect(
+                    receiver,
+                    settings,
+                    "rule-list",
+                    Change::Moved {
+                        item: "rule/wiki".into(),
+                        before: Some("rule/start".into()),
+                    },
+                );
+            }
+        }
+        find(receiver, SETTINGS, "settingsSearch", Operation::Find);
+        expect(receiver, settings, "browsers", Change::Pressed(Vec::new()));
+        let mut next = form(settings);
+        next.page = "browsers".into();
+        PlasmaShell.show(settings.update(Content::Form(next), None).unwrap());
+        use_control(SETTINGS, "primary", Operation::Focus);
+        let dialog = samples::dialogs().remove(0).1;
+        let next = settings
+            .update(settings.frame().content.clone(), Some(dialog))
+            .unwrap();
+        PlasmaShell.show(next);
+        use_control(SETTINGS, "confirm", Operation::Visible);
+        take(shots, SETTINGS, "alert");
+        use_control(SETTINGS, "cancel", Operation::Click);
+        expect(receiver, settings, "cancel", Change::Pressed(Vec::new()));
+        // A portal chooser lives in another process. Exercise the
+        // in-process KDE chooser only on a desktop set up for it.
+        if env::var_os("VIARETO_TEST_KDE_DIALOGS").is_some() {
+            for (index, title, action) in [
+                (2, "Export Rules", Operation::SaveFile),
+                (7, "Choose a Folder", Operation::CancelFolder),
+            ] {
+                PlasmaShell.show(
+                    settings
+                        .update(settings.frame().content.clone(), None)
+                        .unwrap(),
+                );
+                let dialog = samples::dialogs().remove(index).1;
+                PlasmaShell.show(
+                    settings
+                        .update(settings.frame().content.clone(), Some(dialog))
+                        .unwrap(),
+                );
+                use_control(SETTINGS, title, Operation::PanelVisible);
+                take(shots, SETTINGS, if index == 2 { "save" } else { "folder" });
+                use_control(SETTINGS, title, action);
+                let Signal::Used(event) = receiver.recv_timeout(WAIT).unwrap() else {
+                    panic!("no file dialog result")
+                };
+                assert_eq!(settings.check(&event), Ok(()));
+                if index == 2 {
+                    let Action::Used(key, Change::Files(paths)) = event.action else {
+                        panic!("unexpected {:?}", event.action)
+                    };
+                    assert_eq!(key.as_str(), "rules-file");
+                    assert_eq!(paths.len(), 1);
+                    assert!(paths[0].is_absolute() && paths[0].ends_with("Rules.viareto-rules"));
+                } else {
+                    assert_eq!(event.action, Action::Dismissed);
+                }
+            }
+        }
+        PlasmaShell.hide(SETTINGS);
+
+        let editor = Surface::RuleEditor;
+        let mut screen = Screen::new(editor, samples::content(editor)).unwrap();
+        PlasmaShell.show(screen.frame());
+        use_control(editor, "name", Operation::Visible);
+        take(shots, editor, "");
+        // Keyboard focus alone must never re-submit the old name.
+        let original = form(&screen);
+        let mut renamed = original.clone();
+        let Control::Text(name) = &mut renamed.pages[0].sections[0].rows[0].control else {
+            unreachable!()
+        };
+        name.text = "Research wiki".into();
+        use_control(editor, "name", Operation::Click);
+        use_control(editor, "name", Operation::Focus);
+        PlasmaShell.show(screen.update(Content::Form(renamed), None).unwrap());
+        use_control(editor, "name", Operation::NewName);
+        assert!(receiver.try_recv().is_err());
+        PlasmaShell.show(
+            screen
+                .update(Content::Form(original.clone()), None)
+                .unwrap(),
+        );
+        use_control(editor, "name", Operation::TypeZ);
+        expect(
+            receiver,
+            &screen,
+            "name",
+            Change::Typed("Work wikiz".into()),
+        );
+
+        // An older answer must not take back the last character or move
+        // the cursor. The application receives it on the new frame too.
+        let mut old = form(&screen);
+        old.pages[0].sections[0].rows[0].help = Some("Name of this rule".into());
+        PlasmaShell.show(screen.update(Content::Form(old), None).unwrap());
+        expect(
+            receiver,
+            &screen,
+            "name",
+            Change::Typed("Work wikiz".into()),
+        );
+        use_control(editor, "name", Operation::HasCursor);
+
+        let mut answer = form(&screen);
+        let Control::Text(name) = &mut answer.pages[0].sections[0].rows[0].control else {
+            unreachable!()
+        };
+        // Acknowledgment and a later replacement are independent of focus.
+        name.text = "Work wikiz".into();
+        PlasmaShell.show(screen.update(Content::Form(answer.clone()), None).unwrap());
+        use_control(editor, "name", Operation::HasCursor);
+        PlasmaShell.show(screen.update(Content::Form(original), None).unwrap());
+        use_control(editor, "name", Operation::OriginalName);
+        assert!(receiver.try_recv().is_err());
+
+        // A replay must not detach the edited field from later frames.
+        use_control(editor, "name", Operation::LeaveField);
+        let Control::Text(name) = &mut answer.pages[0].sections[0].rows[0].control else {
+            unreachable!()
+        };
+        name.text = "Research wiki".into();
+        PlasmaShell.show(screen.update(Content::Form(answer.clone()), None).unwrap());
+        use_control(editor, "name", Operation::NewName);
+        answer.reveal = Some(viareto_ui_model::Reveal {
+            rows: vec!["matchers".into()],
+            turn: 1,
+        });
+        PlasmaShell.show(screen.update(Content::Form(answer), None).unwrap());
+        use_control(editor, "matcher/0/value", Operation::Visible);
+        take(shots, editor, "conditions");
+        use_control(editor, "matcher/0/value", Operation::TypeZ);
+        expect(
+            receiver,
+            &screen,
+            "matcher/0/value",
+            Change::Typed("wiki.example, docs.examplez".into()),
+        );
+
+        let dialog = samples::dialogs().remove(4).1;
+        PlasmaShell.show(
+            screen
+                .update(screen.frame().content.clone(), Some(dialog))
+                .unwrap(),
+        );
+        use_control(editor, "identity", Operation::Visible);
+        take(shots, editor, "identity");
+        use_control(editor, "identity", Operation::TypeZ);
+        expect(receiver, &screen, "identity", Change::Typed("z".into()));
+        use_control(editor, "identity-cancel", Operation::Click);
+        expect(
+            receiver,
+            &screen,
+            "identity-cancel",
+            Change::Pressed(Vec::new()),
+        );
+        if env::var_os("VIARETO_TEST_KDE_DIALOGS").is_some() {
+            PlasmaShell.show(screen.update(screen.frame().content.clone(), None).unwrap());
+            let dialog = samples::dialogs().remove(3).1;
+            PlasmaShell.show(
+                screen
+                    .update(screen.frame().content.clone(), Some(dialog))
+                    .unwrap(),
+            );
+            use_control(editor, "appSearch", Operation::Visible);
+            take(shots, editor, "apps");
+            find(receiver, editor, "appSearch", Operation::ChooseApp);
+            let Signal::Used(event) = receiver.recv_timeout(WAIT).unwrap() else {
+                panic!("no app result")
+            };
+            assert_eq!(screen.check(&event), Ok(()));
+            let Action::Used(key, Change::Files(paths)) = event.action else {
+                panic!("unexpected {:?}", event.action)
+            };
+            assert_eq!(key.as_str(), "app-file");
+            assert_eq!(paths.len(), 1);
+            assert!(
+                paths[0].is_absolute() && paths[0].ends_with("viareto-example.desktop"),
+                "{paths:?}"
+            );
+        }
+        PlasmaShell.hide(editor);
+
+        let script = Surface::ScriptEditor;
+        let screen = Screen::new(script, samples::content(script)).unwrap();
+        PlasmaShell.show(screen.frame());
+        use_control(script, "code", Operation::Visible);
+        take(shots, script, "");
+        use_control(script, "code", Operation::TypeZ);
+        expect(
+            receiver,
+            &screen,
+            "code",
+            Change::Typed("url.host = 'mirror.example';\nconsole.log(url.href);z".into()),
+        );
+        PlasmaShell.hide(script);
+
+        let each = Surface::Waiting;
+        let screen = Screen::new(each, samples::content(each)).unwrap();
+        PlasmaShell.show(screen.frame());
+        use_control(each, "link/2", Operation::Visible);
+        take(shots, each, "");
+        use_control(each, "link/2", Operation::LastChoice);
+        expect(
+            receiver,
+            &screen,
+            "link/2",
+            Change::Chosen("discard".into()),
+        );
+        PlasmaShell.hide(each);
+    }
+
+    // Typing narrows the list. Only Return or a click chooses the result.
+    fn find(receiver: &Receiver<Signal>, surface: Surface, key: &str, operation: Operation) {
+        use_control(surface, key, operation);
+        use_control(surface, key, Operation::HasCursor);
+        assert!(
+            matches!(
+                receiver.recv_timeout(Duration::from_millis(850)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ),
+            "{key} accepted a result while the user was still typing"
+        );
+        use_control(surface, key, Operation::Open);
+    }
+
     fn expect(receiver: &Receiver<Signal>, screen: &Screen, key: &str, change: Change) {
-        let signal = receiver
-            .recv_timeout(WAIT)
-            .expect("a control sent no event");
+        let signal = receiver.recv_timeout(WAIT).unwrap_or_else(|error| {
+            panic!(
+                "no event from {key} on {:?}: {error}",
+                screen.frame().surface
+            )
+        });
         let Signal::Used(event) = signal else {
             panic!("unexpected signal {signal:?}")
         };
-        assert_eq!(screen.check(&event), Ok(()));
+        assert_eq!(
+            screen.check(&event),
+            Ok(()),
+            "{event:?} while expecting {key}"
+        );
         assert_eq!(event.action, Action::Used(key.into(), change));
     }
 
     fn use_control(surface: Surface, key: &str, operation: Operation) {
         let deadline = Instant::now() + WAIT;
         while !probe::control(surface, key, operation) {
-            assert!(Instant::now() < deadline, "no {key} in {surface:?}");
+            assert!(
+                Instant::now() < deadline,
+                "could not use {key} in {surface:?} for {operation:?}"
+            );
             thread::sleep(Duration::from_millis(40));
         }
     }

@@ -30,6 +30,7 @@ mod audit;
 mod base;
 mod dialog;
 mod form;
+pub mod linux_keys;
 mod menu;
 mod part;
 mod picker;
