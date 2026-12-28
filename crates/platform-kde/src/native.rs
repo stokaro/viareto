@@ -49,6 +49,9 @@ mod ffi {
         fn find(self: &Controller, ticket: &QString, term: &QString) -> QString;
 
         #[qinvokable]
+        fn navigate(self: &Controller, ticket: &QString, input: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "localFile"]
         fn local_file(self: &Controller, url: &QString) -> QString;
 
@@ -99,6 +102,12 @@ impl ffi::Controller {
     fn find(&self, ticket: &QString, term: &QString) -> QString {
         let found = VIEWS.with_borrow(|views| views.find(&ticket.to_string(), &term.to_string()));
         QString::from(&serde_json::Value::Array(found).to_string())
+    }
+
+    fn navigate(&self, ticket: &QString, input: &QString) -> QString {
+        let reply =
+            VIEWS.with_borrow_mut(|views| views.navigate(&ticket.to_string(), &input.to_string()));
+        QString::from(&reply.unwrap_or_default().to_string())
     }
 
     fn respond(&self, answer: &QString) {
@@ -209,6 +218,15 @@ pub mod probe {
         StartTyping = 31,
         Widen = 32,
         Wider = 33,
+        Keys = 35,
+        Marked = 36,
+        Unmarked = 37,
+        HasText = 38,
+        RepeatDigit = 39,
+        PopupEscape = 40,
+        HoldShift = 41,
+        ReleaseShift = 42,
+        Hover = 43,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {

@@ -12,6 +12,7 @@ use viareto_ui_model::{
 };
 
 use crate::keys;
+use crate::picker::Panel;
 
 #[derive(Default)]
 pub(crate) struct Views {
@@ -24,15 +25,23 @@ struct Shown {
     ticket: String,
     serial: Serial,
     search: Option<Form>,
+    panel: Option<Box<Panel>>,
 }
 
 impl Views {
     pub(crate) fn draw(&mut self, frame: &Frame) -> Option<Value> {
-        self.hide(frame.surface);
+        let old = self.shown.remove(&frame.surface);
+        let mut panel = None;
         let (mut data, search) = match &frame.content {
             Content::Form(form) => (page(form)?, form.search.as_ref().map(|_| form.clone())),
             Content::Table(list) => (table(list), None),
-            Content::Tray(_) | Content::Picker(_) => return None,
+            Content::Picker(description) => {
+                let previous = old.as_ref().and_then(|shown| shown.panel.as_deref());
+                let (next, data) = Panel::draw(description, previous);
+                panel = Some(Box::new(next));
+                (data, None)
+            }
+            Content::Tray(_) => return None,
         };
         self.next += 1;
         let ticket = self.next.to_string();
@@ -46,6 +55,7 @@ impl Views {
                 ticket,
                 serial: frame.serial,
                 search,
+                panel,
             },
         );
         Some(data)
@@ -60,6 +70,15 @@ impl Views {
             .iter()
             .find(|(_, shown)| shown.ticket == ticket)
             .map(|(key, shown)| (*key, shown))
+    }
+
+    pub(crate) fn navigate(&mut self, ticket: &str, input: &str) -> Option<Value> {
+        let view = self.shown.get_mut(&Surface::Picker)?;
+        if view.ticket != ticket {
+            return None;
+        }
+        let panel = view.panel.as_mut()?;
+        Some(panel.input(&serde_json::from_str(input).ok()?))
     }
 
     pub(crate) fn find(&self, ticket: &str, term: &str) -> Vec<Value> {
@@ -289,7 +308,7 @@ fn items(list: &Items) -> Value {
     })
 }
 
-fn menu(entries: &[Entry]) -> Vec<Value> {
+pub(crate) fn menu(entries: &[Entry]) -> Vec<Value> {
     entries.iter().map(|entry| match entry {
         Entry::Command(c) => json!({
             "kind":"command", "key": c.key.as_str(), "label":c.label,
@@ -305,7 +324,7 @@ fn menu(entries: &[Entry]) -> Vec<Value> {
     }).collect()
 }
 
-fn badge(badge: Option<&Badge>) -> Value {
+pub(crate) fn badge(badge: Option<&Badge>) -> Value {
     match badge {
         Some(Badge::Picture(picture)) => json!({"icon":icon(Some(picture))}),
         Some(Badge::Initials(name)) => json!({"label":name}),
@@ -386,7 +405,7 @@ fn option(choice: &Choice) -> Value {
     })
 }
 
-fn tone(tone: Tone) -> &'static str {
+pub(crate) fn tone(tone: Tone) -> &'static str {
     match tone {
         Tone::Plain => "",
         Tone::Secondary => "secondary",
@@ -397,7 +416,7 @@ fn tone(tone: Tone) -> &'static str {
     }
 }
 
-fn buttons(buttons: &[Button]) -> Vec<Value> {
+pub(crate) fn buttons(buttons: &[Button]) -> Vec<Value> {
     buttons
         .iter()
         .map(|b| {
@@ -412,7 +431,7 @@ fn buttons(buttons: &[Button]) -> Vec<Value> {
         .collect()
 }
 
-fn icon(icon: Option<&Icon>) -> String {
+pub(crate) fn icon(icon: Option<&Icon>) -> String {
     match icon {
         Some(Icon::Symbol(symbol)) => match symbol {
             Symbol::Settings => "configure",

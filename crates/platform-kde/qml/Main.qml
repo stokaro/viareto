@@ -7,6 +7,7 @@ Controller {
     property var windows: ({})
     property Component preferences: Component { Preferences {} }
     property Component records: Component { RecordsWindow {} }
+    property Component picker: Component { BrowserPicker {} }
 
     Component.onCompleted: ready()
     onDraw: function(text) {
@@ -15,7 +16,7 @@ Controller {
         if (window) {
             window.replace(view)
         } else {
-            const kind = view.kind === "table" ? records : preferences
+            const kind = view.kind === "picker" ? picker : view.kind === "table" ? records : preferences
             window = kind.createObject(null, {view: view, controller: controller})
             if (!window) {
                 Qt.exit(1)
@@ -23,7 +24,8 @@ Controller {
             }
             windows[view.surface] = window
             window.show()
-            window.requestActivate()
+            if (view.kind !== "picker" || !view.quiet)
+                window.requestActivate()
         }
     }
     onDismiss: function(surface) {

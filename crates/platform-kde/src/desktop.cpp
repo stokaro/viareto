@@ -5,6 +5,7 @@
 #include <QNetworkAccessManager>
 #include <QQmlNetworkAccessManagerFactory>
 #include <QQuickWindow>
+#include <QQuickImageProvider>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QUrl>
@@ -26,6 +27,35 @@ protected:
             || (url.isLocalFile() && url.authority().isEmpty()))
             return QNetworkAccessManager::createRequest(operation, request, body);
         return QNetworkAccessManager::createRequest(GetOperation, QNetworkRequest(QUrl()), nullptr);
+    }
+};
+
+// The model supplies the modules and the quiet zone. Expose one local
+// pixel per module. The view scales by an integer with filtering off.
+class LinkCode final : public QQuickImageProvider
+{
+public:
+    LinkCode() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString &id, QSize *size, const QSize &) override
+    {
+        const auto slash = id.indexOf('/');
+        if (slash < 1)
+            return {};
+        const auto side = id.left(slash).toInt();
+        // A QR symbol has at most 177 modules plus its two four-module margins.
+        if (side < 1 || side > 185 || id.size() - slash - 1 != side * side)
+            return {};
+        QImage image(side, side, QImage::Format_RGB32);
+        for (int y = 0; y < side; ++y) {
+            for (int x = 0; x < side; ++x) {
+                const auto dot = id.at(slash + 1 + y * side + x);
+                image.setPixel(x, y, dot == QLatin1Char('1') ? qRgb(0,0,0) : qRgb(255,255,255));
+            }
+        }
+        if (size)
+            *size = image.size();
+        return image;
     }
 };
 
@@ -83,6 +113,7 @@ int runDesktop()
     Factory factory;
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&factory);
+    engine.addImageProvider(QStringLiteral("viareto-code"), new LinkCode);
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/com/stokaro/viareto/qml/Main.qml")));
     // The resource is local. Failure must not leave a process with no windows.
     if (engine.rootObjects().isEmpty())

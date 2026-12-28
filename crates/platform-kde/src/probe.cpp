@@ -43,7 +43,22 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             });
             return true;
         }
-        auto *item = findItem(window->contentItem(), key);
+        if (operation == 35 || operation == 39) {
+            const auto sequence = QKeySequence::fromString(key, QKeySequence::PortableText);
+            if (sequence.isEmpty())
+                return false;
+            QTimer::singleShot(0, window, [window, sequence, operation] {
+                if (operation == 39) {
+                    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier, QStringLiteral("1"), true);
+                    QCoreApplication::sendEvent(window, &repeat);
+                } else {
+                    QTest::keySequence(window, sequence);
+                }
+            });
+            return true;
+        }
+        const auto name = operation == 38 ? key.section('=', 0, 0) : key;
+        auto *item = findItem(window->contentItem(), name);
         if (operation == 30)
             return !item;
         if (!item)
@@ -63,6 +78,29 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         // The indices follow probe::Operation.
         switch (operation) {
         case 0:
+            return true;
+        case 36:
+        case 37:
+            return item->property("marked").isValid() && item->property("marked").toBool() == (operation == 36);
+        case 38:
+            return item->property("text").toString() == key.section('=', 1);
+        case 43:
+            QTimer::singleShot(0, window, [window, center] {
+                QTest::mouseMove(window, center - QPoint(6, 0));
+                QTest::mouseMove(window, center);
+            });
+            return true;
+        case 41:
+        case 42:
+            QTimer::singleShot(0, window, [window, operation] {
+                if (operation == 41)
+                    QTest::keyPress(window, Qt::Key_Shift);
+                else
+                    QTest::keyRelease(window, Qt::Key_Shift);
+            });
+            return true;
+        case 40:
+            QTimer::singleShot(0, window, [window] { QTest::keyClick(window, Qt::Key_Escape); });
             return true;
         case 1:
             // Let the Rust callback return before delivering the mouse event.
