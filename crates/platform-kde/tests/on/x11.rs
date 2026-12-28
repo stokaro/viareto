@@ -51,6 +51,14 @@ impl Hand {
             .unwrap();
     }
 
+    fn move_to(&self, x: i16, y: i16) {
+        self.connection
+            .xtest_fake_input(MOTION_NOTIFY_EVENT, 0, 0, self.root, x, y, 0)
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+
     fn click(&self, button: u8) {
         self.send(BUTTON_PRESS_EVENT, button);
         self.send(BUTTON_RELEASE_EVENT, button);
@@ -126,7 +134,7 @@ pub(super) fn exercise(receiver: &Receiver<Signal>, shots: &Pictures) {
         event.action,
         Action::Used("history".into(), Change::Pressed(vec![Modifier::Shift]))
     );
-    shortcuts(receiver, &hand);
+    shortcuts(receiver, &hand, shots, &tray);
     PlasmaShell.hide(TRAY);
 }
 
@@ -187,7 +195,7 @@ fn placement(receiver: &Receiver<Signal>, shots: &Pictures, hand: &Hand) {
     use_control(PICKER, "", Operation::Hidden);
 }
 
-fn shortcuts(receiver: &Receiver<Signal>, hand: &Hand) {
+fn shortcuts(receiver: &Receiver<Signal>, hand: &Hand, shots: &Pictures, tray: &Screen) {
     let keys = |place| Shortcut::new(&[Modifier::Control, Modifier::Alt], KeyName::Place(place));
     let menu = (viareto_ui_model::Key::from("menu"), keys("KeyW"));
     let listened = Listened {
@@ -236,10 +244,26 @@ fn shortcuts(receiver: &Receiver<Signal>, hand: &Hand) {
 
     PlasmaShell.listen(std::slice::from_ref(&menu));
     listening();
-    PlasmaShell.open_menu();
-    assert_eq!(receiver.recv_timeout(WAIT), Ok(Signal::Opening(TRAY)));
-    use_control(TRAY, "history", Operation::Visible);
-    use_control(TRAY, "", Operation::Active);
+    let open = |x, y| {
+        hand.move_to(x, y);
+        PlasmaShell.open_menu();
+        assert_eq!(receiver.recv_timeout(WAIT), Ok(Signal::Opening(TRAY)));
+        use_control(TRAY, "history", Operation::MenuAtPointer);
+    };
+    open(92, 83);
+    take(shots, TRAY, "x11");
+    hand.keys(&[ESCAPE]);
+    use_control(TRAY, "", Operation::Hidden);
+    open(1350, 950);
+    // Hover into the submenu and choose through the X server. A
+    // directly injected Qt event would bypass the window's shape.
+    use_control(TRAY, "submenu/Mode: Work", Operation::PointAtMenu);
+    use_control(TRAY, "mode/default", Operation::PointAtMenu);
+    take(shots, TRAY, "x11-edge");
+    hand.click(1);
+    expect(receiver, tray, "mode/default", Change::Pressed(Vec::new()));
+    use_control(TRAY, "", Operation::Hidden);
+    open(92, 83);
     hand.send(KEY_PRESS_EVENT, ALT);
     use_control(TRAY, "primary/firefox=Start Firefox", Operation::HasText);
     hand.send(KEY_RELEASE_EVENT, ALT);

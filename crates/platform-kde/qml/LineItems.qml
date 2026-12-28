@@ -30,6 +30,28 @@ ColumnLayout {
             submit("select", [key])
         }
     }
+    // Keys for the row must leave an editor inside it alone.
+    readonly property bool onRow: line?.window.activeFocusItem === list
+        || line?.window.activeFocusItem === list.currentItem
+    function step(event, offset) {
+        const index = list.currentIndex
+        if (order && event.modifiers === Qt.AltModifier) {
+            if (onRow)
+                move(index, index + offset)
+            else
+                event.accepted = false
+        } else {
+            select(index + offset, line.window.held())
+        }
+    }
+    function toggle(event, index) {
+        const control = rows[index]?.rows?.find(row => row.enabled)
+        if (!onRow || event.modifiers !== Qt.NoModifier || control?.field.kind !== "toggle") {
+            event.accepted = false
+            return
+        }
+        line.window.submit("toggle", control.key, !control.field.on)
+    }
     function move(index, target) {
         if (!order || index === target || index < 0 || target < 0 || target >= rows.length)
             return
@@ -69,8 +91,9 @@ ColumnLayout {
             QQC2.ScrollBar.vertical: QQC2.ScrollBar { id: scrollbar }
             Keys.onReturnPressed: if (currentIndex >= 0) items.submit("open", items.rows[currentIndex].key)
             Keys.onDeletePressed: if (items.description.remove && items.selected.length) items.submit("remove", items.selected)
-            Keys.onDownPressed: items.select(currentIndex + 1, items.line.window.held())
-            Keys.onUpPressed: items.select(currentIndex - 1, items.line.window.held())
+            Keys.onDownPressed: event => items.step(event, 1)
+            Keys.onUpPressed: event => items.step(event, -1)
+            Keys.onSpacePressed: event => items.toggle(event, currentIndex)
 
             delegate: QQC2.ItemDelegate {
                 id: delegate
@@ -82,10 +105,11 @@ ColumnLayout {
                 Accessible.name: record.label ?? ""
                 Accessible.description: record.detail ?? ""
                 onClicked: {
-                    list.forceActiveFocus(Qt.MouseFocusReason)
+                    delegate.forceActiveFocus(Qt.MouseFocusReason)
                     items.select(index, items.line.window.held())
                 }
                 onDoubleClicked: items.submit("open", record.key)
+                Keys.onSpacePressed: event => items.toggle(event, index)
                 contentItem: ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true

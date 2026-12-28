@@ -322,6 +322,23 @@ mod on {
                     "rule-list",
                     Change::Removed(vec!["rule/wiki".into()]),
                 );
+                // The menu button had the keyboard. Click the selected
+                // row to take it back. Moving up at the start does nothing.
+                use_control(SETTINGS, "rule/wiki", Operation::Click);
+                use_control(SETTINGS, "rule/wiki", Operation::Focus);
+                use_control(SETTINGS, "Alt+Up", Operation::Keys);
+                use_control(SETTINGS, "Alt+Down", Operation::Keys);
+                expect(
+                    receiver,
+                    settings,
+                    "rule-list",
+                    Change::Moved {
+                        item: "rule/wiki".into(),
+                        before: Some("rule/start".into()),
+                    },
+                );
+                use_control(SETTINGS, "Space", Operation::Keys);
+                expect(receiver, settings, "rule/wiki/on", Change::Switched(false));
                 use_control(SETTINGS, "rule/wiki/handle", Operation::DragToEnd);
                 expect(
                     receiver,

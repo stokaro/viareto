@@ -144,7 +144,9 @@ pub const BEYOND: &[Feature] = &[
         platforms: [
             built("Buttons without a border in an NSScrollView"),
             built("Subtle buttons in a ScrollViewer"),
-            built("Flat buttons in a GtkScrolledWindow"),
+            built(
+                "Flat buttons in a GtkScrolledWindow with GTK or item delegates in a single column of a Qt Quick GridView on Plasma",
+            ),
         ],
     },
     Feature {
@@ -155,7 +157,7 @@ pub const BEYOND: &[Feature] = &[
         platforms: [
             built("NSSearchField"),
             built("AutoSuggestBox"),
-            built("GtkSearchEntry"),
+            built("GtkSearchEntry with GTK or Kirigami SearchField on Plasma"),
         ],
     },
     Feature {
@@ -822,7 +824,7 @@ pub const FEATURES: &[Feature] = &[
             built("System hot keys"),
             built("System hot keys"),
             built(
-                "As the shortcuts of the settings. The same menu from GTK, because a panel cannot be asked to open its own",
+                "A GTK popover or a Qt Quick menu with the same commands as the panel. At the pointer on X11. The compositor chooses the position on Wayland",
             ),
         ],
     },
@@ -952,7 +954,7 @@ pub const FEATURES: &[Feature] = &[
             17,
             "AppKit settings window",
             "Windows settings window",
-            "libadwaita preferences window",
+            "A libadwaita preferences window with GTK or a Kirigami window with the desktop style on Plasma",
         )),
     },
     Feature {

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
+import com.stokaro.viareto
 
 // A desktop panel cannot open its menu on request. Host the same
 // commands in a tool window for shortcuts and for a missing tray.
@@ -9,6 +10,9 @@ QQC2.ApplicationWindow {
     required property var controller
     required property var view
     property bool hadFocus: false
+    property var spot: null
+    // Keep the space for a submenu on the side with more room.
+    readonly property bool onRight: spot ? spot.pointer.x - spot.origin.x > spot.size.x / 2 : view.rtl
     property bool closing: false
     property var again: null
     readonly property var message: question.item
@@ -26,9 +30,9 @@ QQC2.ApplicationWindow {
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     // A shortcut on Wayland has no pointer grab for a popup window.
     // Leave space for the desktop menu to cascade inside this window.
-    width: Math.min(Screen.desktopAvailableWidth, commands.implicitWidth +
+    width: Math.min(spot?.size.x ?? Screen.desktopAvailableWidth, commands.implicitWidth +
                     Math.max(commands.implicitWidth, commands.extraWidth) + 2 * pad)
-    height: Math.min(Screen.desktopAvailableHeight, commands.implicitHeight + 2 * pad)
+    height: Math.min(spot?.size.y ?? Screen.desktopAvailableHeight, commands.implicitHeight + 2 * pad)
     LayoutMirroring.enabled: view.rtl
     LayoutMirroring.childrenInherit: true
     onClosing: function(event) {
@@ -66,6 +70,37 @@ QQC2.ApplicationWindow {
             commands.rebuild()
         }
     }
+    MenuShape { id: shape }
+    function collectPanels(menu, panels) {
+        panels.push(menu.background ?? menu.contentItem)
+        for (let i = 0; i < menu.count; ++i) {
+            const child = menu.menuAt(i)
+            if (child?.visible)
+                collectPanels(child, panels)
+        }
+    }
+    function shapeMenu() {
+        if (spot && commands.visible) {
+            const panels = []
+            collectPanels(commands, panels)
+            shape.apply(root, panels)
+        }
+    }
+    // A submenu moves as it opens. Follow the actual Qt Quick items
+    // on the GUI thread before each frame reaches the renderer.
+    onAfterAnimating: shapeMenu()
+    function positionMenu() {
+        if (!spot || !commands.visible)
+            return
+        const near = spot.pointer
+        const start = spot.origin
+        const size = spot.size
+        const left = near.x - (onRight ? width - pad : pad)
+        x = Math.max(start.x, Math.min(left, start.x + size.x - width))
+        y = Math.max(start.y, Math.min(near.y - pad, start.y + size.y - height))
+    }
+    onWidthChanged: if (visible && spot) Qt.callLater(positionMenu)
+    onHeightChanged: if (visible && spot) Qt.callLater(positionMenu)
     function toggle(token) {
         if (asking)
             return
@@ -78,7 +113,13 @@ QQC2.ApplicationWindow {
             return
         }
         hadFocus = active
+        const description = controller.xPosition()
+        spot = description ? JSON.parse(description) : null
+        if (spot && Qt.application.screens[spot.index])
+            screen = Qt.application.screens[spot.index]
         commands.open()
+        positionMenu()
+        shapeMenu()
         show()
         controller.present(root, token)
         controller.opening()
@@ -89,7 +130,7 @@ QQC2.ApplicationWindow {
         entries: root.view.entries
         keysEnabled: true
         cascade: true
-        x: root.view.rtl ? root.width - width - root.pad : root.pad
+        x: root.onRight ? root.width - width - root.pad : root.pad
         y: root.pad
         width: Math.min(implicitWidth, root.width - 2 * root.pad)
         height: Math.min(implicitHeight, root.height - 2 * root.pad)

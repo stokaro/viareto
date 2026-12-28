@@ -455,6 +455,8 @@ pub mod probe {
         Sequence = 56,
         InitialSize = 57,
         FocusRecorder = 58,
+        MenuAtPointer = 59,
+        PointAtMenu = 60,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {

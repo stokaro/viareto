@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QtTest/qtestkeyboard.h>
 #include <QtTest/qtestmouse.h>
 #include <QTimer>
@@ -102,6 +103,29 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         switch (operation) {
         case 0:
             return true;
+        case 60: {
+            if (QGuiApplication::platformName() != QStringLiteral("xcb")
+                || !window->mask().contains(center))
+                return false;
+            const auto there = window->mapToGlobal(center);
+            QCursor::setPos(there);
+            return (there - QCursor::pos()).manhattanLength() <= 1
+                && item->property("hovered").toBool();
+        }
+        case 59: {
+            // The first menu must reach the pointer. The window also
+            // has a transparent part reserved for a cascading submenu.
+            const auto cursor = QCursor::pos();
+            const auto here = window->mapFromGlobal(cursor);
+            const auto row = item->mapRectToScene(item->boundingRect());
+            auto *screen = QGuiApplication::screenAt(cursor);
+            const QPoint outside(center.x() < window->width() / 2 ? window->width() - 20 : 20, 20);
+            return screen && window->isActive() && window->mask().contains(center)
+                && !window->mask().contains(outside)
+                && screen->availableGeometry().adjusted(-1, -1, 1, 1).contains(window->geometry())
+                && here.y() >= 0 && here.y() < window->height()
+                && here.x() >= row.left() - 12 && here.x() <= row.right() + 12;
+        }
         case 47:
         case 48: {
             const auto x11 = QGuiApplication::platformName() == QStringLiteral("xcb");
