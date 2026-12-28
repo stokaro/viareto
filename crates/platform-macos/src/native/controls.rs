@@ -30,7 +30,7 @@ use super::{act, flags, held, images, list, menu, on_main, text, window};
 const WORDS: f64 = 360.0;
 const FIELD: f64 = 260.0;
 /// The `tag` of a control tells what a look at its class does not.
-const SWITCH: isize = 1;
+pub(super) const SWITCH: isize = 1;
 const LETTER: isize = 2;
 
 define_class!(
@@ -268,7 +268,6 @@ fn switch(key: &Key, name: &str, title: &str, mtm: MainThreadMarker) -> Retained
     let button =
         unsafe { NSButton::checkboxWithTitle_target_action(&text(title), None, None, mtm) };
     connect(&button, key, name, mtm);
-    button.setImagePosition(NSCellImagePosition::ImageLeading);
     button.setTag(SWITCH);
     button
 }
@@ -664,6 +663,17 @@ pub fn direction(root: &NSView, rtl: bool) {
                 && cell.userInterfaceLayoutDirection() != direction
             {
                 cell.setUserInterfaceLayoutDirection(direction);
+            }
+            // On macOS 26 ImageLeading can still follow the language of
+            // the desktop when the window uses another one.
+            if control.tag() == SWITCH
+                && let Some(button) = control.downcast_ref::<NSButton>()
+            {
+                button.setImagePosition(if direction == Direction::RightToLeft {
+                    NSCellImagePosition::ImageRight
+                } else {
+                    NSCellImagePosition::ImageLeft
+                });
             }
         } else {
             for child in view.subviews() {

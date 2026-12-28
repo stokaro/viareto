@@ -559,7 +559,7 @@ impl Always {
                 mtm,
             )
         };
-        check.setImagePosition(NSCellImagePosition::ImageLeading);
+        check.setTag(super::controls::SWITCH);
         check.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
         let detail = small("", mtm);
         detail.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);

@@ -8,11 +8,10 @@ use objc2::{MainThreadMarker, sel};
 #[cfg(feature = "probe")]
 use objc2_app_kit::NSScrollView;
 use objc2_app_kit::{
-    NSAccessibility as _, NSBox, NSBoxType, NSButton, NSCellImagePosition,
-    NSControlStateValueMixed, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSLayoutAttribute, NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSStackView, NSTextField, NSUserInterfaceItemIdentification as _,
-    NSUserInterfaceLayoutOrientation,
+    NSAccessibility as _, NSBox, NSBoxType, NSButton, NSControlStateValueMixed,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSLayoutAttribute, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSStackView, NSTextField,
+    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation,
 };
 use viareto_ui_model::{Button, Check, Key, Spot, Waiting, WaitingLink};
 
@@ -250,7 +249,7 @@ fn check_box(panel: &KeyPanel, check: &Check, mtm: MainThreadMarker) -> Retained
             mtm,
         )
     };
-    button.setImagePosition(NSCellImagePosition::ImageLeading);
+    button.setTag(super::controls::SWITCH);
     button.setIdentifier(Some(&text(check.key.as_str())));
     button
 }

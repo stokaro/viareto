@@ -514,11 +514,11 @@ impl Window {
         let is_new = old.is_none_or(|old| shape(old) != shape(form) && !grows(old));
         if is_new {
             let view = form::view(None, sections(form), &form.buttons, mtm);
-            controls::direction(&view, self.frame.is_rtl);
             fill(&self.window, &view);
         }
         if let Some(root) = self.window.contentView() {
             form::set(&root, sections(form), late);
+            controls::direction(&root, self.frame.is_rtl);
             // The focus can go back to a line of a list.
             root.layoutSubtreeIfNeeded();
             list::make_lines(&root);
@@ -621,9 +621,9 @@ impl Window {
             Dialog::Sheet(sheet) => {
                 let window = panel(&sheet.title, mtm);
                 let view = form::view(Some(&sheet.title), &sheet.sections, &sheet.buttons, mtm);
-                controls::direction(&view, self.frame.is_rtl);
                 fill(&window, &view);
                 form::set(&view, &sheet.sections, late);
+                controls::direction(&view, self.frame.is_rtl);
                 fit(&window, view.fittingSize());
                 // The first thing to fill in has the focus.
                 let first = sheet

@@ -314,6 +314,14 @@ mod mac {
         }
     }
 
+    fn check_marks(bench: &Bench, name: &str, rtl: bool) {
+        for key in ["warn-default", "start-at-login", "full-address"] {
+            let (mark, title) = bench.probe.check_edges(SETTINGS, key).expect("a check box");
+            let before = if rtl { mark > title } else { mark < title };
+            assert!(before, "{name} {key} mark at {mark}, title at {title}");
+        }
+    }
+
     fn the_label_and_its_control_change_sides(bench: &mut Bench) {
         bench.restart(|_| {});
         for (name, frame) in super::translated() {
@@ -346,15 +354,7 @@ mod mac {
                 "{name} label {left}..{right}, control {x}..{}",
                 x + width
             );
-            for key in ["warn-default", "start-at-login", "full-address"] {
-                let (mark, title) = bench.probe.check_edges(SETTINGS, key).expect("a check box");
-                let before = if frame.is_rtl {
-                    mark > title
-                } else {
-                    mark < title
-                };
-                assert!(before, "{name} {key} mark at {mark}, title at {title}");
-            }
+            check_marks(bench, name, frame.is_rtl);
             // The check boxes and the two pop-ups share the leading edge.
             for ([start, _, w, _], key) in areas.into_iter().zip(keys) {
                 assert!(start >= 0.0 && start + w <= room[0], "{name} {key}");
@@ -1778,6 +1778,9 @@ mod mac {
             MacShell.show(&frame);
             bench.probe.wait(Duration::from_millis(100));
             shoot(bench, frame.surface, &translated, name);
+            if matches!(name, "general-long" | "general-rtl") {
+                check_marks(bench, name, frame.is_rtl);
+            }
             MacShell.hide(frame.surface);
         }
         println!("scale {}", bench.probe.scale());
