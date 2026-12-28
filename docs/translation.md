@@ -40,6 +40,8 @@ The [layout examples](../apps/viareto/src/app/tests/layout.rs) start with the ac
 
 Both examples run only in the tests. They exercise one page, with the same keys, choices and actions. Arabic is not in the language menu. `cargo xtask gui-capture` draws them on a test desktop in both appearances. The GNOME test image includes [Noto Sans Arabic](https://packages.fedoraproject.org/pkgs/google-noto-fonts/google-noto-sans-arabic-fonts/). The GTK test asks [Pango](https://docs.gtk.org/Pango/method.Layout.get_unknown_glyphs_count.html) for missing glyphs in the visible labels. A row can fit even when every letter is a square.
 
+The Plasma build draws the same six frames in each appearance. Its test checks that the navigation drawer leaves room for the page and that the switch and language selector appear on the correct side of their labels in both directions.
+
 ## Write a text in the code
 
 - Put it into the file of its place in `en`, with a comment for somebody who does not see the window: where it stands, what a button does, and what each value is.

@@ -12,8 +12,12 @@ use viareto_ui_model::Signal;
 use crate::desktop::{self, Inbox};
 use crate::report;
 
-#[cfg(target_os = "linux")]
-use viareto_platform_linux::{self as shell, LinuxShell as DesktopShell};
+#[cfg(all(target_os = "linux", not(any(feature = "gtk", feature = "plasma"))))]
+compile_error!("choose a Linux shell with --features gtk or --features plasma");
+#[cfg(all(target_os = "linux", feature = "plasma", not(feature = "gtk")))]
+pub(crate) use viareto_platform_kde::{self as shell, PlasmaShell as DesktopShell};
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+pub(crate) use viareto_platform_linux::{self as shell, LinuxShell as DesktopShell};
 #[cfg(target_os = "macos")]
 use viareto_platform_macos::{self as shell, MacShell as DesktopShell};
 #[cfg(windows)]
@@ -249,12 +253,15 @@ mod service {
         let is_named = ["WAYLAND_DISPLAY", "DISPLAY"]
             .iter()
             .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
-        if !is_named || !has_display() {
+        // A successful check already loaded the desktop in the Qt child.
+        // On failure keep the second chance after looking for a display.
+        let ready = is_named && has_display();
+        if !ready {
             // This comes back only if the program does not start again.
             start_again(&viareto_system::only_display());
         }
         let is_running = match resident() {
-            Ok(Some(resident)) if has_display() => {
+            Ok(Some(resident)) if ready || has_display() => {
                 let code = run(resident, Inbox::signal);
                 if code == ExitCode::SUCCESS {
                     return code;

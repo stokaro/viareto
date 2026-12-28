@@ -59,8 +59,10 @@ DESKTOP
     export QT_QUICK_BACKEND=software
     plasma-apply-colorscheme BreezeLight
     /checks/kirigami pictures "$2" light
+    /checks/qt-translated pictures "$2" light
     plasma-apply-colorscheme BreezeDark
     /checks/kirigami pictures "$2" dark
+    /checks/qt-translated pictures "$2" dark
 fi
 END
 useradd --create-home me

@@ -12,9 +12,9 @@ cargo xtask windows-runtime       # once, and again when its version changes
 
 The command downloads 170 MB from nuget.org, compares the checksum and leaves 60 MB in `target/windows-runtime`. The next build puts them beside the program. Without them everything compiles, and the windows do not start.
 
-The Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without. The shell also compiles [gtk4-layer-shell](decisions/layer-shell.md), with `wayland-scanner` and `wayland-protocols`, which come with `libgtk-4-dev`. On Fedora they are the packages `wayland-devel` and `wayland-protocols-devel`.
+The default Linux shell needs GTK 4.14 and libadwaita 1.5 or later with their development files, and `pkg-config`. On Debian and Ubuntu these are the packages `libgtk-4-dev`, `libadwaita-1-dev` and `pkg-config`. Ubuntu 24.04 is the oldest system that has them. The CLI does without. The shell also compiles [gtk4-layer-shell](decisions/layer-shell.md), with `wayland-scanner` and `wayland-protocols`, which come with `libgtk-4-dev`. On Fedora they are the packages `wayland-devel` and `wayland-protocols-devel`.
 
-To check every feature of the workspace or to take pictures on Linux, also install `qt6-base-dev`, `qt6-declarative-dev`, `qt6-declarative-dev-tools` and `lld` on Ubuntu. CXX-Qt uses LLD to link the Qt resources. Building the GTK application or the CLI alone takes no Qt.
+To build the Plasma application, check every feature of the workspace or take pictures on Linux, install `qt6-base-dev`, `qt6-declarative-dev`, `qt6-declarative-dev-tools` and `lld` on Ubuntu. CXX-Qt uses LLD to link the Qt resources. Building the GTK application or the CLI alone takes no Qt.
 
 ## Shared build interface
 
@@ -113,11 +113,21 @@ The test starts itself again under `dbus-run-session`, so that the tray of your 
 
 ### Trying the Plasma windows
 
+Build the desktop program with Qt and Kirigami alone on Linux with
+
+```sh
+cargo build --locked -p viareto --no-default-features --features plasma
+```
+
+The default build and the packages use GTK. If both features are enabled, as in the workspace check, the application uses GTK. A build with only `plasma` needs no GTK. Use a private session for the window tests. The program takes the Viareto name on its session bus and the tests send and withdraw a notification.
+
 The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with a running panel, a session bus, Breeze, the KDE desktop style for Qt Quick, Kirigami 6, the avatar component from Kirigami Addons, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
 
 ```sh
 VIARETO_TEST_SCREEN=1 VIARETO_TEST_PLASMA=1 cargo test --locked -p viareto-platform-kde --all-features
 ```
+
+The test sends two links with a token and a call to activate the application. It checks the sender and waits for the name to become available when the shell releases it. The application tests in `cargo test --locked -p viareto --no-default-features --features plasma --test click` use a fake browser. Set `VIARETO_TEST_SCREEN=1` on a disposable Plasma desktop to include the tests that start the live application. For now append `-- --skip the_picker_is_a_surface_above_the_windows` on this build. The Sway layer surface test still belongs to the GTK build.
 
 The test reads its own StatusNotifierItem from the panel, inspects the menu and chooses a command with an activation token. It tries the shortcut menu, a submenu, a message and the menu in Settings after it hides the icon.
 

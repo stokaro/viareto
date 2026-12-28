@@ -178,19 +178,28 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
         fs::write(checks.join(name), text)?;
     }
     fs::copy(
-        program(root, "viareto-platform-linux", "shell")?,
+        program(root, "viareto-platform-linux", "shell", &["--all-features"])?,
         checks.join("pictures"),
     )?;
     fs::copy(
-        program(root, "viareto", "windows")?,
+        program(root, "viareto", "windows", &["--features", "probe"])?,
         checks.join("translated"),
     )?;
     let mut all = Vec::new();
     for (desktop, name, image) in DESKTOPS {
         if desktop == "plasma" {
             fs::copy(
-                program(root, "viareto-platform-kde", "shell")?,
+                program(root, "viareto-platform-kde", "shell", &["--all-features"])?,
                 checks.join("kirigami"),
+            )?;
+            fs::copy(
+                program(
+                    root,
+                    "viareto",
+                    "windows",
+                    &["--no-default-features", "--features", "plasma,probe"],
+                )?,
+                checks.join("qt-translated"),
             )?;
         }
         let command = ["/checks/capture.sh", desktop, name];
@@ -227,11 +236,12 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
 }
 
 /// Builds the test that takes pictures on Linux and returns where it is.
-fn program(root: &Path, package: &str, test: &str) -> Result<PathBuf> {
+fn program(root: &Path, package: &str, test: &str, features: &[&str]) -> Result<PathBuf> {
     let messages = read(
         cargo_command()
             .current_dir(root)
-            .args(["test", "--locked", "--all-features", "--no-run"])
+            .args(["test", "--locked", "--no-run"])
+            .args(features)
             .args(["--package", package, "--test", test])
             .args(["--message-format", "json-render-diagnostics"])
             .stderr(Stdio::inherit()),

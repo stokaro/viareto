@@ -94,6 +94,7 @@ const CRATES: &[Layer] = &[
             "viareto-platform-macos",
             "viareto-platform-windows",
             "viareto-platform-linux",
+            "viareto-platform-kde",
         ],
         headless: false,
     },

@@ -5,12 +5,14 @@
 
 use std::cell::RefCell;
 use std::pin::Pin;
-use std::rc::Rc;
 use std::sync::Mutex;
 
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QString;
-use viareto_ui_model::{Content, Frame, Shell, Signal, Surface};
+use viareto_ui_model::{Content, Frame, Key, Notice, Shell, Signal, Surface};
+
+use crate::notices;
+use crate::shell::{self, report};
 
 use crate::panel::{Message, Panel};
 
@@ -29,7 +31,7 @@ mod ffi {
         #[namespace = ""]
         type QString = cxx_qt_lib::QString;
         include!("viareto-platform-kde/src/desktop.h");
-        fn runDesktop() -> i32;
+        fn runDesktop(check: bool) -> i32;
         fn endDesktop();
         fn localPath(url: &QString) -> QString;
         fn keyboardModifiers() -> i32;
@@ -93,10 +95,7 @@ mod ffi {
 #[derive(Default)]
 pub struct ControllerRust;
 
-type Reporter = Rc<dyn Fn(Signal)>;
-
 thread_local! {
-    static REPORT: RefCell<Option<Reporter>> = const { RefCell::new(None) };
     static VIEWS: RefCell<Views> = RefCell::new(Views::default());
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
 }
@@ -108,17 +107,10 @@ pub(crate) fn picture(details: &str, side: i32, png: bool) -> Vec<u8> {
         .to_vec()
 }
 
-fn report(signal: Signal) {
-    if let Some(send) = REPORT.with_borrow(Clone::clone) {
-        send(signal);
-    }
-}
-
 impl ffi::Controller {
     fn ready(self: Pin<&mut Self>) {
         *DESKTOP.lock().unwrap() = Some(self.qt_thread());
-        crate::images::prepare();
-        report(Signal::Started);
+        shell::ready();
     }
 
     fn opening(&self) {
@@ -160,6 +152,12 @@ fn on_main(show: impl FnOnce(Pin<&mut ffi::Controller>) + Send + 'static) {
         // Qt can have destroyed the controller on exit.
         let _ = thread.queue(show);
     }
+}
+
+/// Keep the session bus on the normal shutdown path, including any
+/// clicks still in the application's queue.
+pub(crate) fn session_ended() {
+    on_main(|_| report(Signal::Ending));
 }
 
 /// The status notifier runs off the GUI thread. Ignore events after
@@ -224,23 +222,36 @@ impl Shell for PlasmaShell {
         on_main(|controller| controller.show_menu());
     }
 
+    fn ask_for_notices(&self) {
+        on_main(|_| notices::ask());
+    }
+
+    fn notify(&self, notice: &Notice) {
+        let notice = notice.clone();
+        on_main(move |_| notices::show(notice));
+    }
+
+    fn withdraw(&self, key: &Key) {
+        let key = key.clone();
+        on_main(move |_| notices::withdraw(key));
+    }
+
+    fn close(&self) {
+        on_main(|_| shell::close());
+    }
+
     fn quit(&self) {
-        on_main(|_| ffi::endDesktop());
+        on_main(|_| end());
     }
 }
 
-/// Enter the event loop on the main thread, once, before showing any window.
-pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), &'static str> {
-    if !["WAYLAND_DISPLAY", "DISPLAY"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some_and(|s| !s.is_empty()))
-    {
-        return Err("the windows need a desktop");
-    }
-    REPORT.set(Some(Rc::new(report)));
-    let result = ffi::runDesktop();
+pub(crate) fn end() {
+    ffi::endDesktop();
+}
+
+pub(crate) fn desktop(check: bool) -> Result<(), &'static str> {
+    let result = ffi::runDesktop(check);
     *DESKTOP.lock().unwrap() = None;
-    REPORT.set(None);
     PANEL.set(None);
     VIEWS.set(Views::default());
     match result {
@@ -306,6 +317,8 @@ pub mod probe {
         ReleaseShift = 42,
         Hover = 43,
         Hidden = 44,
+        ValueOnRight = 45,
+        ValueOnLeft = 46,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {

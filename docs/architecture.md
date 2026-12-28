@@ -21,7 +21,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
-| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The test program draws all surfaces, including the tray menu. The application still starts the GTK shell |
+| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The desktop program can be built with this shell alone. The packages still use GTK |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
@@ -137,6 +137,8 @@ A program that the bus started always takes the name: where it cannot become the
 
 The application has a connection of its own for this. The application object of GTK offers an interface with the same name on the shared connection, and would refuse every link.
 
+Qt can stop a process before it knows whether the desktop can draw a window. The Plasma build first starts a child with a single internal argument, without a link or activation token. It tries the display, the QML and an idle call on the GLib context. The child takes no bus name or resident lock. If the check fails or takes over eight seconds, the parent can still open the link without windows or answer the bus as a stand-in. Losing the bus after taking the name starts a normal shutdown, so the application can finish pending clicks.
+
 ### The right to come to the front
 
 A Linux desktop keeps a window behind the others when nobody asked for it. A program that the user just clicked in gets a token and can pass it on, and the window or the browser that gets it comes to the front.
@@ -225,9 +227,9 @@ The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761
 
 ## Native presentation boundary
 
-The [Plasma shell](../crates/platform-kde) has its own test program. CXX-Qt links the QML in the executable. Rust sends the visible part of a frame as data. The window sends back a control key and the number it received with the frame. The shell looks up the original serial by that number. Closing a window or showing a new frame invalidates its number. The application still checks each event with `Screen::check`.
+The [Plasma shell](../crates/platform-kde) runs the same desktop application as GTK. A [build feature](development.md#trying-the-plasma-windows) selects it. CXX-Qt links the QML in the executable. Rust sends the visible part of a frame as data. The window sends back a control key and the number it received with the frame. The shell looks up the original serial by that number. Closing a window or showing a new frame invalidates its number. The application still checks each event with `Screen::check`.
 
-Each Linux shell compiles the [panel adapter](../shared/linux/panel.rs) and [symbolic icons](../shared/linux/signs.rs) as private modules. The adapter sends a StatusNotifierItem to the desktop over D-Bus. The toolkit supplies icon pixels on its own thread. The adapter posts menu commands and activation tokens back to the main loop. Each shell supplies its own menu for a shortcut or a missing panel. Neither shell links the other toolkit.
+Each Linux shell compiles the [session bus](../shared/linux/bus.rs), [notices](../shared/linux/notices.rs), [dates and times](../shared/linux/calendar.rs), [panel adapter](../shared/linux/panel.rs) and [symbolic icons](../shared/linux/signs.rs) as private modules. GIO delivers calls to the GLib main context on the GUI thread. The adapter sends a StatusNotifierItem to the desktop over D-Bus. The toolkit supplies icon pixels on its own thread. The adapter posts menu commands and activation tokens back to the main loop. Each shell supplies its own menu for a shortcut or a missing panel. Neither shell links the other toolkit.
 
 For the picker the shell keeps the description until the next frame. It asks the UI model where the next key moves the focus and which entry Return marks. If the user has typed ahead of the application, the window holds the choice until the current frame describes that text. A Qt image provider turns the QR squares from the model into a local image.
 

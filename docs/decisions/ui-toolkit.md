@@ -15,7 +15,7 @@ One Rust core, one toolkit-free description of every surface (`viareto-ui-model`
 | macOS | AppKit through `objc2` 0.6 and `objc2-app-kit` 0.3 | Generated bindings for all of AppKit. ArcForge already draws its settings forms, sheets, menus and alerts this way |
 | Windows | WinUI 3 for every window, through [bindings that this repository generates](#winui-3-from-rust) with `windows-bindgen` 0.101; Win32 through `windows` for the tray icon and the dialogs of the system | Real WinUI 3 controls from Rust, no XAML files and no .NET. The runtime lies beside the program |
 | Linux | GTK 4 and libadwaita through `gtk4` 0.11 and `libadwaita` 0.9; `ksni` for the status notifier item; `ashpd` for portals | Mature. `gtk4-layer-shell` [places the picker](layer-shell.md) on compositors that have layer-shell |
-| KDE Plasma, later | Qt 6 and Kirigami through `cxx-qt` 0.10 | QML is its first-class target. A fourth shell, planned in [#45](https://github.com/stokaro/viareto/issues/45) |
+| KDE Plasma | Qt 6 and Kirigami through `cxx-qt` 0.10 | QML is its first-class target. A [separate build](../development.md#trying-the-plasma-windows) runs the application. Desktop selection and packages remain in [#45](https://github.com/stokaro/viareto/issues/45) |
 
 The application holds all state. It sends a shell a description (pages, rows, controls, tables, menu items, the picker's entries) and gets events back. A shell has no logic and no dependency on the core, so the shells cannot drift apart in behavior and a new one is a renderer.
 

@@ -1,4 +1,5 @@
-//! Gives the program on Windows its icon, its description and its manifest.
+//! Links the Plasma shell's QML and gives the program on Windows its icon,
+//! description and manifest.
 //! WinUI finds its classes in the manifest, and the messages of Windows their
 //! present look.
 
@@ -6,6 +7,11 @@ include!("../../release/windows/resource.rs");
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    // CXX-Qt's initialization archives refer to one another. Its linker
+    // option applies to the shell's own tests only, so repeat it here.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && cfg!(feature = "plasma") {
+        println!("cargo::rustc-link-arg=-fuse-ld=lld");
+    }
     describe("viareto", "Viareto", Some("windows/Viareto.ico"));
     // The build script of the shell says where the file is. Without the files
     // of WinUI there is none, and the program works without windows.

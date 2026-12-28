@@ -8,6 +8,7 @@
 #include <QQuickImageProvider>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QTimer>
 #include <QUrl>
 
 namespace {
@@ -113,13 +114,16 @@ public:
 }
 
 namespace viareto {
-int runDesktop()
+int runDesktop(bool check)
 {
     // A link or a command from the desktop must never be an option to Qt.
     int count = 1;
     char name[] = "viareto";
     char *args[] = {name, nullptr};
     Application app(count, args);
+    const auto platform = app.platformName();
+    if (platform != QStringLiteral("xcb") && !platform.startsWith(QStringLiteral("wayland")))
+        return 1;
     app.setApplicationDisplayName(QStringLiteral("Viareto"));
     app.setDesktopFileName(QStringLiteral("com.stokaro.viareto"));
     app.setQuitOnLastWindowClosed(false);
@@ -135,6 +139,10 @@ int runDesktop()
     // The resource is local. Failure must not leave a process with no windows.
     if (engine.rootObjects().isEmpty())
         return 1;
+    // The check quits from a GLib idle handler. A Qt build without
+    // GLib integration cannot serve the Linux session bus here.
+    if (check)
+        QTimer::singleShot(3000, &app, [] { QCoreApplication::exit(1); });
     return app.exec();
 }
 
