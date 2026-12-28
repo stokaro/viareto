@@ -351,7 +351,10 @@ pub fn markdown(features: &[Feature], beyond: &[Feature]) -> String {
          issue that owns the work and names the platform mechanism; a cell without a mechanism is done by \
          the shared core. \"Built\" means it works on that platform. \"Not available\" means the platform \
          offers nothing to build the feature on, with the reason. What Viareto does \
-         [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.\n\n",
+         [beyond the reference](#beyond-the-reference) stands at the end and is not in the totals.\n\n\
+         The Linux column covers both [installed shells](decisions/linux-packages.md). They share the \
+         link handler and the [interface model](interface.md). A desktop can limit what a shell can do. \
+         The cells name those limits and where GTK and Plasma use different controls.\n\n",
     );
     page.push_str("| Platform | Built | Planned | Not available |\n| --- | ---: | ---: | ---: |\n");
     for platform in Platform::ALL {

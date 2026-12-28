@@ -38,6 +38,7 @@ fn main() {
         .file("src/native.rs")
         .cpp_file("src/desktop.cpp")
         .cpp_file("src/icons.cpp")
+        .cpp_file("src/menushape.h")
         .cpp_file("src/records.h");
     #[cfg(feature = "probe")]
     let builder = builder.qt_module("Test").cpp_file("src/probe.cpp");
