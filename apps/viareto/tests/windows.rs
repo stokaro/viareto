@@ -314,7 +314,14 @@ mod mac {
         bench.open();
         assert!(bench.probe.select(SETTINGS, "language", "Русский"));
         bench.go();
-        assert_eq!(bench.probe.read(SETTINGS).0, "Основные");
+        let (title, lines) = bench.probe.read(SETTINGS);
+        assert_eq!(title, "Основные");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("Ссылки из других приложений")),
+            "{lines:#?}"
+        );
         assert!(
             bench
                 .probe
@@ -326,7 +333,14 @@ mod mac {
 
         assert!(bench.probe.select(SETTINGS, "language", "Как в системе"));
         bench.go();
-        assert_eq!(bench.probe.read(SETTINGS).0, "General");
+        let (title, lines) = bench.probe.read(SETTINGS);
+        assert_eq!(title, "General");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("Viareto is not the default browser,")),
+            "{lines:#?}"
+        );
         assert!(
             bench
                 .probe

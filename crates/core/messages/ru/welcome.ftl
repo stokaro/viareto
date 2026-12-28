@@ -39,6 +39,9 @@ primary-browser-search = по умолчанию, главный
 default-is = Viareto — браузер по умолчанию
 default-is-text = Ссылки, которые вы нажимаете в других приложениях, поступают в Viareto.
 default-is-not = Viareto не является браузером по умолчанию
+# In the warning, $status names the app that gets links and $action
+# explains how to change the default. Each is a complete sentence.
+default-warning = { $status } { $action }
 # The label of the row while the system gives no answer, and that answer.
 default-unknown = Браузер по умолчанию
 default-unknown-text = Система не сообщает, какой браузер используется по умолчанию.

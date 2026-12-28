@@ -681,7 +681,7 @@ impl Window {
             rows.extend(below(PRIMARY, target));
         }
         let label = say!("alternative-browser");
-        rows.extend(match &seen.keys_unknown {
+        rows.extend(match &seen.access.keys_unknown {
             None => {
                 let target = &settings.alternative;
                 let mut rows = vec![
@@ -740,12 +740,12 @@ impl Window {
                 .note([letters, reorder].join(" ")),
         );
         let mut notes: Vec<Row> = Vec::new();
-        if let Some(problem) = &seen.problem {
+        if let Some(problem) = seen.browser_problem() {
             notes.push(note(
                 "no-browsers",
                 say!("shown-problem"),
                 Tone::Error,
-                problem,
+                &problem,
             ));
         }
         if !seen.browsers.is_empty() {
@@ -862,7 +862,7 @@ impl Window {
                 .note(say!("expand-hosts-note")),
             script,
         ];
-        let copied = match &seen.copies_unseen {
+        let copied = match &seen.access.copies_unseen {
             None => Section::new(toggles(COPIED, settings, platform)).note(say!("copied-note")),
             Some(why) => Section::new(vec![note(
                 "no-copies",
@@ -1471,7 +1471,7 @@ fn picker(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Section> 
             row.enabled = settings.picker.layout == Layout::Row;
         }
     }
-    if seen.keys_unknown.is_some() {
+    if seen.access.keys_unknown.is_some() {
         for row in &mut rows {
             if row.key.as_str() == FOR_EXTENSION {
                 row.help = None;

@@ -215,6 +215,8 @@ pub enum Job {
     },
     /// Looks at the registration only.
     LookAtDefault,
+    /// Asks the system for the explanations in the current language.
+    ReadAccess,
     Route {
         arrival: Arrival,
         settings: Box<Settings>,
@@ -317,6 +319,7 @@ impl Job {
 #[derive(Debug)]
 pub enum Outcome {
     Seen(Seen),
+    Access(Access),
     Routed(Routed),
     /// The app that opens links now.
     Default(Standing),
@@ -356,8 +359,8 @@ pub enum Outcome {
 pub struct Standing {
     /// `None` when the system does not say it.
     pub default: Option<DefaultBrowser>,
-    /// Who gets links instead of Viareto, in words for the user.
-    pub others: Option<String>,
+    /// Who gets links instead of Viareto. The window supplies the words.
+    pub others: Option<role::Recipients>,
 }
 
 impl Standing {
@@ -373,6 +376,42 @@ impl Standing {
     }
 }
 
+/// Explanations supplied by the system ports. They can depend on the
+/// current language. Reading them again never requests a permission.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Access {
+    pub language: &'static str,
+    pub keys_unknown: Option<String>,
+    pub copies_unseen: Option<String>,
+    pub fronts_unseen: Option<String>,
+}
+
+impl Access {
+    fn read(desk: Desk<'_>) -> Self {
+        let language = viareto_core::text::language();
+        viareto_core::text::speaking(language, || Access {
+            language: language.tag,
+            keys_unknown: reason(desk.keys.held()),
+            copies_unseen: reason(desk.clipboard.shows_copies()),
+            fronts_unseen: reason(desk.ports.session.last_used(&[])),
+        })
+    }
+
+    pub fn needs_translation(&self) -> bool {
+        self.language != viareto_core::text::language().tag
+            && (self.keys_unknown.is_some()
+                || self.copies_unseen.is_some()
+                || self.fronts_unseen.is_some())
+    }
+}
+
+fn reason<T>(answer: Availability<T>) -> Option<String> {
+    match answer {
+        Availability::Available(_) => None,
+        Availability::Unavailable(why) => Some(why.into_owned()),
+    }
+}
+
 /// What the menu and the settings show of the system.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
@@ -384,12 +423,7 @@ pub struct Seen {
     pub standing: Standing,
     /// `None` where Viareto cannot start at login.
     pub at_login: Option<AtLogin>,
-    /// Why nobody can tell which keys the user holds during a click.
-    pub keys_unknown: Option<String>,
-    /// Why nobody can see what the user copies.
-    pub copies_unseen: Option<String>,
-    /// Why nobody can tell which browser was used last.
-    pub fronts_unseen: Option<String>,
+    pub access: Access,
     /// Whether Viareto can read the title of the window that a click was in.
     pub titles: TitleAccess,
     /// How often the app of a click is only a guess.
@@ -402,6 +436,13 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// The system's error with an explanation in the current language.
+    pub fn browser_problem(&self) -> Option<String> {
+        self.problem
+            .as_ref()
+            .map(|error| say!("browsers-not-listed", error = error))
+    }
+
     /// An app that was looked for, if it is installed.
     pub fn app(&self, id: &AppId) -> Option<&App> {
         let mut apps = self.apps.iter();
@@ -465,6 +506,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
     match job {
         Job::Look { apps } => Outcome::Seen(look(apps, desk)),
         Job::LookAtDefault => Outcome::Default(standing(desk)),
+        Job::ReadAccess => Outcome::Access(Access::read(desk)),
         Job::Route {
             mut arrival,
             settings,
@@ -682,7 +724,7 @@ fn standing(desk: Desk<'_>) -> Standing {
     let status = desk.registration.status().ok();
     match status.and_then(Availability::available) {
         Some(status) => Standing {
-            others: role::others(&status, desk.ports.catalog),
+            others: role::recipients(&status, desk.ports.catalog),
             default: Some(status),
         },
         None => Standing::default(),
@@ -693,10 +735,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
     desk.ports.catalog.look_into_menus();
     let (browsers, problem) = match desk.ports.catalog.browsers() {
         Ok(browsers) => (browsers, None),
-        Err(error) => (
-            Vec::new(),
-            Some(say!("browsers-not-listed", error = error.to_string())),
-        ),
+        Err(error) => (Vec::new(), Some(error.to_string())),
     };
     let at_login = desk
         .startup
@@ -720,18 +759,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         services: services.collect(),
         standing: standing(desk),
         at_login,
-        keys_unknown: match desk.keys.held() {
-            Availability::Available(_) => None,
-            Availability::Unavailable(why) => Some(why.to_string()),
-        },
-        copies_unseen: match desk.clipboard.shows_copies() {
-            Availability::Available(()) => None,
-            Availability::Unavailable(why) => Some(why.to_string()),
-        },
-        fronts_unseen: match desk.ports.session.last_used(&[]) {
-            Availability::Available(_) => None,
-            Availability::Unavailable(why) => Some(why.to_string()),
-        },
+        access: Access::read(desk),
         titles: desk.ports.titles.access(),
         guesses: desk.source_apps.guesses(),
         has_focus_sessions: matches!(

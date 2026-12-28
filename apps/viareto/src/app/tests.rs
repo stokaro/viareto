@@ -65,6 +65,11 @@ fn the_translated_windows_pass_the_audit_on_each_system() {
     for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
         let (settings, editor) = translated_windows(platform, "ru");
         assert_eq!(form(&settings).title, "Настройки");
+        let warning = find_row(form(&settings), "not-default").unwrap();
+        let Control::Note { text, .. } = &warning.control else {
+            panic!("a warning");
+        };
+        assert!(text.starts_with("Ссылки из других приложений"), "{text}");
         assert_eq!(form(&settings).page.as_str(), "general");
         assert_eq!(form(&editor).title, "Изменить правило");
         assert_eq!(form(&settings).find("АВТОЗАПУСК").len(), 1);
@@ -75,6 +80,94 @@ fn the_translated_windows_pass_the_audit_on_each_system() {
                 .any(|found| found.row.key.as_str() == "language")
         );
     }
+}
+
+#[test]
+fn a_reason_from_the_desktop_follows_the_language() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::started(
+            Platform::Linux,
+            true,
+            |system| {
+                system.copies_unseen.set(Some("An English explanation"));
+            },
+            |_| {},
+        );
+        let before = bench.outcome(Job::Look { apps: Vec::new() });
+        bench
+            .system
+            .copies_unseen
+            .set(Some("Объяснение на русском"));
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("language", Change::Chosen("ru".into()));
+        // A stale inventory cannot replace a fresh answer even while new
+        // jobs are held.
+        bench.hold = true;
+        bench.send(Message::Done(before));
+        assert_eq!(
+            bench.app.seen.access.copies_unseen.as_deref(),
+            Some("Объяснение на русском")
+        );
+    });
+}
+
+#[test]
+fn an_explanation_from_the_shell_keeps_its_meaning_across_languages() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::on(Platform::Macos, |_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.signal(Signal::Notices(Err(ShellProblem::MacNoticesOff)));
+        let warning = |bench: &Bench| bench.row("warn-default").problem.clone().unwrap();
+        assert!(warning(&bench).starts_with("macOS does not show"));
+        bench.set("language", Change::Chosen("ru".into()));
+        assert!(warning(&bench).starts_with("macOS не показывает"));
+        bench.signal(Signal::Notices(Err(ShellProblem::System(
+            "Message from macOS".into(),
+        ))));
+        bench.set("language", Change::Chosen("en".into()));
+        assert_eq!(warning(&bench), "Message from macOS");
+    });
+}
+
+#[test]
+fn a_browser_check_can_arrive_in_another_language() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::new(|_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.default_browser(false, Some("firefox"));
+        let checked = bench.outcome(Job::LookAtDefault);
+        bench.set("language", Change::Chosen("ru".into()));
+        bench.send(Message::Done(checked));
+        let warning = |bench: &Bench| {
+            let Control::Note { text, .. } = &bench.row("not-default").control else {
+                panic!("a warning");
+            };
+            text.clone()
+        };
+        let russian = warning(&bench);
+        assert!(
+            russian.starts_with("Браузер по умолчанию — Firefox."),
+            "{russian}"
+        );
+        assert!(
+            registration::notice(&bench.app.seen.standing)
+                .text
+                .starts_with("Браузер")
+        );
+        // Reading the browser again here would give a different answer.
+        bench.default_browser(true, None);
+        bench.set("language", Change::Chosen("en".into()));
+        let english = warning(&bench);
+        assert!(
+            english.starts_with("Firefox is the default browser"),
+            "{english}"
+        );
+        assert!(
+            registration::notice(&bench.app.seen.standing)
+                .text
+                .starts_with("Firefox")
+        );
+    });
 }
 
 #[test]

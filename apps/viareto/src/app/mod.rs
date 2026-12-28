@@ -235,7 +235,7 @@ pub struct App<S> {
     /// The notice about a lost default browser may still be on the screen.
     has_notice: bool,
     /// Why the system does not show notices.
-    no_notices: Option<String>,
+    no_notices: Option<viareto_ui_model::ShellProblem>,
     /// Viareto is giving the links back, so that they go is no loss.
     gives_back: bool,
     /// The user wants Viareto to be the default browser.
@@ -519,7 +519,7 @@ impl<S: Store> App<S> {
             }
             Signal::Noticed { notice, button } => self.noticed(&notice, button.as_ref()),
             Signal::Notices(result) => {
-                self.no_notices = result.err().map(shell::explain);
+                self.no_notices = result.err();
                 self.draw_options();
             }
             Signal::Failed(problem) => self.tell(shell::explain(problem)),
@@ -530,15 +530,30 @@ impl<S: Store> App<S> {
 
     fn done(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Seen(seen) => {
+            Outcome::Seen(mut seen) => {
+                // A fresh explanation may already have arrived while this
+                // older inventory was still looking for browsers.
+                if seen.access.needs_translation()
+                    && self.seen.access.language == text::language().tag
+                {
+                    seen.access = self.seen.access.clone();
+                }
                 let standing = seen.standing.clone();
                 self.seen = seen;
+                self.refresh_access();
                 self.stands(standing);
                 if std::mem::take(&mut self.is_first_start) {
                     self.welcome();
                 }
                 self.prepare_picker();
                 self.ask_again();
+            }
+            Outcome::Access(access) => {
+                if access.language == text::language().tag && self.seen.access.needs_translation() {
+                    self.seen.access = access;
+                    self.draw_tray();
+                    self.draw_windows();
+                }
             }
             Outcome::Default(standing) => self.stands(standing),
             Outcome::Registered(result) => self.registered(result),
@@ -664,6 +679,13 @@ impl<S: Store> App<S> {
         }
     }
 
+    /// A check begun before the change of language may finish after it.
+    fn refresh_access(&mut self) {
+        if !self.leaving && self.seen.access.needs_translation() {
+            self.start(Job::ReadAccess);
+        }
+    }
+
     /// Follow the last successful write. An imported file may name a
     /// language that this version does not have.
     fn apply_language(&mut self) -> bool {
@@ -673,6 +695,8 @@ impl<S: Store> App<S> {
             return false;
         }
         text::speak(language);
+        self.refresh_access();
+        self.examine();
         self.draw_log();
         self.draw_script();
         self.draw_editor();
@@ -1135,7 +1159,7 @@ impl<S: Store> App<S> {
                 Desktop {
                     platform: self.platform,
                     has_tray: self.has_tray,
-                    no_notices: self.no_notices.as_deref(),
+                    no_notices: self.no_notices.clone().map(shell::explain).as_deref(),
                     folder: self.file.folder(),
                 },
                 self.moment(),
@@ -1204,7 +1228,7 @@ impl<S: Store> App<S> {
             Desktop {
                 platform: self.platform,
                 has_tray: self.has_tray,
-                no_notices: self.no_notices.as_deref(),
+                no_notices: self.no_notices.clone().map(shell::explain).as_deref(),
                 folder: self.file.folder(),
             },
             Moment {

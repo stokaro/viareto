@@ -79,7 +79,7 @@ pub fn choices(
     let (mut options, chosen) = place::choices(list, single, seen);
     for one in Way::ALL {
         // Nobody can choose what the desktop does not tell.
-        if one != Way::LastUsed || way == Some(one) || seen.fronts_unseen.is_none() {
+        if one != Way::LastUsed || way == Some(one) || seen.access.fronts_unseen.is_none() {
             options.push(Choice::new(way_key(one), name(one)).icon(icon(one)));
         }
     }

@@ -85,7 +85,7 @@ impl<'a> Here<'a> {
             seen,
             local: Local {
                 taken: settings.held_key(platform),
-                no_keys: seen.keys_unknown.as_deref(),
+                no_keys: seen.access.keys_unknown.as_deref(),
                 no_titles: match seen.titles {
                     TitleAccess::Never(why) => Some(why),
                     TitleAccess::Open | TitleAccess::Asks(_) => None,
