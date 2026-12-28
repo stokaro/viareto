@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::feature::Platform;
 use crate::link::Link;
 use crate::ports::Place;
+use crate::say;
 use crate::target::{
     AppId, Browser, Capabilities, Container, Family, LINK, OpenOptions, Profile, ProfileId,
     is_below,
@@ -141,9 +142,10 @@ pub struct Local {
 pub fn read_local(content: &[u8]) -> Result<(Vec<Known>, Local), String> {
     let registry: Registry = serde_json::from_slice(content).map_err(|error| error.to_string())?;
     if registry.schema_version != VERSION {
-        return Err(format!(
-            "it has the version {}, and this Viareto reads the version {VERSION}",
-            registry.schema_version
+        return Err(say!(
+            "browser-file-version",
+            found = registry.schema_version,
+            version = VERSION
         ));
     }
     let mut local = Local::default();
@@ -648,6 +650,8 @@ pub fn with_groups(
 /// The first four have no name until the user changes it, because Firefox
 /// translates it. Versions up to 153 have the key of the translation instead.
 pub fn containers(containers_json: &[u8]) -> Vec<Container> {
+    // Browser Picker names these containers in its rules. They are names
+    // for matching, like the names Firefox gives us in the same field.
     const FIRST: [&str; 4] = ["Personal", "Work", "Banking", "Shopping"];
     let Ok(state) = serde_json::from_slice::<Value>(containers_json) else {
         return Vec::new();
@@ -659,7 +663,10 @@ pub fn containers(containers_json: &[u8]) -> Vec<Container> {
             let number = u32::try_from(entry["userContextId"].as_u64()?).ok()?;
             let own = FIRST.get(usize::try_from(number).ok()?.checked_sub(1)?);
             let name = match text("name") {
-                "" => own.map_or_else(|| format!("Container {number}"), |&name| name.to_owned()),
+                "" => own.map_or_else(
+                    || say!("browser-container", number = number),
+                    |&name| name.to_owned(),
+                ),
                 name => name.to_owned(),
             };
             Some(Container {
@@ -724,7 +731,11 @@ pub fn with_containers(
             id: profile.id.with_container(container.number),
             name: match is_one {
                 true => container.name.clone(),
-                false => format!("{}, {}", profile.name, container.name),
+                false => say!(
+                    "browser-container-profile",
+                    profile = &profile.name,
+                    container = &container.name
+                ),
             },
             picture: None,
             container: Some(container),

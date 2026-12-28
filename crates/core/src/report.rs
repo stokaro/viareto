@@ -232,8 +232,12 @@ fn as_map<K: Serialize, V: Serialize, S: Serializer>(
 }
 
 impl Report {
-    /// Asks the system for everything. It takes as long as the checks.
+    /// Collects the facts in English, even when called from a translated window.
     pub fn about(patient: Patient<'_>) -> Report {
+        crate::text::english(|| Self::collect(patient))
+    }
+
+    fn collect(patient: Patient<'_>) -> Report {
         let status = patient.registration.status().ok();
         let default = status.and_then(Availability::available);
         let at_login = patient.startup.at_login().ok();

@@ -26,8 +26,9 @@ pub fn role_changes() -> Result<Box<dyn RoleChanges>, PortError> {
 }
 
 fn failed(error: rustix::io::Errno) -> PortError {
-    PortError::new(format!(
-        "the lists of default apps cannot be watched: {error}"
+    PortError::new(viareto_core::say!(
+        "linux-watch-default",
+        error = error.to_string()
     ))
 }
 

@@ -13,6 +13,7 @@ use crate::links::suffix;
 use crate::modes::DEFAULT;
 use crate::ports::Availability;
 use crate::request::{Channel, Confidence, Key, Keys, Source};
+use crate::{say, word};
 
 /// The largest compiled form of one regular expression. It keeps a pasted
 /// expression from taking the memory of the whole application.
@@ -37,9 +38,10 @@ pub enum Pattern {
 
 impl Pattern {
     pub fn compile(kind: &MatcherKind, text: &str) -> Result<Pattern, String> {
-        let host =
-            || HostPattern::parse(text).ok_or_else(|| format!("{text:?} is not a host name"));
-        let empty = || "the text is empty".to_owned();
+        let host = || {
+            HostPattern::parse(text).ok_or_else(|| say!("pattern-host", text = format!("{text:?}")))
+        };
+        let empty = || say!("pattern-empty");
         match kind {
             MatcherKind::Domain => host().map(Pattern::Domain),
             MatcherKind::Hostname => host().map(Pattern::Hostname),
@@ -58,15 +60,15 @@ impl Pattern {
                 .map(Pattern::Regex)
                 .map_err(|error| in_words(&error)),
             MatcherKind::Keys => Keys::parse(text).map(Pattern::Keys).ok_or_else(|| {
-                let names = Key::ALL.map(Key::key).join(", ");
-                format!("{text:?} names no keys: write none, or join {names} with a plus sign")
+                let names = Key::ALL.map(Key::key).join(word!("list-comma"));
+                say!("pattern-keys", text = format!("{text:?}"), names = names)
             }),
             MatcherKind::Channel => Channel::from_key(text)
                 .map(Pattern::Channel)
-                .ok_or_else(|| format!("no link comes by the way {text:?}")),
+                .ok_or_else(|| say!("pattern-channel", text = format!("{text:?}"))),
             MatcherKind::WindowTitle if text.trim().is_empty() => Err(empty()),
             MatcherKind::WindowTitle => Ok(Pattern::Title(text.trim().to_lowercase())),
-            MatcherKind::Unknown(kind) => Err(format!("unknown matcher type {kind:?}")),
+            MatcherKind::Unknown(kind) => Err(say!("pattern-unknown", kind = format!("{kind:?}"))),
         }
     }
 
@@ -101,12 +103,13 @@ impl Pattern {
 
 /// Reads the name of a site, which is one word without an ending.
 pub fn site_name(text: &str) -> Result<String, String> {
-    let host = HostPattern::parse(text).ok_or_else(|| format!("{text:?} is not a name"))?;
+    let host =
+        HostPattern::parse(text).ok_or_else(|| say!("pattern-site", text = format!("{text:?}")))?;
     if host.port().is_some() || host.host().contains(['.', '[']) {
         let name = suffix::site(host.host()).unwrap_or("example");
-        return Err(format!(
-            "write the name without its ending, such as {}",
-            idna::domain_to_unicode(name).0
+        return Err(say!(
+            "pattern-site-example",
+            name = idna::domain_to_unicode(name).0
         ));
     }
     Ok(host.host().to_owned())
@@ -116,7 +119,7 @@ pub fn site_name(text: &str) -> Result<String, String> {
 /// expression with a mark below it, which needs a font with fixed widths.
 fn in_words(error: &regex::Error) -> String {
     match error {
-        regex::Error::CompiledTooBig(_) => "the expression is too large".to_owned(),
+        regex::Error::CompiledTooBig(_) => say!("pattern-too-large"),
         error => {
             let text = error.to_string();
             let last = text.lines().last().unwrap_or_default();
@@ -154,7 +157,7 @@ impl<'a> Subject<'a> {
             source,
             channel,
             keys: Availability::Available(Keys::NONE),
-            title: Availability::unavailable("nobody looked at the window"),
+            title: Availability::unavailable(word!("miss-unread")),
             mode: DEFAULT,
         }
     }
@@ -225,27 +228,25 @@ pub enum Miss {
 impl fmt::Display for Miss {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Miss::Disabled => formatter.write_str("the rule is switched off"),
-            Miss::Mode => formatter.write_str("the rule is for another mode"),
-            Miss::Broken(why) => write!(formatter, "the rule cannot be used: {why}"),
-            Miss::Channel => formatter.write_str("the link arrived another way"),
-            Miss::Link => formatter.write_str("no matcher fits the link"),
-            Miss::Parameter => {
-                formatter.write_str("the link does not have the parameter with this value")
+            Miss::Disabled => formatter.write_str(word!("miss-disabled")),
+            Miss::Mode => formatter.write_str(word!("miss-mode")),
+            Miss::Broken(why) => formatter.write_str(&say!("miss-broken", why = why)),
+            Miss::Channel => formatter.write_str(word!("miss-channel")),
+            Miss::Link => formatter.write_str(word!("miss-link")),
+            Miss::Parameter => formatter.write_str(word!("miss-parameter")),
+            Miss::Source => formatter.write_str(word!("miss-app")),
+            Miss::SourceUnknown => formatter.write_str(word!("miss-unknown")),
+            Miss::SourceLikely => formatter.write_str(word!("miss-guess")),
+            Miss::Keys => formatter.write_str(word!("miss-keys")),
+            Miss::KeysUnknown(why) => {
+                formatter.write_str(&say!("miss-keys-unknown", why = why.as_ref()))
             }
-            Miss::Source => formatter.write_str("the click came from another app"),
-            Miss::SourceUnknown => formatter.write_str("the source app is not known"),
-            Miss::SourceLikely => {
-                formatter.write_str("the source app is a guess, which the rule does not accept")
-            }
-            Miss::Keys => formatter.write_str("other keys were held"),
-            Miss::KeysUnknown(why) => write!(formatter, "the held keys are not known: {why}"),
-            Miss::Title => formatter.write_str("the window has another title"),
+            Miss::Title => formatter.write_str(word!("miss-title")),
             Miss::TitleUnknown(why) => {
-                write!(formatter, "the title of the window is not known: {why}")
+                formatter.write_str(&say!("miss-title-unknown", why = why.as_ref()))
             }
-            Miss::Nothing => formatter.write_str("none of the conditions fits"),
-            Miss::Exception => formatter.write_str("an exception of the rule fits"),
+            Miss::Nothing => formatter.write_str(word!("miss-nothing")),
+            Miss::Exception => formatter.write_str(word!("miss-exception")),
         }
     }
 }

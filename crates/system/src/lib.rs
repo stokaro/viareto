@@ -116,7 +116,7 @@ pub const fn end_watch() {}
 pub fn desktop_keys(
     _: impl Fn(KeyNews) + Send + 'static,
 ) -> Result<Box<dyn DesktopKeys>, PortError> {
-    Err(PortError::new("a program takes the keys itself here"))
+    Err(PortError::new(viareto_core::say!("system-keys-here")))
 }
 
 /// The platform this build runs on, or `None` on a system Viareto has no
@@ -133,9 +133,25 @@ pub const fn host() -> Option<Platform> {
     }
 }
 
+/// Adds a name to an error. The system's own words are a value.
+fn explain(name: impl std::fmt::Display, error: impl std::fmt::Display) -> String {
+    viareto_core::say!(
+        "system-detail",
+        name = name.to_string(),
+        error = error.to_string()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_system_error_stays_as_it_came() {
+        let error = "Přístup odepřen: { $name }\nошибка 5";
+        let name = "A { $error }";
+        assert_eq!(explain(name, error), format!("{name}: {error}"));
+    }
 
     #[test]
     fn the_host_matches_the_compile_target() {

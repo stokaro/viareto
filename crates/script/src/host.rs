@@ -2,6 +2,7 @@
 //! texts and has no access to files, the network or the system.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use viareto_core::say;
 
 use url::{Url, form_urlencoded, quirks};
 
@@ -23,7 +24,7 @@ impl Console {
                 None => line.to_owned(),
             });
         } else if lines.len() == MOST_LINES {
-            lines.push("The lines after this one were left out.".to_owned());
+            lines.push(say!("console-truncated"));
         }
     }
 

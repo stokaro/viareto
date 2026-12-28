@@ -17,9 +17,7 @@ impl Clipboard for BriefClipboard {
 
     fn set_text(&self, text: &str) -> Result<(), PortError> {
         if cfg!(target_os = "linux") {
-            return Err(PortError::new(
-                "the copy would be gone at once, because Viareto does not run",
-            ));
+            return Err(PortError::new(viareto_core::say!("system-no-copy")));
         }
         System::default().set_text(text)
     }

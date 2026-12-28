@@ -25,9 +25,7 @@ use crate::script;
 use crate::services::{Refused, Service};
 use crate::settings::{Settings, Use};
 use crate::target::{AppId, AutomationTarget, Browser, OpenOptions, Target, Workspaces};
-
-/// What the log calls the arguments of the user.
-const ARGUMENTS: &str = "launch arguments";
+use crate::{say, word};
 
 /// Where a decided link goes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -71,12 +69,14 @@ impl Destination {
     pub fn name(&self) -> String {
         match self {
             Destination::Place { place } => place.name(),
-            Destination::Handler => "the app for this kind of link".to_owned(),
-            Destination::Automation { automation } => format!("the automation {}", automation.run),
-            Destination::Prompt => "the picker".to_owned(),
-            Destination::Nothing => "nothing".to_owned(),
-            Destination::Copy => "the clipboard".to_owned(),
-            Destination::Nowhere { .. } => "nowhere".to_owned(),
+            Destination::Handler => say!("place-handler"),
+            Destination::Automation { automation } => {
+                say!("place-automation", name = &automation.run)
+            }
+            Destination::Prompt => say!("place-picker"),
+            Destination::Nothing => say!("place-nothing"),
+            Destination::Copy => say!("place-clipboard"),
+            Destination::Nowhere { .. } => say!("place-nowhere"),
         }
     }
 }
@@ -160,7 +160,7 @@ impl Decision {
             fell_back: false,
             source,
             channel: Channel::Click,
-            keys: Availability::unavailable("the link comes from an earlier time"),
+            keys: Availability::unavailable(word!("route-old")),
             held: None,
             edited: None,
         }
@@ -359,7 +359,7 @@ pub fn unusable(target: &Target, why: &str) -> String {
         Some((way, _)) => way.title().to_owned(),
         None => target.label(),
     };
-    format!("{name} cannot be used: {why}. The link opens in the primary browser.")
+    say!("route-unusable", name = name, why = why)
 }
 
 /// Finds a target on this machine, or says why no link can go there. `app`
@@ -372,7 +372,7 @@ pub fn resolve(
 ) -> Result<Resolved, String> {
     let find = |id: &AppId| known::find(browsers, id).map(|(browser, _)| browser);
     let found = |destination| Ok(Resolved::plain(destination));
-    let missing = || Err("it is not installed".to_owned());
+    let missing = || Err(say!("route-missing"));
     match target {
         Target::Browser(target) => {
             let Some((browser, is_exact)) = known::find(browsers, &target.browser) else {
@@ -388,14 +388,10 @@ pub fn resolve(
                 && !browser.takes_profile(id)
             {
                 let name = target.label.as_deref().unwrap_or(id.as_str());
-                let what = match id.container() {
-                    Some(_) => "container",
-                    None => "profile",
-                };
-                notice = Some(format!(
-                    "The {what} {name} of {} does not exist. The link opens in {} without it.",
-                    browser.name, browser.name
-                ));
+                notice = Some(match id.container() {
+                    Some(_) => say!("route-no-container", name = name, browser = &browser.name),
+                    None => say!("route-no-profile", name = name, browser = &browser.name),
+                });
                 // The profile around a container can still be there.
                 profile = browser.without_container(id);
             }
@@ -415,7 +411,7 @@ pub fn resolve(
                     browser: browser.clone(),
                 },
             }),
-            Some(_) => Err("it cannot open a private window for a link".to_owned()),
+            Some(_) => Err(say!("route-no-private")),
             None => missing(),
         },
         Target::App(target) => {
@@ -428,7 +424,7 @@ pub fn resolve(
                 });
             }
             if is_router(&target.app) {
-                return Err("it is a link router, and the link would come back".to_owned());
+                return Err(say!("route-loop"));
             }
             let Some(app) = app(&target.app) else {
                 return missing();
@@ -440,7 +436,7 @@ pub fn resolve(
                 }
                 (Some(id), known) => match known.find(id) {
                     Some(workspace) => Some(workspace.clone()),
-                    None => return Err("it is not signed in to this workspace".to_owned()),
+                    None => return Err(say!("route-workspace")),
                 },
             };
             found(Destination::Place {
@@ -449,21 +445,19 @@ pub fn resolve(
         }
         Target::Prompt => found(Destination::Prompt),
         // Everything else has to open a link, whatever a file says.
-        Target::Nothing | Target::Copy => Err("only a rule can do that".to_owned()),
-        Target::Absent => Err("it has no destination on this system".to_owned()),
+        Target::Nothing | Target::Copy => Err(say!("route-rule-only")),
+        Target::Absent => Err(say!("route-absent")),
         Target::Automation(automation) if automation.run.trim().is_empty() => {
-            Err("it has no name".to_owned())
+            Err(say!("route-no-name"))
         }
-        Target::Automation(automation) if !automation.confirmed => {
-            Err("it was not confirmed in the rule editor".to_owned())
-        }
+        Target::Automation(automation) if !automation.confirmed => Err(say!("route-unconfirmed")),
         Target::Automation(automation) => found(Destination::Automation {
             automation: automation.clone(),
         }),
         Target::Running(_) | Target::LastUsed(_) | Target::Shortlist(_) => {
-            Err("which browser it is depends on the moment".to_owned())
+            Err(say!("route-depends"))
         }
-        Target::Unknown(_) => Err("this version of Viareto does not know it".to_owned()),
+        Target::Unknown(_) => Err(say!("route-newer")),
     }
 }
 
@@ -524,7 +518,7 @@ impl Router<'_> {
                 }
                 if let Some(error) = &error {
                     trail.report(|| EventKind::TargetFailed {
-                        name: "the list of browsers".to_owned(),
+                        name: say!("route-browser-list"),
                         error: error.clone(),
                     });
                 }
@@ -537,13 +531,13 @@ impl Router<'_> {
     /// at it.
     fn title(&self, request: &Request) -> Availability<String> {
         if !self.rules.look_at(About::Title) {
-            return Availability::unavailable("no rule looks at it");
+            return Availability::unavailable(word!("route-no-rule"));
         }
         let title = self.ports.titles.title(&request.source);
         if let Availability::Unavailable(why) = &title {
             self.trail(request.id, 0)
                 .report(|| EventKind::OptionDropped {
-                    option: "title of the window",
+                    option: word!("option-title"),
                     why: why.to_string(),
                 });
         }
@@ -602,7 +596,7 @@ impl Router<'_> {
         let mut before_app = None;
         if let Some(converted) = chosen.link.take() {
             changed(trail, Stage::Rules, &link, &converted, || {
-                format!("for {}", chosen.destination.name())
+                say!("route-for", destination = chosen.destination.name())
             });
             before_app = Some(std::mem::replace(&mut link, converted));
         }
@@ -633,7 +627,7 @@ impl Router<'_> {
         };
         if link.is_own() {
             chosen.destination = Destination::Nowhere {
-                error: "Viareto does not open its own commands as links".to_owned(),
+                error: say!("route-command"),
             };
         } else if !opens_in_browser
             && !matches!(
@@ -689,10 +683,7 @@ impl Router<'_> {
                 Err(lines) => {
                     trail.report(|| EventKind::StageFailed {
                         stage: Stage::Expand,
-                        error: format!(
-                            "{} lines of the list of short link hosts are not host names",
-                            lines.len()
-                        ),
+                        error: say!("route-host-lines", count = lines.len()),
                     });
                     options
                         .expand_hosts
@@ -705,7 +696,7 @@ impl Router<'_> {
             let expanded = !expansion.steps.is_empty();
             for step in expansion.steps {
                 changed(trail, Stage::Expand, &step.from, &step.to, || {
-                    format!("over the network, {}", step.from.host().unwrap_or_default())
+                    say!("route-network", host = step.from.host().unwrap_or_default())
                 });
                 *link = step.to;
             }
@@ -728,7 +719,7 @@ impl Router<'_> {
             && let Some(cleaned) = clean::clean(link)
         {
             changed(trail, Stage::Clean, link, &cleaned.link, || {
-                cleaned.removed.join(", ")
+                cleaned.removed.join(word!("list-comma"))
             });
             *link = cleaned.link;
         }
@@ -762,8 +753,11 @@ impl Router<'_> {
 
     /// Why the user cannot have something.
     fn not_allowed(&self) -> String {
-        let by = self.settings.managed_by().unwrap_or("your organization");
-        format!("{by} does not allow it")
+        let by = self
+            .settings
+            .managed_by()
+            .unwrap_or(word!("route-organization"));
+        say!("route-managed", by = by)
     }
 
     /// Finds the destination: what the sender asked for, the alternative
@@ -796,7 +790,7 @@ impl Router<'_> {
             Availability::Available(keys) => keys.contains(key),
             Availability::Unavailable(why) => {
                 trail.report(|| EventKind::OptionDropped {
-                    option: "alternative browser",
+                    option: word!("option-alternative"),
                     why: why.to_string(),
                 });
                 false
@@ -829,7 +823,7 @@ impl Router<'_> {
                     trail.report(|| EventKind::RuleSkipped {
                         id: rule.id.clone(),
                         name: rule.name.clone(),
-                        why: "the link came from the rule's own destination".to_owned(),
+                        why: say!("route-own-link"),
                     });
                     continue;
                 }
@@ -851,14 +845,14 @@ impl Router<'_> {
                 if !options.arguments.is_empty() && !is_allowed(Permission::LaunchArguments) {
                     options.arguments.clear();
                     trail.report(|| EventKind::OptionDropped {
-                        option: ARGUMENTS,
+                        option: word!("option-arguments"),
                         why: self.not_allowed(),
                     });
                 }
                 if rule.launch.waits_for_consent() {
                     trail.report(|| EventKind::OptionDropped {
-                        option: ARGUMENTS,
-                        why: "they were not confirmed in the rule editor".to_owned(),
+                        option: word!("option-arguments"),
+                        why: say!("route-no-arguments"),
                     });
                 }
                 let reason = Reason::Rule {
@@ -879,7 +873,7 @@ impl Router<'_> {
                     chosen.script.clone_from(&rule.script);
                 } else if rule.script.is_some() {
                     trail.report(|| EventKind::OptionDropped {
-                        option: "script",
+                        option: word!("option-script"),
                         why: self.not_allowed(),
                     });
                 }
@@ -930,14 +924,14 @@ impl Router<'_> {
             let own = service.apps(self.platform, self.ports.catalog);
             let target = match chosen.unwrap_or(&Use::App) {
                 Use::Off => {
-                    skip("the user switched it off");
+                    skip(word!("route-off"));
                     continue;
                 }
                 Use::App => match own.first() {
                     Some(app) => Target::app(app.id.clone()),
                     None => {
                         if service.has_app(self.platform) {
-                            skip("it is not installed");
+                            skip(word!("route-missing"));
                         }
                         continue;
                     }
@@ -952,7 +946,7 @@ impl Router<'_> {
             if let Some(destination) = &destination
                 && returns(destination, sender(&request.source, request.held.as_ref()))
             {
-                skip("the link came from there");
+                skip(word!("route-from-there"));
                 continue;
             }
             let mut converted = None;
@@ -961,7 +955,7 @@ impl Router<'_> {
             }) = &destination
             {
                 if protected {
-                    skip("the link has to open as it arrived, and only a browser can do that");
+                    skip(word!("route-unchanged"));
                     continue;
                 }
                 // Any other app gets the web link.
@@ -1039,7 +1033,7 @@ impl Router<'_> {
                 ) && !is_requested_browser(&reason, &resolved.destination) =>
             {
                 let name = resolved.destination.name();
-                let error = format!("the link came from {name}");
+                let error = say!("route-from", name = &name);
                 trail.report(|| EventKind::TargetFailed {
                     name: name.clone(),
                     error: error.clone(),
@@ -1066,7 +1060,7 @@ impl Router<'_> {
                 chosen.picked = resolved.picked;
                 if let Some(notice) = resolved.notice {
                     trail.report(|| EventKind::OptionDropped {
-                        option: "profile",
+                        option: word!("option-profile"),
                         why: notice.clone(),
                     });
                     chosen.problem = Some(notice.clone());
@@ -1130,7 +1124,7 @@ impl Router<'_> {
                     ) {
                         let instead = Reason::Fallback {
                             from: Destination::Prompt.name(),
-                            error: "the screen is locked".to_owned(),
+                            error: say!("route-locked"),
                         };
                         let place = Destination::Place { place };
                         // The user wants it like this, so nothing went wrong.
@@ -1141,7 +1135,7 @@ impl Router<'_> {
                 }
                 Availability::Available(false) => {}
                 Availability::Unavailable(why) => trail.report(|| EventKind::OptionDropped {
-                    option: "skip the picker while the screen is locked",
+                    option: word!("option-skip-locked"),
                     why: why.to_string(),
                 }),
             }
@@ -1292,15 +1286,31 @@ impl Router<'_> {
                 *option = false;
                 trail.report(|| EventKind::OptionDropped {
                     option: label,
-                    why: format!("{name} does not support it"),
+                    why: say!("route-unsupported", name = &name),
                 });
             }
         };
-        check(&mut options.background, takes.background, "background");
-        check(&mut options.new_window, takes.new_window, "new window");
-        check(&mut options.app_window, takes.app_window, "app window");
+        check(
+            &mut options.background,
+            takes.background,
+            word!("option-background"),
+        );
+        check(
+            &mut options.new_window,
+            takes.new_window,
+            word!("option-new-window"),
+        );
+        check(
+            &mut options.app_window,
+            takes.app_window,
+            word!("option-app-window"),
+        );
         let mut has_arguments = !options.arguments.is_empty();
-        check(&mut has_arguments, takes.arguments, ARGUMENTS);
+        check(
+            &mut has_arguments,
+            takes.arguments,
+            word!("option-arguments"),
+        );
         if !has_arguments {
             options.arguments = Vec::new();
         }
@@ -1316,11 +1326,11 @@ impl Router<'_> {
     pub fn start(&self) -> Result<Place, String> {
         let browsers = self.ports.catalog.browsers();
         let browsers =
-            browsers.map_err(|error| format!("The browsers cannot be listed: {error}"))?;
-        let unknown = Source::Unknown("nobody sent a link".to_owned());
+            browsers.map_err(|error| say!("route-list-error", error = error.to_string()))?;
+        let unknown = Source::Unknown(say!("route-nobody"));
         let place = self
             .fallback(&browsers, &unknown, None)
-            .ok_or("No browser is installed.")?;
+            .ok_or(word!("route-no-browser"))?;
         self.start_in(place)
     }
 
@@ -1328,10 +1338,10 @@ impl Router<'_> {
     pub fn destination(&self, target: &Target) -> Result<Destination, String> {
         let browsers = self.ports.catalog.browsers();
         let browsers =
-            browsers.map_err(|error| format!("The browsers cannot be listed: {error}"))?;
+            browsers.map_err(|error| say!("route-list-error", error = error.to_string()))?;
         let resolved = self.resolve_for(target, &browsers, None);
         Ok(resolved
-            .map_err(|why| format!("{}: {why}", target.label()))?
+            .map_err(|why| say!("log-reason", name = target.label(), why = why))?
             .destination)
     }
 
@@ -1343,7 +1353,11 @@ impl Router<'_> {
         };
         match self.ports.launcher.open(&place, &[], &options) {
             Ok(()) => Ok(place),
-            Err(failure) => Err(format!("{} did not start: {}", place.name(), failure.error)),
+            Err(failure) => Err(say!(
+                "route-no-start",
+                name = place.name(),
+                error = failure.error.to_string()
+            )),
         }
     }
 
@@ -1430,7 +1444,7 @@ impl Router<'_> {
                     _ => {
                         let error = match &resolved {
                             Err(error) => error.clone(),
-                            Ok(_) => "the picker is not a destination".to_owned(),
+                            Ok(_) => say!("route-not-picker"),
                         };
                         let destination = self
                             .fallback(
@@ -1466,7 +1480,7 @@ impl Router<'_> {
     /// Opens the links of a question that nobody can be asked, because there
     /// is no picker.
     pub fn open_without_picker(&self, question: Question) -> Report {
-        const WHY: &str = "it cannot be shown";
+        let why = word!("route-no-picker");
         let browsers = self.ports.catalog.browsers().unwrap_or_default();
         let picker = Destination::Prompt.name();
         let decisions = question
@@ -1480,10 +1494,10 @@ impl Router<'_> {
                         None,
                     )
                     .map_or_else(nowhere, |place| Destination::Place { place });
-                let problem = failure(&picker, WHY);
+                let problem = failure(&picker, why);
                 decision.notices.push(and_instead(&problem, &destination));
                 decision.problem = Some(problem);
-                let (from, error) = (picker.clone(), WHY.to_owned());
+                let (from, error) = (picker.clone(), why.to_owned());
                 decision.redirect(destination, Reason::Fallback { from, error });
                 let trail = self.trail(decision.request, decision.index);
                 self.settle_options(&decision.destination, &mut decision.options, trail);
@@ -1618,7 +1632,11 @@ impl Router<'_> {
                 });
         }
         if first.fell_back {
-            self.lose(&group, &format!("{name}: {error}"), report);
+            self.lose(
+                &group,
+                &say!("log-reason", name = name, why = error),
+                report,
+            );
             return;
         }
         let failed = match &first.destination {
@@ -1687,12 +1705,15 @@ impl Router<'_> {
                 error: error.to_owned(),
             });
         }
-        let what = match group.as_slice() {
+        report.notice(match group.as_slice() {
             [] => return,
-            [one] => one.for_browser.to_string(),
-            more => format!("{} links", more.len()),
-        };
-        report.notice(format!("{what} did not open: {error}"));
+            [one] => say!(
+                "route-lost-link",
+                link = one.for_browser.to_string(),
+                error = error
+            ),
+            more => say!("route-lost-many", count = more.len(), error = error),
+        });
     }
 }
 
@@ -1718,25 +1739,33 @@ impl Choosing {
 /// The words after "because", for a place that several could have been.
 pub fn because(reason: &Reason, picked: Option<&Picked>) -> String {
     match picked {
-        Some(picked) => format!("{reason}, and {picked}"),
+        Some(picked) => say!(
+            "route-because",
+            reason = reason.to_string(),
+            picked = picked.to_string()
+        ),
         None => reason.to_string(),
     }
 }
 
 fn nowhere() -> Destination {
     Destination::Nowhere {
-        error: "no browser is installed".to_owned(),
+        error: say!("route-none-installed"),
     }
 }
 
 fn failure(name: &str, error: &str) -> String {
-    format!("{name} cannot be used: {error}.")
+    say!("route-failure", name = name, error = error)
 }
 
 fn and_instead(problem: &str, instead: &Destination) -> String {
     match instead {
         Destination::Place { place } => {
-            format!("{problem} The link opens in {} instead.", place.name())
+            say!(
+                "route-instead",
+                problem = problem,
+                destination = place.name()
+            )
         }
         _ => problem.to_owned(),
     }
@@ -1762,7 +1791,10 @@ fn unwrap_stage(link: &mut Link, trail: Trail<'_>) -> bool {
         return false;
     };
     changed(trail, Stage::Unwrap, link, &inside, || {
-        format!("offline, {}", services.join(", "))
+        say!(
+            "route-offline",
+            services = services.join(word!("list-comma"))
+        )
     });
     *link = inside;
     true
@@ -1772,10 +1804,10 @@ fn matched_value(rule: &Rule, hit: &Hit) -> Option<String> {
     match hit {
         Hit::Value { matcher, value } => {
             let matcher = rule.matchers.get(*matcher)?;
-            Some(format!(
-                "{} {}",
-                matcher.kind.key(),
-                matcher.values.get(*value)?
+            Some(say!(
+                "route-matched",
+                kind = matcher.kind.key(),
+                value = matcher.values.get(*value)?
             ))
         }
         Hit::Origin => None,

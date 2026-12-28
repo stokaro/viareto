@@ -78,7 +78,7 @@ impl ports::Surroundings for Surroundings {
         #[cfg(windows)]
         return Availability::Available(PickerPlace::AtPointer);
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        return Availability::unavailable("this system is not supported");
+        return Availability::unavailable(viareto_core::word!("system-unsupported"));
     }
 }
 
@@ -93,7 +93,7 @@ impl ports::Trials for Surroundings {
         let trial = Trial::new(number);
         let file = folder.join(format!("{PREFIX}{}", trial.number()));
         File::create_new(&file)
-            .map_err(|error| PortError::new(format!("{}: {error}", file.display())))?;
+            .map_err(|error| PortError::new(crate::explain(file.display(), error)))?;
         Ok(trial)
     }
 

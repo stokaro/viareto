@@ -187,8 +187,8 @@ fn decision_text(decision: &Decision, events: &[Event]) -> String {
                 Destination::Nothing => "does not open".to_owned(),
                 Destination::Copy => "is copied and does not open".to_owned(),
                 _ => {
-                    let options = decision.options.in_words();
-                    format!("opens in {}{options}", destination.name())
+                    let place = decision.options.in_words(&destination.name());
+                    format!("opens in {place}")
                 }
             };
             write!(text, "\n  {what}, because {}", decision.because())

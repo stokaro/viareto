@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::browsers::EntryName;
 use crate::choice::Choice;
+use crate::{say, word};
 
 /// Fields of a stored record that this version does not know. They are kept
 /// and written back.
@@ -210,20 +211,20 @@ impl Way {
     }
 
     /// The words at the beginning of a sentence.
-    pub const fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
-            Way::Running => "The running browser",
-            Way::LastUsed => "The browser used last",
-            Way::Shortlist => "The short list",
+            Way::Running => word!("group-running"),
+            Way::LastUsed => word!("group-last"),
+            Way::Shortlist => word!("group-shortlist"),
         }
     }
 
     /// Why none of the browsers applies.
-    pub const fn none(self) -> &'static str {
+    pub fn none(self) -> &'static str {
         match self {
-            Way::Running => "none of its browsers was running",
-            Way::LastUsed => "none of its browsers was used since Viareto started",
-            Way::Shortlist => "none of its browsers is on this computer",
+            Way::Running => word!("group-not-running"),
+            Way::LastUsed => word!("group-no-last"),
+            Way::Shortlist => word!("group-none"),
         }
     }
 }
@@ -388,27 +389,31 @@ impl Target {
                     .label
                     .clone()
                     .unwrap_or_else(|| match &target.profile {
-                        Some(profile) => format!("{} ({profile})", target.browser),
+                        Some(profile) => say!(
+                            "name-profile",
+                            name = target.browser.as_str(),
+                            profile = profile.as_str()
+                        ),
                         None => target.browser.to_string(),
                     })
             }
             Target::Private(target) => {
                 let name = target.label.as_deref().unwrap_or(target.app.as_str());
-                format!("{name} (private window)")
+                say!("name-private", name = name)
             }
             Target::App(target) => target
                 .label
                 .clone()
                 .unwrap_or_else(|| target.app.to_string()),
-            Target::Prompt => "the picker".to_owned(),
-            Target::Nothing => "nothing".to_owned(),
-            Target::Copy => "the clipboard".to_owned(),
-            Target::Absent => "nowhere on this system".to_owned(),
+            Target::Prompt => say!("place-picker"),
+            Target::Nothing => say!("place-nothing"),
+            Target::Copy => say!("place-clipboard"),
+            Target::Absent => say!("place-absent"),
             Target::Automation(target) => target.run.clone(),
-            Target::Running(_) => "the running browser".to_owned(),
-            Target::LastUsed(_) => "the browser used last".to_owned(),
-            Target::Shortlist(_) => "the short list".to_owned(),
-            Target::Unknown(_) => "a destination of a newer version".to_owned(),
+            Target::Running(_) => say!("place-running"),
+            Target::LastUsed(_) => say!("place-last"),
+            Target::Shortlist(_) => say!("place-shortlist"),
+            Target::Unknown(_) => say!("place-unknown"),
         }
     }
 }
@@ -621,24 +626,17 @@ pub struct OpenOptions {
 }
 
 impl OpenOptions {
-    /// The options in words, for the end of "opens in Chrome". Each one begins
-    /// with a comma.
-    pub fn in_words(&self) -> String {
-        let mut words = String::new();
-        for (is_on, option) in [
-            (self.background, ", in the background"),
-            (self.new_window, ", in a new window"),
-            (self.app_window, ", as an app window"),
-        ] {
-            if is_on {
-                words.push_str(option);
-            }
-        }
-        if !self.arguments.is_empty() {
-            words.push_str(", with ");
-            words.push_str(&self.arguments.join(" "));
-        }
-        words
+    /// The destination and the options together, in the order of the language.
+    pub fn in_words(&self, name: &str) -> String {
+        say!(
+            "place-options",
+            name = name,
+            background = self.background,
+            window = self.new_window,
+            app = self.app_window,
+            arguments = !self.arguments.is_empty(),
+            values = self.arguments.join(" ")
+        )
     }
 }
 
@@ -691,6 +689,27 @@ impl Launch {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_options_of_a_launch_are_part_of_the_destination() {
+        let name = "Work { $window }";
+        assert_eq!(OpenOptions::default().in_words(name), name);
+        let options = OpenOptions {
+            background: true,
+            new_window: true,
+            arguments: vec!["--profile".to_owned(), "A B".to_owned()],
+            ..OpenOptions::default()
+        };
+        assert_eq!(
+            options.in_words(name),
+            "Work { $window }, in the background, in a new window, with --profile A B"
+        );
+        let app = OpenOptions {
+            app_window: true,
+            ..OpenOptions::default()
+        };
+        assert_eq!(app.in_words("Mail"), "Mail, as an app window");
+    }
 
     #[test]
     fn identities_ignore_case() {

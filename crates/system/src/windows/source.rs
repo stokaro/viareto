@@ -63,7 +63,7 @@ impl WindowTitles for System {
     /// in the window of the app that is next.
     fn title(&self, source: &Source) -> Availability<String> {
         let Source::Known(app) = source else {
-            return Availability::unavailable("nobody knows the app that the link came from");
+            return Availability::unavailable(viareto_core::word!("system-unknown-source"));
         };
         // The look for the identity of a program reads the registry.
         let mut known: HashMap<PathBuf, bool> = HashMap::new();
@@ -73,7 +73,7 @@ impl WindowTitles for System {
             *known.entry(program.path.clone()).or_insert_with(is_it)
         });
         window.filter(|(_, title)| !title.is_empty()).map_or(
-            Availability::unavailable("the app has no window with a title"),
+            Availability::unavailable(viareto_core::word!("win-no-title")),
             |(_, title)| Availability::Available(title),
         )
     }
@@ -99,7 +99,7 @@ impl SourceApps for System {
         front
             .and_then(|program| self.named(&program, Confidence::Likely))
             .map_or_else(
-                || Source::Unknown("Windows does not say which app opened the link".to_owned()),
+                || Source::Unknown(viareto_core::say!("win-no-source")),
                 Source::Known,
             )
     }

@@ -836,7 +836,7 @@ impl Editor {
                 "unsure",
                 say!("rule-unsure"),
                 Tone::Warning,
-                senders::WHY_MOSTLY,
+                senders::why_mostly(),
             )];
         }
         let sources = self.draft.sources.iter().enumerate();

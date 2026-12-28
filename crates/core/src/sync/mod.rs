@@ -28,6 +28,7 @@ use crate::feature::Platform;
 use crate::ports::{Aside, Folders, PortError, Record, Store};
 use crate::rules::file;
 use crate::settings::{self, Loaded, SCHEMA_VERSION, Settings};
+use crate::{say, word};
 
 /// The name of the file in the folder.
 pub const FILE_NAME: &str = "viareto.json";
@@ -86,8 +87,8 @@ struct Stored {
 
 impl Local {
     pub fn parse(content: &[u8]) -> Result<Local, String> {
-        let stored: Stored =
-            serde_json::from_slice(content).map_err(|error| format!("it is not valid: {error}"))?;
+        let stored: Stored = serde_json::from_slice(content)
+            .map_err(|error| say!("shared-invalid", error = error.to_string()))?;
         let mut systems = Platform::ALL.into_iter();
         let system = systems.find(|system| system.key() == stored.system);
         let document = Document::read(stored.document.to_string().as_bytes())?;
@@ -97,7 +98,7 @@ impl Local {
                 trouble: stored.trouble,
             },
             computer: stored.computer,
-            system: system.ok_or("it is for another system")?,
+            system: system.ok_or(word!("shared-other-system"))?,
             document,
             allowed: stored.allowed,
             own: stored.own,
@@ -202,7 +203,7 @@ pub fn local(store: &(impl Store + ?Sized)) -> Result<Option<Local>, PortError> 
     let read = |content: Vec<u8>| {
         Local::parse(&content).map_err(|why| {
             let name = Record::Shared.file_name();
-            PortError::new(format!("{name} cannot be read: {why}"))
+            PortError::new(say!("shared-read", name = name, why = why))
         })
     };
     content.map(read).transpose()
@@ -213,9 +214,10 @@ pub fn damage(store: &(impl Store + ?Sized)) -> Result<Option<String>, PortError
     let content = store.read(Record::Shared)?;
     Ok(content.and_then(|content| {
         let why = Local::parse(&content).err()?;
-        Some(format!(
-            "{} cannot be read: {why}",
-            Record::Shared.file_name()
+        Some(say!(
+            "shared-read",
+            name = Record::Shared.file_name(),
+            why = why
         ))
     }))
 }
@@ -243,10 +245,12 @@ pub fn look(folders: &(impl Folders + ?Sized), folder: &FilePath) -> Result<Foun
 /// The file in the folder, unless a newer Viareto has written it.
 fn usable(content: &[u8]) -> Result<Document, String> {
     let document =
-        Document::read(content).map_err(|why| format!("{FILE_NAME} cannot be read: {why}"))?;
+        Document::read(content).map_err(|why| say!("shared-read", name = FILE_NAME, why = why))?;
     match document.version {
-        version if version > SCHEMA_VERSION => Err(format!(
-            "{FILE_NAME} has version {version} and belongs to a newer Viareto"
+        version if version > SCHEMA_VERSION => Err(say!(
+            "shared-newer",
+            file_name = FILE_NAME,
+            version = version
         )),
         _ => Ok(document),
     }
@@ -275,7 +279,7 @@ pub fn begin(
     let mut kept = None;
     let mut work = || {
         if store.read(Record::Shared)?.is_some() {
-            return Err(PortError::new("the settings are in a folder already"));
+            return Err(PortError::new(say!("shared-already")));
         }
         let computer = folders.new_computer()?;
         let mine = match store.read(Record::Settings)? {

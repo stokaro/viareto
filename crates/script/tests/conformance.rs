@@ -132,6 +132,22 @@ fn an_error_names_its_line() {
 }
 
 #[test]
+fn the_script_thread_speaks_the_language_of_the_caller() {
+    use viareto_core::say;
+    use viareto_core::text::{LANGUAGES, speaking};
+
+    for language in &LANGUAGES {
+        speaking(language, || {
+            let script = "console.log('A { $line }');\nthrow new Error('B { $line }')";
+            let output = run(script, "https://example.com/", None);
+            assert_eq!(output.console, ["A { $line }"]);
+            let expected = say!("console-line", text = "Error: B { $line }", line = 2u32);
+            assert_eq!(output.link, Err(ScriptError::Threw(expected)));
+        });
+    }
+}
+
+#[test]
 fn the_console_of_a_failed_script_is_there() {
     let page = "https://example.com/";
     let threw = run("console.log('a', 1); throw new Error('no')", page, None);

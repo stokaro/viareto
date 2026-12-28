@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::Duration;
+use viareto_core::word;
 
 use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator};
@@ -39,10 +40,12 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Denied => formatter.write_str("the desktop does not allow it"),
-            Refusal::Ended => formatter.write_str("the desktop ended the question"),
-            Refusal::NoAnswer => formatter.write_str("the desktop did not answer"),
-            Refusal::Failed(why) => write!(formatter, "the desktop's portal failed: {why}"),
+            Refusal::Denied => formatter.write_str(word!("linux-denied")),
+            Refusal::Ended => formatter.write_str(word!("linux-ended-question")),
+            Refusal::NoAnswer => formatter.write_str(word!("linux-no-answer")),
+            Refusal::Failed(why) => {
+                formatter.write_str(&viareto_core::say!("linux-portal-error", why = why))
+            }
         }
     }
 }
@@ -92,7 +95,7 @@ where
         Ok(Some(Ok(_))) => Err(Refusal::Ended),
         Ok(Some(Err(error))) => Err(error.into()),
         Ok(None) | Err(RecvTimeoutError::Disconnected) => {
-            Err(Refusal::Failed("the connection was lost".to_owned()))
+            Err(Refusal::Failed(viareto_core::say!("linux-disconnected")))
         }
         Err(RecvTimeoutError::Timeout) => {
             // The question goes away with the request.

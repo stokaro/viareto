@@ -589,6 +589,11 @@ const COMMANDS: &[Command] = &[
 ];
 
 fn main() -> ExitCode {
+    // Includes diagnostics from the core, the system and the script engine.
+    viareto_core::text::english(command)
+}
+
+fn command() -> ExitCode {
     // A link that is not Unicode cannot be opened; the parser of links says so.
     let arguments: Vec<String> = std::env::args_os()
         .skip(1)

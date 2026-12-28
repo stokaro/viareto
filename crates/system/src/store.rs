@@ -65,7 +65,7 @@ impl FileStore {
         }
         let run = handover::folder_from(variable).ok();
         let missing =
-            |name: &str| PortError::new(format!("the environment variable {name} is not set"));
+            |name: &str| PortError::new(viareto_core::say!("system-missing-variable", name = name));
         if cfg!(windows) {
             let roaming = variable("APPDATA").ok_or_else(|| missing("APPDATA"))?;
             return Ok(FileStore {
@@ -125,7 +125,7 @@ impl FileStore {
 }
 
 fn at(path: &Path) -> impl FnOnce(io::Error) -> PortError + '_ {
-    move |error| PortError::new(format!("{}: {error}", path.display()))
+    move |error| PortError::new(crate::explain(path.display(), error))
 }
 
 /// Creates a folder that only the user can read, with its parents.
@@ -161,9 +161,12 @@ enum Rights {
 /// Replaces a file in one step: a reader sees the old content or the new one.
 fn replace_file(path: &Path, content: &[u8], rights: Rights) -> Result<(), PortError> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let folder = path
-        .parent()
-        .ok_or_else(|| PortError::new(format!("{} has no folder", path.display())))?;
+    let folder = path.parent().ok_or_else(|| {
+        PortError::new(viareto_core::say!(
+            "system-no-parent",
+            path = path.display().to_string()
+        ))
+    })?;
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(format!(
         "{TEMPORARY}{}-{}",
@@ -255,9 +258,9 @@ impl Store for FileStore {
                 return Ok(kept.display().to_string());
             }
         }
-        Err(PortError::new(format!(
-            "{} has too many old copies",
-            path.display()
+        Err(PortError::new(viareto_core::say!(
+            "system-copies",
+            path = path.display().to_string()
         )))
     }
 
@@ -312,7 +315,7 @@ impl Store for FileStore {
             None => Vec::new(),
         };
         if self.has_preferences && remove_preferences(OWN_IDS[0]) {
-            removed.push(format!("the preferences {}", OWN_IDS[0]));
+            removed.push(viareto_core::say!("system-preferences", name = OWN_IDS[0]));
         }
         for folder in self.folders() {
             let entries = match fs::read_dir(folder) {
@@ -349,9 +352,9 @@ impl Folders for Shared {
             Err(error) if error.kind() == io::ErrorKind::NotFound => match folder.is_dir() {
                 true => Ok(None),
                 // It can be on a disk that comes later.
-                false => Err(PortError::new(format!(
-                    "there is no folder {}",
-                    folder.display()
+                false => Err(PortError::new(viareto_core::say!(
+                    "system-no-folder",
+                    folder = folder.display().to_string()
                 ))),
             },
             Err(error) => Err(at(&path)(error)),

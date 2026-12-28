@@ -56,9 +56,7 @@ impl<T: Clone + PartialEq> Fronts<T> {
 
     pub fn get(&self) -> Availability<Vec<T>> {
         match &*self.state() {
-            State::Idle => Availability::unavailable(
-                "only the Viareto that stays open sees which browser was in front",
-            ),
+            State::Idle => Availability::unavailable(viareto_core::word!("system-no-front")),
             State::Seen(owners) => Availability::Available(owners.clone()),
             #[cfg(any(test, not(target_os = "macos")))]
             State::Failed(why) => Availability::Unavailable(why.clone().into()),

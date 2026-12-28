@@ -24,7 +24,7 @@ pub fn read() -> Result<Option<Vec<u8>>, PortError> {
 #[cfg(any(target_os = "linux", test))]
 pub fn from_folder(folder: &Path) -> Result<Map<String, Value>, PortError> {
     let failed = |path: &Path, why: &dyn std::fmt::Display| {
-        PortError::new(format!("{}: {why}", path.display()))
+        PortError::new(crate::explain(path.display(), why))
     };
     let mut policies = Map::new();
     let entries = match std::fs::read_dir(folder) {

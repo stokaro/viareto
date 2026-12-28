@@ -12,6 +12,7 @@ use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use viareto_core::ports::Place;
 use viareto_core::target::{Browser, Capabilities, Family, Profile, ProfileId, ProfilesUnknown};
+use viareto_core::{say, word};
 
 /// A part of Safari: the program, a menu, a window or something in it.
 pub trait Part: Sized + Clone {
@@ -209,7 +210,7 @@ pub fn bring<P: Part>(
     private: &mut Vec<String>,
     limits: &Limits,
 ) -> Result<(), String> {
-    let menu = until(limits.menu, || Menu::of(app)).ok_or("its menu cannot be read")?;
+    let menu = until(limits.menu, || Menu::of(app)).ok_or(word!("safari-read"))?;
     if is_new {
         // It opens a window by itself, which would come before a new one.
         until(limits.window, || (!windows(app).is_empty()).then_some(()));
@@ -225,7 +226,7 @@ pub fn bring<P: Part>(
                 id => at > 0 && name == id,
             };
             let at = (0..names.len()).find(|at| is_wanted(*at, &names[*at]));
-            let at = at.ok_or("the profile is not in its menu")?;
+            let at = at.ok_or(word!("safari-missing"))?;
             (Some(names[at].clone()), Some(&menu.profiles[at].1))
         }
     };
@@ -240,19 +241,19 @@ pub fn bring<P: Part>(
     let window = if let Some((_, window)) = open.into_iter().chain(minimized).next() {
         window.clone()
     } else {
-        let entry = entry.ok_or("its menu has no private window")?;
+        let entry = entry.ok_or(word!("safari-no-private"))?;
         if !entry.act("AXPress") {
-            return Err("its menu does not answer".to_owned());
+            return Err(say!("safari-no-answer"));
         }
         let is_other = |(identity, _): &(String, P)| before.iter().all(|(one, _)| one != identity);
         let (identity, window) = until(limits.window, || windows(app).into_iter().find(is_other))
-            .ok_or("it opened no window")?;
+            .ok_or(word!("safari-no-window"))?;
         match (&name, profile_of(&window)) {
             (None, None) => private.push(identity),
             (Some(name), Some(shown)) if shown != *name => {
-                return Err("it opened a window of another profile".to_owned());
+                return Err(say!("safari-wrong-profile"));
             }
-            (None, Some(_)) => return Err("it opened a window that is not private".to_owned()),
+            (None, Some(_)) => return Err(say!("safari-not-private")),
             (Some(_), _) => {}
         }
         window
@@ -263,7 +264,7 @@ pub fn bring<P: Part>(
     window.set("AXMain", true);
     window.act("AXRaise");
     until(limits.front, || window.is("AXMain").then_some(()))
-        .ok_or_else(|| "its window did not come to the front".to_owned())
+        .ok_or_else(|| say!("safari-not-front"))
 }
 
 /// Makes an ordinary window the main one when a private window is, which

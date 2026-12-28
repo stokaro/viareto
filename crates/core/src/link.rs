@@ -4,6 +4,7 @@
 //! the browser byte for byte. Beside the text it has the parsed address by
 //! the URL standard, the one browsers follow.
 
+use crate::{say, word};
 use std::borrow::Cow;
 use std::fmt;
 
@@ -37,10 +38,10 @@ pub enum LinkError {
 impl fmt::Display for LinkError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LinkError::Empty => formatter.write_str("the link is empty"),
-            LinkError::NotALink(why) => write!(formatter, "not a link: {why}"),
+            LinkError::Empty => formatter.write_str(word!("link-no-text")),
+            LinkError::NotALink(why) => formatter.write_str(&say!("link-invalid", why = why)),
             LinkError::RefusedScheme(scheme) => {
-                write!(formatter, "links with the scheme {scheme}: are not opened")
+                formatter.write_str(&say!("link-refused-scheme", scheme = scheme))
             }
         }
     }
@@ -58,7 +59,7 @@ impl Link {
         }
         // The drive of a path on Windows, and not a scheme.
         if starts_with_drive(text) {
-            return Err(LinkError::NotALink("it is the path of a file".to_owned()));
+            return Err(LinkError::NotALink(say!("link-file-path")));
         }
         let url = Url::parse(text).map_err(|error| LinkError::NotALink(error.to_string()))?;
         if REFUSED_SCHEMES.contains(&url.scheme()) {

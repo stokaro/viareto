@@ -9,6 +9,7 @@ use std::fmt;
 use crate::feature::Platform;
 use crate::ports::{App, Catalog, Place};
 use crate::route::{self, Destination, Resolved};
+use crate::say;
 use crate::services::SERVICES;
 use crate::settings::Settings;
 use crate::target::{AppId, Browser, Target};
@@ -53,29 +54,27 @@ pub(crate) fn shown(text: &str) -> String {
 impl fmt::Display for NotFound {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NotFound::UnknownApp(name) => write!(
-                formatter,
-                "no installed browser or app that takes links is called \"{}\"",
-                shown(name)
-            ),
-            NotFound::SeveralApps(name) => write!(
-                formatter,
-                "several browsers or apps are called \"{}\". Use the identity of one",
-                shown(name)
-            ),
-            NotFound::UnknownProfile { browser, name } => {
-                write!(formatter, "{browser} has no profile \"{}\"", shown(name))
+            NotFound::UnknownApp(name) => {
+                formatter.write_str(&say!("named-unknown", name = shown(name)))
             }
-            NotFound::SeveralProfiles { browser, name } => write!(
-                formatter,
-                "{browser} has several profiles with the name \"{}\". Use the identity of one",
-                shown(name)
-            ),
+            NotFound::SeveralApps(name) => {
+                formatter.write_str(&say!("named-several", name = shown(name)))
+            }
+            NotFound::UnknownProfile { browser, name } => formatter.write_str(&say!(
+                "named-no-profile",
+                browser = browser,
+                name = shown(name)
+            )),
+            NotFound::SeveralProfiles { browser, name } => formatter.write_str(&say!(
+                "named-many-profiles",
+                browser = browser,
+                name = shown(name)
+            )),
             NotFound::ProfilesUnknown { browser } => {
-                write!(formatter, "the profiles of {browser} cannot be read")
+                formatter.write_str(&say!("named-profiles-unknown", browser = browser))
             }
             NotFound::CannotOpen { app, why } => {
-                write!(formatter, "nothing opens in {app}: {why}")
+                formatter.write_str(&say!("named-cannot-open", app = app, why = why))
             }
         }
     }
@@ -108,8 +107,7 @@ impl Named {
                     Found::One(app) if self.private || self.profile.is_some() => {
                         return Err(NotFound::CannotOpen {
                             app: app.name.clone(),
-                            why: "it is no browser and has neither profiles nor private windows"
-                                .to_owned(),
+                            why: say!("named-not-browser"),
                         });
                     }
                     Found::One(app) => Target::app(app.id.clone()),

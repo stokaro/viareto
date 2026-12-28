@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use percent_encoding::percent_decode_str;
 
 use crate::link::Link;
+use crate::say;
 
 /// A parameter as a rule names it: `client_id`, `client_id=acme` or
 /// `client_id=acme-*`.
@@ -23,13 +24,13 @@ impl ParameterPattern {
             None => (text, None),
         };
         if name.is_empty() {
-            return Err("the name of the parameter is missing".to_owned());
+            return Err(say!("pattern-parameter-missing"));
         }
         if text.contains('&') {
-            return Err("write one parameter, such as account=work".to_owned());
+            return Err(say!("pattern-parameter-one"));
         }
         if name.contains(['/', '?', '*']) || name.contains(char::is_whitespace) {
-            return Err(format!("{name:?} is not the name of a parameter"));
+            return Err(say!("pattern-parameter-name", name = format!("{name:?}")));
         }
         Ok(ParameterPattern {
             name: name.to_owned(),

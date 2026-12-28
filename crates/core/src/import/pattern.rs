@@ -8,6 +8,7 @@ use regex_syntax::escape;
 
 use crate::link::HostPattern;
 use crate::rules::MatcherKind;
+use crate::{say, word};
 
 /// A condition, with what the user should know about it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -43,16 +44,14 @@ fn rewritten(pattern: &str, value: String) -> Fit {
         kind: MatcherKind::Regex,
         value,
         was: Some(pattern.to_owned()),
-        note: Some(format!(
-            "Viareto has no condition like “{pattern}”, so it became a regular expression."
-        )),
+        note: Some(say!("read-pattern", pattern = pattern)),
     }
 }
 
 /// The note for a pattern about the hosts below a domain. Viareto drops `www.`
 /// and could not tell `www.a.example` from `a.example`.
 fn with_domain(host: &str) -> String {
-    format!("It is about the hosts below {host}. In Viareto it takes {host} itself too.")
+    say!("read-domain", host = host)
 }
 
 fn strip_www(text: &str) -> &str {
@@ -76,9 +75,7 @@ fn check_scheme(scheme: &str) -> Result<(), String> {
     if scheme.is_empty() || is_like("http") || is_like("https") {
         return Ok(());
     }
-    Err(format!(
-        "it is about links that begin with {scheme}:, and Viareto gets only web links"
-    ))
+    Err(say!("read-scheme", scheme = scheme))
 }
 
 /// A pattern of Finicky, in which `*` stands for any text. It is about the
@@ -86,7 +83,7 @@ fn check_scheme(scheme: &str) -> Result<(), String> {
 pub fn wildcard(pattern: &str) -> Result<Fit, String> {
     let pattern = pattern.trim();
     if pattern.is_empty() {
-        return Err("the pattern is empty".to_owned());
+        return Err(say!("read-empty"));
     }
     let (scheme, rest) = pattern
         .split_once("://")
@@ -100,11 +97,7 @@ pub fn wildcard(pattern: &str) -> Result<Fit, String> {
     }
     if !pattern.replace("\\*", "").contains('*') {
         if scheme.is_none() {
-            return Err(
-                "it has no scheme and no *, and Finicky compares such a pattern with the whole \
-                 link, so it never matched"
-                    .to_owned(),
-            );
+            return Err(say!("read-no-scheme"));
         }
         let rest = strip_www(rest).replace("\\*", "*");
         // Finicky sees the link with the slash that ends a host.
@@ -125,7 +118,7 @@ pub fn wildcard(pattern: &str) -> Result<Fit, String> {
     }
     if let Some(start) = end.filter(|text| is_plain(text)) {
         if start.is_empty() {
-            return Err("it matches every link, and a rule needs a condition".to_owned());
+            return Err(say!("read-every-link"));
         }
         return Ok(match start.strip_suffix('/') {
             Some(host) if is_host(host) => Fit::new(MatcherKind::Hostname, host),
@@ -166,10 +159,10 @@ pub fn glob(pattern: &str) -> Result<Fit, String> {
         if at == rest.len() { "/**" } else { &rest[at..] },
     );
     if host.is_empty() {
-        return Err("it has no host".to_owned());
+        return Err(say!("read-no-host"));
     }
     if host.contains(':') {
-        return Err("Browsers compares the host without its port, so it never matched".to_owned());
+        return Err(say!("read-port"));
     }
     let is_free = |text: &str| text.chars().all(|c| c == '*');
     let takes_rest = query == "**" && is_free(fragment) && !fragment.is_empty();
@@ -254,7 +247,7 @@ fn parts(glob: &str, separator: Option<char>) -> Result<String, String> {
             '?' => text.push_str(one),
             '[' => {
                 let end = rest.char_indices().skip(1).find(|(_, c)| *c == ']');
-                let (end, _) = end.ok_or("it has a [ without its other half")?;
+                let (end, _) = end.ok_or(word!("read-unclosed-bracket"))?;
                 let class = &rest[..end];
                 let (not, class) = match class.strip_prefix(['!', '^']) {
                     Some(class) => ("^", class),
@@ -265,14 +258,14 @@ fn parts(glob: &str, separator: Option<char>) -> Result<String, String> {
                 rest = &rest[end + 1..];
             }
             '{' => {
-                let end = rest.find('}').ok_or("it has a { without its other half")?;
+                let end = rest.find('}').ok_or(word!("read-unclosed-brace"))?;
                 let choices = rest[..end].split(',').map(|part| parts(part, separator));
                 let choices: Vec<String> = choices.collect::<Result<_, _>>()?;
                 text.push_str(&format!("(?:{})", choices.join("|")));
                 rest = &rest[end + 1..];
             }
             '\\' => {
-                let next = rest.chars().next().ok_or("it ends with a \\")?;
+                let next = rest.chars().next().ok_or(word!("read-backslash"))?;
                 rest = &rest[next.len_utf8()..];
                 text.push_str(&escape(&next.to_string()));
             }
@@ -322,20 +315,16 @@ pub fn expression(source: &str, flags: &str) -> Result<Fit, String> {
         rest = &rest[3..];
         start = "^";
     } else if !anchor.is_empty() && !rest.starts_with(".*") {
-        return Err(format!(
-            "/{source}/ begins with another part of the scheme than Viareto can leave out"
-        ));
+        return Err(say!("read-part-scheme", source = source));
     }
     if let Some(after) = WWW.iter().find_map(|text| rest.strip_prefix(text)) {
         rest = after;
     }
     if rest.is_empty() {
-        return Err(format!("/{source}/ is only about the scheme"));
+        return Err(say!("read-only-scheme", source = source));
     }
     if rest.contains("://") || rest.contains("http") {
-        return Err(format!(
-            "/{source}/ looks at the scheme, and Viareto compares a link without it"
-        ));
+        return Err(say!("read-looks-at-scheme", source = source));
     }
     let mut options: String = flags.chars().filter(|flag| "ims".contains(*flag)).collect();
     if !options.is_empty() {
@@ -353,7 +342,7 @@ pub fn expression(source: &str, flags: &str) -> Result<Fit, String> {
         if start == anchor && rest.len() == source.len() - anchor.len() {
             fit
         } else {
-            fit.with("Viareto compares a link without its scheme and www., so the expression begins after them.".to_owned())
+            fit.with(say!("read-starts-after"))
         },
     )
 }
@@ -363,7 +352,7 @@ pub fn host(text: &str) -> Result<Fit, String> {
     let text = text.trim();
     let host = strip_www(text.trim_start_matches('.'));
     if !is_host(host) {
-        return Err(format!("“{text}” is not a host"));
+        return Err(say!("read-not-host", text = text));
     }
     let fit = Fit::new(MatcherKind::Domain, host);
     Ok(if text.starts_with('.') {
@@ -383,10 +372,10 @@ pub fn prefix(text: &str) -> Result<Fit, String> {
         }
         None if "https://".starts_with(text) => "",
         // Without a scheme it is the beginning of no link.
-        None => return Err(format!("no link begins with “{text}”")),
+        None => return Err(say!("read-impossible", text = text)),
     };
     if rest.is_empty() {
-        return Err("it matches every link, and a rule needs a condition".to_owned());
+        return Err(say!("read-every-link"));
     }
     Ok(Fit::new(MatcherKind::Prefix, rest))
 }
@@ -396,12 +385,10 @@ pub fn contains(text: &str) -> Result<Fit, String> {
     let text = text.trim();
     if let Some((_, rest)) = text.split_once("://") {
         let fit = prefix(&format!("https://{rest}"))?;
-        return Ok(fit.with(format!(
-            "Viareto compares a link without its scheme, so “{text}” is now the beginning of it."
-        )));
+        return Ok(fit.with(say!("read-new-start", text = text)));
     }
     if text.is_empty() || "https:".contains(text) {
-        return Err(format!("“{text}” is only about the scheme"));
+        return Err(say!("read-whole-scheme", text = text));
     }
     Ok(Fit::new(MatcherKind::Contains, strip_www(text)))
 }

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::feature::Platform;
 use crate::request::{Key, Keys};
+use crate::say;
 
 /// The places that a shortcut can use. The first ones type something.
 const PLACES: &[&str] = &[
@@ -159,7 +160,7 @@ impl TryFrom<Written> for Shortcut {
 
     fn try_from(written: Written) -> Result<Shortcut, String> {
         let place = Place::find(&written.key)
-            .ok_or_else(|| format!("there is no key with the name {:?}", written.key))?;
+            .ok_or_else(|| say!("settings-not-key", name = format!("{:?}", written.key)))?;
         Ok(Shortcut::new(
             written.modifiers.into_iter().collect(),
             place,

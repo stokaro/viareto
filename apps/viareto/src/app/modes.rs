@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use viareto_core::choice::{self, Choice as Listed};
 use viareto_core::feature::Platform;
 use viareto_core::modes::{
-    DEFAULT, DEFAULT_NAME, InForce, Mode, Period, TimeOfDay, Weekday, Why, from_millis, millis,
+    DEFAULT, InForce, Mode, Period, TimeOfDay, Weekday, Why, default_name, from_millis, millis,
     shown,
 };
 use viareto_core::ports::{Calendar, Zone};
@@ -357,8 +357,8 @@ pub fn describe(
     sections.push(match settings.modes.len() {
         0 => section,
         _ => section.note(match platform {
-            Platform::Macos => say!("modes-note-option", mode = DEFAULT_NAME),
-            Platform::Windows | Platform::Linux => say!("modes-note-alt", mode = DEFAULT_NAME),
+            Platform::Macos => say!("modes-note-option", mode = default_name()),
+            Platform::Windows | Platform::Linux => say!("modes-note-alt", mode = default_name()),
         }),
     });
     sections
@@ -729,7 +729,7 @@ impl Draft {
     ) -> Vec<Row> {
         let target = self.target(which);
         let (mut options, chosen) = several::choices(list, target, seen);
-        let same = say!("mode-same", mode = DEFAULT_NAME);
+        let same = say!("mode-same", mode = default_name());
         options.insert(0, Choice::new(SAME, same));
         let control = Control::Choice {
             options,
@@ -935,7 +935,7 @@ fn next_period(schedule: &[Period]) -> Period {
 /// a rule that applies in all of them, or in none that is there.
 pub fn only_in(ids: &[String], own: &[Mode]) -> Option<String> {
     let own = own.iter().map(|mode| (&*mode.id, &*mode.name));
-    let names = std::iter::once((DEFAULT, DEFAULT_NAME)).chain(own);
+    let names = std::iter::once((DEFAULT, default_name())).chain(own);
     let names = names.filter(|(id, _)| ids.iter().any(|one| one == id));
     let names: Vec<String> = names.map(|(_, name)| short(name, 40)).collect();
     (!names.is_empty()).then(|| names.join(&say!("list-comma")))

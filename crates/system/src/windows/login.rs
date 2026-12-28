@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 use viareto_core::ports::{AtLogin, Availability, PortError, STAY_SWITCH, Startup};
+use viareto_core::say;
 use windows_registry::CURRENT_USER;
 
 use super::ffi;
@@ -29,7 +30,7 @@ pub struct LoginItem {
 }
 
 fn failed(error: windows::core::Error) -> PortError {
-    PortError::new(format!("the registry: {}", error.message()))
+    PortError::new(say!("win-registry", error = error.message()))
 }
 
 impl LoginItem {
@@ -68,9 +69,9 @@ impl LoginItem {
         if on {
             let command = self.command();
             if command.encode_utf16().count() > LONGEST {
-                return Err(PortError::new(format!(
-                    "Windows starts no program with a path as long as {}",
-                    self.program.display()
+                return Err(PortError::new(say!(
+                    "win-long-path",
+                    path = self.program.display().to_string()
                 )));
             }
             return CURRENT_USER
@@ -95,11 +96,7 @@ impl Startup for LoginItem {
         let status = self.status();
         if on && status == AtLogin::Refused {
             ffi::open(SETTINGS).map_err(|error| {
-                PortError::new(format!(
-                    "Viareto is switched off in Settings, under Apps, Startup, and that page did \
-                     not open ({})",
-                    error.trim_end()
-                ))
+                PortError::new(say!("win-no-startup", error = error.trim_end()))
             })?;
         }
         Ok(status)

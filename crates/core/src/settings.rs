@@ -22,6 +22,7 @@ use crate::rules::{Rule, RuleProblem, fresh_id};
 use crate::shortcuts::{Command, Shortcut};
 use crate::sync::{self, Folder, Renamed};
 use crate::target::{Extra, Launch, Target};
+use crate::{say, word};
 
 /// The version of the file this program writes. Raise it when a field changes
 /// its meaning or goes away, and add the step to [`MIGRATIONS`]. A new field
@@ -345,8 +346,9 @@ impl<'de> Deserialize<'de> for Use {
         match value.as_str() {
             Some(USE_APP) => Ok(Use::App),
             Some(USE_OFF) => Ok(Use::Off),
-            Some(other) => Err(serde::de::Error::custom(format!(
-                "{other:?} is neither \"app\", \"off\" nor a destination"
+            Some(other) => Err(serde::de::Error::custom(say!(
+                "settings-app-value",
+                other = format!("{other:?}")
             ))),
             None => Target::deserialize(value)
                 .map(Use::Target)
@@ -570,15 +572,15 @@ fn read_with(content: &[u8], current: u32, migrations: &[fn(&mut Map<String, Val
     let content = content.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(content);
     let mut fields = match serde_json::from_slice(content) {
         Ok(Value::Object(fields)) => fields,
-        Ok(_) => return damaged("the file does not hold a JSON object".to_owned()),
-        Err(error) => return damaged(format!("the file is not valid JSON: {error}")),
+        Ok(_) => return damaged(say!("settings-object")),
+        Err(error) => return damaged(say!("settings-invalid", error = error.to_string())),
     };
     let version = match fields.remove("schema_version") {
         Some(Value::Number(number)) => match number.as_u64().map(u32::try_from) {
             Some(Ok(version)) if version > 0 => version,
-            _ => return damaged(format!("{number} is not a version of the file")),
+            _ => return damaged(say!("settings-version-value", number = number.to_string())),
         },
-        _ => return damaged("the file has no schema_version".to_owned()),
+        _ => return damaged(say!("settings-version-missing")),
     };
     // The platform of an exported file is a note for the import.
     fields.remove("platform");
@@ -647,7 +649,11 @@ fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
             Ok(chosen) => {
                 settings.apps.insert(service, chosen);
             }
-            Err(error) => problems.push(format!("apps, {service}: {error}")),
+            Err(error) => problems.push(say!(
+                "settings-app-error",
+                service = service,
+                error = error.to_string()
+            )),
         }
     }
     settings.browsers = list(&mut fields, "browsers", &mut problems);
@@ -681,7 +687,11 @@ fn section<T: DeserializeOwned>(
     match serde_json::from_value(fields.remove(name)?) {
         Ok(value) => Some(value),
         Err(error) => {
-            problems.push(format!("{name}: {error}"));
+            problems.push(say!(
+                "settings-section",
+                name = name,
+                error = error.to_string()
+            ));
             None
         }
     }
@@ -698,7 +708,12 @@ fn list<T: DeserializeOwned>(
     for (index, entry) in entries.into_iter().enumerate() {
         match serde_json::from_value(entry) {
             Ok(entry) => list.push(entry),
-            Err(error) => problems.push(format!("{name}, entry {}: {error}", index + 1)),
+            Err(error) => problems.push(say!(
+                "settings-entry",
+                name = name,
+                number = index + 1,
+                error = error.to_string()
+            )),
         }
     }
     list
@@ -770,14 +785,12 @@ pub enum UpdateError {
 impl fmt::Display for UpdateError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            UpdateError::Newer { version } => write!(
-                formatter,
-                "the settings file has version {version} and belongs to a newer Viareto; \
-                 this one reads it and does not change it"
-            ),
+            UpdateError::Newer { version } => {
+                formatter.write_str(&say!("settings-new-version", version = *version))
+            }
             UpdateError::Managed(refused) => refused.fmt(formatter),
             UpdateError::Store(error) => {
-                write!(formatter, "the settings cannot be saved: {error}")
+                formatter.write_str(&say!("settings-save-failed", error = error.to_string()))
             }
         }
     }
@@ -975,9 +988,7 @@ impl<S: Store> SettingsFile<S> {
                 self.unread = loaded.unread;
                 loaded.message.filter(|_| is_new)
             }
-            Err(error) => Some(format!(
-                "The settings cannot be read, so the last known ones are used: {error}"
-            )),
+            Err(error) => Some(say!("settings-keep-last", error = error.to_string())),
         }
     }
 }
@@ -1025,9 +1036,7 @@ fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
         // The folder has everything but the last changes of this computer.
         let place = store.set_aside(Record::Shared, Aside::Damaged)?;
         stamp = stamps(store);
-        forgotten = Some(format!(
-            "{why}. It is kept as {place}. Choose the folder with your settings again."
-        ));
+        forgotten = Some(say!("settings-forgot-folder", why = why, place = place));
     }
     let (loaded, folder) = load_own(store)?;
     let mut unread = Vec::new();
@@ -1041,32 +1050,34 @@ fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
         // The others can read it, or have a newer version. So it stays.
         FileState::Damaged { problems } if folder.is_some() => {
             unread = problems;
-            Some(format!(
-                "A part of the settings in the folder cannot be read here and uses its \
-                 defaults: {}. The file stays as it is.",
-                unread.join("; ")
+            Some(say!(
+                "settings-partial-shared",
+                problems = unread.join(word!("list-semicolon"))
             ))
         }
         FileState::Damaged { problems } => {
-            let problems = problems.join("; ");
+            let problems = problems.join(word!("list-semicolon"));
             match store.set_aside(Record::Settings, Aside::Damaged) {
                 Ok(place) => {
                     // What could be read is written back, so the next start
                     // finds a good file.
                     let saved = store.replace(Record::Settings, &write(&loaded.settings));
                     stamp = stamps(store);
-                    let end = match saved {
-                        Ok(()) => String::new(),
-                        Err(error) => format!(" The repaired file cannot be written: {error}."),
-                    };
-                    Some(format!(
-                        "A part of the settings could not be read and uses its defaults: \
-                         {problems}. The old file is kept as {place}.{end}"
+                    Some(say!(
+                        "settings-repaired",
+                        problems = problems,
+                        place = place,
+                        failed = saved.is_err(),
+                        error = saved
+                            .err()
+                            .map(|error| error.to_string())
+                            .unwrap_or_default()
                     ))
                 }
-                Err(error) => Some(format!(
-                    "A part of the settings could not be read and uses its defaults: \
-                     {problems}. The file cannot be set aside: {error}."
+                Err(error) => Some(say!(
+                    "settings-backup-failed",
+                    problems = problems,
+                    error = error.to_string()
                 )),
             }
         }
@@ -1077,9 +1088,7 @@ fn load_from(store: &impl Store) -> Result<FromStore, PortError> {
         Ok(Some(managed)) => managed.over(&own),
         Ok(None) => own.clone(),
         Err(why) => {
-            messages.push(format!(
-                "What your organization has set cannot be read, so it does not count: {why}."
-            ));
+            messages.push(say!("settings-managed-unreadable", why = why));
             own.clone()
         }
     };

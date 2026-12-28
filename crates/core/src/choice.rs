@@ -12,6 +12,7 @@ use crate::browsers;
 use crate::ports::Place;
 use crate::settings::{Settings, Shown};
 use crate::target::{Browser, Extra, Family, Launch, Profile, ProfilesUnknown, Target};
+use crate::{say, word};
 
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -165,30 +166,25 @@ pub fn why_no_profiles(browser: &Browser) -> Option<String> {
     let name = &browser.name;
     Some(match browser.profiles_unknown {
         Some(ProfilesUnknown::NotPermitted) => {
-            format!("The system does not let Viareto read the data of {name}.")
+            say!("profiles-not-permitted", name = name)
         }
         Some(ProfilesUnknown::Unreadable) => {
-            format!("The list of profiles of {name} cannot be read.")
+            say!("profiles-unreadable", name = name)
         }
-        Some(ProfilesUnknown::MenuUnused) => format!(
-            "{name} has its profiles in its menu. Viareto uses that when you choose so on the page \
-             Browsers of its settings."
-        ),
+        Some(ProfilesUnknown::MenuUnused) => say!("profiles-menu-unused", name = name),
         Some(ProfilesUnknown::MenuNotPermitted) => {
-            format!("The system does not let this program use the menu of {name}.")
+            say!("profiles-menu-forbidden", name = name)
         }
         Some(ProfilesUnknown::MenuNotSeen) => {
-            format!("Viareto reads the profiles of {name} from its menu, while {name} runs.")
+            say!("profiles-menu-not-seen", name = name)
         }
         None if browser.capabilities.profiles => return None,
         None => match browser.family {
-            Family::Safari => format!(
-                "{name} has its profiles only in its menu, and Viareto cannot use that here."
-            ),
+            Family::Safari => say!("profiles-no-menu", name = name),
             Family::Chromium | Family::Firefox => {
-                format!("Viareto was not tried with the profiles of {name}.")
+                say!("profiles-untested", name = name)
             }
-            Family::Other => format!("Viareto does not know how {name} keeps its profiles."),
+            Family::Other => say!("profiles-unknown", name = name),
         },
     })
 }
@@ -269,12 +265,12 @@ pub enum LetterProblem {
 impl fmt::Display for LetterProblem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LetterProblem::NotALetter => formatter.write_str("Type one letter."),
-            LetterProblem::Taken { letter, by } => write!(
-                formatter,
-                "The letter {} already belongs to {by}.",
-                letter.to_uppercase()
-            ),
+            LetterProblem::NotALetter => formatter.write_str(word!("letter-only")),
+            LetterProblem::Taken { letter, by } => formatter.write_str(&say!(
+                "letter-in-use",
+                letter = letter.to_uppercase().to_string(),
+                by = by
+            )),
         }
     }
 }

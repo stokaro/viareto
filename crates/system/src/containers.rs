@@ -82,7 +82,7 @@ pub fn open(
     };
     let folder = handover::folder()?;
     let left = Left::new(&folder, &parcel)
-        .map_err(|error| PortError::new(format!("{}: {error}", folder.display())))?;
+        .map_err(|error| PortError::new(crate::explain(folder.display(), error)))?;
     let address = Link::parse(&format!("{SCHEME}:{}", left.token))
         .map_err(|error| PortError::new(error.to_string()))?;
     let app = around.app_id().clone();
@@ -142,9 +142,7 @@ impl Left {
                 None if began.elapsed() >= patience
                     && fs::rename(self.file(WAITS), self.file(BACK)).is_ok() =>
                 {
-                    return Err(PortError::new(
-                        "the extension of Viareto did not answer there",
-                    ));
+                    return Err(PortError::new(viareto_core::say!("system-no-extension")));
                 }
                 _ => thread::sleep(Duration::from_millis(15)),
             }

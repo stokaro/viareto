@@ -10,6 +10,7 @@ use crate::link::Link;
 use crate::request::Source;
 use crate::route::{Closed, Decision, Deed, Lost, Opened, Picked};
 use crate::rules::host_for_rule;
+use crate::say;
 use crate::settings::{Level, Settings};
 use crate::target::Target;
 
@@ -123,14 +124,14 @@ impl Went {
     /// is whether the user wants the whole address there.
     pub fn address(&self, full: bool) -> String {
         if self.is_private {
-            "A link".to_owned()
+            say!("address-hidden")
         } else if full {
             self.link.to_string()
         } else if self.link.is_file() {
-            "A file".to_owned()
+            say!("address-file")
         } else {
             let host = host_for_rule(&self.link);
-            host.map_or_else(|| "A link".to_owned(), str::to_owned)
+            host.map_or_else(|| say!("address-hidden"), str::to_owned)
         }
     }
 

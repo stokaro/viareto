@@ -25,6 +25,7 @@ use viareto_core::ports::{
     Session,
 };
 use viareto_core::request::{Key, Keys};
+use viareto_core::say;
 use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions, Workspaces};
 use windows_registry::{CURRENT_USER, Key as RegistryKey, LOCAL_MACHINE};
 
@@ -221,7 +222,7 @@ fn start(
         }
     };
     let failed =
-        |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", program.display()));
+        |why: &dyn std::fmt::Display| PortError::new(crate::explain(program.display(), why));
     let mut command = Command::new(program);
     command
         .args(arguments)
@@ -401,7 +402,7 @@ impl Launcher for System {
         }
         let Some(app) = self.find(place.app_id()) else {
             let (_, program, app) = web_app(place.app_id())
-                .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
+                .ok_or_else(|| PortError::new(say!("system-not-installed", name = place.name())))?;
             return open_web_app(&program, &app, links, options.background);
         };
         let program = app.found.path.as_path();
@@ -468,7 +469,7 @@ fn open_with_scheme(scheme: &str, name: &str, links: &[Link]) -> Result<(), NotO
                 Err(error) => error,
             }
         } else {
-            format!("{name} takes only links that begin with {scheme}:")
+            say!("win-scheme", name = name, scheme = scheme)
         };
         return Err(NotOpened {
             opened,
@@ -502,7 +503,7 @@ impl HeldKeys for System {
 impl Session for System {
     fn is_locked(&self) -> Availability<bool> {
         ffi::is_session_locked().map_or(
-            Availability::unavailable("Windows does not say whether the session is locked"),
+            Availability::unavailable(viareto_core::word!("win-no-lock")),
             Availability::Available,
         )
     }
@@ -525,7 +526,7 @@ impl Session for System {
 
     fn focus_session(&self) -> Availability<bool> {
         focus::session().map_or(
-            Availability::unavailable("this version of Windows has no focus sessions"),
+            Availability::unavailable(viareto_core::word!("win-no-focus")),
             Availability::Available,
         )
     }
@@ -548,9 +549,7 @@ pub fn watch_front() {
     thread::spawn(|| {
         let why = ffi::front::watch(note);
         eprintln!("viareto: nobody tells which window is in front: {why}");
-        FRONTS.end(&PortError::new(
-            "Windows does not tell which window is in front",
-        ));
+        FRONTS.end(&PortError::new(say!("win-no-window")));
     });
 }
 

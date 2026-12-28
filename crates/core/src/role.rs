@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::browsers;
 use crate::ports::{Catalog, DefaultBrowser};
+use crate::say;
 use crate::target::{AppId, Browser, Target};
 
 /// What became of the links with one scheme.
@@ -124,28 +125,16 @@ pub fn others(now: &DefaultBrowser, catalog: &dyn Catalog) -> Option<String> {
         let name = browser.map(|browser| browser.name.clone());
         name.or_else(|| Some(catalog.app(app)?.name))
     };
-    let another = |app: &Option<AppId>| name(app).unwrap_or_else(|| "another app".to_owned());
+    let another = |app: &Option<AppId>| name(app).unwrap_or_else(|| say!("role-other"));
     Some(match (now.has_http(), now.has_https()) {
-        (true, _) => format!(
-            "Viareto gets the links with http, and {} those with https, which are nearly all.",
-            another(&now.https)
-        ),
-        (_, true) => format!(
-            "Viareto gets the links with https, and {} those with http.",
-            another(&now.http)
-        ),
+        (true, _) => say!("role-http", other = another(&now.https)),
+        (_, true) => say!("role-https", other = another(&now.http)),
         _ => match (name(&now.http), name(&now.https)) {
-            (Some(http), Some(https)) if http != https => format!(
-                "{https} is the default browser, and {http} gets the links with http. The links \
-                 that you click do not come to Viareto."
-            ),
-            (_, Some(name)) => format!(
-                "{name} is the default browser, so the links that you click do not come to \
-                 Viareto."
-            ),
-            (_, None) => "Viareto is not the default browser, so the links that you click do not \
-                          come to it."
-                .to_owned(),
+            (Some(http), Some(https)) if http != https => {
+                say!("role-split", https = https, http = http)
+            }
+            (_, Some(name)) => say!("role-lost", name = name),
+            (_, None) => say!("role-unknown"),
         },
     })
 }

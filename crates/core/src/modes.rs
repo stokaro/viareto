@@ -15,13 +15,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::ports::Zone;
 use crate::rules::Rule;
+use crate::say;
 use crate::settings::Settings;
 use crate::shortcuts::Command;
 use crate::target::{Extra, Target};
 
 /// The identity of the mode that is always there.
 pub const DEFAULT: &str = "default";
-pub const DEFAULT_NAME: &str = "Default";
+/// The name shown to the user. The identity stays `default` in every language.
+pub fn default_name() -> &'static str {
+    crate::word!("mode-default")
+}
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -117,7 +121,7 @@ impl TryFrom<String> for TimeOfDay {
     type Error = String;
 
     fn try_from(text: String) -> Result<TimeOfDay, String> {
-        TimeOfDay::parse(&text).ok_or_else(|| format!("{text:?} is no time such as 09:00"))
+        TimeOfDay::parse(&text).ok_or_else(|| say!("settings-not-time", text = format!("{text:?}")))
     }
 }
 
@@ -363,7 +367,7 @@ impl Settings {
     pub fn mode_names(&self) -> impl Iterator<Item = (&str, &str)> {
         let own = self.modes.iter();
         let own = own.map(|mode| (mode.id.as_str(), mode.name.as_str()));
-        std::iter::once((DEFAULT, DEFAULT_NAME)).chain(own)
+        std::iter::once((DEFAULT, default_name())).chain(own)
     }
 
     pub fn mode_name(&self, id: &str) -> Option<&str> {
@@ -396,7 +400,7 @@ impl Settings {
     pub fn current_mode(&self, at: SystemTime, zone: &dyn Zone) -> Current {
         let current = |id: &str, why, until: Option<i64>| Current {
             id: id.to_owned(),
-            name: self.mode_name(id).unwrap_or(DEFAULT_NAME).to_owned(),
+            name: self.mode_name(id).unwrap_or(default_name()).to_owned(),
             why,
             until: until.map(from_seconds),
         };
@@ -425,7 +429,7 @@ impl Settings {
 
     /// The name of the mode that the schedule wants at this moment.
     pub fn scheduled_mode(&self, at: SystemTime, zone: &dyn Zone) -> &str {
-        scheduled(&self.modes, seconds(at), zone).map_or(DEFAULT_NAME, |mode| &mode.name)
+        scheduled(&self.modes, seconds(at), zone).map_or(default_name(), |mode| &mode.name)
     }
 
     /// The primary browser for a while, unless its time is over.

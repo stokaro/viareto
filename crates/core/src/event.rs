@@ -14,6 +14,7 @@ use crate::ports::Clock;
 use crate::request::{Channel, Key, RequestId, Source};
 use crate::route::Picked;
 use crate::target::{OpenOptions, Target};
+use crate::{say, word};
 
 /// A step of the pipeline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -95,16 +96,20 @@ pub enum Reason {
 impl fmt::Display for Reason {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Reason::Primary => {
-                formatter.write_str("no rule matches and this is the primary browser")
+            Reason::Primary => formatter.write_str(word!("reason-primary")),
+            Reason::Alternative { key } => {
+                formatter.write_str(&say!("reason-alternative", key = key.key()))
             }
-            Reason::Alternative { key } => write!(formatter, "{} is held", key.key()),
-            Reason::Extension => formatter.write_str("the browser extension sent it"),
-            Reason::Rule { name, .. } => write!(formatter, "the rule \"{name}\" matches"),
-            Reason::Service { name, .. } => write!(formatter, "it is a link of {name}"),
-            Reason::Requested => formatter.write_str("the sender asked for it"),
-            Reason::Chosen => formatter.write_str("it was chosen"),
-            Reason::Fallback { from, error } => write!(formatter, "{from} cannot be used: {error}"),
+            Reason::Extension => formatter.write_str(word!("reason-extension")),
+            Reason::Rule { name, .. } => formatter.write_str(&say!("reason-rule", name = name)),
+            Reason::Service { name, .. } => {
+                formatter.write_str(&say!("reason-service", name = name))
+            }
+            Reason::Requested => formatter.write_str(word!("reason-requested")),
+            Reason::Chosen => formatter.write_str(word!("reason-chosen")),
+            Reason::Fallback { from, error } => {
+                formatter.write_str(&say!("reason-fallback", from = from, error = error))
+            }
         }
     }
 }

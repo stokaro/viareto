@@ -22,8 +22,6 @@ pub use copies::copies;
 /// How long the program that has the content may take to hand it out.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-const NO_ANSWER: &str = "the program with the content does not answer";
-
 /// Longer texts are read up to here. No link is behind it.
 const MOST_TEXT: u64 = 4 * 1024 * 1024;
 
@@ -57,13 +55,16 @@ impl Clipboard for System {
         if copies::is_shown() {
             Availability::Available(())
         } else {
-            Availability::unavailable("the desktop shows a copy only to the window in front")
+            Availability::unavailable(viareto_core::word!("linux-clipboard-hidden"))
         }
     }
 }
 
 fn failed(error: &dyn std::fmt::Display) -> PortError {
-    PortError::new(format!("the clipboard cannot be used: {error}"))
+    PortError::new(viareto_core::say!(
+        "system-clipboard-error",
+        error = error.to_string()
+    ))
 }
 
 fn is_set(variable: &str) -> bool {
@@ -104,7 +105,7 @@ fn read_all(content: impl Read + Send + 'static) -> Result<Vec<u8>, PortError> {
     });
     match receiver.recv_timeout(PATIENCE) {
         Ok(text) => text.map_err(|error| failed(&error)),
-        Err(_) => Err(failed(&NO_ANSWER)),
+        Err(_) => Err(failed(&viareto_core::word!("linux-clipboard-silent"))),
     }
 }
 

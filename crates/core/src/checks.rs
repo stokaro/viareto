@@ -26,6 +26,7 @@ use crate::settings::{self, FileState, Settings};
 use crate::sync;
 use crate::target::{AppId, Browser, ProfilesUnknown, Workspaces};
 use crate::trial::PATIENCE;
+use crate::{say, word};
 
 /// One link of the chain.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -113,29 +114,29 @@ impl Check {
         }
     }
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Check::Settings => "Settings file",
-            Check::Registration => "Known to the system",
-            Check::DefaultBrowser => "Default browser",
-            Check::Application => "Running application",
-            Check::Login => "Start at login",
-            Check::Browsers => "Browsers",
-            Check::BrowserFile => "Your file with browsers",
-            Check::Folder => "Folder with the settings",
-            Check::Managed => "Settings of your organization",
-            Check::Extension => "The browser extension",
-            Check::Profiles => "Browser profiles",
-            Check::Workspaces => "Workspaces of Slack",
-            Check::Rules => "Rules",
-            Check::SourceApp => "App that a link comes from",
-            Check::HeldKeys => "Held keys",
-            Check::WindowTitles => "Titles of windows",
-            Check::Picker => "Picker",
-            Check::OwnLinks => "Browser extension and other programs",
-            Check::Clipboard => "Copied links",
-            Check::OfficeLinks => "Links in Outlook and Teams",
-            Check::TestLink => "Test link",
+            Check::Settings => word!("check-title-settings"),
+            Check::Registration => word!("check-title-registration"),
+            Check::DefaultBrowser => word!("check-title-default-browser"),
+            Check::Application => word!("check-title-application"),
+            Check::Login => word!("check-title-login"),
+            Check::Browsers => word!("check-title-browsers"),
+            Check::BrowserFile => word!("check-title-browser-file"),
+            Check::Folder => word!("check-title-folder"),
+            Check::Managed => word!("check-title-managed"),
+            Check::Extension => word!("check-title-extension"),
+            Check::Profiles => word!("check-title-profiles"),
+            Check::Workspaces => word!("check-title-workspaces"),
+            Check::Rules => word!("check-title-rules"),
+            Check::SourceApp => word!("check-title-source-app"),
+            Check::HeldKeys => word!("check-title-held-keys"),
+            Check::WindowTitles => word!("check-title-window-titles"),
+            Check::Picker => word!("check-title-picker"),
+            Check::OwnLinks => word!("check-title-own-links"),
+            Check::Clipboard => word!("check-title-clipboard"),
+            Check::OfficeLinks => word!("check-title-office-links"),
+            Check::TestLink => word!("check-title-test-link"),
         }
     }
 }
@@ -395,34 +396,27 @@ pub fn examine(patient: Patient<'_>) -> Vec<Finding> {
 }
 
 fn settings_file(store: &dyn Store) -> Finding {
-    let finding = |verdict, text: &str| Finding::new(Check::Settings, verdict, text);
+    let finding = |verdict, text: String| Finding::new(Check::Settings, verdict, text);
     let state = match settings::load(store) {
         Ok((loaded, _)) => loaded.state,
         Err(error) => {
             return finding(
                 Verdict::Failed,
-                &format!("The settings cannot be read, so your rules do not work: {error}."),
+                say!("check-settings-read", error = error.to_string()),
             );
         }
     };
     match state {
-        FileState::Missing => finding(
-            Verdict::Passed,
-            "You have not changed any setting yet. The usual ones apply.",
-        ),
+        FileState::Missing => finding(Verdict::Passed, say!("check-settings-new")),
         FileState::Current | FileState::Migrated { .. } => {
-            finding(Verdict::Passed, "Your settings and rules can be read.")
+            finding(Verdict::Passed, say!("check-settings-ok"))
         }
-        FileState::Newer { .. } => finding(
-            Verdict::Failed,
-            "A newer version of Viareto wrote the settings. This one uses what it understands and \
-             changes nothing. Update Viareto.",
-        ),
+        FileState::Newer { .. } => finding(Verdict::Failed, say!("check-settings-newer")),
         FileState::Damaged { problems } => finding(
             Verdict::Failed,
-            &format!(
-                "A part of the settings cannot be read and uses its defaults: {}.",
-                problems.join("; ")
+            say!(
+                "check-settings-damaged",
+                problems = problems.join(word!("list-semicolon"))
             ),
         ),
     }
@@ -431,18 +425,17 @@ fn settings_file(store: &dyn Store) -> Finding {
 fn registration(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Registration, verdict, text);
     match patient.registration.registered() {
-        Ok(Availability::Available(Registered::Yes)) => finding(
-            Verdict::Passed,
-            "The system knows that Viareto opens links.".to_owned(),
-        ),
+        Ok(Availability::Available(Registered::Yes)) => {
+            finding(Verdict::Passed, say!("check-registration-ok"))
+        }
         Ok(Availability::Available(Registered::Broken(why))) => finding(
             Verdict::Failed,
-            format!("The system knows Viareto, but a link may not start it: {why}."),
+            say!("check-registration-broken", why = why),
         )
         .fix(Fix::MakeDefault),
         Ok(Availability::Available(Registered::No)) => {
-            let text = "The system does not know that Viareto opens links.";
-            not_known(patient.platform, finding(Verdict::Failed, text.to_owned()))
+            let text = say!("check-registration-missing");
+            not_known(patient.platform, finding(Verdict::Failed, text))
         }
         Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
         Err(error) => finding(Verdict::Unknown, no_answer(&error)),
@@ -453,10 +446,7 @@ fn registration(patient: Patient<'_>) -> Finding {
 fn not_known(platform: Platform, finding: Finding) -> Finding {
     match platform {
         Platform::Macos => Finding {
-            text: format!(
-                "{} Put Viareto into the Applications folder and open it there.",
-                finding.text
-            ),
+            text: say!("check-put-in-applications", problem = finding.text),
             ..finding
         },
         Platform::Windows | Platform::Linux => finding.fix(Fix::MakeDefault),
@@ -464,17 +454,14 @@ fn not_known(platform: Platform, finding: Finding) -> Finding {
 }
 
 fn no_answer(why: &dyn std::fmt::Display) -> String {
-    format!("The system gave no answer: {why}.")
+    say!("check-no-answer", why = why.to_string())
 }
 
 fn default_browser(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::DefaultBrowser, verdict, text);
     match patient.registration.status() {
         Ok(Availability::Available(status)) => match role::others(&status, patient.catalog) {
-            None => finding(
-                Verdict::Passed,
-                "The links that you click in other apps come to Viareto.".to_owned(),
-            ),
+            None => finding(Verdict::Passed, say!("check-default-ok")),
             Some(text) => finding(Verdict::Failed, text).fix(Fix::MakeDefault),
         },
         Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
@@ -484,18 +471,9 @@ fn default_browser(patient: Patient<'_>) -> Finding {
 
 fn application(surroundings: &dyn Surroundings) -> Finding {
     let (verdict, text) = match surroundings.resident() {
-        Reach::Answers => (Verdict::Passed, "Viareto runs and takes links.".to_owned()),
-        Reach::NotRunning => (
-            Verdict::Passed,
-            "Viareto does not run now. The next link starts it.".to_owned(),
-        ),
-        Reach::Silent(why) => (
-            Verdict::Failed,
-            format!(
-                "Viareto runs, but it does not take links: {why}. They open without it, and it \
-                 cannot ask you. Quit Viareto and start it again."
-            ),
-        ),
+        Reach::Answers => (Verdict::Passed, say!("check-running")),
+        Reach::NotRunning => (Verdict::Passed, say!("check-not-running")),
+        Reach::Silent(why) => (Verdict::Failed, say!("check-silent", why = why)),
     };
     Finding::new(Check::Application, verdict, text)
 }
@@ -503,37 +481,30 @@ fn application(surroundings: &dyn Surroundings) -> Finding {
 fn login(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Login, verdict, text);
     match patient.startup.at_login() {
-        Ok(Availability::Available(AtLogin::On)) => finding(
-            Verdict::Passed,
-            "Viareto starts when you log in, so the first link opens without a delay.".to_owned(),
-        ),
-        Ok(Availability::Available(AtLogin::Off)) => finding(
-            Verdict::NotApplicable,
-            "This is switched off. The first link after a login takes a moment longer.".to_owned(),
-        )
-        .fix(Fix::StartAtLogin),
+        Ok(Availability::Available(AtLogin::On)) => {
+            finding(Verdict::Passed, say!("check-login-on"))
+        }
+        Ok(Availability::Available(AtLogin::Off)) => {
+            finding(Verdict::NotApplicable, say!("check-login-off")).fix(Fix::StartAtLogin)
+        }
         Ok(Availability::Available(AtLogin::Refused)) => finding(
             Verdict::Failed,
             match patient.platform {
                 Platform::Macos => {
-                    "macOS does not start Viareto. It is switched off in System Settings, under \
-                     General, Login Items."
+                    say!("check-login-mac")
                 }
                 Platform::Windows => {
-                    "Windows does not start Viareto. It is switched off in Settings, under Apps, \
-                     Startup."
+                    say!("check-login-windows")
                 }
                 Platform::Linux => {
-                    "The desktop does not start Viareto. It is switched off in the settings of the \
-                     desktop."
+                    say!("check-login-linux")
                 }
-            }
-            .to_owned(),
+            },
         )
         .fix(Fix::StartAtLogin),
         Ok(Availability::Unavailable(why)) => finding(
             Verdict::NotApplicable,
-            format!("Viareto cannot start at login here: {why}."),
+            say!("check-login-missing", why = why.as_ref()),
         ),
         Err(error) => finding(Verdict::Unknown, no_answer(&error)),
     }
@@ -546,7 +517,7 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
         Err(error) => {
             return finding(
                 Verdict::Failed,
-                format!("The browsers cannot be listed: {error}."),
+                say!("check-browsers-failed", error = error.to_string()),
             );
         }
     };
@@ -557,20 +528,23 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
         .map(|browser| browser.name.as_str())
         .collect();
     if names.is_empty() {
-        return finding(
-            Verdict::Failed,
-            "No browser was found on this computer, so no link can open.".to_owned(),
-        );
+        return finding(Verdict::Failed, say!("check-browsers-none"));
     }
     let settings = patient.settings;
     let mut roles = vec![
-        ("primary".to_owned(), settings.primary.as_ref()),
-        ("alternative".to_owned(), Some(&settings.alternative)),
+        (say!("check-primary"), settings.primary.as_ref()),
+        (say!("check-alternative"), Some(&settings.alternative)),
     ];
     for mode in &settings.modes {
         let name = &mode.name;
-        roles.push((format!("primary ({name})"), mode.primary.as_ref()));
-        roles.push((format!("alternative ({name})"), mode.alternative.as_ref()));
+        roles.push((
+            say!("check-primary-mode", name = name),
+            mode.primary.as_ref(),
+        ));
+        roles.push((
+            say!("check-alternative-mode", name = name),
+            mode.alternative.as_ref(),
+        ));
     }
     let mut gone = Vec::new();
     let mut notices = Vec::new();
@@ -583,18 +557,10 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
         }
     }
     if !gone.is_empty() {
-        let (noun, verb) = if gone.len() == 1 {
-            ("browser", "is")
-        } else {
-            ("browsers", "are")
-        };
+        let roles = gone.join(word!("list-and"));
         return finding(
             Verdict::Failed,
-            format!(
-                "Your {} {noun} {verb} not on this computer any more. The links open in another \
-                 one.",
-                gone.join(" and ")
-            ),
+            say!("check-browsers-gone", count = gone.len(), roles = roles),
         )
         .fix(Fix::ChooseBrowser);
     }
@@ -602,7 +568,13 @@ fn found_browsers(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortErro
     if !notices.is_empty() {
         return finding(Verdict::Failed, notices.join(" ")).fix(Fix::ChooseBrowser);
     }
-    finding(Verdict::Passed, format!("Found: {}.", names.join(", ")))
+    finding(
+        Verdict::Passed,
+        say!(
+            "check-browsers-found",
+            browsers = names.join(word!("list-comma"))
+        ),
+    )
 }
 
 /// The rules that never match, and those whose links open elsewhere. The other
@@ -626,7 +598,7 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
     };
     let count = rules.iter().filter(|rule| rule.enabled).count();
     if count == 0 {
-        let text = "No rule is switched on.".to_owned();
+        let text = say!("check-rules-off");
         return finding(Verdict::NotApplicable, text);
     }
     let findings = match browsers {
@@ -640,12 +612,16 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
         let findings = findings.iter().filter(|finding| is_meant(&finding.check));
         findings
             .filter_map(|finding| rules.iter().find(|rule| rule.id == finding.rule))
-            .map(|rule| format!("“{}”", rule.name))
+            .map(|rule| say!("check-rule-name", name = &rule.name))
             .collect()
     };
     let some = |names: &[String]| match names.len() {
-        0..=4 => names.join(", "),
-        count => format!("{} and {} more", names[..3].join(", "), count - 3),
+        0..=4 => names.join(word!("list-comma")),
+        count => say!(
+            "check-rule-more",
+            rules = names[..3].join(word!("list-comma")),
+            count = count - 3
+        ),
     };
     let absent = named(|check| {
         let review::Check::CannotMatch(why) = check else {
@@ -661,59 +637,41 @@ fn rules(patient: Patient<'_>, browsers: &Result<Vec<Browser>, PortError>) -> Fi
     });
     let gone = named(|check| matches!(check, review::Check::NoDestination(_)));
     let mut texts = Vec::new();
-    match gone.len() {
-        0 => {}
-        1 => texts.push(format!(
-            "The links of one rule open elsewhere, because its destination cannot be used: {}.",
-            some(&gone)
-        )),
-        count => texts.push(format!(
-            "The links of {count} rules open elsewhere, because their destinations cannot be \
-             used: {}.",
-            some(&gone)
-        )),
+    if !gone.is_empty() {
+        texts.push(say!(
+            "check-rules-gone",
+            count = gone.len(),
+            rules = some(&gone)
+        ));
     }
-    match absent.len() {
-        0 => {}
-        1 => texts.push(format!(
-            "One rule from another system has no destination on this one yet, so it is passed \
-             over: {}.",
-            some(&absent)
-        )),
-        count => texts.push(format!(
-            "{count} rules from another system have no destination on this one yet, so they are \
-             passed over: {}.",
-            some(&absent)
-        )),
+    if !absent.is_empty() {
+        texts.push(say!(
+            "check-rules-absent",
+            count = absent.len(),
+            rules = some(&absent)
+        ));
     }
-    match dead.len() {
-        0 => {}
-        1 => texts.push(format!("No link can match one rule: {}.", some(&dead))),
-        count => texts.push(format!("No link can match {count} rules: {}.", some(&dead))),
+    if !dead.is_empty() {
+        texts.push(say!(
+            "check-rules-dead",
+            count = dead.len(),
+            rules = some(&dead)
+        ));
     }
     if !texts.is_empty() {
         return finding(Verdict::Failed, texts.join(" ")).fix(Fix::ShowRules);
     }
     if browsers.is_err() {
-        return finding(
-            Verdict::Unknown,
-            "The browsers cannot be listed, so nobody knows whether the rules can open their \
-             links."
-                .to_owned(),
-        );
+        return finding(Verdict::Unknown, say!("check-rules-unknown"));
     }
-    let text = match count {
-        1 => "Your rule can match, and its destination is there.".to_owned(),
-        _ => format!("Your {count} rules can match, and their destinations are there."),
-    };
-    finding(Verdict::Passed, text)
+    finding(Verdict::Passed, say!("check-rules-ok", count = count))
 }
 
 fn extension(browsers: &Result<Vec<Browser>, PortError>, hosts: &dyn PageHosts) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Extension, verdict, text);
     let Ok(browsers) = browsers else {
-        let text = "Nobody knows the browsers, so nobody knows whether they can ask.";
-        return finding(Verdict::Unknown, text.to_owned());
+        let text = say!("check-extension-unknown");
+        return finding(Verdict::Unknown, text);
     };
     let (can, cannot): (Vec<_>, Vec<_>) = hosts
         .look(browsers)
@@ -722,11 +680,20 @@ fn extension(browsers: &Result<Vec<Browser>, PortError>, hosts: &dyn PageHosts) 
     let can: Vec<String> = can.into_iter().map(|(name, _)| name).collect();
     let cannot: Vec<String> = cannot
         .into_iter()
-        .filter_map(|(name, result)| Some(format!("{name} cannot ask: {}.", result.err()?)))
+        .filter_map(|(name, result)| {
+            Some(say!(
+                "check-extension-failed",
+                name = name,
+                error = result.err()?.to_string()
+            ))
+        })
         .collect();
     let mut text = match can.as_slice() {
-        [] => "The extension can ask Viareto in no browser.".to_owned(),
-        can => format!("The extension can ask Viareto in {}.", can.join(", ")),
+        [] => say!("check-extension-none"),
+        can => say!(
+            "check-extension-ready",
+            browsers = can.join(word!("list-comma"))
+        ),
     };
     for line in &cannot {
         text.push(' ');
@@ -747,37 +714,28 @@ fn organization(managed: &Result<Option<Arc<Managed>>, String>) -> Finding {
     let managed = match managed {
         Ok(Some(managed)) => managed,
         Ok(None) => {
-            let text = "No organization manages Viareto here.".to_owned();
+            let text = say!("check-unmanaged");
             return finding(Verdict::NotApplicable, text);
         }
         Err(why) => {
-            return finding(
-                Verdict::Failed,
-                format!(
-                    "What your organization has set has a mistake, so nothing of it counts: \
-                     {why}. Tell it to whoever manages this computer."
-                ),
-            );
+            return finding(Verdict::Failed, say!("check-policy-error", why = why));
         }
     };
-    let count = |count: usize, one: &str, many: &str| match count {
-        1 => format!("one {one}"),
-        count => format!("{count} {many}"),
-    };
-    let text = format!(
-        "Managed by {}: {} and {} that you cannot change.",
-        managed.organization(),
-        count(managed.rules().len(), "rule", "rules"),
-        count(managed.locked(), "setting", "settings"),
+    let text = say!(
+        "check-managed",
+        organization = managed.organization(),
+        rules = managed.rules().len(),
+        settings = managed.locked()
     );
     if managed.unknown.is_empty() {
         return finding(Verdict::Passed, text);
     }
     finding(
         Verdict::Failed,
-        format!(
-            "{text} This version of Viareto does not know the following: {}.",
-            managed.unknown.join("; ")
+        say!(
+            "check-policy-unknown",
+            text = text,
+            keys = managed.unknown.join(word!("list-semicolon"))
         ),
     )
 }
@@ -786,21 +744,18 @@ fn organization(managed: &Result<Option<Arc<Managed>>, String>) -> Finding {
 fn folder(shared: Option<&sync::Local>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Folder, verdict, text);
     let Some(shared) = shared else {
-        let text = "Your settings are on this computer only.".to_owned();
+        let text = say!("check-folder-local");
         return finding(Verdict::NotApplicable, text);
     };
     let place = shared.folder.path.display();
     match &shared.folder.trouble {
         Some(why) => finding(
             Verdict::Failed,
-            format!(
-                "Viareto uses the settings that it knows, because those in {place} cannot be \
-                 used: {why}. Your changes wait on this computer."
-            ),
+            say!("check-folder-trouble", place = place.to_string(), why = why),
         ),
         None => finding(
             Verdict::Passed,
-            format!("Your settings are in {place}, for all your computers."),
+            say!("check-folder-shared", place = place.to_string()),
         ),
     }
 }
@@ -808,9 +763,10 @@ fn folder(shared: Option<&sync::Local>) -> Finding {
 fn browser_file(content: &Result<Option<Vec<u8>>, PortError>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::BrowserFile, verdict, text);
     let failed = |why: &str| {
-        let text = format!(
-            "Your file {} has a mistake, so nothing in it counts: {why}.",
-            Record::Browsers.file_name()
+        let text = say!(
+            "check-file-failed",
+            file = Record::Browsers.file_name(),
+            why = why
         );
         finding(Verdict::Failed, text)
     };
@@ -822,21 +778,21 @@ fn browser_file(content: &Result<Option<Vec<u8>>, PortError>) -> Finding {
         Ok((_, local)) => local,
         Err(why) => return failed(&why),
     };
-    let say = |what: &str, keys: &[String]| match keys {
-        [] => None,
-        keys => Some(format!("{what} {}", keys.join(", "))),
-    };
-    let parts = [
-        say("adds", &local.added),
-        say("replaces what Viareto knows about", &local.replaced),
-    ];
-    let parts: Vec<String> = parts.into_iter().flatten().collect();
-    let text = match &parts[..] {
-        [] => "Your file with browsers is empty.".to_owned(),
-        parts => format!(
-            "Your file {} {}.",
-            Record::Browsers.file_name(),
-            parts.join(" and ")
+    let file = Record::Browsers.file_name();
+    let comma = word!("list-comma");
+    let text = match (&local.added[..], &local.replaced[..]) {
+        ([], []) => say!("check-file-empty"),
+        (added, []) => say!("check-file-add", file = file, added = added.join(comma)),
+        ([], replaced) => say!(
+            "check-file-replace",
+            file = file,
+            replaced = replaced.join(comma)
+        ),
+        (added, replaced) => say!(
+            "check-file-both",
+            file = file,
+            added = added.join(comma),
+            replaced = replaced.join(comma)
         ),
     };
     finding(Verdict::Passed, text)
@@ -845,10 +801,7 @@ fn browser_file(content: &Result<Option<Vec<u8>>, PortError>) -> Finding {
 fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Profiles, verdict, text);
     let Ok(browsers) = browsers else {
-        return finding(
-            Verdict::Unknown,
-            "The browsers cannot be listed, so nobody knows their profiles.".to_owned(),
-        );
+        return finding(Verdict::Unknown, say!("check-profiles-unknown"));
     };
     let names = |why: Option<ProfilesUnknown>| -> Vec<&str> {
         let browsers = browsers.iter().filter(|browser| browser.is_browser);
@@ -861,10 +814,9 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
     if !refused.is_empty() {
         let refused = finding(
             Verdict::Failed,
-            format!(
-                "The system does not let Viareto read which profiles these browsers have: {}. \
-                 Links still open there, but you cannot choose the profile.",
-                refused.join(", ")
+            say!(
+                "check-profiles-refused",
+                browsers = refused.join(word!("list-comma"))
             ),
         );
         return if platform == Platform::Macos {
@@ -877,10 +829,9 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
     if !unreadable.is_empty() {
         return finding(
             Verdict::Failed,
-            format!(
-                "The list of profiles of these browsers cannot be read: {}. Links still open \
-                 there, but you cannot choose the profile.",
-                unreadable.join(", ")
+            say!(
+                "check-profiles-unreadable",
+                browsers = unreadable.join(word!("list-comma"))
             ),
         );
     }
@@ -888,10 +839,9 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
     if !menus.is_empty() {
         return finding(
             Verdict::Failed,
-            format!(
-                "The system does not let Viareto use the menu of {}. Links still open there, but \
-                 not in a profile or a private window that you choose.",
-                menus.join(", ")
+            say!(
+                "check-profiles-menus",
+                browsers = menus.join(word!("list-comma"))
             ),
         )
         .fix(Fix::AllowMenus);
@@ -900,73 +850,50 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
     if !unseen.is_empty() {
         return finding(
             Verdict::Unknown,
-            format!(
-                "Viareto reads the profiles of {} from its menu. Open it once.",
-                unseen.join(", ")
+            say!(
+                "check-profiles-unseen",
+                browsers = unseen.join(word!("list-comma"))
             ),
         );
     }
     if names(None).is_empty() {
-        return finding(
-            Verdict::NotApplicable,
-            "No browser here has profiles that Viareto can use.".to_owned(),
-        );
+        return finding(Verdict::NotApplicable, say!("check-profiles-none"));
     }
-    finding(
-        Verdict::Passed,
-        "Viareto can read which profiles your browsers have.".to_owned(),
-    )
+    finding(Verdict::Passed, say!("check-profiles-ok"))
 }
 
 fn workspaces(slack: Option<&App>, platform: Platform) -> Finding {
-    let finding = |verdict, text: &str| Finding::new(Check::Workspaces, verdict, text);
+    let finding = |verdict, text: String| Finding::new(Check::Workspaces, verdict, text);
     match slack.map(|slack| &slack.workspaces) {
         Some(Workspaces::Known(all)) if !all.is_empty() => finding(
             Verdict::Passed,
-            &match all.len() {
-                1 => "Slack is signed in to one workspace, and its links open in the app.".into(),
-                count => format!(
-                    "Slack is signed in to {count} workspaces, and their links open in the app."
-                ),
-            },
+            say!("check-slack-known", count = all.len()),
         ),
         Some(Workspaces::Unknown(ProfilesUnknown::NotPermitted)) => {
-            let refused = finding(
-                Verdict::Failed,
-                "The system does not let Viareto read to which workspaces Slack is signed in. \
-                 Their links open in the browser.",
-            );
+            let refused = finding(Verdict::Failed, say!("check-slack-permission"));
             if platform == Platform::Macos {
                 refused.fix(Fix::OpenPermissions)
             } else {
                 refused
             }
         }
-        Some(Workspaces::Unknown(ProfilesUnknown::Unreadable)) => finding(
-            Verdict::Failed,
-            "Viareto cannot read to which workspaces Slack is signed in. This version of Slack may \
-             keep the list in another way. The links open in the browser.",
-        ),
-        _ => finding(
-            Verdict::NotApplicable,
-            "Slack is not signed in to a workspace, so its links open in the browser.",
-        ),
+        Some(Workspaces::Unknown(ProfilesUnknown::Unreadable)) => {
+            finding(Verdict::Failed, say!("check-slack-unreadable"))
+        }
+        _ => finding(Verdict::NotApplicable, say!("check-slack-none")),
     }
 }
 
 fn source_app(patient: Patient<'_>) -> Finding {
     let text = match patient.sources.guesses() {
         Guesses::Sometimes => {
-            "Viareto sees from which app a link comes, so a rule can use it. Where the system does \
-             not say it, Viareto takes the app in front."
+            say!("check-source-guess")
         }
         Guesses::Mostly => {
-            "This desktop hides from which app most links come. Viareto takes the app in front, so \
-             a rule for an app can be wrong when a program opens a link in the background."
+            say!("check-source-mostly")
         }
         Guesses::Never => {
-            "Viareto sees which app has started it for a link. For some apps this desktop does not \
-             tell it, and then no rule for an app applies."
+            say!("check-source-no-guesses")
         }
     };
     Finding::new(Check::SourceApp, Verdict::Passed, text)
@@ -974,16 +901,13 @@ fn source_app(patient: Patient<'_>) -> Finding {
 
 fn held_keys(keys: &dyn HeldKeys) -> Finding {
     match keys.held() {
-        Availability::Available(_) => Finding::new(
-            Check::HeldKeys,
-            Verdict::Passed,
-            "Viareto sees which keys you hold during a click, so the key for the alternative \
-             browser works.",
-        ),
+        Availability::Available(_) => {
+            Finding::new(Check::HeldKeys, Verdict::Passed, say!("check-keys-ok"))
+        }
         Availability::Unavailable(why) => Finding::new(
             Check::HeldKeys,
             Verdict::NotApplicable,
-            format!("The key for the alternative browser does not work here, because {why}."),
+            say!("check-keys-none", why = why.as_ref()),
         ),
     }
 }
@@ -991,52 +915,38 @@ fn held_keys(keys: &dyn HeldKeys) -> Finding {
 fn window_titles(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::WindowTitles, verdict, text);
     if !Rules::compile(&patient.settings.rules).look_at(About::Title) {
-        let text = "No rule looks at the title of a window, so Viareto reads none.";
-        return finding(Verdict::NotApplicable, text.to_owned());
+        let text = say!("check-titles-unused");
+        return finding(Verdict::NotApplicable, text);
     }
     match patient.titles {
         Some(TitleAccess::Open) => {
-            let text = "Viareto can read the title of the window that a link comes from.";
-            finding(Verdict::Passed, text.to_owned())
+            let text = say!("check-titles-ok");
+            finding(Verdict::Passed, text)
         }
-        Some(TitleAccess::Asks(name)) => finding(
-            Verdict::Failed,
-            format!(
-                "A rule looks at the title of a window, and the system does not let Viareto read \
-                 it. The permission has the name “{name}”."
-            ),
-        )
-        .fix(Fix::AllowTitles),
+        Some(TitleAccess::Asks(name)) => {
+            finding(Verdict::Failed, say!("check-titles-ask", name = name)).fix(Fix::AllowTitles)
+        }
         // The check of the rules names the rule.
         Some(TitleAccess::Never(why)) => finding(
             Verdict::NotApplicable,
-            format!("No rule can look at the title of a window here, because {why}."),
+            say!("check-titles-refused", why = why),
         ),
-        None => finding(
-            Verdict::Unknown,
-            "A rule looks at the title of a window. The page Diagnostics in the settings says \
-             whether Viareto can read it."
-                .to_owned(),
-        ),
+        None => finding(Verdict::Unknown, say!("check-titles-unknown")),
     }
 }
 
 fn picker(surroundings: &dyn Surroundings) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Picker, verdict, text);
     match surroundings.picker() {
-        Availability::Available(PickerPlace::AtPointer) => finding(
-            Verdict::Passed,
-            "The picker appears above every window, at the pointer.".to_owned(),
-        ),
-        Availability::Available(PickerPlace::ByDesktop) => finding(
-            Verdict::Passed,
-            "The picker is a window like any other here: the desktop chooses its place and gives \
-             it the keyboard."
-                .to_owned(),
-        ),
+        Availability::Available(PickerPlace::AtPointer) => {
+            finding(Verdict::Passed, say!("check-picker-pointer"))
+        }
+        Availability::Available(PickerPlace::ByDesktop) => {
+            finding(Verdict::Passed, say!("check-picker-window"))
+        }
         Availability::Unavailable(why) => finding(
             Verdict::NotApplicable,
-            format!("No picker can appear here, because {why}. Links open without a question."),
+            say!("check-picker-none", why = why.as_ref()),
         ),
     }
 }
@@ -1044,15 +954,10 @@ fn picker(surroundings: &dyn Surroundings) -> Finding {
 fn own_links(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::OwnLinks, verdict, text);
     match patient.registration.takes_own_links() {
-        Ok(Availability::Available(true)) => finding(
-            Verdict::Passed,
-            "What the browser extension and other programs send comes to Viareto.".to_owned(),
-        ),
+        Ok(Availability::Available(true)) => finding(Verdict::Passed, say!("check-own-ok")),
         Ok(Availability::Available(false)) => {
-            let text = "What the browser extension and other programs send does not come to \
-                        Viareto, because the system does not know the links that begin with \
-                        “viareto:”.";
-            not_known(patient.platform, finding(Verdict::Failed, text.to_owned()))
+            let text = say!("check-own-unknown");
+            not_known(patient.platform, finding(Verdict::Failed, text))
         }
         Ok(Availability::Unavailable(why)) => finding(Verdict::Unknown, no_answer(&why)),
         Err(error) => finding(Verdict::Unknown, no_answer(&error)),
@@ -1062,20 +967,13 @@ fn own_links(patient: Patient<'_>) -> Finding {
 fn clipboard(patient: Patient<'_>) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Clipboard, verdict, text);
     if !patient.settings.clipboard.is_used() {
-        return finding(
-            Verdict::NotApplicable,
-            "Viareto does not look at what you copy. The options for that are switched off."
-                .to_owned(),
-        );
+        return finding(Verdict::NotApplicable, say!("check-clipboard-off"));
     }
     match patient.clipboard.shows_copies() {
-        Availability::Available(()) => finding(
-            Verdict::Passed,
-            "Viareto sees what you copy, as you have switched it on.".to_owned(),
-        ),
+        Availability::Available(()) => finding(Verdict::Passed, say!("check-clipboard-ok")),
         Availability::Unavailable(why) => finding(
             Verdict::Failed,
-            format!("Copied links stay as they are, because {why}."),
+            say!("check-clipboard-failed", why = why.as_ref()),
         )
         .fix(Fix::ClipboardOptions),
     }
@@ -1084,19 +982,14 @@ fn clipboard(patient: Patient<'_>) -> Finding {
 /// The apps from Microsoft that open links in Edge until the user chooses
 /// another browser in their own settings, and the place of that choice.
 /// <https://support.microsoft.com/outlook/web-links-from-outlook-emails-and-teams-chats-open-in-microsoft-edge>
-const OFFICE: &[(&str, &str)] = &[
-    (
-        "Microsoft.Office.OUTLOOK.EXE.15",
-        "In Outlook it is under File, Options, Advanced, File and browser preferences.",
-    ),
+type Place = fn() -> String;
+const OFFICE: &[(&str, Place)] = &[
+    ("Microsoft.Office.OUTLOOK.EXE.15", || say!("check-outlook")),
     (
         "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows",
-        "In the new Outlook it is in the settings, under General, Files and links.",
+        || say!("check-new-outlook"),
     ),
-    (
-        "MSTeams_8wekyb3d8bbwe!MSTeams",
-        "In Teams it is in the settings, under Files and links.",
-    ),
+    ("MSTeams_8wekyb3d8bbwe!MSTeams", || say!("check-teams")),
 ];
 
 /// No app can read that choice, so this only says where it is.
@@ -1105,25 +998,16 @@ fn office_links(catalog: &dyn Catalog) -> Finding {
     let found = OFFICE
         .iter()
         .filter(|(id, _)| catalog.has_app(&AppId::new(*id)));
-    let places: Vec<&str> = found.map(|(_, place)| *place).collect();
+    let mut places: Vec<String> = found.map(|(_, place)| place()).collect();
     if places.is_empty() {
-        return finding(
-            Verdict::NotApplicable,
-            "Neither Outlook nor Teams is installed.".to_owned(),
-        );
+        return finding(Verdict::NotApplicable, say!("check-office-none"));
     }
-    let shared = if places.len() > 1 {
-        " A choice in one of them counts for all."
-    } else {
-        ""
-    };
+    if places.len() > 1 {
+        places.push(say!("check-office-shared"));
+    }
     finding(
         Verdict::Unknown,
-        format!(
-            "These apps have a setting of their own for the browser, and open links in Microsoft \
-             Edge until you change it. {}{shared}",
-            places.join(" ")
-        ),
+        say!("check-office-apps", places = places.join(" ")),
     )
 }
 
@@ -1140,20 +1024,23 @@ pub fn send_test_link(
         && !status.has_https()
     {
         let why = role::others(&status, patient.catalog).unwrap_or_default();
-        return finding(Verdict::Failed, format!("The link was not sent. {why}"))
+        return finding(Verdict::Failed, say!("check-test-refused", why = why))
             .fix(Fix::MakeDefault);
     }
     let trial = match trials.begin() {
         Ok(trial) => trial,
         Err(error) => {
-            return finding(Verdict::Unknown, format!("The link was not sent: {error}."));
+            return finding(
+                Verdict::Unknown,
+                say!("check-test-failed", error = error.to_string()),
+            );
         }
     };
     if let Err(error) = launcher.open_with_handler(&trial.link()) {
         trials.end(&trial);
         return finding(
             Verdict::Failed,
-            format!("The system did not open the link: {error}."),
+            say!("check-test-not-opened", error = error.to_string()),
         );
     }
     // One that comes later still belongs to a test, and no browser should open
@@ -1161,24 +1048,18 @@ pub fn send_test_link(
     let Some(receipt) = trials.wait(&trial, PATIENCE) else {
         return finding(
             Verdict::Failed,
-            format!(
-                "The link was sent, but it did not come to Viareto within {} seconds.",
-                PATIENCE.as_secs()
-            ),
+            say!("check-test-late", seconds = PATIENCE.as_secs()),
         );
     };
     trials.end(&trial);
     let from = match &receipt.source {
         Source::Known(app) if app.confidence == Confidence::Certain => {
-            format!("The system said that it came from {}.", app.name)
+            say!("check-test-certain", app = &app.name)
         }
-        Source::Known(app) => format!("Viareto took {} for the app that it came from.", app.name),
-        Source::Unknown(_) => "The system did not say from which app it came.".to_owned(),
+        Source::Known(app) => say!("check-test-likely", app = &app.name),
+        Source::Unknown(_) => say!("check-test-unknown"),
     };
-    finding(
-        Verdict::Passed,
-        format!("The link came to Viareto, as every link does. {from}"),
-    )
+    finding(Verdict::Passed, say!("check-test-arrived", from = from))
 }
 
 #[cfg(test)]
@@ -1267,6 +1148,27 @@ mod tests {
             };
             assert_eq!(finding.verdict, expected, "{finding:?}");
             assert_eq!(finding.fix, None, "{finding:?}");
+        }
+    }
+
+    #[test]
+    fn the_language_of_the_findings_does_not_change_the_report() {
+        use crate::report::Report;
+        use crate::text::{LANGUAGES, english, speaking};
+
+        let mut bench = Bench::new();
+        bench.settings.primary = Some(Target::browser("missing"));
+        let report = || {
+            let report = Report::about(bench.patient());
+            (report.text(), serde_json::to_string(&report).unwrap())
+        };
+        let expected = english(report);
+        assert!(expected.0.contains("- failed: browsers"));
+        for language in &LANGUAGES {
+            speaking(language, || {
+                assert_eq!(report(), expected);
+                assert_eq!(Check::Browsers.name(), say!("check-title-browsers"));
+            });
         }
     }
 

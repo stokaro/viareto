@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };
+use viareto_core::say;
 use viareto_core::target::AppId;
 
 use super::System;
@@ -90,7 +91,7 @@ impl Registrar {
             .folders
             .first()
             .map(|folder| folder.join(ENTRY))
-            .ok_or_else(|| PortError::new("there is no home folder"))
+            .ok_or_else(|| PortError::new(viareto_core::word!("linux-no-home")))
     }
 
     /// The file for the session bus, in the user's own folder.
@@ -181,7 +182,7 @@ impl Registrar {
             .config
             .as_ref()
             .map(|folder| folder.join("mimeapps.list"))
-            .ok_or_else(|| PortError::new("there is no home folder"))
+            .ok_or_else(|| PortError::new(viareto_core::word!("linux-no-home")))
     }
 
     /// Whether the user's entry is one that Viareto wrote.
@@ -206,7 +207,7 @@ impl Registrar {
         }
         let own = self.own_entry()?;
         fs::remove_file(&own)
-            .map_err(|error| PortError::new(format!("{}: {error}", own.display())))?;
+            .map_err(|error| PortError::new(crate::explain(own.display(), error)))?;
         self.set_type(false);
         self.remove_service();
         if let Some(icon) = self.icon() {
@@ -300,8 +301,6 @@ fn is_sandboxed() -> bool {
     Path::new("/.flatpak-info").exists()
 }
 
-const SANDBOX: &str = "the Flatpak sandbox hides it";
-
 /// Whether a program that the bus starts finds the display of this session.
 /// Nobody can ask the bus for its variables, so it starts a small program that
 /// writes them down. `service` is the file next to which the one for that
@@ -356,11 +355,14 @@ fn is_same_display(said: &str, wayland: &str, x11: &str) -> bool {
 /// Replaces a file in one step. A list that is a link to another file, as in
 /// a repository of settings, stays one.
 pub(super) fn replace(file: &Path, text: &str) -> Result<(), PortError> {
-    let failed = |error: io::Error| PortError::new(format!("{}: {error}", file.display()));
+    let failed = |error: io::Error| PortError::new(crate::explain(file.display(), error));
     let target = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
-    let folder = target
-        .parent()
-        .ok_or_else(|| PortError::new(format!("{} has no folder", target.display())))?;
+    let folder = target.parent().ok_or_else(|| {
+        PortError::new(say!(
+            "system-no-parent",
+            path = target.display().to_string()
+        ))
+    })?;
     fs::create_dir_all(folder).map_err(failed)?;
     let mut new = tempfile::Builder::new()
         .permissions(PermissionsExt::from_mode(0o644))
@@ -381,7 +383,9 @@ impl Registration for Registrar {
 
     fn registered(&self) -> Result<Availability<Registered>, PortError> {
         if is_sandboxed() {
-            return Ok(Availability::unavailable(SANDBOX));
+            return Ok(Availability::unavailable(viareto_core::word!(
+                "linux-flatpak"
+            )));
         }
         let entries = self.system.entries().into_iter();
         let mut own = entries.filter(|(id, _, entry)| id == NAME && !entry.hidden);
@@ -390,9 +394,9 @@ impl Registration for Registrar {
         };
         let program = entry.exec.first().map(String::as_str).unwrap_or_default();
         let state = if self.system.program(program).is_none() {
-            Registered::Broken(format!("{program} is gone"))
+            Registered::Broken(say!("system-gone", program = program))
         } else if entry.is_on_the_bus && self.use_tools && bus_starts_viareto() == Some(false) {
-            Registered::Broken("the session bus does not know how to start it".to_owned())
+            Registered::Broken(say!("linux-bus-start"))
         } else {
             Registered::Yes
         };
@@ -401,7 +405,9 @@ impl Registration for Registrar {
 
     fn takes_own_links(&self) -> Result<Availability<bool>, PortError> {
         if is_sandboxed() {
-            return Ok(Availability::unavailable(SANDBOX));
+            return Ok(Availability::unavailable(viareto_core::word!(
+                "linux-flatpak"
+            )));
         }
         let app = self.system.default_app(OWN);
         Ok(Availability::Available(app.as_deref() == Some(NAME)))
@@ -424,9 +430,9 @@ impl Registration for Registrar {
             self.remove_own_files()?;
         } else if self.has_own_entry() || !own.exists() {
             if !self.program.is_file() {
-                return Err(PortError::new(format!(
-                    "{} does not exist",
-                    self.program.display()
+                return Err(PortError::new(say!(
+                    "system-not-found",
+                    path = self.program.display().to_string()
                 )));
             }
             // The service comes first and goes last, so that the entry never

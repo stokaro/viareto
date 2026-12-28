@@ -15,7 +15,7 @@ impl Files for Disk {
     fn read(&self, path: &Path, most: usize) -> Result<Vec<u8>, PortError> {
         // A pipe or a device could keep the program waiting for ever.
         if !fs::metadata(path).map_err(in_words)?.is_file() {
-            return Err(PortError::new("this is not a file"));
+            return Err(PortError::new(viareto_core::say!("system-not-file")));
         }
         let file = fs::File::open(path).map_err(in_words)?;
         let mut content = Vec::new();

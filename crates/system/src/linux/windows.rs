@@ -62,10 +62,10 @@ pub fn watch_front() {
     FRONTS.begin();
     thread::spawn(|| {
         let why = match watch() {
-            Ok(()) => PortError::new("the desktop has ended"),
+            Ok(()) => PortError::new(viareto_core::say!("linux-ended")),
             Err(why) => {
                 eprintln!("viareto: nobody tells which window is in front: {why}");
-                PortError::new("this desktop does not tell a program which window is in front")
+                PortError::new(viareto_core::word!("linux-front-unknown"))
             }
         };
         FRONTS.end(&why);
@@ -77,7 +77,7 @@ fn watch() -> Result<(), Box<dyn Error>> {
     if !is_wayland() {
         return match has_x11() {
             true => front::watch(&|owner| FRONTS.note(owner)),
-            false => Err("this session has no display".into()),
+            false => Err(viareto_core::word!("linux-no-display").into()),
         };
     }
     match System::default().is_plasma {

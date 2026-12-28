@@ -10,6 +10,7 @@ use crate::feature::Platform;
 use crate::held::Held;
 use crate::link::Link;
 use crate::ports::Availability;
+use crate::say;
 use crate::target::{AppId, Target};
 
 /// The identity of a request from its entry to the browser that opens it. It
@@ -306,7 +307,7 @@ impl Request {
         Request {
             id: RequestId::next(),
             links,
-            source: Source::Unknown("the sender did not say".to_owned()),
+            source: Source::Unknown(say!("source-not-said")),
             keys: Availability::Available(Keys::NONE),
             channel,
             force: Force::default(),

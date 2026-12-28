@@ -188,7 +188,7 @@ pub fn login_status() -> Option<LoginStatus> {
 /// user about it.
 pub fn register_login_item() -> Result<(), String> {
     if !has_login_items() {
-        return Err("the system has no login items for apps".to_owned());
+        return Err(viareto_core::say!("mac-no-startup"));
     }
     // SAFETY: the class exists. The bindings turn the error into a result.
     unsafe { SMAppService::mainAppService().registerAndReturnError() }

@@ -17,6 +17,7 @@ use crate::link::Link;
 use crate::ports::{PortError, Record, Store};
 use crate::request::{Source, SourceApp};
 use crate::route::{Decision, Question};
+use crate::say;
 use crate::went::Went;
 
 /// A link that waits.
@@ -272,7 +273,7 @@ impl List {
             };
             let source = match kept.source {
                 Some(app) => Source::Known(app),
-                None => Source::Unknown("the link comes from an earlier time".to_owned()),
+                None => Source::Unknown(say!("route-old")),
             };
             let arrived = kept.arrived.unwrap_or_else(|| kept.link.clone());
             let came = UNIX_EPOCH.checked_add(Duration::from_millis(kept.came));

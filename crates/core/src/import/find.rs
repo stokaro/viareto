@@ -5,6 +5,7 @@ use std::path::Path;
 use super::Here;
 use crate::browsers;
 use crate::feature::Platform;
+use crate::say;
 use crate::target::{
     AppId, AppTarget, Browser, BrowserTarget, Extra, Family, Launch, ProfileId, Target,
 };
@@ -52,7 +53,7 @@ impl Found {
     fn hold(&mut self, why: &str) {
         self.is_here = false;
         self.note = Some(match self.note.take() {
-            Some(first) => format!("{first} {why}"),
+            Some(first) => say!("read-both", first = first, why = why),
             None => why.to_owned(),
         });
     }
@@ -90,7 +91,7 @@ impl Wanted {
             None => self.elsewhere(here),
         };
         if let Some(place) = &self.code {
-            found.hold(&format!("An argument in {place} is code."));
+            found.hold(&say!("read-code-argument", place = place));
         }
         if self.arguments.is_empty() {
             return found;
@@ -98,13 +99,12 @@ impl Wanted {
         let text = self.arguments.join(" ");
         if browser.is_none_or(|browser| browser.capabilities.arguments) {
             found.launch.arguments.clone_from(&self.arguments);
-            found.hold(&format!(
-                "It starts its browser with “{text}”. Allow the arguments in the editor to use it."
-            ));
+            found.hold(&say!("read-confirm", text = text));
         } else {
-            found.hold(&format!(
-                "The browser got “{text}” there, and Viareto cannot pass arguments to {}.",
-                found.name
+            found.hold(&say!(
+                "read-no-arguments",
+                text = text,
+                browser = &found.name
             ));
         }
         found
@@ -148,10 +148,9 @@ impl Wanted {
                     label,
                     extra,
                 }),
-                format!("{} (private window)", browser.name),
+                say!("name-private", name = &browser.name),
                 can,
-                (!can)
-                    .then(|| format!("Viareto cannot open a private window of {}.", browser.name)),
+                (!can).then(|| say!("read-no-private", browser = &browser.name)),
             );
         }
         let profile = self
@@ -163,25 +162,29 @@ impl Wanted {
             Some(Ok(id)) => (id, None),
             Some(Err(text)) => (
                 Some(ProfileId::new(text.as_str())),
-                Some(format!("{} has no profile “{text}” here.", browser.name)),
+                Some(say!(
+                    "read-no-profile",
+                    browser = &browser.name,
+                    text = text
+                )),
             ),
         };
         if let (Some(name), None) = (&self.container, &note) {
             match container_of(browser, profile.as_ref(), name) {
                 Some(id) => profile = Some(id),
                 None => {
-                    note = Some(format!(
-                        "Viareto cannot open the container “{name}” of {} here. It needs the \
-                         browser extension for that.",
-                        browser.name
-                    ));
+                    note = Some(say!("read-container", name = name, browser = &browser.name));
                 }
             }
         }
         let mut name = browser.name.clone();
         if let Some(id) = &profile {
             let known = browser.profile(id).map(|profile| profile.name.as_str());
-            name = format!("{name} ({})", known.unwrap_or(id.as_str()));
+            name = say!(
+                "name-profile",
+                name = name,
+                profile = known.unwrap_or(id.as_str())
+            );
         }
         Found {
             target: Target::Browser(BrowserTarget {
@@ -246,7 +249,7 @@ impl Wanted {
                 extra,
             })
         };
-        let note = format!("“{text}” is not on this computer.");
+        let note = say!("read-not-found", text = text);
         Found::new(target, text.to_owned(), false, Some(note))
     }
 }

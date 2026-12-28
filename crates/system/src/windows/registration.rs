@@ -11,6 +11,7 @@ use viareto_core::browsers;
 use viareto_core::ports::{
     Availability, DefaultBrowser, NextStep, PortError, Registered, Registration,
 };
+use viareto_core::say;
 use windows_registry::{CURRENT_USER, Key};
 
 use super::{System, ffi};
@@ -69,7 +70,7 @@ pub struct Registrar {
 }
 
 fn failed(error: windows::core::Error) -> PortError {
-    PortError::new(format!("the registry: {}", error.message()))
+    PortError::new(say!("win-registry", error = error.message()))
 }
 
 impl Registrar {
@@ -165,12 +166,11 @@ impl Registration for Registrar {
         let own = apps.find(|app| browsers::is_own(&app.found.id));
         Ok(Availability::Available(match own {
             None => Registered::No,
-            Some(own) if !own.found.path.is_file() => {
-                Registered::Broken(format!("{} is gone", own.found.path.display()))
-            }
-            Some(_) if !self.is_complete() => {
-                Registered::Broken("a part of its entries in the registry is gone".to_owned())
-            }
+            Some(own) if !own.found.path.is_file() => Registered::Broken(say!(
+                "system-gone",
+                program = own.found.path.display().to_string()
+            )),
+            Some(_) if !self.is_complete() => Registered::Broken(say!("win-missing-entries")),
             Some(_) => Registered::Yes,
         }))
     }
@@ -184,9 +184,9 @@ impl Registration for Registrar {
 
     fn request(&self) -> Result<NextStep, PortError> {
         if !self.program.is_file() {
-            return Err(PortError::new(format!(
-                "{} does not exist",
-                self.program.display()
+            return Err(PortError::new(say!(
+                "system-not-found",
+                path = self.program.display().to_string()
             )));
         }
         self.write()?;
@@ -196,13 +196,8 @@ impl Registration for Registrar {
         {
             return Ok(NextStep::Done);
         }
-        ffi::open(SETTINGS).map_err(|error| {
-            PortError::new(format!(
-                "Viareto is registered, but its page in Settings did not open ({}). \
-                 Choose Viareto in Settings, under Apps, Default apps",
-                error.trim_end()
-            ))
-        })?;
+        ffi::open(SETTINGS)
+            .map_err(|error| PortError::new(say!("win-no-default", error = error.trim_end())))?;
         Ok(NextStep::Settings)
     }
 

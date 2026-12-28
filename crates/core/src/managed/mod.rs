@@ -18,6 +18,7 @@ use crate::ports::{Record, Store};
 use crate::rules::Rule;
 use crate::settings::{self, FileState, Settings};
 use crate::target::Target;
+use crate::{say, word};
 
 /// What the user can be kept from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -211,7 +212,7 @@ fn from_value(value: &Value) -> settings::Loaded {
 /// The options in a policy, and the names that this version does not know.
 fn options(name: &str, value: Value) -> Result<(Options, Vec<String>), String> {
     let Value::Object(fields) = value else {
-        return Err(format!("{name} is no object"));
+        return Err(say!("policy-not-object", name = name));
     };
     let mut options = Options::new();
     let mut unknown = Vec::new();
@@ -222,11 +223,15 @@ fn options(name: &str, value: Value) -> Result<(Options, Vec<String>), String> {
             continue;
         }
         if !SECTIONS.contains(&section.as_str()) {
-            unknown.push(format!("{name}, {section}"));
+            unknown.push(say!("policy-section", name = name, section = section));
             continue;
         }
         let Value::Object(fields) = value else {
-            return Err(format!("{name}, {section} is no object"));
+            return Err(say!(
+                "policy-section-object",
+                name = name,
+                section = section
+            ));
         };
         for (option, value) in fields {
             let path = format!("{section}.{option}");
@@ -235,7 +240,7 @@ fn options(name: &str, value: Value) -> Result<(Options, Vec<String>), String> {
             if is_free || at(&defaults, &path).is_some() {
                 options.insert(path, value);
             } else {
-                unknown.push(format!("{name}, {path}"));
+                unknown.push(say!("policy-section", name = name, section = path));
             }
         }
     }
@@ -244,7 +249,11 @@ fn options(name: &str, value: Value) -> Result<(Options, Vec<String>), String> {
         put(&mut all, path, Some(value.clone()));
     }
     match from_value(&all).state {
-        FileState::Damaged { problems } => Err(format!("{name}, {}", problems.join("; "))),
+        FileState::Damaged { problems } => Err(say!(
+            "policy-problems",
+            name = name,
+            problems = problems.join(word!("list-semicolon"))
+        )),
         _ => Ok((options, unknown)),
     }
 }
@@ -252,7 +261,7 @@ fn options(name: &str, value: Value) -> Result<(Options, Vec<String>), String> {
 /// The rules, with the ones that only another version can use.
 fn rules(value: Value) -> Result<(Vec<Rule>, Vec<String>), String> {
     let Value::Array(lines) = value else {
-        return Err(format!("{RULES} is no list"));
+        return Err(say!("policy-not-list", rules = RULES));
     };
     let mut unknown = Vec::new();
     let mut rules = Vec::with_capacity(lines.len());
@@ -261,8 +270,14 @@ fn rules(value: Value) -> Result<(Vec<Rule>, Vec<String>), String> {
         if let Some(line) = line.as_object_mut() {
             line.insert("id".to_owned(), format!("managed/{number}").into());
         }
-        let mut rule: Rule = serde_json::from_value(line)
-            .map_err(|error| format!("{RULES}, rule {number}: {error}"))?;
+        let mut rule: Rule = serde_json::from_value(line).map_err(|error| {
+            say!(
+                "policy-rule-error",
+                rules = RULES,
+                number = number,
+                error = error.to_string()
+            )
+        })?;
         rule.managed = true;
         // Whoever can write here can start programs on the computer anyway.
         rule.launch.confirmed = true;
@@ -270,14 +285,22 @@ fn rules(value: Value) -> Result<(Vec<Rule>, Vec<String>), String> {
             automation.confirmed = true;
         }
         if !rule.modes.is_empty() {
-            return Err(format!(
-                "{RULES}, rule {number}: the modes belong to the user"
-            ));
+            return Err(say!("policy-rule-modes", rules = RULES, number = number));
         }
         if rule.is_of_another_version() || matches!(rule.target, Target::Unknown(_)) {
-            unknown.push(format!("{RULES}, rule {number} “{}”", rule.name));
+            unknown.push(say!(
+                "policy-rule-unknown",
+                rules = RULES,
+                number = number,
+                name = &rule.name
+            ));
         } else if let Some(problem) = rule.problems().first() {
-            return Err(format!("{RULES}, rule {number}: {problem}"));
+            return Err(say!(
+                "policy-rule-error",
+                rules = RULES,
+                number = number,
+                error = problem.to_string()
+            ));
         }
         rules.push(rule);
     }
@@ -288,7 +311,7 @@ fn rules(value: Value) -> Result<(Vec<Rule>, Vec<String>), String> {
 fn unpacked(name: &str, value: Value) -> Result<Value, String> {
     match value {
         Value::String(text) => serde_json::from_str(&text)
-            .map_err(|error| format!("{name} is not valid JSON: {error}")),
+            .map_err(|error| say!("policy-invalid", name = name, error = error.to_string())),
         value => Ok(value),
     }
 }
@@ -297,7 +320,7 @@ fn is_yes(name: &str, value: &Value) -> Result<bool, String> {
     match (value.as_bool(), value.as_u64()) {
         (Some(yes), _) => Ok(yes),
         (_, Some(number)) if number <= 1 => Ok(number == 1),
-        _ => Err(format!("{name} is neither true nor false")),
+        _ => Err(say!("policy-boolean", name = name)),
     }
 }
 
@@ -305,8 +328,8 @@ impl Managed {
     /// Reads all policies. A mistake in one makes all of them useless: half
     /// the rules of an organization can be worse than none.
     pub fn parse(content: &[u8]) -> Result<Managed, String> {
-        let fields: Map<String, Value> =
-            serde_json::from_slice(content).map_err(|error| format!("not valid JSON: {error}"))?;
+        let fields: Map<String, Value> = serde_json::from_slice(content)
+            .map_err(|error| say!("policy-json", error = error.to_string()))?;
         let mut managed = Managed::default();
         for (name, value) in fields {
             let Some(policy) = POLICIES.iter().find(|policy| policy.name == name) else {
@@ -315,7 +338,9 @@ impl Managed {
             };
             match (policy.kind, policy.name) {
                 (Kind::Text, _) => {
-                    let text = value.as_str().ok_or_else(|| format!("{name} is no text"))?;
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| say!("policy-text", name = &name))?;
                     let text = text.trim();
                     managed.organization = (!text.is_empty()).then(|| text.to_owned());
                 }
@@ -355,7 +380,9 @@ impl Managed {
 
     /// Who has set all this, for a sentence.
     pub fn organization(&self) -> &str {
-        self.organization.as_deref().unwrap_or("your organization")
+        self.organization
+            .as_deref()
+            .unwrap_or(word!("route-organization"))
     }
 
     pub fn rules(&self) -> &[Rule] {
@@ -424,7 +451,7 @@ impl Managed {
         };
         for rule in &self.rules {
             if !after.rules.contains(rule) {
-                return Err(refused(format!("The rule “{}”", rule.name)));
+                return Err(refused(say!("policy-rule", name = &rule.name)));
             }
         }
         let (own_value, old, new) = (as_value(own), as_value(before), as_value(after));
@@ -459,11 +486,7 @@ pub struct Refused {
 
 impl fmt::Display for Refused {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} is managed by {} and cannot be changed here",
-            self.what, self.by
-        )
+        formatter.write_str(&say!("policy-refused", what = &self.what, by = &self.by))
     }
 }
 

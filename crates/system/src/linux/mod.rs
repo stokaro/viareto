@@ -39,6 +39,7 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Key, Keys};
 use viareto_core::target::{AppId, AutomationTarget, Browser, Family, OpenOptions, Workspaces};
+use viareto_core::{say, word};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
 
@@ -394,7 +395,7 @@ impl System {
     fn command(&self, name: &str, background: bool) -> Result<Command, PortError> {
         let program = self
             .program(name)
-            .ok_or_else(|| PortError::new(format!("the program {name} was not found")))?;
+            .ok_or_else(|| PortError::new(say!("linux-no-program", name = name)))?;
         let mut start = Command::new(&program);
         start
             .current_dir("/")
@@ -420,12 +421,12 @@ impl System {
     fn start(&self, command: &[String], background: bool) -> Result<(), PortError> {
         let (name, arguments) = command
             .split_first()
-            .ok_or_else(|| PortError::new("the desktop entry has no command"))?;
+            .ok_or_else(|| PortError::new(say!("linux-no-command")))?;
         let mut start = self.command(name, background)?;
         start.args(arguments);
         let program = PathBuf::from(start.get_program());
         let failed =
-            |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", program.display()));
+            |why: &dyn std::fmt::Display| PortError::new(crate::explain(program.display(), why));
         let mut child = start.spawn().map_err(|error| failed(&error))?;
         let started = Instant::now();
         while started.elapsed() < EARLY_FAILURE {
@@ -562,7 +563,7 @@ impl Launcher for System {
         }
         let entry = self
             .entry(place.app_id())
-            .ok_or_else(|| PortError::new(format!("{} is not installed", place.name())))?;
+            .ok_or_else(|| PortError::new(say!("system-not-installed", name = place.name())))?;
         let family = match place {
             Place::Browser { browser, .. } | Place::Private { browser } => browser.family,
             Place::App { .. } => Family::Other,
@@ -612,10 +613,10 @@ impl HeldKeys for System {
         // XWayland only knows the keys while one of its own windows has the
         // focus, so its answer would be wrong most of the time.
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            return Availability::unavailable("Wayland does not tell an app which keys are held");
+            return Availability::unavailable(word!("linux-keys"));
         }
         held_on_x11().map_or_else(
-            |_| Availability::unavailable("there is no X server to ask"),
+            |_| Availability::unavailable(word!("linux-no-x")),
             Availability::Available,
         )
     }
@@ -653,7 +654,7 @@ impl Session for System {
         match answer.as_ref().map(|answer| answer.stdout.trim_ascii()) {
             Ok(b"yes") => Availability::Available(true),
             Ok(b"no") => Availability::Available(false),
-            _ => Availability::unavailable("the login manager does not know this session"),
+            _ => Availability::unavailable(word!("linux-session-unknown")),
         }
     }
 
@@ -665,7 +666,7 @@ impl Session for System {
         }
         let processes = processes();
         if processes.is_empty() {
-            return Availability::unavailable("the list of processes cannot be read");
+            return Availability::unavailable(word!("system-no-processes"));
         }
         let entries = self.entries();
         let runs = |id: &AppId| {
@@ -696,7 +697,7 @@ impl Session for System {
     }
 
     fn focus_session(&self) -> Availability<bool> {
-        Availability::unavailable("the desktops have no focus sessions")
+        Availability::unavailable(word!("linux-no-focus"))
     }
 }
 

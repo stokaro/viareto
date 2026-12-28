@@ -8,16 +8,17 @@ use super::{Draft, Here, Tool, take_primary};
 use crate::rules::MatcherKind;
 use crate::rules::file::{Import, Refused};
 use crate::target::Target;
+use crate::{say, word};
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     if !matches!(config.value, Value::Object(_)) {
-        return Err("the configuration is code that Viareto cannot read without running it".into());
+        return Err(say!("finicky-not-readable"));
     }
     let is_known = ["defaultBrowser", "handlers", "rules", "rewrite"]
         .iter()
         .any(|name| config.get(name).is_some());
     if !is_known {
-        return Err("it is no configuration of Finicky".to_owned());
+        return Err(say!("finicky-not-finicky"));
     }
     let mut import = Import::default();
     if let Some(browser) = config.get("defaultBrowser") {
@@ -28,10 +29,8 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     }
     for (index, item) in config.list_of("rewrite").iter().enumerate() {
         import.refused.push(Refused {
-            name: format!("Rewrite {} ({})", index + 1, item.place()),
-            why: "it changes links. A rule of Viareto does that with a script, and the later \
-                  rules here see the link as it came"
-                .to_owned(),
+            name: say!("finicky-rewrite", number = index + 1, place = item.place()),
+            why: say!("finicky-changes"),
         });
     }
     // The window of Finicky writes "rules" with the same fields.
@@ -45,8 +44,8 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
             && !matches!(item.value, Value::List(_))
         {
             import.refused.push(Refused {
-                name: format!("{name} ({})", item.place()),
-                why: "the list is code, and Viareto does not run it".to_owned(),
+                name: say!("finicky-list", name = name, place = item.place()),
+                why: say!("finicky-code-list"),
             });
         }
     }
@@ -54,16 +53,16 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
 }
 
 fn handler(item: &Item, index: usize, here: Here<'_>, import: &mut Import) {
-    let place = format!("Rule {} ({})", index + 1, item.place());
+    let place = say!("finicky-rule", number = index + 1, place = item.place());
     let mut refuse = |why: String| {
         let name = place.clone();
         import.refused.push(Refused { name, why });
     };
     let (Some(matches), Some(browser)) = (item.get("match"), item.get("browser")) else {
         return refuse(if matches!(item.value, Value::Object(_)) {
-            "it has no match or no browser".to_owned()
+            say!("finicky-incomplete")
         } else {
-            "the rule is code, and Viareto does not run it".to_owned()
+            say!("finicky-code-rule")
         });
     };
     let destination = match browser.value {
@@ -85,16 +84,14 @@ fn handler(item: &Item, index: usize, here: Here<'_>, import: &mut Import) {
             }
             Value::Function | Value::Call { .. } => draft
                 .lost
-                .push(format!("the match in {} is a function", matcher.place())),
+                .push(say!("finicky-match-function", place = matcher.place())),
             _ => draft
                 .lost
-                .push(format!("the match in {} is code", matcher.place())),
+                .push(say!("finicky-match-code", place = matcher.place())),
         }
     }
     if item.get("url").is_some() {
-        draft
-            .notes
-            .push("Finicky also changes the link. The rule here does not.".to_owned());
+        draft.notes.push(say!("finicky-changed"));
     }
     match destination {
         Some((wanted, in_background)) => {
@@ -116,10 +113,8 @@ fn is_host_call(name: &str) -> bool {
 fn hostname(item: &Item) -> Result<Fit, String> {
     match &item.value {
         Value::Text(text) => Ok(Fit::new(MatcherKind::Hostname, text.trim())),
-        Value::Regex { source, .. } => Err(format!(
-            "/{source}/ looks at the host alone, and an expression of Viareto at the whole link"
-        )),
-        _ => Err(format!("the host in {} is code", item.place())),
+        Value::Regex { source, .. } => Err(say!("finicky-host-expression", source = source)),
+        _ => Err(say!("finicky-host-code", place = item.place())),
     }
 }
 
@@ -135,7 +130,7 @@ fn destination(item: &Item, profile: Option<&str>) -> Result<(Wanted, bool), Str
         }
         Value::Object(_) => {
             let name = item.text_of("name");
-            let mut wanted = Wanted::new(name.ok_or("its browser has no name")?);
+            let mut wanted = Wanted::new(name.ok_or(word!("finicky-no-name"))?);
             wanted.profile = item.text_of("profile").map(str::to_owned);
             let arguments = item.list_of("args").iter();
             let texts = arguments.clone().filter_map(Item::text);
@@ -145,13 +140,13 @@ fn destination(item: &Item, profile: Option<&str>) -> Result<(Wanted, bool), Str
             wanted
         }
         // As the browser for every link without a rule.
-        Value::Null => return Err("Finicky opens nothing here, and Viareto does".into()),
-        Value::Function => return Err(format!("the browser in {} is a function", item.place())),
-        Value::List(_) => return Err("it names several browsers".to_owned()),
-        _ => return Err(format!("the browser in {} is code", item.place())),
+        Value::Null => return Err(say!("finicky-nothing")),
+        Value::Function => return Err(say!("finicky-browser-function", place = item.place())),
+        Value::List(_) => return Err(say!("finicky-several")),
+        _ => return Err(say!("finicky-browser-code", place = item.place())),
     };
     if wanted.browser.is_empty() {
-        return Err("its browser has no name".to_owned());
+        return Err(say!("finicky-no-name"));
     }
     if wanted.profile.is_none() {
         wanted.profile = profile.map(str::to_owned);

@@ -435,7 +435,7 @@ fn tell(event: EventKind) -> Told {
                     say!("log-because", reason = reason),
                 ),
                 _ => {
-                    let place = name + &options.in_words();
+                    let place = options.in_words(&name);
                     let text = say!("log-goes-to", place = place, reason = reason);
                     (say!("event-goes-to"), text)
                 }

@@ -27,6 +27,7 @@ use viareto_core::request::{Confidence, Key, Keys, Source, SourceApp};
 use viareto_core::target::{
     AppId, AutomationTarget, Browser, OpenOptions, ProfileId, ProfilesUnknown, Workspaces,
 };
+use viareto_core::{say, word};
 
 use crate::automation;
 use crate::containers;
@@ -65,10 +66,10 @@ fn as_json(value: Value) -> Result<serde_json::Value, String> {
             serde_json::Value::Object(fields.collect::<Result<_, String>>()?)
         }
         Value::Boolean(value) => value.into(),
-        Value::Integer(value) => value.as_signed().ok_or("a number is too large")?.into(),
+        Value::Integer(value) => value.as_signed().ok_or(word!("mac-large-value"))?.into(),
         Value::Real(value) => value.into(),
         Value::String(value) => value.into(),
-        _ => return Err("a value is neither a text, a number, a list nor yes or no".to_owned()),
+        _ => return Err(say!("mac-not-value")),
     })
 }
 
@@ -103,15 +104,15 @@ fn policies_in(
             Err(_) => return forced(),
         };
         let failed =
-            |why: &dyn std::fmt::Display| PortError::new(format!("{}: {why}", path.display()));
+            |why: &dyn std::fmt::Display| PortError::new(crate::explain(path.display(), why));
         let value = Value::from_reader(std::io::Cursor::new(content));
         let Value::Dictionary(fields) = value.map_err(|error| failed(&error))? else {
-            return Err(failed(&"it is no dictionary"));
+            return Err(failed(&word!("mac-no-dictionary")));
         };
         // The profile has fields of its own, such as `PayloadUUID`.
         let is_ours = |name: &String| !name.starts_with("Payload");
         for (name, value) in fields.into_iter().filter(|(name, _)| is_ours(name)) {
-            let value = as_json(value).map_err(|why| failed(&format!("{name}: {why}")))?;
+            let value = as_json(value).map_err(|why| failed(&crate::explain(&name, why)))?;
             policies.entry(name).or_insert(value);
         }
     }
@@ -128,7 +129,7 @@ fn forced() -> Result<serde_json::Map<String, serde_json::Value>, PortError> {
         let value = Value::from_reader(std::io::Cursor::new(content))
             .map_err(|error| error.to_string())
             .and_then(as_json)
-            .map_err(|why| PortError::new(format!("{}: {why}", policy.name)))?;
+            .map_err(|why| PortError::new(crate::explain(policy.name, why)))?;
         policies.insert(policy.name.to_owned(), value);
     }
     Ok(policies)
@@ -153,9 +154,9 @@ fn control_page(version: &str) -> &'static str {
     let number = version.rsplit(' ').next().unwrap_or_default();
     let mut parts = number.split('.').map(|part| part.parse().unwrap_or(0));
     match (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) {
-        (0..=26, _) => "Accessibility",
-        (27, 0..=2) => "Device Control and Data Access",
-        (_, _) => "System & App Protection Override",
+        (0..=26, _) => word!("mac-accessibility"),
+        (27, 0..=2) => word!("mac-device-control"),
+        (_, _) => word!("mac-protection"),
     }
 }
 
@@ -265,9 +266,9 @@ impl WebApp {
     fn profile(&self) -> Result<ProfileId, PortError> {
         let file = self.data.join("Local State");
         let state = std::fs::read(&file)
-            .map_err(|error| PortError::new(format!("{}: {error}", file.display())))?;
+            .map_err(|error| PortError::new(crate::explain(file.display(), error)))?;
         browsers::profile_of_web_app(&state, &self.id)
-            .ok_or_else(|| PortError::new("no profile of its browser has the app"))
+            .ok_or_else(|| PortError::new(say!("mac-no-app-profile")))
     }
 
     fn arguments(&self, profile: &ProfileId, link: &Link) -> Result<Vec<String>, PortError> {
@@ -281,8 +282,7 @@ impl WebApp {
 
     fn open(&self, links: &[Link], background: bool) -> Result<(), NotOpened> {
         let browser = ffi::apps_with_id(&self.browser).into_iter().next();
-        let browser =
-            browser.ok_or_else(|| PortError::new("the browser of the app is not installed"))?;
+        let browser = browser.ok_or_else(|| PortError::new(say!("mac-no-app-browser")))?;
         let profile = self.profile()?;
         for (opened, link) in links.iter().enumerate() {
             self.arguments(&profile, link)
@@ -392,9 +392,7 @@ impl Catalog for System {
 
     fn use_menus(&self) -> Result<(), PortError> {
         if self.sandboxed {
-            return Err(PortError::new(
-                "an app in the App Sandbox cannot use the menu of another one",
-            ));
+            return Err(PortError::new(say!("mac-no-menu")));
         }
         if note().is_none() {
             keep(&Note::default())?;
@@ -440,7 +438,7 @@ impl Catalog for System {
 /// A link brings its sender with it here, and the shell reads it.
 impl SourceApps for System {
     fn source(&self, _process: Option<u32>) -> Source {
-        Source::Unknown("the link did not come from the system".to_owned())
+        Source::Unknown(say!("mac-no-source"))
     }
 
     fn source_at(&self, path: &Path) -> Option<App> {
@@ -522,7 +520,7 @@ fn open_in_safari(
     background: bool,
 ) -> Result<(), PortError> {
     if !ffi::element::is_allowed() {
-        return Err(PortError::new("macOS does not let Viareto use its menu"));
+        return Err(PortError::new(say!("mac-menu-denied")));
     }
     // Another link for Safari must not come between the window and this one.
     let starts = starts_of(bundle);
@@ -533,7 +531,7 @@ fn open_in_safari(
         start_now(bundle, &[], None, background)?;
         process = safari::until(SAFARI_START, || process_of(bundle));
     }
-    let process = process.ok_or_else(|| PortError::new("it did not start"))?;
+    let process = process.ok_or_else(|| PortError::new(say!("mac-launch-failed")))?;
     let app = Element::app(process, SAFARI_PATIENCE);
     let mut private = PRIVATE.lock().unwrap_or_else(PoisonError::into_inner);
     safari::bring(&app, goal, is_new, &mut private, &safari::LIMITS).map_err(PortError::new)?;
@@ -546,22 +544,20 @@ fn open_in_safari(
 impl WindowTitles for System {
     fn title(&self, source: &Source) -> Availability<String> {
         let Source::Known(app) = source else {
-            return Availability::unavailable("nobody knows the app that the link came from");
+            return Availability::unavailable(word!("system-unknown-source"));
         };
         if !ffi::element::is_allowed() {
-            return Availability::unavailable("macOS does not let Viareto read it yet");
+            return Availability::unavailable(word!("mac-no-title-access"));
         }
         let Some(processes) = processes() else {
-            return Availability::unavailable("the list of processes cannot be read");
+            return Availability::unavailable(word!("system-no-processes"));
         };
         let bundles = ffi::apps_with_id(app.id.as_str());
         let mut own = bundles.iter().flat_map(|bundle| of_app(bundle, &processes));
         own.find_map(|process| ffi::element::title(process.id))
             .map_or(
                 // From macOS 27.3 on, the user can allow it for some apps.
-                Availability::unavailable(
-                    "the app has no window with a title, or macOS does not let Viareto read it",
-                ),
+                Availability::unavailable(word!("mac-no-title")),
                 Availability::Available,
             )
     }
@@ -600,7 +596,7 @@ impl System {
                 name: app.name,
                 confidence: Confidence::Certain,
             }),
-            None => Source::Unknown("no app has started the program".to_owned()),
+            None => Source::Unknown(say!("mac-no-app")),
         }
     }
 }
@@ -774,7 +770,7 @@ fn run_open(arguments: &[String]) -> Result<(), PortError> {
         .current_dir("/")
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| PortError::new(format!("/usr/bin/open: {error}")))?;
+        .map_err(|error| PortError::new(crate::explain("/usr/bin/open", error)))?;
     if result.status.success() {
         return Ok(());
     }
@@ -782,16 +778,14 @@ fn run_open(arguments: &[String]) -> Result<(), PortError> {
     let line = message.lines().find(|line| !line.trim().is_empty());
     Err(PortError::new(match line {
         Some(line) => line.trim().to_owned(),
-        None => format!("open ended with {}", result.status),
+        None => say!("mac-open-ended", status = result.status.to_string()),
     }))
 }
 
 impl System {
     fn shortcuts(&self) -> Result<Command, PortError> {
         if self.sandboxed {
-            return Err(PortError::new(
-                "the App Sandbox keeps Viareto from running shortcuts",
-            ));
+            return Err(PortError::new(say!("mac-no-shortcuts")));
         }
         let mut command = Command::new("/usr/bin/shortcuts");
         command.current_dir("/").stdin(Stdio::null());
@@ -841,12 +835,18 @@ impl Launcher for System {
             Place::App { app, .. } => match self.find(&app.id) {
                 Some(found) => found.path,
                 None => {
-                    return Err(PortError::new(format!("{} is not installed", app.name)).into());
+                    return Err(
+                        PortError::new(say!("system-not-installed", name = &app.name)).into(),
+                    );
                 }
             },
         };
         if !bundle.exists() {
-            return Err(PortError::new(format!("{} does not exist", bundle.display())).into());
+            return Err(PortError::new(say!(
+                "system-not-found",
+                path = bundle.display().to_string()
+            ))
+            .into());
         }
         if let Some(goal) = Goal::of(place) {
             return open_in_safari(&bundle, goal, links, options.background).map_err(|error| {
@@ -957,16 +957,11 @@ impl Registration for Registrar {
     }
 
     fn request(&self) -> Result<NextStep, PortError> {
-        Err(PortError::new(
-            "macOS asks for this only in the name of the application: use its menu",
-        ))
+        Err(PortError::new(say!("mac-default-ask")))
     }
 
     fn remove(&self, _: &DefaultBrowser) -> Result<(), PortError> {
-        Err(PortError::new(
-            "macOS lets only the application give the links back: open its settings, under \
-             Advanced, or choose another default browser in System Settings, under Desktop & Dock",
-        ))
+        Err(PortError::new(say!("mac-default-remove")))
     }
 }
 
@@ -1017,7 +1012,7 @@ impl HeldKeys for System {
         KEYBOARD
             .ask(KEYS_LIMIT, || keys(ffi::held_flags(), ffi::is_fn_down()))
             .map_or_else(
-                || Availability::unavailable("macOS does not say which keys are held"),
+                || Availability::unavailable(word!("mac-no-keys")),
                 Availability::Available,
             )
     }
@@ -1049,7 +1044,7 @@ pub fn picker_place() -> Availability<PickerPlace> {
 impl Session for System {
     fn is_locked(&self) -> Availability<bool> {
         ffi::is_screen_locked().map_or(
-            Availability::unavailable("this process is not part of a window session"),
+            Availability::unavailable(word!("mac-no-session")),
             Availability::Available,
         )
     }
@@ -1059,7 +1054,7 @@ impl Session for System {
     /// macOS 26 a closed window can stay in its list.
     fn running(&self, apps: &[AppId]) -> Availability<Vec<AppId>> {
         let Some(mut processes) = processes() else {
-            return Availability::unavailable("the list of processes cannot be read");
+            return Availability::unavailable(word!("system-no-processes"));
         };
         if let Some(mut windows) = ffi::windows::all() {
             windows.retain(ffi::windows::Window::is_of_user);
@@ -1085,7 +1080,7 @@ impl Session for System {
 
     fn focus_session(&self) -> Availability<bool> {
         // The filter of a Focus says it instead, see `docs/automation.md`.
-        Availability::unavailable("macOS has a filter for a Focus instead")
+        Availability::unavailable(word!("mac-no-focus"))
     }
 }
 

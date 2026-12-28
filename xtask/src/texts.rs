@@ -258,7 +258,7 @@ impl Source<'_> {
                     let name = name.to_string();
                     if let Some(TokenTree::Group(group)) = tokens.get(at + 1) {
                         at += 2;
-                        if name == "say" {
+                        if matches!(name.as_str(), "say" | "word") {
                             self.say(group.stream(), group.span_open().start().line);
                         } else {
                             let for_us = for_us || FOR_US.contains(&name.as_str());
@@ -465,6 +465,17 @@ mod tests {
             }
             write(root.path(), path, "");
         }
+    }
+
+    #[test]
+    fn a_label_on_loan_still_needs_a_message() {
+        let code = CODE.replace("say!(\"quit\")", "word!(\"quit\")");
+        let root = program(MESSAGES, &code);
+        check(root.path()).unwrap();
+        let code = code.replace("word!(\"quit\")", "word!(\"links\")");
+        let root = program(MESSAGES, &code);
+        let reason = check(root.path()).unwrap_err().to_string();
+        assert!(reason.contains("links wants the values"), "{reason}");
     }
 
     #[test]

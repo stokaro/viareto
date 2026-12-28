@@ -50,9 +50,13 @@ impl Shared {
             .skip_while(|argument| *argument != "--server");
         let server = after
             .nth(1)
-            .ok_or_else(|| PortError::new("KDE's share menu names no socket"))?;
-        Shared::from_app(Path::new(server))
-            .map_err(|error| PortError::new(format!("KDE's share menu: {error}")))
+            .ok_or_else(|| PortError::new(viareto_core::say!("linux-share-socket")))?;
+        Shared::from_app(Path::new(server)).map_err(|error| {
+            PortError::new(viareto_core::say!(
+                "linux-share-error",
+                error = error.to_string()
+            ))
+        })
     }
 
     fn from_app(server: &Path) -> io::Result<Shared> {
@@ -114,7 +118,7 @@ pub fn start_resident(program: &Path) -> Result<(), PortError> {
         .process_group(0)
         .spawn()
         .map(drop)
-        .map_err(|error| PortError::new(format!("{}: {error}", program.display())))
+        .map_err(|error| PortError::new(crate::explain(program.display(), error)))
 }
 
 #[cfg(test)]

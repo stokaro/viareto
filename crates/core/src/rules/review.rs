@@ -23,6 +23,7 @@ use crate::ports::App;
 use crate::request::{Channel, Key, Keys};
 use crate::route::{unusable, usable};
 use crate::target::{AppId, Browser, Target};
+use crate::{say, word};
 
 /// A shorter text is in many links that have nothing in common.
 const SHORT: usize = 4;
@@ -184,31 +185,18 @@ impl Check {
 impl fmt::Display for Never {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Never::Start => {
-                formatter.write_str("links are compared without https:// and www. at the start")
-            }
-            Never::NoSource(channel) => {
-                let way = match channel {
-                    Channel::Airdrop => "from AirDrop",
-                    Channel::Handoff => "from Handoff",
-                    _ => "from the clipboard",
-                };
-                write!(formatter, "a link {way} does not come from an app")
-            }
-            Never::TakenKey(key) => write!(
-                formatter,
-                "the {} key opens the alternative browser before any rule",
-                key.key()
-            ),
+            Never::Start => formatter.write_str(word!("never-start")),
+            Never::NoSource(channel) => formatter.write_str(match channel {
+                Channel::Airdrop => word!("never-airdrop"),
+                Channel::Handoff => word!("never-handoff"),
+                _ => word!("never-clipboard"),
+            }),
+            Never::TakenKey(key) => formatter.write_str(&say!("never-key", key = key.key())),
             Never::Untold(why) => formatter.write_str(why),
-            Never::Removed(name) => write!(
-                formatter,
-                "the parameter {name} follows the user, and Viareto removes it before the rules \
-                 see the link"
-            ),
-            Never::Contradiction => formatter.write_str("two conditions exclude each other"),
-            Never::Excepted => formatter.write_str("an exception takes all of its links"),
-            Never::NoMode => formatter.write_str("the mode of the rule does not exist"),
+            Never::Removed(name) => formatter.write_str(&say!("never-removed", name = name)),
+            Never::Contradiction => formatter.write_str(word!("never-contradiction")),
+            Never::Excepted => formatter.write_str(word!("never-excepted")),
+            Never::NoMode => formatter.write_str(word!("never-mode")),
             Never::Problem(problem) => problem.fmt(formatter),
         }
     }
@@ -217,31 +205,19 @@ impl fmt::Display for Never {
 impl fmt::Display for Check {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Check::CannotMatch(why) => write!(formatter, "No link matches: {why}."),
+            Check::CannotMatch(why) => {
+                formatter.write_str(&say!("review-no-match", why = why.to_string()))
+            }
             Check::ValueCannotMatch(why) => {
-                write!(formatter, "No link matches this condition: {why}.")
+                formatter.write_str(&say!("review-value", why = why.to_string()))
             }
-            Check::OnlyInside => formatter.write_str(
-                "Links are compared without https:// and www. at the start, so this matches only \
-                 an address inside another link.",
-            ),
-            Check::Hidden { name, .. } => write!(
-                formatter,
-                "The rule “{name}” comes first and takes its links."
-            ),
-            Check::Equal { name, .. } => {
-                write!(
-                    formatter,
-                    "The rule “{name}” does the same and comes first."
-                )
+            Check::OnlyInside => formatter.write_str(word!("review-inside")),
+            Check::Hidden { name, .. } => formatter.write_str(&say!("review-hidden", name = name)),
+            Check::Equal { name, .. } => formatter.write_str(&say!("review-equal", name = name)),
+            Check::PublicSuffix(domain) => {
+                formatter.write_str(&say!("review-suffix", domain = domain))
             }
-            Check::PublicSuffix(domain) => write!(
-                formatter,
-                "“{domain}” looks like an ending that many sites share. The rule takes all of them."
-            ),
-            Check::ShortText(text) => {
-                write!(formatter, "“{text}” is short and is in many links.")
-            }
+            Check::ShortText(text) => formatter.write_str(&say!("review-short", text = text)),
             Check::NoDestination(why) => formatter.write_str(why),
         }
     }

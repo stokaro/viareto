@@ -22,6 +22,7 @@ use crate::rules::file::{Import, MOST_BYTES, MOST_RULES, Refused};
 use crate::rules::{Matcher, MatcherKind, Rule};
 use crate::settings::{Settings, Shown};
 use crate::target::{Browser, Target};
+use crate::{say, word};
 
 use find::Found;
 use pattern::Fit;
@@ -104,7 +105,7 @@ pub fn read(tool: Tool, files: &[Vec<u8>], here: Here<'_>) -> Result<Import, Str
     };
     for content in files {
         if content.len() > MOST_BYTES {
-            return Err(format!("the file is larger than {} MB", MOST_BYTES >> 20));
+            return Err(say!("read-too-large", size = MOST_BYTES >> 20));
         }
         let text = String::from_utf8_lossy(content);
         let item = literal::read(&text)?;
@@ -127,9 +128,10 @@ pub fn read(tool: Tool, files: &[Vec<u8>], here: Here<'_>) -> Result<Import, Str
         }
     }
     if all.rules.len() > MOST_RULES {
-        return Err(format!(
-            "it has {} rules, and Viareto takes {MOST_RULES} from one file",
-            all.rules.len()
+        return Err(say!(
+            "read-too-many",
+            count = all.rules.len(),
+            most_rules = MOST_RULES
         ));
     }
     Ok(all)
@@ -189,7 +191,7 @@ impl Draft {
         self.rule.launch = found.launch;
         self.notes.extend(found.note);
         if !found.is_here {
-            self.notes.push("The rule is switched off.".to_owned());
+            self.notes.push(say!("read-off"));
         }
     }
 
@@ -198,20 +200,21 @@ impl Draft {
         let names = self.fits.iter();
         let mut texts = names.map(|fit| fit.was.as_deref().unwrap_or(&fit.value));
         let sources = self.rule.sources.iter();
-        let mut names = sources.map(|source| source.label.as_deref().unwrap_or("an app"));
+        let mut names =
+            sources.map(|source| source.label.as_deref().unwrap_or(word!("read-unnamed")));
         let name = match (texts.next(), names.next()) {
             (Some(first), _) => match texts.count() {
                 0 => first.to_owned(),
-                more => format!("{first} and {more} more"),
+                more => say!("read-more", first = first, more = more),
             },
-            (None, Some(app)) => format!("Links from {app}"),
+            (None, Some(app)) => say!("read-app", app = app),
             (None, None) => String::new(),
         };
         if name.is_empty() {
             let why = if self.lost.is_empty() {
-                "it has no condition".to_owned()
+                say!("read-no-condition")
             } else {
-                self.lost.join("; ")
+                self.lost.join(word!("list-semicolon"))
             };
             let name = self.place;
             import.refused.push(Refused { name, why });
@@ -233,17 +236,13 @@ impl Draft {
             let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
             import.refused.push(Refused {
                 name: self.place,
-                why: problems.join("; "),
+                why: problems.join(word!("list-semicolon")),
             });
             return;
         }
         let mut notes: Vec<String> = self.fits.into_iter().filter_map(|fit| fit.note).collect();
         notes.dedup();
-        notes.extend(
-            self.lost
-                .iter()
-                .map(|why| format!("One of its conditions stays behind: {why}.")),
-        );
+        notes.extend(self.lost.iter().map(|why| say!("read-lost", why = why)));
         notes.append(&mut self.notes);
         if !notes.is_empty() {
             import.notes.insert(import.rules.len(), notes);
@@ -263,12 +262,12 @@ fn take_primary(import: &mut Import, found: Result<Found, String>, tool: Tool) {
             return;
         }
         Ok(found) => found.note.unwrap_or_default(),
-        Err(why) => format!("{why}."),
+        Err(why) => say!("read-reason", why = why),
     };
     let name = tool.name();
-    import.remarks.push(format!(
-        "The default browser of {name} is not taken over: {why}"
-    ));
+    import
+        .remarks
+        .push(say!("read-primary", name = name, why = why));
 }
 
 /// Whether the rule asks for more than a link, so that the order of the rules

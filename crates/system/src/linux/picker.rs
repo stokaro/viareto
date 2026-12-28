@@ -26,12 +26,12 @@ pub fn picker_place() -> Availability<PickerPlace> {
         match has_layers() {
             Some(true) => Availability::Available(PickerPlace::AtPointer),
             Some(false) => Availability::Available(PickerPlace::ByDesktop),
-            None => Availability::unavailable("the Wayland compositor does not answer"),
+            None => Availability::unavailable(viareto_core::word!("linux-no-compositor")),
         }
     } else if has_x11() {
         Availability::Available(PickerPlace::AtPointer)
     } else {
-        Availability::unavailable("this session has no display")
+        Availability::unavailable(viareto_core::word!("linux-no-display"))
     }
 }
 

@@ -9,6 +9,7 @@ use std::time::Duration;
 use super::is_below;
 use crate::link::{HostPattern, Link};
 use crate::ports::{Answer, Network, NetworkError};
+use crate::say;
 
 /// How long one server may take to answer.
 pub const STEP_DEADLINE: Duration = Duration::from_secs(2);
@@ -194,11 +195,11 @@ pub fn expand(link: &Link, more: &[ShortHost], network: &dyn Network) -> Expansi
                 && step.from.host() == current.host()
         });
         if asked.contains(&host) && !same_with_https {
-            expansion.error = Some(format!("{host} appears twice"));
+            expansion.error = Some(say!("expand-duplicate", host = host));
             break;
         }
         if expansion.steps.len() == MAX_STEPS {
-            expansion.error = Some(format!("more than {MAX_STEPS} redirects"));
+            expansion.error = Some(say!("expand-too-many", max_steps = MAX_STEPS));
             break;
         }
         asked.push(host);
@@ -232,16 +233,16 @@ fn next(link: &Link, network: &dyn Network) -> Result<Option<Link>, String> {
         },
     };
     // A redirect may be relative to the link it answers.
-    let target = link
-        .url()
-        .join(target.trim())
-        .map_err(|error| format!("the server redirects to {target:?}: {error}"))?;
+    let target = link.url().join(target.trim()).map_err(|error| {
+        say!(
+            "expand-invalid",
+            target = format!("{target:?}"),
+            error = error.to_string()
+        )
+    })?;
     let target = Link::from_url(target).map_err(|error| error.to_string())?;
     if !target.is_web() {
-        return Err(format!(
-            "the server redirects to a {}: link",
-            target.url().scheme()
-        ));
+        return Err(say!("expand-scheme", scheme = target.url().scheme()));
     }
     Ok((target != *link).then_some(target))
 }

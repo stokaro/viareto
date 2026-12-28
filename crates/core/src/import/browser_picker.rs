@@ -11,10 +11,11 @@ use crate::rules::SourceMatch;
 use crate::rules::file::{Import, Refused};
 use crate::settings::Shown;
 use crate::target::{AppId, Extra, LINK, Launch, Target};
+use crate::{say, word};
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     if config.get("Defaults").is_none() && config.get("BrowserList").is_none() {
-        return Err("these are no settings of Browser Picker".to_owned());
+        return Err(say!("read-picker-settings"));
     }
     let mut import = Import {
         platform: Some(Platform::Windows),
@@ -34,7 +35,7 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
         _ => {
             import.primary = Some(Primary {
                 target: Target::Prompt,
-                name: "the picker".to_owned(),
+                name: say!("place-picker"),
             });
         }
     }
@@ -49,11 +50,7 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
         rule(item, index, config, here, &mut import);
     }
     if import.rules.iter().any(has_expression) {
-        import.remarks.push(
-            "Browser Picker takes the rule with the longest match. A regular expression has no \
-             fixed length, so check the order of these rules."
-                .to_owned(),
-        );
+        import.remarks.push(say!("read-picker-order"));
     }
     import.list = list(config, here);
     Ok(import)
@@ -67,11 +64,17 @@ fn is_type(rule: &Item, name: &str) -> bool {
 fn rule(item: &Item, index: usize, config: &Item, here: Here<'_>, import: &mut Import) {
     let text = item.text_of("Pattern");
     let mut refuse = |why: String| {
-        let name = text.map_or_else(|| format!("Rule {}", index + 1), str::to_owned);
+        let name = text.map_or_else(
+            || say!("file-rule-number", number = index + 1),
+            str::to_owned,
+        );
         import.refused.push(Refused { name, why });
     };
     let action = item.text_of("Action").unwrap_or("Open");
-    let mut draft = Draft::new(text.map_or_else(|| format!("Rule {}", index + 1), str::to_owned));
+    let mut draft = Draft::new(text.map_or_else(
+        || say!("file-rule-number", number = index + 1),
+        str::to_owned,
+    ));
     if let Some(text) = text {
         draft.add(if is_type(item, "Prefix") {
             pattern::prefix(text)
@@ -97,9 +100,7 @@ fn rule(item: &Item, index: usize, config: &Item, here: Here<'_>, import: &mut I
         }];
         // Browser Picker takes the app in front, which is a guess.
         draft.rule.accept_likely_source = true;
-        draft.notes.push(format!(
-            "It is for links from {name}. If nothing matches, choose the app again in the editor."
-        ));
+        draft.notes.push(say!("read-picker-source", name = name));
     }
     if action.eq_ignore_ascii_case("DoNothing") {
         draft.rule.target = Target::Nothing;
@@ -125,7 +126,7 @@ fn folder(text: &str) -> Result<pattern::Fit, String> {
 
 /// The browser of a rule. The file has it in a list, with its program.
 fn destination(rule: &Item, config: &Item) -> Result<Wanted, String> {
-    let id = rule.text_of("Browser").ok_or("it names no browser")?;
+    let id = rule.text_of("Browser").ok_or(word!("read-no-browser"))?;
     let mut wanted = Wanted::new(program(config, id).unwrap_or(id));
     // `profile:Work`, `container:Bank`, or both with a slash between them.
     let text = rule.text_of("Profile").unwrap_or_default();

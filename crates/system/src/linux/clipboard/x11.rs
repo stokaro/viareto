@@ -17,9 +17,10 @@ use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
 use viareto_core::ports::{Copies, PortError};
+use viareto_core::word;
 
 use super::copies::{self, Form};
-use super::{MOST_TEXT, NO_ANSWER, PATIENCE, as_text, failed};
+use super::{MOST_TEXT, PATIENCE, as_text, failed};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -58,7 +59,7 @@ pub fn text() -> Result<Option<String>> {
             return result;
         }
     }
-    Err("other programs change it all the time".into())
+    Err(word!("linux-clipboard-changes").into())
 }
 
 pub fn set_text(text: &str) -> Result<()> {
@@ -67,7 +68,7 @@ pub fn set_text(text: &str) -> Result<()> {
     let names = [seat.names.UTF8_STRING, seat.names.PLAIN];
     let forms = names.map(|name| (name, text.as_bytes().to_vec()));
     if !seat.offer(forms.to_vec(), since)? {
-        return Err("another program was faster".into());
+        return Err(word!("linux-clipboard-busy").into());
     }
     Ok(())
 }
@@ -242,7 +243,7 @@ impl Seat {
     fn offer(self, forms: Vec<(Atom, Vec<u8>)>, since: u32) -> Result<bool> {
         let most = self.connection.maximum_request_bytes().saturating_sub(1024);
         if forms.iter().any(|(_, content)| content.len() > most) {
-            return Err("the content is too long".into());
+            return Err(word!("linux-clipboard-long").into());
         }
         self.connection
             .set_selection_owner(self.window, self.names.CLIPBOARD, since)?
@@ -289,7 +290,7 @@ impl Seat {
                 None => thread::sleep(Duration::from_millis(1)),
             }
         }
-        Err(NO_ANSWER.into())
+        Err(word!("linux-clipboard-silent").into())
     }
 
     /// The time of the server, which it only tells with a change.
