@@ -9,6 +9,9 @@ QQC2.Menu {
     // delegate from an earlier opening must never use the new ticket.
     property int opening: 0
     property string ticket
+    property var activate: (stamp, key) => owner.controller.respond(JSON.stringify({
+        ticket: stamp, action: "press", key: key, value: owner.held()
+    }))
 
     function fill(menu, list, original) {
         for (const entry of list) {
@@ -36,9 +39,7 @@ QQC2.Menu {
             checked: !!description.checked
             onTriggered: {
                 if (original === root.opening)
-                    root.owner.controller.respond(JSON.stringify({
-                        ticket: root.ticket, action: "press", key: description.key, value: root.owner.held()
-                    }))
+                    root.activate(root.ticket, description.key)
             }
         }
     }

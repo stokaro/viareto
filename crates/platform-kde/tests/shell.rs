@@ -59,11 +59,12 @@ mod on {
         let tested = tester.join().expect("the test thread");
         result?;
         tested?;
-        println!("test plasma_forms_and_tables ... ok");
+        println!("test plasma_picker_forms_and_tables ... ok");
         Ok(())
     }
 
     fn test(receiver: &Receiver<Signal>, shots: Option<(PathBuf, String)>) {
+        exercise_picker(receiver, &shots);
         let mut settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
         PlasmaShell.show(settings.frame());
         use_control(SETTINGS, "start-at-login", Operation::Checked);
@@ -452,6 +453,278 @@ mod on {
             Change::Chosen("discard".into()),
         );
         PlasmaShell.hide(each);
+    }
+
+    fn exercise_picker(receiver: &Receiver<Signal>, shots: &Pictures) {
+        use viareto_ui_model::{Modifier, Picker};
+        const PICKER: Surface = Surface::Picker;
+        let key = |sequence: &str| use_control(PICKER, sequence, Operation::Keys);
+        let same = |name: &str| use_control(PICKER, name, Operation::Marked);
+        let typed = |screen: &Screen, key: &str, text: &str| {
+            expect(receiver, screen, key, Change::Typed(text.into()))
+        };
+        let chosen = |screen: &Screen, name: &str| {
+            expect(receiver, screen, name, Change::Pressed(Vec::new()))
+        };
+        let visible = |name: &str| use_control(PICKER, name, Operation::Visible);
+        let quiet = || {
+            assert_eq!(
+                receiver.recv_timeout(Duration::from_millis(170)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            )
+        };
+        let sample = || {
+            let Content::Picker(picker) = samples::content(PICKER) else {
+                unreachable!()
+            };
+            picker
+        };
+        let open = |picker: Picker| {
+            let screen = Screen::new(PICKER, Content::Picker(picker)).unwrap();
+            PlasmaShell.show(screen.frame());
+            screen
+        };
+        let change = |screen: &mut Screen, picker: Picker| {
+            PlasmaShell.show(screen.update(Content::Picker(picker), None).unwrap());
+        };
+
+        let mut screen = open(sample());
+        same("firefox");
+        take(shots, PICKER, "row");
+        key("Right");
+        same("chrome:work");
+        key("Left");
+        same("firefox");
+        use_control(PICKER, "chrome:work", Operation::Click);
+        chosen(&screen, "chrome:work");
+        key("Return");
+        quiet();
+        change(&mut screen, samples::list());
+        visible("firefox");
+        take(shots, PICKER, "choices");
+        // Type ahead of the application, including an early Return.
+        key("C");
+        typed(&screen, "filter", "c");
+        key("L");
+        typed(&screen, "filter", "cl");
+        key("I");
+        typed(&screen, "filter", "cli");
+        key("Return");
+        quiet();
+        let mut older = samples::list();
+        older.filter.as_mut().unwrap().text = "c".into();
+        change(&mut screen, older);
+        typed(&screen, "filter", "cli");
+        use_control(PICKER, "filter", Operation::HasCursor);
+        quiet();
+        change(&mut screen, samples::filtered());
+        chosen(&screen, "chrome:1");
+        quiet();
+        same("chrome:1");
+        take(shots, PICKER, "found");
+        change(&mut screen, samples::editing(None));
+        use_control(PICKER, "link", Operation::HasCursor);
+        take(shots, PICKER, "edit");
+        // The user did not type. Keep the error and the new text together.
+        change(&mut screen, samples::editing(Some("This is not a link.")));
+        use_control(PICKER, "link=links example", Operation::HasText);
+        key("Return");
+        quiet();
+        take(shots, PICKER, "blocked");
+        key("Esc");
+        chosen(&screen, "edit-link");
+
+        change(&mut screen, samples::waiting());
+        visible("waiting/1");
+        take(shots, PICKER, "waiting");
+        key("Down");
+        use_control(PICKER, "waiting", Operation::Focus);
+        key("Space");
+        expect(receiver, &screen, "waiting", Change::Switched(true));
+        key("Down");
+        use_control(PICKER, "waiting/0", Operation::Focus);
+        key("Space");
+        expect(receiver, &screen, "waiting/0", Change::Switched(false));
+        key("Ctrl+A");
+        expect(receiver, &screen, "waiting", Change::Switched(true));
+        key("Tab");
+        use_control(PICKER, "each", Operation::Focus);
+        key("Return");
+        chosen(&screen, "each");
+        use_control(PICKER, "waiting", Operation::Click);
+        expect(receiver, &screen, "waiting", Change::Switched(true));
+        use_control(PICKER, "waiting/0", Operation::Click);
+        expect(receiver, &screen, "waiting/0", Change::Switched(false));
+
+        change(&mut screen, samples::with_code(1));
+        visible("linkCode");
+        take(shots, PICKER, "code");
+        use_control(PICKER, "linkCode", Operation::PopupEscape);
+        use_control(PICKER, "linkCode", Operation::Gone);
+        visible("firefox");
+        quiet();
+        let mut code = samples::with_code(1);
+        code.show_names = false;
+        change(&mut screen, code);
+        use_control(PICKER, "linkCode", Operation::Gone);
+        change(&mut screen, samples::with_code(2));
+        visible("linkCode");
+        use_control(PICKER, "linkCode", Operation::PopupEscape);
+        use_control(PICKER, "linkCode", Operation::Gone);
+        PlasmaShell.hide(PICKER);
+
+        let mut background = sample();
+        background.quiet = Some("Click here to use the keys".into());
+        let mut screen = open(background);
+        use_control(PICKER, "firefox", Operation::Unmarked);
+        take(shots, PICKER, "quiet");
+        key("1");
+        quiet();
+        change(&mut screen, sample());
+        same("firefox");
+        use_control(PICKER, "1", Operation::RepeatDigit);
+        quiet();
+        key("Ctrl+2");
+        expect(
+            receiver,
+            &screen,
+            "chrome:work",
+            Change::Pressed(vec![Modifier::Control]),
+        );
+        PlasmaShell.hide(PICKER);
+
+        let mut profiles = sample();
+        let cart = samples::list()
+            .entries
+            .into_iter()
+            .find(|e| e.name == "Shopping")
+            .unwrap();
+        profiles.entries.push(cart);
+        let mut initials = profiles.entries[1].clone();
+        initials.key = "profile".into();
+        initials.name = "Team Space".into();
+        initials.label = "Chrome, profile Team Space".into();
+        initials.badge = Some(viareto_ui_model::Badge::Initials("TS".into()));
+        initials.digit = Some('4');
+        initials.menu.clear();
+        profiles.entries.push(initials);
+        profiles.entries[2].digit = Some('3');
+        profiles.filter.as_mut().unwrap().all = 4;
+        let mut screen = open(profiles);
+        same("firefox");
+        visible("profile");
+        take(shots, PICKER, "profiles");
+        use_control(PICKER, "firefox", Operation::HoldShift);
+        use_control(
+            PICKER,
+            "pickerMessage=Also creates a rule for links.example",
+            Operation::HasText,
+        );
+        take(shots, PICKER, "shift");
+        use_control(PICKER, "firefox", Operation::ReleaseShift);
+        use_control(
+            PICKER,
+            "pickerMessage=links.example/page?id=1",
+            Operation::HasText,
+        );
+        use_control(PICKER, "firefox", Operation::RightClick);
+        visible("firefox/private");
+        take(shots, PICKER, "menu");
+        use_control(PICKER, "firefox/private", Operation::Click);
+        chosen(&screen, "firefox/private");
+        use_control(PICKER, "firefox/private", Operation::Gone);
+        quiet();
+        key("Return");
+        quiet();
+        change(&mut screen, sample());
+        same("firefox");
+        key("Shift+Return");
+        expect(
+            receiver,
+            &screen,
+            "firefox",
+            Change::Pressed(vec![Modifier::Shift]),
+        );
+        let mut unnamed = sample();
+        unnamed.show_names = false;
+        change(&mut screen, unnamed);
+        use_control(PICKER, "always", Operation::Click);
+        expect(receiver, &screen, "always", Change::Switched(true));
+        let mut checked = sample();
+        checked.always.as_mut().unwrap().check.on = Some(true);
+        change(&mut screen, checked);
+        key("Ctrl+F");
+        use_control(PICKER, "filter", Operation::Focus);
+        key("X");
+        typed(&screen, "filter", "x");
+        key("Esc");
+        typed(&screen, "filter", "");
+        same("firefox");
+        key("Ctrl+F");
+        use_control(PICKER, "filter", Operation::Focus);
+        use_control(PICKER, "chrome:work", Operation::Hover);
+        same("chrome:work");
+        use_control(PICKER, "filter", Operation::Focus);
+        use_control(PICKER, "firefox", Operation::Hover);
+        same("firefox");
+        key("Z");
+        typed(&screen, "filter", "z");
+        key("Esc");
+        typed(&screen, "filter", "");
+        change(&mut screen, sample());
+        same("firefox");
+        key("F");
+        chosen(&screen, "firefox");
+        change(&mut screen, samples::editing(None));
+        use_control(PICKER, "link", Operation::HasCursor);
+        key("1");
+        let text = "http://links.example/page?id=21";
+        typed(&screen, "link", text);
+        key("Return");
+        quiet();
+        let mut link = samples::editing(None);
+        link.edit.as_mut().unwrap().text = text.into();
+        change(&mut screen, link);
+        chosen(&screen, "firefox");
+        // Request a code before the application has seen the final digit.
+        change(&mut screen, samples::editing(None));
+        use_control(PICKER, "link", Operation::HasCursor);
+        key("1");
+        typed(&screen, "link", text);
+        use_control(PICKER, "code", Operation::Click);
+        quiet();
+        let mut link = samples::editing(None);
+        link.edit.as_mut().unwrap().text = text.into();
+        change(&mut screen, link);
+        chosen(&screen, "code");
+        change(&mut screen, samples::editing(None));
+        use_control(PICKER, "link", Operation::HasCursor);
+        key("1");
+        typed(&screen, "link", text);
+        use_control(PICKER, "copy", Operation::Click);
+        quiet();
+        key("2");
+        let later = format!("{text}2");
+        typed(&screen, "link", &later);
+        let mut link = samples::editing(None);
+        link.edit.as_mut().unwrap().text = later;
+        change(&mut screen, link);
+        quiet();
+        key("3");
+        typed(&screen, "link", &format!("{text}23"));
+        use_control(PICKER, "code", Operation::Click);
+        quiet();
+        let mut invalid = samples::editing(Some("Invalid after update"));
+        invalid.edit.as_mut().unwrap().text = format!("{text}23");
+        invalid.actions[1].button.enabled = false;
+        change(&mut screen, invalid);
+        quiet();
+        // Canceling the edit must not wait for a reply.
+        key("4");
+        typed(&screen, "link", &format!("{text}234"));
+        key("Esc");
+        chosen(&screen, "edit-link");
+        PlasmaShell.hide(PICKER);
     }
 
     fn exercise_tables(receiver: &Receiver<Signal>, shots: &Pictures) {
