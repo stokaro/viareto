@@ -40,6 +40,8 @@ use crate::store::FileStore;
 use crate::{web_app, workspaces};
 
 use ffi::element::Element;
+pub(super) use ffi::integer;
+pub use ffi::languages;
 pub use login::LoginItem;
 pub use pasteboard::copies;
 
@@ -1018,13 +1020,28 @@ impl HeldKeys for System {
     }
 }
 
+/// Compare local dates, including the days that have 23 or 25 hours.
+fn relative_day(at: SystemTime, now: SystemTime) -> Option<String> {
+    let date = jiff::ZonedDateTime::try_from(at).ok()?.date();
+    let today = jiff::ZonedDateTime::try_from(now).ok()?.date();
+    if date == today {
+        Some(say!("day-today"))
+    } else if date == today.yesterday().ok()? {
+        Some(say!("day-yesterday"))
+    } else {
+        None
+    }
+}
+
 impl Calendar for System {
     fn now(&self) -> SystemTime {
         SystemTime::now()
     }
 
     fn day(&self, at: SystemTime) -> String {
-        ffi::day(at).unwrap_or_default()
+        relative_day(at, self.now())
+            .or_else(|| ffi::day(at))
+            .unwrap_or_default()
     }
 
     fn time(&self, at: SystemTime, with_seconds: bool) -> String {
@@ -1471,6 +1488,24 @@ mod tests {
             keys(CGEventFlags::MaskShift, true),
             [Key::Fn, Key::Shift].into_iter().collect()
         );
+    }
+
+    #[test]
+    fn nearby_days_use_the_application_language() {
+        use viareto_core::text::{best, speaking};
+
+        let now = jiff::ZonedDateTime::now();
+        let before = now.yesterday().unwrap();
+        let earlier = before.yesterday().unwrap();
+        let now = SystemTime::try_from(now).unwrap();
+        let before = SystemTime::try_from(before).unwrap();
+        let earlier = SystemTime::try_from(earlier).unwrap();
+        assert_eq!(relative_day(now, now).as_deref(), Some("Today"));
+        speaking(best(["ru"]), || {
+            assert_eq!(relative_day(now, now).as_deref(), Some("Сегодня"));
+            assert_eq!(relative_day(before, now).as_deref(), Some("Вчера"));
+            assert_eq!(relative_day(earlier, now), None);
+        });
     }
 
     #[test]

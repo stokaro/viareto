@@ -58,6 +58,27 @@ impl Bench {
 }
 
 #[test]
+fn an_open_examination_follows_the_language_without_sending_a_link() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::examined(Platform::Macos, healthy);
+        assert!(
+            bench
+                .finding("check/application")
+                .1
+                .starts_with("Viareto runs")
+        );
+        bench.edit_file(|settings| settings.language = Some("ru".into()));
+        bench.send(Message::SettingsChanged);
+        assert_eq!(bench.summary(), "Проблем не обнаружено");
+        let Control::Note { text, .. } = &bench.row("check/application").control else {
+            panic!("a finding");
+        };
+        assert_eq!(text, "Viareto работает и принимает ссылки.");
+        assert!(bench.opened().is_empty());
+    });
+}
+
+#[test]
 fn a_page_says_that_everything_is_right() {
     let bench = Bench::examined(Platform::Macos, healthy);
     assert_eq!(bench.summary(), "No problem was found");

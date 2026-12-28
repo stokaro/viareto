@@ -115,6 +115,40 @@ pub fn names(now: &DefaultBrowser, browsers: &[Browser]) -> Vec<String> {
 
 /// Says who gets the links instead of Viareto. `None` when Viareto gets all.
 pub fn others(now: &DefaultBrowser, catalog: &dyn Catalog) -> Option<String> {
+    recipients(now, catalog).map(|who| who.describe())
+}
+
+/// The result of looking up the apps that handle links. A window can
+/// change language while a check runs or after it returns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Recipients {
+    /// Viareto gets HTTP. The other app gets HTTPS.
+    Https(Option<String>),
+    /// Viareto gets HTTPS. The other app gets HTTP.
+    Http(Option<String>),
+    Split {
+        http: String,
+        https: String,
+    },
+    Browser(String),
+    Unknown,
+}
+
+impl Recipients {
+    pub fn describe(&self) -> String {
+        let other = |name: &Option<String>| name.clone().unwrap_or_else(|| say!("role-other"));
+        match self {
+            Self::Https(name) => say!("role-http", other = other(name)),
+            Self::Http(name) => say!("role-https", other = other(name)),
+            Self::Split { http, https } => say!("role-split", https = https, http = http),
+            Self::Browser(name) => say!("role-lost", name = name),
+            Self::Unknown => say!("role-unknown"),
+        }
+    }
+}
+
+/// Look up the names once. Keep them exactly as the catalog returned them.
+pub fn recipients(now: &DefaultBrowser, catalog: &dyn Catalog) -> Option<Recipients> {
     if now.is_viareto() {
         return None;
     }
@@ -125,16 +159,13 @@ pub fn others(now: &DefaultBrowser, catalog: &dyn Catalog) -> Option<String> {
         let name = browser.map(|browser| browser.name.clone());
         name.or_else(|| Some(catalog.app(app)?.name))
     };
-    let another = |app: &Option<AppId>| name(app).unwrap_or_else(|| say!("role-other"));
     Some(match (now.has_http(), now.has_https()) {
-        (true, _) => say!("role-http", other = another(&now.https)),
-        (_, true) => say!("role-https", other = another(&now.http)),
+        (true, _) => Recipients::Https(name(&now.https)),
+        (_, true) => Recipients::Http(name(&now.http)),
         _ => match (name(&now.http), name(&now.https)) {
-            (Some(http), Some(https)) if http != https => {
-                say!("role-split", https = https, http = http)
-            }
-            (_, Some(name)) => say!("role-lost", name = name),
-            (_, None) => say!("role-unknown"),
+            (Some(http), Some(https)) if http != https => Recipients::Split { http, https },
+            (_, Some(name)) => Recipients::Browser(name),
+            (_, None) => Recipients::Unknown,
         },
     })
 }

@@ -1061,6 +1061,11 @@ impl Probe {
         window.setAppearance(None);
         let image = image.ok_or_else(missing)?;
         let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
+        if !has_window(&picture) {
+            return Err(std::io::Error::other(
+                "the window image is transparent, retry in an active desktop session",
+            ));
+        }
         save(&picture, file)
     }
 
@@ -1241,6 +1246,19 @@ fn write(view: &NSView, file: &Path) -> std::io::Result<()> {
         .ok_or_else(missing)?;
     view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
     save(&picture, file)
+}
+
+/// A window can have a real size and still come back entirely transparent.
+/// Sample its interior, clear of the rounded corners. Icons do not use this.
+fn has_window(picture: &NSBitmapImageRep) -> bool {
+    let (width, height) = (picture.pixelsWide(), picture.pixelsHigh());
+    (1..=3).any(|x| {
+        (1..=3).any(|y| {
+            picture
+                .colorAtX_y(width * x / 4, height * y / 4)
+                .is_some_and(|color| color.alphaComponent() > 0.0)
+        })
+    })
 }
 
 /// The window as it is on the screen. A program may do this with its own

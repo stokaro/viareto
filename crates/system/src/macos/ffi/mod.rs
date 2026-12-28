@@ -32,10 +32,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use objc2::runtime::AnyClass;
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDateFormatter, CFDateFormatterStyle, CFDictionary, CFLocale,
-    CFPreferencesAppSynchronize, CFPreferencesAppValueIsForced, CFPreferencesCopyAppValue,
-    CFPropertyListCreateData, CFPropertyListFormat, CFRetained, CFString, CFType, CFURL,
-    kCFDateFormatterDoesRelativeDateFormattingKey,
+    CFArray, CFBoolean, CFDateFormatter, CFDateFormatterStyle, CFDictionary, CFLocale, CFNumber,
+    CFNumberFormatter, CFNumberFormatterStyle, CFPreferencesAppSynchronize,
+    CFPreferencesAppValueIsForced, CFPreferencesCopyAppValue, CFPropertyListCreateData,
+    CFPropertyListFormat, CFRetained, CFString, CFType, CFURL,
 };
 use objc2_core_graphics::{
     CGEventFlags, CGEventSource, CGEventSourceStateID, CGSessionCopyCurrentDictionary,
@@ -45,6 +45,20 @@ use objc2_core_services::{
     LSCopyDefaultHandlerForURLScheme, LSRolesMask,
 };
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
+
+/// The user's choices, in order, including a language set for this app.
+pub fn languages() -> Vec<String> {
+    let Some(array) = CFLocale::preferred_languages() else {
+        return Vec::new();
+    };
+    // SAFETY: CFLocaleCopyPreferredLanguages returns Core Foundation objects.
+    // Check the type of each element before reading it as a string.
+    let array = unsafe { CFRetained::cast_unchecked::<CFArray<CFType>>(array) };
+    array
+        .iter()
+        .filter_map(|element| Some(element.downcast_ref::<CFString>()?.to_string()))
+        .collect()
+}
 
 fn paths(array: Option<CFRetained<CFArray>>) -> Vec<PathBuf> {
     let Some(array) = array else {
@@ -84,8 +98,23 @@ pub fn default_app(scheme: &str) -> Option<String> {
         .map(|id| id.to_string())
 }
 
-/// A moment in the user's format and time zone. The days around today have
-/// their names, such as "Today".
+/// A whole number with the separators of the current region.
+pub fn integer(value: u64) -> Option<String> {
+    let locale = CFLocale::current()?;
+    let number = CFNumber::new_i64(value.try_into().ok()?);
+    // SAFETY: the allocator may be absent. The objects belong to this call
+    // and outlive their use by the decimal formatter.
+    unsafe {
+        let formatter =
+            CFNumberFormatter::new(None, Some(&locale), CFNumberFormatterStyle::DecimalStyle)?;
+        let text =
+            CFNumberFormatter::new_string_with_number(None, Some(&formatter), Some(&number))?;
+        Some(text.to_string())
+    }
+}
+
+/// A moment in the user's format and time zone. The application names today
+/// and yesterday in the language selected in General.
 fn written(
     at: SystemTime,
     date: CFDateFormatterStyle,
@@ -98,15 +127,10 @@ fn written(
         Err(before) => -before.duration().as_secs_f64(),
     };
     let locale = CFLocale::current()?;
-    let yes = CFBoolean::new(true);
-    // SAFETY: the allocator may be missing, the key is a constant of the
-    // system, and its value is a boolean, as the documentation asks.
+    // SAFETY: the allocator may be absent. The locale and formatter both
+    // live until the call using them returns.
     unsafe {
         let formatter = CFDateFormatter::new(None, Some(&locale), date, time)?;
-        formatter.set_property(
-            kCFDateFormatterDoesRelativeDateFormattingKey,
-            Some(yes.as_ref()),
-        );
         CFDateFormatter::new_string_with_absolute_time(None, Some(&formatter), seconds - EPOCH)
     }
     .map(|text| text.to_string())

@@ -201,6 +201,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Surroundings | Whether the running application takes links, and whether the desktop lets it place the picker at the pointer |
 | Trials | Announce a test link, notice its arrival in another process and wait for that |
 | Clock | The time for deadlines |
+| Numbers | The regional grouping of a whole number in a desktop message. An unavailable format leaves the digits together. |
 | Calendar | The time of day and the name of a day, written the way of the user, for the history and the log. |
 | Zone | How far the clocks of the user are ahead of UTC at a given second, for the schedules of the [modes](modes.md). The core has no data about time zones |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |

@@ -762,6 +762,20 @@ impl Folders for FakeFolder {
     }
 }
 
+/// A number with a chosen separator, or no answer.
+pub struct FakeNumbers(pub Option<char>);
+
+impl super::Numbers for FakeNumbers {
+    fn integer(&self, value: u64) -> Option<String> {
+        let separator = self.0?;
+        let mut digits = value.to_string();
+        for at in (1..digits.len()).rev().skip(2).step_by(3) {
+            digits.insert(at, separator);
+        }
+        Some(digits)
+    }
+}
+
 /// A calendar without time zones. A copy shares the time.
 #[derive(Clone, Default)]
 pub struct FakeCalendar(pub Rc<Cell<Duration>>);

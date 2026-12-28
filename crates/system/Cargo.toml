@@ -38,6 +38,7 @@ ureq = { workspace = true, features = ["native-tls-no-default"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ciborium.workspace = true
+libc.workspace = true
 rustls.workspace = true
 ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
 wayland-client.workspace = true

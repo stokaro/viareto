@@ -24,7 +24,9 @@ use windows::Win32::Foundation::{
     SYSTEMTIME, SetHandleInformation,
 };
 use windows::Win32::Globalization::{
-    DATE_LONGDATE, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
+    DATE_LONGDATE, GetDateFormatEx, GetLocaleInfoEx, GetNumberFormatEx, GetTimeFormatEx,
+    GetUserPreferredUILanguages, LOCALE_SDECIMAL, LOCALE_SGROUPING, LOCALE_STHOUSAND,
+    MUI_LANGUAGE_NAME, NUMBERFMTW, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
 use windows::Win32::Storage::EnhancedStorage::{
     PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath,
@@ -361,6 +363,96 @@ fn about_scheme(scheme: &str, what: ASSOCSTR) -> Option<String> {
     .ok()?;
     let end = buffer.iter().position(|&unit| unit == 0)?;
     Some(String::from_utf16_lossy(&buffer[..end])).filter(|class| !class.is_empty())
+}
+
+/// The locale of the user, including changes made in Region.
+fn regional(field: u32) -> Option<Vec<u16>> {
+    let mut buffer = vec![0_u16; 32];
+    // SAFETY: null requests the user's locale. The binding takes the length
+    // of the given buffer and the call writes a zero-terminated string.
+    let length = unsafe { GetLocaleInfoEx(PCWSTR::null(), field, Some(&mut buffer)) };
+    if length <= 0 {
+        return None;
+    }
+    buffer.truncate(length as usize);
+    Some(buffer)
+}
+
+/// Keep the grouping of the user, with zero digits after the decimal point.
+pub fn integer(value: u64) -> Option<String> {
+    let sizes = regional(LOCALE_SGROUPING)?;
+    let sizes = String::from_utf16(sizes.strip_suffix(&[0])?).ok()?;
+    // LOCALE_SGROUPING writes the common formats as "3;0" and "3;2;0".
+    // NUMBERFMTW wants the sizes together, without the final zero.
+    let grouping = match sizes.as_str() {
+        "0" => 0,
+        "3;2;0" => 32,
+        _ => sizes
+            .strip_suffix(";0")?
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n <= 9)?,
+    };
+    let mut decimal = regional(LOCALE_SDECIMAL)?;
+    let mut separator = regional(LOCALE_STHOUSAND)?;
+    let format = NUMBERFMTW {
+        NumDigits: 0,
+        LeadingZero: 1,
+        Grouping: grouping,
+        lpDecimalSep: PWSTR(decimal.as_mut_ptr()),
+        lpThousandSep: PWSTR(separator.as_mut_ptr()),
+        NegativeOrder: 1,
+    };
+    let input = HSTRING::from(value.to_string());
+    let mut output = [0_u16; 128];
+    // SAFETY: both separator strings keep their terminating zero and live
+    // until the call returns. The binding passes the output's real size.
+    let length = unsafe {
+        GetNumberFormatEx(
+            PCWSTR::null(),
+            0,
+            &input,
+            Some(&raw const format),
+            Some(&mut output),
+        )
+    };
+    if length <= 1 {
+        return None;
+    }
+    String::from_utf16(&output[..length as usize - 1]).ok()
+}
+
+/// Windows returns a list of language tags separated by zeros, in the order
+/// set for this account. The last tag ends in two zeros.
+pub fn languages() -> Vec<String> {
+    let (mut count, mut length) = (0, 0);
+    // SAFETY: the first call asks for a length in UTF-16 code units. The
+    // second gets a buffer of exactly that length. Neither pointer escapes.
+    let mut buffer;
+    unsafe {
+        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &raw mut count, None, &raw mut length)
+            .is_err()
+            || length == 0
+        {
+            return Vec::new();
+        }
+        buffer = vec![0_u16; length as usize];
+        if GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &raw mut count,
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &raw mut length,
+        )
+        .is_err()
+        {
+            return Vec::new();
+        }
+    }
+    buffer
+        .split(|unit| *unit == 0)
+        .take_while(|tag| !tag.is_empty())
+        .filter_map(|tag| String::from_utf16(tag).ok())
+        .collect()
 }
 
 /// A moment as the clock on the wall shows it.

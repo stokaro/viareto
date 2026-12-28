@@ -335,6 +335,10 @@ pub const PORTS: &[(&str, Covered)] = &[
         Covered::Not("it is a part of the program, and the editor tries a script"),
     ),
     ("Clock", Covered::Not("it cannot fail")),
+    (
+        "Numbers",
+        Covered::Not("a count can always be shown without grouping"),
+    ),
     ("Calendar", Covered::Not("it cannot fail")),
     ("Zone", Covered::Not("it cannot fail")),
     (

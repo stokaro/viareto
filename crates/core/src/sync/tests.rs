@@ -381,6 +381,7 @@ fn what_belongs_to_one_computer_stays_there() {
     let (a, b) = two(Platform::Macos, Platform::Macos);
     a.change(1, |settings| {
         settings.history.keep = true;
+        settings.language = Some("ru".into());
         settings.switched = Some(crate::modes::Switched {
             mode: "default".to_owned(),
             at: 1,
@@ -394,6 +395,9 @@ fn what_belongs_to_one_computer_stays_there() {
     b.exchange();
     assert!(!b.settings().history.keep && b.settings().switched.is_none());
     assert!(a.settings().history.keep && a.settings().switched.is_some());
+    assert!(file.get("language").is_none());
+    assert_eq!(b.settings().language, None);
+    assert_eq!(a.settings().language.as_deref(), Some("ru"));
 }
 
 #[test]

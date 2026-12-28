@@ -3,6 +3,7 @@
 
 mod clipboard;
 mod display;
+mod ffi;
 mod front;
 mod global_keys;
 mod kwin;
@@ -18,6 +19,7 @@ mod windows;
 
 pub use clipboard::copies;
 pub use display::only_display;
+pub(super) use ffi::integer;
 pub use global_keys::{desktop_assigns_keys, desktop_keys};
 
 use std::collections::{HashMap, HashSet};
@@ -90,6 +92,35 @@ fn from_start(environment: &[u8], name: &str) -> Option<String> {
         .filter_map(|entry| std::str::from_utf8(entry).ok()?.split_once('='))
         .find(|(key, _)| *key == name)
         .map(|(_, value)| value.to_owned())
+}
+
+/// Use the language list for messages, independent of the formats for dates
+/// and numbers. An explicit C locale turns off translation.
+pub fn languages() -> Vec<String> {
+    message_languages(|key| std::env::var(key).ok())
+}
+
+fn message_languages(read: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let value = |key: &str| read(key).filter(|s| !s.is_empty());
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(value);
+    let Some(locale) = locale else {
+        return Vec::new();
+    };
+    let plain = |tag: &str| matches!(tag.split('.').next(), Some("C" | "POSIX"));
+    if plain(&locale) {
+        return Vec::new();
+    }
+    let Some(preferences) = value("LANGUAGE") else {
+        return vec![locale];
+    };
+    preferences
+        .split(':')
+        .filter(|tag| !tag.is_empty())
+        .take_while(|tag| !plain(tag))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The distribution with its version, and the desktop.
@@ -740,6 +771,38 @@ fn processes() -> Vec<Process> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_of_messages_has_its_own_order() {
+        let list = |vars: &[(&str, &str)]| {
+            message_languages(|name| {
+                vars.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        assert_eq!(
+            list(&[
+                ("LANG", "en_US"),
+                ("LC_MESSAGES", "ru_RU.UTF-8"),
+                ("LC_ALL", "")
+            ]),
+            ["ru_RU.UTF-8"]
+        );
+        assert_eq!(
+            list(&[("LC_ALL", "en_US"), ("LC_MESSAGES", "ru_RU")]),
+            ["en_US"]
+        );
+        assert_eq!(
+            list(&[("LANG", "en"), ("LANGUAGE", ":de:ru::en")]),
+            ["de", "ru", "en"]
+        );
+        assert_eq!(list(&[("LANG", "ru"), ("LANGUAGE", "de:C:ru")]), ["de"]);
+        for name in ["C", "POSIX", "C.UTF-8"] {
+            assert!(list(&[("LC_ALL", name), ("LANGUAGE", "ru"), ("LANG", "ru")]).is_empty());
+        }
+        assert!(list(&[]).is_empty());
+    }
     use std::collections::BTreeMap;
 
     fn system(variables: &[(&str, &str)]) -> System {

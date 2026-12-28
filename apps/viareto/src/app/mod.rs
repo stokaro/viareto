@@ -64,6 +64,7 @@ use viareto_core::say;
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
+use viareto_core::text::{self, Language};
 use viareto_core::waiting::List;
 use viareto_core::went::{Kind, Trace, Went};
 use viareto_ui_model::{
@@ -188,6 +189,7 @@ pub enum Effect {
 
 pub struct App<S> {
     file: SettingsFile<S>,
+    system_language: &'static Language,
     calendar: Box<dyn Calendar>,
     zone: Box<dyn Zone>,
     platform: Platform,
@@ -233,7 +235,7 @@ pub struct App<S> {
     /// The notice about a lost default browser may still be on the screen.
     has_notice: bool,
     /// Why the system does not show notices.
-    no_notices: Option<String>,
+    no_notices: Option<viareto_ui_model::ShellProblem>,
     /// Viareto is giving the links back, so that they go is no loss.
     gives_back: bool,
     /// The user wants Viareto to be the default browser.
@@ -284,10 +286,15 @@ impl<S: Store> App<S> {
         platform: Platform,
     ) -> App<S> {
         let (file, problem) = SettingsFile::open(store);
+        let system_language = text::language();
+        if let Some(language) = file.settings().language.as_deref().and_then(text::named) {
+            text::speak(language);
+        }
         let memory = Memory::read(file.store());
         let waiting = List::read(file.store());
         let mut app = App {
             file,
+            system_language,
             calendar,
             zone,
             platform,
@@ -398,6 +405,13 @@ impl<S: Store> App<S> {
             Message::RoleChanged if self.leaving => {}
             Message::RoleChanged => self.start(Job::LookAtDefault),
         }
+        // A write from the menu, a picker or another window can read a
+        // new language before the file notification reaches us.
+        if self.apply_language() {
+            self.draw_tray();
+            self.draw_options();
+            self.draw_history();
+        }
         if self.settings().clipboard != self.tidy {
             self.tidy = self.settings().clipboard.clone();
             self.effects.push(Effect::Tidy(self.tidy.clone()));
@@ -505,7 +519,7 @@ impl<S: Store> App<S> {
             }
             Signal::Noticed { notice, button } => self.noticed(&notice, button.as_ref()),
             Signal::Notices(result) => {
-                self.no_notices = result.err().map(shell::explain);
+                self.no_notices = result.err();
                 self.draw_options();
             }
             Signal::Failed(problem) => self.tell(shell::explain(problem)),
@@ -516,15 +530,30 @@ impl<S: Store> App<S> {
 
     fn done(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Seen(seen) => {
+            Outcome::Seen(mut seen) => {
+                // A fresh explanation may already have arrived while this
+                // older inventory was still looking for browsers.
+                if seen.access.needs_translation()
+                    && self.seen.access.language == text::language().tag
+                {
+                    seen.access = self.seen.access.clone();
+                }
                 let standing = seen.standing.clone();
                 self.seen = seen;
+                self.refresh_access();
                 self.stands(standing);
                 if std::mem::take(&mut self.is_first_start) {
                     self.welcome();
                 }
                 self.prepare_picker();
                 self.ask_again();
+            }
+            Outcome::Access(access) => {
+                if access.language == text::language().tag && self.seen.access.needs_translation() {
+                    self.seen.access = access;
+                    self.draw_tray();
+                    self.draw_windows();
+                }
             }
             Outcome::Default(standing) => self.stands(standing),
             Outcome::Registered(result) => self.registered(result),
@@ -650,10 +679,38 @@ impl<S: Store> App<S> {
         }
     }
 
+    /// A check begun before the change of language may finish after it.
+    fn refresh_access(&mut self) {
+        if !self.leaving && self.seen.access.needs_translation() {
+            self.start(Job::ReadAccess);
+        }
+    }
+
+    /// Follow the last successful write. An imported file may name a
+    /// language that this version does not have.
+    fn apply_language(&mut self) -> bool {
+        let chosen = self.settings().language.as_deref().and_then(text::named);
+        let language = chosen.unwrap_or(self.system_language);
+        if language.tag == text::language().tag {
+            return false;
+        }
+        text::speak(language);
+        self.refresh_access();
+        self.examine();
+        self.draw_log();
+        self.draw_script();
+        self.draw_editor();
+        self.draw_welcome();
+        self.draw_picker();
+        self.draw_each();
+        true
+    }
+
     /// Reads the settings again if another program or the user changed the
     /// file, and shows what is different.
     fn refresh(&mut self) {
         let (changed, problem) = self.file.refresh();
+        self.apply_language();
         if let Some(problem) = problem {
             self.tell(problem);
         }
@@ -1102,7 +1159,7 @@ impl<S: Store> App<S> {
                 Desktop {
                     platform: self.platform,
                     has_tray: self.has_tray,
-                    no_notices: self.no_notices.as_deref(),
+                    no_notices: self.no_notices.clone().map(shell::explain).as_deref(),
                     folder: self.file.folder(),
                 },
                 self.moment(),
@@ -1171,7 +1228,7 @@ impl<S: Store> App<S> {
             Desktop {
                 platform: self.platform,
                 has_tray: self.has_tray,
-                no_notices: self.no_notices.as_deref(),
+                no_notices: self.no_notices.clone().map(shell::explain).as_deref(),
                 folder: self.file.folder(),
             },
             Moment {
@@ -1304,6 +1361,7 @@ impl<S: Store> App<S> {
                 self.start(Job::WriteRules { path, rules, modes });
             }
         }
+        self.apply_language();
         self.remember_page();
         self.look_for_apps();
         self.draw_tray();

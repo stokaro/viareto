@@ -47,6 +47,8 @@ const EARLY_FAILURE: Duration = Duration::from_millis(500);
 const NO_WINDOW: u32 = 0x0800_0000;
 
 pub use clipboard::copies;
+pub(super) use ffi::integer;
+pub use ffi::languages;
 pub(crate) use ffi::{Job, ahead_of_utc, give_foreground};
 pub use focus::watch_focus_sessions;
 pub use login::LoginItem;

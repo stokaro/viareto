@@ -37,14 +37,14 @@ pub fn rows(seen: &Seen, attempt: &Attempt, platform: Platform) -> Vec<Row> {
             say!("default-is-not"),
             super::shell::note(
                 Tone::Warning,
-                [
-                    seen.standing.others.clone(),
-                    Some(explanation(attempt, platform)),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" "),
+                match &seen.standing.others {
+                    Some(who) => say!(
+                        "default-warning",
+                        status = who.describe(),
+                        action = explanation(attempt, platform),
+                    ),
+                    None => explanation(attempt, platform),
+                },
                 vec![Button::new(BECOME_DEFAULT, say!("default-make"))],
             ),
         ),
@@ -107,7 +107,11 @@ pub fn notice(standing: &Standing) -> Notice {
         action: say!("notice-show"),
         key: NOTICE.into(),
         title,
-        text: standing.others.clone().unwrap_or_default(),
+        text: standing
+            .others
+            .as_ref()
+            .map(|who| who.describe())
+            .unwrap_or_default(),
         buttons: vec![
             Button::new(BECOME_DEFAULT, say!("default-make")),
             Button::new(DO_NOT_WARN, say!("default-do-not-warn")),

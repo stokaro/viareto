@@ -697,7 +697,7 @@ mod tests {
             seen,
             local: Local {
                 taken: HeldKey::Fn,
-                no_keys: seen.keys_unknown.as_deref(),
+                no_keys: seen.access.keys_unknown.as_deref(),
                 no_titles: None,
                 modes: &[],
                 cleans: false,
@@ -809,7 +809,7 @@ mod tests {
         held.join = Join::Any;
         assert_eq!(problem(&held), "", "the keys are enough");
         held.join = Join::Each;
-        seen.keys_unknown = Some("the desktop does not tell it".to_owned());
+        seen.access.keys_unknown = Some("the desktop does not tell it".to_owned());
         let here = here(&seen);
         let findings = review(std::slice::from_ref(&held), here.local, |_| None);
         let findings: Vec<&Finding> = findings.iter().collect();

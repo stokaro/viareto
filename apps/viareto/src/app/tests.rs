@@ -38,7 +38,7 @@ pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame
 
     let language = best([tag]);
     assert_eq!(language.tag, tag);
-    speaking(language, || {
+    speaking(best(["en"]), || {
         let mut bench = Bench::on(platform, |settings| {
             settings.primary = Some(Target::browser("chrome"));
             let mut work = Rule::new("work", "Acme", Target::browser("firefox"));
@@ -49,6 +49,10 @@ pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame
             settings.rules.push(work);
         });
         bench.press(Surface::TrayMenu, "settings", &[]);
+        if tag != "en" {
+            bench.set("language", Change::Chosen(tag.into()));
+            assert_eq!(bench.app.settings().language.as_deref(), Some(tag));
+        }
         let general = bench.options.clone().expect("the settings are open");
         bench.set("rules", Change::Pressed(Vec::new()));
         bench.set("rule-list", Change::Opened("rule:work".into()));
@@ -61,10 +65,176 @@ fn the_translated_windows_pass_the_audit_on_each_system() {
     for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
         let (settings, editor) = translated_windows(platform, "ru");
         assert_eq!(form(&settings).title, "Настройки");
+        let warning = find_row(form(&settings), "not-default").unwrap();
+        let Control::Note { text, .. } = &warning.control else {
+            panic!("a warning");
+        };
+        assert!(text.starts_with("Ссылки из других приложений"), "{text}");
         assert_eq!(form(&settings).page.as_str(), "general");
         assert_eq!(form(&editor).title, "Изменить правило");
         assert_eq!(form(&settings).find("АВТОЗАПУСК").len(), 1);
+        assert!(
+            form(&settings)
+                .find("Language")
+                .iter()
+                .any(|found| found.row.key.as_str() == "language")
+        );
     }
+}
+
+#[test]
+fn a_reason_from_the_desktop_follows_the_language() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::started(
+            Platform::Linux,
+            true,
+            |system| {
+                system.copies_unseen.set(Some("An English explanation"));
+            },
+            |_| {},
+        );
+        let before = bench.outcome(Job::Look { apps: Vec::new() });
+        bench
+            .system
+            .copies_unseen
+            .set(Some("Объяснение на русском"));
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("language", Change::Chosen("ru".into()));
+        // A stale inventory cannot replace a fresh answer even while new
+        // jobs are held.
+        bench.hold = true;
+        bench.send(Message::Done(before));
+        assert_eq!(
+            bench.app.seen.access.copies_unseen.as_deref(),
+            Some("Объяснение на русском")
+        );
+    });
+}
+
+#[test]
+fn an_explanation_from_the_shell_keeps_its_meaning_across_languages() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::on(Platform::Macos, |_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.signal(Signal::Notices(Err(ShellProblem::MacNoticesOff)));
+        let warning = |bench: &Bench| bench.row("warn-default").problem.clone().unwrap();
+        assert!(warning(&bench).starts_with("macOS does not show"));
+        bench.set("language", Change::Chosen("ru".into()));
+        assert!(warning(&bench).starts_with("macOS не показывает"));
+        bench.signal(Signal::Notices(Err(ShellProblem::System(
+            "Message from macOS".into(),
+        ))));
+        bench.set("language", Change::Chosen("en".into()));
+        assert_eq!(warning(&bench), "Message from macOS");
+    });
+}
+
+#[test]
+fn a_browser_check_can_arrive_in_another_language() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::new(|_| {});
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.default_browser(false, Some("firefox"));
+        let checked = bench.outcome(Job::LookAtDefault);
+        bench.set("language", Change::Chosen("ru".into()));
+        bench.send(Message::Done(checked));
+        let warning = |bench: &Bench| {
+            let Control::Note { text, .. } = &bench.row("not-default").control else {
+                panic!("a warning");
+            };
+            text.clone()
+        };
+        let russian = warning(&bench);
+        assert!(
+            russian.starts_with("Браузер по умолчанию — Firefox."),
+            "{russian}"
+        );
+        assert!(
+            registration::notice(&bench.app.seen.standing)
+                .text
+                .starts_with("Браузер")
+        );
+        // Reading the browser again here would give a different answer.
+        bench.default_browser(true, None);
+        bench.set("language", Change::Chosen("en".into()));
+        let english = warning(&bench);
+        assert!(
+            english.starts_with("Firefox is the default browser"),
+            "{english}"
+        );
+        assert!(
+            registration::notice(&bench.app.seen.standing)
+                .text
+                .starts_with("Firefox")
+        );
+    });
+}
+
+#[test]
+fn the_language_changes_in_the_window_and_the_menu_and_the_choice_survives() {
+    use viareto_core::text::{best, speaking};
+
+    for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+        let store = speaking(best(["de", "ru_RU.UTF-8"]), || {
+            let mut bench = Bench::on(platform, |_| {});
+            bench.press(Surface::TrayMenu, "settings", &[]);
+            assert_eq!(bench.form().title, "Настройки");
+            bench.set("language", Change::Chosen("en".into()));
+            assert_eq!(bench.form().title, "Settings");
+            assert!(bench.tray().entries.iter().any(|entry| {
+                matches!(entry, Entry::Command(command) if command.label == "Quit Viareto")
+            }));
+            bench.set("language", Change::Chosen("unknown".into()));
+            assert_eq!(bench.form().title, "Settings");
+            bench.app.file.store().clone()
+        });
+        speaking(best(["ru"]), || {
+            let mut bench = Bench::with(store, platform, |_| {});
+            bench.press(Surface::TrayMenu, "settings", &[]);
+            assert_eq!(bench.form().title, "Settings");
+            bench.set("language", Change::Chosen("system".into()));
+            assert_eq!(bench.form().title, "Настройки");
+            assert!(bench.tray().entries.iter().any(|entry| {
+                matches!(entry, Entry::Command(command) if command.label == "Завершить Viareto")
+            }));
+        });
+    }
+}
+
+#[test]
+fn a_menu_change_can_read_the_language_before_the_file_notification() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::new(|settings| settings.primary = Some(Target::browser("chrome")));
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.edit_file(|settings| settings.language = Some("ru".into()));
+        bench.press(Surface::TrayMenu, "primary/browser:safari", &[]);
+        assert_eq!(
+            bench.app.settings().primary,
+            Some(Target::browser("safari"))
+        );
+        assert_eq!(bench.app.settings().language.as_deref(), Some("ru"));
+        assert_eq!(bench.form().title, "Настройки");
+        bench.send(Message::SettingsChanged);
+        assert_eq!(bench.form().title, "Настройки");
+    });
+}
+
+#[test]
+fn the_language_follows_a_saved_change_and_keeps_an_unknown_tag() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::new(|settings| settings.language = Some("future".into()));
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        assert_eq!(bench.form().title, "Settings");
+        assert_eq!(bench.app.settings().language.as_deref(), Some("future"));
+
+        bench.edit_file(|settings| settings.language = Some("ru".into()));
+        bench.send(Message::SettingsChanged);
+        assert_eq!(bench.form().title, "Настройки");
+        *bench.app.file.store().refuse_writes.borrow_mut() = Some("the disk is full".to_owned());
+        bench.set("language", Change::Chosen("en".into()));
+        assert_eq!(bench.form().title, "Настройки");
+        assert_eq!(bench.app.settings().language.as_deref(), Some("ru"));
+    });
 }
 
 fn form(frame: &Frame) -> &Form {

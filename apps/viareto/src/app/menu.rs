@@ -141,14 +141,14 @@ pub fn describe(
             .badge(place::chosen_badge(&choice.place, settings))
             .enabled(locked_by.is_none())
             .checked(checked);
-        if seen.keys_unknown.is_none() {
+        if seen.access.keys_unknown.is_none() {
             entry = entry.alternate(Modifier::Alt, say!("menu-start", browser = &choice.name));
         }
         entry.shortcut = digit.map(shortcut);
         entries.push(entry.into());
     }
-    if let Some(problem) = &seen.problem {
-        entries.push(Entry::Heading(problem.clone()));
+    if let Some(problem) = seen.browser_problem() {
+        entries.push(Entry::Heading(problem));
     }
     if let Some(way) = way {
         let entry = Command::new(SEVERAL, title(way)).icon(several::icon(way));
@@ -165,7 +165,7 @@ pub fn describe(
     entries.extend(modes::entries(settings, seen, &now, &choices, moment));
     // Nobody can tell that a key is held, or the entries are off, so their
     // second meaning needs a place of its own.
-    if (seen.keys_unknown.is_some() || locked_by.is_some()) && !choices.is_empty() {
+    if (seen.access.keys_unknown.is_some() || locked_by.is_some()) && !choices.is_empty() {
         let start = |choice: &Choice| {
             let key = Key::from(START).part(&place::key(&choice.place));
             Command::new(key, &choice.name)

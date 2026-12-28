@@ -261,7 +261,7 @@ impl<S: Store> App<S> {
         }
     }
 
-    fn draw_picker(&mut self) {
+    pub(super) fn draw_picker(&mut self) {
         let Some(asked) = &self.asked else { return };
         let content = self.describe_picker(&asked.progress);
         let Some(asked) = &mut self.asked else { return };
@@ -476,7 +476,7 @@ impl<S: Store> App<S> {
         self.each = Some((each, screen));
     }
 
-    fn draw_each(&mut self) {
+    pub(super) fn draw_each(&mut self) {
         let Some((each, screen)) = &mut self.each else {
             return;
         };

@@ -314,6 +314,7 @@ const MAP: &[(&str, Shown)] = &[
             Settings,
             &[
                 "general",
+                "language",
                 "browsers",
                 "apps",
                 "rules",

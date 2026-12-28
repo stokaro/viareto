@@ -660,7 +660,7 @@ impl Draft {
         let mut rows = vec![name];
         let help = say!("primary-help");
         rows.extend(self.browser(0, say!("primary-browser"), help, &list, seen));
-        if seen.keys_unknown.is_none() {
+        if seen.access.keys_unknown.is_none() {
             let help = say!("mode-alternative-help");
             rows.extend(self.browser(1, say!("alternative-browser"), help, &list, seen));
         }

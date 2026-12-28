@@ -2,6 +2,18 @@
 
 What each system offers a link router, and what other routers do. Checked on 17 December 2026 against the sources named in each line. A story that relies on a fact here verifies it on the real system first; correct this page when it is wrong.
 
+## Preferred languages
+
+Viareto reads the list at startup. The choice of interface language is separate from the regional formats for dates and times.
+
+- macOS supplies an ordered list through [CFLocaleCopyPreferredLanguages](https://developer.apple.com/documentation/corefoundation/cflocalecopypreferredlanguages()). [CFBundleLocalizations](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundlelocalizations) declares the languages whose messages the app handles itself.
+- On Windows, [GetUserPreferredUILanguages](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getuserpreferreduilanguages) with `MUI_LANGUAGE_NAME` returns the user's language tags, in order, as a list of zero-terminated strings.
+- On Linux, [the message locale](https://www.gnu.org/software/gettext/manual/gettext.pdf#page=25) comes from the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. A [language list](https://docs.gtk.org/glib/func.get_language_names.html) in `LANGUAGE` can give several choices separated by colons. Viareto uses English for the C and POSIX locales and stops at C in a language list.
+
+### Counts
+
+Viareto calls the [Core Foundation decimal formatter](https://developer.apple.com/documentation/corefoundation/cfnumberformatter) on macOS. On Windows, [GetNumberFormatEx](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getnumberformatex) takes [a grouping size](https://learn.microsoft.com/en-us/windows/win32/api/winnls/ns-winnls-numberfmtw), which differs in spelling from the [user setting](https://learn.microsoft.com/en-us/windows/win32/intl/locale-sgrouping). On Linux, [the grouping flag of printf](https://man7.org/linux/man-pages/man3/printf.3.html) uses `LC_NUMERIC`. Viareto [selects the locale on one thread](https://man7.org/linux/man-pages/man3/uselocale.3.html) for the call and restores the previous one.
+
 ## Becoming the default browser
 
 ### macOS

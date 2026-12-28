@@ -173,7 +173,7 @@ pub fn stored(target: &Target, seen: &Seen) -> Stored {
     if let Some((way, _)) = target.several() {
         stored.name = several::name(way);
         stored.icon = Some(several::icon(way));
-        let unseen = seen.fronts_unseen.as_ref();
+        let unseen = seen.access.fronts_unseen.as_ref();
         stored.problem = match unseen.filter(|_| way == Way::LastUsed) {
             Some(why) => Some(say!("target-last-used-unknown", why = why)),
             None => usable(target, &seen.browsers, |id| looked(id)?.1.clone())

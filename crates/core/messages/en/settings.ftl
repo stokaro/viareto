@@ -1,6 +1,13 @@
 ### The settings window. A label is short, a text below it is one or two
 ### sentences.
 
+# The choice of language in General. The languages themselves have their own names.
+language = Language
+# The first entry in that choice follows the system’s language preferences.
+language-system = System Default
+# Other words that find the language setting, separated by commas.
+language-search = English, Russian, Русский, язык, translation, locale
+
 ## Options that are on or off. A name without an ending is the label, -help is
 ## the text below it, and -search has other words that find it in the search of
 ## the settings, with commas between them.
