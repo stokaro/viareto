@@ -14,6 +14,12 @@ Viareto reads the list at startup. The choice of interface language is separate 
 
 Viareto calls the [Core Foundation decimal formatter](https://developer.apple.com/documentation/corefoundation/cfnumberformatter) on macOS. On Windows, [GetNumberFormatEx](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getnumberformatex) takes [a grouping size](https://learn.microsoft.com/en-us/windows/win32/api/winnls/ns-winnls-numberfmtw), which differs in spelling from the [user setting](https://learn.microsoft.com/en-us/windows/win32/intl/locale-sgrouping). On Linux, [the grouping flag of printf](https://man7.org/linux/man-pages/man3/printf.3.html) uses `LC_NUMERIC`. Viareto [selects the locale on one thread](https://man7.org/linux/man-pages/man3/uselocale.3.html) for the call and restores the previous one.
 
+### Reading direction
+
+- AppKit has a [layout direction on each view](https://developer.apple.com/documentation/appkit/nsview/userinterfacelayoutdirection). On macOS 27.3 changing the direction of the grid moved a name across its pop-up button. The check boxes and explanations in each row needed the direction on their own stacks as well. The [window test](../../apps/viareto/tests/windows.rs) compares their positions.
+- In WinUI, an element inherits [FlowDirection](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.frameworkelement.flowdirection) from its parent. Viareto sets it on the root grid.
+- GTK widgets use the [application default](https://docs.gtk.org/gtk4/type_func.Widget.set_default_direction.html) unless they have an [explicit direction](https://docs.gtk.org/gtk4/method.Widget.set_direction.html). This also determines how a container places its children.
+
 ## Becoming the default browser
 
 ### macOS

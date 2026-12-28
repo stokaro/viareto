@@ -471,6 +471,23 @@ impl Probe {
         (window.title().to_string(), lines)
     }
 
+    /// The horizontal extent of a name in a form, in window coordinates.
+    pub fn label_edges(&self, surface: Surface, label: &str) -> Option<(f64, f64)> {
+        fn find(view: &NSView, label: &str) -> Option<(f64, f64)> {
+            if let Some(field) = view.downcast_ref::<NSTextField>()
+                && !field.isEditable()
+                && field.stringValue().to_string() == label
+            {
+                let area = view.convertRect_toView(view.bounds(), None);
+                return Some((area.origin.x, area.origin.x + area.size.width));
+            }
+            view.subviews().iter().find_map(|child| find(&child, label))
+        }
+        let root = self.front(surface)?.contentView()?;
+        root.layoutSubtreeIfNeeded();
+        find(&root, label)
+    }
+
     /// Where the views with these keys are, as left, bottom, width and
     /// height, and the size of the content.
     pub fn areas(&self, surface: Surface, keys: &[&str]) -> (Vec<[f64; 4]>, [f64; 2]) {

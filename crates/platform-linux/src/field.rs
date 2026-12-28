@@ -293,8 +293,9 @@ fn factory(list: Option<gio::ListStore>) -> gtk::SignalListItemFactory {
         line.append(&text);
         item.set_accessible_label(&choice.label);
         let Some(options) = &list else {
-            // A name of a usual length is there in full.
-            let length = choice.label.chars().count().min(20);
+            // The selected item has room for only one line. Give a translated
+            // choice its width, with a limit for long browser and profile names.
+            let length = choice.label.chars().count().min(32);
             text.set_width_chars(i32::try_from(length).unwrap_or_default());
             item.set_child(Some(&line));
             return;

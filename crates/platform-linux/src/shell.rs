@@ -144,6 +144,16 @@ pub fn pass(token: String) {
 }
 
 pub fn show(frame: Frame) {
+    // The GTK default covers descendants too, including a popover created
+    // after the window. An explicit direction on e.g. a URL wins.
+    let direction = if frame.is_rtl {
+        gtk::TextDirection::Rtl
+    } else {
+        gtk::TextDirection::Ltr
+    };
+    if gtk::Widget::default_direction() != direction {
+        gtk::Widget::set_default_direction(direction);
+    }
     let token = with(|state| state.token.take());
     match &frame.content {
         Content::Form(_) | Content::Table(_) => window::show(frame, token),

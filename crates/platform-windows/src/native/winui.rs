@@ -895,6 +895,16 @@ impl AutoSuggestBox {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -2107,6 +2117,16 @@ impl Border {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -2987,6 +3007,16 @@ impl Button {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -3814,6 +3844,16 @@ impl ButtonBase {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -4634,6 +4674,16 @@ impl CheckBox {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -5706,6 +5756,16 @@ impl ComboBox {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -6625,6 +6685,16 @@ impl ComboBoxItem {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -7767,6 +7837,16 @@ impl ContentDialog {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -8733,6 +8813,16 @@ impl Control {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -10229,6 +10319,22 @@ impl windows_core::RuntimeName for FindNextElementOptions {
 unsafe impl Send for FindNextElementOptions {}
 unsafe impl Sync for FindNextElementOptions {}
 #[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FlowDirection(pub i32);
+impl FlowDirection {
+    pub const LeftToRight: Self = Self(0);
+    pub const RightToLeft: Self = Self(1);
+}
+impl windows_core::imp::TypeKind for FlowDirection {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for FlowDirection {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"enum(Microsoft.UI.Xaml.FlowDirection;i4)");
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Xaml.FlowDirection");
+}
+#[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Flyout(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(Flyout, windows_core::IUnknown, windows_core::IInspectable);
@@ -11430,6 +11536,16 @@ impl FontIcon {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -12112,6 +12228,15 @@ impl FrameworkElement {
             (windows_core::Interface::vtable(self).SetStyle)(
                 windows_core::Interface::as_raw(self),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetFlowDirection)(
+                windows_core::Interface::as_raw(self),
+                value,
             )
             .ok()
         }
@@ -12987,6 +13112,16 @@ impl Grid {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -13997,6 +14132,16 @@ impl HyperlinkButton {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -16214,7 +16359,8 @@ pub struct IFrameworkElement_Vtbl {
     ) -> windows_core::HRESULT,
     Parent: usize,
     FlowDirection: usize,
-    SetFlowDirection: usize,
+    pub SetFlowDirection:
+        unsafe extern "system" fn(*mut core::ffi::c_void, FlowDirection) -> windows_core::HRESULT,
     RequestedTheme: usize,
     SetRequestedTheme: usize,
     pub IsLoaded:
@@ -19579,6 +19725,16 @@ impl IconElement {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -20281,6 +20437,16 @@ impl Image {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -20996,6 +21162,16 @@ impl ImageIcon {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -21840,6 +22016,16 @@ impl InfoBar {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -23516,6 +23702,16 @@ impl ListView {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -24483,6 +24679,16 @@ impl ListViewBase {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -25471,6 +25677,16 @@ impl ListViewItem {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -26597,6 +26813,16 @@ impl MenuFlyoutItem {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -27472,6 +27698,16 @@ impl MenuFlyoutItemBase {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -28228,6 +28464,16 @@ impl MenuFlyoutPresenter {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -29025,6 +29271,16 @@ impl MenuFlyoutSeparator {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -29842,6 +30098,16 @@ impl MenuFlyoutSubItem {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -30740,6 +31006,16 @@ impl NavigationView {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -31865,6 +32141,16 @@ impl NavigationViewItem {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -32901,6 +33187,16 @@ impl Panel {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -34309,6 +34605,16 @@ impl ScrollViewer {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -35342,6 +35648,16 @@ impl StackPanel {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -36219,6 +36535,16 @@ impl TextBlock {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -37156,6 +37482,16 @@ impl TextBox {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -38355,6 +38691,16 @@ impl Thumb {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -39136,6 +39482,16 @@ impl TimePicker {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -40014,6 +40370,16 @@ impl TitleBar {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }
@@ -40935,6 +41301,16 @@ impl ToggleMenuFlyoutItem {
             .ok()
         }
     }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn IsLoaded(&self) -> windows_core::Result<bool> {
         let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
         unsafe {
@@ -41826,6 +42202,16 @@ impl ToggleSwitch {
             (windows_core::Interface::vtable(this).SetStyle)(
                 windows_core::Interface::as_raw(this),
                 value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetFlowDirection(&self, value: FlowDirection) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFlowDirection)(
+                windows_core::Interface::as_raw(this),
+                value,
             )
             .ok()
         }

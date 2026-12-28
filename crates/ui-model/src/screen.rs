@@ -24,6 +24,9 @@ impl Serial {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Frame {
     pub surface: Surface,
+    /// The reading direction of the interface. Data such as an address
+    /// keeps its own direction.
+    pub is_rtl: bool,
     pub serial: Serial,
     pub content: Content,
     pub dialog: Option<Dialog>,
@@ -122,6 +125,7 @@ impl Screen {
             frame: Frame {
                 surface,
                 serial: opened,
+                is_rtl: false,
                 content,
                 dialog: None,
             },

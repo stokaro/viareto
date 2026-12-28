@@ -1,7 +1,7 @@
 Microsoft.UI.Xaml.{
     Application, ApplicationInitializationCallback, ApplicationInitializationCallbackParams,
     CornerRadius, DataTemplate, DependencyObject, DispatcherShutdownMode, DragEventArgs,
-    ElementTheme, FocusState, FrameworkElement, GridLength, GridUnitType, IApplicationOverrides,
+    ElementTheme, FlowDirection, FocusState, FrameworkElement, GridLength, GridUnitType, IApplicationOverrides,
     LaunchActivatedEventArgs, ResourceDictionary, RoutedEventArgs, SizeChangedEventArgs, Style,
     Thickness, ThicknessHelper, UIElement, UnhandledExceptionEventArgs, Visibility, Window,
     WindowActivatedEventArgs, WindowActivationState, WindowEventArgs, XamlRoot

@@ -793,6 +793,11 @@ type Drawn = Option<(
 )>;
 
 fn draw(panel: &mut Panel, frame: Frame) -> Result<Drawn> {
+    panel.root.SetFlowDirection(if frame.is_rtl {
+        FlowDirection::RightToLeft
+    } else {
+        FlowDirection::LeftToRight
+    })?;
     let Content::Picker(picker) = &frame.content else {
         return Ok(None);
     };

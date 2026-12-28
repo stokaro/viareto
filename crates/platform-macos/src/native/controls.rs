@@ -636,3 +636,40 @@ fn set_text(view: &NSView, key: &Key, value: &str, late: &mut Late) {
         }
     }
 }
+
+/// A language chosen in the window can differ from AppKit's. A stack
+/// and its controls have their own reading directions.
+pub fn direction(root: &NSView, rtl: bool) {
+    use objc2_app_kit::{NSControl, NSTextAlignment, NSUserInterfaceLayoutDirection as Direction};
+
+    fn arrange(view: &NSView, direction: Direction) {
+        if view.userInterfaceLayoutDirection() != direction {
+            view.setUserInterfaceLayoutDirection(direction);
+            if let Some(field) = view.downcast_ref::<NSTextField>()
+                && !field.isEditable()
+                && field.alignment() != NSTextAlignment::Center
+            {
+                field.setAlignment(if direction == Direction::RightToLeft {
+                    NSTextAlignment::Right
+                } else {
+                    NSTextAlignment::Left
+                });
+            }
+        }
+        // A control draws its own parts.
+        if view.downcast_ref::<NSControl>().is_none() {
+            for child in view.subviews() {
+                arrange(&child, direction);
+            }
+        }
+    }
+
+    let direction = if rtl {
+        Direction::RightToLeft
+    } else {
+        Direction::LeftToRight
+    };
+    if rtl || root.userInterfaceLayoutDirection() != direction {
+        arrange(root, direction);
+    }
+}

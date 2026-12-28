@@ -23,13 +23,22 @@ In Russian, 1 and 21 take the same form of the noun, but a button that acts on a
 ## Translate
 
 1. Copy the files of `en` into a folder with the tag of your language, such as `de`, and translate what is behind the `=`. Leave the names and the values as they are. You need not keep the comments.
-2. Add the language to `LANGUAGES` in [`crates/core/src/text.rs`](../crates/core/src/text.rs) and to `CFBundleLocalizations` in [Info.plist](../apps/viareto/macos/Info.plist). Give it its name in its own language.
+2. Add the language to `LANGUAGES` in [`crates/core/src/text.rs`](../crates/core/src/text.rs) and to `CFBundleLocalizations` in [Info.plist](../apps/viareto/macos/Info.plist). Give it its name in its own language. For a language written from right to left, set `is_rtl` on its entry. This asks Fluent to isolate inserted values and tells the shell which way to arrange the controls.
 3. Run `cargo xtask texts`. It lists missing messages for each language. An absent message uses English. A translated message must keep the original set of values, including the text of any error. The order and number of uses of a value can change.
 4. Run `cargo xtask gui-capture` on a test desktop. The [translation pictures](../screenshots/translation) show the rule editor with a domain and a parameter, and the settings.
 
 Write as the system writes in your language: take the words of its own settings for "Menu Bar", "Notification Area" or "Login Items", its form of address, and its signs for quotes. Texts can be longer than in English. A menu entry should stay short, everything else wraps.
 
 What Viareto does not translate: its own name, the names of browsers and apps, what the user has written, and what the system says in an error.
+
+## Check the layout
+
+The [layout examples](../apps/viareto/src/app/tests/layout.rs) start with the actual General page in English. They change the visible words in that page and the names of all pages. The names of languages in the menu keep their own spelling.
+
+- `general-long` uses longer English phrases. Each replacement has at least 40 percent more characters than the original. The test counts Unicode characters for each string, including the button, search prompt and choices. Width depends on the system font.
+- `general-rtl` uses Arabic for the same controls. Check the side of the navigation, the names beside the pop-ups, the check boxes, the warning and the alignment of a second line. Viareto and the names of the systems stay in Latin script.
+
+Both examples run only in the tests. They exercise one page, with the same keys, choices and actions. Arabic is not in the language menu. `cargo xtask gui-capture` draws them on a test desktop in both appearances.
 
 ## Write a text in the code
 

@@ -25,9 +25,80 @@ fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
             println!("{}", file.display());
             probe::audit(name);
         }
+        if matches!(name, "general-long" | "general-rtl") {
+            check_sides(probe, &frame);
+        }
         Native.hide(frame.surface);
         probe.wait(Duration::from_millis(150));
     }
+}
+
+/// Compare the visible label and the selected value on GTK. Its combo row
+/// includes them both. WinUI exposes the combo box itself as a control.
+fn check_sides(probe: &Probe, frame: &viareto_ui_model::Frame) {
+    use viareto_ui_model::Content;
+
+    let Content::Form(form) = &frame.content else {
+        panic!("a form")
+    };
+    let rows = form
+        .pages
+        .iter()
+        .find(|p| p.key == form.page)
+        .unwrap()
+        .sections
+        .iter()
+        .flat_map(|group| &group.rows);
+    let row = rows
+        .clone()
+        .find(|row| row.key.as_str() == "language")
+        .unwrap();
+    let surface = frame.surface;
+    #[cfg(target_os = "linux")]
+    let (label, control) = {
+        let mut selected = None;
+        for field in rows {
+            let viareto_ui_model::Control::Choice { options, chosen } = &field.control else {
+                continue;
+            };
+            let value = options
+                .iter()
+                .find(|option| Some(&option.key) == chosen.as_ref())
+                .unwrap();
+            assert!(
+                probe.full_text(surface, &value.label),
+                "truncated choice: {}",
+                value.label
+            );
+            if field.key == row.key {
+                selected = Some(&value.label);
+            }
+        }
+        let left = |text: &str| {
+            probe
+                .left_of_text(surface, text)
+                .unwrap_or_else(|| panic!("there is no {text}"))
+        };
+        (
+            left(&row.label),
+            left(selected.expect("a choice of languages")),
+        )
+    };
+    #[cfg(windows)]
+    let (label, control) = (
+        probe
+            .bounds_of_text(surface, &row.label)
+            .expect("a language label")[0],
+        probe
+            .bounds(surface, row.key.as_str())
+            .expect("a language control")[0],
+    );
+    let correct = if frame.is_rtl {
+        label > control
+    } else {
+        label < control
+    };
+    assert!(correct, "{} at {label}, choice at {control}", row.label);
 }
 
 #[cfg(target_os = "linux")]

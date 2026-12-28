@@ -28,6 +28,7 @@ Every text is in the user's language and ready to show, including texts that a c
 ## What a shell does
 
 - It draws what the frame says and nothing else. It does not decide what a control does, and it adds no text.
+- The desktop entry point sets `Frame::is_rtl` from the selected language. A shell uses the [reading direction](reference/platforms.md#reading-direction) for layout, including the side on which a label precedes its control. A key, link, application name or user value stays in its original order.
 - It keeps the controls whose keys stay the same, so that the focus, the scroll position and the cursor survive an update.
 - It reports each action with the key of the control and the serial number of the frame the user saw.
 - It uses the label of a control for the screen reader, also where the label is not visible.
