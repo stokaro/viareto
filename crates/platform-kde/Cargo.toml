@@ -9,7 +9,7 @@ repository.workspace = true
 
 # Keep the Qt toolchain out of a build of the GTK application.
 [features]
-qt = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:serde_json", "dep:viareto-ui-model", "dep:gio", "dep:gio-unix", "dep:glib-unix", "dep:ksni"]
+qt = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:serde_json", "dep:viareto-ui-model", "dep:gio", "dep:gio-unix", "dep:glib-unix", "dep:ksni", "dep:wayland-client"]
 probe = ["qt", "viareto-ui-model/samples"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -22,12 +22,14 @@ glib-unix = { workspace = true, optional = true }
 ksni = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 viareto-ui-model = { workspace = true, optional = true }
+wayland-client = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.build-dependencies]
 cxx-qt-build = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 serde_json.workspace = true
+wayland-protocols-wlr.workspace = true
 viareto-ui-model = { workspace = true, features = ["samples"] }
 
 [[test]]

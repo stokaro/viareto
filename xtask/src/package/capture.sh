@@ -18,7 +18,7 @@ plasma)
     set -- "$1" "$2" fonts-hack fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 \
         kde-style-breeze libqt6test6 qt6-wayland qml6-module-qtquick-controls \
         qml6-module-qtcore qml6-module-qtquick-dialogs qml6-module-org-kde-kquickcontrols \
-        qml6-module-org-kde-kirigamiaddons-components \
+        qml6-module-org-kde-kirigamiaddons-components qml6-module-org-kde-layershell \
         qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
         qml6-module-qtqml-workerscript qml6-module-org-kde-kirigami qml6-module-org-kde-desktop
     ;;
@@ -55,14 +55,29 @@ Name=Example Chat
 Exec=/usr/bin/true
 Icon=mail-message-new
 DESKTOP
-    export VIARETO_TEST_KDE_DIALOGS=1
+    export VIARETO_TEST_KDE_DIALOGS=1 VIARETO_TEST_KDE_POINTER=1
     export QT_QUICK_BACKEND=software
+    # A binding error while attaching a drawer can be gone by the
+    # time the camera sees the window. Keep the diagnostics as well.
+    translated_windows() {
+        log="$HOME/qt-translated.log"
+        if ! /checks/qt-translated pictures "$1" "$2" 2>"$log"; then
+            cat "$log" >&2
+            exit 1
+        fi
+        cat "$log" >&2
+        if grep -Eq 'qrc:.*(TypeError|ReferenceError):' "$log"; then
+            echo "FAILED a QML binding in the translated windows"
+            exit 1
+        fi
+    }
     plasma-apply-colorscheme BreezeLight
     /checks/kirigami pictures "$2" light
-    /checks/qt-translated pictures "$2" light
+    translated_windows "$2" light
     plasma-apply-colorscheme BreezeDark
     /checks/kirigami pictures "$2" dark
-    /checks/qt-translated pictures "$2" dark
+    translated_windows "$2" dark
+    VIARETO_TEST_PACKED=1 /checks/qt-click --test-threads=1
 fi
 END
 useradd --create-home me

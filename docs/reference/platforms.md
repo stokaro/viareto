@@ -620,6 +620,14 @@ Tried on 25 December 2026 with Viareto itself. The window with the link filled t
 - gtk4-layer-shell tells GTK that every surface is the active window. The keyboard has to be read from the events of the focus.
 - With two outputs, one with a scale of 2, the picker was on the one with the pointer. When its output was switched off, it moved to the other. With no output at all it waited, and came back with the first one.
 
+### LayerShellQt on Plasma 6
+
+Observed on December 28, 2026 on Ubuntu 26.04 arm64, Qt 6.10.2, LayerShellQt 6.6.4 and a nested KWin 6.6.7. A [virtual pointer](https://wayland.app/protocols/wlr-virtual-pointer-unstable-v1) on the outer Sway gave KWin a real pointer seat. Its coordinates on the 1400 × 1000 output were (570, 430).
+
+- The `viareto-pointer` layer received the position on entry. KWin put the picker at (426, 367) and reported (144, 63) inside it, the center of the marked entry. The keyboard mode changed from exclusive to on-demand. A quiet picker opened at (381, 442) with keyboard mode none.
+- With only a keyboard in the seat, there was no pointer entry. The question then opened in the middle. A separate Sway 1.11 test of the application confirmed a new layer and configuration acknowledgment after disabling its sole output and enabling it again.
+- [LayerShellQt 6.3.4](https://invent.kde.org/plasma/layer-shell-qt/-/blob/v6.3.4/src/interfaces/window.h) exposes the anchors, margins, scope and keyboard mode on a window. The [Debian 13 module](https://packages.debian.org/trixie/qml6-module-org-kde-layershell) has that version. This comparison checked its declarations only.
+
 ## Other link routers
 
 | Project | Platform | License | Stack | Worth knowing |

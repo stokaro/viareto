@@ -201,6 +201,14 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
                 )?,
                 checks.join("qt-translated"),
             )?;
+            let clicks = build_test(
+                root,
+                "viareto",
+                "click",
+                &["--no-default-features", "--features", "plasma"],
+            )?;
+            fs::copy(executable(&clicks, "click")?, checks.join("qt-click"))?;
+            fs::copy(executable(&clicks, "viareto")?, checks.join("viareto"))?;
         }
         let command = ["/checks/capture.sh", desktop, name];
         let container = Container::new(image, platform, &command)?;
@@ -237,7 +245,11 @@ fn on_linux(root: &Path, folder: &Path) -> Result<Vec<Taken>> {
 
 /// Builds the test that takes pictures on Linux and returns where it is.
 fn program(root: &Path, package: &str, test: &str, features: &[&str]) -> Result<PathBuf> {
-    let messages = read(
+    executable(&build_test(root, package, test, features)?, test)
+}
+
+fn build_test(root: &Path, package: &str, test: &str, features: &[&str]) -> Result<String> {
+    read(
         cargo_command()
             .current_dir(root)
             .args(["test", "--locked", "--no-run"])
@@ -245,15 +257,19 @@ fn program(root: &Path, package: &str, test: &str, features: &[&str]) -> Result<
             .args(["--package", package, "--test", test])
             .args(["--message-format", "json-render-diagnostics"])
             .stderr(Stdio::inherit()),
-    )?;
+    )
+}
+
+/// The click test needs the desktop program from this same build.
+fn executable(messages: &str, target: &str) -> Result<PathBuf> {
     let mut programs = messages.lines().filter_map(|line| {
         let message: Value = serde_json::from_str(line).ok()?;
         let program = message["executable"].as_str()?;
-        (message["target"]["name"] == test).then(|| PathBuf::from(program))
+        (message["target"]["name"] == target).then(|| PathBuf::from(program))
     });
     Ok(programs
         .next_back()
-        .ok_or("cargo names no test that takes pictures")?)
+        .ok_or_else(|| format!("cargo names no executable for {target}"))?)
 }
 
 /// The pictures that a test names, each below the folder of its topic.
@@ -316,6 +332,23 @@ fn size(content: &[u8]) -> Option<[u32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_click_test_and_its_desktop_program_come_from_one_build() {
+        let messages = r#"{"target":{"name":"viareto"},"executable":null}
+{"target":{"name":"click"},"executable":"tests/click-01"}
+{"target":{"name":"viareto"},"executable":"debug/viareto"}
+{"target":{"name":"click"},"executable":null}"#;
+        assert_eq!(
+            executable(messages, "click").unwrap(),
+            Path::new("tests/click-01")
+        );
+        assert_eq!(
+            executable(messages, "viareto").unwrap(),
+            Path::new("debug/viareto")
+        );
+        assert!(executable(messages, "absent").is_err());
+    }
 
     #[test]
     fn a_picture_is_named_below_its_topic() {

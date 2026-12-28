@@ -2,6 +2,8 @@
 
 #include <QApplication>
 #include <QKeyEvent>
+#include <QMouseEvent>
+#include <QStyleHints>
 #include <QNetworkAccessManager>
 #include <QQmlNetworkAccessManagerFactory>
 #include <QQuickWindow>
@@ -91,6 +93,20 @@ public:
 
     bool notify(QObject *receiver, QEvent *event) override
     {
+        // Consume a second press on the original link before Qt Quick
+        // gives it to a destination. Other windows receive every press.
+        if ((event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)
+            && qobject_cast<QQuickWindow *>(receiver) && receiver->property("appeared").toBool()) {
+            const auto point = static_cast<QMouseEvent *>(event)->position();
+            QVariant second;
+            if (QMetaObject::invokeMethod(receiver, "secondClick", Qt::DirectConnection,
+                    Q_RETURN_ARG(QVariant, second), Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y()),
+                    Q_ARG(QVariant, styleHints()->mouseDoubleClickInterval()),
+                    Q_ARG(QVariant, styleHints()->mouseDoubleClickDistance())) && second.toBool()) {
+                event->accept();
+                return true;
+            }
+        }
         if (event->type() == QEvent::KeyPress && receiver == focusWindow()) {
             auto *recorder = receiver->property("recordingShortcut").value<QObject *>();
             if (recorder) {

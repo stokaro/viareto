@@ -121,15 +121,17 @@ cargo build --locked -p viareto --no-default-features --features plasma
 
 The default build and the packages use GTK. If both features are enabled, as in the workspace check, the application uses GTK. A build with only `plasma` needs no GTK. Use a private session for the window tests. The program takes the Viareto name on its session bus and the tests send and withdraw a notification.
 
-The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with a running panel, a session bus, Breeze, the KDE desktop style for Qt Quick, Kirigami 6, the avatar component from Kirigami Addons, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
+The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with a running panel, a session bus, Breeze, LayerShellQt for the picker, the KDE desktop style for Qt Quick, Kirigami 6, the avatar component from Kirigami Addons, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
 
 ```sh
 VIARETO_TEST_SCREEN=1 VIARETO_TEST_PLASMA=1 cargo test --locked -p viareto-platform-kde --all-features
 ```
 
-The test sends two links with a token and a call to activate the application. It checks the sender and waits for the name to become available when the shell releases it. The application tests in `cargo test --locked -p viareto --no-default-features --features plasma --test click` use a fake browser. Set `VIARETO_TEST_SCREEN=1` on a disposable Plasma desktop to include the tests that start the live application. For now append `-- --skip the_picker_is_a_surface_above_the_windows` on this build. The Sway layer surface test still belongs to the GTK build.
+The test sends two links with a token and a call to activate the application. It checks the sender and waits for the name to become available when the shell releases it. The application tests in `cargo test --locked -p viareto --no-default-features --features plasma --test click` use a fake browser. Set `VIARETO_TEST_SCREEN=1` on a disposable Plasma desktop to include the tests that start the live application. The Sway test starts another compositor without a screen. It checks the layer and then removes and restores its only output. The Plasma capture runs all the click tests with the matching desktop binary.
 
-The test reads its own StatusNotifierItem from the panel, inspects the menu and chooses a command with an activation token. It tries the shortcut menu, a submenu, a message and the menu in Settings after it hides the icon.
+The Plasma picture session also sets `VIARETO_TEST_KDE_POINTER=1`. Its private Sway gives the nested KWin a pointer. The test checks the placement of both kinds of question, presses the position of the original link again and then chooses another entry. It also asks for a picker before Qt reports that it is ready. The dedicated click test uses `VIARETO_TEST_PACKED=1` inside the container to find the program built alongside it.
+
+The test reads its own StatusNotifierItem from the panel, inspects the menu and chooses a command with an activation token. It reopens the shortcut menu during the closing animation and checks Escape at both levels. It tries a message and the menu in Settings after it hides the icon. The capture checks for QML binding errors while the translated windows open and close, including the mirrored drawer.
 
 The test chooses a browser with the mouse, arrow keys and shortcuts. It tries the profile menu, types ahead of a search reply, edits an address, checks waiting links and closes the QR popover. It checks that a quiet picker ignores a digit and that a menu choice gets only one answer.
 

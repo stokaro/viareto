@@ -12,6 +12,8 @@ fn main() {
         "qml/FrameWindow.qml",
         "qml/RecordsWindow.qml",
         "qml/BrowserPicker.qml",
+        "qml/LayerPicker.qml",
+        "qml/FindPointer.qml",
         "qml/TrayWindow.qml",
         "qml/TrayMessage.qml",
         "qml/Destination.qml",

@@ -11,6 +11,10 @@ QQC2.ApplicationWindow {
     required property var controller
     required property var view
     property bool quiet: !!view.quiet
+    property bool layered: false
+    property bool appeared: false
+    signal outputClosed()
+    signal stopLooking()
     property var mark: view.mark
     property bool redrawing: false
     property bool moved: false
@@ -41,7 +45,7 @@ QQC2.ApplicationWindow {
     title: view.title
     objectName: view.surface
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-        | (quiet ? Qt.WindowDoesNotAcceptFocus : 0)
+        | (quiet && !layered ? Qt.WindowDoesNotAcceptFocus : 0)
     width: Math.min(Screen.desktopAvailableWidth - 2 * pad,
         Math.max(popover.visible ? popover.implicitWidth + 2 * pad : 0,
             unit * (view.list || view.waiting ? 24 : 21), view.list ? 0
@@ -52,9 +56,43 @@ QQC2.ApplicationWindow {
     LayoutMirroring.childrenInherit: true
     onClosing: function(event) {
         event.accepted = false
-        dismiss()
+        if (layered)
+            outputClosed()
+        else
+            dismiss()
     }
     onActiveChanged: if (!active) modifiers = ({})
+    onFrameSwapped: {
+        if (!appeared && visible) {
+            appeared = true
+            place({op: "shown"})
+        }
+    }
+
+    function place(data) {
+        data.kind = "place"
+        return JSON.parse(controller.navigate(view.ticket, JSON.stringify(data)))
+    }
+    function present() {
+        place({op:"begin"})
+        show()
+        if (!quiet)
+            requestActivate()
+    }
+    // Called at the window boundary before a button sees the press.
+    function secondClick(x, y, interval, distance) {
+        return place({op:"press", x:x, y:y, interval:interval, distance:distance})
+    }
+    function targetPoint() {
+        if (quiet)
+            return null
+        grid.forceLayout()
+        const index = view.entries.findIndex(entry => entry.key === mark.home)
+        const cell = index < 0 ? null : grid.itemAtIndex(index)
+        const p = cell ? cell.mapToItem(null, cell.width / 2, cell.height / 2)
+                       : Qt.point(width / 2, height / 2)
+        return {x:p.x, y:p.y}
+    }
 
     function held(flags = controller.modifiers()) {
         return { ctrl: !!(flags & Qt.ControlModifier), alt: !!(flags & Qt.AltModifier),
@@ -372,7 +410,8 @@ QQC2.ApplicationWindow {
                 const scene = point.scenePosition
                 const changed = previous.x >= 0 && (scene.x !== previous.x || scene.y !== previous.y)
                 previous = scene
-                if (!changed || root.quiet || root.redrawing)
+                const moved = root.place({op:"motion", x:scene.x, y:scene.y})
+                if (!changed || (!moved && !root.moved) || root.quiet || root.redrawing)
                     return
                 root.moved = true
                 const pos = grid.mapFromItem(null, scene.x, scene.y)

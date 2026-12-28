@@ -3165,6 +3165,8 @@ dependencies = [
  "ksni",
  "serde_json",
  "viareto-ui-model",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

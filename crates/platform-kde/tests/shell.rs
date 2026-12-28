@@ -4,6 +4,8 @@
 #[cfg(target_os = "linux")]
 mod panel;
 #[cfg(target_os = "linux")]
+mod pointer;
+#[cfg(target_os = "linux")]
 mod session;
 
 #[cfg(target_os = "linux")]
@@ -50,11 +52,20 @@ mod on {
             "use a test desktop"
         );
         let (send, receive) = mpsc::channel();
+        // The socket already listens when the application starts the
+        // engine. A question can thus precede the QML controller.
+        let early = Screen::new(Surface::Picker, samples::content(Surface::Picker)).unwrap();
+        PlasmaShell.show(early.frame());
         let tester = thread::spawn(move || {
             let _stop = Stop;
             if receive.recv_timeout(WAIT) != Ok(Signal::Started) {
                 return Err("the desktop never became ready");
             }
+            use_control(Surface::Picker, "firefox", Operation::Marked);
+            use_control(Surface::Picker, "Return", Operation::Keys);
+            expect(&receive, &early, "firefox", Change::Pressed(Vec::new()));
+            PlasmaShell.hide(Surface::Picker);
+            use_control(Surface::Picker, "", Operation::Hidden);
             test(&receive, shots);
             Ok(())
         });
@@ -517,10 +528,17 @@ mod on {
         marked.label = "Viareto, one message".into();
         change(&mut screen, marked.clone(), None);
         panel.icon("com.stokaro.viareto.outline.marked-symbolic");
-        choose(&screen, "settings");
-        open();
-        use_control(TRAY, "Esc", Operation::Keys);
-        use_control(TRAY, "", Operation::Hidden);
+        // Reopen while the exit animation is still running. Hiding
+        // the host here can send focus loss to the new opening.
+        for round in 0..3 {
+            if round > 0 {
+                open();
+            }
+            choose(&screen, "settings");
+            open();
+            use_control(TRAY, "Esc", Operation::Keys);
+            use_control(TRAY, "", Operation::Hidden);
+        }
         open();
         use_control(TRAY, "submenu/Mode: Work", Operation::Click);
         use_control(TRAY, "mode/default", Operation::Visible);
@@ -602,6 +620,27 @@ mod on {
         let change = |screen: &mut Screen, picker: Picker| {
             PlasmaShell.show(screen.update(Content::Picker(picker), None).unwrap());
         };
+
+        if env::var_os("VIARETO_TEST_KDE_POINTER").is_some() {
+            let _mouse = crate::pointer::Mouse::start();
+            let screen = open(sample());
+            use_control(PICKER, "firefox", Operation::UnderPointer);
+            use_control(PICKER, "firefox", Operation::Click);
+            quiet();
+            take(shots, PICKER, "at-pointer");
+            use_control(PICKER, "chrome:work", Operation::Click);
+            chosen(&screen, "chrome:work");
+            PlasmaShell.hide(PICKER);
+            use_control(PICKER, "", Operation::Hidden);
+
+            let mut background = sample();
+            background.quiet = Some("Click here to use the keys".into());
+            let _screen = open(background);
+            use_control(PICKER, "firefox", Operation::BesidePointer);
+            take(shots, PICKER, "beside-pointer");
+            PlasmaShell.hide(PICKER);
+            use_control(PICKER, "", Operation::Hidden);
+        }
 
         let mut screen = open(sample());
         same("firefox");

@@ -18,6 +18,22 @@ Controller {
     property Component preferences: Component { Preferences {} }
     property Component records: Component { RecordsWindow {} }
     property Component picker: Component { BrowserPicker {} }
+    property var pickerKind: null
+    function question() {
+        if (pickerKind)
+            return pickerKind
+        pickerKind = picker
+        // Load the optional module only on a compositor offering layers.
+        // On X11 and Mutter, use the normal tool window.
+        if (Qt.platform.pluginName.startsWith("wayland") && controller.layers()) {
+            const layer = Qt.createComponent(Qt.resolvedUrl("LayerPicker.qml"), Component.PreferSynchronous)
+            if (layer.status === Component.Ready)
+                pickerKind = layer
+            else
+                console.warn(layer.errorString())
+        }
+        return pickerKind
+    }
 
     Component.onCompleted: ready()
     onDraw: function(text) {
@@ -26,7 +42,7 @@ Controller {
         if (window) {
             window.replace(view)
         } else {
-            const kind = view.kind === "picker" ? picker : view.kind === "table" ? records
+            const kind = view.kind === "picker" ? question() : view.kind === "table" ? records
                 : view.kind === "tray" ? commands : preferences
             window = kind.createObject(null, {view: view, controller: controller})
             if (!window) {
@@ -38,9 +54,12 @@ Controller {
                 tray = window
                 return
             }
-            window.show()
-            if (view.kind !== "picker" || !view.quiet)
+            if (view.kind === "picker") {
+                window.present()
+            } else {
+                window.show()
                 window.requestActivate()
+            }
         }
     }
     onDismiss: function(surface) {
@@ -49,6 +68,8 @@ Controller {
             if (tray === window)
                 tray = null
             delete windows[surface]
+            if (window.view.kind === "picker")
+                window.stopLooking()
             window.hide()
             window.destroy()
         }

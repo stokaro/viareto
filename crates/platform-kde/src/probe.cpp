@@ -83,6 +83,16 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         switch (operation) {
         case 0:
             return true;
+        case 47:
+        case 48: {
+            if (!window->property("placed").toBool())
+                return false;
+            const auto corner = window->property("offset").toPointF().toPoint();
+            const auto pointer = QPoint(570, 430);
+            if (operation == 47)
+                return (corner + center - pointer).manhattanLength() <= 2 && window->isActive();
+            return !QRect(corner, window->size()).contains(pointer) && !window->isActive();
+        }
         case 45:
         case 46: {
             auto *label = findItem(window->contentItem(), QStringLiteral("label/") + key);
