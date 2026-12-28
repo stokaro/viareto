@@ -27,12 +27,17 @@ mod images;
 #[cfg(any(test, feature = "qt"))]
 mod keys;
 #[cfg(feature = "qt")]
+#[path = "../../../shared/linux/layers.rs"]
+mod layers;
+#[cfg(feature = "qt")]
 mod native;
 #[cfg(feature = "qt")]
 #[path = "../../../shared/linux/panel.rs"]
 mod panel;
 #[cfg(any(test, feature = "qt"))]
 mod picker;
+#[cfg(any(test, feature = "qt"))]
+mod place;
 #[cfg(feature = "qt")]
 #[path = "../../../shared/linux/signs.rs"]
 mod signs;

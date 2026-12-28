@@ -79,6 +79,9 @@ mod ffi {
         fn modifiers(self: &Controller) -> i32;
 
         #[qinvokable]
+        fn layers(self: &Controller) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "profileIcon"]
         fn profile_icon(self: &Controller, description: &QString) -> QString;
 
@@ -99,7 +102,17 @@ thread_local! {
     static VIEWS: RefCell<Views> = RefCell::new(Views::default());
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
 }
-static DESKTOP: Mutex<Option<CxxQtThread<ffi::Controller>>> = Mutex::new(None);
+type Command = Box<dyn FnOnce(Pin<&mut ffi::Controller>) + Send>;
+
+// The resident can take a click before the window engine exists. A
+// command accepted here must precede anything sent after Started.
+enum Desktop {
+    Starting(Vec<Command>),
+    Running(CxxQtThread<ffi::Controller>),
+    Ended,
+}
+
+static DESKTOP: Mutex<Desktop> = Mutex::new(Desktop::Starting(Vec::new()));
 
 pub(crate) fn picture(details: &str, side: i32, png: bool) -> Vec<u8> {
     ffi::trayPicture(&QString::from(details), side, png)
@@ -109,7 +122,16 @@ pub(crate) fn picture(details: &str, side: i32, png: bool) -> Vec<u8> {
 
 impl ffi::Controller {
     fn ready(self: Pin<&mut Self>) {
-        *DESKTOP.lock().unwrap() = Some(self.qt_thread());
+        {
+            let mut desktop = DESKTOP.lock().unwrap();
+            let thread = self.qt_thread();
+            if let Desktop::Starting(commands) = &mut *desktop {
+                for command in commands.drain(..) {
+                    let _ = thread.queue(command);
+                }
+            }
+            *desktop = Desktop::Running(thread);
+        }
         shell::ready();
     }
 
@@ -119,6 +141,10 @@ impl ffi::Controller {
 
     fn profile_icon(&self, description: &QString) -> QString {
         ffi::profileIcon(description)
+    }
+
+    fn layers(&self) -> bool {
+        crate::layers::has_layers() == Some(true)
     }
 
     fn modifiers(&self) -> i32 {
@@ -148,9 +174,13 @@ impl ffi::Controller {
 }
 
 fn on_main(show: impl FnOnce(Pin<&mut ffi::Controller>) + Send + 'static) {
-    if let Some(thread) = DESKTOP.lock().unwrap().as_ref() {
-        // Qt can have destroyed the controller on exit.
-        let _ = thread.queue(show);
+    match &mut *DESKTOP.lock().unwrap() {
+        Desktop::Starting(commands) => commands.push(Box::new(show)),
+        Desktop::Running(thread) => {
+            // Qt can have destroyed the controller on exit.
+            let _ = thread.queue(show);
+        }
+        Desktop::Ended => {}
     }
 }
 
@@ -251,7 +281,7 @@ pub(crate) fn end() {
 
 pub(crate) fn desktop(check: bool) -> Result<(), &'static str> {
     let result = ffi::runDesktop(check);
-    *DESKTOP.lock().unwrap() = None;
+    *DESKTOP.lock().unwrap() = Desktop::Ended;
     PANEL.set(None);
     VIEWS.set(Views::default());
     match result {
@@ -319,6 +349,8 @@ pub mod probe {
         Hidden = 44,
         ValueOnRight = 45,
         ValueOnLeft = 46,
+        UnderPointer = 47,
+        BesidePointer = 48,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {

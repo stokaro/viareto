@@ -38,6 +38,12 @@ Viareto asks the compositor at the start whether it has layer-shell. Where it do
 - The surface closes when its output goes. The question then appears on another output, or waits until there is one.
 - A link that opens by a rule shows no surface. Viareto could learn the held keys from one that takes the keyboard for a moment. The window that the user works in would lose the focus for that moment with each link: menus close, and some apps save or hide. So the key for the alternative browser still does nothing on Wayland.
 
+## The Plasma build
+
+The Qt shell uses the system's [LayerShellQt](https://invent.kde.org/plasma/layer-shell-qt) module on Wayland. Its attached properties give just the picker and its short-lived pointer covers a layer. Other windows keep their ordinary roles. The module is loaded only if the compositor offers the [protocol](https://wayland.app/protocols/wlr-layer-shell-unstable-v1). If either is missing, the ordinary Qt picker can still answer the link.
+
+The cover on each output has no keyboard. The search ends when a pointer enters, 40 ms after all covers have drawn, or after 250 ms in total. The model's `Opening` uses coordinates in logical pixels relative to the output. A press at the initiating position within the desktop's double-click interval cannot choose a browser. Without a position the picker stays centered and accepts the first press. A closed output ends the surface, and the same question can appear on the next output. See the [Plasma run](../reference/platforms.md#layershellqt-on-plasma-6).
+
 ## Sources
 
 - The library, its order of linking and its license: <https://github.com/wmww/gtk4-layer-shell>, <https://github.com/wmww/gtk4-layer-shell/blob/main/linking.md>

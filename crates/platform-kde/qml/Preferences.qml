@@ -110,7 +110,9 @@ FrameWindow {
             modal: root.width < Kirigami.Units.gridUnit * 38
             drawerOpen: !modal
             handleVisible: modal
-            edge: root.view.rtl ? Qt.RightEdge : Qt.LeftEdge
+            // Kirigami positions the right handle using its parent's
+            // width. The overlay attaches it after creating the drawer.
+            edge: root.view.rtl && handle?.parent ? Qt.RightEdge : Qt.LeftEdge
             width: Kirigami.Units.gridUnit * 12
             contentItem: ColumnLayout {
                 Kirigami.SearchField {

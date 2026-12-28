@@ -30,19 +30,29 @@ impl Panel {
         method: &str,
         args: &Variant,
     ) -> Variant {
-        self.bus
-            .call_sync(
-                Some(name),
-                path,
-                interface,
-                method,
-                Some(args),
-                None,
-                gio::DBusCallFlags::NONE,
-                2000,
-                gio::Cancellable::NONE,
-            )
+        self.try_call(name, path, interface, method, args)
             .unwrap_or_else(|error| panic!("{method}: {error}"))
+    }
+
+    fn try_call(
+        &self,
+        name: &str,
+        path: &str,
+        interface: &str,
+        method: &str,
+        args: &Variant,
+    ) -> Result<Variant, gio::glib::Error> {
+        self.bus.call_sync(
+            Some(name),
+            path,
+            interface,
+            method,
+            Some(args),
+            None,
+            gio::DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        )
     }
 
     fn menu(&self, method: &str, args: &Variant) -> Variant {
@@ -59,7 +69,23 @@ impl Panel {
         let until = Instant::now() + Duration::from_secs(8);
         let args = (WATCHER, "RegisteredStatusNotifierItems").to_variant();
         loop {
-            let entries = self.call(WATCHER, "/StatusNotifierWatcher", PROPERTIES, "Get", &args);
+            // Plasma can paint the wallpaper before its watcher can
+            // answer. Only poll the read. Never repeat a menu command.
+            let entries =
+                match self.try_call(WATCHER, "/StatusNotifierWatcher", PROPERTIES, "Get", &args) {
+                    Ok(entries) => entries,
+                    Err(error)
+                        if Instant::now() < until
+                            && (error.matches(gio::IOErrorEnum::TimedOut)
+                                || error.matches(gio::DBusError::ServiceUnknown)
+                                || error.matches(gio::DBusError::NameHasNoOwner)
+                                || error.matches(gio::DBusError::NoReply)) =>
+                    {
+                        thread::sleep(Duration::from_millis(40));
+                        continue;
+                    }
+                    Err(error) => panic!("read registered items: {error}"),
+                };
             let hosts = entries
                 .child_value(0)
                 .as_variant()

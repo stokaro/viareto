@@ -13,6 +13,7 @@ pub(crate) struct Panel {
     description: Picker,
     focus: Spot,
     home: usize,
+    place: crate::place::Place,
 }
 
 fn check(check: &Check) -> Value {
@@ -32,6 +33,7 @@ impl Panel {
         });
         let panel = Self {
             description: picker.clone(),
+            place: old.map_or_else(Default::default, |old| old.place),
             focus,
             home,
         };
@@ -143,6 +145,9 @@ impl Panel {
     pub(crate) fn input(&mut self, input: &Value) -> Value {
         let picker = &self.description;
         let kind = input["kind"].as_str().unwrap_or_default();
+        if kind == "place" {
+            return self.place.update(input);
+        }
         let step = match kind {
             "next" => Some(Step::Next),
             "previous" => Some(Step::Previous),

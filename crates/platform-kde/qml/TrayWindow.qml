@@ -71,7 +71,7 @@ QQC2.ApplicationWindow {
             commands.dismiss()
             return
         }
-        hadFocus = false
+        hadFocus = active
         commands.open()
         show()
         requestActivate()
@@ -91,9 +91,13 @@ QQC2.ApplicationWindow {
         onClosed: {
             root.closing = false
             if (!root.asking) {
-                root.hide()
+                // An immediate reopen must keep the host mapped. The
+                // compositor may deliver the old focus loss after the
+                // new menu has taken the keyboard.
                 if (root.again)
                     Qt.callLater(root.toggle)
+                else
+                    root.hide()
             }
             root.again = false
         }

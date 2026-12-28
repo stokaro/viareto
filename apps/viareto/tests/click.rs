@@ -2,17 +2,25 @@
 
 use std::process::{Command, Output, Stdio};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_viareto");
+fn program() -> &'static str {
+    // The test desktop has these two binaries side by side. The build
+    // machine's Cargo target directory does not exist in the container.
+    #[cfg(all(target_os = "linux", feature = "plasma", not(feature = "gtk")))]
+    if std::env::var_os("VIARETO_TEST_PACKED").is_some() {
+        return "/checks/viareto";
+    }
+    env!("CARGO_BIN_EXE_viareto")
+}
 
 /// The program where it can show no windows. On Windows it is a copy without
 /// the files of WinUI beside it.
 fn without_windows(folder: &std::path::Path) -> std::path::PathBuf {
     if !cfg!(windows) {
-        return PROGRAM.into();
+        return program().into();
     }
     let copy = folder.join("viareto.exe");
     if !copy.exists() {
-        std::fs::copy(PROGRAM, &copy).unwrap();
+        std::fs::copy(program(), &copy).unwrap();
     }
     copy
 }
@@ -150,7 +158,7 @@ mod with_a_fake_browser {
         }
 
         fn command_on_screen(&self, arguments: &[&str]) -> Command {
-            let mut command = Command::new(PROGRAM);
+            let mut command = Command::new(program());
             command
                 .args(arguments)
                 .env("VIARETO_DATA_DIR", self.folder.path())
@@ -520,8 +528,9 @@ mod with_a_fake_browser {
         }
     }
 
-    /// The program has functions with the names of libwayland's, and the
-    /// linker has to find them first. So this needs the program itself.
+    /// Exercise the shipped entry point. GTK's protocol adapter needs
+    /// the program's linker order. Qt has to keep a picker that can
+    /// arrive on the socket before its QML controller is ready.
     #[test]
     fn the_picker_is_a_surface_above_the_windows() {
         if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
@@ -540,6 +549,8 @@ mod with_a_fake_browser {
             .env("XDG_RUNTIME_DIR", &compositor.runtime)
             .env("WAYLAND_DISPLAY", "wayland-1")
             .env("GDK_BACKEND", "wayland")
+            .env("QT_QPA_PLATFORM", "wayland")
+            .env("QT_QUICK_BACKEND", "software")
             .env("GSK_RENDERER", "cairo")
             // Every request goes to the standard error.
             .env("WAYLAND_DEBUG", "client")
@@ -633,7 +644,8 @@ mod with_a_fake_browser {
             fs::write(
                 services.join("com.stokaro.viareto.service"),
                 format!(
-                    "[D-BUS Service]\nName=com.stokaro.viareto\nExec='{PROGRAM}' --dbus-service\n"
+                    "[D-BUS Service]\nName=com.stokaro.viareto\nExec='{}' --dbus-service\n",
+                    program()
                 ),
             )
             .unwrap();
