@@ -7,8 +7,8 @@
 //! whoever writes them.
 
 use std::cell::Cell;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{LazyLock, OnceLock};
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
@@ -50,7 +50,7 @@ impl Word {
 
     pub fn get(&'static self) -> &'static str {
         let at = current();
-        self.labels[at].get_or_init(|| render(at, self.name, &[]))
+        self.labels[at].get_or_init(|| render(messages(at), self.name, &[]))
     }
 }
 
@@ -96,16 +96,29 @@ macro_rules! files {
 }
 
 /// English first: it stands in for what another one does not have.
-pub static LANGUAGES: [Language; 1] = [Language {
-    tag: "en",
-    name: "English",
-    is_rtl: false,
-    files: files!("en"),
-}];
+pub static LANGUAGES: [Language; 2] = [
+    Language {
+        tag: "en",
+        name: "English",
+        is_rtl: false,
+        files: files!("en"),
+    },
+    Language {
+        tag: "ru",
+        name: "Русский",
+        is_rtl: false,
+        files: files!("ru"),
+    },
+];
 
 type Messages = FluentBundle<FluentResource>;
 
-static MESSAGES: LazyLock<Vec<Messages>> = LazyLock::new(|| LANGUAGES.iter().map(read).collect());
+/// Starting the CLI or opening a link does not have to read every translation.
+fn messages(at: usize) -> &'static Messages {
+    static MESSAGES: [OnceLock<Messages>; LANGUAGES.len()] =
+        [const { OnceLock::new() }; LANGUAGES.len()];
+    MESSAGES[at].get_or_init(|| read(&LANGUAGES[at]))
+}
 
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
@@ -227,10 +240,10 @@ impl From<u32> for Value {
 
 /// A text with its values. Use [`say!`](crate::say).
 pub fn say(name: &'static str, values: &[(&'static str, Value)]) -> String {
-    render(current(), name, values)
+    render(messages(current()), name, values)
 }
 
-fn render(at: usize, name: &'static str, values: &[(&'static str, Value)]) -> String {
+fn render(own: &Messages, name: &'static str, values: &[(&'static str, Value)]) -> String {
     let mut arguments = FluentArgs::with_capacity(values.len());
     for (name, value) in values {
         arguments.set(
@@ -248,7 +261,7 @@ fn render(at: usize, name: &'static str, values: &[(&'static str, Value)]) -> St
         // A translation with a mistake is worse than an English sentence.
         errors.is_empty().then(|| text.into_owned())
     };
-    let found = written(&MESSAGES[at]).or_else(|| written(&MESSAGES[0]));
+    let found = written(own).or_else(|| written(messages(0)));
     debug_assert!(
         found.is_some(),
         "there is no message {name}, or a value is missing"
@@ -268,6 +281,61 @@ mod tests {
         assert_eq!(
             say!("menu-start", browser = "{ $x } “A” <b>"),
             "Start { $x } “A” <b>"
+        );
+    }
+
+    #[test]
+    fn russian_counts_the_last_two_digits_and_keeps_names() {
+        let russian = best(["xx", "ru_RU.UTF-8", "en"]);
+        assert_eq!(russian.tag, "ru");
+        assert_eq!(best(["RU-kz"]).tag, "ru");
+        assert_eq!(best(["en-US", "ru"]).tag, "en");
+        speaking(russian, || {
+            for (count, noun) in [
+                (0usize, "ссылок"),
+                (1, "ссылка"),
+                (2, "ссылки"),
+                (4, "ссылки"),
+                (5, "ссылок"),
+                (11, "ссылок"),
+                (12, "ссылок"),
+                (14, "ссылок"),
+                (21, "ссылка"),
+                (22, "ссылки"),
+                (111, "ссылок"),
+                (123, "ссылки"),
+            ] {
+                assert_eq!(
+                    say!("links-count", count = count),
+                    format!("{count} {noun}")
+                );
+            }
+            assert_eq!(
+                say!("menu-start", browser = "{ $x } «A» <b>"),
+                "Запустить { $x } «A» <b>"
+            );
+            assert_eq!(english(|| word!("menu-quit")), "Quit Viareto");
+            assert_eq!(word!("menu-quit"), "Завершить Viareto");
+        });
+        assert_eq!(language().tag, "en");
+    }
+
+    #[test]
+    fn a_missing_or_broken_message_uses_english_with_the_same_values() {
+        let partial = read(&Language {
+            tag: "ru",
+            name: "Русский",
+            is_rtl: false,
+            files: &["menu-start = { $wrong }\nmenu-quit = Выйти\n"],
+        });
+        assert_eq!(render(&partial, "menu-quit", &[]), "Выйти");
+        assert_eq!(
+            render(&partial, "menu-start", &[("browser", "B".into())]),
+            "Start B"
+        );
+        assert_eq!(
+            render(&partial, "links-count", &[("count", 2usize.into())]),
+            "2 links"
         );
     }
 

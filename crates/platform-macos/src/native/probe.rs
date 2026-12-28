@@ -525,8 +525,17 @@ impl Probe {
         root.is_some_and(|root| super::form::is_in_view(&root, key))
     }
 
-    /// Where the names of the lines of a list begin.
-    pub fn name_edges(&self, surface: Surface, key: &str) -> Vec<f64> {
+    /// Keep a scroll bar beside this list even on a Mac with a trackpad.
+    pub fn show_scroller(&self, surface: Surface, key: &str) {
+        let list = self.view(surface, key).expect("a list");
+        let scroll = list.enclosingScrollView().expect("a scrolling list");
+        scroll.setScrollerStyle(objc2_app_kit::NSScrollerStyle::Legacy);
+        scroll.setAutohidesScrollers(false);
+        scroll.tile();
+        scroll.layoutSubtreeIfNeeded();
+    }
+
+    fn names(&self, surface: Surface, key: &str) -> Vec<Retained<NSView>> {
         let view = self.view(surface, key);
         let Some(table) = view
             .as_ref()
@@ -537,6 +546,21 @@ impl Probe {
         (0..table.numberOfRows())
             .filter_map(|row| table.viewAtColumn_row_makeIfNecessary(0, row, true))
             .filter_map(|line| first_text(&line))
+            .collect()
+    }
+
+    /// How many labels have room for the whole name, including its number.
+    pub fn full_names(&self, surface: Surface, key: &str) -> usize {
+        self.names(surface, key)
+            .iter()
+            .filter(|name| name.bounds().size.width >= name.fittingSize().width.floor())
+            .count()
+    }
+
+    /// Where the names of the lines of a list begin.
+    pub fn name_edges(&self, surface: Surface, key: &str) -> Vec<f64> {
+        self.names(surface, key)
+            .iter()
             .map(|name| name.convertRect_toView(name.bounds(), None).origin.x)
             .collect()
     }

@@ -12,11 +12,16 @@ menu-messages = { $count ->
 
 A text has a name, a comment that says where it stands, and values such as `$count`. English has the forms `one` and `other`. Your language has [its own](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html), such as `few` and `many`.
 
+The program includes [English](../crates/core/messages/en) and [Russian](../crates/core/messages/ru). It reads each language when first used. The application still starts in English. The [window tests](../apps/viareto/tests/windows.rs) select Russian to exercise the translation on every desktop.
+
+In Russian, 1 and 21 take the same form of the noun, but a button that acts on a single rule must say so only for 1. Use `[1]` for exactly one item and `[one]` for the grammatical form. See `remove-rules-title` in [the Russian settings](../crates/core/messages/ru/settings.ftl). Leave the number as a value even in the `[one]` branch.
+
 ## Translate
 
 1. Copy the files of `en` into a folder with the tag of your language, such as `de`, and translate what is behind the `=`. Leave the names and the values as they are. You need not keep the comments.
 2. Add the language to `LANGUAGES` in [`crates/core/src/text.rs`](../crates/core/src/text.rs).
-3. Run `cargo xtask texts`. It lists what is missing. Those texts come out in English, so a part is worth something too.
+3. Run `cargo xtask texts`. It lists missing messages for each language. An absent message uses English. A translated message must keep the original set of values, including the text of any error. The order and number of uses of a value can change.
+4. Run `cargo xtask gui-capture` on a test desktop. The [translation pictures](../screenshots/translation) show the rule editor with a domain and a parameter, and the settings.
 
 Write as the system writes in your language: take the words of its own settings for "Menu Bar", "Notification Area" or "Login Items", its form of address, and its signs for quotes. Texts can be longer than in English. A menu entry should stay short, everything else wraps.
 

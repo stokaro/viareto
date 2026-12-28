@@ -20,7 +20,7 @@ In a pull request, the label `ci-screenshots` takes the pictures on every system
 
 Beside the pictures is a list for each system, such as `linux-kde.json`: the version of the system and of the desktop, the scale, the commit, whether the tree had other changes, and the size and SHA-256 of each file. It is not committed. Copy what matters from it into the pull request.
 
-The windows show the samples from `crates/ui-model/src/samples.rs`. The names in them are made up. Never commit a picture with somebody's links, rules or profiles.
+The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [translation](translation), `apps/viareto/tests/windows.rs` draws the application's settings and rule editor with the same in-memory settings on every platform. The names are made up. Never commit a picture with somebody's links, rules or profiles.
 
 ## Names
 

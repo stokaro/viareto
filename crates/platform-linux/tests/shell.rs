@@ -2473,22 +2473,6 @@ mod linux {
         bench.settle();
     }
 
-    /// Takes a picture of the window, or of the whole desktop where a program
-    /// for that is known.
-    fn shoot(bench: &Bench, surface: Surface, file: &Path) {
-        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder is there");
-        if let Some(camera) = std::env::var_os("VIARETO_TEST_CAMERA") {
-            // The desktop may still move the window into its place.
-            bench.probe.wait(Duration::from_millis(700));
-            let mut camera = std::process::Command::new(camera);
-            let taken = camera.arg(file).status();
-            assert!(taken.is_ok_and(|status| status.success()), "no picture");
-        } else {
-            bench.probe.photograph(surface, file).expect("a picture");
-        }
-        println!("{}", file.display());
-    }
-
     fn pictures(bench: &mut Bench, folder: &Path, system: &str) {
         for is_dark in [false, true] {
             bench.probe.dark(is_dark);
@@ -2508,7 +2492,7 @@ mod linux {
                     } else {
                         ""
                     };
-                    shoot(bench, surface, &place(surface, part));
+                    bench.probe.shoot(surface, &place(surface, part));
                 }
             }
             // These rows are below the edge of the window.
@@ -2531,16 +2515,16 @@ mod linux {
                 });
                 bench.update(form, None);
                 bench.probe.wait(Duration::from_millis(600));
-                shoot(bench, surface, &place(surface, part));
+                bench.probe.shoot(surface, &place(surface, part));
             }
             for surface in OTHERS {
                 bench.open(surface, samples::content(surface));
                 bench.probe.wait(Duration::from_millis(300));
-                shoot(bench, surface, &place(surface, ""));
+                bench.probe.shoot(surface, &place(surface, ""));
             }
             bench.open(PICKER, Content::Picker(sample_waiting()));
             bench.probe.wait(Duration::from_millis(300));
-            shoot(bench, PICKER, &place(PICKER, "list"));
+            bench.probe.shoot(PICKER, &place(PICKER, "list"));
             bench.probe.nobody_clicks();
             for (part, picker) in [
                 ("names", samples::list()),
@@ -2556,14 +2540,14 @@ mod linux {
                     // The button has its place by now.
                     redraw(bench, &|picker| picker.code = samples::with_code(1).code);
                 }
-                shoot(bench, PICKER, &place(PICKER, part));
+                bench.probe.shoot(PICKER, &place(PICKER, part));
             }
             let mut quiet = sample_picker();
             quiet.quiet = Some("Click here to use the keys".into());
             LinuxShell.hide(PICKER);
             // On Wayland it is an ordinary picker after a second.
             bench.open(PICKER, Content::Picker(quiet));
-            shoot(bench, PICKER, &place(PICKER, "quiet"));
+            bench.probe.shoot(PICKER, &place(PICKER, "quiet"));
             for (at, (surface, dialog)) in samples::dialogs().into_iter().enumerate() {
                 if !FORMS.contains(&surface) {
                     continue;
@@ -2573,7 +2557,7 @@ mod linux {
                 bench.update(form, Some(dialog));
                 bench.probe.wait(Duration::from_millis(500));
                 let name = format!("dialogs/{system}-{at}-{look}.png");
-                shoot(bench, surface, &folder.join(name));
+                bench.probe.shoot(surface, &folder.join(name));
             }
         }
         println!("scale {}", bench.probe.scale());

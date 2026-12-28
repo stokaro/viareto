@@ -1,25 +1,50 @@
-//! The application with its real windows, beside the screen, and a system in
-//! memory. Run it with `--all-features`.
+//! The application with its real windows and a system in memory.
+//! Run it with `--all-features`.
 //!
 //! `windows -- pictures FOLDER` writes a picture of every page and window into
-//! a folder for each topic there.
+//! a folder for each topic there on macOS, beside the screen. On Linux and
+//! Windows it adds the translated windows to the pictures of the shell on
+//! a dedicated test desktop.
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn main() {}
+
+#[cfg(any(target_os = "linux", windows))]
+#[path = "windows/translated.rs"]
+mod pictures;
+
+#[cfg(target_os = "linux")]
+fn main() {
+    pictures::take();
+}
+
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    pictures::take()
+}
 
 #[cfg(target_os = "macos")]
 fn main() {
     mac::main();
 }
 
-#[cfg(target_os = "macos")]
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/app/mod.rs"]
 mod app;
-#[cfg(target_os = "macos")]
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/work.rs"]
 mod work;
+
+fn translated() -> [(&'static str, viareto_ui_model::Frame); 3] {
+    let platform = viareto_system::host().expect("a desktop");
+    let (_, english) = app::tests::translated_windows(platform, "en");
+    let (settings, russian) = app::tests::translated_windows(platform, "ru");
+    [
+        ("rule-en", english),
+        ("rule-ru", russian),
+        ("general-ru", settings),
+    ]
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -267,6 +292,20 @@ mod mac {
             browser.path = format!("/Applications/{app}.app").into();
         }
         system
+    }
+
+    fn both_condition_numbers_fit(bench: &mut Bench) {
+        bench.restart(|_| {});
+        for (name, frame) in super::translated() {
+            if frame.surface == EDITOR {
+                MacShell.show(&frame);
+                bench.probe.wait(Duration::from_millis(100));
+                bench.probe.show_scroller(EDITOR, "matchers");
+                bench.probe.wait(Duration::from_millis(100));
+                assert_eq!(bench.probe.full_names(EDITOR, "matchers"), 2, "{name}");
+                MacShell.hide(EDITOR);
+            }
+        }
     }
 
     fn a_click_in_the_window_changes_the_settings(bench: &mut Bench) {
@@ -1314,6 +1353,7 @@ mod mac {
     }
 
     fn pictures(bench: &mut Bench, folder: &Path) {
+        let translated = folder.join("translation");
         for surface in [
             "settings",
             "rules",
@@ -1628,6 +1668,15 @@ mod mac {
         bench.go();
         bench.press("rule-edit");
         shoot(bench, EDITOR, &folder, "closed");
+        std::fs::create_dir_all(&translated).expect("a folder for the translations");
+        MacShell.hide(EDITOR);
+        MacShell.hide(SETTINGS);
+        for (name, frame) in super::translated() {
+            MacShell.show(&frame);
+            bench.probe.wait(Duration::from_millis(100));
+            shoot(bench, frame.surface, &translated, name);
+            MacShell.hide(frame.surface);
+        }
         println!("scale {}", bench.probe.scale());
     }
 
@@ -1818,6 +1867,7 @@ mod mac {
                 "a_click_in_the_window_changes_the_settings",
                 a_click_in_the_window_changes_the_settings as fn(&mut Bench),
             ),
+            ("both_condition_numbers_fit", both_condition_numbers_fit),
             (
                 "a_loss_is_told_and_the_links_go_back",
                 a_loss_is_told_and_the_links_go_back,

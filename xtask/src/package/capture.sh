@@ -3,8 +3,8 @@
 #
 # usage: capture.sh gnome|plasma SYSTEM
 #
-# /checks/pictures is the test of the shell. SYSTEM goes into the names of the
-# pictures, which are in /kept/pictures afterwards.
+# The shell and application tests share the same desktop. SYSTEM goes into
+# the names of the pictures, which are in /kept/pictures afterwards.
 set -u
 export LC_ALL=C.UTF-8
 . /etc/os-release
@@ -33,8 +33,13 @@ cat >/usr/bin/take-picture <<END
 exec sh $here/session.sh picture "\${1%.png}"
 END
 chmod 755 /usr/bin/take-picture
+cat >"$here/both.sh" <<'END'
+set -e
+/checks/pictures "$@"
+/checks/translated "$@"
+END
 useradd --create-home me
 runuser -u me -- env -i HOME=/home/me USER=me PATH="$PATH" LC_ALL=C.UTF-8 KEEP=/kept \
     VIARETO_TEST_SCREEN=1 VIARETO_TEST_BUS=1 VIARETO_TEST_CAMERA=/usr/bin/take-picture \
-    timeout 600 sh "$here/session.sh" "$desktop" "$here/pictures" pictures /kept/pictures "$system" ||
+    timeout 600 sh "$here/session.sh" "$desktop" sh "$here/both.sh" pictures /kept/pictures "$system" ||
     echo "FAILED to take every picture"

@@ -761,6 +761,49 @@ fn the_title_of_a_window_can_need_a_permission() {
 }
 
 #[test]
+fn an_address_and_a_parameter_are_separate_kinds_in_the_hint_and_the_test() {
+    use viareto_core::text::{best, speaking};
+
+    for (tag, title, hint) in [
+        (
+            "en",
+            "Settings",
+            "The address and its parameters count as separate kinds.",
+        ),
+        (
+            "ru",
+            "Настройки",
+            "Адрес и параметры ссылки — разные типы условий.",
+        ),
+    ] {
+        speaking(best([tag]), || {
+            let mut start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+            start
+                .matchers
+                .push(Matcher::new(MatcherKind::Parameter, &["account=work"]));
+            let mut bench = Bench::rules(vec![start]);
+            assert_eq!(bench.form().title, title);
+            bench.set(LIST, Change::Opened("rule:a".into()));
+            let editor = form(bench.editor.as_ref().unwrap());
+            let note = editor.pages[0].sections[1].note.as_deref().unwrap();
+            assert!(note.contains(hint), "{note}");
+            assert_eq!(
+                bench.sample("https://a.example/?account=work").1,
+                Tone::Success
+            );
+            assert_ne!(
+                bench.sample("https://a.example/?account=home").1,
+                Tone::Success
+            );
+            assert_ne!(
+                bench.sample("https://b.example/?account=work").1,
+                Tone::Success
+            );
+        });
+    }
+}
+
+#[test]
 fn conditions_are_joined_and_have_exceptions() {
     let start = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
     let mut bench = Bench::rules(vec![start]);

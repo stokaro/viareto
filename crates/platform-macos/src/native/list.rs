@@ -430,6 +430,19 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
         NSLayoutPriorityDefaultLow,
         NSLayoutConstraintOrientation::Horizontal,
     );
+    if let [kind, _] = item.rows.as_slice()
+        && matches!(kind.control, Control::Choice { .. })
+    {
+        // A condition has its number at the end of the label. Give the
+        // label its fitting width before the value gets its preferred width.
+        // Cap that preference so a long name cannot crowd out the field.
+        let space = name.fittingSize().width.ceil().min(FIELD / 2.0);
+        let width = name
+            .widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(space);
+        width.setPriority(NSLayoutPriorityDefaultHigh + 1.0);
+        width.setActive(true);
+    }
     let words = column(&[&name], 1.0, mtm);
     if let Some(detail) = &item.detail {
         let detail = note(detail, Tone::Secondary, mtm);

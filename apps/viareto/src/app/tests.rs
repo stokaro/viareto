@@ -31,6 +31,42 @@ mod shortcuts;
 mod waiting;
 mod went;
 
+/// Settings and a rule with two kinds of conditions, with the same data in
+/// every language. Only the test that takes pictures gives these to a shell.
+pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame) {
+    use viareto_core::text::{best, speaking};
+
+    let language = best([tag]);
+    assert_eq!(language.tag, tag);
+    speaking(language, || {
+        let mut bench = Bench::on(platform, |settings| {
+            settings.primary = Some(Target::browser("chrome"));
+            let mut work = Rule::new("work", "Acme", Target::browser("firefox"));
+            work.matchers = vec![
+                Matcher::new(MatcherKind::Domain, &["docs.example"]),
+                Matcher::new(MatcherKind::Parameter, &["account=work"]),
+            ];
+            settings.rules.push(work);
+        });
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        let general = bench.options.clone().expect("the settings are open");
+        bench.set("rules", Change::Pressed(Vec::new()));
+        bench.set("rule-list", Change::Opened("rule:work".into()));
+        (general, bench.editor.expect("the rule is open"))
+    })
+}
+
+#[test]
+fn the_translated_windows_pass_the_audit_on_each_system() {
+    for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+        let (settings, editor) = translated_windows(platform, "ru");
+        assert_eq!(form(&settings).title, "Настройки");
+        assert_eq!(form(&settings).page.as_str(), "general");
+        assert_eq!(form(&editor).title, "Изменить правило");
+        assert_eq!(form(&settings).find("АВТОЗАПУСК").len(), 1);
+    }
+}
+
 fn form(frame: &Frame) -> &Form {
     match &frame.content {
         Content::Form(form) => form,

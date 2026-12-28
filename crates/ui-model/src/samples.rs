@@ -1558,8 +1558,8 @@ fn rule_editor() -> Form {
             ])
             .title("Conditions")
             .note(
-                "Of the conditions about the link one has to match. Of the held keys, the ways \
-                 and the titles one has to match as well, if there are any.",
+                "At least one condition of each kind in the rule must match. The address and \
+                 its parameters count as separate kinds.",
             ),
             Section::new(vec![
                 Row::new(
