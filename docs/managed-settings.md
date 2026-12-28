@@ -72,7 +72,7 @@ A policy, an option or a condition that this version does not know is no such mi
 | --- | --- |
 | macOS | There is no package for management tools yet, see [#40](https://github.com/stokaro/viareto/issues/40) |
 | Windows | `msiexec /i viareto-VERSION-TARGET.msi /qn`, as the user. The [installer](decisions/windows-packages.md) is for one user and needs no administrator. In Intune, choose the install behavior "User" |
-| Linux | `apt install ./viareto_VERSION_ARCH.deb` or `dnf install ./viareto-VERSION-1.ARCH.rpm` |
+| Linux | Install the [common package and the matching shell](decisions/linux-packages.md#installing-the-packages) together, for example `apt install ./viareto_VERSION_ARCH.deb ./viareto-gtk_VERSION_ARCH.deb` |
 
 ## Making it the default browser
 

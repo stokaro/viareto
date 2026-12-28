@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{Build, PROGRAMS, files, licenses, notices, put, read};
-use crate::{Result, run};
+use crate::{Result, cargo_command, run, target_folder};
 
 const ID: &str = "com.stokaro.viareto";
 /// The files that Viareto writes itself when no package did.
@@ -40,6 +40,146 @@ const NEEDED: [&str; 3] = [
 /// Fedora does not install it together with GTK.
 const DRAWING: &str = "libGLESv2.so.2()(64bit)";
 
+/// The public command must have at least one usable shell. Packages
+/// have separate files so that the two shells can coexist.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Part {
+    Common,
+    Gtk,
+    Plasma,
+}
+
+impl Part {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Common => "viareto",
+            Self::Gtk => "viareto-gtk",
+            Self::Plasma => "viareto-plasma",
+        }
+    }
+
+    fn programs(self) -> &'static [&'static str] {
+        match self {
+            Self::Common => &PROGRAMS,
+            Self::Gtk => &["viareto-gtk"],
+            Self::Plasma => &["viareto-plasma"],
+        }
+    }
+
+    fn summary(self) -> &'static str {
+        match self {
+            Self::Common => SUMMARY,
+            Self::Gtk => "Desktop interface for Viareto with GTK",
+            Self::Plasma => "Desktop interface for Viareto with KDE Plasma",
+        }
+    }
+
+    fn debian(self, version: &str, libraries: &str) -> String {
+        match self {
+            Self::Common => format!(
+                "Depends: {}, viareto-gtk (= {version}) | viareto-plasma (= {version}), {libraries}\n\
+                 Breaks: viareto-gtk (<< {version}), viareto-gtk (>> {version}), \
+                 viareto-plasma (<< {version}), viareto-plasma (>> {version})\n\
+                 Recommends: xdg-utils",
+                NEEDED.join(", "),
+            ),
+            Self::Gtk => format!("Depends: {libraries}"),
+            Self::Plasma => format!(
+                "Depends: {}, {}",
+                qt_libraries(libraries),
+                DEB_PLASMA.join(", ")
+            ),
+        }
+    }
+
+    fn rpm(self, version: &str) -> String {
+        let require = |name: &str| format!("Requires: {name}\n");
+        match self {
+            Self::Common => {
+                let mut lines = NEEDED.map(require).concat();
+                lines.push_str(&format!(
+                    "Requires: (viareto-gtk = {version}-1 or viareto-plasma = {version}-1)\n\
+                     Recommends: xdg-utils\n"
+                ));
+                for shell in [Self::Gtk, Self::Plasma] {
+                    let name = shell.name();
+                    lines.push_str(&format!(
+                        "Conflicts: {name} < {version}-1\nConflicts: {name} > {version}-1\n"
+                    ));
+                }
+                lines
+            }
+            Self::Gtk => require(DRAWING),
+            Self::Plasma => RPM_PLASMA.iter().map(|name| require(name)).collect(),
+        }
+    }
+}
+
+/// Ubuntu 24.04's shlibs database still has the temporary t64 names
+/// for three libraries. Debian 13 and Ubuntu 26.04 dropped that suffix
+/// on those packages but kept it on Core. Preserve the version bounds.
+fn qt_libraries(libraries: &str) -> String {
+    libraries
+        .split(", ")
+        .map(|dependency| match dependency.split(' ').next() {
+            Some("libqt6gui6t64" | "libqt6network6t64" | "libqt6widgets6t64") => {
+                let plain = dependency.replacen("t64", "", 1);
+                format!("{plain} | {dependency}")
+            }
+            _ => dependency.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// QML imports, the desktop style, icons and display plugins are loaded
+/// at runtime. Neither distribution's linker sees these dependencies.
+const DEB_PLASMA: &[&str] = &[
+    "breeze-icon-theme",
+    "kde-style-breeze",
+    "qt6-qpa-plugins",
+    "qt6-svg-plugins",
+    "qt6-wayland",
+    "qml6-module-qtcore",
+    "qml6-module-qtqml-workerscript",
+    "qml6-module-qtquick",
+    "qml6-module-qtquick-controls (>= 6.8)",
+    "qml6-module-qtquick-dialogs",
+    "qml6-module-qtquick-layouts",
+    "qml6-module-qtquick-templates",
+    "qml6-module-qtquick-window",
+    "qml6-module-org-kde-desktop",
+    "qml6-module-org-kde-kirigami",
+    "qml6-module-org-kde-kirigamiaddons-components",
+    "qml6-module-org-kde-kquickcontrols",
+    "qml6-module-org-kde-kwindowsystem",
+    "qml6-module-org-kde-layershell",
+];
+
+/// Plain package names for the test of the Plasma archive.
+pub(super) fn plasma_libraries() -> String {
+    DEB_PLASMA
+        .iter()
+        .map(|name| name.split(' ').next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+/// Fedora and openSUSE name their QML packages differently. In
+/// particular, the latter puts the imports in separate packages.
+const RPM_PLASMA: &[&str] = &[
+    "(breeze-icon-theme or kf6-breeze-icons)",
+    "(plasma-breeze-qt6 or breeze6-style)",
+    "(qt6-qtdeclarative >= 6.8 or qt6-declarative-imports >= 6.8)",
+    "(qt6-qtsvg or libQt6Svg6)",
+    "(qt6-qtwayland or qt6-wayland-integration)",
+    "kf6-qqc2-desktop-style",
+    "(kf6-kirigami-addons or kirigami-addons6)",
+    "((kf6-kirigami and kf6-kdeclarative and kf6-kwindowsystem and layer-shell-qt) or \
+       (kf6-kirigami-imports and kf6-kdeclarative-imports and kf6-kwindowsystem-imports and layer-shell-qt6-imports))",
+];
+
 /// Where the two families want what they do not have in common.
 struct Places {
     notices: &'static str,
@@ -47,29 +187,57 @@ struct Places {
 }
 
 const DEBIAN: Places = Places {
-    notices: "usr/share/doc/viareto",
+    notices: "usr/share/doc",
     zsh: "usr/share/zsh/vendor-completions",
 };
 const FEDORA: Places = Places {
-    notices: "usr/share/licenses/viareto",
+    notices: "usr/share/licenses",
     zsh: "usr/share/zsh/site-functions",
 };
 
+/// Build both configurations separately. Cargo gives each application
+/// the same name, so take a copy before building the other one.
+fn programs(root: &Path, target: &str, stripped: &Path) -> Result<()> {
+    let release = target_folder(root).join(target).join("release");
+    let build = |args: &[&str]| {
+        let mut command = cargo_command();
+        command
+            .args(["build", "--locked", "--release", "--target", target])
+            .args(args);
+        run(root, &mut command)
+    };
+    let copy = |name: &str, from: &str| {
+        let to = stripped.join(name);
+        put(&to, &fs::read(release.join(from))?, true)?;
+        run(root, Command::new("strip").arg("--strip-unneeded").arg(&to))
+    };
+    build(&[
+        "-p",
+        "viareto",
+        "--no-default-features",
+        "--features",
+        "plasma",
+    ])?;
+    copy("viareto-plasma", "viareto")?;
+    build(&[
+        "-p",
+        "viareto",
+        "-p",
+        "viareto-cli",
+        "-p",
+        "viareto-launcher",
+    ])?;
+    copy("viareto-gtk", "viareto")?;
+    copy("viareto", "viareto-launcher")?;
+    copy("viareto-cli", "viareto-cli")
+}
+
 /// Makes all packages in `folder`.
-pub fn packages(
-    root: &Path,
-    build: &Build,
-    programs: &Path,
-    folder: &Path,
-) -> Result<Vec<PathBuf>> {
+pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf>> {
     let work = folder.join("work");
     fs::create_dir_all(&work)?;
     let stripped = work.join("programs");
-    for program in PROGRAMS {
-        let to = stripped.join(program);
-        put(&to, &fs::read(programs.join(program))?, true)?;
-        run(root, Command::new("strip").arg("--strip-unneeded").arg(&to))?;
-    }
+    programs(root, &build.target, &stripped)?;
     let maker = Maker {
         root,
         build,
@@ -77,7 +245,14 @@ pub fn packages(
         work: &work,
         folder,
     };
-    let packages = vec![maker.deb()?, maker.rpm()?, maker.archive()?];
+    let mut packages = Vec::new();
+    for part in [Part::Common, Part::Gtk, Part::Plasma] {
+        packages.push(maker.deb(part)?);
+        packages.push(maker.rpm(part)?);
+    }
+    for shell in [Part::Gtk, Part::Plasma] {
+        packages.push(maker.archive(shell)?);
+    }
     fs::remove_dir_all(&work)?;
     Ok(packages)
 }
@@ -92,14 +267,30 @@ struct Maker<'a> {
 
 impl Maker<'_> {
     /// The files of an installed Viareto below `stage`.
-    fn install(&self, stage: &Path, places: &Places) -> Result<()> {
-        for program in PROGRAMS {
+    fn install(&self, stage: &Path, places: &Places, part: Part) -> Result<()> {
+        let name = part.name();
+        for &program in part.programs() {
             let from = fs::read(self.programs.join(program))?;
             put(&stage.join("usr/bin").join(program), &from, true)?;
-            let page = self.own(&format!("{program}.1"))?;
+            let page = if part == Part::Common {
+                self.own(&format!("{program}.1"))?
+            } else {
+                self.own("viareto-shell.1")?
+                    .replace("SHELLNAME", program)
+                    .replace("SHELLTITLE", part.summary())
+            };
             let page = self.packed(program, &page)?;
             let to = format!("usr/share/man/man1/{program}.1.gz");
             put(&stage.join(to), &page, false)?;
+        }
+        notices(self.root, &stage.join(places.notices).join(name), belongs)?;
+        let about = stage
+            .join("usr/share/doc")
+            .join(name)
+            .join("BUILD-INFO.json");
+        put(&about, self.build.info()?.as_bytes(), false)?;
+        if part != Part::Common {
+            return Ok(());
         }
         let share = stage.join("usr/share");
         let icons = share.join("icons/hicolor");
@@ -147,9 +338,7 @@ impl Maker<'_> {
             script.push('\n');
             put(&stage.join(to), script.as_bytes(), false)?;
         }
-        notices(self.root, &stage.join(places.notices), belongs)?;
-        let about = stage.join("usr/share/doc/viareto/BUILD-INFO.json");
-        put(&about, self.build.info()?.as_bytes(), false)
+        Ok(())
     }
 
     /// A file of `release/linux` with everything filled in.
@@ -170,18 +359,18 @@ impl Maker<'_> {
     }
 
     /// <https://www.debian.org/doc/debian-policy/>
-    fn deb(&self) -> Result<PathBuf> {
-        let stage = self.work.join("deb");
-        self.install(&stage, &DEBIAN)?;
-        let doc = stage.join("usr/share/doc/viareto");
-        put(
-            &doc.join("copyright"),
-            self.own("copyright")?.as_bytes(),
-            false,
-        )?;
+    fn deb(&self, part: Part) -> Result<PathBuf> {
+        let name = part.name();
+        let stage = self.work.join("deb").join(name);
+        self.install(&stage, &DEBIAN, part)?;
+        let doc = stage.join(DEBIAN.notices).join(name);
+        let copyright = self
+            .own("copyright")?
+            .replace("/doc/viareto/", &format!("/doc/{name}/"));
+        put(&doc.join("copyright"), copyright.as_bytes(), false)?;
         let version = self.build.package_version();
         let news = format!(
-            "viareto ({version}) unstable; urgency=medium\n\n  * See {HOME}/commits/{}\n\n \
+            "{name} ({version}) unstable; urgency=medium\n\n  * See {HOME}/commits/{}\n\n \
              -- {MAINTAINER}  {}\n",
             self.build.commit, self.build.time.mail
         );
@@ -196,11 +385,11 @@ impl Maker<'_> {
         fs::create_dir_all(source.join("debian"))?;
         fs::write(
             source.join("debian/control"),
-            "Source: viareto\n\nPackage: viareto\nArchitecture: any\n",
+            format!("Source: viareto\n\nPackage: {name}\nArchitecture: any\n"),
         )?;
         let mut libraries = Command::new("dpkg-shlibdeps");
         libraries.current_dir(&source).arg("-O");
-        for program in PROGRAMS {
+        for program in part.programs() {
             libraries.arg(stage.join("usr/bin").join(program));
         }
         let libraries = read(&mut libraries)?;
@@ -224,13 +413,13 @@ impl Maker<'_> {
             sums.push('\n');
         }
         let control = format!(
-            "Package: viareto\nVersion: {version}\nArchitecture: {architecture}\n\
+            "Package: {name}\nVersion: {version}\nArchitecture: {architecture}\n\
              Maintainer: {MAINTAINER}\nInstalled-Size: {size}\n\
-             Depends: {}, {libraries}\nRecommends: xdg-utils\n\
+             {}\n\
              Section: web\nPriority: optional\nHomepage: {HOME}\n\
              Description: {}\n{}",
-            NEEDED.join(", "),
-            lower(SUMMARY),
+            part.debian(&version, libraries),
+            lower(part.summary()),
             wrapped(" ", " .\n"),
         );
         put(&stage.join("DEBIAN/control"), control.as_bytes(), false)?;
@@ -239,7 +428,7 @@ impl Maker<'_> {
         open_folders(&stage)?;
         let package = self
             .folder
-            .join(format!("viareto_{version}_{architecture}.deb"));
+            .join(format!("{name}_{version}_{architecture}.deb"));
         run(
             self.root,
             Command::new("dpkg-deb")
@@ -253,13 +442,14 @@ impl Maker<'_> {
 
     /// <https://rpm.org/docs/latest/manual/spec.html>. `rpmbuild` finds the
     /// libraries itself, by their names in the programs.
-    fn rpm(&self) -> Result<PathBuf> {
-        let stage = self.work.join("rpm");
-        self.install(&stage, &FEDORA)?;
+    fn rpm(&self, part: Part) -> Result<PathBuf> {
+        let name = part.name();
+        let stage = self.work.join("rpm").join(name);
+        self.install(&stage, &FEDORA, part)?;
         open_folders(&stage)?;
         let architecture = self.build.target.split('-').next().unwrap_or_default();
         let version = self.build.package_version();
-        let needed: String = NEEDED.map(|name| format!("Requires: {name}\n")).concat();
+        let needed = part.rpm(&version);
         let files: String = files(&stage)?
             .iter()
             .map(|file| {
@@ -271,31 +461,35 @@ impl Maker<'_> {
                 format!("{kind}/{file}\n")
             })
             .collect();
-        // rpm leaves a folder that no package has. Those for the share menu
-        // come with KDE, and it may not be there.
-        let menu = Path::new(SHARE_MENU).join(ID).join("contents/code");
-        let menu = menu
-            .ancestors()
-            .take_while(|folder| *folder != Path::new("usr/share"))
-            .map(|folder| folder.to_string_lossy());
-        let folders: String = [FEDORA.notices, "usr/share/doc/viareto"]
-            .map(Into::into)
-            .into_iter()
-            .chain(menu)
-            .map(|folder| format!("%dir /{folder}\n"))
-            .collect();
+        let mut folders = [
+            format!("%dir /{}/{}\n", FEDORA.notices, name),
+            format!("%dir /{}/{}/licenses\n", FEDORA.notices, name),
+            format!("%dir /usr/share/doc/{name}\n"),
+        ]
+        .concat();
+        if part == Part::Common {
+            // The share menu folders normally come with KDE, which
+            // need not be installed on a GTK desktop.
+            let menu = Path::new(SHARE_MENU).join(ID).join("contents/code");
+            for folder in menu
+                .ancestors()
+                .take_while(|p| *p != Path::new("usr/share"))
+            {
+                folders.push_str(&format!("%dir /{}\n", folder.display()));
+            }
+        }
+        let summary = part.summary();
         let spec = format!(
-            "Name: viareto\nVersion: {version}\nRelease: 1\nSummary: {SUMMARY}\n\
+            "Name: {name}\nVersion: {version}\nRelease: 1\nSummary: {summary}\n\
              License: {}\nURL: {HOME}\nBugURL: {HOME}/issues\nVendor: Stokaro\n\
-             {needed}Requires: {DRAWING}\nRecommends: xdg-utils\n\n\
+             {needed}\n\
              %description\n{}\n\
              %install\ncp -a {}/. %{{buildroot}}/\n\n\
-             %files\n{folders}%dir /{}/licenses\n{files}\n\
+             %files\n{folders}{files}\n\
              %changelog\n* {} {MAINTAINER} - {version}-1\n- See {HOME}/commits/{}\n",
             licenses(self.root, &self.build.target)?,
             wrapped("", "\n"),
             stage.display(),
-            FEDORA.notices,
             self.build.time.rpm,
             self.build.commit,
         );
@@ -326,7 +520,7 @@ impl Maker<'_> {
         run(self.root, command.arg(&file))?;
         let package = self
             .folder
-            .join(format!("viareto-{version}-1.{architecture}.rpm"));
+            .join(format!("{name}-{version}-1.{architecture}.rpm"));
         if !package.is_file() {
             return Err(format!("rpmbuild made no {}", package.display()).into());
         }
@@ -335,24 +529,31 @@ impl Maker<'_> {
 
     /// The programs and the notices. Viareto writes the files for the desktop
     /// itself when it becomes the default browser.
-    fn archive(&self) -> Result<PathBuf> {
+    fn archive(&self, shell: Part) -> Result<PathBuf> {
         // The folder has this name too, and `xdg-open` finds no program whose
         // path has a character that needs quotes, such as "~".
+        let prefix = if shell == Part::Gtk {
+            "viareto"
+        } else {
+            shell.name()
+        };
         let name = format!(
-            "viareto-{}-{}",
+            "{prefix}-{}-{}",
             self.build.file_version(),
             self.build.target
         );
         let stage = self.work.join("archive");
         let folder = stage.join(&name);
-        for program in PROGRAMS {
+        for program in PROGRAMS.into_iter().chain([shell.name()]) {
             let from = fs::read(self.programs.join(program))?;
             put(&folder.join(program), &from, true)?;
         }
         notices(self.root, &folder, belongs)?;
         put(
             &folder.join("INSTALL.txt"),
-            self.own("INSTALL.txt")?.as_bytes(),
+            self.own("INSTALL.txt")?
+                .replace("SHELLNAME", shell.name())
+                .as_bytes(),
             false,
         )?;
         put(
@@ -473,6 +674,51 @@ mod tests {
             let name = link.split(')').next().unwrap();
             assert!(belongs(name) || name == "README.md", "{name}");
         }
+    }
+
+    #[test]
+    fn only_the_three_qt_libraries_get_an_alternative() {
+        let control = qt_libraries(
+            "libc6 (>= 2.39), libqt6core6t64 (>= 6.4), libqt6gui6t64 (>= 6.4), libqt6network6t64 (>= 6.1), libqt6widgets6t64, libqt6quick6",
+        );
+        assert_eq!(
+            control,
+            "libc6 (>= 2.39), libqt6core6t64 (>= 6.4), libqt6gui6 (>= 6.4) | libqt6gui6t64 (>= 6.4), libqt6network6 (>= 6.1) | libqt6network6t64 (>= 6.1), libqt6widgets6 | libqt6widgets6t64, libqt6quick6"
+        );
+        assert_eq!(qt_libraries("libqt6gui6 (>= 6.8)"), "libqt6gui6 (>= 6.8)");
+    }
+
+    #[test]
+    fn the_public_package_needs_a_matching_shell() {
+        let version = "1.2.3~dev+4";
+        let deb = Part::Common.debian(version, "libc6");
+        let rpm = Part::Common.rpm(version);
+        assert!(deb.contains("viareto-gtk (= 1.2.3~dev+4) | viareto-plasma (= 1.2.3~dev+4)"));
+        assert!(
+            rpm.contains(
+                "Requires: (viareto-gtk = 1.2.3~dev+4-1 or viareto-plasma = 1.2.3~dev+4-1)"
+            )
+        );
+        for part in [Part::Gtk, Part::Plasma] {
+            for op in ["<", ">"] {
+                let name = part.name();
+                assert!(deb.contains(&format!("{name} ({op}{op} {version})")));
+                assert!(rpm.contains(&format!("Conflicts: {name} {op} {version}-1")));
+            }
+            assert_eq!(part.programs(), [part.name()]);
+        }
+        assert!(!Part::Gtk.debian(version, "libc6").contains("qml"));
+        assert!(
+            Part::Plasma
+                .debian(version, "libc6")
+                .contains("qml6-module-org-kde-kwindowsystem")
+        );
+        assert!(!Part::Gtk.rpm(version).contains("kf6"));
+        assert!(
+            Part::Plasma
+                .rpm(version)
+                .contains("layer-shell-qt6-imports")
+        );
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! machine.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 
@@ -14,8 +14,6 @@ use crate::bundle::OLDEST;
 use crate::container::{self, Container, has_failed, said};
 use crate::{Options, Result};
 
-/// The ends of the names of the packages for Linux.
-const LINUX: [&str; 3] = [".deb", ".rpm", ".tar.gz"];
 /// The same for Windows.
 const WINDOWS: [&str; 2] = [".msi", ".zip"];
 
@@ -23,17 +21,44 @@ const WINDOWS: [&str; 2] = [".msi", ".zip"];
 /// browsers got, and the settings, the history and the messages of Viareto.
 const KEPT: &str = "kept";
 
-/// The images, the end of the name of the package for each, and the session
-/// that links are opened in.
-const SYSTEMS: [(&str, &str, &str); 8] = [
-    ("debian:13", ".deb", "x11"),
-    ("ubuntu:24.04", ".deb", "x11"),
-    ("ubuntu:26.04", ".deb", "x11"),
-    ("fedora:45", ".rpm", "x11"),
-    ("opensuse/tumbleweed", ".rpm", "x11"),
-    ("ubuntu:24.04", ".tar.gz", "x11"),
-    ("fedora:45", ".rpm", "gnome"),
-    ("ubuntu:26.04", ".deb", "plasma"),
+/// Check both desktop toolkits independently before installing a
+/// desktop. On an actual Plasma session install both to test selection.
+#[derive(Clone, Copy)]
+struct Install {
+    image: &'static str,
+    end: &'static str,
+    session: &'static str,
+    shells: &'static str,
+}
+
+const fn install(
+    image: &'static str,
+    end: &'static str,
+    session: &'static str,
+    shells: &'static str,
+) -> Install {
+    Install {
+        image,
+        end,
+        session,
+        shells,
+    }
+}
+
+const SYSTEMS: &[Install] = &[
+    install("debian:13", ".deb", "x11", "gtk"),
+    install("ubuntu:24.04", ".deb", "x11", "gtk"),
+    install("ubuntu:26.04", ".deb", "x11", "gtk"),
+    install("fedora:45", ".rpm", "x11", "gtk"),
+    install("opensuse/tumbleweed", ".rpm", "x11", "gtk"),
+    install("ubuntu:24.04", ".tar.gz", "x11", "gtk"),
+    install("debian:13", ".deb", "x11", "plasma"),
+    install("ubuntu:26.04", ".deb", "x11", "plasma"),
+    install("fedora:45", ".rpm", "x11", "plasma"),
+    install("opensuse/tumbleweed", ".rpm", "x11", "plasma"),
+    install("ubuntu:26.04", ".tar.gz", "x11", "plasma"),
+    install("fedora:45", ".rpm", "gnome", "gtk"),
+    install("ubuntu:26.04", ".deb", "plasma", "both"),
 ];
 
 /// A rule for a second browser, and one for a browser that is not there.
@@ -59,12 +84,19 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     if kept.exists() {
         fs::remove_dir_all(&kept)?;
     }
-    let (reports, ends) = if target == macos::TARGET {
-        (vec![on_this_mac(&folder)?], &[".dmg"][..])
+    let (reports, packages) = if target == macos::TARGET {
+        (vec![on_this_mac(&folder)?], vec![find(&folder, ".dmg")?])
     } else if target.contains("-windows-") {
-        (vec![on_this_pc(root, &folder, &target)?], &WINDOWS[..])
+        (
+            vec![on_this_pc(root, &folder, &target)?],
+            WINDOWS
+                .map(|end| find(&folder, end))
+                .into_iter()
+                .collect::<Result<Vec<_>>>()?,
+        )
     } else {
-        (in_containers(&folder, &target)?, &LINUX[..])
+        let files = linux_files(&folder)?;
+        (in_containers(&folder, &target, &files)?, files)
     };
 
     let mut results = Vec::new();
@@ -76,8 +108,7 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
         results.push(result);
     }
     let mut files = Vec::new();
-    for end in ends {
-        let package = find(&folder, end)?;
+    for package in packages {
         files.push(json!({ "name": name_of(&package)?, "sha256": hash(&package)? }));
     }
     let evidence = json!({ "target": target, "packages": files, "systems": results });
@@ -171,31 +202,83 @@ fn on_this_mac(folder: &Path) -> Result<Report> {
     this_machine(&package, said(&output?), &kept)
 }
 
-fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
-    let platform = container::platform(target)?;
-    let mut packages = Vec::new();
-    for (image, end, session) in SYSTEMS {
-        packages.push((image, session, find(folder, end)?));
+/// The two archives each contain their own copy of the public
+/// programs. A native install needs the common package as well.
+fn components(end: &str, shells: &str) -> &'static [&'static str] {
+    match (end, shells) {
+        (".tar.gz", "gtk") => &["viareto"],
+        (".tar.gz", "plasma") => &["viareto-plasma"],
+        (".tar.gz", "both") => &["viareto", "viareto-plasma"],
+        (_, "gtk") => &["viareto", "viareto-gtk"],
+        (_, "plasma") => &["viareto", "viareto-plasma"],
+        (_, "both") => &["viareto", "viareto-gtk", "viareto-plasma"],
+        _ => unreachable!(),
     }
+}
+
+fn linux_files(folder: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for end in [".deb", ".rpm", ".tar.gz"] {
+        let separator = if end == ".deb" { '_' } else { '-' };
+        let mut versions = Vec::new();
+        for name in components(end, "both") {
+            let prefix = format!("{name}{separator}");
+            let package = super::find_version(folder, &prefix, end)?;
+            versions.push(name_of(&package)?[prefix.len()..].to_owned());
+            files.push(package);
+        }
+        if versions.iter().any(|name| name != &versions[0]) {
+            return Err(format!("different builds of the {end} packages").into());
+        }
+    }
+    Ok(files)
+}
+
+impl Install {
+    fn packages(self, files: &[PathBuf]) -> Result<Vec<&Path>> {
+        let mut packages = Vec::new();
+        for name in components(self.end, self.shells) {
+            let separator = if self.end == ".deb" { '_' } else { '-' };
+            let prefix = format!("{name}{separator}");
+            let file = files.iter().find(|file| {
+                name_of(file).is_ok_and(|name| super::matches_file(&name, &prefix, self.end))
+            });
+            packages.push(
+                file.ok_or_else(|| format!("no {name} package for {}", self.image))?
+                    .as_path(),
+            );
+        }
+        Ok(packages)
+    }
+}
+
+fn in_containers(folder: &Path, target: &str, files: &[PathBuf]) -> Result<Vec<Report>> {
+    let platform = container::platform(target)?;
     let checks = folder.join("checks");
     fs::create_dir_all(&checks)?;
+    fs::write(checks.join("plasma.txt"), super::linux::plasma_libraries())?;
     for (name, text) in FILES.into_iter().chain(container::DESKTOP) {
         fs::write(checks.join(name), text)?;
     }
-    let runs: Vec<_> = packages
-        .into_iter()
-        .map(|(image, session, package)| {
-            let checks = checks.clone();
-            let kept = folder.join(KEPT);
-            thread::spawn(move || {
-                let report = inside(image, session, platform, &checks, &package, &kept);
-                report.map_err(|error| error.to_string())
-            })
-        })
-        .collect();
+    let kept = folder.join(KEPT);
     let mut reports = Vec::new();
-    for run in runs {
-        reports.push(run.join().map_err(|_| "a check ended early")??);
+    // Bound the number of simultaneous installs on hosted runners.
+    for group in SYSTEMS.chunks(5) {
+        thread::scope(|scope| -> Result<()> {
+            let runs: Vec<_> = group
+                .iter()
+                .map(|test| {
+                    scope.spawn(|| {
+                        inside(*test, platform, &checks, files, &kept)
+                            .map_err(|error| error.to_string())
+                    })
+                })
+                .collect();
+            for run in runs {
+                reports.push(run.join().map_err(|_| "a check ended early")??);
+            }
+            Ok(())
+        })?;
     }
     fs::remove_dir_all(&checks)?;
     Ok(reports)
@@ -203,30 +286,48 @@ fn in_containers(folder: &Path, target: &str) -> Result<Vec<Report>> {
 
 /// Runs the checks in a container of their own.
 fn inside(
-    image: &'static str,
-    session: &str,
+    test: Install,
     platform: &str,
     checks: &Path,
-    package: &Path,
+    files: &[PathBuf],
     kept: &Path,
 ) -> Result<Report> {
-    let name = name_of(package)?;
-    let place = format!("/checks/{name}");
-    let version = env!("CARGO_PKG_VERSION");
-    let command = ["/checks/verify.sh", &place, version, session];
+    let Install {
+        image,
+        end,
+        session,
+        shells,
+    } = test;
+    let packages = test.packages(files)?;
+    let names = packages
+        .iter()
+        .map(|p| name_of(p))
+        .collect::<Result<Vec<_>>>()?;
+    let paths = names
+        .iter()
+        .map(|name| format!("/checks/{name}"))
+        .collect::<Vec<_>>();
+    let mut command = vec![
+        "/checks/verify.sh",
+        env!("CARGO_PKG_VERSION"),
+        session,
+        shells,
+    ];
+    command.extend(paths.iter().map(String::as_str));
     let container = Container::new(image, platform, &command)?;
     container.put(checks, "/checks")?;
-    container.put(package, &place)?;
+    for (package, path) in packages.iter().zip(&paths) {
+        container.put(package, path)?;
+    }
     let text = container.run()?;
     if has_failed(&text) {
-        let end = package.extension().unwrap_or_default().display();
         fs::create_dir_all(kept)?;
         let image = image.replace(['/', ':'], "-");
-        container.keep(&kept.join(format!("{image}-{session}-{end}")))?;
+        container.keep(&kept.join(format!("{image}-{session}-{shells}{end}")))?;
     }
     Ok(Report {
         place: image,
-        package: name,
+        package: names.join(" + "),
         text,
     })
 }
@@ -270,6 +371,64 @@ mod tests {
         assert_eq!(value["passed"], json!(["install"]));
         assert_eq!(value["failed"], json!(["remove"]));
         assert_eq!(report("")["failed"], json!(["the checks said nothing"]));
+    }
+
+    fn write_package(folder: &Path, name: &str) -> PathBuf {
+        let package = folder.join(name);
+        fs::write(&package, name).unwrap();
+        let sum = format!("{}  {name}\n", hash(&package).unwrap());
+        fs::write(folder.join(format!("{name}.sha256")), sum).unwrap();
+        package
+    }
+
+    #[test]
+    fn every_linux_download_is_used_and_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path();
+        for name in [
+            "viareto_1_arm64.deb",
+            "viareto-gtk_1_arm64.deb",
+            "viareto-plasma_1_arm64.deb",
+            "viareto-1-1.aarch64.rpm",
+            "viareto-gtk-1-1.aarch64.rpm",
+            "viareto-plasma-1-1.aarch64.rpm",
+            "viareto-1-target.tar.gz",
+        ] {
+            write_package(folder, name);
+        }
+        assert!(linux_files(folder).is_err());
+        let archive = write_package(folder, "viareto-plasma-1-target.tar.gz");
+        let files = linux_files(folder).unwrap();
+        assert_eq!(files.len(), 8);
+        let mut used = std::collections::BTreeSet::new();
+        for install in SYSTEMS {
+            let packages = install.packages(&files).unwrap();
+            let count = if install.end == ".tar.gz" {
+                1
+            } else if install.shells == "both" {
+                3
+            } else {
+                2
+            };
+            assert_eq!(packages.len(), count);
+            for package in packages {
+                let name = name_of(package).unwrap();
+                assert!(name.ends_with(install.end));
+                if install.shells == "gtk" {
+                    assert!(!name.contains("plasma"));
+                }
+                if install.shells == "plasma" {
+                    assert!(!name.contains("gtk"));
+                }
+                used.insert(package);
+            }
+        }
+        assert_eq!(used.len(), files.len());
+        fs::write(&archive, "changed").unwrap();
+        assert!(linux_files(folder).is_err());
+        fs::remove_file(archive).unwrap();
+        write_package(folder, "viareto-plasma-2-target.tar.gz");
+        assert!(linux_files(folder).is_err());
     }
 
     #[test]

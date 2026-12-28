@@ -21,7 +21,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
-| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The desktop program can be built with this shell alone. The packages still use GTK |
+| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The Plasma package uses this shell alone |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
 | `apps/viareto-launcher` | `viareto-launcher` | MIT | The public command on Linux. Starts an installed shell without loading a toolkit |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
@@ -231,7 +231,7 @@ The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761
 
 ## Native presentation boundary
 
-On Linux a [launcher](../apps/viareto-launcher) can occupy the public path `viareto`. It asks [the system layer](../crates/system/src/linux/shell.rs) to choose between two programs in the same directory. It does this before reading settings, taking the session bus name or handling any links. The launcher replaces itself in the calling process. Only a failure to start the first program allows an attempt with the second. Once a program starts, it owns all the arguments, including any links. The launcher never sees its exit status.
+In the [Linux packages](decisions/linux-packages.md) a [launcher](../apps/viareto-launcher) occupies the public path `viareto`. It asks [the system layer](../crates/system/src/linux/shell.rs) to choose between two programs in the same directory. It does this before reading settings, taking the session bus name or handling any links. The launcher replaces itself in the calling process. Only a failure to start the first program allows an attempt with the second. Once a program starts, it owns all the arguments, including any links. The launcher never sees its exit status.
 
 The two programs use the public path for desktop registration, session bus activation, starting at login, browser integration and the share action. This lets the next login choose again. A restart to use a display and the Qt display check stay with the running build. A development build can still run by itself.
 

@@ -14,8 +14,9 @@ log=/tmp/links.log
 id=com.stokaro.viareto
 data=$HOME/.local/share
 kind=$2
-cli=viareto-cli
-[ "$kind" = package ] || cli=$3/viareto-cli
+bin=/usr/bin
+[ "$kind" = package ] || bin=$3
+cli=$bin/viareto-cli
 
 say() {
     if [ "$1" = 0 ]; then echo "ok $2"; else
@@ -37,6 +38,10 @@ arrived() {
 open_link() { timeout 40 xdg-open "$1"; }
 about() { echo "$(cat /tmp/said) $(cat "$log" 2>&1) $(pgrep -a viareto)"; }
 
+if [ "$EXPECT_SHELL" = plasma ]; then
+    output=$(timeout 15 "$bin/viareto" --check-plasma-display 2>&1)
+    say $? "the Plasma display and QML are available" "$output"
+fi
 mkdir -p "$HOME/.config/viareto" "$KEEP"
 sed 's/@SECOND@/second-browser/; s/@GONE@/gone-browser/' "$here/settings.json" >"$HOME/.config/viareto/settings.json"
 for scheme in http https; do
@@ -63,6 +68,13 @@ say $? "a link opens in the primary browser" "$(about)"
 output=$(pgrep -a viareto)
 [ "$(printf '%s\n' "$output" | grep -c -- --dbus-service)" = 1 ]
 say $? "the bus has started it" "$output"
+pid=$(pgrep viareto)
+program=$(readlink "/proc/$pid/exe")
+if [ "$program" = "$bin/viareto-$EXPECT_SHELL" ]; then
+    say 0 "the desktop started $EXPECT_SHELL" ""
+else
+    say 1 "the desktop started $EXPECT_SHELL" "$program $output"
+fi
 gio open https://a.example/second >/tmp/said 2>&1
 arrived first https://a.example/second
 say $? "the next link goes to the same program" "$(about)"
@@ -82,7 +94,9 @@ say $? "without its browser, a link opens in the primary one" "$(about)"
 sleep 1
 [ "$(wc -l <"$log")" = 7 ] && [ "$(pgrep -c viareto)" = 1 ]
 say $? "one application, and no link twice" "$(about)"
-pkill -x viareto
+if [ "$program" = "$bin/viareto-$EXPECT_SHELL" ]; then
+    kill -TERM "$pid"
+fi
 sleep 1
 
 # In the session without a desktop, verify.sh removes the package and nothing
