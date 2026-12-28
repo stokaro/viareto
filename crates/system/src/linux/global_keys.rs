@@ -12,6 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use viareto_core::ports::{Assigned, DesktopKeys, KeyNews, PortError};
+use viareto_core::say;
 use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::{Message, Type};
@@ -96,7 +97,7 @@ impl DesktopKeys for Desk {
         let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         let session = session
             .as_ref()
-            .ok_or_else(|| PortError::new("there are no keys yet"))?;
+            .ok_or_else(|| PortError::new(say!("linux-no-keys")))?;
         let token = token.map(|token| ("activation_token", Value::from(token)));
         let options: HashMap<_, _> = token.into_iter().collect();
         let arguments = (session, "", options);
@@ -120,7 +121,7 @@ impl Desk {
             .get("session_handle")
             .and_then(|handle| <&str>::try_from(handle).ok())
             .and_then(|handle| OwnedObjectPath::try_from(handle).ok())
-            .ok_or_else(|| PortError::new("the desktop did not open a session"))
+            .ok_or_else(|| PortError::new(say!("linux-no-session")))
     }
 
     /// What the desktop knows in this session. A desktop that does not say it
@@ -162,7 +163,7 @@ impl Desk {
             .and_then(|reply| reply.body().deserialize::<OwnedValue>())
             .ok()
             .and_then(|version| u32::try_from(version).ok())
-            .ok_or_else(|| PortError::new("the desktop has no way to assign them"))?;
+            .ok_or_else(|| PortError::new(say!("linux-cannot-assign")))?;
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .interface(INTERFACE)
@@ -218,7 +219,10 @@ impl Desk {
 }
 
 fn failed(error: &zbus::Error) -> PortError {
-    PortError::new(format!("the desktop's portal failed: {error}"))
+    PortError::new(viareto_core::say!(
+        "linux-portal-error",
+        why = error.to_string()
+    ))
 }
 
 fn read(signal: &Message) -> Option<KeyNews> {

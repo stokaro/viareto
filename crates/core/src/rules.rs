@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::link::Link;
 use crate::target::{AppId, Extra, Launch, OpenOptions, Target};
+use crate::{say, word};
 
 use matching::Pattern;
 pub use matching::{Hit, Miss, Rules, Subject};
@@ -496,7 +497,7 @@ pub fn duplicate(rules: &mut Vec<Rule>, id: &str) -> Option<String> {
     let mut copy = rules[at].clone();
     copy.id = fresh_id(rules);
     copy.managed = false;
-    copy.name = format!("{} copy", copy.name);
+    copy.name = say!("rule-copy", name = copy.name);
     let id = copy.id.clone();
     rules.insert(at + 1, copy);
     Some(id)
@@ -675,42 +676,35 @@ impl RuleProblem {
 impl fmt::Display for RuleProblem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RuleProblem::NoName => formatter.write_str("the rule has no name"),
-            RuleProblem::NoCondition => {
-                formatter.write_str("the rule has no condition: add a matcher or a source app")
-            }
+            RuleProblem::NoName => formatter.write_str(word!("rule-no-name")),
+            RuleProblem::NoCondition => formatter.write_str(word!("rule-no-condition")),
             RuleProblem::NoValue { matcher } => {
-                write!(formatter, "matcher {} has no value", matcher + 1)
+                formatter.write_str(&say!("rule-no-value", matcher = matcher + 1))
             }
             RuleProblem::BadValue {
                 matcher,
                 value,
                 why,
-            } => write!(
-                formatter,
-                "matcher {}, value {}: {why}",
-                matcher + 1,
-                value + 1
-            ),
-            RuleProblem::UnknownMatcher { matcher, kind } => write!(
-                formatter,
-                "matcher {} has the type {kind:?}, which this version does not know",
-                matcher + 1
-            ),
-            RuleProblem::UnknownJoin(join) => write!(
-                formatter,
-                "the conditions are joined by {join:?}, which this version does not know"
-            ),
-            RuleProblem::InException(problem) => write!(formatter, "in the exceptions, {problem}"),
-            RuleProblem::UnknownTarget => {
-                formatter.write_str("this version does not know the rule's destination")
+            } => formatter.write_str(&say!(
+                "rule-bad-value",
+                matcher = matcher + 1,
+                value = value + 1,
+                why = why
+            )),
+            RuleProblem::UnknownMatcher { matcher, kind } => formatter.write_str(&say!(
+                "rule-unknown-matcher",
+                matcher = matcher + 1,
+                kind = format!("{kind:?}")
+            )),
+            RuleProblem::UnknownJoin(join) => {
+                formatter.write_str(&say!("rule-unknown-join", join = format!("{join:?}")))
             }
-            RuleProblem::NoTarget => {
-                formatter.write_str("the rule has no destination on this system yet")
+            RuleProblem::InException(problem) => {
+                formatter.write_str(&say!("rule-exception", problem = problem.to_string()))
             }
-            RuleProblem::NoAutomation => {
-                formatter.write_str("the rule does not say which automation it runs")
-            }
+            RuleProblem::UnknownTarget => formatter.write_str(word!("rule-unknown-target")),
+            RuleProblem::NoTarget => formatter.write_str(word!("rule-missing-target")),
+            RuleProblem::NoAutomation => formatter.write_str(word!("rule-no-automation")),
         }
     }
 }

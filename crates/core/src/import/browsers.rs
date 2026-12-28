@@ -6,13 +6,14 @@ use super::{Draft, Here, Primary, Tool, pattern, take_primary};
 use crate::feature::Platform;
 use crate::rules::SourceMatch;
 use crate::rules::file::{Import, Refused};
+use crate::say;
 use crate::settings::Shown;
 use crate::target::{AppId, Extra, Launch, Target};
 
 pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
     let names = ["rules", "default_profile", "profile_order", "hidden_apps"];
     if !names.iter().any(|name| config.get(name).is_some()) {
-        return Err("these are no settings of Browsers".to_owned());
+        return Err(say!("read-browsers-settings"));
     }
     let mut import = Import {
         platform: platform(config),
@@ -23,7 +24,7 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
         None | Some(Ok(None)) => {
             import.primary = Some(Primary {
                 target: Target::Prompt,
-                name: "the picker".to_owned(),
+                name: say!("place-picker"),
             });
         }
         Some(Ok(Some(wanted))) => {
@@ -32,7 +33,7 @@ pub fn read(config: &Item, here: Here<'_>) -> Result<Import, String> {
         Some(Err(why)) => take_primary(&mut import, Err(why), Tool::Browsers),
     }
     for (index, rule) in config.list_of("rules").iter().enumerate() {
-        let place = format!("Rule {}", index + 1);
+        let place = say!("file-rule-number", number = index + 1);
         let wanted = match rule.get("opener").map_or(Ok(None), opener) {
             Ok(wanted) => wanted,
             Err(why) => {
@@ -129,7 +130,7 @@ fn place(id: &str) -> Result<Wanted, String> {
     let mut parts = id.split('#');
     let mut wanted = Wanted::new(parts.next().unwrap_or_default());
     if wanted.browser.is_empty() {
-        return Err("it names no browser".to_owned());
+        return Err(say!("read-no-browser"));
     }
     wanted.profile = parts
         .next()

@@ -21,6 +21,7 @@ use crate::target::{
     Workspaces,
 };
 use crate::trial::{Receipt, Trial};
+use crate::{say, word};
 
 #[cfg(any(test, feature = "fakes"))]
 pub mod fake;
@@ -107,14 +108,14 @@ pub trait Catalog {
     /// read the data of the browsers. See
     /// [`ProfilesUnknown::NotPermitted`](crate::target::ProfilesUnknown).
     fn open_permissions(&self) -> Result<(), PortError> {
-        Err(PortError::new("this system has no settings for that"))
+        Err(PortError::new(word!("port-no-settings")))
     }
 
     /// The user wants the profiles that a browser shows only in its menu. The
     /// system may ask for a permission then, and nobody tells the answer. See
     /// [`ProfilesUnknown::MenuUnused`](crate::target::ProfilesUnknown).
     fn use_menus(&self) -> Result<(), PortError> {
-        Err(PortError::new("no browser here has its profiles in a menu"))
+        Err(PortError::new(word!("port-no-menu")))
     }
 
     /// Looks into the menus of the browsers that run, if the user wants that.
@@ -167,14 +168,18 @@ impl Place {
                 let profile = browser
                     .profile(id)
                     .map_or(id.as_str(), |profile| profile.name.as_str());
-                format!("{} ({profile})", browser.name)
+                say!("name-profile", name = &browser.name, profile = profile)
             }
             Place::Browser { browser, .. } => browser.name.clone(),
-            Place::Private { browser } => format!("{} (private window)", browser.name),
+            Place::Private { browser } => say!("name-private", name = &browser.name),
             Place::App {
                 app,
                 workspace: Some(workspace),
-            } => format!("{} ({})", app.name, workspace.name),
+            } => say!(
+                "name-workspace",
+                name = &app.name,
+                workspace = &workspace.name
+            ),
             Place::App { app, .. } => app.name.clone(),
         }
     }
@@ -310,7 +315,7 @@ pub trait Automations {
     /// The automations that the user can choose from, by name. Unavailable
     /// where a program and its arguments are typed instead.
     fn list(&self) -> Availability<Vec<String>> {
-        Availability::unavailable("this system has no list of automations")
+        Availability::unavailable(word!("port-no-automations"))
     }
 }
 
@@ -319,7 +324,7 @@ pub struct NoAutomations;
 
 impl Automations for NoAutomations {
     fn run(&self, _: &AutomationTarget, _: &Context) -> Result<(), PortError> {
-        Err(PortError::new("this build cannot run automations"))
+        Err(PortError::new(word!("port-no-run")))
     }
 }
 
@@ -635,7 +640,7 @@ pub enum NetworkError {
 impl fmt::Display for NetworkError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NetworkError::TimedOut => formatter.write_str("the server did not answer in time"),
+            NetworkError::TimedOut => formatter.write_str(word!("port-timeout")),
             NetworkError::Failed(why) => formatter.write_str(why),
         }
     }
@@ -690,9 +695,11 @@ pub enum ScriptError {
 impl fmt::Display for ScriptError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ScriptError::TimedOut => formatter.write_str("the script ran too long and was stopped"),
-            ScriptError::Threw(message) => write!(formatter, "the script failed: {message}"),
-            ScriptError::Unavailable => formatter.write_str("this build cannot run scripts"),
+            ScriptError::TimedOut => formatter.write_str(word!("port-script-time")),
+            ScriptError::Threw(message) => {
+                formatter.write_str(&say!("port-script-threw", message = message))
+            }
+            ScriptError::Unavailable => formatter.write_str(word!("port-no-scripts")),
         }
     }
 }

@@ -466,7 +466,7 @@ fn every_mode_has_an_identity_of_its_own() {
     assert_eq!(
         names,
         [
-            (DEFAULT, DEFAULT_NAME),
+            (DEFAULT, "Default"),
             ("a", "A"),
             ("mode-1", "B"),
             ("mode-2", "C"),

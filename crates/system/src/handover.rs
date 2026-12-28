@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use viareto_core::held::{Ask, Reply};
 use viareto_core::ports::{Availability, PortError, Reach};
 use viareto_core::request::{Channel, Force, Key, Keys, Source};
+use viareto_core::say;
 
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -124,7 +125,7 @@ impl Click {
     /// Links that a command brings. Nobody held a key for them. A person who
     /// gave the command has a terminal, and a program reads what it says.
     pub fn from_command(links: Vec<String>, force: Force) -> Click {
-        let nobody = Source::Unknown("a command sent the link".to_owned());
+        let nobody = Source::Unknown(say!("handover-command"));
         Click {
             channel: Channel::CommandLine,
             force,
@@ -308,11 +309,9 @@ pub fn look(folder: &Path) -> Reach {
         Err(error) => match error.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => Reach::NotRunning,
             // Nothing else ends without an answer.
-            io::ErrorKind::UnexpectedEof => {
-                Reach::Silent("it is of another version than this program".to_owned())
-            }
+            io::ErrorKind::UnexpectedEof => Reach::Silent(say!("handover-version")),
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
-                Reach::Silent("it does not answer".to_owned())
+                Reach::Silent(say!("handover-silent"))
             }
             _ => Reach::Silent(error.to_string()),
         },
@@ -339,7 +338,7 @@ fn ask(stream: &UnixStream, message: &impl Serialize) -> io::Result<u32> {
     write(stream, &message)?;
     let answer = line(stream, 64)?;
     if answer == NO_WINDOWS {
-        return Err(io::Error::other("it runs without windows"));
+        return Err(io::Error::other(say!("handover-no-window")));
     }
     if answer == CLOSED {
         return Err(io::ErrorKind::NotFound.into());
@@ -347,7 +346,7 @@ fn ask(stream: &UnixStream, message: &impl Serialize) -> io::Result<u32> {
     answer
         .strip_prefix(READY)
         .and_then(|number| number.parse().ok())
-        .ok_or_else(|| io::Error::other("the running application did not answer"))
+        .ok_or_else(|| io::Error::other(say!("handover-no-answer")))
 }
 
 /// The system started this program for the click, so it may put a window in
@@ -390,7 +389,7 @@ pub struct Resident {
 impl Resident {
     /// Becomes the resident application, or returns `None` when there is one.
     pub fn start(folder: &Path) -> Result<Option<Resident>, PortError> {
-        let failed = |error: io::Error| PortError::new(format!("{}: {error}", folder.display()));
+        let failed = |error: io::Error| PortError::new(crate::explain(folder.display(), error));
         create_folder(folder)?;
         let lock = File::options()
             .create(true)
@@ -493,7 +492,9 @@ impl Resident {
                     });
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return PortError::new(format!("no more links arrive: {error}")),
+                Err(error) => {
+                    return PortError::new(say!("handover-stopped", error = error.to_string()));
+                }
             }
         }
     }
@@ -506,13 +507,13 @@ pub(crate) fn remove(folder: &Path) -> Result<Vec<String>, PortError> {
     let lock = match File::options().write(true).open(&path) {
         Ok(lock) => lock,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(PortError::new(format!("{}: {error}", path.display()))),
+        Err(error) => return Err(PortError::new(crate::explain(path.display(), error))),
     };
     match lock.try_lock() {
         Ok(()) => clear(folder),
         Err(TryLockError::WouldBlock) => Ok(Vec::new()),
         Err(TryLockError::Error(error)) => {
-            Err(PortError::new(format!("{}: {error}", path.display())))
+            Err(PortError::new(crate::explain(path.display(), error)))
         }
     }
 }
@@ -547,7 +548,7 @@ fn clear(folder: &Path) -> Result<Vec<String>, PortError> {
         match fs::remove_file(&path) {
             Ok(()) => removed.push(path.display().to_string()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(PortError::new(format!("{}: {error}", path.display()))),
+            Err(error) => return Err(PortError::new(crate::explain(path.display(), error))),
         }
     }
     let above = folder.parent();
@@ -583,7 +584,7 @@ fn message(text: &str) -> io::Result<Message> {
     | Message::Call(Call { version, .. })
     | Message::Question(Question { version, .. })) = &message;
     if *version != VERSION {
-        return Err(io::Error::other("a message of another version"));
+        return Err(io::Error::other(say!("handover-message")));
     }
     Ok(message)
 }
@@ -601,17 +602,17 @@ fn accept(
         if matches!(message, Message::Click(_)) {
             write(stream, &format!("{NO_WINDOWS}\n"))?;
         }
-        return Err(io::Error::other("nobody here can do that"));
+        return Err(io::Error::other(say!("handover-cannot")));
     }
     if is_closed.load(Ordering::SeqCst) {
         write(stream, &format!("{CLOSED}\n"))?;
-        return Err(io::Error::other("a click for the next one"));
+        return Err(io::Error::other(say!("handover-next")));
     }
     write(stream, &format!("{READY}{}\n", std::process::id()))?;
     if line(stream, 64)? == YOURS {
         Ok(message)
     } else {
-        Err(io::Error::other("the sender did not let go"))
+        Err(io::Error::other(say!("handover-stuck")))
     }
 }
 
@@ -638,7 +639,7 @@ pub(crate) fn folder_from(
     };
     variable(name)
         .map(|base| Path::new(&base).join(below))
-        .ok_or_else(|| PortError::new(format!("the environment variable {name} is not set")))
+        .ok_or_else(|| PortError::new(say!("system-missing-variable", name = name)))
 }
 
 /// Whether this is so in a moment. A program that another test starts now has a

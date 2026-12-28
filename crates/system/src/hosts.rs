@@ -69,9 +69,7 @@ impl Hosts {
         let path = browser.path.to_string_lossy();
         for (part, name) in [("/flatpak/", "Flatpak"), ("/snapd/", "Snap")] {
             if cfg!(target_os = "linux") && path.contains(part) {
-                return Err(format!(
-                    "it comes from {name} and cannot start a program outside of it"
-                ));
+                return Err(viareto_core::say!("host-sandbox", name = name));
             }
         }
         if cfg!(windows) {
@@ -90,10 +88,10 @@ impl Hosts {
                 self.home.join(".mozilla/native-messaging-hosts").join(file)
             });
         }
-        let platform = crate::host().ok_or("this system is not supported")?;
+        let platform = crate::host().ok_or(viareto_core::word!("system-unsupported"))?;
         let known = browsers::known(&browser.id, &browser.path, platform);
         let folder = known.and_then(|known| known.data(platform).first());
-        let folder = folder.ok_or("Viareto does not know where it keeps its data")?;
+        let folder = folder.ok_or(viareto_core::word!("host-no-folder"))?;
         let base = if cfg!(target_os = "macos") {
             support
         } else {
@@ -105,7 +103,7 @@ impl Hosts {
     fn write(&self, browser: &Browser) -> Result<(), String> {
         let place = self.place(browser)?;
         let content = manifest(browser.family, &self.program);
-        let failed = |error: io::Error| format!("{}: {error}", place.display());
+        let failed = |error: io::Error| crate::explain(place.display(), error);
         if fs::read(&place).ok().as_ref() != Some(&content) {
             if let Some(folder) = place.parent() {
                 fs::create_dir_all(folder).map_err(failed)?;
@@ -171,7 +169,10 @@ impl PageHosts for Hosts {
             let place = self.place(browser)?;
             let content = fs::read(&place).ok();
             if content != Some(manifest(browser.family, &self.program)) {
-                return Err(format!("{} is not there or not right", place.display()));
+                return Err(viareto_core::say!(
+                    "host-missing",
+                    path = place.display().to_string()
+                ));
             }
             if self.is_trial {
                 return Ok(());
@@ -195,7 +196,7 @@ impl PageHosts for Hosts {
                 Ok(()) => removed.push(path.display().to_string()),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => {
-                    return Err(PortError::new(format!("{}: {error}", path.display())));
+                    return Err(PortError::new(crate::explain(path.display(), error)));
                 }
             }
             // Only an empty folder goes, and the browser makes its own again.
@@ -258,7 +259,7 @@ mod registry {
             CURRENT_USER
                 .create(&key)
                 .and_then(|key| key.set_string("", file.display().to_string()))
-                .map_err(|error| format!("{key}: {}", error.message()))?;
+                .map_err(|error| crate::explain(key, error.message()))?;
         }
         Ok(())
     }
@@ -267,7 +268,7 @@ mod registry {
         for key in keys(family) {
             let value = CURRENT_USER.open(&key).and_then(|key| key.get_string(""));
             if value.ok().as_deref() != Some(file.display().to_string().as_str()) {
-                return Err(format!("the registry has no {key}"));
+                return Err(viareto_core::say!("host-registry", key = key));
             }
         }
         Ok(())

@@ -17,9 +17,9 @@ fn read(roots: &[&Key], place: &str) -> Result<Map<String, Value>, PortError> {
     let mut policies = Map::new();
     for key in roots.iter().filter_map(|root| root.open(place).ok()) {
         let values = key.values();
-        let values = values.map_err(|error| PortError::new(format!("{place}: {error}")))?;
+        let values = values.map_err(|error| PortError::new(crate::explain(place, error)))?;
         for (name, value) in values {
-            let value = json(value).map_err(|why| PortError::new(format!("{name}: {why}")))?;
+            let value = json(value).map_err(|why| PortError::new(crate::explain(&name, why)))?;
             policies.entry(name).or_insert(value);
         }
     }
@@ -33,7 +33,7 @@ fn json(value: windows_registry::Value) -> Result<Value, String> {
         Type::String | Type::ExpandString => String::try_from(value).map(Value::from),
         Type::MultiString => Vec::<String>::try_from(value).map(|lines| lines.join("\n").into()),
         Type::U32 => u32::try_from(value).map(Value::from),
-        _ => return Err("it is neither a text nor a number".to_owned()),
+        _ => return Err(viareto_core::say!("win-policy-value")),
     };
     read.map_err(|error| error.to_string())
 }

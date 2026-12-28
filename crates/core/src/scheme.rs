@@ -18,6 +18,7 @@ use crate::ports::{Catalog, Place};
 use crate::request::{Channel, Force};
 use crate::settings::Settings;
 use crate::target::Target;
+use crate::{say, word};
 
 /// How many links one command opens at most.
 pub const MOST_LINKS: usize = 50;
@@ -97,57 +98,47 @@ impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::UnknownCommand(name) if name.is_empty() => {
-                formatter.write_str("it has no command")
+                formatter.write_str(word!("command-empty"))
             }
             Refusal::UnknownCommand(name) => {
-                write!(formatter, "there is no command \"{}\"", shown(name))
+                formatter.write_str(&say!("command-unknown", name = shown(name)))
             }
-            Refusal::UnknownParameter(name) => write!(
-                formatter,
-                "the command has no parameter \"{}\". A link inside it has to be percent-encoded",
-                shown(name)
-            ),
-            Refusal::Twice(name) => write!(formatter, "\"{name}\" is there twice"),
+            Refusal::UnknownParameter(name) => {
+                formatter.write_str(&say!("command-parameter", name = shown(name)))
+            }
+            Refusal::Twice(name) => formatter.write_str(&say!("command-twice", name = *name)),
             Refusal::NotYesOrNo { name, value } => {
-                write!(formatter, "\"{name}\" is 1 or 0, not \"{}\"", shown(value))
+                formatter.write_str(&say!("command-switch", name = *name, value = shown(value)))
             }
-            Refusal::UnknownSender(name) => write!(
-                formatter,
-                "\"from\" is \"extension\", \"share\" or not there, not \"{}\"",
-                shown(name)
-            ),
-            Refusal::Fragment => formatter.write_str(
-                "there is a \"#\" in it. A link inside a command has to be percent-encoded",
-            ),
-            Refusal::NoLink => formatter.write_str("it has no link to open"),
+            Refusal::UnknownSender(name) => {
+                formatter.write_str(&say!("command-sender", value = shown(name)))
+            }
+            Refusal::Fragment => formatter.write_str(word!("command-fragment")),
+            Refusal::NoLink => formatter.write_str(word!("command-no-link")),
             Refusal::TooManyLinks => {
-                write!(formatter, "it has more than {MOST_LINKS} links")
+                formatter.write_str(&say!("command-too-many", most_links = MOST_LINKS))
             }
-            Refusal::BadLink { text, error } => {
-                write!(formatter, "\"{}\" does not open: {error}", shown(text))
+            Refusal::BadLink { text, error } => formatter.write_str(&say!(
+                "command-bad-link",
+                link = shown(text),
+                error = error.to_string()
+            )),
+            Refusal::Scheme(scheme) => {
+                formatter.write_str(&say!("command-scheme", scheme = shown(scheme)))
             }
-            Refusal::Scheme(scheme) => write!(
-                formatter,
-                "it can open web pages and files, but no {}: link",
-                shown(scheme)
-            ),
             Refusal::Nested => {
-                write!(formatter, "it has another {OWN_SCHEME}: link inside")
+                formatter.write_str(&say!("command-nested", own_scheme = OWN_SCHEME))
             }
-            Refusal::OtherComputer => formatter.write_str("the file is on another computer"),
-            Refusal::NeedsApp(name) => write!(
-                formatter,
-                "\"{name}\" needs \"app\" with the name of the browser"
-            ),
-            Refusal::PrivateProfile => formatter.write_str("a private window has no profile"),
-            Refusal::PromptAndApp => {
-                formatter.write_str("it asks for the picker and names an app at the same time")
+            Refusal::OtherComputer => formatter.write_str(word!("command-other-computer")),
+            Refusal::NeedsApp(name) => {
+                formatter.write_str(&say!("command-needs-app", name = *name))
             }
+            Refusal::PrivateProfile => formatter.write_str(word!("command-no-private-profile")),
+            Refusal::PromptAndApp => formatter.write_str(word!("command-picker-app")),
             Refusal::NotFound(why) => why.fmt(formatter),
-            Refusal::FileInApp { app } => write!(
-                formatter,
-                "it can open a file in a browser only, and {app} is none"
-            ),
+            Refusal::FileInApp { app } => {
+                formatter.write_str(&say!("command-file-in-app", app = app))
+            }
         }
     }
 }

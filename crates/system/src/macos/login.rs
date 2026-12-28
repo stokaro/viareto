@@ -37,17 +37,16 @@ impl LoginItem {
     }
 }
 
-const TOO_OLD: &str = "starting at login needs macOS 13";
-const NO_BUNDLE: &str = "only the application can start at login";
-
 impl Startup for LoginItem {
     fn at_login(&self) -> Result<Availability<AtLogin>, PortError> {
         if !self.is_in_bundle() {
-            return Ok(Availability::Unavailable(NO_BUNDLE.into()));
+            return Ok(Availability::unavailable(viareto_core::word!(
+                "mac-startup-app"
+            )));
         }
         Ok(match LoginItem::status() {
             Some(status) => Availability::Available(status),
-            None => Availability::Unavailable(TOO_OLD.into()),
+            None => Availability::unavailable(viareto_core::word!("mac-startup-old")),
         })
     }
 
@@ -83,7 +82,7 @@ mod tests {
         let item = LoginItem::new("/usr/local/bin/viareto".into());
         assert_eq!(
             item.at_login().unwrap(),
-            Availability::Unavailable(NO_BUNDLE.into())
+            Availability::unavailable("only the application can start at login")
         );
         assert!(item.start_at_login(true).is_err());
     }

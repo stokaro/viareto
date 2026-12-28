@@ -53,7 +53,7 @@ pub fn another_instance(
     arguments: &[String],
     background: bool,
 ) -> Result<(), String> {
-    let missing = || format!("{} cannot be found", bundle.display());
+    let missing = || viareto_core::say!("mac-missing-bundle", path = bundle.display().to_string());
     let url = CFURL::from_directory_path(bundle).ok_or_else(missing)?;
     let mut application = FileReference([0; 80]);
     // SAFETY: the reference has the size that the system writes.
@@ -78,9 +78,10 @@ pub fn another_instance(
     // array holds strings only, and every other pointer may be null.
     match unsafe { LSOpenApplication(&raw const parameters, ptr::null_mut()) } {
         0 => Ok(()),
-        status => Err(format!(
-            "{} did not start (error {status})",
-            bundle.display()
+        status => Err(viareto_core::say!(
+            "mac-no-start",
+            path = bundle.display().to_string(),
+            status = status.to_string()
         )),
     }
 }

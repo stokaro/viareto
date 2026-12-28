@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempPath;
 use viareto_core::automation::{Context, ContextFile};
 use viareto_core::ports::PortError;
+use viareto_core::say;
 
 /// How often to look whether the program has ended.
 const LOOK: Duration = Duration::from_millis(20);
@@ -29,9 +30,9 @@ pub(crate) fn run(
 ) -> Result<(), PortError> {
     let folder = std::env::temp_dir();
     let file = write(&folder, context)?;
-    let path = file
-        .to_str()
-        .ok_or_else(|| PortError::new(format!("{} is not a readable path", folder.display())))?;
+    let path = file.to_str().ok_or_else(|| {
+        PortError::new(say!("program-path", folder = folder.display().to_string()))
+    })?;
     start(prepare(path)?, Stdio::null(), limit)
 }
 
@@ -67,10 +68,10 @@ fn start(mut command: Command, output: Stdio, limit: Duration) -> Result<(), Por
     let name = Path::new(command.get_program()).display().to_string();
     let child = command
         .spawn()
-        .map_err(|error| PortError::new(format!("{name}: {error}")))?;
+        .map_err(|error| PortError::new(crate::explain(name, error)))?;
     wait(Family::new(child), limit).map_err(|why| {
         PortError::new(match errors.as_mut().and_then(said) {
-            Some(words) => format!("{why}: {words}"),
+            Some(words) => crate::explain(why, words),
             None => why,
         })
     })
@@ -80,9 +81,10 @@ fn start(mut command: Command, output: Stdio, limit: Duration) -> Result<(), Por
 /// returns.
 fn write(folder: &Path, context: &Context) -> Result<TempPath, PortError> {
     let failed = |error: std::io::Error| {
-        PortError::new(format!(
-            "the file for it cannot be written to {}: {error}",
-            folder.display()
+        PortError::new(say!(
+            "program-write",
+            folder = folder.display().to_string(),
+            error = error.to_string()
         ))
     };
     // Unix lets only the user read such a file, and on Windows the folder
@@ -104,13 +106,13 @@ fn wait(mut family: Family, limit: Duration) -> Result<(), String> {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
                 return Err(match status.code() {
-                    Some(code) => format!("it ended with exit code {code}"),
-                    None => format!("it ended early, {status}"),
+                    Some(code) => say!("program-code", code = code.to_string()),
+                    None => say!("program-status", status = status.to_string()),
                 });
             }
             Ok(None) if started.elapsed() >= limit => {
                 family.stop();
-                return Err(format!("it did not end within {} seconds", limit.as_secs()));
+                return Err(say!("program-time", seconds = limit.as_secs()));
             }
             Ok(None) => std::thread::sleep(LOOK),
             Err(error) => {

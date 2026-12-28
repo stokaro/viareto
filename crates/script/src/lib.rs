@@ -21,6 +21,7 @@ use rquickjs::function::{Func, Rest};
 use rquickjs::{Context, Ctx, Error, Function, Runtime, Value};
 use viareto_core::ports::{ScriptEngine, ScriptError, ScriptInput, ScriptOutput};
 use viareto_core::request::{Confidence, SourceApp};
+use viareto_core::say;
 
 use host::Console;
 
@@ -49,13 +50,14 @@ impl ScriptEngine for Scripts {
             console: console.clone(),
             until: Instant::now() + input.deadline,
         };
+        let language = viareto_core::text::language();
         let (sender, receiver) = channel();
         let started = thread::Builder::new()
             .name("script".to_owned())
             .stack_size(THREAD_STACK)
             .spawn(move || {
                 // Nobody listens after the grace.
-                let _ = sender.send(run(&task));
+                let _ = sender.send(viareto_core::text::speaking(language, || run(&task)));
             });
         if let Err(error) = started {
             return ScriptOutput::failed(ScriptError::Threw(error.to_string()));
@@ -163,9 +165,9 @@ fn message(ctx: &Ctx<'_>, error: &Error) -> String {
         .globals()
         .get::<_, Function<'_>>("String")
         .and_then(|string| string.call::<_, String>((thrown,)))
-        .unwrap_or_else(|_| "an error without a text".to_owned());
+        .unwrap_or_else(|_| say!("console-unknown"));
     match line {
-        Some(line) => format!("{text} (line {line})"),
+        Some(line) => say!("console-line", text = text, line = line),
         None => text,
     }
 }

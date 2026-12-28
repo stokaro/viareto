@@ -7,12 +7,13 @@ use std::path::Path;
 
 use crate::feature::Platform;
 use crate::target::AppId;
+use crate::word;
 
 /// An app, or a kind of app, that Viareto can only guess.
 struct Unsure {
     on: &'static [Platform],
     apps: Apps,
-    why: &'static str,
+    why: fn() -> &'static str,
     /// Where the reason is documented, or when it was observed.
     #[cfg_attr(not(test), expect(dead_code, reason = "evidence for a reader"))]
     source: &'static str,
@@ -25,14 +26,11 @@ enum Apps {
     In(&'static str),
 }
 
-const COMMANDS: &str = "The system names a terminal when you click a link in it. For a link that a \
-                        command opens, Viareto can only guess it.";
-
 const ALL: &[Unsure] = &[
     Unsure {
         on: &[Platform::Macos],
         apps: Apps::Named(&["org.libreoffice.script"]),
-        why: "It opens links through another program, and macOS names that one.",
+        why: || word!("source-intermediary"),
         source: "Observed with LibreOffice on macOS 15.8.3 and 26.7.3, 24 December 2026",
     },
     Unsure {
@@ -45,27 +43,27 @@ const ALL: &[Unsure] = &[
             "org.alacritty",
             "com.github.wez.wezterm",
         ]),
-        why: COMMANDS,
+        why: || word!("source-command"),
         source: "The command `open` has ended when its link arrives, whatever terminal it runs \
                  in. Observed on macOS 15.8.3 and 26.7.3, 24 December 2026",
     },
     Unsure {
         on: &[Platform::Windows],
         apps: Apps::Named(&["windows.immersivecontrolpanel_"]),
-        why: "Windows opens the links of its settings without naming them.",
+        why: || word!("source-windows-settings"),
         source: "The parent is sihost.exe. Observed on Windows 11 24H2 and Windows Server 2025, \
                  24 December 2026",
     },
     Unsure {
         on: &[Platform::Linux],
         apps: Apps::In("/flatpak/"),
-        why: "It runs in a sandbox, and the desktop opens its links without naming it.",
+        why: || word!("source-flatpak"),
         source: "https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html",
     },
     Unsure {
         on: &[Platform::Linux],
         apps: Apps::In("/snapd/"),
-        why: "It runs in a sandbox, and snapd opens its links without naming it.",
+        why: || word!("source-snap"),
         source: "Observed with snapd on Ubuntu 24.04, 24 December 2026: `snap userd` calls \
                  xdg-open",
     },
@@ -76,9 +74,9 @@ const ALL: &[Unsure] = &[
 /// Observed on Ubuntu 24.04 with Plasma 5 and systemd, 24 December 2026:
 /// Thunderbird was certain, and Konsole, Okular, Slack and LibreOffice were
 /// not.
-pub const WHY_MOSTLY: &str = "Plasma names only the apps that use the libraries of GNOME, such as \
-                              Thunderbird. For the others, Viareto takes the app in front as a \
-                              guess.";
+pub fn why_mostly() -> &'static str {
+    word!("source-plasma")
+}
 
 /// Why Viareto can only guess that a link came from this app. `file` is what
 /// the system has installed for it.
@@ -91,7 +89,7 @@ pub fn why_unsure(app: &AppId, file: Option<&Path>, platform: Platform) -> Optio
             Apps::Named(starts) => starts.iter().any(|start| id.starts_with(start)),
             Apps::In(folder) => file.as_ref().is_some_and(|file| file.contains(folder)),
         })
-        .map(|entry| entry.why)
+        .map(|entry| (entry.why)())
 }
 
 #[cfg(test)]
@@ -106,7 +104,7 @@ mod tests {
                 "{}",
                 entry.source
             );
-            assert!(entry.why.ends_with('.'));
+            assert!((entry.why)().ends_with('.'));
             if let Apps::Named(starts) = entry.apps {
                 assert!(
                     starts

@@ -20,6 +20,7 @@ use viareto_core::ports::{
 };
 use viareto_core::request::{Confidence, Source, SourceApp};
 use viareto_core::target::AppId;
+use viareto_core::word;
 
 use super::registration::HTTPS;
 use super::{System, front, kwin};
@@ -335,7 +336,7 @@ fn trace(
             break;
         };
         if found.is_portal() {
-            return Sender::Hidden("the app runs in a sandbox, and the desktop does not name it");
+            return Sender::Hidden(word!("linux-source-sandbox"));
         }
         if let Some(app) = app_of(&found, apps) {
             let browser = || {
@@ -354,7 +355,7 @@ fn trace(
     if let Some(app) = apps.iter().find(|app| group_is_of(group, &app.id)) {
         // KDE starts the browser as an app of its own.
         if browsers::is_own(&AppId::new(app.id.as_str())) {
-            return Sender::Hidden("the desktop does not say which app opened the link");
+            return Sender::Hidden(word!("linux-source-unnamed"));
         }
         return app.sender();
     }
@@ -362,11 +363,9 @@ fn trace(
         return app.sender();
     }
     if group.ends_with(".service") && !group.starts_with("app-") {
-        return Sender::Service(format!(
-            "a program without a window sent the link ({group})"
-        ));
+        return Sender::Service(viareto_core::say!("linux-source-service", group = group));
     }
-    Sender::Hidden("the program that sent the link belongs to no installed app")
+    Sender::Hidden(word!("linux-source-not-app"))
 }
 
 fn is_on_wayland() -> bool {
@@ -518,7 +517,7 @@ impl SourceApps for System {
 impl WindowTitles for System {
     fn title(&self, source: &Source) -> Availability<String> {
         let Source::Known(app) = source else {
-            return Availability::unavailable("nobody knows the app that the link came from");
+            return Availability::unavailable(word!("system-unknown-source"));
         };
         if let TitleAccess::Never(why) = self.access() {
             return Availability::unavailable(why);
@@ -534,17 +533,17 @@ impl WindowTitles for System {
         };
         match window {
             Some((owner, title)) if owner == app.id => title.map_or(
-                Availability::unavailable("the window has no title"),
+                Availability::unavailable(word!("linux-no-title")),
                 Availability::Available,
             ),
-            Some(_) => Availability::unavailable("a window of another app is in front"),
-            None => Availability::unavailable("the desktop did not name the window in front"),
+            Some(_) => Availability::unavailable(word!("linux-wrong-app")),
+            None => Availability::unavailable(word!("linux-front-unnamed")),
         }
     }
 
     fn access(&self) -> TitleAccess {
         if is_on_wayland() && !self.is_plasma {
-            TitleAccess::Never("this desktop does not tell a program which window is in front")
+            TitleAccess::Never(word!("linux-front-unknown"))
         } else {
             TitleAccess::Open
         }

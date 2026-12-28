@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::settings::SCHEMA_VERSION;
+use crate::{say, word};
 
 pub type Fields = Map<String, Value>;
 
@@ -172,15 +173,12 @@ pub enum Conflict {
 impl fmt::Display for Conflict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Conflict::Rule { name } => write!(
-                formatter,
-                "The rule “{name}” was changed on two computers. The later change counts, and the \
-                 other one is the rule below it, which is switched off."
-            ),
-            Conflict::Mode { name } => write!(
-                formatter,
-                "The mode “{name}” was changed on two computers, and the later change counts."
-            ),
+            Conflict::Rule { name } => {
+                formatter.write_str(&say!("shared-rule-conflict", name = name))
+            }
+            Conflict::Mode { name } => {
+                formatter.write_str(&say!("shared-mode-conflict", name = name))
+            }
         }
     }
 }
@@ -310,14 +308,14 @@ impl Document {
         let content = content.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(content);
         let mut fields: Fields = match serde_json::from_slice(content) {
             Ok(Value::Object(fields)) => fields,
-            Ok(_) => return Err("it does not hold a JSON object".to_owned()),
-            Err(error) => return Err(format!("it is not valid JSON: {error}")),
+            Ok(_) => return Err(say!("shared-not-object")),
+            Err(error) => return Err(say!("shared-json", error = error.to_string())),
         };
         let version = fields.remove(VERSION).and_then(|value| value.as_u64());
         let version = version
             .and_then(|version| u32::try_from(version).ok())
             .filter(|version| *version > 0)
-            .ok_or("it has no schema_version")?;
+            .ok_or(word!("shared-no-version"))?;
         let mut document = Document {
             entries: BTreeMap::new(),
             version,
@@ -593,7 +591,10 @@ impl Document {
             let path = match path {
                 Path::OwnRule(system, _) => Path::OwnRule(system, copy.clone()),
                 _ => {
-                    value["name"] = format!("{name} (other computer)").into();
+                    // A shared copy needs the same name on both computers, even
+                    // when the people using them speak different languages.
+                    value["name"] =
+                        crate::text::english(|| say!("shared-rule-copy", name = &name)).into();
                     value["enabled"] = false.into();
                     Path::Rule(copy.clone())
                 }

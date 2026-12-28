@@ -12,6 +12,7 @@ use std::io::Write as _;
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
+use viareto_core::word;
 
 use tempfile::NamedTempFile;
 use zbus::blocking::fdo::DBusProxy;
@@ -76,7 +77,7 @@ fn ask(title: &str) -> Result<Active, Box<dyn Error>> {
         .method_timeout(PATIENCE)
         .serve_at("/active", Answer(sender))?
         .build()?;
-    let own = bus.unique_name().ok_or("the bus gave no name")?;
+    let own = bus.unique_name().ok_or(word!("linux-bus-name"))?;
     let mut script = tempfile::Builder::new().suffix(".js").tempfile()?;
     // The window has another name in the scripts of Plasma 5.
     write!(
@@ -104,7 +105,7 @@ fn run(bus: &Connection, script: &NamedTempFile, name: &str) -> Result<(), Box<d
             .is_ok()
     });
     ran.then_some(())
-        .ok_or_else(|| "KWin did not run the script".into())
+        .ok_or_else(|| word!("linux-kwin-script").into())
 }
 
 /// A connection to which scripts send apps, and the start of such a script.
@@ -116,7 +117,7 @@ fn apps_from(
         .method_timeout(patience)
         .serve_at("/windows", Apps(sender))?
         .build()?;
-    let own = bus.unique_name().ok_or("the bus gave no name")?;
+    let own = bus.unique_name().ok_or(word!("linux-bus-name"))?;
     let start = format!(
         "function tell(windows) {{\n\
          callDBus(\"{own}\", \"/windows\", \"com.stokaro.viareto.Windows\", \"Are\", \

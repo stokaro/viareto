@@ -15,9 +15,9 @@ pub fn takes(first_page: &Link, link: &Link) -> Result<(), PortError> {
     if link.url().origin() == site {
         return Ok(());
     }
-    Err(PortError::new(format!(
-        "it opens only pages of {}",
-        site.unicode_serialization()
+    Err(PortError::new(viareto_core::say!(
+        "web-app-site",
+        site = site.unicode_serialization()
     )))
 }
 
@@ -61,7 +61,7 @@ impl Shortcut {
     /// Opens one page in the app.
     pub fn open(&self, link: &Link) -> Result<Vec<String>, PortError> {
         if !link.is_web() {
-            return Err(PortError::new("it opens only pages of the web"));
+            return Err(PortError::new(viareto_core::say!("web-app-web")));
         }
         if let Some(first_page) = &self.first_page {
             takes(first_page, link)?;

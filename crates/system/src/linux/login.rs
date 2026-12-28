@@ -42,7 +42,7 @@ fn ask(bus: &Connection, command: &[&str], on: bool) -> Result<(), Refusal> {
     let options = HashMap::from([
         (
             "reason",
-            Value::from("Viareto opens each link in the browser you choose."),
+            Value::from(viareto_core::word!("linux-start-reason")),
         ),
         ("autostart", Value::from(on)),
         ("commandline", Value::from(command)),
@@ -82,11 +82,12 @@ impl LoginItem {
             "[Desktop Entry]\n\
              Type=Application\n\
              Name=Viareto\n\
-             Comment=Opens each link in the browser you choose\n\
+             Comment={}\n\
              Exec={}\n\
              Icon=com.stokaro.viareto\n\
              Terminal=false\n\
              {MARK}\n",
+            viareto_core::word!("linux-start-comment").replace(['\n', '\r'], " "),
             self.command(),
         )
     }
@@ -95,7 +96,7 @@ impl LoginItem {
         self.folder
             .as_ref()
             .map(|folder| folder.join(ENTRY))
-            .ok_or_else(|| PortError::new("there is no home folder"))
+            .ok_or_else(|| PortError::new(viareto_core::say!("linux-no-home")))
     }
 
     /// Whether this text starts this program. A desktop's own tool switches
@@ -139,7 +140,7 @@ impl Startup for LoginItem {
         }
         match fs::remove_file(&file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(PortError::new(format!("{}: {error}", file.display())))
+                Err(PortError::new(crate::explain(file.display(), error)))
             }
             _ => Ok(AtLogin::Off),
         }

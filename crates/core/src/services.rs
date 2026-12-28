@@ -18,6 +18,7 @@ use crate::link::Link;
 use crate::links::Hosts;
 use crate::ports::{App, Catalog};
 use crate::target::{ProfilesUnknown, Workspace, Workspaces};
+use crate::word;
 
 pub use table::SERVICES;
 
@@ -75,14 +76,14 @@ pub enum Refused {
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Refused::NoLink => "it cannot open such a link",
-            Refused::NotSignedIn => "it is not signed in to the workspace of the link",
-            Refused::OtherWorkspace => "the link is not of this workspace",
+            Refused::NoLink => word!("service-cannot-open"),
+            Refused::NotSignedIn => word!("service-no-workspace"),
+            Refused::OtherWorkspace => word!("service-other-workspace"),
             Refused::Unknown(ProfilesUnknown::NotPermitted) => {
-                "the system does not let Viareto read which workspaces it is signed in to"
+                word!("service-access")
             }
             // An app has no such thing in its menu.
-            Refused::Unknown(_) => "the list of its workspaces cannot be read",
+            Refused::Unknown(_) => word!("service-unreadable"),
         })
     }
 }

@@ -7,8 +7,8 @@
 //! whoever writes them.
 
 use std::cell::Cell;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, OnceLock};
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
@@ -21,6 +21,37 @@ macro_rules! say {
     ($name:literal $(, $value:ident = $is:expr)* $(,)?) => {
         $crate::text::say($name, &[$((stringify!($value), $crate::text::Value::from($is))),*])
     };
+}
+
+/// A message without values for a port or a table that borrows a label for
+/// the whole life of the program. Cache the text separately for each language.
+#[macro_export]
+macro_rules! word {
+    ($name:literal) => {{
+        static WORD: $crate::text::Word = $crate::text::Word::named($name);
+        WORD.get()
+    }};
+}
+
+/// Storage for one call site of [`word!`](crate::word).
+#[doc(hidden)]
+pub struct Word {
+    name: &'static str,
+    labels: [OnceLock<String>; LANGUAGES.len()],
+}
+
+impl Word {
+    pub const fn named(name: &'static str) -> Word {
+        Word {
+            name,
+            labels: [const { OnceLock::new() }; LANGUAGES.len()],
+        }
+    }
+
+    pub fn get(&'static self) -> &'static str {
+        let at = current();
+        self.labels[at].get_or_init(|| render(at, self.name, &[]))
+    }
 }
 
 /// A language of the interface.
@@ -40,13 +71,25 @@ pub struct Language {
 macro_rules! files {
     ($tag:literal) => {
         &[
+            include_str!(concat!("../messages/", $tag, "/checks.ftl")),
             include_str!(concat!("../messages/", $tag, "/common.ftl")),
             include_str!(concat!("../messages/", $tag, "/desktop.ftl")),
+            include_str!(concat!("../messages/", $tag, "/destinations.ftl")),
             include_str!(concat!("../messages/", $tag, "/editors.ftl")),
+            include_str!(concat!("../messages/", $tag, "/files.ftl")),
+            include_str!(concat!("../messages/", $tag, "/imports.ftl")),
+            include_str!(concat!("../messages/", $tag, "/links.ftl")),
+            include_str!(concat!("../messages/", $tag, "/linux.ftl")),
+            include_str!(concat!("../messages/", $tag, "/macos.ftl")),
             include_str!(concat!("../messages/", $tag, "/menu.ftl")),
             include_str!(concat!("../messages/", $tag, "/notices.ftl")),
+            include_str!(concat!("../messages/", $tag, "/routing.ftl")),
+            include_str!(concat!("../messages/", $tag, "/rules.ftl")),
+            include_str!(concat!("../messages/", $tag, "/services.ftl")),
             include_str!(concat!("../messages/", $tag, "/settings.ftl")),
+            include_str!(concat!("../messages/", $tag, "/system.ftl")),
             include_str!(concat!("../messages/", $tag, "/welcome.ftl")),
+            include_str!(concat!("../messages/", $tag, "/windows-system.ftl")),
             include_str!(concat!("../messages/", $tag, "/windows.ftl")),
         ]
     };
@@ -184,6 +227,10 @@ impl From<u32> for Value {
 
 /// A text with its values. Use [`say!`](crate::say).
 pub fn say(name: &'static str, values: &[(&'static str, Value)]) -> String {
+    render(current(), name, values)
+}
+
+fn render(at: usize, name: &'static str, values: &[(&'static str, Value)]) -> String {
     let mut arguments = FluentArgs::with_capacity(values.len());
     for (name, value) in values {
         arguments.set(
@@ -201,7 +248,7 @@ pub fn say(name: &'static str, values: &[(&'static str, Value)]) -> String {
         // A translation with a mistake is worse than an English sentence.
         errors.is_empty().then(|| text.into_owned())
     };
-    let found = written(&MESSAGES[current()]).or_else(|| written(&MESSAGES[0]));
+    let found = written(&MESSAGES[at]).or_else(|| written(&MESSAGES[0]));
     debug_assert!(
         found.is_some(),
         "there is no message {name}, or a value is missing"
@@ -222,6 +269,19 @@ mod tests {
             say!("menu-start", browser = "{ $x } “A” <b>"),
             "Start { $x } “A” <b>"
         );
+    }
+
+    #[test]
+    fn a_borrowed_label_stays_in_its_language() {
+        let label = || word!("menu-quit");
+        let first = english(label);
+        for language in &LANGUAGES {
+            speaking(language, || {
+                assert_eq!(label(), say!("menu-quit"));
+                assert_eq!(english(label), first);
+            });
+        }
+        assert_eq!(first, "Quit Viareto");
     }
 
     #[test]

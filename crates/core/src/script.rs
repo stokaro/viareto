@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::link::Link;
 use crate::ports::{Ports, ScriptError, ScriptInput};
 use crate::request::SourceApp;
+use crate::say;
 
 /// How long one script may run.
 pub const DEADLINE: Duration = Duration::from_millis(500);
@@ -30,9 +31,13 @@ pub fn run(ports: Ports<'_>, script: &str, link: &Link, source: Option<&SourceAp
     let late = ports.clock.now().saturating_sub(started) > DEADLINE;
     let link = match output.link {
         Ok(_) if late => Err(ScriptError::TimedOut.to_string()),
-        Ok(text) => {
-            Link::parse(&text).map_err(|error| format!("the script returned {text:?}: {error}"))
-        }
+        Ok(text) => Link::parse(&text).map_err(|error| {
+            say!(
+                "script-bad-link",
+                text = format!("{text:?}"),
+                error = error.to_string()
+            )
+        }),
         Err(error) => Err(error.to_string()),
     };
     Ran {

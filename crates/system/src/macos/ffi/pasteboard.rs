@@ -58,9 +58,9 @@ fn checked(status: u32) -> Result<(), String> {
     if status == 0 {
         Ok(())
     } else {
-        Err(format!(
-            "the clipboard answered with error {}",
-            status.cast_signed()
+        Err(viareto_core::say!(
+            "mac-clipboard-error",
+            code = status.cast_signed().to_string()
         ))
     }
 }
@@ -92,7 +92,7 @@ impl Reference {
         // SAFETY: the name is a string or missing, and the function writes
         // one pointer.
         checked(unsafe { Pasteboard::create(name.as_deref(), NonNull::from(&mut board)) })?;
-        let board = NonNull::new(board).ok_or("there is no clipboard")?;
+        let board = NonNull::new(board).ok_or(viareto_core::word!("mac-clipboard-none"))?;
         Ok(Reference {
             // SAFETY: the function returns an object that the caller owns.
             board: ManuallyDrop::new(unsafe { CFRetained::from_raw(board) }),
@@ -127,7 +127,9 @@ impl Board<'_> {
         (1..=count)
             .map(|index| {
                 let mut item = ptr::null_mut();
-                let index = index.try_into().map_err(|_| "too many items")?;
+                let index = index
+                    .try_into()
+                    .map_err(|_| viareto_core::word!("mac-clipboard-many"))?;
                 // SAFETY: the function writes one identifier. It is a number
                 // of the owner's and is never read through.
                 checked(unsafe { self.board.item_identifier(index, NonNull::from(&mut item)) })?;
@@ -145,7 +147,8 @@ impl Board<'_> {
             self.board
                 .copy_item_flavors(item.0, NonNull::from(&mut names))
         })?;
-        let names = NonNull::new(names.cast_mut()).ok_or("the item has no forms")?;
+        let names =
+            NonNull::new(names.cast_mut()).ok_or(viareto_core::word!("mac-clipboard-no-forms"))?;
         // SAFETY: the function returns an array that the caller owns, and
         // every element is a Core Foundation object.
         let names: CFRetained<CFArray<CFType>> =
@@ -178,7 +181,8 @@ impl Board<'_> {
             self.board
                 .copy_item_flavor_data(item.0, &form, NonNull::from(&mut data))
         })?;
-        let data = NonNull::new(data.cast_mut()).ok_or("the form has no content")?;
+        let data =
+            NonNull::new(data.cast_mut()).ok_or(viareto_core::word!("mac-clipboard-no-content"))?;
         // SAFETY: the function returns an object that the caller owns.
         Ok(unsafe { CFRetained::<CFData>::from_raw(data) }.to_vec())
     }

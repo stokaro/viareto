@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::link::Link;
 use crate::request::{Channel, Key, SourceApp};
+use crate::say;
 use crate::target::AutomationTarget;
 
 /// Raise it when a field changes its meaning or goes away.
@@ -74,14 +75,16 @@ impl ContextFile {
 
     /// Reads a file, or says what is wrong with it.
     pub fn read(content: &[u8]) -> Result<ContextFile, String> {
-        let value: Value =
-            serde_json::from_slice(content).map_err(|error| format!("it is not JSON: {error}"))?;
+        let value: Value = serde_json::from_slice(content)
+            .map_err(|error| say!("context-invalid", error = error.to_string()))?;
         match value.get("schema_version").and_then(Value::as_u64) {
-            None => Err("it has no schema_version, so it is not a context of Viareto".to_owned()),
+            None => Err(say!("context-no-version")),
             Some(SCHEMA_VERSION) => serde_json::from_value(value)
-                .map_err(|error| format!("it is not a context of Viareto: {error}")),
-            Some(version) => Err(format!(
-                "it has version {version}, and this program knows version {SCHEMA_VERSION}"
+                .map_err(|error| say!("context-not-ours", error = error.to_string())),
+            Some(version) => Err(say!(
+                "context-version",
+                version = version.to_string(),
+                schema_version = SCHEMA_VERSION
             )),
         }
     }

@@ -26,6 +26,7 @@ What Viareto does not translate: its own name, the names of browsers and apps, w
 
 - Put it into the file of its place in `en`, with a comment for somebody who does not see the window: where it stands, what a button does, and what each value is.
 - Ask for it with `say!("name", value = ...)`. Pass a number as a number.
+- When a table or a system port needs a borrowed label without values, use `word!("name")`. It keeps one copy per language and reads the current language at each call.
 - Keep a sentence in one piece. Two sentences can follow each other. When a part is optional, pass a flag and select on `true` and `false` in the same message. See `rule-line` in [editors.ftl](../crates/core/messages/en/editors.ftl).
 - Where the systems have different words, write one text for each.
 - Words for the search of a setting are one text, with commas between them. The application trims the spaces and ignores empty entries. A translator can put other words there.
@@ -33,4 +34,6 @@ What Viareto does not translate: its own name, the names of browsers and apps, w
 
 `cargo xtask check` fails on a name that no file has, on a text that nobody asks for, on values that do not fit, on a text without a comment, and on a text in the code. The last check looks for likely interface text in every Rust source file under `apps/viareto/src`, including new files. It skips tests and messages for the programmer, such as a failed assertion. It cannot tell every label from a key, so also check the wording when reviewing a change.
 
-`viareto-cli` speaks English, and so does the report for somebody who helps.
+`viareto-cli` speaks English, and so does the report for somebody who helps. A script runs in the language of its caller. The editor translates the line number and the notice that its console is full. What the script writes or throws stays as it came.
+
+Names and keys used to find browsers, profiles and modes must still work when the language changes. The default mode has the identity `default` in every language. When two computers change the same rule, the name of the extra copy in the shared file stays in English so both computers write the same thing. The message that explains the conflict uses the language of the window.

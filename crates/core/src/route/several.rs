@@ -11,6 +11,7 @@ use crate::ports::{App, Availability, Place};
 use crate::request::Source;
 use crate::settings::Settings;
 use crate::target::{AppId, Browser, Several, Target, Way};
+use crate::{say, word};
 
 /// Why one of several browsers gets a link.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -34,12 +35,10 @@ pub enum Picked {
 impl fmt::Display for Picked {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Picked::Running => formatter.write_str("it was running"),
-            Picked::LastUsed => formatter.write_str("it was used last"),
-            Picked::Only => formatter.write_str("no other of its list is on this computer"),
-            Picked::Asked { count } => {
-                write!(formatter, "{count} of its list are on this computer")
-            }
+            Picked::Running => formatter.write_str(word!("picked-running")),
+            Picked::LastUsed => formatter.write_str(word!("picked-last")),
+            Picked::Only => formatter.write_str(word!("picked-only")),
+            Picked::Asked { count } => formatter.write_str(&say!("picked-ask", count = *count)),
             Picked::Otherwise { because } => formatter.write_str(because),
         }
     }
@@ -89,7 +88,7 @@ fn stand_in(several: &Several) -> Option<Result<&Target, String>> {
     let target = several.otherwise.as_deref()?;
     Some(match target {
         Target::Browser(_) | Target::Private(_) | Target::App(_) | Target::Prompt => Ok(target),
-        _ => Err(format!("{} cannot stand in for it", target.label())),
+        _ => Err(say!("picked-no-stand-in", name = target.label())),
     })
 }
 
@@ -107,21 +106,21 @@ pub fn usable(
     let is_there = |target| place_of(target, browsers, &app).is_some();
     if several.among.is_empty() {
         if way == Way::Shortlist {
-            return Err("it has no browser".to_owned());
+            return Err(say!("picked-empty"));
         }
     } else if !among.any(is_there) {
-        return Err("none of its browsers is on this computer".to_owned());
+        return Err(say!("group-none"));
     }
     let problem = match stand_in(several) {
         None => return Ok(None),
         Some(Err(why)) => why,
         Some(Ok(target)) => match resolve(target, browsers, app) {
             Ok(resolved) => return Ok(resolved.notice),
-            Err(why) => format!("{} cannot be used: {why}", target.label()),
+            Err(why) => say!("reason-fallback", from = target.label(), error = why),
         },
     };
     let case = way.none();
-    Ok(Some(format!("For the case that {case}: {problem}.")))
+    Ok(Some(say!("picked-case", case = case, problem = problem)))
 }
 
 impl Router<'_> {
@@ -211,10 +210,10 @@ impl Router<'_> {
     ) -> Result<Resolved, String> {
         let plain = |target: &Target| resolve(target, browsers, |id| self.ports.catalog.app(id));
         let resolved = match stand_in(several) {
-            Some(Err(why)) => return Err(format!("{because}, and {why}")),
+            Some(Err(why)) => return Err(say!("picked-neither", because = because, why = why)),
             Some(Ok(target)) => plain(target).map_err(|why| {
                 let name = target.label();
-                format!("{because}, and {name} cannot be used: {why}")
+                say!("picked-failed", because = &because, name = name, why = why)
             })?,
             None => {
                 let primary = self.now.primary;
@@ -223,10 +222,10 @@ impl Router<'_> {
                 match primary.and_then(|primary| plain(primary).ok()) {
                     Some(resolved) => resolved,
                     None => {
-                        let nobody = Source::Unknown("it does not matter".to_owned());
+                        let nobody = Source::Unknown(say!("picked-no-source"));
                         let place = self.first_browser(browsers, &nobody, None);
                         Resolved::plain(Destination::Place {
-                            place: place.ok_or("no browser is installed")?,
+                            place: place.ok_or(word!("route-none-installed"))?,
                         })
                     }
                 }

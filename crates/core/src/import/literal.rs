@@ -5,6 +5,7 @@
 //! and calls with such arguments. Everything else is [`Value::Function`] or
 //! [`Value::Other`] with its lines, for the report.
 
+use crate::say;
 use std::collections::BTreeMap;
 
 /// Values inside each other, and constants that lead to others.
@@ -91,8 +92,8 @@ impl Item {
     /// "line 4" or "lines 4 to 9".
     pub fn place(&self) -> String {
         match self.lines {
-            (first, last) if first == last => format!("line {first}"),
-            (first, last) => format!("lines {first} to {last}"),
+            (first, last) if first == last => say!("read-line", first = first),
+            (first, last) => say!("read-lines", first = first, last = last),
         }
     }
 }
@@ -111,7 +112,7 @@ pub fn read(content: &str) -> Result<Item, String> {
     reader.at = reader.find_root()?;
     let item = reader.expression();
     match reader.broken() {
-        Some(line) => Err(format!("a bracket that opens in line {line} never closes")),
+        Some(line) => Err(say!("read-bracket", line = line)),
         None => Ok(item),
     }
 }
@@ -175,7 +176,7 @@ impl Scanner<'_> {
                 self.skip(2);
                 while !self.rest.starts_with("*/") {
                     self.next()
-                        .ok_or_else(|| format!("the comment in line {first} never ends"))?;
+                        .ok_or_else(|| say!("read-comment", first = first))?;
                 }
                 self.skip(2);
             } else if self.peek().is_some_and(char::is_whitespace) {
@@ -190,7 +191,7 @@ impl Scanner<'_> {
     /// a run could fill in.
     fn text(&mut self, quote: char) -> Result<Option<String>, String> {
         let first = self.line;
-        let broken = || format!("the text in line {first} never ends");
+        let broken = || say!("read-text", first = first);
         let mut text = Some(String::new());
         loop {
             let next = self.next().ok_or_else(broken)?;
@@ -280,7 +281,7 @@ impl Scanner<'_> {
         loop {
             match self.next() {
                 None | Some('\n') => {
-                    return Err(format!("the expression in line {first} never ends"));
+                    return Err(say!("read-expression", first = first));
                 }
                 Some('\\') => {
                     source.push('\\');
@@ -442,7 +443,7 @@ impl Reader {
             }
             at += 1;
         }
-        root.ok_or_else(|| "it exports no configuration".to_owned())
+        root.ok_or_else(|| say!("read-no-export"))
     }
 
     /// Reads `{ one, two: other } = object`.

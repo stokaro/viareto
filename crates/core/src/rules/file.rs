@@ -17,6 +17,7 @@ use crate::import::{Primary, Tool};
 use crate::link::Link;
 use crate::modes::{self, DEFAULT, Mode};
 use crate::settings::Shown;
+use crate::{say, word};
 
 /// The ending of the file's name, without the dot.
 pub const EXTENSION: &str = "viareto-rules";
@@ -102,21 +103,19 @@ pub enum FileProblem {
 impl fmt::Display for FileProblem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FileProblem::TooLarge => write!(
-                formatter,
-                "The file is larger than {} MB.",
-                MOST_BYTES >> 20
-            ),
-            FileProblem::NotJson(why) => write!(formatter, "The file cannot be read: {why}."),
-            FileProblem::NotRules => formatter.write_str("The file has no rules of Viareto."),
-            FileProblem::Newer(version) => write!(
-                formatter,
-                "The file has format {version} and needs a newer Viareto."
-            ),
-            FileProblem::TooMany(count) => write!(
-                formatter,
-                "The file has {count} rules. Viareto takes {MOST_RULES} from one file."
-            ),
+            FileProblem::TooLarge => {
+                formatter.write_str(&say!("file-too-large", size = MOST_BYTES >> 20))
+            }
+            FileProblem::NotJson(why) => formatter.write_str(&say!("file-not-json", why = why)),
+            FileProblem::NotRules => formatter.write_str(word!("file-not-rules")),
+            FileProblem::Newer(version) => {
+                formatter.write_str(&say!("file-newer", version = version.to_string()))
+            }
+            FileProblem::TooMany(count) => formatter.write_str(&say!(
+                "file-too-many",
+                count = *count,
+                most_rules = MOST_RULES
+            )),
         }
     }
 }
@@ -209,7 +208,10 @@ fn rule(mut entry: Value, index: usize, modes: &[Named]) -> Result<Rule, Refused
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .map_or_else(|| format!("Rule {}", index + 1), str::to_owned);
+        .map_or_else(
+            || say!("file-rule-number", number = index + 1),
+            str::to_owned,
+        );
     let refused = |why: String| Refused {
         name: name.clone(),
         why,
@@ -227,11 +229,11 @@ fn rule(mut entry: Value, index: usize, modes: &[Named]) -> Result<Rule, Refused
         .partition(RuleProblem::is_of_another_version);
     if !problems.is_empty() {
         let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
-        return Err(refused(problems.join("; ")));
+        return Err(refused(problems.join(word!("list-semicolon"))));
     }
     let is_known = |id: &String| id == DEFAULT || modes.iter().any(|mode| mode.id == *id);
     if !rule.modes.iter().all(is_known) {
-        return Err(refused("the file does not say what its mode is".to_owned()));
+        return Err(refused(say!("file-no-mode")));
     }
     if !later.is_empty() {
         rule.enabled = false;

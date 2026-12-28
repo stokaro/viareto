@@ -49,12 +49,15 @@ const MOST_TEXT: usize = 64 * 1024;
 const PATIENCE: Duration = Duration::from_millis(500);
 
 fn failed(error: &Error) -> PortError {
-    PortError::new(format!("the clipboard cannot be used: {}", error.message()))
+    PortError::new(viareto_core::say!(
+        "system-clipboard-error",
+        error = error.message()
+    ))
 }
 
 fn open() -> Result<Board, PortError> {
     let board = Board::open(PATIENCE).map_err(|error| failed(&error))?;
-    board.ok_or_else(|| PortError::new("another program does not let go of the clipboard"))
+    board.ok_or_else(|| PortError::new(viareto_core::say!("win-busy-clipboard")))
 }
 
 impl Clipboard for System {
