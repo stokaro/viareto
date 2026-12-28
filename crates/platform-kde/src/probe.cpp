@@ -32,6 +32,8 @@ bool tryControl(const QString &surface, const QString &key, int operation)
         auto *window = qobject_cast<QQuickWindow *>(candidate);
         if (!window || window->objectName() != surface || !window->isExposed())
             continue;
+        if (operation == 44)
+            return false;
         if (operation >= 15 && operation <= 17) {
             auto *panel = QGuiApplication::modalWindow();
             if (!panel || !panel->isExposed() || panel == window || !panel->title().contains(key))
@@ -44,6 +46,8 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             return true;
         }
         if (operation == 35 || operation == 39) {
+            if (surface == QStringLiteral("TrayMenu") && !window->isActive())
+                continue;
             const auto sequence = QKeySequence::fromString(key, QKeySequence::PortableText);
             if (sequence.isEmpty())
                 return false;
@@ -257,6 +261,6 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             return false;
         }
     }
-    return false;
+    return operation == 44;
 }
 }

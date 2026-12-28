@@ -131,6 +131,14 @@ FrameWindow {
                     Keys.onEscapePressed: text = ""
                     Keys.onDownPressed: results.forceActiveFocus(Qt.TabFocusReason)
                 }
+                QQC2.ToolButton {
+                    objectName: "trayMenu"
+                    visible: root.controller.needsMenu
+                    icon.name: "application-menu"
+                    text: root.controller.tray?.view.title ?? ""
+                    Layout.fillWidth: true
+                    onClicked: root.controller.openCommands()
+                }
                 ListView {
                     id: results
                     Layout.fillHeight: true

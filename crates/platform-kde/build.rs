@@ -12,6 +12,8 @@ fn main() {
         "qml/FrameWindow.qml",
         "qml/RecordsWindow.qml",
         "qml/BrowserPicker.qml",
+        "qml/TrayWindow.qml",
+        "qml/TrayMessage.qml",
         "qml/Destination.qml",
         "qml/LinkChecks.qml",
         "qml/Field.qml",
@@ -33,6 +35,7 @@ fn main() {
         .qt_module("QuickControls2")
         .file("src/native.rs")
         .cpp_file("src/desktop.cpp")
+        .cpp_file("src/icons.cpp")
         .cpp_file("src/records.h");
     #[cfg(feature = "probe")]
     let builder = builder.qt_module("Test").cpp_file("src/probe.cpp");
