@@ -723,6 +723,12 @@ pub trait Clock {
     fn now(&self) -> Duration;
 }
 
+/// The regional format for a count on screen. Without an answer the
+/// application still shows the number with its digits together.
+pub trait Numbers: Send + Sync {
+    fn integer(&self, value: u64) -> Option<String>;
+}
+
 /// The date and the time of day, the way the user has set them up in the
 /// system.
 pub trait Calendar {

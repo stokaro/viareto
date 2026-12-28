@@ -357,6 +357,24 @@ fn links_open_somewhere_when_they_cannot_be_kept() {
 }
 
 #[test]
+fn changing_language_keeps_the_destination_of_each_waiting_link() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::asking();
+        bench.arrive(&[A, B]);
+        bench.choose("each");
+        bench.give(A, "browser:firefox");
+        bench.give(B, "browser:safari");
+        assert_eq!(bench.send_button(), ("Open 2 Links", true));
+        bench.edit_file(|settings| settings.language = Some("ru".into()));
+        bench.send(Message::SettingsChanged);
+        assert_eq!(bench.send_button(), ("Открыть 2 ссылки", true));
+        assert!(bench.opened().is_empty());
+        bench.press(Surface::Waiting, "open", &[]);
+        assert_eq!(bench.opened(), [to("Firefox", &[A]), to("Safari", &[B])]);
+    });
+}
+
+#[test]
 fn each_link_can_have_a_destination_of_its_own() {
     let mut bench = Bench::asking();
     bench.arrive(&[A, B, C]);

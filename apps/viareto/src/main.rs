@@ -82,6 +82,11 @@ fn stay() -> ExitCode {
 fn main() -> ExitCode {
     program();
     crash::note();
+    viareto_core::text::use_numbers(&viareto_system::RegionalNumbers);
+    let languages = viareto_system::languages();
+    viareto_core::text::speak(viareto_core::text::best(
+        languages.iter().map(String::as_str),
+    ));
     viareto_system::store::read_browsers();
     // A link can have any character, and a text that is not one is passed
     // through as far as it can be read.

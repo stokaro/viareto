@@ -35,6 +35,7 @@ Removing the application or its package leaves the settings, so that a later ins
 ```json
 {
   "schema_version": 2,
+  "language": "en",
   "primary": { "type": "browser", "browser": "org.mozilla.firefox" },
   "alternative": { "type": "prompt" },
   "alternative_key": "shift",
@@ -82,6 +83,8 @@ Removing the application or its package leaves the settings, so that a later ins
   ]
 }
 ```
+
+In General, **Language** sets `language` to `en` for English or `ru` for Russian. **System Default** removes the field. The first [preferred language](translation.md) that Viareto offers takes effect, with English as the fallback. An unrecognized tag stays in the file and uses the system choice until a version that knows it reads it. This field is optional in version 2. A settings export carries the choice. A shared folder leaves it on the computer where it was made.
 
 Every field but `schema_version` can be left out. [rules.md](rules.md#conditions) explains the conditions, and `match` and `except` are under [How conditions belong together](rules.md#how-conditions-belong-together). A rule written by an earlier version can have `"channel": "airdrop"` beside `matchers`. It is read as a matcher of the type `channel` and means the same. `viareto-cli browsers` prints the identities. A destination has one of these types:
 
@@ -239,7 +242,7 @@ Each computer keeps a copy of what it knows in `shared.json`, and links open by 
 | --- | --- |
 | For all computers | The options, the name and the conditions of a rule, its script, its position and whether it is on, the name and the times of a mode, the order of the rules and of the modes |
 | For each system | What names a browser or an app: the primary and the alternative browser with its key, the list of browsers, the shortcuts, the choices for desktop apps, and of a rule its destination, its source apps and its launch arguments |
-| On one computer only | The history and whether it is kept, the mode that you have switched to, a browser for a while, the browser from before a focus, and what you have [allowed to run](automation.md#who-may-add-one) |
+| On one computer only | The language, the history and whether it is kept, the mode that you have switched to, a browser for a while, the browser from before a focus, and what you have [allowed to run](automation.md#who-may-add-one) |
 
 A rule that was made on one system goes on with its destination on another one when it means the same there: "Ask every time", "Do not open", "Copy the link", and a browser without a profile that Viareto knows on both. A rule with source apps does not, because the apps have other identities. Without a destination [the rule is passed over](rules.md#rules-from-another-system) until you choose one there. The other systems keep theirs.
 

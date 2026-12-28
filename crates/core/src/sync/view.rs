@@ -25,8 +25,8 @@ const OWN: [&str; 6] = [
     "apps",
 ];
 /// The parts that belong to one computer: what counts only for a while, and
-/// the choice to keep a history there.
-pub const LOCAL: [&str; 4] = ["switched", "focus", "for_now", "history"];
+/// the choices of language and whether to keep a history there.
+pub const LOCAL: [&str; 5] = ["switched", "focus", "for_now", "history", "language"];
 /// The parts of a mode and of a rule that name something of a system.
 const OWN_OF_MODE: [&str; 2] = ["primary", "alternative"];
 const OWN_OF_RULE: [&str; 4] = ["target", "sources", "accept_likely_source", "launch"];

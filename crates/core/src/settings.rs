@@ -360,6 +360,10 @@ impl<'de> Deserialize<'de> for Use {
 /// Everything the user can set.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
+    /// An interface language chosen in General. Absence follows the system.
+    /// Keep a tag this version cannot display so other computers can use it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// Where links go that no rule handles. Not set until the user or the
     /// first run chose one; the first shown browser stands in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -414,6 +418,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
+            language: None,
             primary: None,
             alternative: Target::Prompt,
             modes: Vec::new(),
@@ -604,7 +609,10 @@ fn read_with(content: &[u8], current: u32, migrations: &[fn(&mut Map<String, Val
 /// Reads each section on its own, so that a mistake in one keeps the others.
 fn sections(mut fields: Map<String, Value>) -> (Settings, Vec<String>) {
     let mut problems = Vec::new();
-    let mut settings = Settings::default();
+    let mut settings = Settings {
+        language: section(&mut fields, "language", &mut problems),
+        ..Settings::default()
+    };
     if let Some(primary) = section(&mut fields, "primary", &mut problems) {
         settings.primary = Some(primary);
     }
@@ -1156,6 +1164,25 @@ mod tests {
             let loaded = read(&write(&settings));
             assert_eq!(loaded.state, FileState::Current);
             assert_eq!(loaded.settings, settings);
+        }
+    }
+
+    #[test]
+    fn the_language_is_optional_and_an_unknown_tag_survives_an_export() {
+        let old = read(br#"{"schema_version":2}"#);
+        assert_eq!(old.state, FileState::Current);
+        assert!(old.settings.language.is_none());
+        let encoded: Value = serde_json::from_slice(&write(&old.settings)).unwrap();
+        assert!(encoded.get("language").is_none());
+
+        for tag in ["ru", "en", "another-language"] {
+            let settings = Settings {
+                language: Some(tag.into()),
+                ..Settings::default()
+            };
+            let loaded = read(&export(&settings, None));
+            assert_eq!(loaded.state, FileState::Current);
+            assert_eq!(loaded.settings.language.as_deref(), Some(tag));
         }
     }
 

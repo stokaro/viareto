@@ -35,13 +35,14 @@ mod app;
 #[path = "../src/work.rs"]
 mod work;
 
-fn translated() -> [(&'static str, viareto_ui_model::Frame); 3] {
+fn translated() -> [(&'static str, viareto_ui_model::Frame); 4] {
     let platform = viareto_system::host().expect("a desktop");
-    let (_, english) = app::tests::translated_windows(platform, "en");
+    let (automatic, english) = app::tests::translated_windows(platform, "en");
     let (settings, russian) = app::tests::translated_windows(platform, "ru");
     [
         ("rule-en", english),
         ("rule-ru", russian),
+        ("general-en", automatic),
         ("general-ru", settings),
     ]
 }
@@ -306,6 +307,34 @@ mod mac {
                 MacShell.hide(EDITOR);
             }
         }
+    }
+
+    fn choosing_the_language_changes_the_open_window_and_the_menu(bench: &mut Bench) {
+        bench.restart(|_| {});
+        bench.open();
+        assert!(bench.probe.select(SETTINGS, "language", "Русский"));
+        bench.go();
+        assert_eq!(bench.probe.read(SETTINGS).0, "Основные");
+        assert!(
+            bench
+                .probe
+                .menu()
+                .iter()
+                .any(|line| line.contains("Настройки…"))
+        );
+        assert_eq!(bench.app.settings().language.as_deref(), Some("ru"));
+
+        assert!(bench.probe.select(SETTINGS, "language", "Как в системе"));
+        bench.go();
+        assert_eq!(bench.probe.read(SETTINGS).0, "General");
+        assert!(
+            bench
+                .probe
+                .menu()
+                .iter()
+                .any(|line| line.contains("Settings…"))
+        );
+        assert_eq!(bench.app.settings().language, None);
     }
 
     fn a_click_in_the_window_changes_the_settings(bench: &mut Bench) {
@@ -1868,6 +1897,10 @@ mod mac {
                 a_click_in_the_window_changes_the_settings as fn(&mut Bench),
             ),
             ("both_condition_numbers_fit", both_condition_numbers_fit),
+            (
+                "choosing_the_language_changes_the_open_window_and_the_menu",
+                choosing_the_language_changes_the_open_window_and_the_menu,
+            ),
             (
                 "a_loss_is_told_and_the_links_go_back",
                 a_loss_is_told_and_the_links_go_back,

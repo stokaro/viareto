@@ -10,7 +10,7 @@ cargo xtask gui-capture
 
 The command writes to `target/gui-capture`, with the folders and names of this one:
 
-- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
+- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. The test rejects a window whose interior comes back transparent. Retry in an active desktop session. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
 - **Windows.** The windows are on the screen and take the keyboard, so it needs `VIARETO_TEST_SCREEN`, on a machine that nobody uses. They have the colors that the user chose for apps. Run it once with the light and once with the dark ones.
 - **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop.
 
@@ -20,7 +20,7 @@ In a pull request, the label `ci-screenshots` takes the pictures on every system
 
 Beside the pictures is a list for each system, such as `linux-kde.json`: the version of the system and of the desktop, the scale, the commit, whether the tree had other changes, and the size and SHA-256 of each file. It is not committed. Copy what matters from it into the pull request.
 
-The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [translation](translation), `apps/viareto/tests/windows.rs` draws the application's settings and rule editor with the same in-memory settings on every platform. The names are made up. Never commit a picture with somebody's links, rules or profiles.
+The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [translation](translation), `apps/viareto/tests/windows.rs` draws the application's settings and rule editor with the same in-memory settings on every platform. `general-en` follows the system language of the test. `general-ru` shows the same settings after choosing Russian. The names are made up. Never commit a picture with somebody's links, rules or profiles.
 
 ## Names
 

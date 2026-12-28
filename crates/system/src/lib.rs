@@ -55,13 +55,16 @@ use viareto_core::ports::{DesktopKeys, KeyNews, PortError};
 #[cfg(target_os = "linux")]
 pub use linux::{
     LoginItem, Registrar, Shared, System, activation_token, copies, desktop_assigns_keys,
-    desktop_keys, end_watch, only_display, role_changes, start_resident, watch_front,
+    desktop_keys, end_watch, languages, only_display, role_changes, start_resident, watch_front,
 };
 #[cfg(target_os = "macos")]
-pub use macos::{LoginItem, Registrar, System, came_forward, copies, role_changes, watch_front};
+pub use macos::{
+    LoginItem, Registrar, System, came_forward, copies, languages, role_changes, watch_front,
+};
 #[cfg(windows)]
 pub use windows::{
-    LoginItem, Registrar, System, copies, role_changes, watch_focus_sessions, watch_front,
+    LoginItem, Registrar, System, copies, languages, role_changes, watch_focus_sessions,
+    watch_front,
 };
 
 #[cfg(target_os = "linux")]
@@ -119,6 +122,23 @@ pub fn desktop_keys(
     Err(PortError::new(viareto_core::say!("system-keys-here")))
 }
 
+/// The regional number format of this desktop, independent of the language
+/// of the application.
+pub struct RegionalNumbers;
+
+impl viareto_core::ports::Numbers for RegionalNumbers {
+    fn integer(&self, value: u64) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        use linux::integer;
+        #[cfg(target_os = "macos")]
+        use macos::integer;
+        #[cfg(windows)]
+        use windows::integer;
+
+        integer(value)
+    }
+}
+
 /// The platform this build runs on, or `None` on a system Viareto has no
 /// desktop support for.
 pub const fn host() -> Option<Platform> {
@@ -151,6 +171,20 @@ mod tests {
         let error = "Přístup odepřen: { $name }\nошибка 5";
         let name = "A { $error }";
         assert_eq!(explain(name, error), format!("{name}: {error}"));
+    }
+
+    #[test]
+    fn a_regional_count_has_all_its_digits_and_no_decimal_places() {
+        use viareto_core::ports::Numbers as _;
+
+        for value in [0_u64, 1, 1021, 123_456_789] {
+            let digits = RegionalNumbers.integer(value).expect("a decimal format");
+            assert_eq!(
+                digits.chars().filter(|ch| ch.is_numeric()).count(),
+                value.to_string().len(),
+                "{digits}"
+            );
+        }
     }
 
     #[test]

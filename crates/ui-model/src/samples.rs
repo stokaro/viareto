@@ -886,6 +886,16 @@ fn general() -> Page {
                 },
             )]),
             Section::new(vec![
+                choice(
+                    "language",
+                    "Language",
+                    options(&[
+                        ("system", "System Default"),
+                        ("en", "English"),
+                        ("ru", "Русский"),
+                    ]),
+                    "system",
+                ),
                 switch("start-at-login", "Start at login", true).words("autostart, boot"),
                 switch("tray-visible", "Show the icon in the menu bar", true)
                     .help("Start Viareto again to see the icon for a few seconds."),

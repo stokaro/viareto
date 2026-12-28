@@ -23,6 +23,7 @@ use viareto_core::settings::{IconSize, Layout, Level, Settings, TrayIcon, Use};
 use viareto_core::shortcuts::{Command, Shortcut};
 use viareto_core::sync::{Folder, Renamed};
 use viareto_core::target::{AppId, Browser, Launch, ProfilesUnknown, Target};
+use viareto_core::text::{self, LANGUAGES};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
     Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
@@ -61,6 +62,8 @@ const PRIMARY: &str = "primary";
 const ALTERNATIVE: &str = "alternative";
 const ALTERNATIVE_KEY: &str = "alternative-key";
 const START_AT_LOGIN: &str = "start-at-login";
+const LANGUAGE: &str = "language";
+const SYSTEM: &str = "system";
 const TRAY_STYLE: &str = "tray-style";
 const ICON_SIZE: &str = "icon-size";
 const LAYOUT: &str = "layout";
@@ -1308,6 +1311,9 @@ fn general(
         ..
     } = desktop;
     let mut rows = Vec::new();
+    if is_built("settings.language", platform) {
+        rows.push(language(settings));
+    }
     if let Some(state) = seen.at_login {
         rows.push(start_at_login(state, platform));
     }
@@ -1362,6 +1368,23 @@ fn general(
         sections.push(link_notices(settings, no_notices, platform));
     }
     sections
+}
+
+fn language(settings: &Settings) -> Row {
+    let offered = LANGUAGES.iter().map(|one| Choice::new(one.tag, one.name));
+    let mut options = vec![Choice::new(SYSTEM, say!("language-system"))];
+    options.extend(offered);
+    let known = settings.language.as_deref().and_then(text::named);
+    let tag = known.map_or(SYSTEM, |one| one.tag);
+    Row::new(
+        LANGUAGE,
+        say!("language"),
+        Control::Choice {
+            options,
+            chosen: Some(tag.into()),
+        },
+    )
+    .words(&say!("language-search"))
 }
 
 fn link_notices(settings: &Settings, no_notices: Option<&str>, platform: Platform) -> Section {
@@ -1803,6 +1826,7 @@ pub fn option_of(key: &str) -> Option<&'static str> {
         SHOWN => "browsers",
         LAYOUT => "picker.layout",
         ICON_SIZE => "picker.icon_size",
+        LANGUAGE => "language",
         TRAY_STYLE => "tray.icon",
         WARN => "default_browser.warn",
         LINK_NOTICES => "notices.links",
@@ -2054,6 +2078,10 @@ fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
             Some(key) => change(move |settings| settings.alternative_key = Some(key)),
             None => Wish::Nothing,
         },
+        LANGUAGE if chosen.as_str() == SYSTEM => change(|settings| settings.language = None),
+        LANGUAGE => text::named(chosen.as_str()).map_or(Wish::Nothing, |one| {
+            change(move |settings| settings.language = Some(one.tag.to_owned()))
+        }),
         TRAY_STYLE => [
             TrayIcon::Outline,
             TrayIcon::Filled,
@@ -2186,11 +2214,13 @@ mod tests {
 
     fn all_settings(settings: &Settings) -> Vec<(String, String)> {
         let mut found = Vec::new();
-        names(
-            &serde_json::to_value(settings).expect("settings are JSON"),
-            "",
-            &mut found,
-        );
+        let mut value = serde_json::to_value(settings).expect("settings are JSON");
+        // System Default omits the field on disk. Count its row on both
+        // sides of a change, just as for settings written as null.
+        if value.get("language").is_none() {
+            value["language"] = serde_json::Value::Null;
+        }
+        names(&value, "", &mut found);
         found
     }
 

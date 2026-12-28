@@ -12,14 +12,18 @@ menu-messages = { $count ->
 
 A text has a name, a comment that says where it stands, and values such as `$count`. English has the forms `one` and `other`. Your language has [its own](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html), such as `few` and `many`.
 
-The program includes [English](../crates/core/messages/en) and [Russian](../crates/core/messages/ru). It reads each language when first used. The application still starts in English. The [window tests](../apps/viareto/tests/windows.rs) select Russian to exercise the translation on every desktop.
+The program includes [English](../crates/core/messages/en) and [Russian](../crates/core/messages/ru). It reads each language when first used. At startup the application takes the first supported language in [the system’s order](reference/platforms.md#preferred-languages). A regional tag such as `ru-RU` or `ru_RU.UTF-8` selects Russian. A list with no match selects English. **Language** in General [overrides the choice](settings.md#format) for this computer. The [window tests](../apps/viareto/tests/windows.rs) exercise the translation on every desktop.
+
+The desktop keeps regional formats separate from the language of a sentence. Fluent chooses a plural form with the original number. It groups the digits of a count of 1,000 or more according to the region only when writing it. A failure to read the format leaves all the digits in place. Pass addresses, identifiers and text from a script as strings so they stay as written. The CLI and the support report leave numbers ungrouped.
+
+In the history, the words for today and yesterday follow the interface language. Other days and the time of day use the calendar of the desktop. Changing the language does not change the date format or the clock.
 
 In Russian, 1 and 21 take the same form of the noun, but a button that acts on a single rule must say so only for 1. Use `[1]` for exactly one item and `[one]` for the grammatical form. See `remove-rules-title` in [the Russian settings](../crates/core/messages/ru/settings.ftl). Leave the number as a value even in the `[one]` branch.
 
 ## Translate
 
 1. Copy the files of `en` into a folder with the tag of your language, such as `de`, and translate what is behind the `=`. Leave the names and the values as they are. You need not keep the comments.
-2. Add the language to `LANGUAGES` in [`crates/core/src/text.rs`](../crates/core/src/text.rs).
+2. Add the language to `LANGUAGES` in [`crates/core/src/text.rs`](../crates/core/src/text.rs) and to `CFBundleLocalizations` in [Info.plist](../apps/viareto/macos/Info.plist). Give it its name in its own language.
 3. Run `cargo xtask texts`. It lists missing messages for each language. An absent message uses English. A translated message must keep the original set of values, including the text of any error. The order and number of uses of a value can change.
 4. Run `cargo xtask gui-capture` on a test desktop. The [translation pictures](../screenshots/translation) show the rule editor with a domain and a parameter, and the settings.
 

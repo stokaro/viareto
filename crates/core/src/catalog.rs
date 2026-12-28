@@ -349,6 +349,17 @@ pub const BEYOND: &[Feature] = &[
             built("Files in /etc/viareto/policies"),
         ],
     },
+    Feature {
+        key: "settings.language",
+        area: Area::Settings,
+        title: "Choose the language of the application",
+        reference: "Viareto uses the first language it has from the system's list, with English as a fallback. General also offers English and Russian by name. A change applies to the menu and the windows as soon as the choice is saved.",
+        platforms: [
+            built("The preferred languages of the application on macOS"),
+            built("The preferred interface languages of the Windows user"),
+            built("The language list and the locale for messages"),
+        ],
+    },
 ];
 
 pub const FEATURES: &[Feature] = &[

@@ -64,6 +64,7 @@ use viareto_core::say;
 use viareto_core::settings::{self, Settings, SettingsFile};
 use viareto_core::shortcuts::Command;
 use viareto_core::target::{AppId, Target};
+use viareto_core::text::{self, Language};
 use viareto_core::waiting::List;
 use viareto_core::went::{Kind, Trace, Went};
 use viareto_ui_model::{
@@ -188,6 +189,7 @@ pub enum Effect {
 
 pub struct App<S> {
     file: SettingsFile<S>,
+    system_language: &'static Language,
     calendar: Box<dyn Calendar>,
     zone: Box<dyn Zone>,
     platform: Platform,
@@ -284,10 +286,15 @@ impl<S: Store> App<S> {
         platform: Platform,
     ) -> App<S> {
         let (file, problem) = SettingsFile::open(store);
+        let system_language = text::language();
+        if let Some(language) = file.settings().language.as_deref().and_then(text::named) {
+            text::speak(language);
+        }
         let memory = Memory::read(file.store());
         let waiting = List::read(file.store());
         let mut app = App {
             file,
+            system_language,
             calendar,
             zone,
             platform,
@@ -397,6 +404,13 @@ impl<S: Store> App<S> {
             Message::FocusSession(is_on) => self.focus_session(is_on),
             Message::RoleChanged if self.leaving => {}
             Message::RoleChanged => self.start(Job::LookAtDefault),
+        }
+        // A write from the menu, a picker or another window can read a
+        // new language before the file notification reaches us.
+        if self.apply_language() {
+            self.draw_tray();
+            self.draw_options();
+            self.draw_history();
         }
         if self.settings().clipboard != self.tidy {
             self.tidy = self.settings().clipboard.clone();
@@ -650,10 +664,29 @@ impl<S: Store> App<S> {
         }
     }
 
+    /// Follow the last successful write. An imported file may name a
+    /// language that this version does not have.
+    fn apply_language(&mut self) -> bool {
+        let chosen = self.settings().language.as_deref().and_then(text::named);
+        let language = chosen.unwrap_or(self.system_language);
+        if language.tag == text::language().tag {
+            return false;
+        }
+        text::speak(language);
+        self.draw_log();
+        self.draw_script();
+        self.draw_editor();
+        self.draw_welcome();
+        self.draw_picker();
+        self.draw_each();
+        true
+    }
+
     /// Reads the settings again if another program or the user changed the
     /// file, and shows what is different.
     fn refresh(&mut self) {
         let (changed, problem) = self.file.refresh();
+        self.apply_language();
         if let Some(problem) = problem {
             self.tell(problem);
         }
@@ -1304,6 +1337,7 @@ impl<S: Store> App<S> {
                 self.start(Job::WriteRules { path, rules, modes });
             }
         }
+        self.apply_language();
         self.remember_page();
         self.look_for_apps();
         self.draw_tray();

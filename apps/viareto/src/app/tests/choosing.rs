@@ -52,6 +52,23 @@ impl Bench {
 }
 
 #[test]
+fn a_language_change_keeps_the_pending_link_and_the_search() {
+    viareto_core::text::english(|| {
+        let mut bench = Bench::asking();
+        bench.click(&[A]);
+        bench.find("opera");
+        assert_eq!(bench.found(), Some("Nothing found"));
+        bench.edit_file(|settings| settings.language = Some("ru".into()));
+        bench.send(Message::SettingsChanged);
+        assert_eq!(bench.found(), Some("Ничего не найдено"));
+        assert!(bench.opened().is_empty());
+        bench.find("saf");
+        bench.press(Surface::Picker, "browser:safari", &[]);
+        assert_eq!(bench.opened(), [to("Safari", &[A])]);
+    });
+}
+
+#[test]
 fn a_part_of_a_name_leaves_the_browsers_with_it() {
     let mut bench = Bench::asking();
     bench.click(&[A]);
