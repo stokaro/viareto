@@ -189,23 +189,33 @@ fn check(root: &Path, options: &Options) -> Result<()> {
 }
 
 fn test(root: &Path, options: &Options) -> Result<()> {
-    cargo(root, options, TESTS)?;
-    // The full feature set exercises the sandbox restrictions. Run the
-    // ordinary Mac services too, including real browser launch arguments.
-    if options
+    let mac = options
         .target
         .as_deref()
         .map_or(cfg!(target_os = "macos"), |target| {
             target.ends_with("-apple-darwin")
-        })
-    {
-        cargo(
-            root,
-            options,
-            &["test", "-p", "viareto-system", "--all-targets"],
-        )?;
+        });
+    if !mac {
+        return cargo(root, options, TESTS);
     }
-    Ok(())
+    // Cargo unifies the features of the selected packages. The desktop
+    // tests exercise the sandbox, but the terminal tests need to pass
+    // real arguments to browsers, just as the ordinary Mac build does.
+    let mut desktop = TESTS.to_vec();
+    desktop.extend(["--exclude", "viareto-cli"]);
+    cargo(root, options, &desktop)?;
+    cargo(
+        root,
+        options,
+        &[
+            "test",
+            "-p",
+            "viareto-system",
+            "-p",
+            "viareto-cli",
+            "--all-targets",
+        ],
+    )
 }
 
 /// Runs a Cargo subcommand with the lockfile and the chosen target and profile.
