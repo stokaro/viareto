@@ -162,6 +162,9 @@ fn control_page(version: &str) -> &'static str {
     }
 }
 
+/// Restrictions of the signed variant, also used when inspecting bundles.
+const SANDBOXED: bool = cfg!(feature = "mac-app-sandbox");
+
 /// The services of this Mac.
 #[derive(Clone, Debug)]
 pub struct System {
@@ -172,7 +175,7 @@ pub struct System {
 impl Default for System {
     fn default() -> System {
         System {
-            sandboxed: cfg!(feature = "mac-app-sandbox"),
+            sandboxed: SANDBOXED,
         }
     }
 }
@@ -206,7 +209,7 @@ fn workspaces_of(id: &AppId, bundle: &Path) -> Workspaces {
         return Workspaces::None;
     }
     // A grant of Full Disk Access does not give our sandbox access to Slack.
-    if cfg!(feature = "mac-app-sandbox") {
+    if SANDBOXED {
         return Workspaces::Unknown(ProfilesUnknown::Unreadable);
     }
     let Some(home) = std::env::home_dir() else {
