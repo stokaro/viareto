@@ -2,6 +2,9 @@
 //! The thread which starts QApplication must run its event loop.
 
 #[cfg(target_os = "linux")]
+mod panel;
+
+#[cfg(target_os = "linux")]
 mod on {
     use std::env;
     use std::path::PathBuf;
@@ -59,11 +62,12 @@ mod on {
         let tested = tester.join().expect("the test thread");
         result?;
         tested?;
-        println!("test plasma_picker_forms_and_tables ... ok");
+        println!("test plasma_windows_and_panel ... ok");
         Ok(())
     }
 
     fn test(receiver: &Receiver<Signal>, shots: Option<(PathBuf, String)>) {
+        exercise_tray(receiver, &shots);
         exercise_picker(receiver, &shots);
         let mut settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
         PlasmaShell.show(settings.frame());
@@ -453,6 +457,103 @@ mod on {
             Change::Chosen("discard".into()),
         );
         PlasmaShell.hide(each);
+    }
+
+    fn exercise_tray(receiver: &Receiver<Signal>, shots: &Pictures) {
+        use viareto_ui_model::{Alert, Button, ButtonRole, Dialog, Tone, Tray};
+        const TRAY: Surface = Surface::TrayMenu;
+        let sample = || {
+            let Content::Tray(tray) = samples::content(TRAY) else {
+                unreachable!()
+            };
+            tray
+        };
+        let open = || {
+            PlasmaShell.open_menu();
+            assert_eq!(receiver.recv_timeout(WAIT), Ok(Signal::Opening(TRAY)));
+            use_control(TRAY, "history", Operation::Visible);
+        };
+        let choose = |screen: &Screen, key: &str| {
+            use_control(TRAY, key, Operation::Click);
+            expect(receiver, screen, key, Change::Pressed(Vec::new()));
+        };
+        let change = |screen: &mut Screen, tray: Tray, question: Option<Dialog>| {
+            PlasmaShell.show(screen.update(Content::Tray(tray), question).unwrap());
+        };
+
+        let mut screen = Screen::new(TRAY, Content::Tray(sample())).unwrap();
+        PlasmaShell.show(screen.frame());
+        let panel = crate::panel::Panel::new();
+        panel.visible(true);
+        panel.icon("com.stokaro.viareto.outline-symbolic");
+        panel.inspect_and_choose();
+        assert_eq!(receiver.recv_timeout(WAIT), Ok(Signal::Opening(TRAY)));
+        let Ok(Signal::WithToken(token, action)) = receiver.recv_timeout(WAIT) else {
+            panic!("the panel did not deliver the command and its token")
+        };
+        assert_eq!(token, "viareto-example");
+        let Signal::Used(event) = *action else {
+            panic!("no command")
+        };
+        assert_eq!(screen.check(&event), Ok(()));
+        assert_eq!(
+            event.action,
+            Action::Used("history".into(), Change::Pressed(Vec::new()))
+        );
+        open();
+        take(shots, TRAY, "");
+        choose(&screen, "history");
+        open();
+        use_control(TRAY, "submenu/Mode: Work", Operation::Click);
+        use_control(TRAY, "mode/default", Operation::Visible);
+        take(shots, TRAY, "mode");
+        choose(&screen, "mode/default");
+        open();
+        let mut marked = sample();
+        marked.is_marked = true;
+        marked.label = "Viareto, one message".into();
+        change(&mut screen, marked.clone(), None);
+        panel.icon("com.stokaro.viareto.outline.marked-symbolic");
+        choose(&screen, "settings");
+        open();
+        use_control(TRAY, "Esc", Operation::Keys);
+        use_control(TRAY, "", Operation::Hidden);
+        open();
+        PlasmaShell.open_menu();
+        use_control(TRAY, "", Operation::Hidden);
+        open();
+        use_control(TRAY, "Meta+1", Operation::Keys);
+        let Ok(Signal::Used(command)) = receiver.recv_timeout(WAIT) else {
+            panic!("the shortcut did not choose a browser")
+        };
+        assert_eq!(screen.check(&command), Ok(()));
+        assert!(
+            matches!(command.action,Action::Used(key,Change::Pressed(_)) if key.as_str()=="primary/firefox")
+        );
+        let question = Dialog::Alert(Alert {
+            title: "Viareto".into(),
+            text: "The browser for the link is no longer installed.".into(),
+            tone: Tone::Warning,
+            buttons: vec![Button::new("close", "OK").role(ButtonRole::Default)],
+        });
+        change(&mut screen, marked.clone(), Some(question));
+        use_control(TRAY, "close", Operation::Visible);
+        // A menu shortcut must not steal the keyboard from its question.
+        PlasmaShell.open_menu();
+        take(shots, TRAY, "message");
+        choose(&screen, "close");
+        marked.visible = false;
+        change(&mut screen, marked, None);
+        panel.visible(false);
+        let settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
+        PlasmaShell.show(settings.frame());
+        use_control(SETTINGS, "trayMenu", Operation::Visible);
+        take(shots, SETTINGS, "no-tray");
+        use_control(SETTINGS, "trayMenu", Operation::Click);
+        assert_eq!(receiver.recv_timeout(WAIT), Ok(Signal::Opening(TRAY)));
+        choose(&screen, "history");
+        PlasmaShell.hide(SETTINGS);
+        PlasmaShell.hide(TRAY);
     }
 
     fn exercise_picker(receiver: &Receiver<Signal>, shots: &Pictures) {
@@ -918,6 +1019,7 @@ mod on {
         assert_eq!(event.action, Action::Used(key.into(), change));
     }
 
+    #[track_caller]
     fn use_control(surface: Surface, key: &str, operation: Operation) {
         let deadline = Instant::now() + WAIT;
         while !probe::control(surface, key, operation) {

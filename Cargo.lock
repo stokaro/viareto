@@ -3160,6 +3160,7 @@ dependencies = [
  "cxx-qt-lib",
  "gio",
  "gio-unix",
+ "ksni",
  "serde_json",
  "viareto-ui-model",
 ]

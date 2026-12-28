@@ -10,7 +10,9 @@ use std::sync::Mutex;
 
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QString;
-use viareto_ui_model::{Frame, Shell, Signal, Surface};
+use viareto_ui_model::{Content, Frame, Shell, Signal, Surface};
+
+use crate::panel::{Message, Panel};
 
 use crate::views::Views;
 
@@ -20,6 +22,9 @@ mod ffi {
     // The string arguments are borrowed for a call. The results are owned
     // values, with no pointer into the engine or the caller.
     unsafe extern "C++" {
+        include!("cxx-qt-lib/qbytearray.h");
+        #[namespace = ""]
+        type QByteArray = cxx_qt_lib::QByteArray;
         include!("cxx-qt-lib/qstring.h");
         #[namespace = ""]
         type QString = cxx_qt_lib::QString;
@@ -28,6 +33,8 @@ mod ffi {
         fn endDesktop();
         fn localPath(url: &QString) -> QString;
         fn keyboardModifiers() -> i32;
+        fn profileIcon(description: &QString) -> QString;
+        fn trayPicture(description: &QString, side: i32, png: bool) -> QByteArray;
         #[cfg(feature = "probe")]
         include!("viareto-platform-kde/src/probe.h");
         #[cfg(feature = "probe")]
@@ -41,6 +48,17 @@ mod ffi {
 
         #[qinvokable]
         fn ready(self: Pin<&mut Controller>);
+
+        #[qinvokable]
+        fn opening(self: &Controller);
+
+        #[qsignal]
+        #[cxx_name = "trayAvailable"]
+        fn tray_available(self: Pin<&mut Controller>, present: bool);
+
+        #[qsignal]
+        #[cxx_name = "showMenu"]
+        fn show_menu(self: Pin<&mut Controller>);
 
         #[qinvokable]
         fn respond(self: &Controller, answer: &QString);
@@ -57,6 +75,10 @@ mod ffi {
 
         #[qinvokable]
         fn modifiers(self: &Controller) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "profileIcon"]
+        fn profile_icon(self: &Controller, description: &QString) -> QString;
 
         #[qsignal]
         fn draw(self: Pin<&mut Controller>, page: &QString);
@@ -76,8 +98,15 @@ type Reporter = Rc<dyn Fn(Signal)>;
 thread_local! {
     static REPORT: RefCell<Option<Reporter>> = const { RefCell::new(None) };
     static VIEWS: RefCell<Views> = RefCell::new(Views::default());
+    static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
 }
 static DESKTOP: Mutex<Option<CxxQtThread<ffi::Controller>>> = Mutex::new(None);
+
+pub(crate) fn picture(details: &str, side: i32, png: bool) -> Vec<u8> {
+    ffi::trayPicture(&QString::from(details), side, png)
+        .as_slice()
+        .to_vec()
+}
 
 fn report(signal: Signal) {
     if let Some(send) = REPORT.with_borrow(Clone::clone) {
@@ -88,7 +117,16 @@ fn report(signal: Signal) {
 impl ffi::Controller {
     fn ready(self: Pin<&mut Self>) {
         *DESKTOP.lock().unwrap() = Some(self.qt_thread());
+        crate::images::prepare();
         report(Signal::Started);
+    }
+
+    fn opening(&self) {
+        report(Signal::Opening(Surface::TrayMenu));
+    }
+
+    fn profile_icon(&self, description: &QString) -> QString {
+        ffi::profileIcon(description)
     }
 
     fn modifiers(&self) -> i32 {
@@ -124,6 +162,33 @@ fn on_main(show: impl FnOnce(Pin<&mut ffi::Controller>) + Send + 'static) {
     }
 }
 
+/// The status notifier runs off the GUI thread. Ignore events after
+/// the tray has gone and keep the Wayland token with its command.
+pub(crate) fn post_panel(message: Message) {
+    on_main(move |controller| {
+        if PANEL.with_borrow(Option::is_none) {
+            return;
+        }
+        match message {
+            Message::Opening => report(Signal::Opening(Surface::TrayMenu)),
+            Message::Chosen(key, token) => {
+                if let Some(event) = VIEWS.with_borrow(|views| views.tray_command(key)) {
+                    let signal = Signal::Used(event);
+                    report(match token {
+                        Some(token) => Signal::WithToken(token, Box::new(signal)),
+                        None => signal,
+                    });
+                }
+            }
+            Message::Shown(visible) => controller.tray_available(visible),
+            Message::HasTray(has_tray) => {
+                controller.tray_available(has_tray);
+                report(Signal::HasTray(has_tray));
+            }
+        }
+    });
+}
+
 /// A handle to the windows from any thread.
 #[derive(Clone, Copy, Default)]
 pub struct PlasmaShell;
@@ -133,6 +198,11 @@ impl Shell for PlasmaShell {
         let frame = frame.clone();
         on_main(move |controller| {
             if let Some(data) = VIEWS.with_borrow_mut(|views| views.draw(&frame)) {
+                if let Content::Tray(tray) = &frame.content {
+                    PANEL.with_borrow_mut(|panel| {
+                        panel.get_or_insert_with(Panel::default).show(tray)
+                    });
+                }
                 controller.draw(&QString::from(&data.to_string()));
             } else {
                 controller.dismiss(&QString::from(frame.surface.name()));
@@ -143,8 +213,15 @@ impl Shell for PlasmaShell {
     fn hide(&self, surface: Surface) {
         on_main(move |controller| {
             VIEWS.with_borrow_mut(|views| views.hide(surface));
+            if surface == Surface::TrayMenu {
+                PANEL.set(None);
+            }
             controller.dismiss(&QString::from(surface.name()));
         });
+    }
+
+    fn open_menu(&self) {
+        on_main(|controller| controller.show_menu());
     }
 
     fn quit(&self) {
@@ -164,6 +241,7 @@ pub fn run(report: impl Fn(Signal) + 'static) -> Result<(), &'static str> {
     let result = ffi::runDesktop();
     *DESKTOP.lock().unwrap() = None;
     REPORT.set(None);
+    PANEL.set(None);
     VIEWS.set(Views::default());
     match result {
         0 => Ok(()),
@@ -227,6 +305,7 @@ pub mod probe {
         HoldShift = 41,
         ReleaseShift = 42,
         Hover = 43,
+        Hidden = 44,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {

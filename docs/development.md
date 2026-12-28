@@ -113,11 +113,13 @@ The test starts itself again under `dbus-run-session`, so that the tray of your 
 
 ### Trying the Plasma windows
 
-The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with Breeze, the KDE desktop style for Qt Quick, Kirigami 6, the avatar component from Kirigami Addons, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
+The test starts the [Kirigami shell](../crates/platform-kde) on a display reserved for tests. It needs Plasma 6 with a running panel, a session bus, Breeze, the KDE desktop style for Qt Quick, Kirigami 6, the avatar component from Kirigami Addons, Qt Quick Controls and Qt Test. [The picture script](../xtask/src/package/capture.sh) lists the packages for Ubuntu 26.04.
 
 ```sh
 VIARETO_TEST_SCREEN=1 VIARETO_TEST_PLASMA=1 cargo test --locked -p viareto-platform-kde --all-features
 ```
+
+The test reads its own StatusNotifierItem from the panel, inspects the menu and chooses a command with an activation token. It tries the shortcut menu, a submenu, a message and the menu in Settings after it hides the icon.
 
 The test chooses a browser with the mouse, arrow keys and shortcuts. It tries the profile menu, types ahead of a search reply, edits an address, checks waiting links and closes the QR popover. It checks that a quiet picker ignores a digit and that a menu choice gets only one answer.
 

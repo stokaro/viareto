@@ -31,6 +31,9 @@ struct Shown {
 impl Views {
     pub(crate) fn draw(&mut self, frame: &Frame) -> Option<Value> {
         let old = self.shown.remove(&frame.surface);
+        if !frame.surface.shows(&frame.content) {
+            return None;
+        }
         let mut panel = None;
         let (mut data, search) = match &frame.content {
             Content::Form(form) => (page(form)?, form.search.as_ref().map(|_| form.clone())),
@@ -41,7 +44,13 @@ impl Views {
                 panel = Some(Box::new(next));
                 (data, None)
             }
-            Content::Tray(_) => return None,
+            Content::Tray(tray) => (
+                json!({
+                    "kind":"tray", "visible": tray.visible, "title":tray.label,
+                    "entries":menu(&tray.entries), "buttons":[],
+                }),
+                None,
+            ),
         };
         self.next += 1;
         let ticket = self.next.to_string();
@@ -59,6 +68,19 @@ impl Views {
             },
         );
         Some(data)
+    }
+
+    // A panel sends action keys, never indices. Screen::check will
+    // also refuse a command that the application has since disabled.
+    #[cfg(feature = "qt")]
+    pub(crate) fn tray_command(&self, key: Key) -> Option<Event> {
+        let surface = Surface::TrayMenu;
+        let serial = self.shown.get(&surface)?.serial;
+        Some(Event {
+            surface,
+            serial,
+            action: Action::Used(key, Change::Pressed(Vec::new())),
+        })
     }
 
     pub(crate) fn hide(&mut self, surface: Surface) {
@@ -313,7 +335,9 @@ pub(crate) fn menu(entries: &[Entry]) -> Vec<Value> {
         Entry::Command(c) => json!({
             "kind":"command", "key": c.key.as_str(), "label":c.label,
             "checked":c.checked, "enabled":c.enabled, "icon":icon(c.icon.as_ref()),
-            "sequence":c.shortcut.as_ref().map(keys::sequence),
+            "sequence":c.shortcut.as_ref().map(keys::sequence), "badge":badge(c.badge.as_ref()),
+            "alternate":c.alternate.as_ref().filter(|a| a.modifier == viareto_ui_model::Modifier::Alt)
+                .map(|a| &a.label),
         }),
         Entry::Submenu(sub) => json!({
             "kind":"submenu","label":sub.label, "enabled":sub.enabled, "icon":icon(sub.icon.as_ref()),
@@ -707,6 +731,39 @@ mod tests {
         let reply = json!({"ticket": other["ticket"], "action": "press", "key": "done"});
         let done = views.event(&reply.to_string()).unwrap();
         assert_eq!(welcome.check(&done), Ok(()));
+    }
+
+    #[test]
+    fn the_menu_and_its_submenus_belong_to_their_screen() {
+        let mut views = Views::default();
+        let screen = sample(Surface::TrayMenu);
+        let view = views.draw(screen.frame()).unwrap();
+        let entries = view["entries"].as_array().unwrap();
+        let checked = entries
+            .iter()
+            .find(|e| e["key"] == "primary/firefox")
+            .unwrap();
+        assert_eq!(checked["checked"], true);
+        assert_eq!(checked["alternate"], "Start Firefox");
+        assert_eq!(checked["sequence"], "Meta+1");
+        assert!(entries.iter().any(|e| e["kind"] == "separator"));
+        assert!(entries.iter().any(|e| e["kind"] == "heading"));
+        assert!(entries.iter().any(|e| e["badge"]["label"] == "W"));
+        let work = entries.iter().find(|e| e["label"] == "Mode: Work").unwrap();
+        assert_eq!(work["items"][1]["checked"], true);
+        let response =
+            json!({"ticket":view["ticket"],"action":"press","key":work["items"][1]["key"]})
+                .to_string();
+        let event = views.event(&response).unwrap();
+        assert_eq!(screen.check(&event), Ok(()));
+        assert_eq!(
+            event.action,
+            Action::Used("mode/work".into(), Change::Pressed(Vec::new()))
+        );
+        views.draw(screen.frame()).unwrap();
+        assert!(views.event(&response).is_none());
+        views.hide(Surface::TrayMenu);
+        assert!(views.event(&response).is_none());
     }
 
     #[test]

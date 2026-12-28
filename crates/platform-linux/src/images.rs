@@ -45,48 +45,12 @@ window.viareto-layer { background: none; }
 window.viareto-nothing { background: alpha(currentColor, 0.01); box-shadow: none; }
 ";
 
-/// The signs of Viareto for the panel, by their names, and the symbols that
-/// it brings itself.
-///
-/// `-symbolic` is the only hyphen in a name. KDE looks into its theme first,
-/// and for a name that is not there it cuts the name at the last hyphen: from
-/// `viareto-filled-symbolic` it comes to the icon that the package installs.
-const SIGNS: [(&str, &str); 5] = [
-    (
-        "com.stokaro.viareto.outline-symbolic",
-        include_str!("../icons/com.stokaro.viareto.outline-symbolic.svg"),
-    ),
-    (
-        "com.stokaro.viareto.filled-symbolic",
-        include_str!("../icons/com.stokaro.viareto.filled-symbolic.svg"),
-    ),
-    (
-        "com.stokaro.viareto.outline.marked-symbolic",
-        include_str!("../icons/com.stokaro.viareto.outline.marked-symbolic.svg"),
-    ),
-    (
-        "com.stokaro.viareto.filled.marked-symbolic",
-        include_str!("../icons/com.stokaro.viareto.filled.marked-symbolic.svg"),
-    ),
-    // No icon theme has one.
-    (
-        "com.stokaro.viareto.code-symbolic",
-        include_str!("../icons/com.stokaro.viareto.code-symbolic.svg"),
-    ),
-];
+use crate::panel::{Item, Sent};
+use crate::signs::{sign, write_signs};
 
 /// Where the panel, which is another program, finds the signs.
 pub fn folder() -> PathBuf {
     glib::user_runtime_dir().join("viareto-icons")
-}
-
-fn write_signs() -> std::io::Result<()> {
-    let folder = folder();
-    std::fs::create_dir_all(&folder)?;
-    for (name, drawing) in SIGNS {
-        std::fs::write(folder.join(format!("{name}.svg")), drawing)?;
-    }
-    Ok(())
 }
 
 /// Adds the few styles that libadwaita has no class for.
@@ -95,7 +59,7 @@ pub fn prepare() {
         return;
     };
     add_style(STYLE);
-    if let Err(error) = write_signs() {
+    if let Err(error) = write_signs(&folder()) {
         eprintln!("viareto: the icon for the tray was not written: {error}");
     }
     let theme = gtk::IconTheme::for_display(&display);
@@ -181,25 +145,6 @@ fn of_entry(path: &Path) -> Option<gtk::Image> {
     Some(gtk::Image::from_gicon(&entry.icon()?))
 }
 
-/// The sign of Viareto that a name stands for.
-fn sign(name: &str, is_marked: bool) -> &'static str {
-    let (name, _) = match (name.ends_with("filled"), is_marked) {
-        (false, false) => SIGNS[0],
-        (true, false) => SIGNS[1],
-        (false, true) => SIGNS[2],
-        (true, true) => SIGNS[3],
-    };
-    name
-}
-
-/// A picture for a panel or a menu that another program draws: the name of an
-/// icon, or a file in the format PNG.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Sent {
-    pub name: String,
-    pub data: Vec<u8>,
-}
-
 /// The side of a picture that is sent. The panel makes it smaller.
 const SENT: i32 = 32;
 
@@ -230,16 +175,6 @@ pub fn sent(icon: Option<&Icon>, badge: Option<&Badge>) -> Sent {
             data: Vec::new(),
         },
     }
-}
-
-/// The icon of the application for a panel, which another program draws.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Item {
-    /// A name in the theme or in [`folder`]. Empty when the pictures count.
-    pub name: String,
-    /// The sides, and four bytes for each pixel: the alpha, red, green and
-    /// blue.
-    pub pictures: Vec<(i32, Vec<u8>)>,
 }
 
 /// The sides of the pictures for a panel, which takes the closest one.
@@ -491,16 +426,4 @@ pub fn picture(icon: &Icon, badge: Option<&Badge>, size: i32) -> gtk::Widget {
         .build();
     both.add_overlay(&sign);
     both.upcast()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kde_does_not_cut_the_name_of_a_sign() {
-        for (name, _) in SIGNS {
-            assert_eq!(name.trim_end_matches("-symbolic").find('-'), None, "{name}");
-        }
-    }
 }

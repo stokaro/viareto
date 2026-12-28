@@ -21,7 +21,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
-| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The test program draws the picker, settings, both editors, waiting links, Welcome, History and the log. The application still starts the GTK shell |
+| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The test program draws all surfaces, including the tray menu. The application still starts the GTK shell |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
@@ -227,6 +227,8 @@ The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761
 
 The [Plasma shell](../crates/platform-kde) has its own test program. CXX-Qt links the QML in the executable. Rust sends the visible part of a frame as data. The window sends back a control key and the number it received with the frame. The shell looks up the original serial by that number. Closing a window or showing a new frame invalidates its number. The application still checks each event with `Screen::check`.
 
+Each Linux shell compiles the [panel adapter](../shared/linux/panel.rs) and [symbolic icons](../shared/linux/signs.rs) as private modules. The adapter sends a StatusNotifierItem to the desktop over D-Bus. The toolkit supplies icon pixels on its own thread. The adapter posts menu commands and activation tokens back to the main loop. Each shell supplies its own menu for a shortcut or a missing panel. Neither shell links the other toolkit.
+
 For the picker the shell keeps the description until the next frame. It asks the UI model where the next key moves the focus and which entry Return marks. If the user has typed ahead of the application, the window holds the choice until the current frame describes that text. A Qt image provider turns the QR squares from the model into a local image.
 
 For History and the log, a Qt item model supplies the table and the column headers. A selection change leaves the cells in place. The model appends rows if the previous rows are still there in the same order. A table menu keeps its original ticket unless the new frame still selects the same record with the same cells and commands.
@@ -235,7 +237,7 @@ The Plasma shell keeps a copy of the form for settings search until the next fra
 
 Viareto has no interface of its own design. Its surfaces are a menu, a picker, a settings window, two editors, two lists, a window for the waiting links and a welcome window, and every one is drawn with the platform's controls. [The UI decision](decisions/ui-toolkit.md) has the comparison that led here.
 
-The application describes a surface as data from `viareto-ui-model`: pages, rows, labeled controls, tables, menu items, the picker's entries. A shell draws it with AppKit, Windows controls, or GTK and libadwaita, and reports what the user did as an event. The application applies the event and answers with a new description. A window keeps no state of its own, so the three shells cannot drift apart in behavior, and a fourth shell (Qt for KDE Plasma) costs a renderer, not a second application. [interface.md](interface.md) has the contract.
+The application describes a surface as data from `viareto-ui-model`: pages, rows, labeled controls, tables, menu items, the picker's entries. A shell draws it with AppKit, Windows controls, GTK and libadwaita, or Qt and Kirigami, and reports what the user did as an event. The application applies the event and answers with a new description. A window keeps no application state of its own. The same application answers all four shells. [interface.md](interface.md) has the contract.
 
 What the platform draws, Viareto does not: menus, alerts, file panels, tables, switches, text fields, the settings window's navigation, the tray or menu bar item. The picker is the one surface without a ready-made control; each shell composes it from native parts (a panel with image buttons on macOS, and so on) and records the composition.
 

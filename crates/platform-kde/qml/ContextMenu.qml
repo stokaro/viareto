@@ -9,6 +9,9 @@ QQC2.Menu {
     // delegate from an earlier opening must never use the new ticket.
     property int opening: 0
     property string ticket
+    property bool keysEnabled: false
+    property bool alternate: false
+    property real extraWidth: 0
     property var activate: (stamp, key) => owner.controller.respond(JSON.stringify({
         ticket: stamp, action: "press", key: key, value: owner.held()
     }))
@@ -18,11 +21,22 @@ QQC2.Menu {
             if (entry.kind === "separator") {
                 menu.addItem(separator.createObject(menu.contentItem))
             } else if (entry.kind === "submenu") {
-                const child = submenu.createObject(menu, {title: entry.label, enabled: entry.enabled})
+                const child = submenu.createObject(menu, {
+                    title: entry.label, enabled: menu.enabled && entry.enabled
+                })
+                if (entry.icon?.startsWith("file:"))
+                    child.icon.source = entry.icon
+                else
+                    child.icon.name = entry.icon ?? ""
+                child.cascade = menu.cascade
                 fill(child, entry.items, original)
                 menu.addMenu(child)
+                extraWidth = Math.max(extraWidth, child.implicitWidth)
+                menu.itemAt(menu.count - 1).objectName = "submenu/" + entry.label
             } else {
-                menu.addItem(action.createObject(menu.contentItem, {description: entry, original: original}))
+                menu.addItem(action.createObject(menu.contentItem, {
+                    description: entry, original: original, available: menu.enabled
+                }))
             }
         }
     }
@@ -31,27 +45,54 @@ QQC2.Menu {
         QQC2.MenuItem {
             required property var description
             required property int original
+            required property bool available
             objectName: description.key ?? ""
-            enabled: !!description.enabled
-            text: description.label
-            icon.name: description.icon ?? ""
-            checkable: description.checked !== null && description.checked !== undefined
-            checked: !!description.checked
-            onTriggered: {
-                if (original === root.opening)
-                    root.activate(root.ticket, description.key)
+            id: item
+            Keys.onPressed: function(event) {
+                if (root.keysEnabled && event.key === Qt.Key_Alt)
+                    root.alternate = true
+            }
+            Keys.onReleased: function(event) {
+                if (event.key === Qt.Key_Alt)
+                    root.alternate = false
+            }
+            action: QQC2.Action {
+                enabled: item.available && !!item.description.enabled
+                text: root.alternate && item.description.alternate
+                    ? item.description.alternate : item.description.label
+                icon.name: item.description.badge || item.description.icon?.startsWith("file:")
+                    ? "" : item.description.icon ?? ""
+                icon.source: item.description.badge ? root.owner.controller.profileIcon(
+                      JSON.stringify({icon: item.description.icon, badge: item.description.badge}))
+                    : item.description.icon?.startsWith("file:") ? item.description.icon : ""
+                icon.color: "transparent"
+                checkable: item.description.checked !== null && item.description.checked !== undefined
+                checked: !!item.description.checked
+                shortcut: root.keysEnabled && root.visible && item.original === root.opening
+                    ? item.description.sequence ?? "" : ""
+                onTriggered: {
+                    if (item.original === root.opening) {
+                        root.activate(root.ticket, item.description.key)
+                        root.dismiss()
+                    }
+                }
             }
         }
     }
     Component { id: submenu; QQC2.Menu {} }
     Component { id: separator; QQC2.MenuSeparator {} }
     onAboutToShow: {
+        alternate = false
+        rebuild()
+    }
+    function rebuild() {
         while (count > 0) {
             if (menuAt(0))
                 removeMenu(menuAt(0))
             else
                 removeItem(itemAt(0))
         }
+        extraWidth = 0
         ticket = owner.view.ticket
         fill(root, entries, ++opening)
     }

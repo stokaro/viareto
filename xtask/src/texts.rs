@@ -205,6 +205,10 @@ fn collect(pattern: &Pattern<&str>, values: &mut BTreeSet<String>) {
 fn sources(root: &Path) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     let mut folders = Vec::new();
+    let shared = root.join("shared");
+    if shared.is_dir() {
+        folders.push(shared);
+    }
     for group in ["apps", "crates"] {
         for entry in fs::read_dir(root.join(group))? {
             folders.push(entry?.path().join("src"));
@@ -441,6 +445,18 @@ mod tests {
         #[cfg(test)]
         mod tests { fn t() { assert_eq!(a(), "Quit it now"); x("Two words"); } }
     "#;
+
+    #[test]
+    fn private_modules_of_the_linux_shells_are_checked_too() {
+        let root = program(MESSAGES, CODE);
+        let path = "shared/linux/panel.rs";
+        write(root.path(), path, r#"fn show() { say!("missing"); }"#);
+        let problem = check(root.path()).unwrap_err().to_string();
+        assert!(
+            problem.contains(path) && problem.contains("missing"),
+            "{problem}"
+        );
+    }
 
     #[test]
     fn new_desktop_files_are_checked_without_a_list() {

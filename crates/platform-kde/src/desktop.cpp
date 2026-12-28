@@ -59,7 +59,23 @@ public:
     }
 };
 
-struct Factory final : QQmlNetworkAccessManagerFactory
+// The menu uses the same PNG as the panel. Local bytes only.
+class ProfileIcon final : public QQuickImageProvider
+{
+public:
+    ProfileIcon() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString &id, QSize *size, const QSize &) override
+    {
+        const auto bytes = QByteArray::fromBase64(id.toLatin1(), QByteArray::Base64UrlEncoding);
+        const auto icon = QImage::fromData(bytes, "PNG");
+        if (size)
+            *size = icon.size();
+        return icon;
+    }
+};
+
+struct Factory final : public QQmlNetworkAccessManagerFactory
 {
     QNetworkAccessManager *create(QObject *parent) override { return new LocalImages(parent); }
 };
@@ -114,6 +130,7 @@ int runDesktop()
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&factory);
     engine.addImageProvider(QStringLiteral("viareto-code"), new LinkCode);
+    engine.addImageProvider(QStringLiteral("viareto-profile"), new ProfileIcon);
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/com/stokaro/viareto/qml/Main.qml")));
     // The resource is local. Failure must not leave a process with no windows.
     if (engine.rootObjects().isEmpty())

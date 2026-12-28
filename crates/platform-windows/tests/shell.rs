@@ -366,6 +366,30 @@ mod windows {
             }
         }
 
+        /// WinUI can finish opening a flyout after the redraw. Wait for
+        /// layout as well, without asking the picker to show it again.
+        #[track_caller]
+        fn wait_for_code(&self, shown: bool) {
+            let start = Instant::now();
+            loop {
+                let found = self.probe.code();
+                match &found {
+                    None if !shown => return,
+                    Some((words, width)) if shown && *width > 0.0 => {
+                        assert_eq!(words, "https://links.example/page?id=1");
+                        assert!((200.0..=290.0).contains(width), "{width}");
+                        return;
+                    }
+                    _ => {}
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "expected QR flyout visible = {shown}, found {found:?}"
+                );
+                self.settle();
+            }
+        }
+
         /// Points at a line, near its start.
         fn point_at(&self, surface: Surface, line: &str) {
             let [left, top, _, bottom] = self.probe.bounds(surface, line).expect(line);
@@ -1873,32 +1897,24 @@ mod windows {
             move |picker: &mut Picker| picker.code = samples::with_code(turn).code.clone()
         };
         redraw(bench, &show(1));
-        bench.probe.wait(Duration::from_millis(600));
-        let (words, width) = bench.probe.code().expect("the code is there");
-        assert_eq!(words, "https://links.example/page?id=1");
-        assert!((200.0..=290.0).contains(&width), "{width}");
+        bench.wait_for_code(true);
         // Escape closes the code and not the picker.
         probe::keys(&[ESCAPE]);
-        bench.probe.wait(Duration::from_millis(600));
-        assert_eq!(bench.probe.code(), None);
+        bench.wait_for_code(false);
         assert!(bench.events().is_empty());
         probe::keys(&[RETURN]);
         bench.settle();
         assert_eq!(bench.changes(), [pressed(&first)]);
         // The user wants it again, and it goes when the link is another one.
         redraw(bench, &show(2));
-        bench.probe.wait(Duration::from_millis(600));
-        assert!(bench.probe.code().is_some());
+        bench.wait_for_code(true);
         redraw(bench, &|picker| picker.code = None);
-        bench.probe.wait(Duration::from_millis(600));
-        assert_eq!(bench.probe.code(), None);
+        bench.wait_for_code(false);
         // Then it goes with the picker.
         redraw(bench, &show(3));
-        bench.probe.wait(Duration::from_millis(600));
-        assert!(bench.probe.code().is_some());
+        bench.wait_for_code(true);
         WindowsShell.hide(PICKER);
-        bench.probe.wait(Duration::from_millis(600));
-        assert_eq!(bench.probe.code(), None);
+        bench.wait_for_code(false);
     }
 
     fn the_check_box_makes_a_rule_of_the_choice(bench: &mut Bench) {
@@ -2659,6 +2675,8 @@ mod windows {
         // The code belongs to a picker that is there already.
         ask(bench, sample_picker());
         redraw(bench, &|picker| picker.code = samples::with_code(1).code);
+        bench.wait_for_code(true);
+        // Keep the opening animation out of the picture.
         bench.probe.wait(Duration::from_millis(600));
         bench
             .probe

@@ -28,15 +28,20 @@ mod list;
 mod menu;
 mod native;
 mod notices;
+#[path = "../../../shared/linux/panel.rs"]
+mod panel;
 mod picker;
 #[cfg(feature = "probe")]
 pub mod probe;
 mod search;
 mod shell;
 mod shortcuts;
+#[path = "../../../shared/linux/signs.rs"]
+mod signs;
 mod table;
 mod tray;
 mod tray_menu;
+use tray::post as post_panel;
 mod waiting;
 mod window;
 mod x11;
