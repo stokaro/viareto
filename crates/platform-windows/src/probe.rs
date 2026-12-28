@@ -556,7 +556,7 @@ impl Probe {
     /// Writes a picture of the whole screen.
     pub fn screen(&self, file: &Path) {
         let (left, top, right, bottom, _) = self.area();
-        hand::picture([left, top, right, bottom], file).expect("the picture is written");
+        hand::picture([left, top, right, bottom], file, None).expect("the picture is written");
     }
 
     /// Writes a picture of a window, with what stands in front of it.
@@ -567,9 +567,21 @@ impl Probe {
     /// The window with this much of the screen beside it on the left, and
     /// below it.
     pub fn picture_with(&self, surface: Surface, [beside, below]: [i32; 2], file: &Path) {
-        let [left, top, right, bottom] = self.frame(surface).expect("the window is there");
-        let frame = [left - beside, top, right, bottom + below];
-        hand::picture(frame, file).expect("the picture is written");
+        for delay in [0, 100, 250, 500] {
+            if delay > 0 {
+                self.wait(Duration::from_millis(delay));
+            }
+            let [left, top, right, bottom] = self.frame(surface).expect("the window is there");
+            let frame = [left - beside, top, right, bottom + below];
+            if hand::picture(frame, file, Some([beside, below])).expect("the picture is taken") {
+                return;
+            }
+        }
+        panic!(
+            "{} stayed blank while taking {}",
+            surface.name(),
+            file.display()
+        );
     }
 }
 

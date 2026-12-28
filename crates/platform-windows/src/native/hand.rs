@@ -1,6 +1,8 @@
 //! Reads the windows as a screen reader does, and uses them with the keyboard
 //! and the pointer of the system. Only for the tests.
 
+mod paint;
+
 use std::path::Path;
 
 use windows::Win32::Foundation::{GENERIC_WRITE, HWND, RECT};
@@ -10,8 +12,9 @@ use windows::Win32::Graphics::Gdi::{
     HPALETTE, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatPng, IWICBitmapSource, IWICImagingFactory,
-    WICBitmapEncoderNoCache, WICBitmapIgnoreAlpha,
+    CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
+    IWICBitmapSource, IWICImagingFactory, WICBitmapEncoderNoCache, WICBitmapIgnoreAlpha,
+    WICConvertBitmapSource, WICRect,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -407,8 +410,14 @@ pub fn frame(window: u64) -> Result<[i32; 4]> {
     Ok([frame.left, frame.top, frame.right, frame.bottom])
 }
 
-/// Writes a picture of a part of the screen.
-pub fn picture([left, top, right, bottom]: [i32; 4], file: &Path) -> Result<()> {
+/// Writes a picture of a part of the screen. For a window, check for
+/// content before writing, excluding the extra space for popovers.
+/// Returns false when the window still needs to paint.
+pub fn picture(
+    [left, top, right, bottom]: [i32; 4],
+    file: &Path,
+    extra: Option<[i32; 2]>,
+) -> Result<bool> {
     let (width, height) = (right - left, bottom - top);
     // SAFETY: every handle is given back once, after its last use, and the
     // name of the file lives until the end.
@@ -428,7 +437,28 @@ pub fn picture([left, top, right, bottom]: [i32; 4], file: &Path) -> Result<()> 
         let _ = DeleteDC(copy);
         ReleaseDC(None, screen);
         copied?;
-        let picture = picture?;
+        let picture = picture?.cast::<IWICBitmapSource>()?;
+        if let Some([beside, below]) = extra {
+            let window = WICRect {
+                X: beside,
+                Y: 0,
+                Width: width - beside,
+                Height: height - below,
+            };
+            let size = |n| u32::try_from(n).ok().filter(|n| *n > 0);
+            let stride = size(window.Width)
+                .and_then(|w| w.checked_mul(4))
+                .ok_or_else(windows_core::Error::empty)?;
+            let len = size(window.Height)
+                .and_then(|h| h.checked_mul(stride))
+                .ok_or_else(windows_core::Error::empty)?;
+            let mut pixels = vec![0; len as usize];
+            let source = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA, &picture)?;
+            source.CopyPixels(&raw const window, stride, &mut pixels)?;
+            if !paint::painted(&pixels, stride as usize) {
+                return Ok(false);
+            }
+        }
         let stream = wic.CreateStream()?;
         stream.InitializeFromFilename(&HSTRING::from(file), GENERIC_WRITE.0)?;
         let encoder = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
@@ -437,8 +467,9 @@ pub fn picture([left, top, right, bottom]: [i32; 4], file: &Path) -> Result<()> 
         encoder.CreateNewFrame(&raw mut page, std::ptr::null_mut())?;
         let page = page.ok_or_else(windows_core::Error::empty)?;
         page.Initialize(None)?;
-        page.WriteSource(&picture.cast::<IWICBitmapSource>()?, std::ptr::null())?;
+        page.WriteSource(&picture, std::ptr::null())?;
         page.Commit()?;
-        encoder.Commit()
+        encoder.Commit()?;
+        Ok(true)
     }
 }
