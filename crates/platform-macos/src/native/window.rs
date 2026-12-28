@@ -271,7 +271,14 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let mut late = Late::new();
     let mut this = match old {
         Some(mut old) => {
-            old.draw(Some(&old.frame.content), &frame.content, &mut late, mtm);
+            let same = old.frame.is_rtl == frame.is_rtl;
+            old.frame.is_rtl = frame.is_rtl;
+            old.draw(
+                same.then_some(&old.frame.content),
+                &frame.content,
+                &mut late,
+                mtm,
+            );
             old.frame = frame;
             old
         }
@@ -511,6 +518,7 @@ impl Window {
         }
         if let Some(root) = self.window.contentView() {
             form::set(&root, sections(form), late);
+            controls::direction(&root, self.frame.is_rtl);
             // The focus can go back to a line of a list.
             root.layoutSubtreeIfNeeded();
             list::make_lines(&root);
@@ -549,12 +557,29 @@ impl Window {
                 .collect()
         };
         if old.map(panes) != Some(panes(form)) {
-            self.delegate.ivars().pages.replace(panes(form));
+            // The order of toolbar items follows the system. Keep General
+            // at the start when only the application changed direction.
+            let system = NSApplication::sharedApplication(mtm).userInterfaceLayoutDirection();
+            let system_rtl = system == objc2_app_kit::NSUserInterfaceLayoutDirection::RightToLeft;
+            let mut pages = panes(form);
+            if self.frame.is_rtl != system_rtl {
+                pages.reverse();
+            }
+            self.delegate.ivars().pages.replace(pages);
             let toolbar = self.toolbar(mtm);
             toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
             self.window
                 .setToolbarStyle(NSWindowToolbarStyle::Preference);
             self.window.setToolbar(Some(&toolbar));
+            if self.frame.is_rtl != system_rtl {
+                for item in toolbar.items() {
+                    if item.itemIdentifier().to_string() == form.page.as_str() {
+                        item.setVisibilityPriority(
+                            objc2_app_kit::NSToolbarItemVisibilityPriorityHigh,
+                        );
+                    }
+                }
+            }
         }
         if let Some(toolbar) = self.window.toolbar() {
             toolbar.setSelectedItemIdentifier(Some(&text(form.page.as_str())));
@@ -598,6 +623,7 @@ impl Window {
                 let view = form::view(Some(&sheet.title), &sheet.sections, &sheet.buttons, mtm);
                 fill(&window, &view);
                 form::set(&view, &sheet.sections, late);
+                controls::direction(&view, self.frame.is_rtl);
                 fit(&window, view.fittingSize());
                 // The first thing to fill in has the focus.
                 let first = sheet

@@ -20,6 +20,7 @@ mod default_browser;
 mod diagnostics;
 mod folder;
 mod history;
+pub(crate) mod layout;
 mod log;
 mod managed;
 mod modes;

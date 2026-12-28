@@ -283,7 +283,8 @@ fn serve<S: Shell>(
         for effect in app.handle(message) {
             match effect {
                 Effect::Pass(passed) => token = Some(passed),
-                Effect::Show(frame) => {
+                Effect::Show(mut frame) => {
+                    frame.is_rtl = viareto_core::text::language().is_rtl;
                     if let Some(token) = token.take() {
                         shell.pass(&token);
                     }

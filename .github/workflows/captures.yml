@@ -85,6 +85,31 @@ jobs:
       - name: Take the pictures
         if: runner.os != 'Windows'
         run: cargo xtask gui-capture
+      # MinimizeAll leaves this modal warning behind the tray menu and QR code.
+      - name: Acknowledge the temporary paging file on this runner
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $scope = [System.Windows.Automation.TreeScope]::Children
+          $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+          $title = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'System Properties')
+          foreach ($dialog in $desktop.FindAll($scope, $title)) {
+            if ($dialog.Current.ClassName -cne '#32770') { continue }
+            $parts = $dialog.FindAll($scope, [System.Windows.Automation.Condition]::TrueCondition)
+            $warning = $parts | Where-Object {
+              $_.Current.Name -clike 'Windows created a temporary paging file on your computer because of a problem*'
+            }
+            $buttons = @($parts | Where-Object {
+              $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button
+            })
+            if ($warning -and $buttons.Count -eq 1 -and $buttons[0].Current.Name -ceq 'OK') {
+              $invoke = $buttons[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $invoke.Invoke()
+              Write-Output 'Acknowledged the temporary paging file message.'
+            }
+          }
       # The windows have the colors that the user chose, so once for each.
       - name: Take the pictures in light and dark
         if: runner.os == 'Windows'

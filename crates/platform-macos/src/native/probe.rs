@@ -471,6 +471,23 @@ impl Probe {
         (window.title().to_string(), lines)
     }
 
+    /// The horizontal extent of a name in a form, in window coordinates.
+    pub fn label_edges(&self, surface: Surface, label: &str) -> Option<(f64, f64)> {
+        fn find(view: &NSView, label: &str) -> Option<(f64, f64)> {
+            if let Some(field) = view.downcast_ref::<NSTextField>()
+                && !field.isEditable()
+                && field.stringValue().to_string() == label
+            {
+                let area = view.convertRect_toView(view.bounds(), None);
+                return Some((area.origin.x, area.origin.x + area.size.width));
+            }
+            view.subviews().iter().find_map(|child| find(&child, label))
+        }
+        let root = self.front(surface)?.contentView()?;
+        root.layoutSubtreeIfNeeded();
+        find(&root, label)
+    }
+
     /// Where the views with these keys are, as left, bottom, width and
     /// height, and the size of the content.
     pub fn areas(&self, surface: Surface, keys: &[&str]) -> (Vec<[f64; 4]>, [f64; 2]) {
@@ -493,6 +510,17 @@ impl Probe {
             .map(|view| view.frame().size)
             .unwrap_or(NSSize::ZERO);
         (areas, [size.width, size.height])
+    }
+
+    /// Left edges of the square and its title inside a check box.
+    pub fn check_edges(&self, surface: Surface, key: &str) -> Option<(f64, f64)> {
+        let view = self.view(surface, key)?;
+        let button = view.downcast_ref::<NSButton>()?;
+        let cell = button.cell()?;
+        let bounds = button.bounds();
+        let mark = cell.imageRectForBounds(bounds);
+        let title = cell.titleRectForBounds(bounds);
+        Some((mark.origin.x, title.origin.x))
     }
 
     /// The height that the screen has for a window.
@@ -1054,18 +1082,25 @@ impl Probe {
         let level = window.level();
         window.setLevel(CGWindowLevelForKey(CGWindowLevelKey::DesktopWindowLevelKey) as isize - 1);
         window.orderFrontRegardless();
-        self.wait(Duration::from_millis(400));
-        let image = image_of(&window);
+        // WindowServer can return an empty frame while changing appearance.
+        // Leave this window in place while AppKit finishes the same drawing.
+        let picture = visible_frame(|delay| {
+            self.wait(delay);
+            let image = image_of(&window)?;
+            Some(NSBitmapImageRep::initWithCGImage(
+                NSBitmapImageRep::alloc(),
+                &image,
+            ))
+        });
         window.orderOut(None);
         window.setLevel(level);
         window.setAppearance(None);
-        let image = image.ok_or_else(missing)?;
-        let picture = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
-        if !has_window(&picture) {
-            return Err(std::io::Error::other(
-                "the window image is transparent, retry in an active desktop session",
-            ));
-        }
+        let picture = picture.ok_or_else(|| {
+            std::io::Error::other(format!(
+                "{}: no visible window after four attempts, retry in an active desktop session",
+                file.display()
+            ))
+        })?;
         save(&picture, file)
     }
 
@@ -1246,6 +1281,14 @@ fn write(view: &NSView, file: &Path) -> std::io::Result<()> {
         .ok_or_else(missing)?;
     view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
     save(&picture, file)
+}
+
+fn visible_frame(
+    mut capture: impl FnMut(Duration) -> Option<Retained<NSBitmapImageRep>>,
+) -> Option<Retained<NSBitmapImageRep>> {
+    [400, 250, 250, 250]
+        .into_iter()
+        .find_map(|ms| capture(Duration::from_millis(ms)).filter(|frame| has_window(frame)))
 }
 
 /// A window can have a real size and still come back entirely transparent.

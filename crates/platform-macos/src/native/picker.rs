@@ -559,6 +559,7 @@ impl Always {
                 mtm,
             )
         };
+        check.setTag(super::controls::SWITCH);
         check.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
         let detail = small("", mtm);
         detail.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -770,6 +771,9 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
     panel.opening = Some(opening);
     panel.fill(picker, before, screen, mtm);
+    if let Some(root) = window.contentView() {
+        super::controls::direction(&root, frame.is_rtl);
+    }
     let start = picker.start();
     let (focus, home) = before.map_or((Spot::Entry(start), start), |old| {
         picker.after(old, Some(had_focus), panel.home)

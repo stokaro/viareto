@@ -325,26 +325,49 @@ impl Probe {
             .then(|| sides.map(|side| side.round() as i32))
     }
 
-    /// The left edge of a label with these words.
-    pub fn left_of_text(&self, surface: Surface, text: &str) -> Option<i32> {
-        fn find(widget: &gtk::Widget, text: &str) -> Option<gtk::Label> {
+    fn find_label(
+        &self,
+        surface: Surface,
+        matches: impl Fn(&gtk::Label) -> bool,
+    ) -> Option<gtk::Label> {
+        fn find(widget: &gtk::Widget, matches: &dyn Fn(&gtk::Label) -> bool) -> Option<gtk::Label> {
             if let Some(label) = widget.downcast_ref::<gtk::Label>()
                 && label.is_mapped()
-                && label.text() == text
+                && matches(label)
             {
                 return Some(label.clone());
             }
             let mut child = widget.first_child();
             while let Some(widget) = child {
-                if let Some(found) = find(&widget, text) {
+                if let Some(found) = find(&widget, matches) {
                     return Some(found);
                 }
                 child = widget.next_sibling();
             }
             None
         }
+        find(&self.front(surface)?, &matches)
+    }
+
+    /// The first visible label that the installed fonts cannot draw.
+    pub fn missing_glyphs(&self, surface: Surface) -> Option<String> {
+        self.find_label(surface, |label| label.layout().unknown_glyphs_count() > 0)
+            .map(|label| label.text().to_string())
+    }
+
+    /// The layout, unlike the text of the label, knows what got cut off.
+    pub fn full_text(&self, surface: Surface, text: &str) -> bool {
+        self.find_label(surface, |label| label.text() == text)
+            .is_some_and(|label| {
+                let layout = label.layout();
+                !layout.is_ellipsized() && layout.line_count() == 1
+            })
+    }
+
+    /// The left edge of a label with these words.
+    pub fn left_of_text(&self, surface: Surface, text: &str) -> Option<i32> {
         let window = self.window(surface)?;
-        let label = find(&self.front(surface)?, text)?;
+        let label = self.find_label(surface, |label| label.text() == text)?;
         Some(label.compute_bounds(&window)?.x().round() as i32)
     }
 

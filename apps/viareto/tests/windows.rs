@@ -35,15 +35,20 @@ mod app;
 #[path = "../src/work.rs"]
 mod work;
 
-fn translated() -> [(&'static str, viareto_ui_model::Frame); 4] {
+fn translated() -> [(&'static str, viareto_ui_model::Frame); 6] {
     let platform = viareto_system::host().expect("a desktop");
     let (automatic, english) = app::tests::translated_windows(platform, "en");
     let (settings, russian) = app::tests::translated_windows(platform, "ru");
     [
         ("rule-en", english),
         ("rule-ru", russian),
-        ("general-en", automatic),
+        ("general-en", automatic.clone()),
         ("general-ru", settings),
+        (
+            "general-long",
+            app::tests::layout::sample(automatic.clone(), false),
+        ),
+        ("general-rtl", app::tests::layout::sample(automatic, true)),
     ]
 }
 
@@ -307,6 +312,61 @@ mod mac {
                 MacShell.hide(EDITOR);
             }
         }
+    }
+
+    fn check_marks(bench: &Bench, name: &str, rtl: bool) {
+        for key in ["warn-default", "start-at-login", "full-address"] {
+            let (mark, title) = bench.probe.check_edges(SETTINGS, key).expect("a check box");
+            let before = if rtl { mark > title } else { mark < title };
+            assert!(before, "{name} {key} mark at {mark}, title at {title}");
+        }
+    }
+
+    fn the_label_and_its_control_change_sides(bench: &mut Bench) {
+        bench.restart(|_| {});
+        for (name, frame) in super::translated() {
+            let label = match name {
+                "general-long" => "App Language:",
+                "general-rtl" => "اللغة:",
+                _ => continue,
+            };
+            MacShell.show(&frame);
+            bench.probe.wait(Duration::from_millis(100));
+            let (left, right) = bench.probe.label_edges(SETTINGS, label).expect("a label");
+            let keys = [
+                "language",
+                "warn-default",
+                "start-at-login",
+                "link-notices",
+                "full-address",
+            ];
+            let (areas, room) = bench.probe.areas(SETTINGS, &keys);
+            assert_eq!(areas.len(), keys.len());
+            assert!(left >= 0.0 && right <= room[0]);
+            let [x, _, width, _] = areas[0];
+            let apart = if frame.is_rtl {
+                x + width <= left
+            } else {
+                right <= x
+            };
+            assert!(
+                apart,
+                "{name} label {left}..{right}, control {x}..{}",
+                x + width
+            );
+            check_marks(bench, name, frame.is_rtl);
+            // The check boxes and the two pop-ups share the leading edge.
+            for ([start, _, w, _], key) in areas.into_iter().zip(keys) {
+                assert!(start >= 0.0 && start + w <= room[0], "{name} {key}");
+                let gap = if frame.is_rtl {
+                    start + w - x - width
+                } else {
+                    start - x
+                };
+                assert!(gap.abs() <= 1.0, "{name} {key} offset by {gap}");
+            }
+        }
+        MacShell.hide(SETTINGS);
     }
 
     fn choosing_the_language_changes_the_open_window_and_the_menu(bench: &mut Bench) {
@@ -1718,6 +1778,9 @@ mod mac {
             MacShell.show(&frame);
             bench.probe.wait(Duration::from_millis(100));
             shoot(bench, frame.surface, &translated, name);
+            if matches!(name, "general-long" | "general-rtl") {
+                check_marks(bench, name, frame.is_rtl);
+            }
             MacShell.hide(frame.surface);
         }
         println!("scale {}", bench.probe.scale());
@@ -1911,6 +1974,10 @@ mod mac {
                 a_click_in_the_window_changes_the_settings as fn(&mut Bench),
             ),
             ("both_condition_numbers_fit", both_condition_numbers_fit),
+            (
+                "the_label_and_its_control_change_sides",
+                the_label_and_its_control_change_sides,
+            ),
             (
                 "choosing_the_language_changes_the_open_window_and_the_menu",
                 choosing_the_language_changes_the_open_window_and_the_menu,

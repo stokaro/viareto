@@ -249,6 +249,7 @@ fn check_box(panel: &KeyPanel, check: &Check, mtm: MainThreadMarker) -> Retained
             mtm,
         )
     };
+    button.setTag(super::controls::SWITCH);
     button.setIdentifier(Some(&text(check.key.as_str())));
     button
 }

@@ -30,7 +30,7 @@ use super::{act, flags, held, images, list, menu, on_main, text, window};
 const WORDS: f64 = 360.0;
 const FIELD: f64 = 260.0;
 /// The `tag` of a control tells what a look at its class does not.
-const SWITCH: isize = 1;
+pub(super) const SWITCH: isize = 1;
 const LETTER: isize = 2;
 
 define_class!(
@@ -634,5 +634,60 @@ fn set_text(view: &NSView, key: &Key, value: &str, late: &mut Late) {
         } else {
             lines.setString(&text(value));
         }
+    }
+}
+
+/// A language chosen in the window can differ from AppKit's. A stack
+/// and its controls have their own reading directions.
+pub fn direction(root: &NSView, rtl: bool) {
+    use objc2_app_kit::{NSControl, NSTextAlignment, NSUserInterfaceLayoutDirection as Direction};
+
+    fn arrange(view: &NSView, direction: Direction) {
+        if view.userInterfaceLayoutDirection() != direction {
+            view.setUserInterfaceLayoutDirection(direction);
+            if let Some(field) = view.downcast_ref::<NSTextField>()
+                && !field.isEditable()
+                && field.alignment() != NSTextAlignment::Center
+            {
+                field.setAlignment(if direction == Direction::RightToLeft {
+                    NSTextAlignment::Right
+                } else {
+                    NSTextAlignment::Left
+                });
+            }
+        }
+        // The view positions the control. Its cell positions the check
+        // mark and the title inside it, separately on macOS 26.
+        if let Some(control) = view.downcast_ref::<NSControl>() {
+            if let Some(cell) = control.cell()
+                && cell.userInterfaceLayoutDirection() != direction
+            {
+                cell.setUserInterfaceLayoutDirection(direction);
+            }
+            // On macOS 26 ImageLeading can still follow the language of
+            // the desktop when the window uses another one.
+            if control.tag() == SWITCH
+                && let Some(button) = control.downcast_ref::<NSButton>()
+            {
+                button.setImagePosition(if direction == Direction::RightToLeft {
+                    NSCellImagePosition::ImageRight
+                } else {
+                    NSCellImagePosition::ImageLeft
+                });
+            }
+        } else {
+            for child in view.subviews() {
+                arrange(&child, direction);
+            }
+        }
+    }
+
+    let direction = if rtl {
+        Direction::RightToLeft
+    } else {
+        Direction::LeftToRight
+    };
+    if rtl || root.userInterfaceLayoutDirection() != direction {
+        arrange(root, direction);
     }
 }

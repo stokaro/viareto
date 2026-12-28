@@ -476,6 +476,11 @@ impl Window {
     }
 
     fn draw(&mut self, frame: Frame, late: &mut Late) -> Result<()> {
+        self.root.SetFlowDirection(if frame.is_rtl {
+            FlowDirection::RightToLeft
+        } else {
+            FlowDirection::LeftToRight
+        })?;
         let surface = frame.surface;
         match &frame.content {
             Content::Form(form) => self.set_title(&form.title)?,

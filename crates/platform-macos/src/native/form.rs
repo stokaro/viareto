@@ -1,5 +1,5 @@
-//! The rows of a window: a grid with the labels on the left and the controls
-//! on the right, the way the settings of macOS apps have it.
+//! The rows of a window. A grid puts the names before the controls in
+//! the reading direction of the application.
 
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};

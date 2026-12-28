@@ -12,7 +12,8 @@ here=$(dirname "$0")
 . "$here/patiently.sh"
 mkdir -m 777 /kept
 case $1 in
-gnome) set -- "$1" "$2" google-noto-sans-fonts google-noto-sans-mono-fonts gtk4 libadwaita ;;
+gnome) set -- "$1" "$2" google-noto-sans-fonts google-noto-sans-mono-fonts \
+    google-noto-sans-arabic-fonts gtk4 libadwaita ;;
 plasma) set -- "$1" "$2" fonts-hack fonts-noto-core fonts-noto-mono libadwaita-1-0 libgtk-4-1 ;;
 esac
 desktop=$1
