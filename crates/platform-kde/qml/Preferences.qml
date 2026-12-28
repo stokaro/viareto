@@ -3,51 +3,13 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-Kirigami.ApplicationWindow {
+FrameWindow {
     id: root
-    required property var controller
-    required property var view
     readonly property bool multiplePages: view.pages.length > 1
     property string target: ""
-    property bool redrawing: false
-    property QtObject recordingShortcut: null
-
-    title: view.title
-    objectName: view.surface
     width: Kirigami.Units.gridUnit * (multiplePages ? 49 : 38)
     height: Kirigami.Units.gridUnit * (view.surface === "welcome" ? 28 : 35)
-    minimumWidth: Kirigami.Units.gridUnit * 23
-    minimumHeight: Kirigami.Units.gridUnit * 16
-    LayoutMirroring.enabled: view.rtl
-    LayoutMirroring.childrenInherit: true
 
-    function held() {
-        const flags = controller.modifiers()
-        return {
-            ctrl: !!(flags & Qt.ControlModifier),
-            alt: !!(flags & Qt.AltModifier),
-            shift: !!(flags & Qt.ShiftModifier),
-            meta: !!(flags & Qt.MetaModifier)
-        }
-    }
-    function submit(action, key, value) {
-        if (action === "press" && value === undefined)
-            value = held()
-        if (!redrawing)
-            controller.respond(JSON.stringify({ticket: view.ticket, action: action, key: key, value: value}))
-    }
-    function locate(parent, name) {
-        if (!parent || !parent.visible)
-            return null
-        if (parent.objectName === name)
-            return parent
-        for (const child of parent.children) {
-            const found = locate(child, name)
-            if (found)
-                return found
-        }
-        return null
-    }
     // A group of results stays in view if it fits. The first result
     // stays visible even when the last one would not fit.
     function showRows(keys, focus) {
@@ -96,7 +58,7 @@ Kirigami.ApplicationWindow {
         view = next
         redrawing = false
         if (samePage && sameDialog && key.length > 0) {
-            const input = locate(overlay.item?.contentItem ?? body, key)
+            const input = locate(questionBody ?? body, key)
             if (input && input.enabled) {
                 if (!input.activeFocus)
                     input.forceActiveFocus(Qt.OtherFocusReason)
@@ -134,15 +96,6 @@ Kirigami.ApplicationWindow {
         })
     }
 
-    onClosing: function(event) {
-        event.accepted = false
-        submit("close")
-    }
-    Shortcut {
-        sequence: "Escape"
-        enabled: !root.view.dialog && !root.recordingShortcut
-        onActivated: root.submit("close")
-    }
     Component.onCompleted: {
         if (multiplePages)
             globalDrawer = sidePanel.createObject(root)
@@ -239,36 +192,5 @@ Kirigami.ApplicationWindow {
             window: root
             sections: root.view.sections
         }
-    }
-
-    footer: QQC2.DialogButtonBox {
-        visible: root.view.buttons.length > 0
-        Repeater {
-            model: root.view.buttons
-            delegate: ActionButton {
-                required property var modelData
-                actionData: modelData
-                window: root
-            }
-        }
-    }
-
-    Loader {
-        id: overlay
-        active: !!root.view.dialog
-        sourceComponent: root.view.dialog?.purpose === "app" ? applications
-            : root.view.dialog?.kind === "file" ? files : question
-    }
-    Component {
-        id: question
-        Question { window: root }
-    }
-    Component {
-        id: applications
-        Applications { window: root }
-    }
-    Component {
-        id: files
-        FilePanel { window: root }
     }
 }

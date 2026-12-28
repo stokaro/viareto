@@ -44,6 +44,8 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             return true;
         }
         auto *item = findItem(window->contentItem(), key);
+        if (operation == 30)
+            return !item;
         if (!item)
             continue;
         const auto center = item->mapToScene(item->boundingRect().center()).toPoint();
@@ -81,10 +83,12 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             return item->property("checked").isValid()
                 && item->property("checked").toBool() == (operation == 3);
         case 5:
-            QTimer::singleShot(0, item, [item] {
+        case 31:
+            QTimer::singleShot(0, item, [item, operation] {
                 if (auto *active = item->window()) {
                     item->forceActiveFocus();
-                    QTest::keyClick(active, Qt::Key_End, Qt::ControlModifier);
+                    if (operation == 5)
+                        QTest::keyClick(active, Qt::Key_End, Qt::ControlModifier);
                     QTest::keyClick(active, Qt::Key_Z);
                 }
             });
@@ -162,6 +166,55 @@ bool tryControl(const QString &surface, const QString &key, int operation)
             return item->hasActiveFocus() && item->property("text").toString() == QStringLiteral("Work wiki");
         case 20:
             return item->property("text").toString() == QStringLiteral("Research wiki");
+        case 21:
+            return item->property("title").toString() == QStringLiteral("https://wiki.example/start");
+        case 22:
+        case 23:
+        case 24:
+            QTimer::singleShot(0, item, [item, window, operation] {
+                item->forceActiveFocus();
+                if (operation == 24)
+                    QTest::keyClick(window, Qt::Key_Home);
+                else
+                    QTest::keyClick(window, operation == 22 ? Qt::Key_C : Qt::Key_F, Qt::ControlModifier);
+            });
+            return true;
+        case 25:
+            QTimer::singleShot(0, window, [window, center] {
+                QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, center);
+            });
+            return true;
+        case 26:
+        case 27:
+            return item->property("atYEnd").isValid()
+                && item->property("atYEnd").toBool() == (operation == 26);
+        case 28: {
+            const auto height = item->property("contentHeight").toReal();
+            return item->setProperty("contentY", height / 2);
+        }
+        case 29:
+            return item->property("topRow").toInt() == 49;
+        case 32:
+        case 33: {
+            static qreal before;
+            if (operation == 33)
+                return item->width() > before + 16;
+            auto *header = findItem(window->contentItem(), QStringLiteral("opened/header"));
+            if (!header)
+                return false;
+            before = item->width();
+            const auto corner = item->mapToScene(QPointF(before, 0));
+            const auto y = header->mapToScene(header->boundingRect().center()).y();
+            const auto start = QPointF(corner.x(), y).toPoint();
+            QTimer::singleShot(0, window, [window, start] {
+                QTest::mouseMove(window, start);
+                QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+                for (int step = 1; step <= 8; ++step)
+                    QTest::mouseMove(window, start + QPoint(5 * step, 0), 12);
+                QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(40, 0));
+            });
+            return true;
+        }
         default:
             return false;
         }

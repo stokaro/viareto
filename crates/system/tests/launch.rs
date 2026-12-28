@@ -71,6 +71,7 @@ const BEHIND: OpenOptions = OpenOptions {
 mod on {
     use super::*;
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use viareto_core::ports::{Availability, Catalog as _, Session as _};
     use viareto_system::System;
 
@@ -106,6 +107,7 @@ mod on {
 
     /// An app that writes down the links and the files it gets as events.
     fn takes_events(folder: &Path, log: &Path) -> Bundle {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let source = folder.join("fake.applescript");
         let log = log.display();
         fs::write(
@@ -134,9 +136,19 @@ mod on {
             .args(["-s", "-o"])
             .arg(&bundle.0)
             .arg(&source));
+        // osacompile gives both receivers the same name and no bundle ID.
+        // Launch Services must keep them separate when the tests run together
+        // and one quits while the other is still receiving links.
+        let process = std::process::id();
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let id = format!("com.example.viareto.events.{process}.{number}");
+        let info = bundle.0.join("Contents/Info.plist");
+        run(Command::new("/usr/bin/plutil")
+            .args(["-replace", "CFBundleIdentifier", "-string", &id])
+            .arg(&info));
         run(Command::new("/usr/bin/plutil")
             .args(["-replace", "LSUIElement", "-bool", "true"])
-            .arg(bundle.0.join("Contents/Info.plist")));
+            .arg(&info));
         run(Command::new("/usr/bin/codesign")
             .args(["--force", "--sign", "-"])
             .arg(&bundle.0));

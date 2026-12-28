@@ -21,7 +21,7 @@ The functional target is Velja for macOS. The [reference inventory](reference/ve
 | `crates/platform-macos` | `viareto-platform-macos` | PolyForm Strict | The AppKit shell: menu bar item, picker panel, settings window, alerts, and the entry of links from Launch Services. It also has the program of the extension for the share menu, and the code in Swift of the one for [Shortcuts](shortcuts.md) |
 | `crates/platform-windows` | `viareto-platform-windows` | PolyForm Strict | The Windows shell: notification area icon, picker window, settings window, task dialogs |
 | `crates/platform-linux` | `viareto-platform-linux` | MIT | The GTK 4 and libadwaita shell: status notifier item, picker, settings window, dialogs, D-Bus and portals. `vendor` has [gtk4-layer-shell](decisions/layer-shell.md) |
-| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The test program draws the settings, both editors, waiting links and Welcome. The application still starts the GTK shell |
+| `crates/platform-kde` | `viareto-platform-kde` | MIT | Qt Quick and Kirigami for Plasma. The test program draws the settings, both editors, waiting links, Welcome, History and the log. The application still starts the GTK shell |
 | `apps/viareto` | `viareto` | MIT | The desktop program: starts the platform's shell and connects it to the core |
 | `apps/viareto-cli` | `viareto-cli` | MIT | The command-line program over the same core, without a display server |
 | `xtask` | `xtask` | MIT | Checks, builds and tests |
@@ -226,6 +226,8 @@ The test link is `https://viareto.invalid/test/` with a random number. [RFC 6761
 ## Native presentation boundary
 
 The [Plasma shell](../crates/platform-kde) has its own test program. CXX-Qt links the QML in the executable. Rust sends the visible part of a frame as data. The window sends back a control key and the number it received with the frame. The shell looks up the original serial by that number. Closing a window or showing a new frame invalidates its number. The application still checks each event with `Screen::check`.
+
+For History and the log, a Qt item model supplies the table and the column headers. A selection change leaves the cells in place. The model appends rows if the previous rows are still there in the same order. A table menu keeps its original ticket unless the new frame still selects the same record with the same cells and commands.
 
 The Plasma shell keeps a copy of the form for settings search until the next frame. It looks up installed applications and their icons through GIO. This uses the desktop entries for the current session without linking GTK. The QML engine can load local files and its own resources. It cannot ask a server for a picture. Both Linux shells use the [same table of physical keys](../crates/ui-model/src/linux_keys.rs). The model knows the numbers and names, and the toolkits handle key events.
 

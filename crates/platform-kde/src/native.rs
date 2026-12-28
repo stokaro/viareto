@@ -196,6 +196,19 @@ pub mod probe {
         LeaveField = 19,
         NewName = 20,
         OriginalName = 34,
+        HistoryLink = 21,
+        Copy = 22,
+        StartSearch = 23,
+        FirstRow = 24,
+        RightClick = 25,
+        AtEnd = 26,
+        AwayFromEnd = 27,
+        Middle = 28,
+        MiddleKept = 29,
+        Gone = 30,
+        StartTyping = 31,
+        Widen = 32,
+        Wider = 33,
     }
 
     pub fn control(surface: Surface, key: &str, operation: Operation) -> bool {
