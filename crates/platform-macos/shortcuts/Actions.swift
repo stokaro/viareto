@@ -2,11 +2,7 @@
 // `perform` names; nothing is decided here.
 
 import AppIntents
-import ExtensionFoundation
 import Foundation
-
-@main
-struct Extension: AppIntentsExtension {}
 
 /// Shortcuts hands a list from another action over as one text with a link on
 /// each line. In a field for links it would make a single link of the list, with
@@ -43,7 +39,7 @@ struct OpenLinks: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let links = lines(links)
-        guard !links.isEmpty else { throw Problem(text: "There is no link to open.") }
+        guard !links.isEmpty else { throw Problem("There is no link to open.") }
         try await Application.run(
             ["open"] + Browser.named(browser).options + (background ? ["--background"] : []),
             operands: links)

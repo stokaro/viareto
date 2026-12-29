@@ -13,6 +13,8 @@ Some apps open links themselves, so Viareto never sees the click. Their share me
 
 Start Viareto once. Then choose "Edit Extensions…" at the end of any share menu, or open System Settings > General > Login Items & Extensions, and turn on Viareto under "Sharing". macOS leaves the extension of a new app off.
 
+The [development sandbox check](development.md#try-the-macos-sandbox) uses the installed extension on a disposable Mac. It asks a separate application to share one address with Viareto closed, then two with the same instance running. It checks that a rule for shared links opens all three exactly once in a different browser from an ordinary click. The test does not enable the extension on your Mac.
+
 The app that shares stays in front until the browser opens. A [rule for a source app](rules.md) works here, but macOS does not say who shares. Viareto takes the app in front, which is likely the one.
 
 ## KDE Plasma

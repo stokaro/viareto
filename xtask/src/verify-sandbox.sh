@@ -17,6 +17,11 @@ rights() {
 }
 
 /usr/bin/codesign --verify --deep --strict "$app"
+for language in en ru; do
+    table=$inside/Resources/$language.lproj/ServicesMenu.strings
+    [[ -s $table ]]
+    /usr/bin/plutil -lint "$table"
+done
 rights "$app" Sandbox
 rights "$inside/MacOS/viareto-cli" Helper
 rights "$inside/PlugIns/ViaretoSafari.appex" Extension

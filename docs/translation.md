@@ -31,6 +31,14 @@ Write as the system writes in your language: take the words of its own settings 
 
 What Viareto does not translate: its own name, the names of browsers and apps, what the user has written, and what the system says in an error.
 
+## Texts that macOS displays
+
+Translate [apple.ftl](../crates/core/messages/en/apple.ftl) for the [Services menu](interface.md#the-services-menu-on-macos) and [Shortcuts](shortcuts.md). macOS reads these tables even when Viareto is closed. **Language** in General affects Viareto's own windows and menus. The app showing a service and the system running a shortcut can use another language.
+
+Use plain text and include each value exactly once. You can move a value within the sentence. Leave the names of the values intact. The bundle build turns `{ $browser }` into a field in a shortcut, and `{ $reason }` into a place for an error message. The build rejects raw dollar and percent signs and includes English for missing messages.
+
+The English text doubles as a lookup key. When changing a service, update the declaration in [Info.plist](../apps/viareto/macos/Info.plist) too. For an action, keep the English text in step with the [Swift source](../crates/platform-macos/shortcuts). The [bundle build](development.md#trying-the-macos-application) checks the complete set of keys against the service declarations and the strings that Xcode extracted. On the macOS picture runner, AppKit must also offer both translated service names for a selected link. This check covers the system menu. The separate Shortcuts check reads the actions and their resources without running a user shortcut.
+
 ## Check the layout
 
 The [layout examples](../apps/viareto/src/app/tests/layout.rs) start with the actual General page in English. They change the visible words in that page and the names of all pages. The names of languages in the menu keep their own spelling.

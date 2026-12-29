@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Options, Result, cargo, extension, run, shortcuts, target_folder};
+use crate::{Options, Result, cargo_with_options, extension, read, run, shortcuts, target_folder};
 
 const INFO: &str = "apps/viareto/macos/Info.plist";
 const ICON: &str = "apps/viareto/macos/Viareto.icns";
@@ -71,7 +71,10 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
             separate.clone()
         }
     };
-    cargo(root, options, &args)?;
+    run(
+        root,
+        cargo_with_options(options, &args)?.env("MACOSX_DEPLOYMENT_TARGET", OLDEST),
+    )?;
     if let Some(triple) = &options.target {
         built.push(triple);
     }
@@ -88,6 +91,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
         None => "arm64",
     };
     assemble(root, &built, &[architecture], &bundle, edition)?;
+    verify_targets(&bundle, edition)?;
     match edition {
         Edition::Standard => sign(root, &bundle, &Signature::Local, edition)?,
         Edition::Sandbox => {
@@ -125,6 +129,7 @@ pub fn assemble(
     write_info(root, INFO, &contents)?;
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
+    crate::texts::apple::services(root, &contents)?;
     share(root, programs, &bundle.join(SHARE))?;
     // Shortcuts connects to the ordinary application's socket. The two
     // containers need a shared location before it can join this variant.
@@ -135,6 +140,53 @@ pub fn assemble(
         write_info(root, SHORTCUTS_INFO, &shortcuts)?;
     }
     safari(root, architectures, &bundle.join(SAFARI))
+}
+
+/// Check the single-architecture development bundles before signing them.
+/// The disk image has its own check of both slices in verify-macos.sh.
+fn verify_targets(bundle: &Path, edition: Edition) -> Result<()> {
+    for program in PROGRAMS {
+        verify_minimum(&bundle.join("Contents/MacOS").join(program), OLDEST)?;
+    }
+    for (folder, program, oldest) in [
+        (SHARE, SHARE_PROGRAM, OLDEST),
+        (SAFARI, SAFARI_PROGRAM, OLDEST),
+        (SHORTCUTS, shortcuts::PROGRAM, shortcuts::OLDEST),
+    ] {
+        if folder == SHORTCUTS && edition == Edition::Sandbox {
+            continue;
+        }
+        let file = bundle.join(folder).join("Contents/MacOS").join(program);
+        verify_minimum(&file, oldest)?;
+    }
+    Ok(())
+}
+
+fn verify_minimum(program: &Path, expected: &str) -> Result<()> {
+    let info = read(
+        Command::new("xcrun")
+            .args(["vtool", "-show-build"])
+            .arg(program),
+    )?;
+    let found = deployment_target(&info);
+    if found != Some(expected) {
+        return Err(format!(
+            "{}: expected macOS {expected}, found {found:?}",
+            program.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn deployment_target(info: &str) -> Option<&str> {
+    info.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        if fields.next()? == "minos" {
+            return fields.next();
+        }
+        None
+    })
 }
 
 /// The extension for the share menu.
@@ -246,6 +298,14 @@ fn filled(info: &str, version: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_minimum_comes_from_the_binary_instead_of_the_sdk() {
+        let info = "cmd LC_BUILD_VERSION\n platform MACOS\n minos 12.0\n   sdk 27.2\n";
+        assert_eq!(deployment_target(info), Some(OLDEST));
+        assert_eq!(deployment_target("sdk 12.0\n"), None);
+        assert_ne!(deployment_target(" minos 11.0\n sdk 12.0\n"), Some(OLDEST));
+    }
 
     fn says_oldest(info: &str) -> bool {
         says(info, OLDEST)

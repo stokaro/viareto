@@ -125,6 +125,27 @@ fn on_macos(root: &Path, folder: &Path) -> Result<Taken> {
         let menu = menu.display().to_string();
         test(root, "viareto", "windows", &["menu", &menu])?;
         said += &format!("\n{menu}");
+        // Register a copy only on the disposable macOS runner. The system
+        // builds the Services menu from the installed bundle and a selection.
+        if std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+            && std::env::var("RUNNER_OS").as_deref() == Ok("macOS")
+        {
+            crate::bundle::bundle(
+                root,
+                &crate::Options::default(),
+                crate::bundle::Edition::Standard,
+            )?;
+            let services = read(
+                Command::new("/bin/bash")
+                    .current_dir(root)
+                    .arg("xtask/src/check-apple-strings.sh")
+                    .arg(target_folder(root).join("bundle/Viareto.app"))
+                    .arg(folder.join("translation")),
+            )?;
+            check_services(&services)?;
+            said += "\n";
+            said += &services;
+        }
     }
     let version = read(Command::new("sw_vers").arg("-productVersion"))?;
     Ok(Taken {
@@ -133,6 +154,26 @@ fn on_macos(root: &Path, folder: &Path) -> Result<Taken> {
         desktop: None,
         said,
     })
+}
+
+/// The client can write the pictures and still leave them out of the
+/// manifest if the launcher keeps its output in a log.
+fn check_services(report: &str) -> Result<()> {
+    let files = pictures(report);
+    for language in ["en", "ru"] {
+        for look in ["light", "dark"] {
+            let name = format!("translation/macos-services-{language}-{look}.png");
+            let expected = Path::new(&name);
+            let count = files
+                .iter()
+                .filter(|file| file.as_path() == expected)
+                .count();
+            if count != 1 {
+                return Err(format!("expected one Services picture named {name}").into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The windows have the colors that the user chose for the apps of Windows.
@@ -348,6 +389,18 @@ mod tests {
             Path::new("debug/viareto")
         );
         assert!(executable(messages, "absent").is_err());
+    }
+
+    #[test]
+    fn the_services_launcher_reports_each_picture_once() {
+        let report = "/tmp/translation/macos-services-en-dark.png\n\
+                      /tmp/translation/macos-services-en-light.png\n\
+                      /tmp/translation/macos-services-ru-dark.png\n\
+                      /tmp/translation/macos-services-ru-light.png\n";
+        check_services(report).unwrap();
+        assert!(check_services("").is_err());
+        assert!(check_services(&report.replace("ru-dark", "en-dark")).is_err());
+        assert!(check_services(&report.repeat(2)).is_err());
     }
 
     #[test]

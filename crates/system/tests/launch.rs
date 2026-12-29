@@ -82,17 +82,32 @@ mod on {
     const REGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
     /// A bundle that ends with the test, and that Launch Services forgets.
-    struct Bundle(PathBuf);
+    struct Bundle {
+        path: PathBuf,
+        needs_cleanup: bool,
+    }
+
+    impl Bundle {
+        fn new(path: PathBuf) -> Self {
+            Self {
+                path,
+                needs_cleanup: true,
+            }
+        }
+    }
 
     impl Drop for Bundle {
         fn drop(&mut self) {
+            if !self.needs_cleanup {
+                return;
+            }
             // The folder of the test has a random name, so no other program
             // has this path.
             let _ = Command::new("/usr/bin/pkill")
                 .arg("-f")
-                .arg(&self.0)
+                .arg(&self.path)
                 .status();
-            let _ = Command::new(REGISTER).arg("-u").arg(&self.0).status();
+            let _ = Command::new(REGISTER).arg("-u").arg(&self.path).status();
         }
     }
 
@@ -133,12 +148,12 @@ mod on {
             ),
         )
         .unwrap();
-        let bundle = Bundle(folder.join("Fake Events.app"));
+        let bundle = Bundle::new(folder.join("Fake Events.app"));
         // The app stays open, like a browser. One that ends when it has
         // nothing to do sometimes ends before the last link reaches it.
         run(Command::new("/usr/bin/osacompile")
             .args(["-s", "-o"])
-            .arg(&bundle.0)
+            .arg(&bundle.path)
             .arg(&source));
         // osacompile gives both receivers the same name and no bundle ID.
         // Launch Services must keep them separate when the tests run together
@@ -146,7 +161,7 @@ mod on {
         let process = std::process::id();
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let id = format!("com.example.viareto.events.{process}.{number}");
-        let info = bundle.0.join("Contents/Info.plist");
+        let info = bundle.path.join("Contents/Info.plist");
         run(Command::new("/usr/bin/plutil")
             .args(["-replace", "CFBundleIdentifier", "-string", &id])
             .arg(&info));
@@ -155,7 +170,7 @@ mod on {
             .arg(&info));
         run(Command::new("/usr/bin/codesign")
             .args(["--force", "--sign", "-"])
-            .arg(&bundle.0));
+            .arg(&bundle.path));
         bundle
     }
 
@@ -167,7 +182,12 @@ mod on {
         let folder = tempfile::tempdir().unwrap();
         let log = folder.path().join("log");
         let bundle = takes_events(folder.path(), &log);
-        let place = place(bundle.0.clone(), "com.example.fake", Family::Other, false);
+        let place = place(
+            bundle.path.clone(),
+            "com.example.fake",
+            Family::Other,
+            false,
+        );
         // AppleScript takes letters with accents apart, so there are none.
         let page = folder.path().join("z\u{142}oty \u{672c} #1 100%.html");
         fs::write(&page, "<p>a page").unwrap();
@@ -193,7 +213,12 @@ mod on {
         let folder = tempfile::tempdir().unwrap();
         let log = folder.path().join("log");
         let bundle = takes_events(folder.path(), &log);
-        let place = place(bundle.0.clone(), "com.example.fake", Family::Other, false);
+        let place = place(
+            bundle.path.clone(),
+            "com.example.fake",
+            Family::Other,
+            false,
+        );
         System::default()
             .open(&place, &links(AWKWARD), &BEHIND)
             .unwrap();
@@ -225,8 +250,8 @@ mod on {
     /// An app that writes down its arguments. `more` goes into what it says
     /// about itself.
     fn takes_arguments(path: PathBuf, id: &str, more: &str, log: &Path) -> Bundle {
-        let bundle = Bundle(path);
-        let contents = bundle.0.join("Contents");
+        let bundle = Bundle::new(path);
+        let contents = bundle.path.join("Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();
         fs::write(
             contents.join("Info.plist"),
@@ -267,7 +292,7 @@ mod on {
         let starts = takes_arguments(path("Browser.app"), &browser, "", &log);
         let page = takes_arguments(path("Page.app"), &id, &more, &app_log);
         for bundle in [&starts, &page] {
-            run(Command::new(REGISTER).arg("-f").arg(&bundle.0));
+            run(Command::new(REGISTER).arg("-f").arg(&bundle.path));
         }
         let app = System::default()
             .app(&id.as_str().into())
@@ -330,21 +355,29 @@ mod on {
         }
         let folder = tempfile::tempdir().unwrap();
         let log = folder.path().join("log");
-        let bundle = takes_arguments(
+        let mut bundle = takes_arguments(
             folder.path().join("Fake Arguments.app"),
             "com.example.viareto-fake-arguments",
             "",
             &log,
         );
-        let contents = bundle.0.join("Contents");
+        let contents = bundle.path.join("Contents");
 
-        let place = place(bundle.0.clone(), "com.example.fake", Family::Firefox, true);
+        let place = place(
+            bundle.path.clone(),
+            "com.example.fake",
+            Family::Firefox,
+            true,
+        );
         let result = System::default().open(&place, &links(&AWKWARD[..2]), &BEHIND);
         if cfg!(feature = "mac-app-sandbox") {
             let error = result.unwrap_err();
             assert_eq!(error.opened, 0);
             assert!(error.error.0.contains("App Sandbox"), "{error:?}");
             assert!(!log.exists());
+            // The browser was neither started nor registered. The temporary
+            // folder owns its files, and Launch Services has nothing to forget.
+            bundle.needs_cleanup = false;
             return;
         }
         result.unwrap();

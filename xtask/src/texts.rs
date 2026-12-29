@@ -14,6 +14,8 @@ use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 use crate::Result;
 
+pub mod apple;
+
 const MESSAGES: &str = "crates/core/messages";
 const ENGLISH: &str = "en";
 
@@ -36,21 +38,27 @@ struct Message {
     file: String,
     values: BTreeSet<String>,
     has_comment: bool,
+    native: Option<String>,
 }
 
 type Messages = BTreeMap<String, Message>;
 
-pub fn check(root: &Path) -> Result<()> {
-    let mut problems = Vec::new();
-    let folder = root.join(MESSAGES);
+fn languages(folder: &Path) -> Result<Vec<String>> {
     let mut languages = Vec::new();
-    for entry in fs::read_dir(&folder)? {
+    for entry in fs::read_dir(folder)? {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
             languages.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
     languages.sort();
+    Ok(languages)
+}
+
+pub fn check(root: &Path) -> Result<()> {
+    let mut problems = Vec::new();
+    let folder = root.join(MESSAGES);
+    let languages = languages(&folder)?;
     let english = read(&folder.join(ENGLISH), ENGLISH, &mut problems)?;
     for (name, message) in &english {
         if !message.has_comment {
@@ -76,7 +84,9 @@ pub fn check(root: &Path) -> Result<()> {
         source.walk(tokens, false);
     }
     for (name, message) in &english {
-        if !used.contains(name) {
+        // The bundle build compares the native keys with the property
+        // list and the compiler's extracted strings instead of Rust calls.
+        if message.native.is_none() && !used.contains(name) {
             problems.push(format!("{}: nobody uses {name}", message.file));
         }
     }
@@ -87,6 +97,12 @@ pub fn check(root: &Path) -> Result<()> {
             match english.get(name) {
                 None => problems.push(format!("{}: English has no {name}", message.file)),
                 Some(original) => {
+                    if message.native.is_some() != original.native.is_some() {
+                        problems.push(format!(
+                            "{}: {name} belongs in {}",
+                            message.file, original.file
+                        ));
+                    }
                     for value in message.values.difference(&original.values) {
                         problems.push(format!("{}: {name} has no ${value}", message.file));
                     }
@@ -149,7 +165,21 @@ fn read(folder: &Path, language: &str, problems: &mut Vec<String>) -> Result<Mes
                         Some(value) => collect(value, &mut values),
                         None => problems.push(format!("{file}: {} is empty", message.id.name)),
                     }
+                    let mut native = None;
+                    if name == apple::FILE
+                        && let Some(value) = &message.value
+                    {
+                        let id = message.id.name;
+                        if !id.starts_with("intent-") && !id.starts_with("mac-service-") {
+                            problems.push(format!("{file}: unknown native table for {id}"));
+                        }
+                        match apple::render(value) {
+                            Ok(text) => native = Some(text),
+                            Err(why) => problems.push(format!("{file}: {id}: {why}")),
+                        }
+                    }
                     let found = Message {
+                        native,
                         file: file.clone(),
                         values,
                         has_comment: group || message.comment.is_some(),

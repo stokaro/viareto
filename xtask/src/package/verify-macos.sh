@@ -110,6 +110,15 @@ has_the_one_for_shortcuts() {
     is "$(plutil -extract actions raw -o - "$described" | wc -l | tr -d ' ')" 11 &&
         is "$(plutil -extract entities raw -o - "$described" | sort | tr '\n' ' ')" "Browser LinkContext "
 }
+has_translations() {
+    local language services actions
+    for language in en ru; do
+        services=$app/Contents/Resources/$language.lproj/ServicesMenu.strings
+        actions=$app/Contents/Extensions/ViaretoShortcuts.appex/Contents/Resources/$language.lproj/Localizable.strings
+        [ -s "$services" ] && [ -s "$actions" ] &&
+            plutil -lint "$services" "$actions" || return 1
+    done
+}
 has_notices() {
     for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses/dependencies.md \
         licenses/PolyForm-Strict-1.0.0.txt BUILD-INFO.json; do
@@ -139,6 +148,7 @@ step "macOS learns what it opens" is_declared
 step "the extension for Safari is there" has_the_one_for_safari
 step "the extension for the share menu is there" has_extension PlugIns/ViaretoShare share
 step "the extension for Shortcuts is there" has_the_one_for_shortcuts
+step "Services and Shortcuts have their translations" has_translations
 step "the notices are there" has_notices
 step "the signature is complete" is_signed
 step "the programs start" starts

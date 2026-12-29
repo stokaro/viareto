@@ -341,7 +341,7 @@ The music services are Spotify, Apple Music, Tidal, Deezer and, for songs only, 
 
 Two services stand in the Services menu of every app while text or a link is selected: "Open Links with Viareto" and "Open Links with Viareto Picker…". They open every link in the selection, each one once. The first one follows the rules, and the second one shows the picker. An address counts when it is written out with its scheme or `www.`, or when it is behind the words of formatted text. Links that are not for the web, such as `mailto:` and `file:`, are left out. When there is no link, nothing opens and a message says so.
 
-The system draws the menu. The user can switch the services off or give them keys in System Settings, under Keyboard, Keyboard Shortcuts, Services.
+The system draws the menu and reads the [names and explanations](translation.md#texts-that-macos-displays) in English or Russian from the application bundle. The user can switch the services off or give them keys in System Settings, under Keyboard, Keyboard Shortcuts, Services.
 
 ## The desktop apps
 

@@ -222,6 +222,10 @@ fn test(root: &Path, options: &Options) -> Result<()> {
 
 /// Runs a Cargo subcommand with the lockfile and the chosen target and profile.
 fn cargo(root: &Path, options: &Options, args: &[&str]) -> Result<()> {
+    run(root, &mut cargo_with_options(options, args)?)
+}
+
+fn cargo_with_options(options: &Options, args: &[&str]) -> Result<Command> {
     let (subcommand, rest) = args.split_first().ok_or("no cargo subcommand")?;
     let mut command = cargo_command();
     command.arg(subcommand).arg("--locked");
@@ -232,7 +236,7 @@ fn cargo(root: &Path, options: &Options, args: &[&str]) -> Result<()> {
         command.arg("--release");
     }
     command.args(rest);
-    run(root, &mut command)
+    Ok(command)
 }
 
 fn cargo_command() -> Command {

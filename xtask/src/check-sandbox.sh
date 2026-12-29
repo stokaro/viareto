@@ -9,46 +9,64 @@ fi
 
 unset VIARETO_DATA_DIR
 app=$1
-program=$app/Contents/MacOS/viareto
-"$program" --version | grep -F 'Viareto '
-# The application must actually have acquired its own container.
-home="$HOME/Library/Containers/com.stokaro.viareto/Data"
-[[ -d $home ]] || { echo "No App Sandbox container" >&2; exit 1; }
-
-# Put the test browser where an application in the sandbox can see its bundle.
+# Register just the installed copy. Launching the executable in the build
+# directory can also register that copy and its embedded Share extension.
 work=$(mktemp -d "/Applications/ViaretoSandbox.XXXXXX")
 data=
 probe_folder=
+installed="$work/Viareto.app"
+extension="$installed/Contents/PlugIns/ViaretoShare.appex"
 trap 'cleanup' EXIT
 cleanup() {
-    if [[ -d $work/Browser.app ]]; then
-        /usr/bin/pkill -f "^$work/Browser.app/Contents/MacOS/" || true
-        "$register" -u "$work/Browser.app" || true
+    local bundle
+    if [[ -d $extension ]]; then
+        pluginkit -e default -i com.stokaro.viareto.share || true
+        pluginkit -r "$extension" || true
     fi
+    for bundle in "$work/Browser.app" "$work/Shared.app" "$installed"; do
+        if [[ -d $bundle ]]; then
+            /usr/bin/pkill -f "^$bundle/Contents/MacOS/" || true
+            "$register" -u "$bundle" || true
+        fi
+    done
     if [[ -n $data ]]; then rm -rf "$data"; fi
     if [[ -n $probe_folder ]]; then rm -rf "$probe_folder"; fi
     rm -rf "$work"
 }
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+ditto "$app" "$installed"
+codesign --verify --deep --strict "$installed"
+"$register" -f "$installed"
+program=$installed/Contents/MacOS/viareto
+"$program" --version | grep -F 'Viareto '
+# The application must actually have acquired its own container.
+home="$HOME/Library/Containers/com.stokaro.viareto/Data"
+[[ -d $home ]] || { echo "No App Sandbox container" >&2; exit 1; }
+
 # Use the actual default path. Never take over an existing set of data.
 support="$home/Library/Application Support"
 mkdir -p "$support"
 mkdir "$support/Viareto"
 data="$support/Viareto"
-browser=$work/Browser.app
-identifier=com.example.viareto.sandbox-browser
-cat >"$work/browser.applescript" <<END
+browser() {
+    local bundle="$work/$1.app" id=$2 log=$3 info
+    cat >"$work/browser.applescript" <<END
 on open location link
-    do shell script "echo " & quoted form of link & " >> '$work/links'"
+    do shell script "echo " & quoted form of link & " >> '$work/$log'"
 end open location
 END
-osacompile -s -o "$browser" "$work/browser.applescript"
-info=$browser/Contents/Info.plist
-plutil -replace CFBundleIdentifier -string "$identifier" "$info"
-plutil -replace LSUIElement -bool true "$info"
-plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' "$info"
-codesign --force --sign - "$browser"
-"$register" -f "$browser"
+    osacompile -s -o "$bundle" "$work/browser.applescript"
+    info=$bundle/Contents/Info.plist
+    plutil -replace CFBundleIdentifier -string "$id" "$info"
+    plutil -replace LSUIElement -bool true "$info"
+    plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' "$info"
+    codesign --force --sign - "$bundle"
+    "$register" -f "$bundle"
+}
+identifier=com.example.viareto.sandbox-browser
+shared_id=com.example.viareto.sandbox-share
+browser Browser "$identifier" links
+browser Shared "$shared_id" shared
 
 # A saved rule with a profile from another edition must report the problem
 # and still deliver the link exactly once.
@@ -59,6 +77,10 @@ cat >"$data/settings.json" <<END
   "links": { "expand": false },
   "history": { "keep": true },
   "rules": [{
+    "id": "sharing", "name": "Share",
+    "matchers": [{ "type": "channel", "values": ["share"] }],
+    "target": { "type": "browser", "browser": "$shared_id" }
+  }, {
     "id": "stale", "name": "Old profile",
     "matchers": [{ "type": "domain", "values": ["saved.example"] }],
     "target": { "type": "browser", "browser": "$identifier", "profile": "OldProfile" }
@@ -70,6 +92,9 @@ second=https://saved.example/two
 printf '%s\n' "$first" "$second" >"$work/expected"
 send() {
     "$program" "$1" || return 1
+    received "$1"
+}
+received() {
     for _ in {1..100}; do
         if grep -qxF "$1" "$work/links" 2>/dev/null; then return; fi
         sleep 0.2
@@ -85,6 +110,34 @@ grep -qF "$second" "$data/history.json"
 sleep 1
 diff -u "$work/expected" "$work/links"
 echo "The sandboxed application opened both links once and reported the unavailable profile."
+
+# Open the installed bundle before the first share request without changing
+# the default browser.
+before=https://plain.example/before
+printf '%s\n' "$before" >>"$work/expected"
+open -gj -a "$installed" "$before"
+received "$before"
+pluginkit -a "$extension"
+pluginkit -e use -i com.stokaro.viareto.share
+
+xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx14.0" -warnings-as-errors \
+    xtask/src/check-sandbox-share.swift -o "$work/share-check"
+if ! "$work/share-check" "$work"; then
+    pluginkit -mAvvv -i com.stokaro.viareto.share >&2 || true
+    exit 1
+fi
+
+# Require the share rule for all three addresses, including the query and
+# fragment of the first one. A duplicate in either browser fails the test.
+printf '%s\n' 'https://one.example/share?x=1&n=2#last' \
+    https://two.example/share https://three.example/share >"$work/from-share"
+sleep 1
+diff -u "$work/expected" "$work/links"
+diff -u <(sort "$work/from-share") <(sort "$work/shared")
+jq -r --arg browser "$shared_id" '.links[] | select(.target.browser == $browser) | .link' \
+    "$data/history.json" | sort >"$work/history"
+diff -u <(sort "$work/from-share") "$work/history"
+echo "The sandboxed Share extension delivered each link once through the share rule."
 
 # Exercise the sandbox helper as a separate test application. Only the copy
 # gets the app entitlements. In the actual bundle the helper inherits them.
