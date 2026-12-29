@@ -16,7 +16,7 @@ A user can choose up to two browsers or profiles in total. For example, a person
 
 A one-time purchase removes the two-choice limit and enables custom rules. [#47](https://github.com/stokaro/viareto/issues/47) covers the store implementation. A link must still open while a purchase is pending, offline or after a refund. Keep the saved choices and rules so restoring a purchase can make them available again. Never prompt for payment while handling a link.
 
-The Linux application and CLI have neither limit and no purchase flow. The purchase price and any additional evaluation period are undecided. The reference application's twelve-hour reminder describes the reference only.
+The Linux application and CLI have neither limit and no purchase flow. The purchase price and any additional evaluation period are undecided. The reference application's twelve-hour reminder describes the reference only. The [purchase proposal](store-purchases.md) and [local experiments](../../research/store-access/README.md) cover how to restore a purchase and keep the router available while waiting for the store.
 
 ## What the repository builds today
 

@@ -1,0 +1,12 @@
+# A local experiment for #370. No dependency on either store or the network.
+[workspace]
+
+[package]
+name = "viareto-research-store-access"
+version = "0.0.0"
+license = "MIT"
+publish = false
+edition = "2024"
+
+[dev-dependencies]
+viareto-core = { path = "../../crates/core", features = ["fakes"] }

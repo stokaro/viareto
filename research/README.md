@@ -35,3 +35,7 @@ The workflow `Research` runs the first two on every target.
 ## portable-updates
 
 The [offline update trial](portable-updates/README.md) checks two signed metadata readers against two sets of GTK and Plasma archives from CI. It also checks a failed switch, a successful switch and a rollback on each processor. The [results and alternatives](../docs/decisions/updates.md) inform [#46](https://github.com/stokaro/viareto/issues/46). The trial is a separate manual experiment under MIT.
+
+## store-access
+
+[Store access during a click](store-access/README.md) exercises the router while a purchase or restore request is pending. It tests the two free choices, custom rules and fallback after a failed launch. A separate local StoreKit test checks a non-consumable purchase and a refund in Xcode. Both experiments are under MIT. See [the proposal](../docs/decisions/store-purchases.md) for what still needs a store installation.
