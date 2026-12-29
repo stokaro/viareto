@@ -1,5 +1,7 @@
 use super::*;
 
+mod period;
+
 const TEST: &str = "https://docs.example/plan";
 const LATER: &str = "https://later.example/next";
 
@@ -284,7 +286,7 @@ fn a_saved_primary_and_a_forced_third_target_wait_for_an_allowed_choice() {
 
 /// The store preview uses the same event path as a user opening these pages.
 /// Only these tests can supply a free desktop. No test product is required.
-pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 3] {
+pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 7] {
     viareto_core::text::english(|| {
         let mut bench = Bench::started(
             platform,
@@ -330,6 +332,7 @@ pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 3
         let browsers = bench.options.clone().unwrap();
         bench.set("rules", Change::Pressed(Vec::new()));
         let rules = bench.options.clone().unwrap();
+        let [offer, waiting, active, ended] = period::scenes(&mut bench, tag);
         bench.click(&[TEST]);
         assert!(bench.opened().is_empty());
         assert_eq!(keys(&bench).len(), 2);
@@ -338,6 +341,10 @@ pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 3
             ("browsers", browsers),
             ("rules", rules),
             ("picker", bench.picker.unwrap()),
+            offer,
+            waiting,
+            active,
+            ended,
         ]
     })
 }
@@ -346,7 +353,7 @@ pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 3
 fn the_store_preview_explains_the_limit_on_each_desktop_in_both_languages() {
     for platform in [Platform::Macos, Platform::Windows] {
         for tag in ["en", "ru"] {
-            let [(_, browsers), (_, rules), (_, picker)] = frames(platform, tag);
+            let [(_, browsers), (_, rules), (_, picker), ..] = frames(platform, tag);
             let shown = form(&browsers).items(&"shown".into()).unwrap();
             assert_eq!(shown.buttons.is_empty(), platform == Platform::Macos);
             let name = if tag == "ru" {

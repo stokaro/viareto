@@ -35,7 +35,7 @@ final class Trial: XCTestCase {
     }
 
     @MainActor
-    func testLocalAccess() async throws {
+    func session() throws -> SKTestSession {
         guard let host = Bundle.main.bundleIdentifier,
               host.hasPrefix("org.example.viareto.test."),
               let file = Bundle.main.url(forResource: "Local", withExtension: "storekit") else {
@@ -45,6 +45,75 @@ final class Trial: XCTestCase {
         store.resetToDefaultState()
         store.disableDialogs = true
         guard store.allTransactions().isEmpty else { throw Failure.wrongHost }
+        return store
+    }
+
+    let trial = "org.example.access.localtrial"
+
+    // A non-consumable is still present when the trial it represents is
+    // over. A fresh read must give us the original date, not a new start.
+    func trialStart() async throws -> Date? {
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result else { throw Failure.unverified }
+            guard transaction.environment == .xcode else { throw Failure.wrongHost }
+            guard transaction.productID == trial else { continue }
+            guard transaction.productType == .nonConsumable, transaction.price == 0,
+                  transaction.revocationDate == nil else { throw Failure.wrongProduct }
+            return transaction.originalPurchaseDate
+        }
+        return nil
+    }
+
+    // A just-finished transaction can still be absent on the first read.
+    // Wait for that one receipt. Never initiate another transaction here.
+    func waitForTrialStart() async throws -> Date {
+        for attempt in 1...50 {
+            if let date = try await trialStart() {
+                print("Verified the trial date on read \(attempt).")
+                return date
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw Failure.missing
+    }
+
+    @MainActor
+    func testTrialAndPurchase() async throws {
+        let store = try session()
+        let before = try await trialStart()
+        XCTAssertNil(before)
+        let yesterday = Date(timeIntervalSinceNow: -86_400)
+        let start = try await store.buyProduct(identifier: trial, options: [.purchaseDate(yesterday)])
+        guard start.environment == .xcode, start.productID == trial,
+              start.productType == .nonConsumable, start.price == 0 else {
+            throw Failure.wrongProduct
+        }
+        defer { try? store.deleteTransaction(identifier: UInt(start.id)) }
+        await start.finish()
+        let date = try await waitForTrialStart()
+        XCTAssertEqual(date, start.originalPurchaseDate)
+        XCTAssertEqual(date.timeIntervalSince1970, yesterday.timeIntervalSince1970, accuracy: 1)
+        try await waitForAccess(false)
+
+        let purchase = try await store.buyProduct(identifier: product)
+        guard purchase.environment == .xcode, purchase.productID == product,
+              purchase.productType == .nonConsumable else { throw Failure.wrongProduct }
+        let id = UInt(purchase.id)
+        defer { try? store.deleteTransaction(identifier: id) }
+        await purchase.finish()
+        try await waitForAccess(true)
+        let duringPurchase = try await trialStart()
+        XCTAssertEqual(duringPurchase, date)
+        try store.refundTransaction(identifier: id)
+        try await waitForAccess(false)
+        let afterRefund = try await trialStart()
+        XCTAssertEqual(afterRefund, date)
+        print("The verified zero-price trial kept its original date through purchase and refund.")
+    }
+
+    @MainActor
+    func testLocalAccess() async throws {
+        let store = try session()
         // A purchase initiated immediately at launch may already appear in
         // currentEntitlements before an observer sees its first update.
         let listening = expectation(description: "Listener started")

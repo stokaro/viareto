@@ -283,6 +283,8 @@ A setting that [an organization](managed-settings.md) has locked is off, with a 
 
 The [store preview](development.md#trying-free-mode-in-tests) exercises the Mac and Windows settings, menu and picker without a store account. The application users can install today has no purchase controls or limits.
 
+General shows the trial only for a store edition with a confirmed offer or a known trial. The offer explains the 14 days of full access, the features that will pause and the one-time price. Only the button in General starts the request. While it is pending there is no second button. A canceled request returns to the offer. After confirmation the same row shows the local end date and time. After expiration the row explains which features are still available. A permanent purchase hides the trial row. There is no reminder during a click.
+
 The Browsers page names the active choices above the saved list. A check mark means that a browser or profile is in that list. The first two different checked destinations that this computer can use appear in the menu and picker. Move a checked row up or uncheck one above it to change the pair. Profiles in the same browser count separately. An explicitly checked private window is a separate choice in this preview. With every row unchecked Viareto offers up to two ordinary destinations, skipping private windows. A missing profile uses no place.
 
 The [Mac sandbox](development.md#try-the-macos-sandbox) cannot send browser arguments. Its note explains why a browser such as Chrome cannot take a profile. No button offers to edit launch arguments if none of the listed browsers can take them. The Safari menu and denied permissions have their own explanations in the editions where they apply.

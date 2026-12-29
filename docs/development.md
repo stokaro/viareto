@@ -102,7 +102,9 @@ cargo test --locked -p viareto --bin viareto --features probe -- app::tests::edi
 cargo test --locked --manifest-path research/store-access/Cargo.toml
 ```
 
-The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
+The [14-day trial cases](../apps/viareto/src/app/tests/edition/period.rs) use a simulated clock. They start in General and cover the offer, cancellation, a delayed answer, the end time, a sleeping computer, a pending picker and a purchase at the deadline. The screenshots use January 2, 2027 at 10:00 UTC as the start and the local Xcode fixture's sample price. The deadline is January 16 at the same time. Neither value sets a public price or a date in the application.
+
+The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy and trial dates. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
 
 ### The endings of sites
 

@@ -53,6 +53,7 @@ enum ResultFromStore {
 #[derive(Default)]
 struct Access {
     session: Session,
+    trial: edition::trial::Trial,
     serial: usize,
     outstanding: Option<RequestId>,
     last: Option<Evidence>,
@@ -124,6 +125,7 @@ impl Access {
 mod choices;
 #[path = "../../../apps/viareto/src/edition.rs"]
 mod edition;
+mod trials;
 
 /// A real router with fake browsers. No account data or network requests.
 struct Desktop {
@@ -151,7 +153,7 @@ impl Desktop {
     fn click(&self) {
         let browsers = FakeSystem::with_browsers();
         let mut expected = Vec::new();
-        let team = if self.access.unlocked() {
+        let team = if !self.edition().limited() {
             "Chrome"
         } else {
             "Firefox"
@@ -178,6 +180,7 @@ const DESKTOPS: [Platform; 2] = [Platform::Macos, Platform::Windows];
 /// A test can delay its response or deliver an outside change first.
 #[derive(Default)]
 struct Store {
+    trial_start: Option<std::time::SystemTime>,
     cached: Option<Evidence>,
     // One simulated account. This marker never grants access.
     waiting_for_approval: bool,

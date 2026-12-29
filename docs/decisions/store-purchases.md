@@ -1,6 +1,6 @@
-# Checking a one-time purchase
+# Checking a trial or a one-time purchase
 
-In [both store editions](editions.md#free-mode-in-the-two-stores), a user can choose two browsers or profiles in total for free. A one-time purchase allows more choices and custom rules. This is a technical proposal for [#47](https://github.com/stokaro/viareto/issues/47). The [experiments](../../research/store-access/README.md) run separately from Viareto. No build currently asks a store about a purchase.
+In [both store editions](editions.md#free-mode-in-the-two-stores), a user can choose two browsers or profiles in total for free. A user can try all features for 14 days. A one-time purchase unlocks more choices and custom rules permanently. This is a technical proposal for [#47](https://github.com/stokaro/viareto/issues/47). The [experiments](../../research/store-access/README.md) run separately from Viareto. No build currently asks a store about a purchase.
 
 ## Keep a click independent of the store
 
@@ -14,6 +14,14 @@ When the store confirms an account change, start a new session, drop the previou
 
 Leave the entitlement with the store. A settings export, shared folder, import or reset cannot move or revoke it. Give the store no link, browser choice, rule, history or script. Keep transaction details out of diagnostics. The CLI, the core and Linux need no store client. The store edition still needs a privacy review of its actual requests before it ships.
 
+## Start a trial in Settings
+
+The user chooses whether to start the trial in General. Before asking the store, show its duration, the two choices and suspended custom rules afterward, and the localized price of a permanent unlock. There is no automatic charge. A missing price or an unanswered request must never start the clock or unlock features. Keep the end time and the notice that access ended in Settings. Opening a link must never trigger the offer or a reminder.
+
+The [desktop preview](../../apps/viareto/src/trial.rs) measures 336 hours from the store's verified original start. It uses an exclusive end time, including on the first event after sleep. Restoring settings, restarting, switching time zones or observing the same transaction twice must not start another term. An ownership change leaves the trial's original dates intact. A purchase keeps its effect when the trial expires. If the purchase is refunded, any time left on the trial remains available.
+
+The [account and clock tests](../../research/store-access/src/trials.rs) use a simulated store and a supplied clock. They reject a future start and remember an observed expiration for the session. A real store implementation still needs to check cached dates, account changes and clock corrections across restarts. An untrusted local date alone cannot prove eligibility.
+
 ## Apply access to a click
 
 Use the current result immediately. The [routing experiment](../../research/store-access/README.md#two-free-choices) treats the first two distinct visible choices in the user's order as the free pair. Two supported profiles in the same browser can fill both places. Count a saved application that resolves to a browser as that browser's default profile. When the saved destination is outside the pair, including a destination for a specific service, ask where to open the link. A work link could otherwise open silently in a personal profile. In the [desktop preview](../interface.md#free-mode-in-the-desktop-tests) the user can reorder or uncheck a saved choice to change the pair. Do not write a filtered configuration to the settings file.
@@ -24,11 +32,15 @@ The choice limit must leave the router's ordinary fallback intact. Two profiles 
 
 ## Mac App Store
 
+For a trial in a non-subscription app, [App Review Guideline 3.1.1](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase) describes a separate free non-consumable and the terms to show before activation. The [Xcode test configuration](../../research/store-access/apple/Local.storekit) uses `14-day Trial` for that product. Read the verified transaction's [original purchase date](https://developer.apple.com/documentation/storekit/transaction/originalpurchasedate). This is separate from the date of the application download and the paid product.
+
 Use a non-consumable product. Check [current entitlements](https://developer.apple.com/documentation/storekit/transaction/currententitlements) for a verified transaction for the right product and environment. Refunded and revoked purchases drop out of that sequence. Listen for [transaction updates](https://developer.apple.com/documentation/storekit/transaction/updates) while the application is open, including approvals that arrive later. Deliver the unlock before finishing a verified purchase. The [local trial](../reference/platforms.md#checking-a-purchase-in-a-running-application) found that even a running observer could miss an immediate purchase. Reconcile current ownership at launch and handle both sources idempotently.
 
 For a user who requests restoration, [AppStore.sync()](https://developer.apple.com/documentation/storekit/appstore/sync%28%29) can prompt for authentication. Keep it out of startup and routing. Read the entitlements again after the request. The [local Xcode environment](https://developer.apple.com/documentation/xcode/setting-up-storekit-testing-in-xcode) can exercise a purchase without a store record. It cannot establish how long a particular account stays usable offline.
 
 ## Microsoft Store
+
+The Store's [time-limited app trials](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/price-and-availability) offer 1, 7, 15 or 30 days. None gives the chosen 14 days with an explicit start inside the free app. A [durable add-on with an expiration](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/add-on/create-app-submission) can be acquired again when it expires. Before offering a trial, verify a way to restore one original start date for the same account. Keep the Windows trial open in [#47](https://github.com/stokaro/viareto/issues/47).
 
 Use a [durable add-on](https://learn.microsoft.com/en-us/windows/uwp/monetize/in-app-purchases-and-trials) with an unlimited lifetime. Look for an active license for that specific add-on in [StoreAppLicense.AddOnLicenses](https://learn.microsoft.com/en-us/windows/uwp/monetize/get-license-info-for-apps-and-add-ons). A license for the free application alone gives no access to the add-on.
 
@@ -42,3 +54,4 @@ The [Microsoft testing steps](https://learn.microsoft.com/en-us/windows/uwp/mone
 2. With the approved identities, check a clean install, canceled purchase, interrupted approval, successful purchase, refund and restoration on another installation. Check what happens when the user changes accounts during an outstanding request.
 3. Disconnect after activation and restart. Check the real store cache and the behavior after reconnecting. Repeat with no cached information. Test a restart while approval is pending, including an explicit denial. Record which changes the store delivers and when.
 4. Send links through each state while store requests are outstanding. Confirm one delivery, no purchase prompt and no disclosure of a clicked URL. Repeat after restoring and clearing settings. Verify that free mode applies no custom rules, offers at most two choices and keeps the full configuration for restoration.
+5. Start a trial in Settings, reinstall, restore the original start and cross the deadline while offline. Check that the store does not let the same account start another period. Confirm that a paid user keeps access and a free user keeps the saved rules without running them.

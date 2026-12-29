@@ -1016,8 +1016,14 @@ pub const FEATURES: &[Feature] = &[
         title: "Try before buying",
         reference: "The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version.",
         platforms: [
-            planned("Mac App Store free mode with a one-time purchase", 47),
-            planned("Microsoft Store free mode with a one-time purchase", 47),
+            planned(
+                "Mac App Store free mode, optional 14-day trial and one-time purchase",
+                47,
+            ),
+            planned(
+                "Microsoft Store free mode, optional 14-day trial and one-time purchase",
+                47,
+            ),
             unavailable("Linux is free. There is no paid edition to try"),
         ],
     },
@@ -1286,6 +1292,7 @@ mod tests {
         for platform in [Platform::Macos, Platform::Windows] {
             let purchase = trial.support(platform);
             assert_eq!(purchase.issue(), Some(47));
+            assert!(purchase.note().contains("optional 14-day trial"));
             assert!(purchase.note().contains("one-time purchase"));
         }
         let linux = trial.support(Platform::Linux);

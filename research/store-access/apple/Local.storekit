@@ -16,6 +16,21 @@
       "productID": "org.example.access.localtest",
       "referenceName": "Local test only",
       "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.00",
+      "familyShareable": false,
+      "internalID": "70002",
+      "localizations": [
+        {
+          "description": "Local test data for the 14-day trial.",
+          "displayName": "14-day Trial",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "org.example.access.localtrial",
+      "referenceName": "Local trial only",
+      "type": "NonConsumable"
     }
   ],
   "settings": {

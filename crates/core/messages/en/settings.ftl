@@ -414,3 +414,13 @@ store-two-choices = You can choose { $first } or { $second }.
 store-choices-help = The first two checked browsers or profiles are active. Move an entry up to use it.
 store-none-checked = With no boxes checked, the first two available browsers or profiles are active. Private windows are skipped.
 store-primary-help = Opens links that do not go to an app.
+
+## In General, only after the store has confirmed the offer and price.
+store-trial-title = Try All Features Free for 14 Days
+store-trial-terms = After 14 days you can still choose two browsers or profiles. Your rules stay saved but stop running. A one-time purchase of { $price } keeps all features. There’s no automatic charge.
+store-trial-start = Start Free Trial
+store-trial-wait = Waiting for the store to confirm your trial. You can keep opening links.
+store-trial-active = Free Trial
+store-trial-until = All features are available until { $day } at { $time }. You won’t be charged when the trial ends.
+store-trial-ended = Trial Ended
+store-trial-free = You can still choose two browsers or profiles. Your rules are saved and paused. A one-time purchase turns them back on and removes the limit.
