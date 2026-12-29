@@ -1474,6 +1474,83 @@ mod mac {
         bench.go();
     }
 
+    const MIRRORED_LINK: &str = "https://mirror.example/start";
+    const REFERENCE_ERROR: &str = "The script failed: ReferenceError: missing is not defined (line 6). \
+                           The link stays as it was.";
+
+    /// The editor keeps an earlier answer while the user changes the code.
+    /// Read the current result and the console from the native controls.
+    fn script_answer(bench: &Bench, expected: &str) -> Result<(), Vec<String>> {
+        let (_, lines) = bench.probe.read(SCRIPT);
+        let has = |wanted: &str| lines.iter().any(|line| line == wanted);
+        if has("Result:")
+            && has(expected)
+            && has("moved /start")
+            && bench.probe.is_in_view(SCRIPT, "result")
+            && bench.probe.is_in_view(SCRIPT, "console")
+        {
+            Ok(())
+        } else {
+            Err(lines)
+        }
+    }
+
+    fn script_examples(bench: &mut Bench, save: impl Fn(&Bench, &str)) {
+        bench.page("links");
+        bench.press("edit-script");
+        assert!(bench.probe.focus(SCRIPT, "code"));
+        let code = "// Read the wiki on the mirror.\n\
+                    if ($.url.hostname === 'wiki.example') {\n  \
+                      $.url.hostname = 'mirror.example'\n  \
+                      console.log('moved', $.url.pathname)\n\
+                    }";
+        bench.probe.write(SCRIPT, code);
+        bench.go();
+        assert!(bench.probe.focus(SCRIPT, "test-link"));
+        bench.probe.write(SCRIPT, "https://wiki.example/start");
+        bench.go();
+        assert!(bench.probe.press(SCRIPT, "run"));
+        bench.go();
+        script_answer(bench, MIRRORED_LINK)
+            .expect("the script changed the link and logged the path");
+        save(bench, "result");
+
+        assert!(bench.probe.focus(SCRIPT, "code"));
+        bench.probe.write(SCRIPT, "\nmissing()");
+        bench.go();
+        assert!(
+            script_answer(bench, MIRRORED_LINK).is_err(),
+            "an earlier answer"
+        );
+        assert!(bench.probe.press(SCRIPT, "run"));
+        bench.go();
+        script_answer(bench, REFERENCE_ERROR).expect("the script failed on line six");
+        save(bench, "error");
+    }
+
+    fn a_script_picture_requires_a_current_answer(bench: &mut Bench) {
+        use viareto_core::ports::{ScriptError, ScriptOutput};
+
+        bench.restart(|settings| settings.primary = Some(Target::browser("safari")));
+        bench.open();
+        script_examples(bench, |_, _| {});
+        // A script can time out even after writing the expected console line.
+        bench.system.script_engine(|_| ScriptOutput {
+            link: Err(ScriptError::TimedOut),
+            console: vec!["moved /start".into()],
+        });
+        assert!(bench.probe.press(SCRIPT, "run"));
+        bench.go();
+        let lines =
+            script_answer(bench, REFERENCE_ERROR).expect_err("a timeout is the wrong error");
+        assert!(
+            lines.iter().any(|line| line.contains("ran too long")),
+            "{lines:#?}"
+        );
+        assert!(script_answer(bench, MIRRORED_LINK).is_err());
+        MacShell.hide(SCRIPT);
+    }
+
     fn pictures(bench: &mut Bench, folder: &Path) {
         let translated = folder.join("translation");
         let sandbox = folder.join("sandbox");
@@ -1595,29 +1672,10 @@ mod mac {
         bench.probe.scroll(SETTINGS, 10_000.0);
         shoot(bench, SETTINGS, &folder.join("settings"), "arguments-list");
 
-        bench.page("links");
-        bench.press("edit-script");
-        assert!(bench.probe.focus(SCRIPT, "code"));
-        let code = "// Read the wiki on the mirror.\n\
-                    if ($.url.hostname === 'wiki.example') {\n  \
-                      $.url.hostname = 'mirror.example'\n  \
-                      console.log('moved', $.url.pathname)\n\
-                    }";
-        bench.probe.write(SCRIPT, code);
-        bench.go();
-        assert!(bench.probe.focus(SCRIPT, "test-link"));
-        bench.probe.write(SCRIPT, "https://wiki.example/start");
-        bench.go();
-        assert!(bench.probe.press(SCRIPT, "run"));
-        bench.go();
         let script_folder = folder.join("script-editor");
-        shoot(bench, SCRIPT, &script_folder, "result");
-        assert!(bench.probe.focus(SCRIPT, "code"));
-        bench.probe.write(SCRIPT, "\nmissing()");
-        bench.go();
-        assert!(bench.probe.press(SCRIPT, "run"));
-        bench.go();
-        shoot(bench, SCRIPT, &script_folder, "error");
+        script_examples(bench, |bench, name| {
+            shoot(bench, SCRIPT, &script_folder, name);
+        });
 
         // The user has allowed it, and Safari has shown its menu. The list has
         // room for the first ones only.
@@ -2069,6 +2127,10 @@ mod mac {
                 a_shortcut_is_recorded_and_removed,
             ),
             ("a_script_is_typed_and_tried", a_script_is_typed_and_tried),
+            (
+                "a_script_picture_requires_a_current_answer",
+                a_script_picture_requires_a_current_answer,
+            ),
             (
                 "arguments_stay_as_they_are_typed",
                 arguments_stay_as_they_are_typed,
