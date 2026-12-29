@@ -31,3 +31,7 @@ cargo run --release -- standard FOLDER         # with urltestdata.json and sette
 ```
 
 The workflow `Research` runs the first two on every target.
+
+## portable-updates
+
+The [offline update trial](portable-updates/README.md) checks two signed metadata readers against two sets of GTK and Plasma archives from CI. It also checks a failed switch, a successful switch and a rollback on each processor. The [results and alternatives](../docs/decisions/updates.md) inform [#46](https://github.com/stokaro/viareto/issues/46). The trial is a separate manual experiment under MIT.

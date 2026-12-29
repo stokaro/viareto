@@ -24,6 +24,7 @@ Viareto calls the [Core Foundation decimal formatter](https://developer.apple.co
 
 ### macOS
 
+- A bundle identifier cannot identify a particular installed copy by itself. When several copies use one identifier, [NSWorkspace.urlForApplication(withBundleIdentifier:)](https://developer.apple.com/documentation/appkit/nsworkspace/urlforapplication%28withbundleidentifier%3A%29) chooses between them. Use the actual path when testing which copy received a link.
 - `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` (macOS 12 and later) asks the user for consent. The older Launch Services call is deprecated. <https://developer.apple.com/documentation/appkit/nsworkspace/setdefaultapplication(at:toopenurlswithscheme:completion:)>
 - Chromium sets http first and https only after the user agreed, because a declined dialog otherwise appears twice. The dialog can open behind the application's window. On macOS 26.4 and later, claiming the HTML type asks a second time. <https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/shell_integration_mac.mm>
 - A router declares http and https in `CFBundleURLTypes`, HTML documents in `CFBundleDocumentTypes` and `NSUserActivityTypeBrowsingWeb` for [Handoff](#handoff-airdrop-and-services-on-macos). Links arrive as a `GetURL` Apple event, which carries the sender's process. <https://raw.githubusercontent.com/johnste/finicky/main/apps/finicky/assets/Info.plist>
@@ -701,3 +702,7 @@ On December 28, 2026, the common package and both shell packages from an arm64 s
 - With a question open, a second link joined it. In [Choose for Each](../../screenshots/plasma/linux-kde-qt-waiting-dark.png) the first link went to the first browser and the second to the second. The browsers recorded six openings for five incoming links and one deliberate reopen. Quit from the panel ended the process.
 
 These are observations of the installed desktop on a virtual display. They do not measure graphics performance or behavior on a physical multi-monitor setup.
+
+## Replacing a portable installation on Linux
+
+On December 29, 2026 on Debian 13 for x86_64 and AArch64, [GNU coreutils 9.7](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html) exchanged two nonempty directories on the same tmpfs with `mv -T --exchange --no-copy`. An exchange between that mount and `/dev/shm` failed with `Invalid cross-device link`. The [test](../../research/portable-updates/exchange.sh) ran the installed CLI after failure, upgrade and rollback and checked the default browser registration and settings in a temporary home. The [results](../decisions/updates.md) cover the GTK and Plasma archives. The [Linux rename operation](https://man7.org/linux/man-pages/man2/rename.2.html) requires support from the filesystem.
