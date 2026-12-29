@@ -1,22 +1,24 @@
 # Editions and distribution
 
-The owner chose the store channels and the price model on December 28, 2026 and the free features on December 29. [#3](https://github.com/stokaro/viareto/issues/3) remains open for the outstanding product, naming and licensing decisions. The [feature ledger](../parity.md#distribution-and-licensing) tracks implementation.
+The owner chose the store channels and the price model on December 28, 2026 and the free features, trial, Mac identifier and store minimum on December 29. [#3](https://github.com/stokaro/viareto/issues/3) remains open for the outstanding product, naming and licensing decisions. The [feature ledger](../parity.md#distribution-and-licensing) tracks implementation.
 
 ## What users will get
 
 | Platform | Channel | Price model | Installation and updates |
 | --- | --- | --- | --- |
-| macOS | Mac App Store | Free mode and a one-time purchase | Plan for a sandboxed application signed for the store and updated through it. [#40](https://github.com/stokaro/viareto/issues/40) covers the bundle and the capabilities of the sandbox. |
-| Windows | Microsoft Store | Free mode and a one-time purchase | Plan for store installation and updates. The package identity, signing arrangements and supported Windows versions still need confirmation. [#179](https://github.com/stokaro/viareto/issues/179) covers incoming shares in a packaged edition. |
+| macOS | Mac App Store | Free mode, an optional 14-day trial and a one-time purchase | Plan for a sandboxed application signed for the store and updated through it. [#40](https://github.com/stokaro/viareto/issues/40) covers the bundle and the capabilities of the sandbox. |
+| Windows | Microsoft Store | Free mode, an optional 14-day trial and a one-time purchase | Plan for store installation and updates. The package identity, signing arrangements and supported Windows versions still need confirmation. [#179](https://github.com/stokaro/viareto/issues/179) covers incoming shares in a packaged edition. |
 | Linux | [Distribution packages and portable archives](linux-packages.md) | Free, with no trial or purchase | Install the GTK or Plasma shell, or both. Packages use the distribution's libraries. Repository delivery, package signing and the update path for archives remain open in [#46](https://github.com/stokaro/viareto/issues/46). |
 
 ### Free mode in the two stores
 
 A user can choose up to two browsers or profiles in total. For example, a personal profile and a work profile in one browser use both places. A user can also choose two different browsers. Only choices the platform supports are available. The [sandboxed Mac build](../development.md#try-the-macos-sandbox) cannot currently open a specific browser profile.
 
+A user can start 14 days of full access in Settings. Settings shows the end date and says when the trial has ended. Without a purchase, the two-choice limit returns and custom rules become inactive. Links open without trial reminders.
+
 A one-time purchase removes the two-choice limit and enables custom rules. [#47](https://github.com/stokaro/viareto/issues/47) covers the store implementation. A link must still open while a purchase is pending, offline or after a refund. Keep the saved choices and rules so restoring a purchase can make them available again. Never prompt for payment while handling a link.
 
-The Linux application and CLI have neither limit and no purchase flow. The purchase price and any additional evaluation period are undecided. The reference application's twelve-hour reminder describes the reference only. The [purchase proposal](store-purchases.md) and [local experiments](../../research/store-access/README.md) cover how to restore a purchase and keep the router available while waiting for the store.
+The Linux application and CLI have neither limit and no purchase flow. The purchase price is undecided. The reference application's twelve-hour reminder describes the reference only. The [purchase proposal](store-purchases.md) and [local experiments](../../research/store-access/README.md) cover how to restore a purchase and keep the router available while waiting for the store.
 
 ## What the repository builds today
 
@@ -28,9 +30,9 @@ The Linux application and CLI have neither limit and no purchase flow. The purch
 
 ## Public names and development identifiers
 
-The [property lists](../../apps/viareto/macos) use `com.stokaro.viareto` for macOS and append `.safari`, `.share` and `.shortcuts` for the extensions. The development application declares macOS 12.0 and Shortcuts declares 13.0. On Windows, [registration](../../crates/system/src/windows/registration.rs) uses `Stokaro.Viareto` as an AppUserModelID. The MSI and the archive have no MSIX identity. The [development MSIX](windows-packages.md#msix-for-development) uses `Viareto.Development` for tests only. Partner Center still has to assign the store identity. The [Linux packages](linux-packages.md) use `com.stokaro.viareto` for the desktop entry and AppStream and ship `viareto`, `viareto-gtk` and `viareto-plasma`.
+The [property lists](../../apps/viareto/macos) use `com.stokaro.viareto` for macOS and append `.safari`, `.share` and `.shortcuts` for the extensions. The Mac App Store version keeps this identifier and targets macOS 13.0 for the entire application, including its helper and extensions ([#406](https://github.com/stokaro/viareto/issues/406)). The sandbox build hosts its own actions and uses no separate Shortcuts extension. The ordinary development build keeps its 12.0 minimum with the separate Shortcuts extension at 13.0. On Windows, [registration](../../crates/system/src/windows/registration.rs) uses `Stokaro.Viareto` as an AppUserModelID. The MSI and the archive have no MSIX identity. The [development MSIX](windows-packages.md#msix-for-development) uses `Viareto.Development` for tests only. Partner Center still has to assign the store identity. The [Linux packages](linux-packages.md) use `com.stokaro.viareto` for the desktop entry and AppStream and ship `viareto`, `viareto-gtk` and `viareto-plasma`.
 
-Before uploading the first store build, confirm the identifier. [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/) fixes it once a build is uploaded. If a separate development edition must coexist with the store app, give it distinct identifiers, including its extensions, and test link registration and upgrades with both installed. [AppKit](../reference/platforms.md#becoming-the-default-browser) can choose between copies with the same identifier. No store identity has been registered as part of these checks.
+Plan for one installed copy per Mac. Replace the previous copy when changing editions, since [AppKit](../reference/platforms.md#becoming-the-default-browser) can choose between copies with the same identifier. Both branches of the build can exist in the target directory for verification. Check the actual store registration before the first upload. [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/) fixes the identifier after that upload. The decision does not reserve a name or register an application.
 
 On December 28, 2026, the [Apple catalog](https://performance-partners.apple.com/search-api) returned no Mac applications for either the [name](https://itunes.apple.com/search?term=viareto&media=software&entity=desktopSoftware&country=US&limit=80) or the [bundle identifier](https://itunes.apple.com/lookup?bundleId=com.stokaro.viareto&entity=desktopSoftware&country=US) in the US, Czech, German and UK storefronts. The same two queries with a known Mac application, Velja, found it in all four. This checks published listings in those storefronts only. It cannot establish whether a name is reserved.
 
@@ -46,8 +48,8 @@ Check the name and identifiers in [App Store Connect](https://developer.apple.co
 
 | Question | Where to follow it |
 | --- | --- |
-| What does the purchase cost and how is it restored? Does it carry between stores? Is there also a trial? | [#3](https://github.com/stokaro/viareto/issues/3) for decisions and [#47](https://github.com/stokaro/viareto/issues/47) for implementation |
-| Which identifiers and minimum operating systems will the stores use? Are the names available in the target markets? | [#3](https://github.com/stokaro/viareto/issues/3), including the store and trademark checks |
+| What does the purchase cost and how is it restored? Does it carry between stores? | [#3](https://github.com/stokaro/viareto/issues/3) for decisions and [#47](https://github.com/stokaro/viareto/issues/47) for implementation |
+| Which Windows package identity and minimum Windows version will the store use? Are the names available in the target markets? | [#3](https://github.com/stokaro/viareto/issues/3), including the store and trademark checks |
 | Which direct downloads will be offered? After choosing the channels, decide whether any of them need a built-in updater. | [#3](https://github.com/stokaro/viareto/issues/3) and [#46](https://github.com/stokaro/viareto/issues/46) |
 | What are the final source licenses, the terms for buyers and the rights contributors grant? | [The licensing proposal](licensing.md) and [#3](https://github.com/stokaro/viareto/issues/3) |
 

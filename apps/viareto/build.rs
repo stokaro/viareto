@@ -41,7 +41,7 @@ fn link_actions() {
             &object,
             &format!("-L{runtime}"),
             "-L/usr/lib/swift",
-            "-Wl,-weak_framework,AppIntents",
+            "-Wl,-framework,AppIntents",
         ] {
             println!("cargo::rustc-link-arg-bin=viareto={argument}");
         }

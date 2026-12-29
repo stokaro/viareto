@@ -28,7 +28,7 @@
 	<key>CFBundleVersion</key>
 	<string>@VERSION@</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>12.0</string>
+	<string>@MINIMUM@</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

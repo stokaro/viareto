@@ -17,6 +17,32 @@ rights() {
 }
 
 /usr/bin/codesign --verify --deep --strict "$app"
+# Read the installed identities after signing. The CLI has the same
+# deployment target as the app and no bundle of its own.
+identity() {
+    local bundle=$1 expected=$2 plist identifier minimum signed
+    plist="$bundle/Contents/Info.plist"
+    identifier=$(plutil -extract CFBundleIdentifier raw -o - "$plist")
+    minimum=$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")
+    signed=$(codesign --display --verbose=2 "$bundle" 2>&1 | sed -n 's/^Identifier=//p')
+    if [[ $identifier != "$expected" || $signed != "$expected" || $minimum != 13.0 ]]; then
+        echo "Expected $expected on macOS 13.0 in $bundle, found $identifier ($signed) on $minimum" >&2
+        exit 1
+    fi
+}
+identity "$app" com.stokaro.viareto
+identity "$inside/PlugIns/ViaretoSafari.appex" com.stokaro.viareto.safari
+identity "$inside/PlugIns/ViaretoShare.appex" com.stokaro.viareto.share
+for program in "$inside"/MacOS/{viareto,viareto-cli} \
+    "$inside/PlugIns/ViaretoSafari.appex/Contents/MacOS/viareto-safari" \
+    "$inside/PlugIns/ViaretoShare.appex/Contents/MacOS/viareto-share"; do
+    minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}')
+    if [[ $minimum != 13.0 ]]; then
+        echo "Expected a macOS 13.0 executable at $program, found $minimum" >&2
+        exit 1
+    fi
+done
+echo "Verified the store identifiers and the macOS 13.0 minimum."
 for language in en ru; do
     for name in ServicesMenu Localizable; do
         table=$inside/Resources/$language.lproj/$name.strings
@@ -24,15 +50,14 @@ for language in en ru; do
         /usr/bin/plutil -lint "$table"
     done
 done
-# macOS 12 must still be able to launch the program without App Intents.
-# Only the application links the actions. The helper is an ordinary CLI.
+# App Intents is available at the application minimum. The helper is an ordinary CLI.
 xcrun otool -l "$inside/MacOS/viareto" | awk '
     $1 == "cmd" { load = $2 }
     $1 == "name" && $2 ~ /\/AppIntents\.framework\// {
-        if (load == "LC_LOAD_WEAK_DYLIB") weak++
-        else strong++
+        if (load == "LC_LOAD_DYLIB") strong++
+        else unexpected++
     }
-    END { exit !(weak == 1 && strong == 0) }
+    END { exit !(strong == 1 && unexpected == 0) }
 '
 if xcrun otool -L "$inside/MacOS/viareto-cli" | grep -F '/AppIntents.framework/'; then
     echo "The helper must not link App Intents" >&2

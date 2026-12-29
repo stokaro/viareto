@@ -31,7 +31,9 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
 /// The sandboxed variant runs actions in the application. The same compiler
 /// extracts their metadata and strings before Cargo links the Swift object.
 pub fn hosted(root: &Path, architecture: &str, cargo: &mut Command) -> Result<PathBuf> {
-    let dir = target_folder(root).join("sandbox-build/hosted");
+    // Leave sandbox-build to Cargo. If we create it for the Swift input
+    // first, Cargo will not mark it as a cache it can clean.
+    let dir = target_folder(root).join("sandbox/hosted");
     if dir.exists() {
         fs::remove_dir_all(&dir)?;
     }
@@ -47,12 +49,7 @@ fn compile(
     cargo: Option<&mut Command>,
 ) -> Result<()> {
     let hosted = cargo.is_some();
-    let oldest = if hosted {
-        crate::bundle::OLDEST
-    } else {
-        OLDEST
-    };
-    let triple = |architecture: &str| format!("{architecture}-apple-macosx{oldest}");
+    let triple = |architecture: &str| format!("{architecture}-apple-macosx{OLDEST}");
     let describer = answer("xcrun", &["--find", DESCRIBER]).map_err(|error| {
         format!("the actions for Shortcuts need Xcode, not only its command line tools: {error}")
     })?;
@@ -154,7 +151,7 @@ fn compile(
             .arg(toolchain)
             .args(["--module-name", MODULE, "--sdk-root", &sdk])
             .args(["--xcode-version", version, "--platform-family", "macOS"])
-            .args(["--deployment-target", oldest])
+            .args(["--deployment-target", OLDEST])
             .args(["--target-triple", &triple(architecture)])
             .arg("--source-file-list")
             .arg(&source_list)
