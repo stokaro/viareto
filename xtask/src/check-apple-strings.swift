@@ -62,6 +62,7 @@ final class Picture: NSObject, NSApplicationDelegate {
     let file: String
     var dark: Bool { file.hasSuffix("-dark.png") }
     var taken = false
+    var prepared = false
     var required = [String]()
     var lastReport = ""
     var before = Set<Int>()
@@ -177,6 +178,13 @@ final class Picture: NSObject, NSApplicationDelegate {
         }
         guard text.selectedRange().length > 0, required.count == 2,
               required.allSatisfy(visible.contains) else { return }
+        // The first popup may still have placeholders for the applications'
+        // icons. Let AppKit finish loading them and reopen with the same
+        // text selected. The next popup has to pass the same checks.
+        if !prepared {
+            prepared = true
+            return
+        }
         // Like the window tests in platform-macos, photograph the window
         // owned by this process. AppKit's cached view misses system text and
         // the material behind the menu. Never read a screen rectangle.
