@@ -16,9 +16,14 @@ impl Desktop {
     }
 
     fn observe(&mut self, session: Session, event: Event, now: SystemTime) {
-        if self.access.session == session
-            && let Edition::Store { trial, .. } = self.edition().step(event, now)
-        {
+        // A late reply from another account carries no evidence for this
+        // account. We still have to check the current clock after sleep.
+        let event = if self.access.session == session {
+            event
+        } else {
+            Event::Check
+        };
+        if let Edition::Store { trial, .. } = self.edition().step(event, now) {
             self.access.trial = trial;
         }
     }
@@ -171,3 +176,26 @@ fn no_access_before_the_start_or_after_an_observed_expiration() {
         assert_eq!(app.edition().trial(), Trial::Ended);
     }
 }
+
+#[test]
+fn an_old_account_reply_cannot_delay_the_current_deadline() {
+    for platform in DESKTOPS {
+        let mut app = Desktop::start(platform);
+        let old = app.access.session;
+        app.access.switch_account();
+        let current = app.access.session;
+        let start = UNIX_EPOCH + LENGTH;
+        let end = start + LENGTH;
+        app.observe(current, Event::Verified(start), start);
+        app.observe(old, Event::Revoked, end - SECOND);
+        app.expect_access(true);
+        // No separate timer fired while the device slept. Only the time of
+        // this delivery is relevant to the current account.
+        app.observe(old, Event::Verified(end), end);
+        app.expect_access(false);
+        assert_eq!(app.edition().trial(), Trial::Ended);
+    }
+}
+
+#[cfg(windows)]
+mod windows;
