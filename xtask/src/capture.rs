@@ -125,6 +125,25 @@ fn on_macos(root: &Path, folder: &Path) -> Result<Taken> {
         let menu = menu.display().to_string();
         test(root, "viareto", "windows", &["menu", &menu])?;
         said += &format!("\n{menu}");
+        // Register a copy only on the disposable macOS runner. The system
+        // builds the Services menu from the installed bundle and a selection.
+        if std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+            && std::env::var("RUNNER_OS").as_deref() == Ok("macOS")
+        {
+            crate::bundle::bundle(
+                root,
+                &crate::Options::default(),
+                crate::bundle::Edition::Standard,
+            )?;
+            said += "\n";
+            said += &read(
+                Command::new("/bin/bash")
+                    .current_dir(root)
+                    .arg("xtask/src/check-apple-strings.sh")
+                    .arg(target_folder(root).join("bundle/Viareto.app"))
+                    .arg(folder.join("translation")),
+            )?;
+        }
     }
     let version = read(Command::new("sw_vers").arg("-productVersion"))?;
     Ok(Taken {

@@ -125,6 +125,7 @@ pub fn assemble(
     write_info(root, INFO, &contents)?;
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
+    crate::texts::apple::services(root, &contents)?;
     share(root, programs, &bundle.join(SHARE))?;
     // Shortcuts connects to the ordinary application's socket. The two
     // containers need a shared location before it can join this variant.

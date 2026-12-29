@@ -6,7 +6,7 @@ The [sandboxed development build](development.md#try-the-macos-sandbox) omits th
 
 ## Actions
 
-Search for "Viareto" in the list of actions.
+Search for "Viareto" in the list of actions. macOS can display the names, fields, summaries and explanations in English or Russian. The same applies to the Focus filter. Switching the language in Viareto has no effect on Shortcuts. A saved shortcut keeps the same actions, browser identifiers and profile names in either language.
 
 | Action | What it does | The same in a terminal |
 | --- | --- | --- |

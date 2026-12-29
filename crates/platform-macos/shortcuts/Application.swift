@@ -11,9 +11,11 @@ import Foundation
 
 /// What Shortcuts shows when an action fails.
 struct Problem: Error, CustomLocalizedStringResourceConvertible {
-    let text: String
+    let localizedStringResource: LocalizedStringResource
 
-    var localizedStringResource: LocalizedStringResource { "\(text)" }
+    init(_ text: LocalizedStringResource) {
+        localizedStringResource = text
+    }
 }
 
 enum Application {
@@ -25,7 +27,9 @@ enum Application {
         let message = try JSONEncoder().encode(Call(command: arguments, input: input))
         let answer = try await answer(to: message)
         guard answer.status == 0 else {
-            throw Problem(text: answer.problem.isEmpty ? "Viareto could not do it." : answer.problem)
+            if answer.problem.isEmpty { throw Problem("Viareto could not do it.") }
+            // The CLI response is a diagnostic, never a localization key.
+            throw Problem("\(answer.problem)")
         }
         return try JSONDecoder().decode(Document.self, from: Data(answer.output.utf8))
     }
@@ -42,7 +46,7 @@ enum Application {
             try await Task.sleep(nanoseconds: 100_000_000)
             if let answer = try await offer(message) { return answer }
         }
-        throw Problem(text: "Viareto does not start.")
+        throw Problem("Viareto does not start.")
     }
 
     /// Returns nothing when Viareto does not run. The command has not started
@@ -94,14 +98,14 @@ private final class Line {
     /// Returns nothing when nobody listens.
     static func open() throws -> Line? {
         // The home folder of a sandbox is another one.
-        guard let user = getpwuid(getuid()) else { throw Problem(text: "There is no home folder.") }
+        guard let user = getpwuid(getuid()) else { throw Problem("There is no home folder.") }
         let path = String(cString: user.pointee.pw_dir)
             + "/Library/Application Support/Viareto/run/links.sock"
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
         guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else {
-            throw Problem(text: "The path of the home folder is too long.")
+            throw Problem("The path of the home folder is too long.")
         }
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
         let line = Line(socket: Darwin.socket(AF_UNIX, SOCK_STREAM, 0))
@@ -127,7 +131,7 @@ private final class Line {
         let ready = String(decoding: try read(seconds: 5), as: UTF8.self)
         if ready == "closed" { return nil }
         guard ready.hasPrefix("ready ") else {
-            throw Problem(text: "The running Viareto does not know this action. Start it again.")
+            throw Problem("The running Viareto does not know this action. Start it again.")
         }
         try write(Data("yours\n".utf8))
         // A short link is looked up on the network first.
@@ -157,13 +161,13 @@ private final class Line {
             let count = Darwin.read(socket, &buffer, buffer.count)
             if count == 0 { return Data() }
             guard count > 0 else {
-                throw errno == EAGAIN ? Problem(text: "Viareto does not answer.") : Line.failure()
+                throw errno == EAGAIN ? Problem("Viareto does not answer.") : Line.failure()
             }
             rest.append(contentsOf: buffer[..<count])
         }
     }
 
     private static func failure() -> Problem {
-        Problem(text: "Viareto cannot be reached: \(String(cString: strerror(errno)))")
+        Problem("Viareto cannot be reached: \(String(cString: strerror(errno)))")
     }
 }

@@ -11,7 +11,8 @@ import Foundation
 /// A place for links, as an action returns it.
 struct Browser: TransientAppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Browser"
-    static let picker = Browser(identifier: "picker", name: "Ask with the picker")
+    static let picker = Browser(
+        identifier: "picker", name: String(localized: "Ask with the picker"))
     private static let inPrivate = "private:"
 
     @Property(title: "Name")
@@ -57,11 +58,20 @@ struct Browser: TransientAppEntity {
     /// by its name, as the result of another action turns into text.
     static func named(_ text: String) async throws -> Browser {
         let (shown, hidden) = try await Browsers.all()
+        return named(text, shown: shown, hidden: hidden)
+    }
+
+    static func named(_ text: String, shown: [Browser], hidden: [Browser]) -> Browser {
         let all = shown + [picker] + hidden
-        return all.first { $0.identifier == text }
-            ?? all.first { $0.name.compare(text, options: .caseInsensitive) == .orderedSame }
-            // The application says what is wrong with it.
-            ?? Browser(identifier: text, name: text)
+        if let match = all.first(where: { $0.identifier == text })
+            ?? all.first(where: { $0.name.caseInsensitiveCompare(text) == .orderedSame })
+        {
+            return match
+        }
+        // A shortcut may still pass the original English result as text.
+        if text.caseInsensitiveCompare("Ask with the picker") == .orderedSame { return picker }
+        // The application says what is wrong with it.
+        return Browser(identifier: text, name: text)
     }
 
     /// The options of `viareto-cli` that name it.
@@ -113,7 +123,8 @@ enum Browsers {
     /// The name from the last look at the list. The settings of a Focus want
     /// it at once.
     static func name(of identifier: String) -> String {
-        UserDefaults.standard.dictionary(forKey: names)?[identifier] as? String ?? identifier
+        if identifier == Browser.picker.identifier { return Browser.picker.name }
+        return UserDefaults.standard.dictionary(forKey: names)?[identifier] as? String ?? identifier
     }
 
     /// The options of a field, with the order of the picker.
@@ -156,10 +167,18 @@ enum Which: String {
         }
         let document: Document = try await Application.run([rawValue])
         guard let target = document.target else {
-            throw Problem(text: "No \(rawValue) browser is chosen yet.")
+            switch self {
+            case .primary: throw Problem("No primary browser is chosen yet.")
+            case .alternative: throw Problem("No alternative browser is chosen yet.")
+            }
         }
         guard let browser = Browser(target, name: document.name ?? "") else {
-            throw Problem(text: "The \(rawValue) browser is none that an action can name.")
+            switch self {
+            case .primary:
+                throw Problem("The primary browser is none that an action can name.")
+            case .alternative:
+                throw Problem("The alternative browser is none that an action can name.")
+            }
         }
         return browser
     }

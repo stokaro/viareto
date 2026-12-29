@@ -46,6 +46,11 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
     fs::write(&protocols, format!("{PROTOCOLS:?}"))?;
     let sources = sources(root)?;
     let notes = |architecture: &str| work.join(format!("{architecture}.swiftconstvalues"));
+    let keys = work.join("strings");
+    if keys.exists() {
+        fs::remove_dir_all(&keys)?;
+    }
+    fs::create_dir_all(&keys)?;
     let mut built = Vec::new();
     for architecture in architectures {
         let program = work.join(format!("{PROGRAM}-{architecture}"));
@@ -56,6 +61,8 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
                 .args(["-whole-module-optimization", "-warnings-as-errors"])
                 .args(["-application-extension", "-module-name", MODULE])
                 .args(["-target", &triple(architecture)])
+                .args(["-emit-localized-strings", "-emit-localized-strings-path"])
+                .arg(&keys)
                 .arg("-emit-const-values-path")
                 .arg(notes(architecture))
                 .args(["-Xfrontend", "-const-gather-protocols-file", "-Xfrontend"])
@@ -104,13 +111,16 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
             .arg(&source_list)
             .arg("--swift-const-vals-list")
             .arg(&note_list)
+            // The six summaries with editable fields are exported here.
+            .arg("--stringsdata-file")
+            .arg(keys.join("Shortcuts.stringsdata"))
             .arg("--force"),
     )?;
     let description = contents.join("Resources/Metadata.appintents/extract.actionsdata");
     if !description.is_file() {
         return Err(format!("{DESCRIBER} made no {}", description.display()).into());
     }
-    Ok(())
+    crate::texts::apple::shortcuts(root, contents, &keys)
 }
 
 fn triple(architecture: &str) -> String {
