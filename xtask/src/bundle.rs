@@ -30,7 +30,7 @@ const SHARE: &str = "Contents/PlugIns/ViaretoShare.appex";
 const SHORTCUTS: &str = "Contents/Extensions/ViaretoShortcuts.appex";
 /// The desktop program is the one that the bundle starts.
 const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
-/// The oldest macOS for the programs. The property lists say the same.
+/// The ordinary development bundle and the disk image share this minimum.
 pub const OLDEST: &str = "12.0";
 
 /// Which programs to build and what they may do.
@@ -38,6 +38,17 @@ pub const OLDEST: &str = "12.0";
 pub enum Edition {
     Standard,
     Sandbox,
+}
+
+impl Edition {
+    /// The store application hosts App Intents, including its Focus filter.
+    /// Its helper and both extensions target the same version as the app.
+    fn minimum(self) -> &'static str {
+        match self {
+            Self::Standard => OLDEST,
+            Self::Sandbox => shortcuts::OLDEST,
+        }
+    }
 }
 
 pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
@@ -78,7 +89,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
         None => "arm64",
     };
     let mut cargo = cargo_with_options(options, &args)?;
-    cargo.env("MACOSX_DEPLOYMENT_TARGET", OLDEST);
+    cargo.env("MACOSX_DEPLOYMENT_TARGET", edition.minimum());
     cargo
         .env_remove("VIARETO_APP_INTENTS")
         .env_remove("VIARETO_SWIFT_RUNTIME");
@@ -141,30 +152,32 @@ pub fn assemble(
     for program in PROGRAMS {
         fs::copy(programs.join(program), inside.join(program))?;
     }
-    write_info(root, INFO, &contents)?;
+    let minimum = edition.minimum();
+    write_info(root, INFO, &contents, minimum)?;
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
     crate::texts::apple::services(root, &contents)?;
-    share(root, programs, &bundle.join(SHARE))?;
+    share(root, programs, &bundle.join(SHARE), minimum)?;
     // The sandboxed build links the actions into the application instead.
     if edition == Edition::Standard {
         let shortcuts = bundle.join(SHORTCUTS).join("Contents");
         shortcuts::build(root, architectures, &shortcuts)?;
         fs::copy(root.join(ICON), shortcuts.join("Resources/Viareto.icns"))?;
-        write_info(root, SHORTCUTS_INFO, &shortcuts)?;
+        write_info(root, SHORTCUTS_INFO, &shortcuts, shortcuts::OLDEST)?;
     }
-    safari(root, architectures, &bundle.join(SAFARI))
+    safari(root, architectures, &bundle.join(SAFARI), minimum)
 }
 
 /// Check the single-architecture development bundles before signing them.
 /// The disk image has its own check of both slices in verify-macos.sh.
 fn verify_targets(bundle: &Path, edition: Edition) -> Result<()> {
+    let minimum = edition.minimum();
     for program in PROGRAMS {
-        verify_minimum(&bundle.join("Contents/MacOS").join(program), OLDEST)?;
+        verify_minimum(&bundle.join("Contents/MacOS").join(program), minimum)?;
     }
     for (folder, program, oldest) in [
-        (SHARE, SHARE_PROGRAM, OLDEST),
-        (SAFARI, SAFARI_PROGRAM, OLDEST),
+        (SHARE, SHARE_PROGRAM, minimum),
+        (SAFARI, SAFARI_PROGRAM, minimum),
         (SHORTCUTS, shortcuts::PROGRAM, shortcuts::OLDEST),
     ] {
         if folder == SHORTCUTS && edition == Edition::Sandbox {
@@ -204,7 +217,7 @@ fn deployment_target(info: &str) -> Option<&str> {
 }
 
 /// The extension for the share menu.
-fn share(root: &Path, programs: &Path, bundle: &Path) -> Result<()> {
+fn share(root: &Path, programs: &Path, bundle: &Path, minimum: &str) -> Result<()> {
     let contents = bundle.join("Contents");
     for folder in ["MacOS", "Resources"] {
         fs::create_dir_all(contents.join(folder))?;
@@ -215,15 +228,15 @@ fn share(root: &Path, programs: &Path, bundle: &Path) -> Result<()> {
     )?;
     // The menu shows the icon of the extension, not the application's.
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
-    write_info(root, SHARE_INFO, &contents)
+    write_info(root, SHARE_INFO, &contents, minimum)
 }
 
 /// The extension for Safari, which macOS finds inside the application.
-fn safari(root: &Path, architectures: &[&str], bundle: &Path) -> Result<()> {
+fn safari(root: &Path, architectures: &[&str], bundle: &Path, minimum: &str) -> Result<()> {
     let inside = bundle.join("Contents");
     let programs = inside.join("MacOS");
     fs::create_dir_all(&programs)?;
-    write_info(root, SAFARI_INFO, &inside)?;
+    write_info(root, SAFARI_INFO, &inside, minimum)?;
     extension::safari(root, &inside.join("Resources"))?;
     // macOS wants a program that starts in a function of the system. The
     // extension has nothing for it to do, so it has no code of its own.
@@ -234,7 +247,7 @@ fn safari(root: &Path, architectures: &[&str], bundle: &Path) -> Result<()> {
     run(
         root,
         compiler
-            .arg(format!("-mmacosx-version-min={OLDEST}"))
+            .arg(format!("-mmacosx-version-min={minimum}"))
             .args(["-fapplication-extension", "-framework", "Foundation"])
             .args(["-Wl,-e,_NSExtensionMain", "-x", "c", "/dev/null", "-o"])
             .arg(programs.join(SAFARI_PROGRAM)),
@@ -286,15 +299,15 @@ pub fn sign_one(root: &Path, what: &Path, more: &[&str], signature: &Signature) 
     run(root, command.arg(what))
 }
 
-fn write_info(root: &Path, info: &str, contents: &Path) -> Result<()> {
+fn write_info(root: &Path, info: &str, contents: &Path, minimum: &str) -> Result<()> {
     let text = fs::read_to_string(root.join(info))?;
-    let text = filled(&text, env!("CARGO_PKG_VERSION"))?;
+    let text = filled(&text, env!("CARGO_PKG_VERSION"), minimum)?;
     fs::write(contents.join("Info.plist"), text)?;
     Ok(())
 }
 
 /// Puts the version in. macOS takes numbers only, without a suffix.
-fn filled(info: &str, version: &str) -> Result<String> {
+fn filled(info: &str, version: &str, minimum: &str) -> Result<String> {
     let number = version.split(['-', '+']).next().unwrap_or_default();
     let is_number = !number.is_empty()
         && number
@@ -303,10 +316,12 @@ fn filled(info: &str, version: &str) -> Result<String> {
     if !is_number || !info.contains("<string>@VERSION@</string>") {
         return Err(format!("the version {version:?} does not fit into {INFO}").into());
     }
-    Ok(info.replace(
-        "<string>@VERSION@</string>",
-        &format!("<string>{number}</string>"),
-    ))
+    if info.matches("<string>@MINIMUM@</string>").count() != 1 {
+        return Err("expected one deployment target in the property list".into());
+    }
+    Ok(info
+        .replace("@VERSION@", number)
+        .replace("@MINIMUM@", minimum))
 }
 
 #[cfg(test)]
@@ -334,10 +349,28 @@ mod tests {
     }
 
     #[test]
+    fn only_the_store_app_uses_the_minimum_of_its_hosted_actions_everywhere() {
+        let root = crate::workspace_root().unwrap();
+        for (edition, expected) in [(Edition::Standard, "12.0"), (Edition::Sandbox, "13.0")] {
+            assert_eq!(edition.minimum(), expected);
+            for name in [INFO, SAFARI_INFO, SHARE_INFO] {
+                let template = fs::read_to_string(root.join(name)).unwrap();
+                let info = filled(&template, "1.0.0", edition.minimum()).unwrap();
+                assert!(says(&info, expected), "{name}");
+                assert!(!info.contains("@MINIMUM@"));
+                assert!(filled(&info, "2", expected).is_err());
+                let fixed = template.replace("@MINIMUM@", "12.0");
+                assert!(filled(&fixed, "1.0.0", expected).is_err());
+                assert!(filled(&template.repeat(2), "1.0.0", expected).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn the_bundle_declares_links_and_pages() {
         let root = crate::workspace_root().unwrap();
         let info = fs::read_to_string(root.join(INFO)).unwrap();
-        let info = filled(&info, "0.1.0-dev").unwrap();
+        let info = filled(&info, "0.1.0-dev", OLDEST).unwrap();
         assert_eq!(info.matches("<string>0.1.0</string>").count(), 2);
         assert!(says_oldest(&info));
         for value in [
@@ -396,7 +429,7 @@ mod tests {
             ),
         ] {
             let info = fs::read_to_string(root.join(info)).unwrap();
-            let info = filled(&info, "0.1.0-dev").unwrap();
+            let info = filled(&info, "0.1.0-dev", oldest).unwrap();
             assert!(says(&info, oldest));
             for value in values.into_iter().chain(["0.1.0"]) {
                 assert!(
@@ -432,9 +465,9 @@ mod tests {
 
     #[test]
     fn a_version_must_be_a_number() {
-        let info = "<string>@VERSION@</string>";
-        assert!(filled(info, "dev").is_err());
-        assert!(filled(info, "1..2").is_err());
-        assert!(filled("", "1.2.3").is_err());
+        let info = "<string>@VERSION@</string><string>@MINIMUM@</string>";
+        assert!(filled(info, "dev", OLDEST).is_err());
+        assert!(filled(info, "1..2", OLDEST).is_err());
+        assert!(filled("<string>@MINIMUM@</string>", "1.2.3", OLDEST).is_err());
     }
 }
