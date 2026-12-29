@@ -18,6 +18,7 @@ mod choosing;
 mod clipboard;
 mod default_browser;
 mod diagnostics;
+pub(crate) mod edition;
 mod folder;
 mod history;
 pub(crate) mod layout;

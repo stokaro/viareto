@@ -46,6 +46,9 @@ pub struct List {
     links: Vec<Waiting>,
     /// The browsers to choose from, as the last question had them.
     choices: Vec<Choice>,
+    /// Current availability on this machine, including for earlier shortlists.
+    /// The original decisions stay intact if a destination returns.
+    available: Option<Vec<Choice>>,
     last: u64,
 }
 
@@ -158,7 +161,23 @@ impl List {
     /// The browsers to choose from for any of the links. A short list can
     /// have some that are not in the picker otherwise.
     pub fn choices(&self) -> Vec<Choice> {
-        offered(self.links.iter().map(|link| &link.decision), &self.choices).1
+        match &self.available {
+            Some(available) => within(self.choices.clone(), available),
+            None => offered(self.links.iter().map(|link| &link.decision), &self.choices).1,
+        }
+    }
+
+    /// Constrain all pending answers to destinations that are usable now.
+    /// This affects neither the stored links nor their original shortlists.
+    pub fn limit_choices(&mut self, available: Option<Vec<Choice>>) {
+        // A new list supersedes any filter from an earlier question. A
+        // redraw with the same list keeps the worker's running-only filter.
+        if self.available != available {
+            if let Some(new) = &available {
+                self.choices.clone_from(new);
+            }
+            self.available = available;
+        }
     }
 
     pub fn set_choices(&mut self, choices: Vec<Choice>) {
@@ -180,7 +199,10 @@ impl List {
     /// same one, or every browser.
     fn offered(&self, decisions: &[Decision]) -> Vec<Choice> {
         let (common, all) = offered(decisions.iter(), &self.choices);
-        common.unwrap_or(all)
+        match &self.available {
+            Some(available) => within(common.unwrap_or_else(|| self.choices.clone()), available),
+            None => common.unwrap_or(all),
+        }
     }
 
     /// Takes links out of the list.
@@ -191,6 +213,22 @@ impl List {
             choices: self.offered(&decisions),
             decisions,
         }
+    }
+}
+
+/// A shortlist or a running-only filter can narrow the available choices.
+/// If none still match, the user must be able to pick another destination.
+fn within(mut choices: Vec<Choice>, available: &[Choice]) -> Vec<Choice> {
+    choices.retain(|choice| {
+        let target = choice.place.target();
+        available
+            .iter()
+            .any(|entry| entry.place.target().is_same(&target))
+    });
+    if choices.is_empty() {
+        available.to_vec()
+    } else {
+        choices
     }
 }
 
@@ -333,6 +371,39 @@ mod tests {
     fn links(question: &Question) -> Vec<&str> {
         let decisions = question.decisions.iter();
         decisions.map(|decision| decision.link.as_str()).collect()
+    }
+
+    #[test]
+    fn a_temporary_limit_tracks_changes_without_rewriting_a_pending_shortlist() {
+        let system = crate::ports::fake::FakeSystem::with_browsers();
+        let all = crate::choice::shown(&Default::default(), &system.browsers.borrow());
+        let pair = all[..2].to_vec();
+        let outside = all.last().unwrap().clone();
+        let mut pending = question(&["https://one.example/", "https://two.example/"]);
+        pending.choices = all.clone();
+        pending.decisions[0].among = vec![outside.clone(), pair[1].clone()];
+        pending.decisions[1].among = vec![outside.clone()];
+        let mut list = List::default();
+        list.add(pending, at(1));
+        let id = list.links()[0].id;
+        list.limit_choices(Some(pair.clone()));
+        assert_eq!(list.choices(), pair);
+        assert_eq!(list.select(|link| link.id == id).choices, pair[1..]);
+        assert_eq!(list.select(|link| link.id != id).choices, pair);
+        list.set_choices(pair[1..].to_vec());
+        list.limit_choices(Some(pair.clone()));
+        assert_eq!(list.choices(), pair[1..]);
+        assert_eq!(list.select(|_| true).choices, pair[1..]);
+        list.limit_choices(Some(all[2..4].to_vec()));
+        assert_eq!(list.choices(), all[2..4]);
+        list.limit_choices(None);
+        list.set_choices(all.clone());
+        assert_eq!(
+            list.take(|link| link.id != id).choices,
+            std::slice::from_ref(&outside)
+        );
+        assert_eq!(list.take(|_| true).choices, [outside, pair[1].clone()]);
+        assert!(list.is_empty());
     }
 
     #[test]

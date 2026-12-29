@@ -30,6 +30,8 @@ In the [Slack examples](translation), `slack-apps` shows two test workspaces. In
 
 The [sandbox pictures](sandbox) show the Mac rule editor with a shortcut saved by another edition. The application test uses the real AppKit controls and a system fixture that reports the sandbox restriction. These pictures cover both languages and both appearances.
 
+The [store pictures](store) show the test desktop in free mode in English and Russian. On the Mac the fixture has the sandbox's browser capabilities. The Windows example shows two profiles of Chrome. The picker, the saved browser order and the Rules page come from the application with an in-memory system. No store purchase or store identity is involved. Linux has no restricted mode. The shared Advanced sample no longer shows a trial.
+
 The [Windows share pictures](share) show the rule editor and log with the Windows share target available. They use WinUI, a test system and two example addresses, in English and Russian and both appearances. Only the Windows MSIX adds that channel. These pictures do not exercise a share from another application.
 
 ## Names

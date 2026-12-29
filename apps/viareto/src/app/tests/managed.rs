@@ -236,3 +236,28 @@ fn a_mistake_is_told_and_the_own_settings_go_on() {
     assert_eq!(bench.app.settings().rules.len(), 1);
     assert!(bench.told[0].contains("What your organization has set cannot be read"));
 }
+
+#[test]
+fn free_mode_keeps_the_organization_rule_and_suspends_only_the_users_rule() {
+    let policies = json!({ "Organization": "Example Corp", "Rules": [intranet()] });
+    let mut bench = Bench::managed(&policies, |settings| {
+        settings.primary = Some(Target::Prompt);
+        settings.rules = vec![own("Mine")];
+    });
+    let before = write(bench.app.file.own());
+    let mine = "https://own.example/plan";
+    let work = "https://corp.example/team";
+    bench.send(Message::Preview(true));
+    bench.click(&[work, mine]);
+    assert_eq!(bench.opened(), [to("Chrome", &[work])]);
+    bench.choose("browser:chrome");
+    assert_eq!(
+        bench.opened(),
+        [to("Chrome", &[work]), to("Chrome", &[mine])]
+    );
+    bench.send(Message::Preview(false));
+    bench.click(&[mine]);
+    assert_eq!(bench.opened().last(), Some(&to("Firefox", &[mine])));
+    assert_eq!(bench.opened().len(), 3);
+    assert_eq!(write(bench.app.file.own()), before);
+}

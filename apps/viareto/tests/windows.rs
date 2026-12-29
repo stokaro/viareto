@@ -34,6 +34,8 @@ fn main() {
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/app/mod.rs"]
 mod app;
+#[path = "../src/edition.rs"]
+mod edition;
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/work.rs"]
 mod work;
@@ -1468,6 +1470,7 @@ mod mac {
     fn pictures(bench: &mut Bench, folder: &Path) {
         let translated = folder.join("translation");
         let sandbox = folder.join("sandbox");
+        let preview = folder.join("store");
         for surface in [
             "settings",
             "rules",
@@ -1794,6 +1797,15 @@ mod mac {
             }
             MacShell.hide(frame.surface);
         }
+        std::fs::create_dir_all(&preview).expect("a folder for the store preview");
+        for tag in ["en", "ru"] {
+            for (name, frame) in super::app::tests::edition::frames(Platform::Macos, tag) {
+                MacShell.show(&frame);
+                bench.probe.wait(Duration::from_millis(100));
+                shoot(bench, frame.surface, &preview, &format!("{name}-{tag}"));
+                MacShell.hide(frame.surface);
+            }
+        }
         std::fs::create_dir_all(&sandbox).expect("a folder for the sandbox pictures");
         for tag in ["en", "ru"] {
             let frame = super::app::tests::sandbox_editor(tag);
@@ -1838,10 +1850,12 @@ mod mac {
     fn shoot(bench: &Bench, surface: Surface, folder: &Path, name: &str) {
         for (look, dark) in [("light", false), ("dark", true)] {
             let file = folder.join(format!("macos-{name}-{look}.png"));
-            bench
-                .probe
-                .photograph(surface, &file, dark)
-                .expect("the picture is written");
+            if surface == Surface::Picker {
+                bench.probe.picture(&file, dark)
+            } else {
+                bench.probe.photograph(surface, &file, dark)
+            }
+            .expect("the picture is written");
             println!("{}", file.display());
         }
     }

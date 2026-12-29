@@ -57,6 +57,12 @@ impl Each {
         self.chosen.push((link.id, key.clone()));
     }
 
+    pub fn keep_available(&mut self, list: &List) {
+        let options = list.choices();
+        self.chosen
+            .retain(|(_, key)| !opens(key) || place::chosen(&options, key).is_some());
+    }
+
     pub fn describe(&self, list: &List, calendar: &dyn Calendar) -> Content {
         let mut options = vec![Offered::new(LATER, say!("each-later"))];
         options.extend(list.choices().iter().map(|choice| {

@@ -279,6 +279,20 @@ A setting that [an organization](managed-settings.md) has locked is off, with a 
 
 "Answer the browser extension" on the page Links is one half of two options. The other half is in the [extension](browser-extension.md#links-that-are-clicked-on-a-page), where the user names the sites and allows the containers of Firefox, because only the browser can ask for the permissions. The picker for such a link looks as always. When the browser of the page is chosen, the page opens in its tab.
 
+### Free mode in the desktop tests
+
+The [store preview](development.md#trying-free-mode-in-tests) exercises the Mac and Windows settings, menu and picker without a store account. The application users can install today has no purchase controls or limits.
+
+The Browsers page names the active choices above the saved list. A check mark means that a browser or profile is in that list. The first two different checked destinations that this computer can use appear in the menu and picker. Move a checked row up or uncheck one above it to change the pair. Profiles in the same browser count separately. An explicitly checked private window is a separate choice in this preview. With every row unchecked Viareto offers up to two ordinary destinations, skipping private windows. A missing profile uses no place.
+
+The [Mac sandbox](development.md#try-the-macos-sandbox) cannot send browser arguments. Its note explains why a browser such as Chrome cannot take a profile. No button offers to edit launch arguments if none of the listed browsers can take them. The Safari menu and denied permissions have their own explanations in the editions where they apply.
+
+The Rules page explains what the one-time purchase enables. The picker has no command to make a rule, including with Shift. If access changes while the editor is open, its draft stays open and can be saved when access returns. An import that finishes in free mode cannot install rules. A notification from an earlier click leads to the explanation on the Rules page. [Routing](rules.md#free-mode-in-the-desktop-tests) uses the user's saved rules again when access returns.
+
+A click can reach the picker before the menu has found any browsers. In that case the picker uses the browser list from the click. It checks access when the window opens, so a purchase or refund that arrived during the search takes effect on the first question.
+
+A change of access or order while links wait updates the picker and the window for individual links. Each retains the links. A choice outside the pair no longer answers a question. A search or a list of running browsers can narrow the pair. If the running filter finds neither destination, the pair stays available.
+
 ### Profiles of Safari
 
 Safari has its profiles and its private window only in its menu. A row below the list says so and has the button "Use the Menu of Safari…". Nothing happens before that: Viareto does not ask macOS for the permission, and does not look into the menu. The row then says what is missing. That is the permission, with the name that this version of macOS gives it, or the names of the profiles, which the menu shows only while Safari runs. When nothing is missing the row goes, and the list has the profiles and the private window.

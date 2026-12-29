@@ -156,6 +156,44 @@ mod tests {
     }
 
     #[test]
+    fn the_sandbox_explains_why_profiles_are_unavailable() {
+        use viareto_core::{choice, text};
+        let browsers = list(
+            vec![
+                found("org.mozilla.firefox", "Firefox", true),
+                found("com.google.Chrome", "Chrome", true),
+                found("com.apple.Safari", "Safari", true),
+            ],
+            Platform::Macos,
+            false,
+            &|_, _| panic!("the sandbox cannot open a profile"),
+        );
+        assert_eq!(browsers.len(), 3);
+        for browser in browsers {
+            assert!(browser.profiles.is_empty() && browser.data.is_none());
+            let why = || choice::why_no_profiles(&browser).unwrap();
+            let en = text::english(why);
+            let ru = text::speaking(text::best(["ru"]), why);
+            if browser.family == Family::Safari {
+                assert!(en.contains("menu") && ru.contains("меню"));
+            } else {
+                assert!(
+                    en.contains("This edition") && en.contains(&browser.name),
+                    "{en}"
+                );
+                assert!(
+                    ru.contains("В этой версии") && ru.contains(&browser.name),
+                    "{ru}"
+                );
+                let mut untested = browser.clone();
+                untested.capabilities.arguments = true;
+                let why = text::english(|| choice::why_no_profiles(&untested).unwrap());
+                assert!(why.contains("not tried"), "{why}");
+            }
+        }
+    }
+
+    #[test]
     fn an_edition_that_cannot_pass_arguments_offers_no_option_that_needs_them() {
         let listed = list(
             vec![found("org.mozilla.firefox", "Firefox", true)],

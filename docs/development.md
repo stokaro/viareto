@@ -93,6 +93,17 @@ The launch and CLI tests that [register a temporary application](../shared/macos
 
 Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
 
+### Trying free mode in tests
+
+Run the [desktop scenarios](../apps/viareto/src/app/tests/edition.rs) with the in-memory system. They select either a Mac or a Windows desktop and include an unrestricted Linux control. The other filters cover an open editor, a pending import and a rule managed by an organization.
+
+```sh
+cargo test --locked -p viareto --bin viareto --features probe -- app::tests::edition:: app::tests::rules::a_refund app::tests::rules::an_import_that app::tests::managed::free_mode
+cargo test --locked --manifest-path research/store-access/Cargo.toml
+```
+
+The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
+
 ### The endings of sites
 
 `crates/core/data/public_suffix_list.dat` is the part of the registries from the [Public Suffix List](https://publicsuffix.org), without its comments. Renew it from time to time, and before a release:
@@ -183,7 +194,9 @@ cargo test -p viareto-platform-windows --all-features --test shell -- pictures C
 
 The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows. `cargo xtask gui-capture` takes the same pictures and lets Axe.Windows look for mistakes, see [screenshots/README.md](../screenshots/README.md).
 
-`cargo test -p viareto --test application` starts the program itself with settings of its own, sends it clicks and looks at what reaches the browser. The browser is a copy of the test, registered under your account for that time. It needs `VIARETO_TEST_SCREEN` too.
+`cargo test -p viareto --test application` starts the program itself with settings of its own, sends it clicks and looks at what reaches the browser. The browser is a copy of the test, registered temporarily under a unique name in the test account. The fixture checks that the name is unused and removes only its own registration. It uses a temporary roaming data folder. It needs `VIARETO_TEST_SCREEN` too.
+
+For the resident test, eight forwarding processes start together and another five start in quick succession. Only that test turns on history in the temporary settings. Each browser writes all of its arguments under one lock. The test compares the exact URLs expected, the application's history and the browser log. It checks again after shutdown for late duplicates. The order can differ. The failure report shows only synthetic paths and the number of pending links. A history entry records what the application considered a successful launch. Only the test browser can say what reached it.
 
 `cargo clippy -p viareto-platform-windows --target aarch64-pc-windows-msvc` checks the shell on any system that has the Rust target.
 

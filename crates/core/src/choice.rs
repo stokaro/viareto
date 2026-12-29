@@ -181,6 +181,9 @@ pub fn why_no_profiles(browser: &Browser) -> Option<String> {
         None if browser.capabilities.profiles => return None,
         None => match browser.family {
             Family::Safari => say!("profiles-no-menu", name = name),
+            Family::Chromium | Family::Firefox if !browser.capabilities.arguments => {
+                say!("profiles-no-arguments", name = name)
+            }
             Family::Chromium | Family::Firefox => {
                 say!("profiles-untested", name = name)
             }
@@ -222,6 +225,16 @@ pub fn set_shown(settings: &mut Settings, browsers: &[Browser], target: &Target,
     settle(settings, browsers);
     if let Some(entry) = entry(settings, target) {
         entry.shown = shown;
+    }
+}
+
+/// Sets the visibility of the entire list in a working copy of the
+/// settings. Keep the saved order, shortcuts and launch arguments. Like
+/// [`set_shown`], this leaves [`shown`]'s empty-list fallback in force.
+pub fn show_only(settings: &mut Settings, browsers: &[Browser], targets: &[Target]) {
+    settle(settings, browsers);
+    for entry in &mut settings.browsers {
+        entry.shown = targets.iter().any(|target| entry.target.is_same(target));
     }
 }
 
@@ -434,6 +447,27 @@ mod tests {
         assert_eq!(settings.browsers.len(), 3);
         assert_eq!(missing(&settings, &browsers), [] as [&Target; 0]);
         assert_eq!(shown(&settings, &browsers), list);
+    }
+
+    #[test]
+    fn showing_specific_profiles_keeps_their_order_and_letters() {
+        let browsers = FakeSystem::with_browsers().browsers().unwrap();
+        let work = Target::profile("chrome", "Profile 1");
+        let mut settings = Settings {
+            browsers: vec![placed(work.clone(), false, Some('w'))],
+            ..Default::default()
+        };
+        show_only(
+            &mut settings,
+            &browsers,
+            &[Target::browser("FIREFOX"), work],
+        );
+        let choices = shown(&settings, &browsers);
+        assert_eq!(names(&choices), ["Chrome (Work)", "Firefox"]);
+        assert_eq!(choices[0].letter, Some('w'));
+        show_only(&mut settings, &browsers, &[Target::browser("chrome")]);
+        assert_eq!(names(&shown(&settings, &browsers)), ["Chrome"]);
+        assert_eq!(all(&settings, &browsers)[0].letter, Some('w'));
     }
 
     #[test]

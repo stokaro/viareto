@@ -24,7 +24,7 @@ The Linux application and CLI have neither limit and no purchase flow. The purch
 - A [Windows installer and an archive](windows-packages.md) already exist. The decision to sell through the Microsoft Store leaves open whether either download will be offered to users outside the store, with which features, signature, terms and update path.
 - The [Linux packages](../development.md#packages-for-linux) are tested on both architectures. CI artifacts are development builds. A package repository and a portable updater would need their own delivery and verification. The [offline update trial](updates.md) compares options for the archives.
 - The [sandboxed macOS development build](../development.md#try-the-macos-sandbox) has its own entitlements and a separate build directory. It exercises restrictions without a developer identity.
-- Both store editions still need implementation and store review. The workflows here do not submit applications, sell licenses or publish releases.
+- A [test-only preview](../development.md#trying-free-mode-in-tests) connects the choice policy to the actual desktop controls on Mac and Windows. All existing builds remain unrestricted. Both store editions still need integration with purchases and store review. The workflows here do not submit applications, sell licenses or publish releases.
 
 ## Public names and development identifiers
 

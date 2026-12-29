@@ -8,6 +8,7 @@ profiles-menu-unused = Профили { $name } доступны в меню б�
 profiles-menu-forbidden = Система не разрешает этой программе использовать меню { $name }.
 profiles-menu-not-seen = Viareto читает профили из меню { $name }, пока браузер работает.
 profiles-no-menu = Профили { $name } доступны только в меню браузера. Здесь Viareto не может им воспользоваться.
+profiles-no-arguments = В этой версии Viareto нельзя выбрать профиль { $name }.
 profiles-untested = Работу Viareto с профилями { $name } ещё не проверяли.
 profiles-unknown = Viareto не знает, как { $name } хранит профили.
 

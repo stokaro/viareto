@@ -4,7 +4,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use viareto_core::choice::{self, Choice as Listed};
+use viareto_core::choice::Choice as Listed;
 use viareto_core::feature::Platform;
 use viareto_core::modes::{
     DEFAULT, InForce, Mode, Period, TimeOfDay, Weekday, Why, default_name, from_millis, millis,
@@ -646,7 +646,7 @@ impl Draft {
     }
 
     pub fn sheet(&self, settings: &Settings, seen: &Seen) -> Sheet {
-        let list = choice::all(settings, &seen.browsers);
+        let list = seen.destinations(settings);
         let mut name = Row::new(
             NAME,
             say!("name"),
@@ -797,7 +797,7 @@ impl Draft {
     }
 
     pub fn used(&mut self, key: &Key, change: &Change, settings: &Settings, seen: &Seen) -> Edited {
-        let list = choice::all(settings, &seen.browsers);
+        let list = seen.destinations(settings);
         for which in 0..FIELDS.len() {
             let Some(target) = self.target(which) else {
                 continue;

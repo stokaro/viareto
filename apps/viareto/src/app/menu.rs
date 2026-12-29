@@ -3,7 +3,7 @@
 
 use viareto_core::PRODUCT_NAME;
 use viareto_core::catalog::is_built;
-use viareto_core::choice::{self, Choice};
+use viareto_core::choice::Choice;
 use viareto_core::feature::Platform;
 use viareto_core::ports::Place;
 use viareto_core::say;
@@ -83,7 +83,9 @@ pub fn describe(
         reminds,
         is_lost,
     } = news;
-    let choices = choice::shown(settings, &seen.browsers);
+    let view = seen.choices(settings).view(settings, &seen.browsers);
+    let settings = view.as_ref();
+    let choices = seen.shown(settings);
     let now = moment.in_force(settings);
     let way = now.primary.and_then(Target::several);
     let way = way.map(|(way, _)| way);
@@ -255,7 +257,7 @@ pub fn entered(key: &Key, settings: &Settings, seen: &Seen) -> Option<Entered> {
     if key.as_str() == ASK {
         return Some(Entered::Ask);
     }
-    let shown = choice::shown(settings, &seen.browsers);
+    let shown = seen.shown(settings);
     if let Some(wish) = modes::wish(key, &shown) {
         return Some(Entered::Mode(wish));
     }

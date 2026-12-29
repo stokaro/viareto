@@ -16,8 +16,8 @@ fn main() {
 
 #[cfg(windows)]
 mod on {
-    use std::fs::{self, OpenOptions};
-    use std::io::Write as _;
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{Read as _, Write as _};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Output, Stdio};
     use std::thread;
@@ -26,7 +26,6 @@ mod on {
     use windows_registry::CURRENT_USER;
 
     const FAKE: &str = "fake browser";
-    const BROWSER: &str = r"Software\Clients\StartMenuInternet\Waterfox";
     const PROGRAM: &str = env!("CARGO_BIN_EXE_viareto");
     const SETTINGS: &str = r#"{
       "schema_version": 1,
@@ -97,50 +96,92 @@ mod on {
             text.push_str(&argument);
             text.push('\n');
         }
-        OpenOptions::new()
+        // One launch can contribute several lines. On Windows a handle
+        // opened for append alone cannot lock the file.
+        let mut file = OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(program.with_file_name("log"))
-            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .unwrap();
+        file.lock().unwrap();
+        file.write_all(text.as_bytes())
             .expect("the log takes the arguments");
     }
 
-    /// A folder with the data of Viareto and the only browser of the test.
-    struct Desk(tempfile::TempDir);
+    /// A folder with Viareto's data and one browser registration of its own.
+    struct Desk {
+        home: tempfile::TempDir,
+        browser: String,
+        key: String,
+    }
 
     impl Drop for Desk {
         fn drop(&mut self) {
-            let _ = CURRENT_USER.remove_tree(BROWSER);
+            // Leave a registration alone if another program replaced it.
+            let name = CURRENT_USER
+                .open(&self.key)
+                .and_then(|key| key.get_string(""));
+            if name.is_ok_and(|name| name == self.label()) {
+                let _ = CURRENT_USER.remove_tree(&self.key);
+            }
         }
     }
 
     impl Desk {
         fn new() -> Desk {
-            let desk = Desk(tempfile::tempdir().unwrap());
+            // A suffix in this format still identifies a Firefox-family
+            // browser. Never borrow the actual Waterfox key, even briefly.
+            let home = tempfile::Builder::new()
+                .prefix("Viareto")
+                .rand_bytes(14)
+                .tempdir()
+                .unwrap();
+            let suffix = home.path().file_name().unwrap().to_str().unwrap();
+            assert!(suffix.bytes().all(|b| b.is_ascii_alphanumeric()));
+            let browser = format!("Waterfox-{suffix}");
+            let key = format!(r"Software\Clients\StartMenuInternet\{browser}");
+            let error = CURRENT_USER
+                .open(&key)
+                .expect_err("the test needs its own registration");
+            assert_eq!(
+                std::io::Error::from(error).kind(),
+                std::io::ErrorKind::NotFound
+            );
+            let desk = Desk { home, browser, key };
             let fake = desk.at(&format!("{FAKE}.exe"));
             fs::copy(std::env::current_exe().unwrap(), &fake).unwrap();
             let set = |path: &str, text: &str| {
                 CURRENT_USER
-                    .create(format!("{BROWSER}{path}"))
+                    .create(format!("{}{path}", desk.key))
                     .and_then(|key| key.set_string("", text))
                     .expect("the registry takes a value");
             };
-            set("", "Viareto Test Browser");
+            set("", &desk.label());
             set(r"\shell\open\command", &format!("\"{}\"", fake.display()));
-            fs::write(desk.at("settings.json"), SETTINGS).unwrap();
+            fs::write(desk.at("settings.json"), desk.settings()).unwrap();
             fs::write(desk.at("memory.json"), r#"{ "welcomed": true }"#).unwrap();
             desk
         }
 
+        fn label(&self) -> String {
+            format!("Viareto Test Browser {}", self.browser)
+        }
+
+        fn settings(&self) -> String {
+            SETTINGS.replace("Waterfox", &self.browser)
+        }
+
         fn at(&self, path: &str) -> PathBuf {
-            self.0.path().join(path)
+            self.home.path().join(path)
         }
 
         fn command(&self, program: impl AsRef<Path>, arguments: &[&str]) -> Command {
             let mut command = Command::new(program.as_ref());
             command
                 .args(arguments)
-                .env("VIARETO_DATA_DIR", self.0.path())
+                .env("VIARETO_DATA_DIR", self.home.path())
+                .env("APPDATA", self.home.path())
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
@@ -154,8 +195,64 @@ mod on {
         }
 
         fn got(&self) -> Vec<String> {
-            let log = fs::read_to_string(self.at("log")).unwrap_or_default();
+            let mut file = match File::open(self.at("log")) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+                Err(error) => panic!("cannot read the test browser's log: {error}"),
+            };
+            file.lock_shared().unwrap();
+            let mut log = String::new();
+            file.read_to_string(&mut log).unwrap();
             log.lines().map(str::to_owned).collect()
+        }
+
+        /// Compare the application's reports with the independent browser
+        /// record. Order can vary. A repeated URL cannot stand in for a
+        /// missing one, even if the total is right.
+        fn check_burst(&self, wanted: &[String]) {
+            use viareto_core::{history, waiting};
+            use viareto_system::store::FileStore;
+
+            let store = FileStore::in_folder(self.home.path());
+            let start = Instant::now();
+            let mut wanted = wanted.to_vec();
+            wanted.sort_unstable();
+            loop {
+                let mut browser = self.got();
+                let mut opened: Vec<_> = history::read(&store)
+                    .unwrap()
+                    .into_iter()
+                    .map(|entry| entry.link.as_str().to_owned())
+                    .collect();
+                opened.sort_unstable();
+                browser.sort_unstable();
+                if browser == wanted && opened == wanted {
+                    return;
+                }
+                if start.elapsed() >= Duration::from_secs(30)
+                    || (browser.len() >= wanted.len() && opened.len() >= wanted.len())
+                {
+                    // Report only the paths of this test's synthetic links.
+                    let paths = |links: &[String]| {
+                        links
+                            .iter()
+                            .map(|link| {
+                                link.strip_prefix("https://a.example/")
+                                    .unwrap_or("other")
+                                    .to_owned()
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    let pending = waiting::List::read(&store).len();
+                    panic!(
+                        "expected {:?}, application history {:?}, test browser {:?}, {pending} pending",
+                        paths(&wanted),
+                        paths(&opened),
+                        paths(&browser)
+                    );
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
         }
 
         /// What the browser got, once there is this much.
@@ -287,7 +384,7 @@ mod on {
         assert!(!desk.at("run").exists(), "it leaves files behind");
 
         // The next click finds nothing in its way. It can be a command too.
-        let command = |link| format!("viareto:open?url={link}&app=Waterfox");
+        let command = |link| format!("viareto:open?url={link}&app={}", desk.browser);
         let late = "https://a.example/late";
         let resident = Resident::start(&desk, &["--open-link", &command(late)]);
         assert_eq!(desk.wait_for(10)[9], late);
@@ -300,7 +397,7 @@ mod on {
     /// The Explorer passes the path of a page.
     fn a_local_page_opens_by_the_rules() {
         let desk = Desk::new();
-        let private = SETTINGS.replace(
+        let private = desk.settings().replace(
             r#""values": ["secret.example"]"#,
             r#""values": ["secret.example"] },
                { "type": "prefix", "values": ["file:///C:/private/"]"#,
@@ -336,7 +433,7 @@ mod on {
         }
         let desk = Desk::new();
         let clean = r#""clipboard": { "clean": true }, "rules""#;
-        let settings = SETTINGS.replace("\"rules\"", clean);
+        let settings = desk.settings().replace("\"rules\"", clean);
         fs::write(desk.at("settings.json"), settings).unwrap();
         let resident = Resident::start(&desk, &["--resident"]);
         let powershell = |script: &str| {
@@ -372,7 +469,7 @@ mod on {
     }
 
     /// Eight programs at once bring a link each.
-    fn takes_every_click_once(desk: &Desk, before: usize) {
+    fn takes_every_click_once(desk: &Desk, before: usize) -> Vec<String> {
         let links: Vec<String> = (0..8)
             .map(|number| format!("https://a.example/{number}"))
             .collect();
@@ -389,12 +486,17 @@ mod on {
         let mut got = desk.wait_for(before + 8).split_off(before);
         got.sort_unstable();
         assert_eq!(got, links);
+        links
     }
 
     fn it_stays_from_the_start() {
         let desk = Desk::new();
+        let settings = desk
+            .settings()
+            .replace("\"rules\"", r#""history": { "keep": true }, "rules""#);
+        fs::write(desk.at("settings.json"), settings).unwrap();
         let resident = Resident::start(&desk, &["--resident"]);
-        takes_every_click_once(&desk, 0);
+        let mut wanted = takes_every_click_once(&desk, 0);
         // A program starts for each click, so it has to be quick.
         for number in 0..5 {
             let link = format!("https://a.example/quick/{number}");
@@ -402,10 +504,13 @@ mod on {
             let mut click = desk.command(PROGRAM, &["--open-link", &link]);
             is_fine(&click.output().unwrap());
             println!("a click is handed over in {:.0?}", start.elapsed());
+            wanted.push(link);
         }
-        assert_eq!(desk.wait_for(13).len(), 13);
+        desk.check_burst(&wanted);
         let second = desk.run(&["--resident"]);
         assert_eq!(second.status.code(), Some(1), "{second:?}");
         is_fine(&resident.end());
+        // Also catch a duplicate that arrived while the session was ending.
+        desk.check_burst(&wanted);
     }
 }

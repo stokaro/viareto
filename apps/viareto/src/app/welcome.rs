@@ -2,7 +2,6 @@
 //! decide before it can.
 
 use viareto_core::catalog::is_built;
-use viareto_core::choice;
 use viareto_core::feature::Platform;
 use viareto_core::say;
 use viareto_core::settings::Settings;
@@ -40,9 +39,9 @@ pub fn describe(
     if is_built("integration.browser-extension", platform) {
         inside = [inside, say!("welcome-inside-extension")].join(" ");
     }
-    let list = choice::all(settings, &seen.browsers);
-    let mut choices =
-        vec![options::primary(settings, &list, seen).help(say!("welcome-primary-help"))];
+    let view = seen.choices(settings).view(settings, &seen.browsers);
+    let list = seen.destinations(settings);
+    let mut choices = vec![options::primary(&view, &list, seen).help(say!("welcome-primary-help"))];
     choices.extend(
         seen.at_login
             .map(|state| options::start_at_login(state, platform)),
