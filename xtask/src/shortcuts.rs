@@ -1,4 +1,4 @@
-//! The extension for the Shortcuts app and the Focus filter. It is in Swift,
+//! Shortcuts and the Focus filter for both Mac builds. They are in Swift,
 //! because App Intents have no other interface.
 //!
 //! macOS does not ask the program what it offers. It reads a description that
@@ -25,6 +25,34 @@ const PROTOCOLS: [&str; 3] = ["AppEntity", "AppIntent", "DynamicOptionsProvider"
 /// Builds the program and its description into the folder `Contents` of the
 /// extension.
 pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()> {
+    compile(root, architectures, contents, None)
+}
+
+/// The sandboxed variant runs actions in the application. The same compiler
+/// extracts their metadata and strings before Cargo links the Swift object.
+pub fn hosted(root: &Path, architecture: &str, cargo: &mut Command) -> Result<PathBuf> {
+    let dir = target_folder(root).join("sandbox-build/hosted");
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::create_dir_all(&dir)?;
+    compile(root, &[architecture], &dir, Some(cargo))?;
+    Ok(dir.join("Resources"))
+}
+
+fn compile(
+    root: &Path,
+    architectures: &[&str],
+    contents: &Path,
+    cargo: Option<&mut Command>,
+) -> Result<()> {
+    let hosted = cargo.is_some();
+    let oldest = if hosted {
+        crate::bundle::OLDEST
+    } else {
+        OLDEST
+    };
+    let triple = |architecture: &str| format!("{architecture}-apple-macosx{oldest}");
     let describer = answer("xcrun", &["--find", DESCRIBER]).map_err(|error| {
         format!("the actions for Shortcuts need Xcode, not only its command line tools: {error}")
     })?;
@@ -40,11 +68,18 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
         .find_map(|line| line.strip_prefix("Build version "))
         .ok_or("xcodebuild does not say its version")?;
 
-    let work = target_folder(root).join("shortcuts");
+    let work = if hosted {
+        contents.to_owned()
+    } else {
+        target_folder(root).join("shortcuts")
+    };
     fs::create_dir_all(&work)?;
     let protocols = work.join("protocols.json");
     fs::write(&protocols, format!("{PROTOCOLS:?}"))?;
-    let sources = sources(root)?;
+    let mut sources = sources(root)?;
+    if hosted {
+        sources.retain(|file| !file.ends_with("Extension.swift"));
+    }
     let notes = |architecture: &str| work.join(format!("{architecture}.swiftconstvalues"));
     let keys = work.join("strings");
     if keys.exists() {
@@ -54,38 +89,52 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
     let mut built = Vec::new();
     for architecture in architectures {
         let program = work.join(format!("{PROGRAM}-{architecture}"));
-        run(
-            root,
-            Command::new("xcrun")
-                .args(["--sdk", "macosx", "swiftc", "-parse-as-library", "-O"])
-                .args(["-whole-module-optimization", "-warnings-as-errors"])
-                .args(["-application-extension", "-module-name", MODULE])
-                .args(["-target", &triple(architecture)])
-                .args(["-emit-localized-strings", "-emit-localized-strings-path"])
-                .arg(&keys)
-                .arg("-emit-const-values-path")
-                .arg(notes(architecture))
-                .args(["-Xfrontend", "-const-gather-protocols-file", "-Xfrontend"])
-                .arg(&protocols)
-                // An extension starts in a function of the system.
-                .args(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-o"])
-                .arg(&program)
-                .args(&sources),
-        )?;
+        let mut compiler = Command::new("xcrun");
+        compiler
+            .args(["--sdk", "macosx", "swiftc", "-parse-as-library", "-O"])
+            .args(["-whole-module-optimization", "-warnings-as-errors"])
+            .args(["-module-name", MODULE, "-target", &triple(architecture)])
+            .args(["-emit-localized-strings", "-emit-localized-strings-path"])
+            .arg(&keys)
+            .arg("-emit-const-values-path")
+            .arg(notes(architecture))
+            .args(["-Xfrontend", "-const-gather-protocols-file", "-Xfrontend"])
+            .arg(&protocols);
+        if hosted {
+            compiler.args(["-D", "VIARETO_HOSTED", "-emit-object"]);
+        } else {
+            // An extension starts in a function of the system.
+            compiler.args([
+                "-application-extension",
+                "-Xlinker",
+                "-e",
+                "-Xlinker",
+                "_NSExtensionMain",
+            ]);
+        }
+        run(root, compiler.arg("-o").arg(&program).args(&sources))?;
         built.push(program);
     }
-    let program = contents.join("MacOS").join(PROGRAM);
-    fs::create_dir_all(contents.join("MacOS"))?;
     fs::create_dir_all(contents.join("Resources"))?;
-    run(
-        root,
-        Command::new("/usr/bin/lipo")
-            .arg("-create")
-            .args(&built)
-            .arg("-output")
-            .arg(&program),
-    )?;
-    run(root, Command::new("/usr/bin/strip").arg("-x").arg(&program))?;
+    if let Some(command) = cargo {
+        command.env("VIARETO_APP_INTENTS", &built[0]);
+        command.env(
+            "VIARETO_SWIFT_RUNTIME",
+            toolchain.join("usr/lib/swift/macosx"),
+        );
+    } else {
+        let program = contents.join("MacOS").join(PROGRAM);
+        fs::create_dir_all(contents.join("MacOS"))?;
+        run(
+            root,
+            Command::new("/usr/bin/lipo")
+                .arg("-create")
+                .args(&built)
+                .arg("-output")
+                .arg(&program),
+        )?;
+        run(root, Command::new("/usr/bin/strip").arg("-x").arg(&program))?;
+    }
 
     // The notes are the same for each architecture.
     let architecture = architectures.first().ok_or("no architecture is named")?;
@@ -105,7 +154,7 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
             .arg(toolchain)
             .args(["--module-name", MODULE, "--sdk-root", &sdk])
             .args(["--xcode-version", version, "--platform-family", "macOS"])
-            .args(["--deployment-target", OLDEST])
+            .args(["--deployment-target", oldest])
             .args(["--target-triple", &triple(architecture)])
             .arg("--source-file-list")
             .arg(&source_list)
@@ -120,11 +169,7 @@ pub fn build(root: &Path, architectures: &[&str], contents: &Path) -> Result<()>
     if !description.is_file() {
         return Err(format!("{DESCRIBER} made no {}", description.display()).into());
     }
-    crate::texts::apple::shortcuts(root, contents, &keys)
-}
-
-fn triple(architecture: &str) -> String {
-    format!("{architecture}-apple-macosx{OLDEST}")
+    crate::texts::apple::shortcuts(root, contents, &keys, hosted)
 }
 
 /// The files of the code. The tool finds them only by their whole paths.

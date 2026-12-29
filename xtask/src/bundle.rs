@@ -71,10 +71,23 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
             separate.clone()
         }
     };
-    run(
-        root,
-        cargo_with_options(options, &args)?.env("MACOSX_DEPLOYMENT_TARGET", OLDEST),
-    )?;
+    let architecture = match options.target.as_deref() {
+        Some(triple) if triple.starts_with("x86_64") => "x86_64",
+        Some(_) => "arm64",
+        None if cfg!(target_arch = "x86_64") => "x86_64",
+        None => "arm64",
+    };
+    let mut cargo = cargo_with_options(options, &args)?;
+    cargo.env("MACOSX_DEPLOYMENT_TARGET", OLDEST);
+    cargo
+        .env_remove("VIARETO_APP_INTENTS")
+        .env_remove("VIARETO_SWIFT_RUNTIME");
+    let actions = if edition == Edition::Sandbox {
+        Some(shortcuts::hosted(root, architecture, &mut cargo)?)
+    } else {
+        None
+    };
+    run(root, &mut cargo)?;
     if let Some(triple) = &options.target {
         built.push(triple);
     }
@@ -84,13 +97,15 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
         Edition::Standard => "bundle/Viareto.app",
         Edition::Sandbox => "sandbox/Viareto.app",
     });
-    let architecture = match options.target.as_deref() {
-        Some(triple) if triple.starts_with("x86_64") => "x86_64",
-        Some(_) => "arm64",
-        None if cfg!(target_arch = "x86_64") => "x86_64",
-        None => "arm64",
-    };
     assemble(root, &built, &[architecture], &bundle, edition)?;
+    if let Some(resources) = actions {
+        run(
+            root,
+            Command::new("/usr/bin/ditto")
+                .arg(resources)
+                .arg(bundle.join("Contents/Resources")),
+        )?;
+    }
     verify_targets(&bundle, edition)?;
     match edition {
         Edition::Standard => sign(root, &bundle, &Signature::Local, edition)?,
@@ -131,8 +146,7 @@ pub fn assemble(
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
     crate::texts::apple::services(root, &contents)?;
     share(root, programs, &bundle.join(SHARE))?;
-    // Shortcuts connects to the ordinary application's socket. The two
-    // containers need a shared location before it can join this variant.
+    // The sandboxed build links the actions into the application instead.
     if edition == Edition::Standard {
         let shortcuts = bundle.join(SHORTCUTS).join("Contents");
         shortcuts::build(root, architectures, &shortcuts)?;

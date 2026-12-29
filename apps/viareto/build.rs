@@ -9,6 +9,9 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     // A Mac bundle can follow a plain build in the same target directory.
     println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        link_actions();
+    }
     // CXX-Qt's initialization archives refer to one another. Its linker
     // option applies to the shell's own tests only, so repeat it here.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && cfg!(feature = "plasma") {
@@ -23,5 +26,24 @@ fn main() {
         // The application tests that draw the translated windows use WinUI too.
         println!("cargo::rustc-link-arg-tests=/MANIFEST:EMBED");
         println!("cargo::rustc-link-arg-tests=/MANIFESTINPUT:{manifest}");
+    }
+}
+
+/// Only the sandbox bundle supplies an App Intents object. It must not
+/// reach the CLI, the tests or the ordinary application's extension.
+fn link_actions() {
+    println!("cargo::rerun-if-env-changed=VIARETO_APP_INTENTS");
+    println!("cargo::rerun-if-env-changed=VIARETO_SWIFT_RUNTIME");
+    if let Ok(object) = env::var("VIARETO_APP_INTENTS") {
+        let runtime = env::var("VIARETO_SWIFT_RUNTIME").expect("Swift libraries for App Intents");
+        println!("cargo::rerun-if-changed={object}");
+        for argument in [
+            &object,
+            &format!("-L{runtime}"),
+            "-L/usr/lib/swift",
+            "-Wl,-weak_framework,AppIntents",
+        ] {
+            println!("cargo::rustc-link-arg-bin=viareto={argument}");
+        }
     }
 }

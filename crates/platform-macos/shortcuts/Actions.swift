@@ -13,11 +13,17 @@ func lines(_ texts: [String]) -> [String] {
         .filter { !$0.isEmpty }
 }
 
+@available(macOS 13, *)
 struct OpenLinks: AppIntent {
     static let title: LocalizedStringResource = "Open Links in a Browser"
+    #if VIARETO_HOSTED
+    static let description = IntentDescription(
+        "Opens links in the browser you choose without applying Viareto's rules.")
+    #else
     static let description = IntentDescription(
         "Opens links in the browser, the profile or the private window that you choose. The rules of Viareto are not asked."
     )
+    #endif
 
     @Parameter(title: "Links", inputConnectionBehavior: .connectToPreviousIntentResult)
     var links: [String]
@@ -47,6 +53,7 @@ struct OpenLinks: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct GetPrimaryBrowser: AppIntent {
     static let title: LocalizedStringResource = "Get the Primary Browser"
     static let description = IntentDescription(
@@ -57,6 +64,7 @@ struct GetPrimaryBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct SetPrimaryBrowser: AppIntent {
     static let title: LocalizedStringResource = "Change the Primary Browser"
     static let description = IntentDescription(
@@ -75,6 +83,7 @@ struct SetPrimaryBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct GetAlternativeBrowser: AppIntent {
     static let title: LocalizedStringResource = "Get the Alternative Browser"
     static let description = IntentDescription(
@@ -85,6 +94,7 @@ struct GetAlternativeBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct SetAlternativeBrowser: AppIntent {
     static let title: LocalizedStringResource = "Change the Alternative Browser"
     static let description = IntentDescription(
@@ -103,6 +113,7 @@ struct SetAlternativeBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct StartPrimaryBrowser: AppIntent {
     static let title: LocalizedStringResource = "Start the Primary Browser"
     static let description = IntentDescription("Starts the primary browser without a link.")
@@ -113,6 +124,7 @@ struct StartPrimaryBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct StartAlternativeBrowser: AppIntent {
     static let title: LocalizedStringResource = "Start the Alternative Browser"
     static let description = IntentDescription("Starts the alternative browser without a link.")
@@ -123,10 +135,17 @@ struct StartAlternativeBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct StartBrowser: AppIntent {
+    #if VIARETO_HOSTED
+    static let title: LocalizedStringResource = "Start a Browser"
+    static let description = IntentDescription(
+        "Starts the browser you choose without opening a link.")
+    #else
     static let title: LocalizedStringResource = "Start a Browser or a Profile"
     static let description = IntentDescription(
         "Starts a browser, one of its profiles or its private window without a link.")
+    #endif
 
     @Parameter(title: "Browser", optionsProvider: Startable())
     var browser: String
@@ -141,6 +160,7 @@ struct StartBrowser: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct CleanLinks: AppIntent {
     static let title: LocalizedStringResource = "Remove Tracking from Links"
     static let description = IntentDescription(
@@ -169,11 +189,17 @@ struct CleanLinks: AppIntent {
     }
 }
 
+@available(macOS 13, *)
 struct ReadContext: AppIntent {
     static let title: LocalizedStringResource = "Read the File from a Rule"
+    #if VIARETO_HOSTED
+    static let description = IntentDescription(
+        "Reads a link, its source app and other details from a file supplied to Shortcuts. Rules in this build cannot run shortcuts.")
+    #else
     static let description = IntentDescription(
         "A shortcut that a rule of Viareto runs gets a file as its input. This action gives you the link in it, the app with the click, and what else is known."
     )
+    #endif
 
     @Parameter(
         title: "File",
@@ -193,6 +219,7 @@ struct ReadContext: AppIntent {
 }
 
 /// What a rule knows about a click.
+@available(macOS 13, *)
 struct LinkContext: TransientAppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Link from a Rule"
 

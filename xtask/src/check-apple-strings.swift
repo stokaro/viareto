@@ -226,8 +226,11 @@ func checkActions(_ actions: [String: String]) {
     ]
     for (title, description) in entries {
         for resource in [title, description.descriptionText] {
-            precondition(String(localized: resource) == actions[resource.key],
-                         "Incorrect action resource for \(resource.key)")
+            let result = String(localized: resource)
+            let expected = actions[resource.key]
+            precondition(result == expected,
+                         "For \(resource.key) in \(resource.locale.identifier), "
+                         + "expected \(expected ?? "<missing>"), got \(result)")
         }
     }
     print("Verified \(entries.count) action titles and descriptions.")
@@ -239,6 +242,20 @@ func checkActions(_ actions: [String: String]) {
         let choice = Browser.named(text, shown: [], hidden: [])
         precondition(choice.identifier == "picker" && choice.options == ["--prompt"])
     }
+    let id = "org.example.Sample"
+    let plain = Target(type: "browser", browser: id, app: nil, profile: nil)
+    let profile = Target(type: "browser", browser: id, app: nil, profile: "Profile")
+    let incognito = Target(type: "private", browser: nil, app: id, profile: nil)
+    precondition(Browsers.choice(plain, name: "Sample")?.options == ["--app", id])
+    #if VIARETO_HOSTED
+    precondition(Browsers.choice(profile, name: "Work") == nil)
+    precondition(Browsers.choice(incognito, name: "Private") == nil)
+    #else
+    precondition(Browsers.choice(profile, name: "Work")?.options == ["--app", id, "--profile", "Profile"])
+    precondition(Browsers.choice(incognito, name: "Private")?.options == ["--app", id, "--private"])
+    #endif
+
+    // A reference saved by a shortcut still identifies the original target.
     let browser = Browser(identifier: "org.example.Sample/Profile", name: "Sample")
     let choice = Browser.named("Sample", shown: [], hidden: [browser])
     precondition(choice.options == ["--app", "org.example.Sample", "--profile", "Profile"])
@@ -260,11 +277,16 @@ struct Lookup {
         let language = arguments[2]
         let app = Bundle(path: arguments[1])!
         let services = try check(app, "ServicesMenu", language)
+        #if VIARETO_HOSTED
+        let intents = app
+        #else
         let extensionPath = "/Contents/Extensions/ViaretoShortcuts.appex"
         let intents = Bundle(path: arguments[1] + extensionPath)!
+        #endif
         let actions = try check(intents, "Localizable", language)
         precondition(actions["%@"] == nil)
         checkActions(actions)
+        try checkHandover()
 
         if arguments[3] != "--check" {
             let env = ProcessInfo.processInfo.environment

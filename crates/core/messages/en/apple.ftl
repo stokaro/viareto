@@ -78,3 +78,9 @@ intent-long-home = The path of the home folder is too long.
 intent-unknown = The running Viareto does not know this action. Start it again.
 intent-no-answer = Viareto does not answer.
 intent-cannot-connect = Viareto cannot be reached: { $reason }
+
+## The sandbox offers ordinary browsers only.
+intent-sandbox-open-help = Opens links in the browser you choose without applying Viareto's rules.
+intent-sandbox-start = Start a Browser
+intent-sandbox-start-help = Starts the browser you choose without opening a link.
+intent-sandbox-read-help = Reads a link, its source app and other details from a file supplied to Shortcuts. Rules in this build cannot run shortcuts.

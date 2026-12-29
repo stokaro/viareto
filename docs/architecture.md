@@ -96,7 +96,7 @@ On Windows and Linux the started program forwards the link to the application th
 
 On every platform `viareto-cli` uses the same channel: for links that need the picker, and to say that it changed the settings. A start by the user is a message too, and the running application opens the settings for it. A resident program without windows refuses links for the picker and starts by the user, and they stay with the sender.
 
-On macOS the extension for [Shortcuts and Focus](shortcuts.md) uses the channel too. It may not read the settings or start a browser with a profile, so it sends a command of `viareto-cli`. The application runs the command and answers with the output.
+In the standard Mac build the extension for [Shortcuts and Focus](shortcuts.md) uses the channel too. It may not read the settings or start a browser with a profile, so it sends a command of `viareto-cli`. The application runs the command and answers with the output.
 
 A browser starts `viareto-cli` when the [extension](browser-extension.md#links-that-are-clicked-on-a-page) holds a link. The question goes through the channel as well, and the way back stays open until the page has its answer. In the core a page that waits is a `Held`. It travels with the decision, and when the last copy goes, the page keeps what it has. So no way of a link can forget the answer.
 
@@ -161,6 +161,8 @@ A signal of the shell can carry a token, and so can a message of a click. The ap
 ### The sandboxed Mac application
 
 The [development variant](development.md#try-the-macos-sandbox) builds the application and its helper in one Cargo invocation. The system crate selects the sandbox restrictions at compile time. The catalog removes browser options requiring launch arguments. The launcher checks again before delivery, because a saved destination can predate the current capabilities. The automation port distinguishes an edition that cannot run shortcuts from a temporary failure to list them. Only the former removes the choice for new rules.
+
+The sandboxed program can still receive commands from Shortcuts or Focus. It hosts the [App Intents](shortcuts.md#how-it-works) in the desktop executable. The Swift code uses the private socket of the container and waits for the resident to start. The command crosses the same boundary as in the standard build. Only the resident starts the helper, and only the helper runs the requested CLI operation. Neither process needs a sandbox exception or a shared app group.
 
 ### The running application
 
