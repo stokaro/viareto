@@ -62,7 +62,7 @@ final class Picture: NSObject, NSApplicationDelegate {
     let file: String
     var dark: Bool { file.hasSuffix("-dark.png") }
     var taken = false
-    var prepared = false
+    var previous: Data?
     var required = [String]()
     var lastReport = ""
     var before = Set<Int>()
@@ -178,13 +178,6 @@ final class Picture: NSObject, NSApplicationDelegate {
         }
         guard text.selectedRange().length > 0, required.count == 2,
               required.allSatisfy(visible.contains) else { return }
-        // The first popup may still have placeholders for the applications'
-        // icons. Let AppKit finish loading them and reopen with the same
-        // text selected. The next popup has to pass the same checks.
-        if !prepared {
-            prepared = true
-            return
-        }
         // Like the window tests in platform-macos, photograph the window
         // owned by this process. AppKit's cached view misses system text and
         // the material behind the menu. Never read a screen rectangle.
@@ -197,6 +190,13 @@ final class Picture: NSObject, NSApplicationDelegate {
         let image = NSBitmapImageRep(cgImage: frame)
         guard legible(image, dark: dark) else { return }
         guard let data = image.representation(using: .png, properties: [:]) else { return }
+        // On a fresh account the menu can still be filling in icons on
+        // the second opening. Let AppKit reopen it with the same selection
+        // until two pictures agree or the existing deadline expires.
+        guard data == previous else {
+            previous = data
+            return
+        }
         do {
             try data.write(to: URL(fileURLWithPath: file))
             taken = true
