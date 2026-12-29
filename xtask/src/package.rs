@@ -3,6 +3,7 @@
 
 mod linux;
 mod macos;
+mod msix;
 mod verify;
 mod windows;
 
@@ -15,6 +16,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Options, Result, cargo_command, git, read, run, target_folder};
 
+pub use msix::msix;
 pub use verify::verify;
 pub use windows::winget;
 

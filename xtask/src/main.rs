@@ -49,6 +49,7 @@ Usage: cargo xtask <command> [options]
   bundle       Make Viareto.app for development in target/bundle (macOS only)
   sandbox      Build and check the App Sandbox variant in target/sandbox (macOS only)
   package      Make the packages for users in target/package
+  msix         Make and check an unsigned MSIX in target/msix for development (Windows only)
   verify-package
                Install, use and remove them: on Linux in containers (needs docker), on macOS
                and Windows on this machine, which nobody may use then
@@ -62,7 +63,7 @@ Usage: cargo xtask <command> [options]
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
 check/build/test/bundle/sandbox: [--target TARGET] [--release]
-package/verify-package/windows-runtime: [--target TARGET]
+package/verify-package/windows-runtime/msix: [--target TARGET]
 Other commands take no options.
 
 Cross-compilation requires an installed target and its toolchain; test requires
@@ -103,7 +104,7 @@ fn execute() -> Result<()> {
     let takes_target = takes_profile
         || matches!(
             command.as_str(),
-            "package" | "verify-package" | "windows-runtime"
+            "package" | "verify-package" | "windows-runtime" | "msix"
         );
     if (options.release && !takes_profile) || (options.target.is_some() && !takes_target) {
         return Err(format!("{command} does not take these options").into());
@@ -126,6 +127,7 @@ fn execute() -> Result<()> {
         "bundle" => bundle::bundle(&root, &options, bundle::Edition::Standard),
         "sandbox" => bundle::bundle(&root, &options, bundle::Edition::Sandbox),
         "package" => package::package(&root, &options),
+        "msix" => package::msix(&root, &options),
         "verify-package" => package::verify(&root, &options),
         "gui-capture" => capture::capture(&root),
         "winget" => package::winget(&root),

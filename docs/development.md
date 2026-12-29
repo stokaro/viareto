@@ -39,6 +39,7 @@ cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
 cargo xtask sandbox               # target/sandbox/Viareto.app, to try the macOS App Sandbox
 cargo xtask package               # the packages for users of this system
+cargo xtask msix                  # build and check a development MSIX on Windows
 cargo xtask verify-package        # look into them, install, use and remove them
 cargo xtask gui-capture           # pictures of every window, see screenshots/README.md
 cargo xtask winget                # the files for winget, from both installers
@@ -302,6 +303,20 @@ msiexec /i viareto.msi /l*v install.txt         # with a log
 `cargo xtask winget` fills the description in `release/windows/winget` with the version and the hashes of both installers. Put the packages of the other architecture from CI into their folder first. The links in it work once a release has these files. `winget validate` accepts them. Nothing was sent to winget yet.
 
 The icon `apps/viareto/windows/Viareto.ico` comes from `crates/system/linux/com.stokaro.viareto.svg`, in the sizes 16, 20, 24, 32, 40, 48, 64 and 256.
+
+### MSIX for development
+
+Run this on Windows with the [Windows SDK](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool) installed. Both the x64 and ARM64 CI jobs use their native target. A developer can also specify `--target x86_64-pc-windows-msvc` or `--target aarch64-pc-windows-msvc` with that Rust target and its linker.
+
+```powershell
+cargo xtask msix
+```
+
+The command looks for `MakeAppx.exe` under `WindowsSdkVerBinPath` or in the newest version of the Windows Kits 10 bin folder with a compatible tool. It builds the release programs and stages them with WinUI, notices and build information. It reads the machine type of every executable and library and compares it with the target. It uses the 256-pixel PNG already in the application icon.
+
+MakeAppx validates and packs the layout, then unpacks it. The command checks each input file against the result before moving the package to `target/msix/TARGET/Viareto-Development-ARCH.msix`, where `ARCH` is `x64` or `arm64`. It keeps the work directory on failure. Only the files under `target/package` go to the package artifacts in CI.
+
+The [manifest](../release/windows/AppxManifest.xml) uses a separate [test identity](decisions/windows-packages.md#msix-for-development). Building runs no installer and changes no registration. This checks package construction. Testing the share dialog on a Windows 11 desktop is still part of [#179](https://github.com/stokaro/viareto/issues/179).
 
 ## Command-line contract
 
