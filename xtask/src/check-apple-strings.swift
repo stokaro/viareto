@@ -89,15 +89,14 @@ final class Picture: NSObject, NSApplicationDelegate {
             menu.update()
             // AppKit builds the entries when the menu opens. Inspect them
             // before canceling the menu, while the selection is in effect.
-            let timer = Timer(
-                timeInterval: 0.5, target: self, selector: #selector(save), userInfo: nil, repeats: false)
-            RunLoop.main.add(timer, forMode: .common)
-            RunLoop.main.add(timer, forMode: .eventTracking)
+            let appearance = duringTracking(0.15, #selector(matchWindow))
+            let camera = duringTracking(0.75, #selector(save))
             before = Set(ownWindows().map(\.windowNumber))
             let y = NSScreen.main!.frame.maxY - 90
             let location = window.convertPoint(fromScreen: NSPoint(x: 180, y: y))
             menu.popUp(positioning: nil, at: text.convert(location, from: nil), in: text)
-            timer.invalidate()
+            appearance.invalidate()
+            camera.invalidate()
         } else {
             window.makeKeyAndOrderFront(nil)
             if #available(macOS 14, *) { app.activate() }
@@ -115,6 +114,14 @@ final class Picture: NSObject, NSApplicationDelegate {
         }
     }
 
+    func duringTracking(_ delay: TimeInterval, _ action: Selector) -> Timer {
+        let timer = Timer(
+            timeInterval: delay, target: self, selector: action, userInfo: nil, repeats: false)
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        return timer
+    }
+
     // With no options AppKit lists only the calling application's visible
     // windows. An open menu can be absent from orderedWindows.
     func ownWindows() -> [NSWindow] {
@@ -122,14 +129,30 @@ final class Picture: NSObject, NSApplicationDelegate {
         return numbers.compactMap { NSApp.window(withWindowNumber: $0.intValue) }
     }
 
+    var opened: [NSWindow] {
+        ownWindows().filter { !before.contains($0.windowNumber) && $0 !== window }
+    }
+
+    var menuWindow: NSWindow? {
+        let inside = NSPoint(x: 220, y: NSScreen.main!.frame.maxY - 130)
+        return opened.first { $0.frame.contains(inside) }
+    }
+
+    // On macOS 26 AppKit may give the pop-up a separate light window even
+    // with a dark menu and a dark editor. Once the client owns the window,
+    // ask AppKit to use the editor's appearance and let it draw another frame.
+    @objc func matchWindow() {
+        guard let popup = menuWindow else { return }
+        popup.appearanceSource = window
+        popup.appearance = window.appearance
+        popup.contentView?.appearance = window.appearance
+    }
+
     // No menu command is selected and no event is sent to another program.
     @objc func save() {
         defer { menu.cancelTracking() }
         let visible = menu.items.filter { !$0.isHidden && $0.isEnabled }.map(\.title)
         let app = NSApplication.shared
-        let opened = ownWindows().filter {
-            !before.contains($0.windowNumber) && $0 !== window
-        }
         let report = "Services offered \(visible) for \(required). Active \(app.isActive), "
             + "menu attached \(app.servicesMenu === menu), selection \(text.selectedRange().length), "
             + "new frames \(opened.map(\.frame)), menu size \(menu.size).\n"
@@ -142,8 +165,7 @@ final class Picture: NSObject, NSApplicationDelegate {
         // Like the window tests in platform-macos, photograph the window
         // owned by this process. AppKit's cached view misses system text and
         // the material behind the menu. Never read a screen rectangle.
-        let inside = NSPoint(x: 220, y: NSScreen.main!.frame.maxY - 130)
-        guard let popup = opened.first(where: { $0.frame.contains(inside) }),
+        guard let popup = menuWindow,
               popup.windowNumber > 0,
               let frame = CGWindowListCreateImage(
                 .null, .optionIncludingWindow, CGWindowID(popup.windowNumber),
