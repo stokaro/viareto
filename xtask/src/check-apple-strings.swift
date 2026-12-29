@@ -226,8 +226,11 @@ func checkActions(_ actions: [String: String]) {
     ]
     for (title, description) in entries {
         for resource in [title, description.descriptionText] {
-            precondition(String(localized: resource) == actions[resource.key],
-                         "Incorrect action resource for \(resource.key)")
+            let result = String(localized: resource)
+            let expected = actions[resource.key]
+            precondition(result == expected,
+                         "For \(resource.key) in \(resource.locale.identifier), "
+                         + "expected \(expected ?? "<missing>"), got \(result)")
         }
     }
     print("Verified \(entries.count) action titles and descriptions.")

@@ -80,9 +80,12 @@ done
 xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" "${flags[@]}" \
     crates/platform-macos/shortcuts/{Actions,Application,Browsers,FocusFilter}.swift \
     xtask/src/check-apple-strings.swift xtask/src/check-handover.swift -o "$tool"
-"$tool" "$app" en --check -AppleLanguages '("en")'
-"$tool" "$app" ru --check -AppleLanguages '("ru-RU", "en")'
-"$tool" "$app" en --check -AppleLanguages '("hi-IN")'
+# Bundle lookups follow the language list. A LocalizedStringResource also
+# carries a locale, which can still be the runner's default on macOS 15.
+# Set both on this client only. Hindi should fall back to English.
+"$tool" "$app" en --check -AppleLanguages '("en")' -AppleLocale en_US
+"$tool" "$app" ru --check -AppleLanguages '("ru-RU", "en")' -AppleLocale ru_RU
+"$tool" "$app" en --check -AppleLanguages '("hi-IN")' -AppleLocale hi_IN
 
 if [[ -n $pictures ]]; then
     mkdir -p "$pictures"
@@ -112,7 +115,8 @@ if [[ -n $pictures ]]; then
         /usr/bin/open -n -W --stdout "$log.out" --stderr "$log.err" \
             --env "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" --env "RUNNER_OS=$RUNNER_OS" \
             --env "VIARETO_TEST_SCREEN=$VIARETO_TEST_SCREEN" "$client" --args \
-            "$installed" "$1" "$file" -NSDebugServices com.stokaro.viareto -AppleLanguages "$2"
+            "$installed" "$1" "$file" -NSDebugServices com.stokaro.viareto \
+            -AppleLanguages "$2" -AppleLocale "$3"
         if [[ ! -s $file ]] || ! grep -Fxq "$file" "$log.out"; then
             cat "$log.out" "$log.err" >&2
             failed=1
@@ -123,6 +127,8 @@ if [[ -n $pictures ]]; then
     }
     failed=0
     for language in en ru; do
+        locale_id=en_US
+        if [[ $language = ru ]]; then locale_id=ru_RU; fi
         defaults write -g AppleLanguages -array "$language"
         changed=1
         if [[ -x $agent ]]; then
@@ -135,7 +141,7 @@ if [[ -n $pictures ]]; then
             if [[ $look = dark ]]; then dark=true; fi
             appearance "$dark" >/dev/null
             [[ $(appearance read) = "$dark" ]]
-            show "$language" "(\"$language\")"
+            show "$language" "(\"$language\")" "$locale_id"
         done
     done
     exit "$failed"
