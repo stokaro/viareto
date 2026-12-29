@@ -24,7 +24,7 @@ use crate::rules::{About, RuleProblem, Rules};
 use crate::services::Service;
 use crate::settings::{self, FileState, Settings};
 use crate::sync;
-use crate::target::{AppId, Browser, ProfilesUnknown, Workspaces};
+use crate::target::{AppId, Browser, ProfilesUnknown};
 use crate::trial::PATIENCE;
 use crate::{say, word};
 
@@ -869,12 +869,12 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
 
 fn workspaces(slack: Option<&App>, platform: Platform) -> Finding {
     let finding = |verdict, text: String| Finding::new(Check::Workspaces, verdict, text);
-    match slack.map(|slack| &slack.workspaces) {
-        Some(Workspaces::Known(all)) if !all.is_empty() => finding(
+    match slack.map(|slack| slack.workspaces.listed()) {
+        Some(Ok(all)) if !all.is_empty() => finding(
             Verdict::Passed,
             say!("check-slack-known", count = all.len()),
         ),
-        Some(Workspaces::Unknown(ProfilesUnknown::NotPermitted)) => {
+        Some(Err(ProfilesUnknown::NotPermitted)) => {
             let refused = finding(Verdict::Failed, say!("check-slack-permission"));
             if platform == Platform::Macos {
                 refused.fix(Fix::OpenPermissions)
@@ -882,9 +882,7 @@ fn workspaces(slack: Option<&App>, platform: Platform) -> Finding {
                 refused
             }
         }
-        Some(Workspaces::Unknown(ProfilesUnknown::Unreadable)) => {
-            finding(Verdict::Failed, say!("check-slack-unreadable"))
-        }
+        Some(Err(_)) => finding(Verdict::Failed, say!("check-slack-unreadable")),
         _ => finding(Verdict::NotApplicable, say!("check-slack-none")),
     }
 }
@@ -1074,7 +1072,7 @@ mod tests {
     use crate::ports::fake::{FakeStore, FakeSystem, app, browser, slack};
     use crate::request::SourceApp;
     use crate::rules::{Matcher, MatcherKind, Rule};
-    use crate::target::{Family, Target};
+    use crate::target::{Family, Target, Workspaces};
 
     struct Bench {
         system: FakeSystem,
@@ -1447,10 +1445,17 @@ mod tests {
         set(Workspaces::Known(Vec::new()));
         let nobody = (Verdict::NotApplicable, None);
         assert_eq!(bench.verdict(Check::Workspaces), nobody);
-        set(Workspaces::Unknown(ProfilesUnknown::Unreadable));
-        assert_eq!(bench.verdict(Check::Workspaces), (Verdict::Failed, None));
-        set(Workspaces::Unknown(ProfilesUnknown::NotPermitted));
-        assert_eq!(bench.verdict(Check::Workspaces), (Verdict::Failed, None));
+        for workspaces in [
+            Workspaces::None,
+            Workspaces::Unknown(ProfilesUnknown::Unreadable),
+            Workspaces::Unknown(ProfilesUnknown::NotPermitted),
+        ] {
+            set(workspaces);
+            let failure = bench.find(Check::Workspaces);
+            assert_eq!((failure.verdict, failure.fix), (Verdict::Failed, None));
+            assert!(failure.text.contains("workspace ID"));
+            assert!(!failure.text.contains("Acme") && !failure.text.contains("T1"));
+        }
         bench.platform = Platform::Macos;
         let refused = (Verdict::Failed, Some(Fix::OpenPermissions));
         assert_eq!(bench.verdict(Check::Workspaces), refused);

@@ -139,8 +139,15 @@ fn a_service_offers_its_app_the_browsers_and_other_apps() {
     let (labels, now) = bench.offered("google-meet");
     assert_eq!(now, "Like any other link");
     assert_eq!(labels[0], "Like any other link");
-    // Slack has links that its app does not know.
-    assert!(bench.row("app/slack").help.is_some());
+    // A handler without a known workspace file cannot prove a sign-out.
+    assert!(
+        bench
+            .row("app/slack")
+            .problem
+            .as_deref()
+            .unwrap()
+            .contains("the list of its workspaces cannot be read")
+    );
     assert!(bench.row("app/zoom").help.is_none());
 }
 

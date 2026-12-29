@@ -164,23 +164,14 @@ impl Service {
     ) -> Result<Link, Refused> {
         let shape = self.shape(link).ok_or(Refused::NoLink)?;
         let app = self.app.ok_or(Refused::NoLink)?;
-        let named = || workspace_of(link, workspaces);
-        if let Some(only) = only
-            && !shape.is_of(link, only)
-        {
-            return Err(Refused::OtherWorkspace);
-        }
+        let workspace = if self.has_workspaces() {
+            shape.workspace(link, workspaces, only)?
+        } else {
+            None
+        };
         shape
-            .fill(link, app.scheme, named())
-            .ok_or(match (&shape.into, workspaces) {
-                (Into::Link(form), Workspaces::Unknown(why)) if form.contains(WORKSPACE) => {
-                    Refused::Unknown(*why)
-                }
-                (Into::Link(form), _) if form.contains(WORKSPACE) && named().is_none() => {
-                    Refused::NotSignedIn
-                }
-                _ => Refused::NoLink,
-            })
+            .fill(link, app.scheme, workspace)
+            .ok_or(Refused::NoLink)
     }
 
     fn shape(&self, link: &Link) -> Option<&'static Shape> {
@@ -209,24 +200,58 @@ const WORKSPACE: &str = "{signed-in}";
 /// The workspace whose address begins the host of a link. An address with more
 /// parts, such as `acme.enterprise.slack.com`, belongs to an organization, and
 /// the app keeps those in another way.
-fn workspace_of<'a>(link: &Link, workspaces: &'a Workspaces) -> Option<&'a Workspace> {
+fn workspace_of<'a>(link: &Link, workspaces: &'a [Workspace]) -> Option<&'a Workspace> {
     let (domain, rest) = link.host()?.split_once('.')?;
-    let is_plain = rest.split('.').count() == 2;
-    let mut all = workspaces.all().iter();
-    all.find(|workspace| is_plain && workspace.domain.eq_ignore_ascii_case(domain))
+    if rest.split('.').count() != 2 {
+        return None;
+    }
+    let mut matching = workspaces
+        .iter()
+        .filter(|workspace| workspace.domain.eq_ignore_ascii_case(domain));
+    let first = matching.next()?;
+    // A changed list can contain two identities for the same domain.
+    // The order of display names cannot decide which of them gets the link.
+    matching.all(|other| other.id == first.id).then_some(first)
 }
 
 impl Shape {
-    /// Whether a link belongs to this workspace. Some name it in the host, and
-    /// others have its identity in the path.
-    fn is_of(&self, link: &Link, only: &Workspace) -> bool {
-        let one = Workspaces::Known(vec![only.clone()]);
-        let parts = self.parts(link.url()).unwrap_or_default();
-        let named = parts.iter().find(|(name, _)| *name == "team");
-        match named {
-            Some((_, team)) => *team == only.id,
-            None => workspace_of(link, &one).is_some(),
+    /// Resolve a workspace once, before filtering for a particular one or
+    /// building a deep link. A canvas has both a host name and a team in
+    /// its path. They must agree even if both workspaces are signed in.
+    fn workspace<'a>(
+        &self,
+        link: &Link,
+        workspaces: &'a Workspaces,
+        only: Option<&Workspace>,
+    ) -> Result<Option<&'a Workspace>, Refused> {
+        let parts = self.parts(link.url()).ok_or(Refused::NoLink)?;
+        let team = parts
+            .into_iter()
+            .find_map(|(name, value)| (name == "team").then_some(value));
+        let found = if matches!(self.into, Into::Link(form) if form.contains(WORKSPACE)) {
+            let listed = workspaces.listed().map_err(Refused::Unknown)?;
+            let named = workspace_of(link, listed).ok_or(Refused::NotSignedIn)?;
+            if team.is_some_and(|id| id != named.id) {
+                return Err(Refused::OtherWorkspace);
+            }
+            Some(named)
+        } else if let Some(id) = team {
+            // A client link includes the identity. Without a list it can
+            // stand on its own. A known empty list means the user signed out.
+            let found = workspaces.find(id);
+            if found.is_none() && matches!(workspaces, Workspaces::Known(_)) {
+                return Err(Refused::NotSignedIn);
+            }
+            found
+        } else {
+            None
+        };
+        if let Some(wanted) = only
+            && found.is_none_or(|workspace| workspace.id != wanted.id)
+        {
+            return Err(Refused::OtherWorkspace);
         }
+        Ok(found)
     }
 
     /// What the names of the path stand for in this link. `None` when the
@@ -326,6 +351,8 @@ fn is_kind(kind: &str, part: &str) -> bool {
         // Seconds since 1970 and six digits more.
         "moment" => part.len() == 16 && bytes.all(|byte| byte.is_ascii_digit()),
         "word" => bytes.all(|byte| byte.is_ascii_alphanumeric()),
+        // A Slack workspace starts with T. Enterprise organizations start with E.
+        "slack-team" => part.len() > 1 && part.starts_with('T') && is_kind("capitals", part),
         "capitals" => bytes.all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()),
         "account" => {
             part.len() >= 4

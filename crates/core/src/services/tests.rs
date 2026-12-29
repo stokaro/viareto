@@ -510,8 +510,12 @@ fn a_link_of_an_unknown_workspace_is_refused_with_the_reason() {
         service("https://acme.slack-gov.com/archives/C1").map(|it| it.key),
         None
     );
-    assert_eq!(ask(channel, &Workspaces::None), Err(Refused::NotSignedIn));
+    assert_eq!(
+        ask(channel, &Workspaces::Known(Vec::new())),
+        Err(Refused::NotSignedIn)
+    );
     let why = ProfilesUnknown::Unreadable;
+    assert_eq!(ask(channel, &Workspaces::None), Err(Refused::Unknown(why)));
     assert_eq!(
         ask(channel, &Workspaces::Unknown(why)),
         Err(Refused::Unknown(why))
@@ -519,6 +523,39 @@ fn a_link_of_an_unknown_workspace_is_refused_with_the_reason() {
     // A link that has the identity itself needs no list.
     let web = "https://app.slack.com/client/T06AGC46Q/C07345NC8";
     assert!(ask(web, &Workspaces::Unknown(why)).is_ok());
+}
+
+#[test]
+fn a_workspace_link_needs_one_consistent_identity() {
+    let slack = Service::find("slack").unwrap();
+    let all = acme();
+    let canvas = "https://acme.slack.com/docs/T06AGC46Q/F08CANVAS1";
+    let mixed = "https://acme.slack.com/docs/T01OTHER/F08CANVAS1";
+    for only in [None, all.find("T06AGC46Q"), all.find("T01OTHER")] {
+        assert_eq!(
+            slack.own_link(&link(mixed), &all, only),
+            Err(Refused::OtherWorkspace)
+        );
+    }
+    let acme = all.find("T06AGC46Q");
+    assert_eq!(
+        slack.own_link(&link(canvas), &all, acme).unwrap().as_str(),
+        "slack://doc?team=T06AGC46Q&id=F08CANVAS1"
+    );
+    let same_domain =
+        crate::ports::fake::slack(&[("T01OTHER", "ACME", "Other"), ("T06AGC46Q", "acme", "Acme")]);
+    let web = "https://acme.slack.com/archives/C07345NC8";
+    assert!(
+        slack
+            .own_link(&link(web), &same_domain.workspaces, None)
+            .is_err()
+    );
+    let enterprise = "https://app.slack.com/client/E123/C07345NC8";
+    assert!(
+        slack
+            .own_link(&link(enterprise), &Workspaces::None, None)
+            .is_err()
+    );
 }
 
 #[test]

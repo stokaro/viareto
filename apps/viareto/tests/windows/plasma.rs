@@ -50,14 +50,15 @@ pub fn take() {
         );
         for (name, frame) in super::translated() {
             let surface = frame.surface;
-            let key = if surface == Surface::Settings {
-                "language"
-            } else {
-                "name"
+            let key = match name {
+                "slack-apps-en" | "slack-apps-ru" => "row/app/slack",
+                "slack-diagnostics-en" | "slack-diagnostics-ru" => "row/check/workspaces",
+                _ if surface == Surface::Settings => "language",
+                _ => "name",
             };
             PlasmaShell.show(&frame);
             wait(surface, key, Operation::Visible);
-            if surface == Surface::Settings {
+            if key == "language" {
                 let side = if frame.is_rtl {
                     Operation::ValueOnLeft
                 } else {

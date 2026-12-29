@@ -472,6 +472,8 @@ Looked at and left out:
 
 The app writes the workspaces that it is signed in to into `storage/root-state.json` in its data folder. The object `workspaces` has an entry for each, with `id`, `domain` and `name` among others. The folder also has the session of the user, and Viareto opens no other file there.
 
+On December 29, 2026, both entries in the [public example](https://github.com/Browsers-software/browsers/blob/b9264c7f9fbd293a71b2d760d3e7d6dbff7f56b8/src/slack_profiles_parser.rs#L144) had the workspace ID as the key and the same value inside the entry. Viareto requires the two to match before using the domain. Synthetic state files tested on Linux are evidence for Viareto's behavior only. A future Slack release may change this private file format.
+
 | Edition | Data folder |
 | --- | --- |
 | macOS, from slack.com | `~/Library/Application Support/Slack` |

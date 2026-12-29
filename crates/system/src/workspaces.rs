@@ -46,32 +46,51 @@ fn read(folder: &Path) -> Workspaces {
     match state {
         Ok(State {
             workspaces: Some(found),
-        }) => Workspaces::Known(list(found)),
+        }) => list(found),
         // The text of the error can have a part of the file.
         _ => Workspaces::Unknown(ProfilesUnknown::Unreadable),
     }
 }
 
-fn list(found: BTreeMap<String, Entry>) -> Vec<Workspace> {
-    let mut all: Vec<Workspace> = found
-        .into_values()
-        .filter_map(|entry| {
-            let (id, domain) = (entry.id.0?, entry.domain.0?);
-            let is_known = is_workspace(&id) && is_domain(&domain);
-            is_known.then(|| Workspace {
-                name: entry.name.0.unwrap_or_else(|| domain.clone()),
-                id,
-                domain,
-            })
-        })
-        .collect();
+fn list(found: BTreeMap<String, Entry>) -> Workspaces {
+    let mut all = Vec::new();
+    let mut malformed = false;
+    for (key, entry) in found {
+        if entry.id.0.as_ref() != Some(&key) {
+            // The domain cannot safely be assigned to either identity.
+            malformed = true;
+            continue;
+        }
+        if key.starts_with('E') {
+            continue;
+        }
+        let Some(domain) = entry.domain.0.filter(|domain| is_domain(domain)) else {
+            malformed = true;
+            continue;
+        };
+        if !is_workspace(&key) {
+            malformed = true;
+            continue;
+        }
+        all.push(Workspace {
+            name: entry.name.0.unwrap_or_else(|| domain.clone()),
+            id: key,
+            domain,
+        });
+    }
+    // A changed format is not evidence that the user signed out. Keep
+    // using valid workspaces when just one entry is damaged.
+    if malformed && all.is_empty() {
+        return Workspaces::Unknown(ProfilesUnknown::Unreadable);
+    }
     all.sort_by_key(|workspace| (workspace.name.to_lowercase(), workspace.id.clone()));
-    all
+    Workspaces::Known(all)
 }
 
 /// An organization has an identity with an E. Its links have another host.
 fn is_workspace(id: &str) -> bool {
-    id.starts_with('T')
+    id.len() > 1
+        && id.starts_with('T')
         && id
             .bytes()
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
@@ -201,6 +220,45 @@ mod tests {
         ];
         assert_eq!(found.all(), expected);
         assert!(!format!("{found:?}").contains("SECRET"));
+    }
+
+    #[test]
+    fn contradictory_entries_cannot_assign_a_domain_to_another_workspace() {
+        let found = state(
+            r#"{"workspaces":{
+            "T1":{"domain":"acme","id":"T2","name":"SECRET-1"},
+            "T2":{"domain":"other","id":"T2","name":"Other"},
+            "T":{"domain":"broken","id":"T","name":"SECRET-2"}
+        }}"#,
+        );
+        assert_eq!(
+            found,
+            Workspaces::Known(vec![Workspace {
+                id: "T2".into(),
+                domain: "other".into(),
+                name: "Other".into(),
+            }])
+        );
+        assert!(!format!("{found:?}").contains("SECRET"));
+    }
+
+    #[test]
+    fn a_changed_workspace_entry_is_not_a_sign_out() {
+        for content in [
+            r#"{"workspaces":{"T1":{"domain":"acme","team_id":"T1","extra":"SECRET"}}}"#,
+            r#"{"workspaces":{"T1":{"domain":"acme","id":"T2"}}}"#,
+            r#"{"workspaces":{"T1":{"domain":true,"id":"T1"}}}"#,
+            r#"{"workspaces":{"T":{"domain":"acme","id":"T"}}}"#,
+        ] {
+            let found = state(content);
+            assert_eq!(found, Workspaces::Unknown(ProfilesUnknown::Unreadable));
+            assert!(!format!("{found:?}").contains("SECRET"));
+        }
+        // A recognized organization is not an ordinary workspace.
+        assert_eq!(
+            state(r#"{"workspaces":{"E1":{"id":"E1","domain":"acme"}}}"#),
+            Workspaces::Known(Vec::new()),
+        );
     }
 
     #[test]

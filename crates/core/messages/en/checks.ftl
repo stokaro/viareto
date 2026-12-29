@@ -162,8 +162,8 @@ check-slack-known = { $count ->
     [one] Slack is signed in to one workspace, and its links open in the app.
    *[other] Slack is signed in to { $count } workspaces, and their links open in the app.
 }
-check-slack-permission = The system does not let Viareto read to which workspaces Slack is signed in. Their links open in the browser.
-check-slack-unreadable = Viareto cannot read to which workspaces Slack is signed in. This version of Slack may keep the list in another way. The links open in the browser.
+check-slack-permission = The system blocked access to Slack’s workspace list. Links that name a workspace by domain open in the browser. Client links with a workspace ID can still open in Slack.
+check-slack-unreadable = Viareto could not read Slack’s workspace list. Links that name a workspace by domain open in the browser. Client links with a workspace ID can still open in Slack.
 check-slack-none = Slack is not signed in to a workspace, so its links open in the browser.
 
 ## Information available when a link arrives. $why is a reason from the system.
