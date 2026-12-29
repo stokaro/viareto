@@ -7,6 +7,8 @@ include!("../../release/windows/resource.rs");
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    // A Mac bundle can follow a plain build in the same target directory.
+    println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
     // CXX-Qt's initialization archives refer to one another. Its linker
     // option applies to the shell's own tests only, so repeat it here.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && cfg!(feature = "plasma") {
