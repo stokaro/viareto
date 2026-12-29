@@ -111,6 +111,9 @@ const MOST_MESSAGES: usize = 20;
 /// Something the application has to react to.
 #[derive(Debug)]
 pub enum Message {
+    /// A disposable desktop can exercise both access states without a store.
+    #[cfg(test)]
+    Preview(bool),
     /// From the shell, with the keys that were held then.
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
@@ -376,6 +379,16 @@ impl<S: Store> App<S> {
                 return with_token(&token, self.handle(Message::Signal(*signal, keys)));
             }
             Message::Signal(signal, keys) => self.signal(signal, keys),
+            #[cfg(test)]
+            Message::Preview(free) => {
+                let next = crate::edition::Edition::preview(self.platform, free);
+                if self.seen.edition != next {
+                    self.seen.edition = next;
+                    self.choices_changed();
+                    self.draw_tray();
+                    self.draw_windows();
+                }
+            }
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
             Message::Logged(events) => self.logged(events),
@@ -539,6 +552,8 @@ impl<S: Store> App<S> {
                     seen.access = self.seen.access.clone();
                 }
                 let standing = seen.standing.clone();
+                // A browser inventory has no say over store access.
+                seen.edition = self.seen.edition;
                 self.seen = seen;
                 self.refresh_access();
                 self.stands(standing);
@@ -865,6 +880,10 @@ impl<S: Store> App<S> {
     fn open_rules(&mut self, files: Vec<PathBuf>) {
         if let Some(file) = files.into_iter().next() {
             self.open_options();
+            if self.seen.edition.limited() {
+                self.inform(say!("store-rules-help"));
+                return;
+            }
             let files = vec![file];
             self.start(Job::ReadRules { files, tool: None });
         }
@@ -897,6 +916,7 @@ impl<S: Store> App<S> {
 
     fn route_with(&mut self, arrival: Arrival, settings: Settings) {
         self.start(Job::Route {
+            edition: self.seen.edition,
             arrival,
             settings: Box::new(settings),
             logged: self.log.is_some(),
@@ -904,6 +924,9 @@ impl<S: Store> App<S> {
     }
 
     fn routed(&mut self, routed: Routed) {
+        if self.seen.browsers.is_empty() {
+            self.seen.browsers = routed.browsers;
+        }
         self.keep(&routed.opened);
         for message in routed.messages {
             self.tell(message);
@@ -973,6 +996,7 @@ impl<S: Store> App<S> {
         let settings = Box::new(self.settings().clone());
         let logged = self.log.is_some();
         self.start(Job::OpenCopied {
+            edition: self.seen.edition,
             settings,
             keys,
             logged,
@@ -1220,6 +1244,9 @@ impl<S: Store> App<S> {
             return false;
         };
         window.follow(&renamed);
+        if self.seen.edition.limited() {
+            window.suspend_rules();
+        }
         let (content, dialog) = window.describe(
             self.file.settings(),
             &self.seen,
@@ -1363,6 +1390,9 @@ impl<S: Store> App<S> {
         }
         self.apply_language();
         self.remember_page();
+        if self.seen.edition.limited() && !self.waiting.is_empty() {
+            self.choices_changed();
+        }
         self.look_for_apps();
         self.draw_tray();
         self.read_history();
@@ -1408,6 +1438,10 @@ impl<S: Store> App<S> {
     // The rules.
 
     fn rules_read(&mut self, result: Result<Import, String>) {
+        if self.seen.edition.limited() {
+            self.inform(say!("store-rules-help"));
+            return;
+        }
         match result {
             Ok(import) => {
                 if let Some((window, _)) = &mut self.options {
@@ -1431,6 +1465,11 @@ impl<S: Store> App<S> {
     /// Opens the editor for a rule, or for a new one. There is one editor,
     /// and one with changes stays until the user has saved or left them.
     fn open_editor(&mut self, id: Option<&str>) {
+        // A notification or a recent link can outlive access to its rule.
+        if self.seen.edition.limited() {
+            self.open_page_of_options(rules::RULES);
+            return;
+        }
         if self.asks_about_script() {
             return;
         }
@@ -1533,6 +1572,13 @@ impl<S: Store> App<S> {
     }
 
     fn save_rule(&mut self, rule: Rule, above: Option<String>) {
+        if self.seen.edition.limited() {
+            if let Some((editor, _)) = &mut self.editor {
+                editor.fail(say!("store-rules-help"));
+            }
+            self.draw_editor();
+            return;
+        }
         let mut id = String::new();
         if let Err(error) = self.file.update(|settings| {
             id = put(&mut settings.rules, rule);
@@ -2122,6 +2168,9 @@ impl<S: Store> App<S> {
     }
 
     fn draw_windows(&mut self) {
+        if self.seen.edition.limited() && !self.waiting.is_empty() {
+            self.choices_changed();
+        }
         self.draw_options();
         self.draw_editor();
         self.draw_history();

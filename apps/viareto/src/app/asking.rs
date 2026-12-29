@@ -10,7 +10,6 @@
 //! gets a destination of its own. It takes the place of the picker while it is
 //! open.
 
-use viareto_core::choice;
 use viareto_core::rules::{HostRule, add_for_host, host_for_rule};
 use viareto_core::say;
 use viareto_core::target::OpenOptions;
@@ -76,9 +75,36 @@ impl Written {
 }
 
 impl<S: Store> App<S> {
+    /// A purchase, refund or change of the shown list can arrive while a
+    /// question is open. Keep the links and any text the user has typed.
+    pub(super) fn choices_changed(&mut self) {
+        let limited = self.seen.edition.limited();
+        let shown = self.seen.shown(self.file.settings());
+        self.waiting.limit_choices(limited.then(|| shown.clone()));
+        if !limited || !self.file.settings().picker.running_only {
+            self.waiting.set_choices(shown);
+        }
+        if let Some(asked) = &mut self.asked {
+            asked.progress.without_rules = limited;
+            asked.progress.always = false;
+        }
+        if let Some((each, _)) = &mut self.each {
+            each.keep_available(&self.waiting);
+        }
+        self.draw_picker();
+        self.draw_each();
+    }
+
     /// `clicked` is whether the user has just clicked the links, as far as
     /// anybody can tell.
-    pub(super) fn ask(&mut self, question: Question, clicked: bool) {
+    pub(super) fn ask(&mut self, mut question: Question, clicked: bool) {
+        if self.seen.edition.limited() {
+            // Access or the order may have changed since the job began.
+            // Keep the worker's running-only filter when it has a match.
+            self.seen
+                .choices(self.file.settings())
+                .restrict(&mut question, self.file.settings());
+        }
         // Without a choice there is nothing to ask.
         if question.choices.is_empty() || (self.leaving && self.forgets) {
             self.answer(question, None);
@@ -86,6 +112,10 @@ impl<S: Store> App<S> {
         }
         let known: Vec<u64> = self.waiting.asked().map(|link| link.id).collect();
         let before = known.len();
+        if self.seen.edition.limited() {
+            self.waiting
+                .limit_choices(Some(self.seen.shown(self.file.settings())));
+        }
         self.waiting.add(question, self.calendar.now());
         // A list would take the field away from under the user's hands.
         if let Some(asked) = &mut self.asked
@@ -207,11 +237,13 @@ impl<S: Store> App<S> {
 
     /// The browsers can be others than when the links came.
     fn find_choices(&mut self) -> bool {
-        let choices = choice::shown(self.file.settings(), &self.seen.browsers);
+        let choices = self.seen.shown(self.file.settings());
         if choices.is_empty() {
             self.tell(say!("picker-nothing"));
             return false;
         }
+        self.waiting
+            .limit_choices(self.seen.edition.limited().then(|| choices.clone()));
         self.waiting.set_choices(choices);
         true
     }
@@ -230,6 +262,7 @@ impl<S: Store> App<S> {
 
     fn open_picker(&mut self, is_awaited: bool) {
         let progress = Progress {
+            without_rules: self.seen.edition.limited(),
             is_awaited,
             ..Progress::default()
         };
@@ -279,9 +312,10 @@ impl<S: Store> App<S> {
         }
         let question = Question {
             decisions: Vec::new(),
-            choices: choice::shown(self.file.settings(), &self.seen.browsers),
+            choices: self.seen.shown(self.file.settings()),
         };
         let progress = Progress {
+            without_rules: self.seen.edition.limited(),
             is_awaited: true,
             ..Progress::default()
         };
@@ -436,7 +470,7 @@ impl<S: Store> App<S> {
                 options,
                 always,
             }) => {
-                if always || asked.progress.always {
+                if !self.seen.edition.limited() && (always || asked.progress.always) {
                     self.make_rule(&question, &target, options.new_window);
                 }
                 self.note_choice(&question, &target);

@@ -9,6 +9,8 @@ use viareto_ui_model::{Content, Control, Screen, Surface, Tone, samples};
 enum Shown {
     /// The controls it needs, by the keys in the samples.
     At(&'static [(Surface, &'static [&'static str])]),
+    /// Only the settings of the store preview carry these notices.
+    FreeMode(&'static [&'static str]),
     /// Why it needs none.
     Nowhere(&'static str),
 }
@@ -352,7 +354,10 @@ const MAP: &[(&str, Shown)] = &[
         "distribution.packages",
         Nowhere("the installer is not a surface of the application"),
     ),
-    ("distribution.trial", At(&[(Settings, &["license"])])),
+    (
+        "distribution.trial",
+        Shown::FreeMode(&["license", "store-choices"]),
+    ),
     (
         "distribution.updates",
         At(&[(TrayMenu, &["updates"]), (Settings, &["updates"])]),
@@ -367,6 +372,21 @@ fn every_feature_has_its_place_in_the_interface() {
     for (feature, shown) in MAP {
         let places = match shown {
             At(places) => places,
+            Shown::FreeMode(keys) => {
+                let free = Screen::new(Settings, samples::free_mode()).unwrap();
+                let full = Screen::new(Settings, samples::content(Settings)).unwrap();
+                for key in *keys {
+                    let has = |screen: &Screen| {
+                        screen
+                            .frame()
+                            .parts()
+                            .iter()
+                            .any(|part| part.key.as_str() == *key)
+                    };
+                    assert!(has(&free) && !has(&full), "{feature}: {key}");
+                }
+                continue;
+            }
             Nowhere(why) => {
                 assert!(!why.is_empty(), "{feature}");
                 continue;

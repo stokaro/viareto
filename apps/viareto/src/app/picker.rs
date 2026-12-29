@@ -56,6 +56,8 @@ pub struct Progress {
     pub text: String,
     /// Whether the choice becomes a rule.
     pub always: bool,
+    /// Neither a check box nor a menu action may offer to save this choice.
+    pub without_rules: bool,
     /// The link as they have changed it.
     pub edit: Option<String>,
     /// The code of the link, once they have asked for it.
@@ -377,7 +379,7 @@ pub fn describe(
     let waiting = waiting(list, calendar, platform);
     let host = host(question);
     let in_force = moment.in_force(settings);
-    let site = host.map(|host| Site {
+    let site = host.filter(|_| !progress.without_rules).map(|host| Site {
         host,
         opened_by_rule: opened_by_rule(
             &settings.rules,

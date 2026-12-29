@@ -560,6 +560,16 @@ impl Window {
         }
     }
 
+    /// A delayed import or confirmation cannot edit a suspended rule.
+    pub fn suspend_rules(&mut self) {
+        if matches!(
+            self.open,
+            Some(Open::Import(_) | Open::RemoveRules | Open::ImportFile | Open::ExportFile)
+        ) {
+            self.open = None;
+        }
+    }
+
     /// Closes the dialog in front. `false` when there is none, so the window
     /// itself closes.
     pub fn dismiss(&mut self) -> bool {
@@ -578,6 +588,7 @@ impl Window {
         moment: Moment<'_>,
     ) -> (Content, Option<Dialog>) {
         let platform = desktop.platform;
+        let view = seen.choices(settings).view(settings);
         let form = Form {
             title: say!("settings-title"),
             page: self.page.clone(),
@@ -598,7 +609,7 @@ impl Window {
                         BROWSERS => (
                             say!("page-browsers"),
                             Symbol::Browser,
-                            self.browsers(settings, seen, platform, moment),
+                            self.browsers(settings, &view, seen, platform, moment),
                         ),
                         PICKER => (
                             say!("page-picker"),
@@ -613,7 +624,17 @@ impl Window {
                         APPS => (
                             say!("page-apps"),
                             Symbol::App,
-                            services::describe(settings, seen, platform),
+                            services::describe(&view, seen, platform),
+                        ),
+                        RULES if seen.edition.limited() => (
+                            say!("page-rules"),
+                            Symbol::Rule,
+                            vec![Section::new(vec![note(
+                                "license",
+                                say!("store-free"),
+                                Tone::Plain,
+                                &say!("store-rules-help"),
+                            )])],
                         ),
                         RULES => (
                             say!("page-rules"),
@@ -622,8 +643,7 @@ impl Window {
                         ),
                         MODES => {
                             let selected = self.selected(modes::LIST);
-                            let sections =
-                                modes::describe(settings, seen, selected, platform, moment);
+                            let sections = modes::describe(&view, seen, selected, platform, moment);
                             (say!("page-modes"), Symbol::Mode, sections)
                         }
                         SHORTCUTS => (
@@ -655,19 +675,24 @@ impl Window {
         let dialog = self
             .open
             .as_ref()
-            .map(|open| dialog(open, settings, seen, desktop));
+            .map(|open| dialog(open, &view, seen, desktop));
         (Content::Form(form), dialog)
     }
 
     fn browsers(
         &self,
+        saved: &Settings,
         settings: &Settings,
         seen: &Seen,
         platform: Platform,
         moment: Moment<'_>,
     ) -> Vec<Section> {
-        let list = choice::all(settings, &seen.browsers);
-        let mut help = say!("primary-help");
+        let list = seen.destinations(settings);
+        let mut help = if seen.edition.limited() {
+            say!("store-primary-help")
+        } else {
+            say!("primary-help")
+        };
         if let Some(instead) = modes::instead(settings, seen, moment) {
             help.push(' ');
             help.push_str(&instead);
@@ -700,6 +725,33 @@ impl Window {
                 &say!("alternative-not-here", why = why),
             )],
         });
+        // Keep the entire saved order editable, even when only the first
+        // two entries are in use. Editing one must not hide the rest on disk.
+        let ordered = choice::all(saved, &seen.browsers);
+        if seen.edition.limited() {
+            let current = match list.as_slice() {
+                [one] => say!("store-one-choice", browser = &one.name),
+                [first, second] => say!(
+                    "store-two-choices",
+                    first = &first.name,
+                    second = &second.name
+                ),
+                _ => String::new(),
+            };
+            let change = if !ordered.is_empty() && ordered.iter().all(|choice| !choice.shown) {
+                say!("store-none-checked")
+            } else {
+                say!("store-choices-help")
+            };
+            let text = [current, change].join(" ");
+            rows.push(note(
+                "store-choices",
+                say!("store-free"),
+                Tone::Plain,
+                text.trim(),
+            ));
+        }
+        let list = ordered;
         let mut sections = vec![Section::new(rows)];
         let reorder = match platform {
             Platform::Macos => {
@@ -728,7 +780,12 @@ impl Window {
                     up: say!("move-up"),
                     down: say!("move-down"),
                 }),
-                buttons: vec![edit],
+                buttons: list
+                    .iter()
+                    .any(|entry| entry.place.takes().arguments)
+                    .then_some(edit)
+                    .into_iter()
+                    .collect(),
                 ..Items::default()
             }),
         )
@@ -736,7 +793,11 @@ impl Window {
         let letters = say!("shown-letters");
         sections.push(
             Section::new(vec![shown])
-                .title(say!("shown-title"))
+                .title(if seen.edition.limited() {
+                    say!("store-saved-order")
+                } else {
+                    say!("shown-title")
+                })
                 .note([letters, reorder].join(" ")),
         );
         let mut notes: Vec<Row> = Vec::new();
@@ -894,7 +955,7 @@ impl Window {
         settings: &Settings,
         seen: &Seen,
     ) -> Option<Wish> {
-        let list = choice::all(settings, &seen.browsers);
+        let list = seen.destinations(settings);
         let fields = [
             (PRIMARY, settings.primary.as_ref()),
             (ALTERNATIVE, Some(&settings.alternative)),
@@ -2062,7 +2123,7 @@ fn switched(key: &Key, on: bool, settings: &Settings, seen: &Seen) -> Wish {
 
 fn choose(key: &str, chosen: &Key, settings: &Settings, seen: &Seen) -> Wish {
     let target = |old| {
-        let list = choice::all(settings, &seen.browsers);
+        let list = seen.destinations(settings);
         several::chosen(&list, chosen, old, key == PRIMARY)
     };
     match key {
@@ -2166,7 +2227,7 @@ mod tests {
         let help = |settings: &Settings| {
             let window = Window::new(None);
             let moment = at(&calendar);
-            let sections = window.browsers(settings, &seen, Platform::Macos, moment);
+            let sections = window.browsers(settings, settings, &seen, Platform::Macos, moment);
             let mut rows = sections.into_iter().flat_map(|section| section.rows);
             let row = rows.find(|row| row.key == Key::from(PRIMARY)).unwrap();
             row.help.unwrap()

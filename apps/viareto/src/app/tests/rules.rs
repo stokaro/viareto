@@ -1932,3 +1932,49 @@ fn a_windows_archive_keeps_an_imported_share_condition() {
     assert_eq!(bench.stored()[0].name, "Travel");
     assert_eq!(bench.stored()[0].matchers[0].values, ["share"]);
 }
+
+#[test]
+fn a_refund_during_an_edit_keeps_the_draft_until_access_returns() {
+    let original = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    let mut bench = Bench::rules(vec![original.clone()]);
+    let key = bench.items(LIST)[0].key.clone();
+    bench.set(LIST, Change::Opened(key));
+    bench.edit("name", typed("Team"));
+    bench.send(Message::Preview(true));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored(), [original]);
+    assert!(bench.editor.is_some());
+    bench.send(Message::Preview(false));
+    if bench.editor.as_ref().unwrap().dialog.is_some() {
+        bench.edit("close", pressed());
+    }
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored().len(), 1);
+    assert_eq!(bench.stored()[0].name, "Team");
+    assert!(bench.editor.is_none());
+}
+
+#[test]
+fn an_import_that_finishes_in_free_mode_cannot_install_a_rule() {
+    let imported = rule("a", MatcherKind::Domain, &["a.example"], Target::Prompt);
+    let mut bench = Bench::rules(Vec::new());
+    bench.hold = true;
+    bench.import(&file::write(&[imported], &[], None));
+    assert!(
+        bench
+            .held
+            .iter()
+            .any(|job| matches!(job, Job::ReadRules { .. }))
+    );
+    bench.send(Message::Preview(true));
+    bench.hold = false;
+    for job in std::mem::take(&mut bench.held) {
+        bench.run(job);
+    }
+    assert!(bench.stored().is_empty());
+    assert!(!matches!(bench.dialog(), Some(Dialog::Sheet(_))));
+    assert!(find_row(bench.form(), "rule-list").is_none());
+    bench.send(Message::Preview(false));
+    assert!(!matches!(bench.dialog(), Some(Dialog::Sheet(_))));
+    assert!(bench.stored().is_empty());
+}

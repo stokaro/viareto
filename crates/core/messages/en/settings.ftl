@@ -404,3 +404,13 @@ clear-history-title = { $count ->
     [one] Remove the link that is in the history?
    *[other] Remove the { $count } links that are in the history?
 }
+
+## The store preview at the list of browsers and on the page of rules.
+store-free = Free mode
+store-rules-help = A one-time purchase lets you use custom rules and choose more than two browsers or profiles. Any rules you created stay saved in free mode.
+store-saved-order = Saved Browser Order
+store-one-choice = Only { $browser } is available.
+store-two-choices = You can choose { $first } or { $second }.
+store-choices-help = The first two checked browsers or profiles are active. Move an entry up to use it.
+store-none-checked = With no boxes checked, the first two available browsers or profiles are active. Private windows are skipped.
+store-primary-help = Opens links that do not go to an app.

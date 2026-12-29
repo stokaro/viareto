@@ -119,7 +119,11 @@ impl Access {
     }
 }
 
+// Exercise the exact selection code used by the desktop preview. No
+// platform toolkit or purchase client is needed by this standalone test.
 mod choices;
+#[path = "../../../apps/viareto/src/edition.rs"]
+mod edition;
 
 /// A real router with fake browsers. No account data or network requests.
 struct Desktop {

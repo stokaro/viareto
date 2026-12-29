@@ -1,6 +1,6 @@
 //! The page Apps of the settings: where the links of each service open.
 
-use viareto_core::choice::{self, Choice as Listed};
+use viareto_core::choice::Choice as Listed;
 use viareto_core::feature::Platform;
 use viareto_core::ports::{App, Place};
 use viareto_core::say;
@@ -113,7 +113,7 @@ fn list(service: &Service, settings: &Settings, seen: &Seen) -> Vec<Listed> {
     own.into_iter()
         .flat_map(place::workspaces_of)
         .chain(others)
-        .chain(choice::all(settings, &seen.browsers))
+        .chain(seen.destinations(settings))
         .collect()
 }
 

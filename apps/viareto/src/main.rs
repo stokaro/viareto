@@ -14,6 +14,7 @@ mod calls;
 mod click;
 mod crash;
 mod desktop;
+mod edition;
 #[cfg(any(windows, test))]
 mod incoming;
 #[cfg(windows)]

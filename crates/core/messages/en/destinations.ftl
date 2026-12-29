@@ -8,6 +8,7 @@ profiles-menu-unused = { $name } has its profiles in its menu. Viareto uses that
 profiles-menu-forbidden = The system does not let this program use the menu of { $name }.
 profiles-menu-not-seen = Viareto reads the profiles of { $name } from its menu, while { $name } runs.
 profiles-no-menu = { $name } has its profiles only in its menu, and Viareto cannot use that here.
+profiles-no-arguments = This edition of Viareto cannot open a specific { $name } profile.
 profiles-untested = Viareto was not tried with the profiles of { $name }.
 profiles-unknown = Viareto does not know how { $name } keeps its profiles.
 

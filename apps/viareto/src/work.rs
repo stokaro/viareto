@@ -1,6 +1,7 @@
 //! What takes time: asking the system, following a short link, starting a
 //! browser. None of it runs on the thread of the windows.
 
+use crate::edition::{Choices, Edition};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -60,6 +61,8 @@ pub struct Routed {
     /// How many texts and commands did nothing.
     pub refused: usize,
     pub question: Option<Question>,
+    /// A store question can arrive before the first menu inventory.
+    pub browsers: Vec<viareto_core::target::Browser>,
     /// As in [`Arrival`].
     pub clicked: bool,
     pub messages: Vec<String>,
@@ -113,11 +116,20 @@ fn router<'a>(
 pub fn route(
     arrival: Arrival,
     settings: &Settings,
-    now: &InForce<'_>,
+    (at, zone): (SystemTime, &dyn Zone),
     ports: Ports<'_>,
     platform: Platform,
     listener: Option<&dyn Listener>,
+    edition: Edition,
 ) -> Routed {
+    let browsers = if edition != Edition::Full {
+        ports.catalog.browsers().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let choices = edition.choices(settings, &browsers);
+    let view = choices.view(settings);
+    let active = view.in_force(at, zone);
     let mut routed = Routed {
         clicked: arrival.clicked,
         ..Routed::default()
@@ -134,15 +146,15 @@ pub fn route(
             }
         }
     }
-    let rules = Rules::compile(&settings.rules);
-    let router = router(settings, now, &rules, ports, platform, listener);
+    let rules = Rules::compile(&view.rules);
+    let router = router(&view, &active, &rules, ports, platform, listener);
     let mut send = |channel, links: Vec<Link>, force| {
         let mut request = Request::new(channel, links);
         request.keys = arrival.keys.clone();
         request.source = arrival.source.clone();
         request.held = arrival.held.clone();
         request.force = force;
-        routed.add(router.route(&request));
+        routed.add(choices.deliver(&router, settings, request));
     };
     for (channel, links) in [(arrival.channel, links), (Channel::File, files)] {
         if !links.is_empty() {
@@ -166,6 +178,9 @@ pub fn route(
         if !routed.messages.contains(&problem) {
             routed.messages.push(problem);
         }
+    }
+    if routed.question.is_some() {
+        routed.browsers = browsers;
     }
     routed
 }
@@ -218,6 +233,7 @@ pub enum Job {
     /// Asks the system for the explanations in the current language.
     ReadAccess,
     Route {
+        edition: Edition,
         arrival: Arrival,
         settings: Box<Settings>,
         /// The log is open and gets the events.
@@ -232,6 +248,7 @@ pub enum Job {
     },
     /// Opens the first link in the text on the clipboard.
     OpenCopied {
+        edition: Edition,
         settings: Box<Settings>,
         keys: Availability<Keys>,
         logged: bool,
@@ -418,6 +435,7 @@ fn reason<T>(answer: Availability<T>) -> Option<String> {
 /// What the menu and the settings show of the system.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
+    pub edition: Edition,
     pub browsers: Vec<viareto_core::target::Browser>,
     /// The apps that were looked for, with what was found.
     pub apps: Vec<(AppId, Option<App>)>,
@@ -441,6 +459,22 @@ pub struct Seen {
 }
 
 impl Seen {
+    pub fn choices(&self, settings: &Settings) -> Choices<'_> {
+        self.edition.choices(settings, &self.browsers)
+    }
+
+    pub fn destinations(&self, settings: &Settings) -> Vec<viareto_core::choice::Choice> {
+        if self.edition.limited() {
+            self.choices(settings).shown(settings)
+        } else {
+            viareto_core::choice::all(settings, &self.browsers)
+        }
+    }
+
+    pub fn shown(&self, settings: &Settings) -> Vec<viareto_core::choice::Choice> {
+        self.choices(settings).shown(settings)
+    }
+
     /// The system's error with an explanation in the current language.
     pub fn browser_problem(&self) -> Option<String> {
         self.problem
@@ -514,6 +548,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
         Job::LookAtDefault => Outcome::Default(standing(desk)),
         Job::ReadAccess => Outcome::Access(Access::read(desk)),
         Job::Route {
+            edition,
             mut arrival,
             settings,
             logged,
@@ -522,10 +557,11 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             Outcome::Routed(route(
                 arrival,
                 &settings,
-                &settings.in_force(desk.now, desk.zone),
+                (desk.now, desk.zone),
                 desk.ports,
                 desk.platform,
                 listener(logged),
+                edition,
             ))
         }
         Job::Answer {
@@ -548,6 +584,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             ))
         }
         Job::OpenCopied {
+            edition,
             settings,
             keys,
             logged,
@@ -571,10 +608,11 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             Outcome::Routed(route(
                 arrival,
                 &settings,
-                &settings.in_force(desk.now, desk.zone),
+                (desk.now, desk.zone),
                 desk.ports,
                 desk.platform,
                 listener(logged),
+                edition,
             ))
         }
         Job::Start(place, arguments) => {
@@ -760,6 +798,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             (service.key, apps)
         });
     Seen {
+        edition: Edition::Full,
         browsers,
         apps: apps.collect(),
         services: services.collect(),

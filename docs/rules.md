@@ -18,6 +18,12 @@ Before the rules the link is unwrapped, expanded and cleaned, so a rule for `exa
 - **Expanding** is the only step that uses the network, and only for the shortening services that Viareto knows and those in `links.expand_hosts`. One server gets 2 seconds to answer, and one link causes at most five requests. It ends earlier when a server repeats or when the next address is a sign-in page. After that the link goes on as far as it got.
 - **Cleaning** removes tracking parameters from the query. A fragment, the part after `#`, goes only when it consists of campaign parameters alone, as in `#utm_source=x&utm_medium=y`. Every other fragment stays, also a text highlight (`#:~:text=`), because it names a place in the page.
 
+### Free mode in the desktop tests
+
+The [test desktop](interface.md#free-mode-in-the-desktop-tests) prepares a temporary view of the settings before the decision. It keeps managed rules and skips custom rules. Built-in services still work. When the browser chosen for a service is outside the pair, the picker asks where to open its web link. Silently using the primary browser could send a meeting to a personal profile. The same check applies to the primary and alternative destinations, a mode, a temporary override and an explicit request. An application that the router identifies as a browser counts as that browser's default profile. Other desktop applications remain available. A managed setting remains in force.
+
+A search, automatic group or saved shortlist cannot add a third browser. In particular a running application is a different destination from a profile in that application. If a browser cannot launch, [the usual fallback](#the-order-of-a-decision) can still deliver the remaining links outside the pair. This matters when both profiles belong to one failed browser. The preview never writes the reduced choices or rules to disk. Ordinary builds and the CLI keep the decision above.
+
 ## Conditions
 
 A rule has conditions, source apps, or both. A condition is a matcher: a type and one or more values, and one of the values has to fit. A rule with only source apps matches every link from those apps. A rule without conditions and apps never matches.

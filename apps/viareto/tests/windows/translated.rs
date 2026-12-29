@@ -13,6 +13,22 @@ use viareto_ui_model::Shell as _;
 fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
     #[cfg(windows)]
     {
+        let store = folder.join("store");
+        std::fs::create_dir_all(&store).expect("a folder for the store preview");
+        for tag in ["en", "ru"] {
+            let frames =
+                crate::app::tests::edition::frames(viareto_core::feature::Platform::Windows, tag);
+            for (name, frame) in frames {
+                let file = store.join(format!("{system}-{name}-{tag}-{look}.png"));
+                Native.show(&frame);
+                probe.wait(Duration::from_millis(450));
+                probe.picture(frame.surface, &file);
+                println!("{}", file.display());
+                probe::audit(&format!("store-{name}-{tag}"));
+                Native.hide(frame.surface);
+                probe.wait(Duration::from_millis(150));
+            }
+        }
         let shared = folder.join("share");
         std::fs::create_dir_all(&shared).expect("a folder for the share target");
         for tag in ["en", "ru"] {

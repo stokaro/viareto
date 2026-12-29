@@ -340,6 +340,9 @@ fn arrival(channel: Channel) -> String {
 
 /// The rows for the other link routers that are set up here.
 pub fn setups(seen: &Seen) -> Vec<Row> {
+    if seen.edition.limited() {
+        return Vec::new();
+    }
     let rows = seen.setups.iter().map(|setup| {
         let name = setup.tool.name();
         let button = Button::new(setup_key(setup.tool), say!("setup-import"));
@@ -360,6 +363,9 @@ fn setup_key(tool: Tool) -> Key {
 
 /// What the button for another router does.
 pub fn setup(key: &Key, seen: &Seen) -> Option<Wish> {
+    if seen.edition.limited() {
+        return None;
+    }
     let mut setups = seen.setups.iter();
     let setup = setups.find(|setup| setup_key(setup.tool) == *key)?;
     Some(Wish::ReadRules {

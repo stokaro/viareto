@@ -843,6 +843,45 @@ fn each() -> Form {
     }
 }
 
+/// The two notes that replace ordinary controls in the store preview.
+/// The regular settings sample is shared with the unrestricted Linux app.
+pub fn free_mode() -> Content {
+    let notice = |page: &str, title: &str, key: &str, text: &str| {
+        let row = Row::new(
+            key,
+            "Free mode",
+            Control::Note {
+                text: text.into(),
+                tone: Tone::Plain,
+                spoken: None,
+                buttons: Vec::new(),
+            },
+        );
+        Page::new(page, title, vec![Section::new(vec![row])])
+    };
+    Content::Form(Form {
+        title: "Settings".into(),
+        page: "browsers".into(),
+        pages: vec![
+            notice(
+                "browsers",
+                "Browsers",
+                "store-choices",
+                "You can choose Firefox or Chrome. The first two checked browsers or profiles are active. Move an entry up to use it.",
+            ),
+            notice(
+                "rules",
+                "Rules",
+                "license",
+                "A one-time purchase lets you use custom rules and choose more than two browsers or profiles. Any rules you created stay saved in free mode.",
+            ),
+        ],
+        search: None,
+        buttons: Vec::new(),
+        reveal: None,
+    })
+}
+
 fn settings() -> Form {
     Form {
         title: "Settings".into(),
@@ -1405,15 +1444,6 @@ fn advanced() -> Page {
                 ]),
             )]),
             Section::new(vec![
-                Row::new(
-                    "license",
-                    "License",
-                    Control::Value {
-                        text: "Trial".into(),
-                        tone: Tone::Secondary,
-                        code: false,
-                    },
-                ),
                 Row::new(
                     "support",
                     "Support",

@@ -12,7 +12,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-The [test application](src/lib.rs) uses the real router, a fake store and fake browsers. It runs seven purchase scenarios and ten additional routing cases under both the macOS and Windows platform settings. No operating system store API is involved in this part.
+The [test application](src/lib.rs) uses the real router, a fake store and fake browsers. It runs seven purchase scenarios and eleven additional routing cases under both the macOS and Windows platform settings. No operating system store API is involved in this part.
 
 - Hold a read, purchase or restore request open while routing two links. A custom rule sends one to Chrome only with a verified purchase. Otherwise both go to Firefox. Assert the sequence after each click, then repeat after the store answers.
 - Approve and revoke a purchase during a session. The settings export stays the same.
@@ -28,15 +28,16 @@ The first version treated an empty read during approval as a denial and enabled 
 
 ## Two free choices
 
-The [policy experiment](src/choices.rs) for [#387](https://github.com/stokaro/viareto/issues/387) uses a temporary copy of the user's settings. It takes the first two available, visible browsers or profiles in the user's order. A profile counts once by its browser and profile ID. A missing profile uses no place. Reordering the list changes the pair. A hidden entry stays hidden unless all entries are hidden, when the trial falls back to ordinary destinations. A private window that someone explicitly lists is a separate choice in this experiment.
+The [routing adapter](src/choices.rs) uses [the desktop choice policy](../../apps/viareto/src/edition.rs). The [desktop tests](../../docs/development.md#trying-free-mode-in-tests) exercise that policy in the picker, menu and settings. The experiment for [#387](https://github.com/stokaro/viareto/issues/387) uses a temporary copy of the user's settings. It takes the first two available, visible browsers or profiles in the user's order. A profile counts once by its browser and profile ID. A missing profile uses no place. Reordering the list changes the pair. A hidden entry stays hidden unless all entries are hidden, when the trial falls back to ordinary destinations. A private window that someone explicitly lists is a separate choice in this experiment.
 
-The [ten additional cases](src/choices/tests.rs) check the picker, search, a saved shortlist, a running-browser filter, a temporary override, a direct target, missing profiles, services and managed rules. A user settings file cannot turn an ordinary rule into an organization policy. The model keeps managed rules and built-in service routing. Without a verified purchase it skips user rules. It never writes the reduced list or the reduced rule set back to settings.
+The [eleven additional cases](src/choices/tests.rs) check the picker, search, a saved shortlist, a running-browser filter, a temporary override, a direct target, missing profiles, services and managed rules. A user settings file cannot turn an ordinary rule into an organization policy. The model keeps managed rules and built-in service routing. Without a verified purchase it skips user rules. It never writes the reduced list or the reduced rule set back to settings.
 
-Three failures changed the model.
+Four failures changed the model.
 
 - The original experiment applied the custom rule while approval was pending. The same link now opens in the primary browser until the store confirms ownership. Restoration reapplies the saved rule. A refund suspends it again.
 - Limiting the list during both selection and launch left no fallback when the two choices were profiles of one broken browser. The trial now limits selection and keeps the ordinary fallback list for a launch failure. It also checks a two-link request when the first link already opened. Only the second link goes to the fallback.
 - An automatic choice of a running or last-used browser could open a default profile outside the selected pair. The trial checks the actual target. If a saved destination or override would send the link outside the pair, it asks which of the available choices to use. It waits for the answer before opening the link.
+- An application destination could resolve to a browser that was outside the pair. The trial uses the router's browser lookup, including names saved on another platform. Two named Chrome profiles leave no room for an additional default profile. An ordinary desktop application still works.
 
 The tests use the real router and simulated destinations. Neither a profile in a fixture nor a successful simulated launch proves that a platform supports a particular profile. The store application will need to explain the limit, let the user change the selection, and refresh a visible picker when access changes. The test models a stale selection by submitting it again after a refund. The original link stays in the picker until the user chooses an available destination.
 
@@ -54,9 +55,9 @@ Use a checkout outside the system temporary directory. On the Mac below, the sam
 
 ## Results on December 29, 2026
 
-On macOS 27.3 arm64, Rust 1.100.1 passed all 17 cases.
+On macOS 27.3 arm64, Rust 1.100.1 passed all 18 cases.
 
-The same 17 tests also passed on Windows Server Core 2022 x64 (10.0.20348.0). On the Mac, cargo-xwin 0.24.2 built the Windows test binary with `cargo xwin test --locked --offline --lib --no-run --target x86_64-pc-windows-msvc`. The linker could not load debug information for the static C runtime (LNK4099). The tests ran with `--test-threads=1` under ContainerUser in a temporary container without network access. They used the actual router with test destinations and a simulated store.
+The same 18 tests also passed on Windows Server Core 2022 x64 (10.0.20348.0). On the Mac, cargo-xwin 0.24.2 built the Windows test binary with `cargo xwin test --locked --offline --lib --no-run --target x86_64-pc-windows-msvc`. The linker could not load debug information for the static C runtime (LNK4099). The tests ran with `--test-threads=1` under ContainerUser in a temporary container without network access. They used the actual router with test destinations and a simulated store.
 
 The native Mac test ran on Xcode 27.2 with XcodeGen 2.48.0. The script repeats the test in five launches of the temporary host.
 

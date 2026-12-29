@@ -1,7 +1,7 @@
 //! The window with the links that opened lately.
 
 use viareto_core::catalog::is_built;
-use viareto_core::choice::{self, Choice};
+use viareto_core::choice::Choice;
 use viareto_core::feature::Platform;
 use viareto_core::history::{Entry as Kept, MOST};
 use viareto_core::ports::Calendar;
@@ -121,7 +121,7 @@ impl History {
         calendar: &dyn Calendar,
         platform: Platform,
     ) -> (Content, Option<Dialog>) {
-        let choices = choice::shown(settings, &seen.browsers);
+        let choices = seen.shown(settings);
         let mut groups: Vec<Group> = Vec::new();
         for kept in self.found() {
             let day = Some(calendar.day(kept.time()));
@@ -258,7 +258,7 @@ impl History {
             _ => command
                 .strip_prefix(LINE_OPEN)
                 .and_then(|wanted| {
-                    choice::shown(settings, &seen.browsers)
+                    seen.shown(settings)
                         .into_iter()
                         .find(|choice| place::key(&choice.place) == wanted)
                 })
