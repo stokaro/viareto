@@ -410,14 +410,30 @@ pub fn frame(window: u64) -> Result<[i32; 4]> {
     Ok([frame.left, frame.top, frame.right, frame.bottom])
 }
 
-/// Writes a picture of a part of the screen. For a window, check for
-/// content before writing, excluding the extra space for popovers.
-/// Returns false when the window still needs to paint.
+/// A detail of the application that has to be visible before a capture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Detail {
+    Title,
+    Switch,
+}
+
+/// Only a written frame becomes a file. A successful screen copy can still
+/// show an empty window or the page behind a popup.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Capture {
+    Blank,
+    Missing(Detail),
+    Written,
+}
+
+/// Check the very bitmap that the encoder will use. Control bounds come from
+/// UI Automation in screen coordinates. Exclude extra space for popovers.
 pub fn picture(
     [left, top, right, bottom]: [i32; 4],
     file: &Path,
     extra: Option<[i32; 2]>,
-) -> Result<bool> {
+    details: &[(Detail, [i32; 4])],
+) -> Result<Capture> {
     let (width, height) = (right - left, bottom - top);
     // SAFETY: every handle is given back once, after its last use, and the
     // name of the file lives until the end.
@@ -455,8 +471,25 @@ pub fn picture(
             let mut pixels = vec![0; len as usize];
             let source = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA, &picture)?;
             source.CopyPixels(&raw const window, stride, &mut pixels)?;
-            if !paint::painted(&pixels, stride as usize) {
-                return Ok(false);
+            let stride = stride as usize;
+            if !paint::painted(&pixels, stride) {
+                return Ok(Capture::Blank);
+            }
+            for &(kind, [x, y, end, lower]) in details {
+                let origin = left + beside;
+                let bounds = [
+                    x.saturating_sub(origin),
+                    y.saturating_sub(top),
+                    end.saturating_sub(origin),
+                    lower.saturating_sub(top),
+                ];
+                let visible = match kind {
+                    Detail::Title => paint::long_label(&pixels, stride, bounds),
+                    Detail::Switch => paint::filled(&pixels, stride, bounds),
+                };
+                if !visible {
+                    return Ok(Capture::Missing(kind));
+                }
             }
         }
         let stream = wic.CreateStream()?;
@@ -470,6 +503,6 @@ pub fn picture(
         page.WriteSource(&picture, std::ptr::null())?;
         page.Commit()?;
         encoder.Commit()?;
-        Ok(true)
+        Ok(Capture::Written)
     }
 }

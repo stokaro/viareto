@@ -843,7 +843,7 @@ fn each() -> Form {
     }
 }
 
-/// The two notes that replace ordinary controls in the store preview.
+/// A store offer in General and the two free-mode notices.
 /// The regular settings sample is shared with the unrestricted Linux app.
 pub fn free_mode() -> Content {
     let notice = |page: &str, title: &str, key: &str, text: &str| {
@@ -863,6 +863,20 @@ pub fn free_mode() -> Content {
         title: "Settings".into(),
         page: "browsers".into(),
         pages: vec![
+            Page::new(
+                "general",
+                "General",
+                vec![Section::new(vec![Row::new(
+                    "trial",
+                    "Try All Features Free for 14 Days",
+                    Control::Note {
+                        text: "After 14 days you can still choose two browsers or profiles. Your rules stay saved but stop running. A one-time purchase of $1.00 keeps all features. There’s no automatic charge.".into(),
+                        tone: Tone::Plain,
+                        spoken: None,
+                        buttons: vec![Button::new("start-trial", "Start Free Trial")],
+                    },
+                )])],
+            ),
             notice(
                 "browsers",
                 "Browsers",

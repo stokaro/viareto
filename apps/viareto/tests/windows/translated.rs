@@ -22,7 +22,11 @@ fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
                 let file = store.join(format!("{system}-{name}-{tag}-{look}.png"));
                 Native.show(&frame);
                 probe.wait(Duration::from_millis(450));
-                probe.picture(frame.surface, &file);
+                if name == "browsers" {
+                    probe.picture_of_browsers(checked_browsers(&frame), &file);
+                } else {
+                    probe.picture(frame.surface, &file);
+                }
                 println!("{}", file.display());
                 probe::audit(&format!("store-{name}-{tag}"));
                 Native.hide(frame.surface);
@@ -70,6 +74,29 @@ fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
         Native.hide(frame.surface);
         probe.wait(Duration::from_millis(150));
     }
+}
+
+/// The order includes a third checked browser even though only the first
+/// two are available to the free picker. Keep all three visible in the sample.
+#[cfg(windows)]
+fn checked_browsers(frame: &viareto_ui_model::Frame) -> [&str; 3] {
+    use viareto_ui_model::{Content, Control};
+
+    let Content::Form(form) = &frame.content else {
+        panic!("the Browsers page")
+    };
+    let list = form
+        .items(&"shown".into())
+        .expect("the saved browser order");
+    std::array::from_fn(|i| {
+        let row = list.items[i]
+            .rows
+            .iter()
+            .find(|row| matches!(row.control, Control::Switch(_)))
+            .expect("a switch for the browser");
+        assert!(row.enabled && matches!(row.control, Control::Switch(true)));
+        row.key.as_str()
+    })
 }
 
 /// Compare the visible label and the selected value on GTK. Its combo row

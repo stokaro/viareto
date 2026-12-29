@@ -12,7 +12,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-The [test application](src/lib.rs) uses the real router, a fake store and fake browsers. It runs seven purchase scenarios and eleven additional routing cases under both the macOS and Windows platform settings. No operating system store API is involved in this part.
+The [test application](src/lib.rs) uses the real router, a fake store and fake browsers. It runs seven purchase scenarios, five trial scenarios and eleven additional routing cases under both the macOS and Windows platform settings. No operating system store API is involved in this part.
 
 - Hold a read, purchase or restore request open while routing two links. A custom rule sends one to Chrome only with a verified purchase. Otherwise both go to Firefox. Assert the sequence after each click, then repeat after the store answers.
 - Approve and revoke a purchase during a session. The settings export stays the same.
@@ -41,6 +41,12 @@ Four failures changed the model.
 
 The tests use the real router and simulated destinations. Neither a profile in a fixture nor a successful simulated launch proves that a platform supports a particular profile. The store application will need to explain the limit, let the user change the selection, and refresh a visible picker when access changes. The test models a stale selection by submitting it again after a refund. The original link stays in the picker until the user chooses an available destination.
 
+## Try the 14-day period
+
+The [account tests](src/trials.rs) use the same [trial state](../../apps/viareto/src/trial.rs) as the desktop preview. Each transition checks what the actual router opens. A delayed or canceled request does not unlock a rule. A verified start works offline until the original end, including after a restart. Another account and a settings import receive no access from it. Approval after expiration restores the rule without another purchase request. A refund leaves any time remaining on the trial unchanged.
+
+The simulator supplies the account change, the verified date and the clock. It cannot establish how either store handles a clock change, cached data or a second installation. See [the store proposal](../../docs/decisions/store-purchases.md#start-a-trial-in-settings).
+
 ## Observe a local Mac purchase
 
 On a Mac with Xcode selected and [XcodeGen](https://github.com/yonaskolb/XcodeGen) on the path, run
@@ -49,7 +55,7 @@ On a Mac with Xcode selected and [XcodeGen](https://github.com/yonaskolb/XcodeGe
 bash apple/test.sh
 ```
 
-The script generates a temporary project under the checkout's `target` directory. Each run has an independent application identifier, an ad hoc signature and a [local StoreKit configuration](apple/Local.storekit). The value in the price field is dummy data. The [XCTest](apple/Trial.swift) requires an empty [SKTestSession](https://developer.apple.com/documentation/storekittest/sktestsession), suppresses dialogs and accepts only verified Xcode transactions for the test product. It never calls `Product.purchase()` or `AppStore.sync()`. The test removes its own transaction and the script removes the project.
+The script generates a temporary project under the checkout's `target` directory. Each run has an independent application identifier, an ad hoc signature and a [local StoreKit configuration](apple/Local.storekit). The value in the price field is dummy data. The [XCTest](apple/Trial.swift) requires an empty [SKTestSession](https://developer.apple.com/documentation/storekittest/sktestsession), suppresses dialogs and accepts only verified Xcode transactions for the test products. It never calls `Product.purchase()` or `AppStore.sync()`. Each test removes its own transactions and the script removes the project.
 
 Use a checkout outside the system temporary directory. On the Mac below, the same hosted test under `/private/tmp` returned `SKServiceErrorDomain` code 2 when simulating the purchase. A standalone executable also failed to load the test configuration. The application host under the checkout succeeded.
 
@@ -66,5 +72,9 @@ A half-second delay between starting the listener and buying the product yielded
 The committed test checks current ownership independently of when the observer starts receiving changes. In five launches, the list was initially empty, included the verified transaction before and after finishing, and excluded it after the simulated refund. Each time the listener received the refund for that transaction. It missed the immediate purchase in those runs. A purchase event, when available, must refer to the same transaction. The test uses no fixed delay before buying.
 
 Two separate attempts to simulate a pending purchase with [askToBuyEnabled](https://developer.apple.com/documentation/storekittest/sktestsession/asktobuyenabled) returned an immediate Xcode transaction. Adding `simulatesAskToBuyInSandbox(true)` to [the simulated external purchase](https://developer.apple.com/documentation/storekittest/sktestsession/buyproduct%28identifier%3Aoptions%3A%29) gave the same result. Neither attempt exercised an approval. Pending and declined purchases have only the model coverage above.
+
+The second test sets a [simulated purchase date](https://developer.apple.com/documentation/storekit/product/purchaseoption/purchasedate%28_%3Arenewalbehavior%3A%29) one day in the past for the free non-consumable. It verifies a zero price, finishes that transaction and reads the original date back from StoreKit. Buying and then refunding the other product must leave that date unchanged. The Rust tests cover the end of the period without advancing the system clock.
+
+A test that read the date only once failed in one of five launches ([#409](https://github.com/stokaro/viareto/issues/409)). The test now waits for the single verified grant to appear. It makes up to 50 reads at 100 ms intervals and fails if the date never arrives. In a separate run with ten launches, two first reads supplied the date, seven needed a second read and one needed a third. The test requested the free product once per launch. In all ten cases, StoreKit supplied the original date even after the paid transaction was refunded.
 
 No account, real payment, store installation, offline license or cross-device restore was tested. The Windows half uses the Rust model only. The two stores need their own tests before [#47](https://github.com/stokaro/viareto/issues/47) can be closed.

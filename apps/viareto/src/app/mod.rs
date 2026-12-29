@@ -73,6 +73,8 @@ use viareto_ui_model::{
     Signal, Surface, Tone,
 };
 
+#[cfg(test)]
+use crate::edition::{Edition, trial};
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
 use each::Each;
 use editor::Editor;
@@ -114,6 +116,9 @@ pub enum Message {
     /// A disposable desktop can exercise both access states without a store.
     #[cfg(test)]
     Preview(bool),
+    /// A trial receipt or a change to an offer from the store fixture.
+    #[cfg(test)]
+    Trial(trial::Event),
     /// From the shell, with the keys that were held then.
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
@@ -369,8 +374,41 @@ impl<S: Store> App<S> {
         self.shortcuts.leave_to_desktop();
     }
 
+    #[cfg(test)]
+    fn set_edition(&mut self, next: Edition) {
+        let old = self.seen.edition;
+        if old != next {
+            self.seen.edition = next;
+            if old.limited() != next.limited() {
+                self.choices_changed();
+                self.draw_tray();
+                self.draw_windows();
+            } else {
+                self.draw_options();
+            }
+        }
+    }
+
     /// Takes one message and returns what has to happen, in this order.
     pub fn handle(&mut self, message: Message) -> Vec<Effect> {
+        // A scheduled wake can arrive late, for example after sleep.
+        // Expire the trial before accepting a link or an old choice. A store
+        // reply checks the clock as part of the same transition. Briefly
+        // entering free mode before a purchase would erase pending choices.
+        #[cfg(test)]
+        if !matches!(
+            message,
+            Message::Preview(_)
+                | Message::Trial(_)
+                | Message::WithToken(..)
+                | Message::Signal(Signal::WithToken(..), _)
+        ) {
+            self.set_edition(
+                self.seen
+                    .edition
+                    .step(trial::Event::Check, self.calendar.now()),
+            );
+        }
         match message {
             Message::WithToken(token, message) => {
                 return with_token(&token, self.handle(*message));
@@ -381,13 +419,16 @@ impl<S: Store> App<S> {
             Message::Signal(signal, keys) => self.signal(signal, keys),
             #[cfg(test)]
             Message::Preview(free) => {
-                let next = crate::edition::Edition::preview(self.platform, free);
-                if self.seen.edition != next {
-                    self.seen.edition = next;
-                    self.choices_changed();
-                    self.draw_tray();
-                    self.draw_windows();
-                }
+                let current = self.seen.edition;
+                let next = match current {
+                    Edition::Full => Edition::preview(self.platform, free),
+                    Edition::Store { .. } => current.purchased(!free),
+                };
+                self.set_edition(next.step(trial::Event::Check, self.calendar.now()));
+            }
+            #[cfg(test)]
+            Message::Trial(event) => {
+                self.set_edition(self.seen.edition.step(event, self.calendar.now()));
             }
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
@@ -757,6 +798,11 @@ impl<S: Store> App<S> {
     fn keep_time(&mut self) {
         let now = self.calendar.now();
         let next = self.settings().next_change(now, &*self.zone);
+        #[cfg(test)]
+        let next = next
+            .into_iter()
+            .chain(self.seen.edition.trial().deadline())
+            .min();
         let Some(next) = next.filter(|_| !self.leaving) else {
             return;
         };
@@ -1302,6 +1348,14 @@ impl<S: Store> App<S> {
         }
         match window.used(key, change, self.file.settings(), &self.seen) {
             options::Wish::Nothing => {}
+            #[cfg(test)]
+            options::Wish::StartTrial => {
+                let waiting = self
+                    .seen
+                    .edition
+                    .step(trial::Event::Request, self.calendar.now());
+                self.set_edition(waiting);
+            }
             options::Wish::Record(command, keys) => self.shortcuts.try_out(
                 command,
                 keys,

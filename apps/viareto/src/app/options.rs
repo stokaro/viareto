@@ -39,6 +39,9 @@ use super::shortcuts::{self, Shortcuts};
 use super::{folder, launch, managed, place, several};
 use crate::work::{Job, Seen};
 
+#[cfg(test)]
+mod store;
+
 pub const GENERAL: &str = "general";
 const BROWSERS: &str = "browsers";
 const PICKER: &str = "picker";
@@ -345,6 +348,8 @@ pub type Edit = Box<dyn FnOnce(&mut Settings)>;
 
 /// What the user wants beyond the window itself.
 pub enum Wish {
+    #[cfg(test)]
+    StartTrial,
     Nothing,
     Change(Edit),
     BecomeDefault,
@@ -676,6 +681,12 @@ impl Window {
                             advanced(settings, desktop),
                         ),
                     };
+                    #[cfg(test)]
+                    if page == GENERAL
+                        && let Some(row) = store::trial(seen, moment)
+                    {
+                        sections.insert(0, Section::new(vec![row]));
+                    }
                     managed::lock(&mut sections, settings);
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
                 })
@@ -1021,6 +1032,8 @@ impl Window {
             None => {}
         }
         match change {
+            #[cfg(test)]
+            Change::Pressed(_) if key.as_str() == "start-trial" => Wish::StartTrial,
             Change::Pressed(_) if key.as_str() == FORGET_MISSING => {
                 let browsers = seen.browsers.clone();
                 self::change(move |settings| choice::forget_missing(settings, &browsers))

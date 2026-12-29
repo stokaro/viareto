@@ -37,6 +37,10 @@ The sandboxed Mac application keeps a panel's temporary permission only while pr
 
 The [Mac sandbox build](development.md#try-the-macos-sandbox) has permission for [outgoing connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.client) to expand short links and [files you choose](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write) for import and export. It has no entitlement for incoming network connections. It skips browser profiles, Slack workspace files and reading other applications' window titles.
 
+## Store experiments
+
+The [test desktop](interface.md#free-mode-in-the-desktop-tests) uses a simulated offer and clock. The [local StoreKit tests](../research/store-access/README.md#observe-a-local-mac-purchase) use Xcode products. They do not need a real purchase, a Viareto account or any clicked URL. No store transaction, trial date or price is a field in the settings or a shared folder. Before releasing either store edition, document the actual requests and the data each store receives.
+
 ## The report
 
 "Show Report…" on the page Advanced, or `viareto-cli report`, writes a text for somebody who helps you with a problem. You read it before you copy it, and Viareto does not send it.

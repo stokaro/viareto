@@ -89,6 +89,8 @@ The launch and CLI tests that [register a temporary application](../shared/macos
 
 `cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing. With `VIARETO_TEST_CONTRAST` set, the pictures show what somebody gets who has asked the system for more contrast.
 
+The [Mac script pictures](../screenshots/script-editor) use the real editor and script engine. Before saving either appearance, the camera reads the result and console from AppKit and checks that both are in view. The mirror example has to produce `https://mirror.example/start` and `moved /start`. Adding `missing()` has to report a reference error on line six and keep that console line. An earlier answer or a timeout fails the capture. A [previous run](https://github.com/stokaro/viareto/issues/412) accepted a timeout as a successful picture. Each example runs once with the usual 500 ms limit. The window test also injects a timeout after the console line to check that the camera rejects it.
+
 `cargo test --release -p viareto-script --test speed -- --ignored --nocapture` measures how much time a short script adds to the way of a link.
 
 Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
@@ -102,7 +104,9 @@ cargo test --locked -p viareto --bin viareto --features probe -- app::tests::edi
 cargo test --locked --manifest-path research/store-access/Cargo.toml
 ```
 
-The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
+The [14-day trial cases](../apps/viareto/src/app/tests/edition/period.rs) use a simulated clock. They start in General and cover the offer, cancellation, a delayed answer, the end time, a sleeping computer, a pending picker and a purchase at the deadline. The screenshots use January 2, 2027 at 10:00 UTC as the start and the local Xcode fixture's sample price. The deadline is January 16 at the same time. Neither value sets a public price or a date in the application.
+
+The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy and trial dates. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
 
 ### The endings of sites
 
@@ -193,6 +197,8 @@ cargo test -p viareto-platform-windows --all-features --test shell -- pictures C
 ```
 
 The second command shows one page of a window until you close it, and prints what you do in it. The third one writes a picture of every page and every dialog; the last word only goes into the names, because the colors are those that the user chose for Windows. `cargo xtask gui-capture` takes the same pictures and lets Axe.Windows look for mistakes, see [screenshots/README.md](../screenshots/README.md).
+
+The Windows picture test waits up to five seconds for content inside each window. It checks the bitmap before saving it and ignores the border, caption and extra space for popovers. For Settings search, UI Automation can report both suggestions while the screen still shows the navigation list. The test checks the two titles in the automation tree and looks for text across both title rectangles in the same frame. It never types the query again. In the store preview of Browsers, the three visible choices have checked switches in the saved order. The test verifies their state in the form and in UI Automation, then compares each track with its surroundings to see that the fill has appeared. It accepts different accent colors. A delayed or failed capture reports the number of observations, elapsed time, window size and last result.
 
 `cargo test -p viareto --test application` starts the program itself with settings of its own, sends it clicks and looks at what reaches the browser. The browser is a copy of the test, registered temporarily under a unique name in the test account. The fixture checks that the name is unused and removes only its own registration. It uses a temporary roaming data folder. It needs `VIARETO_TEST_SCREEN` too.
 

@@ -9,7 +9,7 @@ use viareto_ui_model::{Content, Control, Screen, Surface, Tone, samples};
 enum Shown {
     /// The controls it needs, by the keys in the samples.
     At(&'static [(Surface, &'static [&'static str])]),
-    /// Only the settings of the store preview carry these notices.
+    /// Only the store preview offers a trial and shows the free limits.
     FreeMode(&'static [&'static str]),
     /// Why it needs none.
     Nowhere(&'static str),
@@ -356,7 +356,7 @@ const MAP: &[(&str, Shown)] = &[
     ),
     (
         "distribution.trial",
-        Shown::FreeMode(&["license", "store-choices"]),
+        Shown::FreeMode(&["license", "store-choices", "trial", "start-trial"]),
     ),
     (
         "distribution.updates",

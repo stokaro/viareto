@@ -4,7 +4,7 @@
 use super::{Desktop, FakeSystem, Request, Router, Rules, Target, UNIX_EPOCH, Utc};
 use viareto_core::route::{Question, Report};
 
-use crate::edition::{Choices, Edition};
+use crate::edition::Choices;
 
 impl Desktop {
     fn with_router<T>(
@@ -13,7 +13,7 @@ impl Desktop {
         use_router: impl FnOnce(&Router<'_>, &Choices<'_>) -> T,
     ) -> T {
         let browsers = system.browsers.borrow();
-        let edition = Edition::preview(self.platform, !self.access.unlocked());
+        let edition = self.edition();
         let choices = edition.choices(&self.settings, &browsers);
         let settings = choices.view(&self.settings);
         let now = settings.in_force(UNIX_EPOCH, &Utc);

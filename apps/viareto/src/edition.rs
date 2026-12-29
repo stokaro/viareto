@@ -13,19 +13,26 @@ use viareto_core::route::{Question, Report, Router};
 use viareto_core::settings::{Settings, Use};
 use viareto_core::target::{Browser, Target};
 
+#[cfg(test)]
+#[path = "trial.rs"]
+pub(crate) mod trial;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Edition {
     #[default]
     Full,
     #[cfg(test)]
-    Store { free: bool },
+    Store { free: bool, trial: trial::Trial },
 }
 
 impl Edition {
     #[cfg(test)]
     pub(crate) fn preview(platform: Platform, free: bool) -> Self {
         match (platform, free) {
-            (Platform::Macos | Platform::Windows, free) => Self::Store { free },
+            (Platform::Macos | Platform::Windows, free) => Self::Store {
+                free,
+                trial: trial::Trial::Unknown,
+            },
             (Platform::Linux, _) => Self::Full,
         }
     }
@@ -34,7 +41,7 @@ impl Edition {
         match self {
             Self::Full => false,
             #[cfg(test)]
-            Self::Store { free } => free,
+            Self::Store { free, trial } => free && trial.deadline().is_none(),
         }
     }
 

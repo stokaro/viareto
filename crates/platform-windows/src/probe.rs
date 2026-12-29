@@ -16,7 +16,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_TextControlTypeId, UIA_TitleBarControlTypeId,
 };
 
-use crate::native::hand::{self, Reader, Seen, Way};
+use crate::native::hand::{self, Detail, Reader, Seen, Way};
 use crate::native::tray as bar;
 use crate::native::win32;
 use crate::native::winui::ListView;
@@ -398,18 +398,19 @@ impl Probe {
     }
 
     /// Looks again until there is something, for five seconds at most.
-    fn soon<T>(&self, look: impl Fn() -> Option<T>) -> Option<T> {
+    fn soon<T>(&self, look: impl FnMut() -> Option<T>) -> Option<T> {
         self.within(Duration::from_secs(5), look)
     }
 
-    fn within<T>(&self, limit: Duration, look: impl Fn() -> Option<T>) -> Option<T> {
+    fn within<T>(&self, limit: Duration, mut look: impl FnMut() -> Option<T>) -> Option<T> {
         let start = Instant::now();
         loop {
             let seen = look();
-            if seen.is_some() || start.elapsed() > limit {
+            let left = limit.saturating_sub(start.elapsed());
+            if seen.is_some() || left.is_zero() {
                 return seen;
             }
-            self.wait(Duration::from_millis(100));
+            self.wait(left.min(Duration::from_millis(100)));
         }
     }
 
@@ -602,7 +603,7 @@ impl Probe {
     /// Writes a picture of the whole screen.
     pub fn screen(&self, file: &Path) {
         let (left, top, right, bottom, _) = self.area();
-        hand::picture([left, top, right, bottom], file, None).expect("the picture is written");
+        hand::picture([left, top, right, bottom], file, None, &[]).expect("the picture is written");
     }
 
     /// Writes a picture of a window, with what stands in front of it.
@@ -612,19 +613,68 @@ impl Probe {
 
     /// The window with this much of the screen beside it on the left, and
     /// below it.
-    pub fn picture_with(&self, surface: Surface, [beside, below]: [i32; 2], file: &Path) {
-        for delay in [0, 100, 250, 500] {
-            if delay > 0 {
-                self.wait(Duration::from_millis(delay));
-            }
+    pub fn picture_with(&self, surface: Surface, extra: [i32; 2], file: &Path) {
+        self.capture(surface, extra, &[], file);
+    }
+
+    /// The two long suggestion titles have to be on the screen as well as
+    /// in the automation tree. No input is repeated while waiting for paint.
+    pub fn picture_of_search(&self, titles: [&str; 2], file: &Path) {
+        let parts = titles.map(|title| (Detail::Title, title));
+        self.capture(Surface::Settings, [0, 0], &parts, file);
+    }
+
+    /// The browser list in the store sample shows three checked switches.
+    pub fn picture_of_browsers(&self, keys: [&str; 3], file: &Path) {
+        let parts = keys.map(|key| (Detail::Switch, key));
+        self.capture(Surface::Settings, [0, 0], &parts, file);
+    }
+
+    fn capture(
+        &self,
+        surface: Surface,
+        [beside, below]: [i32; 2],
+        parts: &[(Detail, &str)],
+        file: &Path,
+    ) {
+        let start = Instant::now();
+        let mut attempts = 0;
+        let mut size = (0, 0);
+        let mut bounds = Vec::new();
+        let mut last = None;
+        let saved = self.soon(|| {
+            attempts += 1;
             let [left, top, right, bottom] = self.frame(surface).expect("the window is there");
-            let frame = [left - beside, top, right, bottom + below];
-            if hand::picture(frame, file, Some([beside, below])).expect("the picture is taken") {
-                return;
+            size = (right - left, bottom - top);
+            bounds.clear();
+            last = None;
+            for &(kind, wanted) in parts {
+                let seen = match kind {
+                    Detail::Title => {
+                        self.now(|seen| seen.kind == UIA_TextControlTypeId && seen.name == wanted)?
+                    }
+                    Detail::Switch => self
+                        .find(surface, wanted)
+                        .filter(|control| control.is_enabled && control.is_on() == Some(true))?,
+                };
+                bounds.push((kind, seen.bounds()));
             }
+            let frame = [left - beside, top, right, bottom + below];
+            let outcome = hand::picture(frame, file, Some([beside, below]), &bounds)
+                .expect("the picture is taken");
+            last = Some(outcome);
+            (outcome == hand::Capture::Written).then_some(())
+        });
+        if attempts > 1 || saved.is_none() {
+            eprintln!(
+                "{} after {attempts} observations in {:?}, size {size:?}, bounds {bounds:?}, last {last:?}",
+                surface.name(),
+                start.elapsed()
+            );
         }
-        panic!(
-            "{} stayed blank while taking {}",
+        assert!(
+            saved.is_some(),
+            "{} did not paint the expected content for {}",
             surface.name(),
             file.display()
         );
