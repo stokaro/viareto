@@ -2776,8 +2776,21 @@ mod windows {
         ask(bench, picker);
         assert!(bench.probe.press(PICKER, "share"));
         let start = Instant::now();
+        let mut pictured = false;
         while !done.exists() {
             assert!(start.elapsed() < Duration::from_secs(60), "share timed out");
+            for signal in bench.signals() {
+                assert!(!matches!(signal, Signal::Failed(_)), "{signal:?}");
+            }
+            // The share window belongs to Windows. Keep a picture only
+            // on the disposable desktop, for the failure artifact.
+            if !pictured
+                && start.elapsed() > Duration::from_secs(4)
+                && std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+            {
+                bench.probe.screen(&done.with_extension("png"));
+                pictured = true;
+            }
             bench.probe.wait(Duration::from_millis(200));
         }
     }
