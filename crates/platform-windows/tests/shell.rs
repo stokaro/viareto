@@ -583,13 +583,15 @@ mod windows {
         probe::write(typed);
     }
 
+    const TRACKING_RESULTS: [&str; 2] = [
+        "Remove tracking parameters",
+        "Remove tracking parameters from copied links",
+    ];
+
     fn wait_for_tracking_results(bench: &Bench) {
         // WinUI can draw the query before the popup. Each lookup waits up
         // to five seconds for the actual result in the automation tree.
-        for title in [
-            "Remove tracking parameters",
-            "Remove tracking parameters from copied links",
-        ] {
+        for title in TRACKING_RESULTS {
             assert!(bench.probe.has_text(title), "missing suggestion: {title}");
         }
     }
@@ -2686,7 +2688,9 @@ mod windows {
         search_settings(bench, "tracking");
         wait_for_tracking_results(bench);
         bench.settle();
-        bench.probe.picture(SETTINGS, &place(SETTINGS, "search"));
+        bench
+            .probe
+            .picture_of_search(TRACKING_RESULTS, &place(SETTINGS, "search"));
         wait_for_tracking_results(bench);
         for surface in [HISTORY, LOG] {
             bench.open(surface, samples::content(surface));
