@@ -7,8 +7,7 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows'
     throw 'The packaged share test needs a disposable Windows 11 runner.'
 }
 
-# Windows 11 can put the share surface under Explorer or the sending
-# window. Require one invokable entry for this exact development package.
+# Require one invokable entry for this exact development package.
 # Never send desktop clicks or keys and never pick a neighboring entry.
 function Test-TargetName([string]$title) {
     $text = ($title -replace '\s+', ' ').Trim()
@@ -16,72 +15,75 @@ function Test-TargetName([string]$title) {
         'Share using Viareto (development)')
 }
 
-function Invoke-TestTarget([int]$senderId) {
+function Invoke-TestTarget([string]$mode) {
     $root = [Windows.Automation.AutomationElement]::RootElement
-    $any = [Windows.Automation.Condition]::TrueCondition
     $invoke = [Windows.Automation.InvokePattern]::Pattern
-    $hosts = @('ShareHost', 'SharePicker', 'ShareExperienceHost', 'ShellExperienceHost',
-        'ShellHost', 'ApplicationFrameHost', 'explorer')
-    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
-    $seen = @{}
-    $end = (Get-Date).AddSeconds(25)
+    $items = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::ListItem)
+    $end = (Get-Date).AddSeconds(30)
+    $attempt = 0
     do {
-        $buttons = @{}
-        foreach ($window in $root.FindAll([Windows.Automation.TreeScope]::Children, $any)) {
+        $attempt++
+        $windows = @(foreach ($process in Get-Process -Name explorer) {
+            $shell = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+            $root.FindAll([Windows.Automation.TreeScope]::Children, $shell)
+        })
+        $seen = 0
+        foreach ($window in $windows) {
+            # In Windows 11 the share sheet belongs to Explorer. Inspect
+            # only list items, never every control in every shell window.
+            $buttons = @{}
             try {
-                $id = $window.Current.ProcessId
-                $hostProcess = Get-Process -Id $id -ErrorAction SilentlyContinue
-                if (!$hostProcess) { continue }
-                $hostName = $hostProcess.ProcessName
-                if ($id -ne $senderId -and $hostName -notin $hosts) { continue }
-                $entries = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $any)
+                $entries = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $items)
                 foreach ($entry in $entries) {
-                    $name = $entry.Current.Name
-                    if ($name -like '*Viareto*' -or $name -like 'Share*') {
-                        $role = $entry.Current.ControlType.ProgrammaticName
-                        $seen["$hostName/$role"] = $true
-                    }
-                    if (!(Test-TargetName $name)) { continue }
-                    # The label can be inside an unnamed XAML control.
-                    # Never walk past another label or the window.
-                    $item = $entry
-                    for ($level = 0; $item -and $level -lt 4; $level++) {
-                        $control = $item.Current
-                        if ($control.Name -and !(Test-TargetName $control.Name)) { break }
-                        if ($control.ControlType -eq [Windows.Automation.ControlType]::Window) { break }
-                        $seen["target/$hostName/$($control.ControlType.ProgrammaticName)"] = $true
-                        $action = $null
-                        if ($item.TryGetCurrentPattern($invoke, [ref]$action)) {
-                            if (!$control.IsOffscreen -and $control.IsEnabled) {
-                                $buttons[($item.GetRuntimeId() -join '.')] = $action
-                            }
-                            break
-                        }
-                        $item = $walker.GetParent($item)
+                    $seen++
+                    $control = $entry.Current
+                    if (!(Test-TargetName $control.Name)) { continue }
+                    $action = $null
+                    if ($control.IsEnabled -and !$control.IsOffscreen -and
+                        $entry.TryGetCurrentPattern($invoke, [ref]$action)) {
+                        $buttons[($entry.GetRuntimeId() -join '.')] = $action
                     }
                 }
             } catch [Windows.Automation.ElementNotAvailableException] {
                 continue
             }
+            if ($buttons.Count -gt 1) { throw 'Ambiguous test share target.' }
+            if ($buttons.Count -eq 1) {
+                # Stop looking as soon as the sheet offers the test package.
+                # If invocation fails, never retry a possibly delivered share.
+                Write-Output "Invoking the development list item for $mode on attempt $attempt."
+                $activate = @($buttons.Values)[0]
+                $activate.Invoke()
+                Write-Output "Invoked the development target for $mode."
+                return
+            }
         }
-        if ($buttons.Count -gt 1) { throw 'Ambiguous test share target.' }
-        if ($buttons.Count -eq 1) {
-            $activate = @($buttons.Values)[0]
-            $activate.Invoke()
-            Write-Output "Invoked the development target. Observed $($seen.Keys -join ', ')."
-            return
+        if ($attempt -eq 1) {
+            Write-Output "Examined $seen list items in $($windows.Count) shell windows for $mode."
         }
         Start-Sleep -Milliseconds 300
     } while ((Get-Date) -lt $end)
-    throw "No development target in the share dialog. Observed $($seen.Keys -join ', ')."
+    throw "No development target in the $mode share dialog after $attempt attempts."
 }
 
 function Send-TestBatch([string]$mode, [string[]]$expected) {
     $done = Join-Path $work $mode
     $source = Start-Process $sender -ArgumentList "share-to-package $mode ""$done""" -PassThru
+    $failed = $false
     try {
         [void]$source.Handle
-        Invoke-TestTarget $source.Id
+        # The previous sheet may still be closing. Wait until the new
+        # sender has pumped events and taken its own diagnostic picture.
+        $ready = (Get-Date).AddSeconds(10)
+        while (!(Test-Path "$done.png") -and (Get-Date) -lt $ready) {
+            if ($source.HasExited) { throw "The $mode sender ended before sharing." }
+            Start-Sleep -Milliseconds 200
+        }
+        Write-Output "Looking for the $mode share target."
+        Invoke-TestTarget $mode
         $end = (Get-Date).AddSeconds(20)
         do {
             Start-Sleep -Milliseconds 300
@@ -98,6 +100,7 @@ function Send-TestBatch([string]$mode, [string[]]$expected) {
         }
         Write-Output "Delivered $mode through the share rule."
     } catch {
+        $failed = $true
         if (Test-Path "$done.png") {
             $kept = "target\package\$env:TARGET\kept"
             [void](New-Item -ItemType Directory -Force -Path $kept)
@@ -106,7 +109,14 @@ function Send-TestBatch([string]$mode, [string[]]$expected) {
         throw
     } finally {
         Set-Content $done 'done'
-        if (!$source.WaitForExit(10000) -or $source.ExitCode -ne 0) { throw "The $mode sender failed." }
+        $exited = $source.WaitForExit(10000)
+        if (!$exited) {
+            Stop-Process -InputObject $source -Force -ErrorAction SilentlyContinue
+        }
+        if (!$exited -or $source.ExitCode -ne 0) {
+            if (!$failed) { throw "The $mode sender failed." }
+            Write-Warning "The $mode sender also failed during cleanup."
+        }
     }
 }
 

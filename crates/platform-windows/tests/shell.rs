@@ -2778,7 +2778,10 @@ mod windows {
         let start = Instant::now();
         let mut pictured = false;
         while !done.exists() {
-            assert!(start.elapsed() < Duration::from_secs(60), "share timed out");
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "share timed out"
+            );
             for signal in bench.signals() {
                 assert!(!matches!(signal, Signal::Failed(_)), "{signal:?}");
             }
