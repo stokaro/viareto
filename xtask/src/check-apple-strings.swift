@@ -22,7 +22,10 @@ func check(_ bundle: Bundle, _ table: String, _ language: String) throws -> [Str
 }
 
 @MainActor
-final class Picture: NSObject {
+final class Picture: NSObject, NSApplicationDelegate {
+    var window: NSWindow!
+    var text: NSTextView!
+    var deadline = Date.distantFuture
     let menu = NSMenu(title: "Services")
     let file: String
     var taken = false
@@ -48,55 +51,77 @@ final class Picture: NSObject {
         item.submenu = menu
         application.addItem(item)
         app.mainMenu = bar
-        app.finishLaunching()
+        required = titles
+        app.delegate = self
+        app.run()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let app = NSApplication.shared
         app.servicesMenu = menu
         app.registerServicesMenuSendTypes([.string, .rtf], returnTypes: [])
-        let window = NSWindow(
+        window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 700, height: 480),
             styleMask: [.titled], backing: .buffered, defer: false)
-        let text = NSTextView(frame: window.contentView!.bounds)
+        text = NSTextView(frame: window.contentView!.bounds)
         text.string = "https://links.example/one"
         window.contentView = text
+        window.initialFirstResponder = text
         window.center()
         window.makeKeyAndOrderFront(nil)
         app.activate()
-        required = titles
-        // The service registry can still be updating after lsregister exits.
-        // AppKit builds the entries when the menu opens. Inspect them before
-        // canceling the menu, while the selection is still in effect.
-        let deadline = Date(timeIntervalSinceNow: 12)
-        let y = NSScreen.main!.frame.maxY - 90
-        while !taken && Date() < deadline {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            window.makeFirstResponder(text)
+        deadline = Date(timeIntervalSinceNow: 15)
+        perform(#selector(show), with: nil, afterDelay: 0.25)
+    }
+
+    // Let AppKit dispatch activation and selection events between attempts.
+    // The Services registry can still be updating after lsregister exits.
+    @objc func show() {
+        let app = NSApplication.shared
+        if app.isActive && window.isKeyWindow && window.makeFirstResponder(text) {
             text.selectAll(nil)
             menu.update()
+            // AppKit builds the entries when the menu opens. Inspect them
+            // before canceling the menu, while the selection is in effect.
             let timer = Timer(
                 timeInterval: 0.5, target: self, selector: #selector(save), userInfo: nil, repeats: false)
             RunLoop.main.add(timer, forMode: .common)
             RunLoop.main.add(timer, forMode: .eventTracking)
+            let y = NSScreen.main!.frame.maxY - 90
             menu.popUp(positioning: nil, at: NSPoint(x: 180, y: y), in: nil)
             timer.invalidate()
+        } else {
+            window.makeKeyAndOrderFront(nil)
+            app.activate()
         }
-        precondition(taken, "Missing Services items or screenshot")
-        print(file)
+        if taken {
+            print(file)
+            app.terminate(nil)
+        } else if Date() < deadline {
+            perform(#selector(show), with: nil, afterDelay: 0.25)
+        } else {
+            let state = "Missing Services items or screenshot. Active \(app.isActive), "
+                + "key window \(window.isKeyWindow), selection \(text.selectedRange().length).\n"
+            FileHandle.standardError.write(Data(state.utf8))
+            exit(1)
+        }
     }
 
     // No menu command is selected and no event is sent to another program.
     @objc func save() {
         defer { menu.cancelTracking() }
-        let visible = menu.items.filter { !$0.isHidden }.map(\.title)
+        let visible = menu.items.filter { !$0.isHidden && $0.isEnabled }.map(\.title)
         let app = NSApplication.shared
-        let text = app.keyWindow?.firstResponder as? NSTextView
         let accepts = app.validRequestor(forSendType: .string, returnType: nil) != nil
         let report = "Services offered \(visible) for \(required). Active \(app.isActive), "
-            + "menu attached \(app.servicesMenu === menu), selection \(text?.selectedRange().length ?? 0), "
+            + "menu attached \(app.servicesMenu === menu), selection \(text.selectedRange().length), "
             + "accepts text \(accepts), items \(menu.numberOfItems).\n"
         if lastReport != report {
             lastReport = report
             FileHandle.standardError.write(Data(report.utf8))
         }
-        guard required.count == 2, required.allSatisfy(visible.contains) else { return }
+        guard text.selectedRange().length > 0, required.count == 2,
+              required.allSatisfy(visible.contains) else { return }
         let size = menu.size
         let height = min(Int(NSScreen.main!.frame.height) - 74, Int(size.height.rounded(.up)) + 40)
         let width = Int(size.width.rounded(.up)) + 40
@@ -180,7 +205,8 @@ struct Lookup {
             else { fatalError("The menu needs a disposable picture runner") }
             let list = app.object(forInfoDictionaryKey: "NSServices") as! [[String: Any]]
             let titles = list.map { services[($0["NSMenuItem"] as! [String: String])["default"]!]! }
-            Picture(file: arguments[3]).take(titles: titles)
+            let client = Picture(file: arguments[3])
+            withExtendedLifetime(client) { client.take(titles: titles) }
         }
     }
 }

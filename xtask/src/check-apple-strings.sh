@@ -11,7 +11,11 @@ tool=$host/MacOS/Check
 plist=$host/Info.plist
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 installed=
+client=
 clean() {
+    if [[ -n $client ]]; then
+        "$register" -u "$client" || true
+    fi
     if [[ -n $installed ]]; then
         "$register" -u "$installed" || true
         rm -rf "$installed"
@@ -62,10 +66,25 @@ if [[ -n $pictures ]]; then
         "$agent" -update en ru
         "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
     fi
+    # Launch Services brings the client to the foreground. An executable
+    # run from the CI shell may never get a key window or a first responder.
+    pictures=$(cd "$pictures" && pwd -P)
+    codesign --force --sign - "$work/Lookup.app"
+    client=$work/Lookup.app
+    show() {
+        local file="$pictures/macos-services-$1-$look.png"
+        local log="$work/$1-$look"
+        /usr/bin/open -n -W --stdout "$log.out" --stderr "$log.err" \
+            --env "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" --env "RUNNER_OS=$RUNNER_OS" \
+            --env "VIARETO_TEST_SCREEN=$VIARETO_TEST_SCREEN" "$client" --args \
+            "$installed" "$1" "$file" -NSDebugServices com.stokaro.viareto -AppleLanguages "$2"
+        if [[ ! -s $file ]] || ! grep -Fxq "$file" "$log.out"; then
+            cat "$log.out" "$log.err" >&2
+            exit 1
+        fi
+    }
     for look in light dark; do
-        "$tool" "$installed" en "$pictures/macos-services-en-$look.png" \
-            -NSDebugServices com.stokaro.viareto -AppleLanguages '("en")'
-        "$tool" "$installed" ru "$pictures/macos-services-ru-$look.png" \
-            -NSDebugServices com.stokaro.viareto -AppleLanguages '("ru-RU", "en")'
+        show en '("en")'
+        show ru '("ru-RU", "en")'
     done
 fi
