@@ -4,6 +4,8 @@
 //! A worker thread looks, because a folder can be slow. Links never wait for
 //! it: they open by what this computer knows, see [`viareto_core::sync`].
 
+use std::sync::Arc;
+
 use viareto_core::managed::Permission;
 use viareto_core::ports::Store;
 use viareto_core::say;
@@ -190,13 +192,20 @@ impl<S: Store> App<S> {
     }
 
     /// What is in the folder that the user has chosen.
-    pub(super) fn folder_seen(&mut self, folder: SelectedPath, found: Result<Found, String>) {
+    pub(super) fn folder_seen(&mut self, folder: Arc<SelectedPath>, found: Result<Found, String>) {
+        if self.leaving || !self.may_share() || self.file.folder().is_some() {
+            return;
+        }
         let Some((window, _)) = &mut self.options else {
             return;
         };
+        if !window.finish_inspection(&folder) {
+            return;
+        }
+        let folder = Arc::unwrap_or_clone(folder);
         match found {
             Ok(Found::Nothing) => {
-                let start = Start::Take;
+                let start = Start::Create;
                 self.start(Job::UseFolder { folder, start });
             }
             Ok(Found::Settings { rules }) => window.ask_about_folder(Chosen { folder, rules }),

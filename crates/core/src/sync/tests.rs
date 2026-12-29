@@ -92,7 +92,7 @@ fn two(one: Platform, two: Platform) -> (Computer, Computer) {
     );
     let content = settings::write(&settings);
     a.store.replace(Record::Settings, &content).unwrap();
-    assert_eq!(a.begin(Start::Take), None);
+    assert_eq!(a.begin(Start::Create), None);
     b.sync_from(&a);
     b.begin(Start::Take);
     (a, b)
@@ -504,6 +504,33 @@ fn a_part_that_this_version_cannot_read_stays_for_the_others() {
 }
 
 #[test]
+fn the_folder_must_still_match_what_the_user_agreed_to() {
+    let path = FilePath::new("/sync");
+    let (other, _) = two(Platform::Macos, Platform::Macos);
+    for start in [Start::Create, Start::Take, Start::TakeAndAdd] {
+        let computer = Computer::new("new", Platform::Macos);
+        let mine = settings::write(&Settings::default());
+        computer.store.replace(Record::Settings, &mine).unwrap();
+        if start == Start::Create {
+            computer.sync_from(&other);
+        }
+        let folder = &computer.folder;
+        let before = folder.read(path).unwrap();
+        let writes = folder.writes.get();
+        let error = begin(&computer.store, folder, path, computer.system, start, at(1))
+            .expect_err("the choice is out of date");
+        assert!(error.to_string().contains("Choose the folder again"));
+        assert_eq!(folder.writes.get(), writes);
+        assert_eq!(folder.read(path).unwrap(), before);
+        assert_eq!(
+            computer.store.read(Record::Settings).unwrap().unwrap(),
+            mine
+        );
+        assert_eq!(computer.store.read(Record::Shared).unwrap(), None);
+    }
+}
+
+#[test]
 fn a_folder_with_settings_takes_the_place_of_the_own_ones() {
     let (a, _) = two(Platform::Macos, Platform::Macos);
     for (start, rules) in [
@@ -580,9 +607,13 @@ fn whatever_the_sync_tool_does_the_computers_end_up_alike() {
             .zip(systems)
             .map(|(name, system)| Computer::new(name, system))
             .collect();
-        for computer in &all {
+        for (index, computer) in all.iter().enumerate() {
             computer.sync_from(&all[0]);
-            computer.begin(Start::Take);
+            computer.begin(if index == 0 {
+                Start::Create
+            } else {
+                Start::Take
+            });
         }
         let mut added = Vec::new();
         let mut deleted = Vec::new();
@@ -731,7 +762,7 @@ fn an_old_exchange_cannot_change_a_new_choice_of_the_same_path() {
                 store: self.owner.store.clone(),
                 ..Computer::new("second", self.owner.system)
             };
-            next.begin(Start::Take);
+            next.begin(Start::Create);
         }
     }
 
@@ -742,6 +773,10 @@ fn an_old_exchange_cannot_change_a_new_choice_of_the_same_path() {
                 return Err(PortError::new("old read"));
             }
             self.owner.folder.read(path)
+        }
+
+        fn create(&self, _: &FilePath, _: &[u8]) -> Result<(), PortError> {
+            panic!("an exchange must not start a new folder")
         }
 
         fn replace(&self, _: &FilePath, _: &[u8]) -> Result<(), PortError> {
@@ -757,7 +792,7 @@ fn an_old_exchange_cannot_change_a_new_choice_of_the_same_path() {
 
     for read in [true, false] {
         let owner = Computer::new("first", Platform::Macos);
-        owner.begin(Start::Take);
+        owner.begin(Start::Create);
         owner.change(2, |settings| settings.links.https = true);
         let folder = Waiting {
             owner: &owner,
@@ -841,6 +876,12 @@ mod grants {
             self.files.read(folder)
         }
 
+        fn create(&self, folder: &FilePath, data: &[u8]) -> Result<(), PortError> {
+            assert!(self.selected.get());
+            assert!(!self.deny_write.get());
+            self.files.create(folder, data)
+        }
+
         fn replace(&self, folder: &FilePath, data: &[u8]) -> Result<(), PortError> {
             assert!(
                 self.selected.get() || self.opened.get(),
@@ -864,7 +905,11 @@ mod grants {
             folder,
             FilePath::new("/sync"),
             Platform::Macos,
-            Start::Take,
+            if folder.files.content.borrow().is_some() {
+                Start::Take
+            } else {
+                Start::Create
+            },
             at(1),
         );
         folder.selected.set(false);

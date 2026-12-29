@@ -272,9 +272,11 @@ fn usable(content: &[u8]) -> Result<Document, String> {
     }
 }
 
-/// What happens to the settings of this computer when the folder has some.
+/// What the user agreed to after inspecting the folder.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Start {
+    /// Put this computer's settings into a folder that still has none.
+    Create,
     /// Those of the folder take their place. A copy of the old ones is kept.
     Take,
     /// The same, and the rules of this computer come behind the others.
@@ -303,6 +305,9 @@ pub fn begin(
             None => Settings::default(),
         };
         let found = folders.read(folder)?;
+        if found.is_none() != (start == Start::Create) {
+            return Err(PortError::new(say!("shared-changed")));
+        }
         let mut local = Local {
             grant: folders.remember(folder)?,
             folder: Folder {
@@ -344,7 +349,12 @@ pub fn begin(
                 );
             }
         }
-        folders.replace(folder, &local.document.write())?;
+        let document = local.document.write();
+        if is_new {
+            folders.create(folder, &document)?;
+        } else {
+            folders.replace(folder, &document)?;
+        }
         store.replace(Record::Shared, &local.write())?;
         if is_new {
             store.remove(Record::Settings)?;

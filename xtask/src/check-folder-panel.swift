@@ -1,7 +1,7 @@
-// The disposable runner confirms just one folder. The sandboxed program
-// signals readiness only after AppKit reports the expected directory.
+// The disposable runner confirms the exact button on one folder panel.
+// The sandboxed program signals readiness after AppKit shows its directory.
 import AppKit
-import CoreGraphics
+import ApplicationServices
 
 private func stop(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -23,8 +23,7 @@ let ready = FileManager.default.homeDirectoryForCurrentUser
 guard expected.deletingLastPathComponent().deletingLastPathComponent().path == "/Applications",
       expected.lastPathComponent == "FolderPanel.app",
       expected.deletingLastPathComponent().lastPathComponent.hasPrefix("ViaretoPanel."),
-      (try? String(contentsOf: ready, encoding: .utf8)) == String(pid),
-      CGPreflightPostEventAccess()
+      (try? String(contentsOf: ready, encoding: .utf8)) == String(pid)
 else { stop("The panel driver is not ready to confirm the selection.") }
 
 func inFront() -> Bool {
@@ -33,13 +32,62 @@ func inFront() -> Bool {
         && active.bundleURL?.standardizedFileURL.path == expected.path
 }
 
-guard inFront(),
-      let source = CGEventSource(stateID: .privateState),
-      let down = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true),
-      let up = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false),
-      inFront()
-else { stop("Only the sandboxed folder test may receive Return.") }
-down.flags = []
-up.flags = []
-down.post(tap: .cghidEventTap)
-up.post(tap: .cghidEventTap)
+guard inFront() else { stop("The folder test must be in front.") }
+guard AXIsProcessTrusted() else { stop("The runner lacks accessibility access.") }
+
+func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var result: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &result) == .success
+    else { return nil }
+    return result
+}
+
+func element(_ parent: AXUIElement, _ key: String) -> AXUIElement? {
+    guard let child = value(parent, key), CFGetTypeID(child) == AXUIElementGetTypeID()
+    else { return nil }
+    return (child as! AXUIElement)
+}
+
+// The system panel can expose its default button directly or below a
+// separate sheet. Only search the front window of this specific test app.
+func isChoice(_ button: AXUIElement) -> Bool {
+    value(button, kAXRoleAttribute) as? String == kAXButtonRole
+        && value(button, kAXTitleAttribute) as? String == "Use This Folder"
+        && value(button, kAXEnabledAttribute) as? Bool == true
+}
+
+var sawWindow = false
+var sawSheet = false
+func choice(in root: AXUIElement) -> AXUIElement? {
+    var remaining = [root]
+    var visited = 0
+    while let next = remaining.popLast(), visited < 500 {
+        visited += 1
+        let role = value(next, kAXRoleAttribute) as? String
+        if role == kAXSheetRole { sawSheet = true }
+        if role == kAXButtonRole && isChoice(next) { return next }
+        if let button = element(next, kAXDefaultButtonAttribute), isChoice(button) {
+            return button
+        }
+        let children = value(next, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        remaining.append(contentsOf: children)
+    }
+    return nil
+}
+
+let app = AXUIElementCreateApplication(pid)
+let until = Date().addingTimeInterval(15)
+while Date() < until {
+    guard inFront() else { stop("The folder test lost the foreground.") }
+    if let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) {
+        sawWindow = true
+        if let button = choice(in: window), inFront(), isChoice(button) {
+            let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
+            guard result == .success else { stop("Pressing the folder button failed (\(result.rawValue)).") }
+            print("Pressed the enabled Use This Folder button in the test window.")
+            exit(0)
+        }
+    }
+    Thread.sleep(forTimeInterval: 0.1)
+}
+stop("The enabled folder button was unavailable (window \(sawWindow), sheet \(sawSheet)).")

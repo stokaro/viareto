@@ -71,6 +71,7 @@ shared-read = не удалось прочитать { $name } ({ $why })
 # $file_name is the name of the file. $version is the format version.
 shared-newer = файл { $file_name } версии { $version } создан в более новой версии Viareto
 shared-already = настройки уже хранятся в папке
+shared-changed = Файл настроек в этой папке изменился. Выберите папку ещё раз
 shared-not-object = нет объекта JSON
 shared-json = неверный формат JSON ({ $error })
 # Keep schema_version as written.

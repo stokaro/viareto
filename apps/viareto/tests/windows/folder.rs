@@ -27,10 +27,18 @@ fn choose(bench: &mut Bench, local: &Path, chosen: &Path) -> SelectedPath {
     bench.press("choose-folder");
     assert!(bench.probe.chooses_folders(SETTINGS));
     let deadline = Instant::now() + Duration::from_secs(10);
+    let mut showing = 0;
     loop {
         bench.probe.work(Duration::from_millis(250));
         if bench.probe.displays_directory(SETTINGS, chosen) {
-            break;
+            // The initial URL can be visible while AppKit is still
+            // attaching the sheet. Keep processing events as it settles.
+            showing += 1;
+            if showing == 4 {
+                break;
+            }
+        } else {
+            showing = 0;
         }
         assert!(
             Instant::now() < deadline,
@@ -38,6 +46,7 @@ fn choose(bench: &mut Bench, local: &Path, chosen: &Path) -> SelectedPath {
         );
     }
     denied(chosen);
+    eprintln!("AppKit is showing the external folder. Its marker is still inaccessible.");
     fs::write(local.join("ready"), std::process::id().to_string()).unwrap();
 
     let until = Instant::now() + Duration::from_secs(40);
@@ -61,7 +70,10 @@ fn choose(bench: &mut Bench, local: &Path, chosen: &Path) -> SelectedPath {
             }
         }
     }
-    panic!("the folder chooser did not answer");
+    panic!(
+        "no selection returned (folder still visible: {})",
+        bench.probe.displays_directory(SETTINGS, chosen)
+    );
 }
 
 fn denied(folder: &Path) {
@@ -116,7 +128,7 @@ pub(super) fn trial(bench: &mut Bench, step: &str, name: &str) {
                 &Shared,
                 &folder,
                 Platform::Macos,
-                Start::Take,
+                Start::Create,
                 SystemTime::now(),
             )
             .unwrap();

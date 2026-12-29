@@ -952,7 +952,7 @@ impl Probe {
     }
 
     /// The panel must be showing the expected directory before a test
-    /// driver can press Return.
+    /// driver can press the enabled confirmation button.
     pub fn displays_directory(&self, surface: Surface, folder: &Path) -> bool {
         let Some((_, panel)) = self.panel(surface) else {
             return false;

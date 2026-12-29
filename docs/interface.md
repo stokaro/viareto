@@ -275,7 +275,7 @@ A setting that [an organization](managed-settings.md) has locked is off, with a 
 - **Linux.** The icon before the label is `changes-prevent-symbolic` in GTK and `object-locked` on Plasma.
 - **Windows.** A lock from Segoe Fluent Icons before the words.
 
-"Settings for several computers" on the page Advanced chooses [a folder](settings.md#several-computers) in the panel of the system. A folder that has settings already brings a question with "Use Them", "Use Them and Add My Rules" and "Cancel". From then on the row names the folder, says when it cannot be used, and has "Stop Using the Folder". What another computer has changed shows in the open windows without a word. A conflict between two computers is a message in the menu.
+"Settings for several computers" on the page Advanced chooses [a folder](settings.md#several-computers) in the panel of the system. A slow reply belongs to that choice in that window. Closing the window or choosing again discards it, even for the same path. A folder that has settings already brings a question with "Use Them", "Use Them and Add My Rules" and "Cancel". From then on the row names the folder, says when it cannot be used, and has "Stop Using the Folder". What another computer has changed shows in the open windows without a word. A conflict between two computers is a message in the menu.
 
 "Answer the browser extension" on the page Links is one half of two options. The other half is in the [extension](browser-extension.md#links-that-are-clicked-on-a-page), where the user names the sites and allows the containers of Firefox, because only the browser can ask for the permissions. The picker for such a link looks as always. When the browser of the page is chosen, the page opens in its tab.
 

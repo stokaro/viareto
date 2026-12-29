@@ -7,7 +7,6 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use viareto_core::browsers::{self, OWN_IDS};
@@ -149,18 +148,19 @@ fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
     options
 }
 
-/// Who may read a file that is written.
 #[derive(Clone, Copy, Debug)]
-enum Rights {
-    /// Only the user.
+enum WriteMode {
+    /// Only the user may read it.
     Private,
-    /// Those who may read the old one. A new one is a file like any other.
-    AsBefore,
+    /// Keep the file's permissions when replacing settings in a shared folder.
+    Shared,
+    /// Only if no file exists. Use the rights of any new file in this folder.
+    First,
 }
 
-/// Replaces a file in one step: a reader sees the old content or the new one.
-fn replace_file(path: &Path, content: &[u8], rights: Rights) -> Result<(), PortError> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
+/// Write and sync the contents beside the destination before publishing
+/// them. Only the owner of the temporary file can clean it up.
+fn write_file(path: &Path, content: &[u8], mode: WriteMode) -> Result<(), PortError> {
     let folder = path.parent().ok_or_else(|| {
         PortError::new(viareto_core::say!(
             "system-no-parent",
@@ -168,33 +168,38 @@ fn replace_file(path: &Path, content: &[u8], rights: Rights) -> Result<(), PortE
         ))
     })?;
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(
-        "{TEMPORARY}{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let temporary = folder.join(name);
-    let mut options = OpenOptions::new();
-    options.write(true);
-    let mut before = None;
-    match rights {
-        Rights::Private => _ = private_file(&mut options),
-        Rights::AsBefore => before = fs::metadata(path).ok().map(|old| old.permissions()),
+    name.push(TEMPORARY);
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(&name);
+    let before = match mode {
+        WriteMode::Shared => fs::metadata(path).ok().map(|old| old.permissions()),
+        WriteMode::Private | WriteMode::First => None,
+    };
+    #[cfg(unix)]
+    if !matches!(mode, WriteMode::Private) && before.is_none() {
+        use std::os::unix::fs::PermissionsExt as _;
+        // The system applies the user's umask at creation. Otherwise the
+        // temporary file stays private until all the contents are ready.
+        builder.permissions(fs::Permissions::from_mode(0o666));
     }
-    let written = options
-        .create_new(true)
-        .open(&temporary)
-        .and_then(|mut file| {
-            file.write_all(content)?;
-            if let Some(rights) = before {
-                file.set_permissions(rights)?;
+    let mut file = builder.tempfile_in(folder).map_err(at(path))?;
+    file.write_all(content).map_err(at(path))?;
+    if let Some(rights) = before {
+        file.as_file().set_permissions(rights).map_err(at(path))?;
+    }
+    file.as_file().sync_all().map_err(at(path))?;
+    let temporary = file.into_temp_path();
+    if matches!(mode, WriteMode::First) {
+        if let Err(failure) = temporary.persist_noclobber(path) {
+            if failure.error.kind() == io::ErrorKind::AlreadyExists {
+                return Err(PortError::new(viareto_core::say!("shared-changed")));
             }
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&temporary, path));
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(at(path)(error));
+            return Err(at(path)(failure.error));
+        }
+    } else {
+        temporary
+            .persist(path)
+            .map_err(|failure| at(path)(failure.error))?;
     }
     // The rename itself has to survive a power failure too. Windows has
     // no such call for a folder.
@@ -238,7 +243,7 @@ impl Store for FileStore {
         if let Some(folder) = path.parent() {
             create_folder(folder)?;
         }
-        replace_file(&path, content, Rights::Private)
+        write_file(&path, content, WriteMode::Private)
     }
 
     fn set_aside(&self, record: Record, why: Aside) -> Result<String, PortError> {
@@ -378,13 +383,17 @@ impl Folders for Shared {
         }
     }
 
+    fn create(&self, folder: &Path, content: &[u8]) -> Result<(), PortError> {
+        write_file(&folder.join(sync::FILE_NAME), content, WriteMode::First)
+    }
+
     /// The file gets the rights that files in this folder have: it can be
     /// shared with other people on purpose.
     fn replace(&self, folder: &Path, content: &[u8]) -> Result<(), PortError> {
         let path = folder.join(sync::FILE_NAME);
         // Somebody can link to the file, as with dotfiles.
         let path = fs::canonicalize(&path).unwrap_or(path);
-        replace_file(&path, content, Rights::AsBefore)
+        write_file(&path, content, WriteMode::Shared)
     }
 
     fn new_computer(&self) -> Result<String, PortError> {
@@ -507,6 +516,93 @@ mod tests {
         let store = with_variables(&[(FOLDER_VARIABLE, "there")]).unwrap();
         assert_eq!(store, FileStore::in_folder("there"));
         assert!(with_variables(&[]).is_err());
+    }
+
+    #[test]
+    fn a_previous_writers_temporary_file_is_not_ours_to_remove() {
+        // Use a fresh process so even an implementation that starts its file
+        // counter at zero must handle a left-over file from an earlier PID.
+        const CHILD: &str = "VIARETO_TEST_TEMPORARY_OWNER";
+        if std::env::var_os(CHILD).is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "store::tests::a_previous_writers_temporary_file_is_not_ours_to_remove",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        }
+        let folder = folder();
+        let other = folder.path().join(format!(
+            "{}{TEMPORARY}{}-0",
+            sync::FILE_NAME,
+            std::process::id()
+        ));
+        fs::write(&other, b"unfinished").unwrap();
+        let saved = Shared.replace(folder.path(), b"complete");
+        assert_eq!(fs::read(&other).unwrap(), b"unfinished");
+        saved.unwrap();
+        assert_eq!(Shared.read(folder.path()).unwrap().unwrap(), b"complete");
+    }
+
+    #[test]
+    fn only_one_writer_can_start_the_shared_file() {
+        let home = folder();
+        let path = home.path();
+        let start = std::sync::Barrier::new(8);
+        let win = std::thread::scope(|scope| {
+            let writers = (0..8u8)
+                .map(|writer| {
+                    let start = &start;
+                    scope.spawn(move || {
+                        let bytes = vec![writer; 32 * 1024];
+                        start.wait();
+                        Shared.create(path, &bytes).ok().map(|()| bytes)
+                    })
+                })
+                .collect::<Vec<_>>();
+            writers
+                .into_iter()
+                .filter_map(|task| task.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(win.len(), 1);
+        assert_eq!(Shared.read(path).unwrap().unwrap(), win[0]);
+        assert!(Shared.create(path, b"later").is_err());
+        assert_eq!(Shared.read(path).unwrap().unwrap(), win[0]);
+        assert_eq!(fs::read_dir(path).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let other = path.join("ordinary");
+            fs::write(&other, b"").unwrap();
+            let mode = |file| fs::metadata(file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(path.join(sync::FILE_NAME)), mode(other));
+        }
+    }
+
+    #[test]
+    fn a_failed_file_replacement_leaves_the_original_and_no_scratch_file() {
+        let home = folder();
+        let path = home.path().join(sync::FILE_NAME);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("marker"), b"keep").unwrap();
+        assert!(
+            Shared
+                .replace(home.path(), b"cannot replace a directory")
+                .is_err()
+        );
+        assert_eq!(fs::read(path.join("marker")).unwrap(), b"keep");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 1);
     }
 
     #[test]
@@ -679,7 +775,7 @@ mod tests {
             &Shared,
             &shared,
             Platform::Macos,
-            Start::Take,
+            Start::Create,
             SystemTime::now(),
         )
         .unwrap();
@@ -734,8 +830,12 @@ mod tests {
         let (one, two) = (computer("one"), computer("two"));
         let system = Platform::Macos;
         let begin = |store: &FileStore| {
-            let (start, now) = (Start::Take, SystemTime::now());
-            sync::begin(store, &Shared, &shared, system, start, now)
+            let start = if Shared.read(&shared)?.is_none() {
+                Start::Create
+            } else {
+                Start::Take
+            };
+            sync::begin(store, &Shared, &shared, system, start, SystemTime::now())
         };
         // Nobody makes the folder: it can be a disk that is not there.
         let why = begin(&one).unwrap_err().to_string();

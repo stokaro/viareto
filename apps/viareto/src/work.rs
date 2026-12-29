@@ -3,6 +3,7 @@
 
 use crate::edition::{Choices, Edition};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use viareto_core::checks::{self, Finding, Patient};
@@ -308,7 +309,7 @@ pub enum Job {
     /// Brings the settings in the folder and those of this computer together.
     Exchange,
     /// Looks what is in a folder before the settings go there.
-    LookIntoFolder(SelectedPath),
+    LookIntoFolder(Arc<SelectedPath>),
     /// Keeps the settings in this folder from now on.
     UseFolder {
         folder: SelectedPath,
@@ -363,7 +364,7 @@ pub enum Outcome {
     RulesWritten(Result<(), String>),
     Exchanged(Result<Exchanged, String>),
     FolderSeen {
-        folder: SelectedPath,
+        folder: Arc<SelectedPath>,
         found: Result<Found, String>,
     },
     /// Where the settings from before are, if others took their place.

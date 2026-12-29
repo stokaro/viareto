@@ -240,6 +240,8 @@ In the [sandboxed Mac application](development.md#try-the-macos-sandbox), the fo
 
 The folder gets one file, `viareto.json`. When it has one already, Viareto asks: its settings take the place of yours, and your rules can come behind the ones that are there. A copy of your old settings is kept as `settings.json.before-<time>`.
 
+If the file appears or disappears between the first look and the next read, Viareto leaves the local settings alone and asks you to choose the folder again. Two computers trying to create the file in the same folder cannot overwrite each other's first copy. The second one needs your decision to use the file that arrived.
+
 Each computer keeps a copy of what it knows in `shared.json`, and links open by that copy. They never wait for the folder. The application looks into the folder when it starts, every 15 seconds, and after each change. While the folder is away or the file cannot be read, the last good state goes on, and your changes wait. The page Advanced and the page Diagnostics say so, and after a minute the menu does too. [The decision](decisions/shared-settings.md) has the reasons.
 
 | Where | What |

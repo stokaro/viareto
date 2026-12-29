@@ -4,6 +4,8 @@
 //! `tests::NOT_IN_THE_WINDOW` names. A row that needs something the platform
 //! does not have is left out; the feature ledger knows which.
 
+use std::sync::{Arc, Weak};
+
 use viareto_core::catalog::is_built;
 use viareto_core::checks::Fix;
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
@@ -458,6 +460,9 @@ pub struct Window {
     refused: Vec<(String, String, LetterProblem)>,
     /// The service whose app the user has just chosen.
     naming: Option<&'static Service>,
+    /// A slow inspection belongs to one choice in this window. A weak
+    /// reference identifies it without keeping panel access alive.
+    inspecting: Weak<SelectedPath>,
     open: Option<Open>,
     pub diagnostics: Diagnostics,
 }
@@ -474,6 +479,7 @@ impl Window {
             selected: Vec::new(),
             refused: Vec::new(),
             naming: None,
+            inspecting: Weak::new(),
             open: None,
             diagnostics: Diagnostics::default(),
         }
@@ -499,6 +505,16 @@ impl Window {
 
     pub fn show_report(&mut self, text: String) {
         self.open = Some(Open::Report(text));
+    }
+
+    /// A new window or a later choice retires the old inspection, even
+    /// if the path happens to be the same.
+    pub fn finish_inspection(&mut self, folder: &Arc<SelectedPath>) -> bool {
+        if !self.inspecting.ptr_eq(&Arc::downgrade(folder)) {
+            return false;
+        }
+        self.inspecting = Weak::new();
+        self.open.is_none()
     }
 
     /// The folder that the user has chosen has settings already.
@@ -1122,7 +1138,9 @@ impl Window {
                     },
                     (rules::EXPORT_FILE, Some(file)) => Wish::WriteRules(file.clone()),
                     (folder::FOLDER, Some(chosen)) => {
-                        Wish::Job(Job::LookIntoFolder(chosen.clone()))
+                        let folder = Arc::new(chosen.clone());
+                        self.inspecting = Arc::downgrade(&folder);
+                        Wish::Job(Job::LookIntoFolder(folder))
                     }
                     _ => Wish::Nothing,
                 }
@@ -1201,8 +1219,14 @@ impl Window {
                 return Wish::Examine;
             }
             SEND_TEST_LINK if self.diagnostics.begin_test() => return Wish::SendTestLink,
-            DELETE_DATA => self.open = Some(Open::DeleteAll),
-            folder::CHOOSE => self.open = Some(Open::ChooseFolder),
+            DELETE_DATA => {
+                self.inspecting = Weak::new();
+                self.open = Some(Open::DeleteAll);
+            }
+            folder::CHOOSE => {
+                self.inspecting = Weak::new();
+                self.open = Some(Open::ChooseFolder);
+            }
             folder::LEAVE => return Wish::LeaveFolder,
             folder::TAKE | folder::TAKE_AND_ADD => {
                 if let Some(Open::Folder(chosen)) = self.open.take() {
