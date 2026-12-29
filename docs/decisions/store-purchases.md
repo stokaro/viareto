@@ -16,7 +16,7 @@ Leave the entitlement with the store. A settings export, shared folder, import o
 
 ## Apply access to a click
 
-Use the current result immediately. The [routing experiment](../../research/store-access/README.md#two-free-choices) treats the first two distinct visible choices in the user's order as the free pair. Two supported profiles in the same browser can fill both places. When the saved destination is outside the pair, ask where to open the link. A work link could otherwise open silently in a personal profile. In the [desktop preview](../interface.md#free-mode-in-the-desktop-tests) the user can reorder or uncheck a saved choice to change the pair. Do not write a filtered configuration to the settings file.
+Use the current result immediately. The [routing experiment](../../research/store-access/README.md#two-free-choices) treats the first two distinct visible choices in the user's order as the free pair. Two supported profiles in the same browser can fill both places. Count a saved application that resolves to a browser as that browser's default profile. When the saved destination is outside the pair, including a destination for a specific service, ask where to open the link. A work link could otherwise open silently in a personal profile. In the [desktop preview](../interface.md#free-mode-in-the-desktop-tests) the user can reorder or uncheck a saved choice to change the pair. Do not write a filtered configuration to the settings file.
 
 In free mode, suspend the user's rules while preserving managed policy and built-in services. Restrict selection before applying search and check the result again if the user answers an older picker. When a purchase is restored the application can use the existing choices and rules again.
 

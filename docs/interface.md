@@ -291,7 +291,7 @@ The Rules page explains what the one-time purchase enables. The picker has no co
 
 A click can reach the picker before the menu has found any browsers. In that case the picker uses the browser list from the click. It checks access when the window opens, so a purchase or refund that arrived during the search takes effect on the first question.
 
-A change of access or order while links wait updates the picker and the window for individual links. Each retains the links. A choice outside the pair no longer answers a question. A search or a list of running browsers can narrow the pair. If the running filter finds neither destination, the pair stays available.
+A change of access or order while links wait updates the picker and the window for individual links. Each retains the links. A choice outside the pair no longer answers a question. Restoring access before the user answers brings back the original shortlist in order, even when the refund reached the application before the picker opened. A search or a list of running browsers can narrow the pair. If the running filter finds neither destination, the pair stays available.
 
 ### Profiles of Safari
 

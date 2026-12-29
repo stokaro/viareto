@@ -334,7 +334,9 @@ fn a_running_filter_and_a_shortlist_cannot_bring_back_a_third_choice() {
         store.update(&mut app, Revoked);
         let refreshed = app.answer(&system, original, &safari).question.unwrap();
         assert_eq!(targets(&refreshed), allowed);
+        assert_eq!(refreshed.decisions[0].among.len(), 2);
         let mut waiting = viareto_core::waiting::List::default();
+        waiting.limit_choices(Some(refreshed.choices.clone()));
         waiting.add(refreshed, std::time::UNIX_EPOCH);
         assert!(
             waiting
@@ -379,5 +381,51 @@ fn an_interrupted_batch_only_sends_the_unopened_links_to_the_fallback() {
                 ("Firefox".to_owned(), vec![other.to_owned()])
             ]
         );
+    }
+}
+
+#[test]
+fn an_application_destination_uses_the_same_browser_identity_as_the_router() {
+    use viareto_core::browsers;
+    use viareto_core::feature::Platform;
+    for platform in DESKTOPS {
+        let mut desktop = Desktop::start(platform);
+        let system = FakeSystem::with_browsers();
+        let entry = browsers::entry_name(
+            &"com.google.Chrome".into(),
+            std::path::Path::new(""),
+            Platform::Macos,
+        )
+        .unwrap();
+        system.browsers.borrow_mut()[1].entry = Some(entry);
+        system.apps.borrow_mut().push(fake::app("notes", "Notes"));
+
+        desktop.settings.primary = Some(Target::app("Google Chrome"));
+        let ordinary = desktop.deliver(&system, click(LINK));
+        assert_eq!(ordinary.opened.len(), 1);
+        assert_eq!(ordinary.opened[0].target, Some(Target::browser("chrome")));
+
+        let work = Target::profile("chrome", "Profile 1");
+        let home = Target::profile("chrome", "Default");
+        select(&mut desktop, &system, &work, &home);
+        let saved = settings::write(&desktop.settings);
+        for id in ["CHROME", "com.google.Chrome", "Google Chrome"] {
+            let mut forced = click(LINK);
+            forced.force.target = Some(Target::app(id));
+            let report = desktop.deliver(&system, forced);
+            assert!(report.opened.is_empty() && report.lost.is_empty(), "{id}");
+            let pending = report.question.unwrap();
+            assert_eq!(targets(&pending), [work.clone(), home.clone()]);
+            let answer = desktop.answer(&system, pending, &work);
+            assert_eq!(answer.opened.len(), 1);
+            assert_eq!(answer.opened[0].target.as_ref(), Some(&work));
+        }
+        let mut other = click(LINK);
+        other.force.target = Some(Target::app("notes"));
+        let app = desktop.deliver(&system, other);
+        assert_eq!(app.opened.len(), 1);
+        assert_eq!(app.opened[0].target, Some(Target::app("notes")));
+        assert_eq!(system.opened().len(), 5);
+        assert_eq!(settings::write(&desktop.settings), saved);
     }
 }

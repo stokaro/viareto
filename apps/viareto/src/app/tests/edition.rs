@@ -555,3 +555,78 @@ fn history_checks_the_current_offer_and_reopens_through_the_rules_in_force() {
         );
     }
 }
+
+#[test]
+fn a_browser_saved_as_an_application_still_uses_a_place_in_the_free_pair() {
+    for platform in [Platform::Macos, Platform::Windows] {
+        let mut bench = Bench::on(platform, |settings| {
+            settings.primary = Some(Target::app("SAFARI"));
+        });
+        let saved = write(bench.app.file.own());
+        bench.preview(true);
+        bench.click(&[TEST]);
+        assert!(bench.opened().is_empty(), "{:?}", bench.opened());
+        assert_eq!(keys(&bench), ["browser:firefox", "browser:chrome"]);
+        bench.choose("browser:chrome");
+        bench.preview(false);
+        bench.click(&[LATER]);
+        assert_eq!(
+            bench.opened(),
+            [to("Chrome", &[TEST]), to("Safari", &[LATER])]
+        );
+        assert_eq!(write(bench.app.file.own()), saved);
+    }
+}
+
+#[test]
+fn a_service_with_a_suspended_browser_waits_for_a_choice_before_opening_a_link() {
+    use viareto_core::settings::Use;
+    const MEETING: &str = "https://zoom.us/j/81234567890";
+    for platform in [Platform::Macos, Platform::Windows] {
+        for target in [Target::browser("safari"), Target::app("safari")] {
+            let mut bench = Bench::on(platform, |settings| {
+                settings.primary = Some(Target::browser("firefox"));
+                settings.apps.insert("zoom".into(), Use::Target(target));
+            });
+            let saved = write(bench.app.file.own());
+            bench.preview(true);
+            bench.click(&[MEETING]);
+            assert!(bench.opened().is_empty(), "{:?}", bench.opened());
+            assert_eq!(keys(&bench), ["browser:firefox", "browser:chrome"]);
+            bench.choose("browser:chrome");
+            bench.preview(false);
+            bench.click(&[MEETING]);
+            assert_eq!(
+                bench.opened(),
+                [to("Chrome", &[MEETING]), to("Safari", &[MEETING])]
+            );
+            assert_eq!(write(bench.app.file.own()), saved);
+        }
+    }
+}
+
+#[test]
+fn a_shortlist_in_flight_survives_a_refund_and_restoration() {
+    use viareto_core::target::Several;
+    for platform in [Platform::Macos, Platform::Windows] {
+        let mut bench = Bench::on(platform, |settings| {
+            settings.primary = Some(Target::Shortlist(Several {
+                among: vec![Target::browser("safari"), Target::browser("chrome")],
+                ..Several::default()
+            }));
+        });
+        bench.preview(false);
+        bench.hold = true;
+        bench.click(&[LATER]);
+        let job = bench.held.pop().unwrap();
+        bench.hold = false;
+        let result = bench.outcome(job);
+        bench.preview(true);
+        bench.send(Message::Done(result));
+        assert_eq!(keys(&bench), ["browser:chrome"]);
+        bench.preview(false);
+        assert_eq!(keys(&bench), ["browser:safari", "browser:chrome"]);
+        bench.choose("browser:safari");
+        assert_eq!(bench.opened(), [to("Safari", &[LATER])]);
+    }
+}

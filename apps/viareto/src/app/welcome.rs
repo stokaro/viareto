@@ -39,7 +39,7 @@ pub fn describe(
     if is_built("integration.browser-extension", platform) {
         inside = [inside, say!("welcome-inside-extension")].join(" ");
     }
-    let view = seen.choices(settings).view(settings, &seen.browsers);
+    let view = seen.choices(settings).view(settings);
     let list = seen.destinations(settings);
     let mut choices = vec![options::primary(&view, &list, seen).help(say!("welcome-primary-help"))];
     choices.extend(

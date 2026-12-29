@@ -588,7 +588,7 @@ impl Window {
         moment: Moment<'_>,
     ) -> (Content, Option<Dialog>) {
         let platform = desktop.platform;
-        let view = seen.choices(settings).view(settings, &seen.browsers);
+        let view = seen.choices(settings).view(settings);
         let form = Form {
             title: say!("settings-title"),
             page: self.page.clone(),

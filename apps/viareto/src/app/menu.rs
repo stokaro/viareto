@@ -83,7 +83,7 @@ pub fn describe(
         reminds,
         is_lost,
     } = news;
-    let view = seen.choices(settings).view(settings, &seen.browsers);
+    let view = seen.choices(settings).view(settings);
     let settings = view.as_ref();
     let choices = seen.shown(settings);
     let now = moment.in_force(settings);

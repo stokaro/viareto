@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 
+use viareto_core::browsers;
 use viareto_core::choice::{self, Choice};
 #[cfg(test)]
 use viareto_core::feature::Platform;
@@ -37,23 +38,23 @@ impl Edition {
         }
     }
 
-    pub(crate) fn choices(self, settings: &Settings, browsers: &[Browser]) -> Choices {
-        if self.limited() {
-            Choices::free(settings, browsers)
-        } else {
-            Choices::Full
+    pub(crate) fn choices<'a>(self, settings: &Settings, browsers: &'a [Browser]) -> Choices<'a> {
+        Choices {
+            browsers,
+            allowed: self.limited().then(|| Choices::free(settings, browsers)),
         }
     }
 }
 
+/// Keep the same inventory for the pair and for resolving saved applications.
 #[derive(Debug)]
-pub(crate) enum Choices {
-    Full,
-    Free(Vec<Target>),
+pub(crate) struct Choices<'a> {
+    browsers: &'a [Browser],
+    allowed: Option<Vec<Target>>,
 }
 
-impl Choices {
-    pub(crate) fn free(settings: &Settings, browsers: &[Browser]) -> Self {
+impl Choices<'_> {
+    fn free(settings: &Settings, browsers: &[Browser]) -> Vec<Target> {
         let mut allowed = Vec::<Target>::new();
         // Take the user's order before a search or a running-only filter.
         // When everything is hidden, never introduce a private window.
@@ -69,13 +70,20 @@ impl Choices {
                 break;
             }
         }
-        Self::Free(allowed)
+        allowed
     }
 
     pub(crate) fn allows(&self, target: &Target) -> bool {
-        let Self::Free(allowed) = self else {
+        let Some(allowed) = &self.allowed else {
             return true;
         };
+        // Like route::resolve, an application that names a browser opens
+        // its default profile, even for an ID saved on another platform.
+        if let Target::App(app) = target
+            && let Some((browser, _)) = browsers::find(self.browsers, &app.app)
+        {
+            return self.allows(&Target::browser(browser.id.clone()));
+        }
         if let Some((_, group)) = target.several() {
             // Implicit running and last-used groups name applications. A
             // profile alone never grants its browser's default profile.
@@ -97,31 +105,26 @@ impl Choices {
             || allowed.iter().any(|item| item.is_same(target))
     }
 
-    pub(crate) fn shown(&self, settings: &Settings, browsers: &[Browser]) -> Vec<Choice> {
-        let mut shown = choice::shown(settings, browsers);
-        if matches!(self, Self::Free(_)) {
+    pub(crate) fn shown(&self, settings: &Settings) -> Vec<Choice> {
+        let mut shown = choice::shown(settings, self.browsers);
+        if self.allowed.is_some() {
             shown.retain(|entry| self.allows(&entry.place.target()));
         }
         shown
     }
 
-    pub(crate) fn restrict(
-        &self,
-        question: &mut Question,
-        settings: &Settings,
-        browsers: &[Browser],
-    ) {
-        if matches!(self, Self::Full) {
+    pub(crate) fn restrict(&self, question: &mut Question, settings: &Settings) {
+        if self.allowed.is_none() {
             return;
         }
-        let allowed = |choice: &Choice| self.allows(&choice.place.target());
-        for decision in &mut question.decisions {
-            decision.among.retain(allowed);
-        }
-        question.choices.retain(allowed);
+        // The waiting list intersects the original shortlists with the
+        // current offer. Keep those shortlists intact for restoration.
+        question
+            .choices
+            .retain(|choice| self.allows(&choice.place.target()));
         if question.choices.is_empty() {
             // The only running browser may have been outside the pair.
-            question.choices = self.shown(settings, browsers);
+            question.choices = self.shown(settings);
         }
     }
 
@@ -134,7 +137,7 @@ impl Choices {
         saved: &Settings,
         mut request: Request,
     ) -> Report {
-        if matches!(self, Self::Full) {
+        if self.allowed.is_none() {
             return router.route(&request);
         }
         if request
@@ -156,22 +159,19 @@ impl Choices {
     }
 
     /// The caller can change or save the original settings separately.
-    pub(crate) fn view<'a>(
-        &self,
-        original: &'a Settings,
-        browsers: &[Browser],
-    ) -> Cow<'a, Settings> {
-        let Self::Free(allowed) = self else {
+    pub(crate) fn view<'a>(&self, original: &'a Settings) -> Cow<'a, Settings> {
+        let Some(allowed) = &self.allowed else {
             return Cow::Borrowed(original);
         };
         let mut settings = original.clone();
         settings.rules.retain(|rule| rule.managed);
-        choice::show_only(&mut settings, browsers, allowed);
+        choice::show_only(&mut settings, self.browsers, allowed);
         for policy in settings.apps.values_mut() {
             if let Use::Target(target) = policy
                 && !self.allows(target)
             {
-                *policy = Use::Off;
+                // A disabled service would open in the default browser.
+                *target = Target::Prompt;
             }
         }
         let check = |target: &mut Target| {

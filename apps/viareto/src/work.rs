@@ -128,7 +128,7 @@ pub fn route(
         Vec::new()
     };
     let choices = edition.choices(settings, &browsers);
-    let view = choices.view(settings, &browsers);
+    let view = choices.view(settings);
     let active = view.in_force(at, zone);
     let mut routed = Routed {
         clicked: arrival.clicked,
@@ -459,20 +459,20 @@ pub struct Seen {
 }
 
 impl Seen {
-    pub fn choices(&self, settings: &Settings) -> Choices {
+    pub fn choices(&self, settings: &Settings) -> Choices<'_> {
         self.edition.choices(settings, &self.browsers)
     }
 
     pub fn destinations(&self, settings: &Settings) -> Vec<viareto_core::choice::Choice> {
         if self.edition.limited() {
-            self.choices(settings).shown(settings, &self.browsers)
+            self.choices(settings).shown(settings)
         } else {
             viareto_core::choice::all(settings, &self.browsers)
         }
     }
 
     pub fn shown(&self, settings: &Settings) -> Vec<viareto_core::choice::Choice> {
-        self.choices(settings).shown(settings, &self.browsers)
+        self.choices(settings).shown(settings)
     }
 
     /// The system's error with an explanation in the current language.

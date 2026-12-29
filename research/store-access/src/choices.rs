@@ -10,13 +10,12 @@ impl Desktop {
     fn with_router<T>(
         &self,
         system: &FakeSystem,
-        use_router: impl FnOnce(&Router<'_>, &Choices) -> T,
+        use_router: impl FnOnce(&Router<'_>, &Choices<'_>) -> T,
     ) -> T {
         let browsers = system.browsers.borrow();
         let edition = Edition::preview(self.platform, !self.access.unlocked());
         let choices = edition.choices(&self.settings, &browsers);
-        let settings = choices.view(&self.settings, &browsers);
-        drop(browsers);
+        let settings = choices.view(&self.settings);
         let now = settings.in_force(UNIX_EPOCH, &Utc);
         let router = Router {
             settings: &settings,
@@ -33,7 +32,7 @@ impl Desktop {
         self.with_router(system, |router, choices| {
             let mut report = choices.deliver(router, &self.settings, click);
             if let Some(question) = &mut report.question {
-                choices.restrict(question, &self.settings, &system.browsers.borrow());
+                choices.restrict(question, &self.settings);
             }
             report
         })
@@ -44,9 +43,8 @@ impl Desktop {
         // Keep the original decisions and ask again with the current choices.
         self.with_router(system, |router, choices| {
             if !choices.allows(target) {
-                let browsers = system.browsers.borrow();
-                pending.choices = choices.shown(router.settings, &browsers);
-                choices.restrict(&mut pending, router.settings, &browsers);
+                pending.choices = choices.shown(router.settings);
+                choices.restrict(&mut pending, router.settings);
                 return Report {
                     question: Some(pending),
                     ..Report::default()

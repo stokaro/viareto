@@ -101,11 +101,9 @@ impl<S: Store> App<S> {
         if self.seen.edition.limited() {
             // Access or the order may have changed since the job began.
             // Keep the worker's running-only filter when it has a match.
-            self.seen.choices(self.file.settings()).restrict(
-                &mut question,
-                self.file.settings(),
-                &self.seen.browsers,
-            );
+            self.seen
+                .choices(self.file.settings())
+                .restrict(&mut question, self.file.settings());
         }
         // Without a choice there is nothing to ask.
         if question.choices.is_empty() || (self.leaving && self.forgets) {
