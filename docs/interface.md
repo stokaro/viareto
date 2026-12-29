@@ -347,6 +347,8 @@ The system draws the menu. The user can switch the services off or give them key
 
 The page Apps has a row for every service that has an app on this platform, or that has none anywhere. The services with an installed app come first, then the ones without an app, then the ones whose app is missing. A row chooses the service's app, a browser, a profile, the picker, any other app, or no special treatment. When the app cannot open every link of the service, the row says so. A service whose app exists only on another platform is not on the page.
 
+The Slack row lists signed-in workspaces when they are known. With an empty list it reports that the user is signed out. A missing reader, access denial or an unfamiliar file format leaves the list unknown. In that case [Diagnostics](../screenshots/translation) explains which client links can still open in Slack. The diagnostic includes no workspace names or identifiers. See [the routing rules](rules.md#workspaces-of-slack).
+
 ## The rules
 
 In the [Windows development MSIX](development.md#msix-for-development) the [rule editor](../screenshots/share) offers “The share menu” for the way a link arrived. The same choice is available for a sample link. The installer and portable archive can display the saved choice from an imported rule, but the choice is disabled. The log shows “Shared” for each received address.

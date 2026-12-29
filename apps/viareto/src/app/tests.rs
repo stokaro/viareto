@@ -61,6 +61,65 @@ pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame
     })
 }
 
+/// Two signed-in workspaces on Apps. For Diagnostics, the file can no
+/// longer be read and no workspace details may appear in the report.
+pub(crate) fn slack_pages(platform: Platform, tag: &str) -> (Frame, Frame) {
+    use viareto_core::ports::fake::slack;
+    use viareto_core::target::{ProfilesUnknown, Workspaces};
+
+    viareto_core::text::english(|| {
+        let mut bench = Bench::started(
+            platform,
+            true,
+            |system| {
+                *system.default_browser.borrow_mut() = stands(true, None);
+                *system.at_login.borrow_mut() = Availability::Available(AtLogin::On);
+                let app = slack(&[("T123", "acme", "Acme"), ("T456", "other", "Other")]);
+                system
+                    .schemes
+                    .borrow_mut()
+                    .push(("slack".into(), app.id.clone()));
+                system.apps.borrow_mut().push(app);
+            },
+            |settings| settings.language = Some(tag.to_owned()),
+        );
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("apps", Change::Pressed(Vec::new()));
+        let signed_in = bench.options.clone().unwrap();
+        let about = bench.row("app/slack").help.as_deref().unwrap();
+        assert!(about.contains("Acme") && about.contains("Other"));
+        bench
+            .system
+            .apps
+            .borrow_mut()
+            .last_mut()
+            .unwrap()
+            .workspaces = Workspaces::Unknown(ProfilesUnknown::Unreadable);
+        bench.set("diagnostics", Change::Pressed(Vec::new()));
+        let Control::Note { text, .. } = &bench.row("check/workspaces").control else {
+            panic!("a finding about the workspace list");
+        };
+        let expected = if tag == "ru" {
+            "идентификатор"
+        } else {
+            "workspace ID"
+        };
+        assert!(text.contains(expected), "{text}");
+        assert!(!text.contains("Acme") && !text.contains("T123"));
+        assert!(bench.opened().is_empty());
+        (signed_in, bench.options.unwrap())
+    })
+}
+
+#[test]
+fn slack_diagnostics_explain_which_links_still_work() {
+    for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+        for tag in ["en", "ru"] {
+            let _ = slack_pages(platform, tag);
+        }
+    }
+}
+
 /// The packaged Windows editor and log, after a single batch of two links.
 pub(crate) fn windows_share(tag: &str) -> (Frame, Frame) {
     viareto_core::text::speaking(viareto_core::text::best(["en"]), || {

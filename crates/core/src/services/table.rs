@@ -235,18 +235,18 @@ pub const SERVICES: &[Service] = &[
         shapes: &[
             shape(
                 SLACK,
-                "/client/{team:capitals}/{channel:capitals}",
+                "/client/{team:slack-team}/{channel:capitals}",
                 Into::Link("slack://channel?team={team}&id={channel}"),
                 SLACK_SOURCE,
             ),
             shape(
                 SLACK,
-                "/client/{team:capitals}",
+                "/client/{team:slack-team}",
                 Into::Link("slack://open?team={team}"),
                 SLACK_SOURCE,
             ),
-            // The app wants the workspace's identity, and these links have its
-            // name only.
+            // Look up the workspace by domain and, for a canvas, check the
+            // path as well.
             shape(
                 SLACK_WORKSPACE,
                 "/archives/{channel:capitals}/p{message:moment}",
@@ -276,7 +276,7 @@ pub const SERVICES: &[Service] = &[
             ),
             shape(
                 SLACK_WORKSPACE,
-                "/docs/{team:capitals}/{canvas:capitals}",
+                "/docs/{team:slack-team}/{canvas:capitals}",
                 Into::Link("slack://doc?team={signed-in}&id={canvas}"),
                 SLACK_CANVAS,
             ),

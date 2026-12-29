@@ -22,6 +22,8 @@ Beside the pictures is a list for each system, such as `linux-kde.json`: the ver
 
 The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [translation](translation), `apps/viareto/tests/windows.rs` draws the application's settings and rule editor with the same in-memory settings on every platform. `general-en` follows the system language of the test. `general-ru` shows the same settings after choosing Russian. The [layout examples](../docs/translation.md#check-the-layout) show longer text in `general-long` and Arabic labels in `general-rtl`. The names are made up. Never commit a picture with somebody's links, rules or profiles.
 
+In the [Slack examples](translation), `slack-apps` shows two test workspaces. In `slack-diagnostics`, Viareto cannot read the list. The pictures show both languages and both appearances on macOS, Windows, GNOME and the Qt shell on Plasma. The test uses no account.
+
 [The installed Plasma application](plasma) was photographed separately with both shell packages installed. These pictures follow a [manual session](../docs/reference/platforms.md#using-the-installed-plasma-application) with two test browsers and include the menu that the panel itself displays. The fixture camera does not replace them.
 
 The [sandbox pictures](sandbox) show the Mac rule editor with a shortcut saved by another edition. The application test uses the real AppKit controls and a system fixture that reports the sandbox restriction. These pictures cover both languages and both appearances.

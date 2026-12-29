@@ -6,7 +6,7 @@ use viareto_core::ports::{App, Place};
 use viareto_core::say;
 use viareto_core::services::{Refused, SERVICES, Service};
 use viareto_core::settings::{Settings, Use};
-use viareto_core::target::{AppId, Target, Workspaces};
+use viareto_core::target::{AppId, Target};
 use viareto_ui_model::{Choice, Control, Key, Row, Section};
 
 use super::options::Edit;
@@ -81,20 +81,18 @@ pub fn describe(settings: &Settings, seen: &Seen, platform: Platform) -> Vec<Sec
 
 /// What the page says about the workspaces of an app: a help, and a problem.
 fn about_workspaces(app: &App) -> (Option<String>, Option<String>) {
-    let names: Vec<&str> = app
-        .workspaces
-        .all()
-        .iter()
-        .map(|workspace| workspace.name.as_str())
-        .collect();
-    let help = match (&app.workspaces, &names[..]) {
-        (Workspaces::Unknown(why), _) => {
-            let why = Refused::Unknown(*why).to_string();
+    let help = match app.workspaces.listed() {
+        Err(why) => {
+            let why = Refused::Unknown(why).to_string();
             let problem = say!("service-workspaces-unknown", why = why);
             return (None, Some(problem));
         }
-        (_, []) => say!("service-signed-out"),
-        (_, names) => {
+        Ok([]) => say!("service-signed-out"),
+        Ok(all) => {
+            let names: Vec<_> = all
+                .iter()
+                .map(|workspace| workspace.name.as_str())
+                .collect();
             let names = names.join(&say!("list-comma"));
             say!("service-workspaces", workspaces = names)
         }

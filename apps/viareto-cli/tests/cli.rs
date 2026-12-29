@@ -229,6 +229,113 @@ fn route_prints_the_decision_and_the_events() {
     );
 }
 
+/// A client link supplies the team, a channel its domain and a canvas
+/// both. Read synthetic workspace lists from the three Linux locations.
+#[cfg(target_os = "linux")]
+#[test]
+fn slack_routes_only_to_the_workspace_of_the_link() {
+    use std::fs;
+
+    let client = "https://app.slack.com/client/T404/C321?view=1#last";
+    let mixed = "https://acme.slack.com/docs/T456/F314";
+    let canvas = "https://acme.slack.com/docs/T123/F314";
+    let channel = "https://app.slack.com/client/T123/C321";
+    let domain = "https://acme.slack.com/archives/C321?view=1#last";
+    let other = "https://other.slack.com/archives/C678";
+    let links = [client, mixed, canvas, channel, domain, other];
+    for (app, command, folder) in [
+        ("slack", "/bin/true", ".config/Slack"),
+        (
+            "slack_slack",
+            "env /snap/bin/slack",
+            "snap/slack/current/.config/Slack",
+        ),
+        (
+            "com.slack.Slack",
+            "flatpak run com.slack.Slack",
+            ".var/app/com.slack.Slack/config/Slack",
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let base = home.path();
+        let apps = base.join("share/applications");
+        let storage = base.join(folder).join("storage");
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(&storage).unwrap();
+        fs::write(
+            apps.join(format!("{app}.desktop")),
+            format!("[Desktop Entry]\nType=Application\nName=Slack\nExec={command} %U\nMimeType=x-scheme-handler/slack;\n"),
+        ).unwrap();
+        fs::write(
+            apps.join("browser.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Test Browser\nExec=/bin/true %u\n\
+             MimeType=x-scheme-handler/https;\nCategories=WebBrowser;\n",
+        )
+        .unwrap();
+        fs::write(
+            base.join("settings.json"),
+            r#"{"schema_version":1,"primary":{"type":"browser","browser":"browser"}}"#,
+        )
+        .unwrap();
+        let route = |state: &str| {
+            fs::write(storage.join("root-state.json"), state).unwrap();
+            let output = Command::new(env!("CARGO_BIN_EXE_viareto-cli"))
+                .env_clear()
+                .env("HOME", base)
+                .env("VIARETO_DATA_DIR", base)
+                .env("XDG_DATA_HOME", base.join("share"))
+                .env("XDG_DATA_DIRS", base.join("empty"))
+                .env("XDG_CONFIG_DIRS", base.join("empty"))
+                .args(["route", "--offline", "--json"])
+                .args(links)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(!stdout(&output).contains("SECRET"));
+            let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            document["decisions"].as_array().unwrap().clone()
+        };
+        let signed_in = route(
+            r#"{"workspaces":{
+            "T123":{"domain":"acme","id":"T123","name":"Acme","ignored":"SECRET"},
+            "T456":{"domain":"other","id":"T456","name":"Other"}
+        }}"#,
+        );
+        assert_eq!(signed_in.len(), links.len());
+        for (decision, web) in signed_in[..2].iter().zip(links) {
+            assert_eq!(decision["place"]["type"], "browser");
+            assert_eq!(decision["link"], web);
+        }
+        assert_eq!(signed_in[2]["link"], "slack://doc?team=T123&id=F314");
+        assert_eq!(signed_in[3]["link"], "slack://channel?team=T123&id=C321");
+        assert_eq!(signed_in[4]["link"], "slack://channel?team=T123&id=C321");
+        assert_eq!(signed_in[5]["link"], "slack://channel?team=T456&id=C678");
+        for decision in &signed_in[2..] {
+            assert_eq!(decision["place"]["app"]["id"], app);
+        }
+        // Acme's entry claims the identity of Other. Use only the consistent one.
+        let partial = route(
+            r#"{"workspaces":{
+            "T123":{"domain":"acme","id":"T456","name":"SECRET"},
+            "T456":{"domain":"other","id":"T456","name":"Other"}
+        }}"#,
+        );
+        assert_eq!(partial.len(), links.len());
+        for (decision, web) in partial[..5].iter().zip(links) {
+            assert_eq!(decision["place"]["type"], "browser");
+            assert_eq!(decision["link"], web);
+        }
+        assert_eq!(partial[5]["link"], "slack://channel?team=T456&id=C678");
+        assert_eq!(partial[5]["place"]["app"]["id"], app);
+        let signed_out = route(r#"{"workspaces":{}}"#);
+        assert_eq!(signed_out.len(), links.len());
+        for (decision, web) in signed_out.iter().zip(links) {
+            assert_eq!(decision["place"]["type"], "browser");
+            assert_eq!(decision["link"], web);
+        }
+    }
+}
+
 /// The path of a page, as the system writes it, and its link.
 const PAGE: (&str, &str) = if cfg!(windows) {
     (

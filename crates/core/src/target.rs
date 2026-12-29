@@ -537,11 +537,18 @@ pub enum Workspaces {
 }
 
 impl Workspaces {
-    pub fn all(&self) -> &[Workspace] {
+    /// For an app that handles workspaces, distinguish a known empty list
+    /// from a missing reader or a failure to load the list.
+    pub fn listed(&self) -> Result<&[Workspace], ProfilesUnknown> {
         match self {
-            Workspaces::Known(all) => all,
-            Workspaces::None | Workspaces::Unknown(_) => &[],
+            Workspaces::Known(all) => Ok(all),
+            Workspaces::Unknown(why) => Err(*why),
+            Workspaces::None => Err(ProfilesUnknown::Unreadable),
         }
+    }
+
+    pub fn all(&self) -> &[Workspace] {
+        self.listed().unwrap_or_default()
     }
 
     pub fn find(&self, id: &str) -> Option<&Workspace> {

@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::File;
 use std::io::{BufReader, ErrorKind, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(windows))]
+use std::path::PathBuf;
 
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use viareto_core::target::{ProfilesUnknown, Workspace, Workspaces};
@@ -20,23 +22,27 @@ const MOST: u64 = 64 << 20;
 
 /// The list of the edition that was used last. The app writes the file when
 /// somebody signs in or out.
+#[cfg(not(windows))]
 pub fn newest(folders: impl Iterator<Item = PathBuf>) -> Workspaces {
     let written = |folder: &PathBuf| {
         let about = folder.join("storage").join("root-state.json").metadata();
         about.and_then(|about| about.modified()).ok()
     };
     let last = folders.max_by_key(written);
-    last.map_or(Workspaces::None, |folder| read(&folder))
+    last.map_or(Workspaces::None, |folder| read(&folder, None))
 }
 
-/// Reads the list below a folder with the data of the app.
-fn read(folder: &Path) -> Workspaces {
+/// Only a missing file can mean migration from a previous installation.
+/// An empty list, denied access and a damaged file all belong to this one.
+pub fn read(folder: &Path, fallback: Option<&Path>) -> Workspaces {
     let file = match File::open(folder.join("storage").join("root-state.json")) {
         Ok(file) => file,
         Err(error) => {
             return match error.kind() {
-                // The app writes it when somebody signs in.
-                ErrorKind::NotFound => Workspaces::Known(Vec::new()),
+                ErrorKind::NotFound => fallback.map_or_else(
+                    || Workspaces::Known(Vec::new()),
+                    |previous| read(previous, None),
+                ),
                 ErrorKind::PermissionDenied => Workspaces::Unknown(ProfilesUnknown::NotPermitted),
                 _ => Workspaces::Unknown(ProfilesUnknown::Unreadable),
             };
@@ -46,32 +52,51 @@ fn read(folder: &Path) -> Workspaces {
     match state {
         Ok(State {
             workspaces: Some(found),
-        }) => Workspaces::Known(list(found)),
+        }) => list(found),
         // The text of the error can have a part of the file.
         _ => Workspaces::Unknown(ProfilesUnknown::Unreadable),
     }
 }
 
-fn list(found: BTreeMap<String, Entry>) -> Vec<Workspace> {
-    let mut all: Vec<Workspace> = found
-        .into_values()
-        .filter_map(|entry| {
-            let (id, domain) = (entry.id.0?, entry.domain.0?);
-            let is_known = is_workspace(&id) && is_domain(&domain);
-            is_known.then(|| Workspace {
-                name: entry.name.0.unwrap_or_else(|| domain.clone()),
-                id,
-                domain,
-            })
-        })
-        .collect();
+fn list(found: BTreeMap<String, Entry>) -> Workspaces {
+    let mut all = Vec::new();
+    let mut malformed = false;
+    for (key, entry) in found {
+        if entry.id.0.as_ref() != Some(&key) {
+            // The domain cannot safely be assigned to either identity.
+            malformed = true;
+            continue;
+        }
+        if key.starts_with('E') {
+            continue;
+        }
+        let Some(domain) = entry.domain.0.filter(|domain| is_domain(domain)) else {
+            malformed = true;
+            continue;
+        };
+        if !is_workspace(&key) {
+            malformed = true;
+            continue;
+        }
+        all.push(Workspace {
+            name: entry.name.0.unwrap_or_else(|| domain.clone()),
+            id: key,
+            domain,
+        });
+    }
+    // A changed format is not evidence that the user signed out. Keep
+    // using valid workspaces when just one entry is damaged.
+    if malformed && all.is_empty() {
+        return Workspaces::Unknown(ProfilesUnknown::Unreadable);
+    }
     all.sort_by_key(|workspace| (workspace.name.to_lowercase(), workspace.id.clone()));
-    all
+    Workspaces::Known(all)
 }
 
 /// An organization has an identity with an E. Its links have another host.
 fn is_workspace(id: &str) -> bool {
-    id.starts_with('T')
+    id.len() > 1
+        && id.starts_with('T')
         && id
             .bytes()
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
@@ -161,7 +186,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join("storage")).unwrap();
         fs::write(folder.path().join("storage/root-state.json"), content).unwrap();
-        read(folder.path())
+        read(folder.path(), None)
     }
 
     /// The form of the file, with made-up values. Everything that is not for
@@ -204,6 +229,45 @@ mod tests {
     }
 
     #[test]
+    fn contradictory_entries_cannot_assign_a_domain_to_another_workspace() {
+        let found = state(
+            r#"{"workspaces":{
+            "T1":{"domain":"acme","id":"T2","name":"SECRET-1"},
+            "T2":{"domain":"other","id":"T2","name":"Other"},
+            "T":{"domain":"broken","id":"T","name":"SECRET-2"}
+        }}"#,
+        );
+        assert_eq!(
+            found,
+            Workspaces::Known(vec![Workspace {
+                id: "T2".into(),
+                domain: "other".into(),
+                name: "Other".into(),
+            }])
+        );
+        assert!(!format!("{found:?}").contains("SECRET"));
+    }
+
+    #[test]
+    fn a_changed_workspace_entry_is_not_a_sign_out() {
+        for content in [
+            r#"{"workspaces":{"T1":{"domain":"acme","team_id":"T1","extra":"SECRET"}}}"#,
+            r#"{"workspaces":{"T1":{"domain":"acme","id":"T2"}}}"#,
+            r#"{"workspaces":{"T1":{"domain":true,"id":"T1"}}}"#,
+            r#"{"workspaces":{"T":{"domain":"acme","id":"T"}}}"#,
+        ] {
+            let found = state(content);
+            assert_eq!(found, Workspaces::Unknown(ProfilesUnknown::Unreadable));
+            assert!(!format!("{found:?}").contains("SECRET"));
+        }
+        // A recognized organization is not an ordinary workspace.
+        assert_eq!(
+            state(r#"{"workspaces":{"E1":{"id":"E1","domain":"acme"}}}"#),
+            Workspaces::Known(Vec::new()),
+        );
+    }
+
+    #[test]
     fn a_file_that_has_changed_is_unknown_and_none_is_empty() {
         let unreadable = Workspaces::Unknown(ProfilesUnknown::Unreadable);
         for content in [
@@ -221,7 +285,7 @@ mod tests {
         assert_eq!(state(r#"{"workspaces":{}}"#), Workspaces::Known(Vec::new()));
         // Nobody has signed in yet.
         let folder = tempfile::tempdir().unwrap();
-        assert_eq!(read(folder.path()), Workspaces::Known(Vec::new()));
+        assert_eq!(read(folder.path(), None), Workspaces::Known(Vec::new()));
     }
 
     #[cfg(unix)]
@@ -233,7 +297,7 @@ mod tests {
         fs::create_dir(&storage).unwrap();
         fs::write(storage.join("root-state.json"), STATE).unwrap();
         fs::set_permissions(&storage, fs::Permissions::from_mode(0o000)).unwrap();
-        let found = read(folder.path());
+        let found = read(folder.path(), None);
         fs::set_permissions(&storage, fs::Permissions::from_mode(0o700)).unwrap();
         // The administrator reads everything.
         let is_kept = found == Workspaces::Unknown(ProfilesUnknown::NotPermitted);

@@ -224,11 +224,20 @@ A link such as `https://acme.slack.com/archives/C0123` names the workspace, and 
 
 | Link of a workspace | In the app |
 | --- | --- |
+| `app.slack.com/client/T…`, optionally followed by a channel | The workspace or its channel |
 | `/archives/…` | The channel or the direct message |
 | `/archives/…/p…`, with `thread_ts` or without | The message in its channel or in its thread |
 | `/team/…` | The direct message with the person |
 | `/files/…` | The file |
 | `/docs/…` | The canvas |
+
+A client link contains the workspace identifier. If Viareto can read Slack’s list, the identifier must be on it. An empty list means the user has signed out of every workspace. When the list is unavailable, an explicit workspace identifier in a client link still works.
+
+For a link that names a domain, the list must identify one workspace for that domain. A canvas also names a workspace in its path. If these disagree, the built-in rule leaves the original web link for the next rule. Choosing one workspace on the Apps page cannot override this check.
+
+On Windows, Viareto looks up [the edition that handles Slack links](reference/platforms.md#the-workspaces-of-slack). Switching between installed editions can change the list. A newer file from another package does not take priority.
+
+When reading Slack's list, Viareto ignores an entry whose ID disagrees with the key that identifies it. A bad entry does not hide a different, valid workspace. If the list contains entries but none has a usable format, Diagnostics reports a read problem. An empty list still means there is no workspace.
 
 Slack documents the links for a channel, a person and a file. The ones for a message, a thread and a canvas are not documented. The app opens the channel when it does not understand the rest.
 

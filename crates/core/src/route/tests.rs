@@ -1377,6 +1377,56 @@ fn a_link_of_a_workspace_opens_in_the_app_that_is_signed_in_there() {
 }
 
 #[test]
+fn the_client_link_needs_a_workspace_in_the_known_list() {
+    let bench = with_slack();
+    let stranger = "https://app.slack.com/client/T404/C07345NC8?view=1#last";
+    let home = "https://app.slack.com/client/T404";
+    let acme = "https://app.slack.com/client/T06AGC46Q/C07345NC8";
+    for address in [stranger, home, acme] {
+        bench.route(&click(&[address]));
+    }
+    bench.system.apps.borrow_mut()[0].workspaces = Workspaces::Known(Vec::new());
+    bench.route(&click(&[acme]));
+    assert_eq!(
+        bench.system.opened(),
+        [
+            opened("Firefox", &[stranger]),
+            opened("Firefox", &[home]),
+            opened("Slack", &[IN_THE_APP]),
+            opened("Firefox", &[acme]),
+        ]
+    );
+}
+
+#[test]
+fn the_canvas_address_cannot_switch_workspaces() {
+    let mut bench = with_slack();
+    let web = "https://acme.slack.com/docs/T01OTHER/F08CANVAS1";
+    let other = Target::workspace("slack", "T01OTHER");
+    bench.route(&click(&[web]));
+    bench
+        .settings
+        .apps
+        .insert("slack".to_owned(), Use::Target(other));
+    bench.route(&click(&[web]));
+    assert_eq!(
+        bench.system.opened(),
+        [opened("Firefox", &[web]), opened("Firefox", &[web])]
+    );
+
+    bench.settings.apps.clear();
+    bench.rule(
+        "One workspace",
+        "slack.com",
+        Target::workspace("slack", "T01OTHER"),
+    );
+    let report = bench.route(&click(&[web]));
+    assert_eq!(bench.system.opened().len(), 3);
+    assert_eq!(bench.system.opened()[2], opened("Firefox", &[web]));
+    assert!(report.notices[0].contains("the link is not of this workspace"));
+}
+
+#[test]
 fn a_workspace_is_a_destination_for_its_own_links() {
     let mut bench = with_slack();
     let elsewhere = "https://other.slack.com/archives/C07345NC8";

@@ -38,10 +38,12 @@ mod app;
 #[path = "../src/work.rs"]
 mod work;
 
-fn translated() -> [(&'static str, viareto_ui_model::Frame); 6] {
+fn translated() -> [(&'static str, viareto_ui_model::Frame); 10] {
     let platform = viareto_system::host().expect("a desktop");
     let (automatic, english) = app::tests::translated_windows(platform, "en");
     let (settings, russian) = app::tests::translated_windows(platform, "ru");
+    let (apps, diagnostics) = app::tests::slack_pages(platform, "en");
+    let (apps_ru, diagnostics_ru) = app::tests::slack_pages(platform, "ru");
     [
         ("rule-en", english),
         ("rule-ru", russian),
@@ -52,6 +54,10 @@ fn translated() -> [(&'static str, viareto_ui_model::Frame); 6] {
             app::tests::layout::sample(automatic.clone(), false),
         ),
         ("general-rtl", app::tests::layout::sample(automatic, true)),
+        ("slack-apps-en", apps),
+        ("slack-apps-ru", apps_ru),
+        ("slack-diagnostics-en", diagnostics),
+        ("slack-diagnostics-ru", diagnostics_ru),
     ]
 }
 

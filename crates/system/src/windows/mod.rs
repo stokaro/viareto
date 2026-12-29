@@ -8,6 +8,7 @@ mod focus;
 mod login;
 mod policies;
 mod registration;
+mod slack;
 mod source;
 
 use std::os::windows::process::CommandExt as _;
@@ -37,7 +38,6 @@ use crate::profiles::DataFolder;
 use crate::programs::{self, Program};
 use crate::registered::{self, Registered, Tree};
 use crate::web_app::Shortcut;
-use crate::workspaces;
 
 /// How long a program that fails at once is waited for. A browser that starts
 /// or hands the link to a running one is not held up by this.
@@ -353,6 +353,17 @@ impl Catalog for System {
 fn app_of(scheme: &str) -> Option<App> {
     let class = ffi::class_for(scheme)?;
     let path = ffi::program_for(scheme).unwrap_or_default();
+    let workspaces = if scheme == "slack" {
+        let folder = |name| std::env::var_os(name).map(PathBuf::from);
+        slack::listed(
+            ffi::app_id_for(scheme).as_deref(),
+            &path,
+            folder("APPDATA").as_deref(),
+            folder("LOCALAPPDATA").as_deref(),
+        )
+    } else {
+        Workspaces::None
+    };
     Some(App {
         id: AppId::new(format!("{scheme}:")),
         name: ffi::app_name_for(scheme)
@@ -360,29 +371,8 @@ fn app_of(scheme: &str) -> Option<App> {
             .unwrap_or(class),
         path,
         is_web_app: false,
-        workspaces: match scheme {
-            "slack" => slack(),
-            _ => Workspaces::None,
-        },
+        workspaces,
     })
-}
-
-/// The workspaces of Slack. The installer puts the data into the roaming part
-/// of the account, and Windows keeps it apart for the edition of the store and
-/// for the package that administrators install.
-fn slack() -> Workspaces {
-    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let packages = folder("LOCALAPPDATA").and_then(|local| {
-        let packages = std::fs::read_dir(local.join("Packages")).ok()?;
-        Some(packages.filter_map(Result::ok).map(|entry| entry.path()))
-    });
-    let own = packages.into_iter().flatten().filter(|package| {
-        let name = package.file_name().unwrap_or_default().to_string_lossy();
-        name.to_lowercase().contains("slack")
-    });
-    let own = own.map(|package| package.join("LocalCache").join("Roaming"));
-    let all = folder("APPDATA").into_iter().chain(own);
-    workspaces::newest(all.map(|base| base.join("Slack")))
 }
 
 /// An app that takes only links with a scheme of its own is registered

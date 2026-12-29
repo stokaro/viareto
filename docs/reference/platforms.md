@@ -472,17 +472,22 @@ Looked at and left out:
 
 The app writes the workspaces that it is signed in to into `storage/root-state.json` in its data folder. The object `workspaces` has an entry for each, with `id`, `domain` and `name` among others. The folder also has the session of the user, and Viareto opens no other file there.
 
+On December 29, 2026, both entries in the [public example](https://github.com/Browsers-software/browsers/blob/b9264c7f9fbd293a71b2d760d3e7d6dbff7f56b8/src/slack_profiles_parser.rs#L144) had the workspace ID as the key and the same value inside the entry. Viareto requires the two to match before using the domain. Synthetic state files tested on Linux are evidence for Viareto's behavior only. A future Slack release may change this private file format.
+
 | Edition | Data folder |
 | --- | --- |
 | macOS, from slack.com | `~/Library/Application Support/Slack` |
 | macOS, from the App Store | `~/Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack` |
 | Windows, the installer for one user | `%APPDATA%\Slack` |
+| Windows, the [deployment MSIX](https://slack.com/help/articles/212475728-Deploy-Slack-for-Windows) | `%LOCALAPPDATA%\Packages\com.tinyspeck.slackdesktop_8yrtsj140pw4g\LocalCache\Roaming\Slack` |
 | Windows, from the Microsoft Store | `%LOCALAPPDATA%\Packages\91750D7E.Slack_8she8kybcnzg4\LocalCache\Roaming\Slack` |
 | Linux, the package for Debian or Fedora | `~/.config/Slack` |
 | Linux, from Snap | `~/snap/slack/current/.config/Slack` |
 | Linux, from Flathub | `~/.var/app/com.slack.Slack/config/Slack` |
 
-Slack 4.53 made these folders on 26 December 2026 on macOS 26, Windows Server 2025, Windows 11 and Ubuntu 24.04, without an account. The program names the file in its own code, and writes it only after somebody has signed in. The folder of the App Store comes from [Browsers](https://github.com/Browsers-software/browsers/blob/b9264c7f9fbd293a71b2d760d3e7d6dbff7f56b8/src/slack_profiles_parser.rs) and was not tried. macOS asks the user before one program looks into the container of another, and a click on a link is no moment for that question. So Viareto looks there only when it has Full Disk Access. The package that administrators install on Windows has another name with "Slack" in it, and Viareto looks into those too.
+On December 26, 2026, Slack 4.53 made the folders in this table except for the Mac App Store and the deployment MSIX. The tests used macOS 26, Windows Server 2025, Windows 11 and Ubuntu 24.04 without an account. Slack names the file in its own code and writes it after sign-in. [Slack's instructions](https://slack.com/help/articles/360048367814-Update-the-Slack-desktop-app) also identify the Mac App Store container and the Microsoft Store package. macOS may ask permission to open another app's container. Viareto tries the Mac App Store folder only with Full Disk Access. The sandboxed development build does not read either folder.
+
+Windows 10 and later can report the [app ID of the handler](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/ne-shlwapi-assocstr) for `slack:`. A packaged app's ID starts with [the package family](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/package-identity-overview) and an exclamation point. Viareto uses only the corresponding folder above, without enumerating packages. Slack documents [a migration exception](https://slack.com/help/articles/212475728-Deploy-Slack-for-Windows) for the deployment MSIX. If its file is missing, Windows may still keep the data under `%APPDATA%`. A signed-out, damaged or inaccessible list never triggers that fallback. On December 29, 2026, a disposable Windows Server Core 2022 container (10.0.20348) used a test handler, three synthetic app IDs and separate lists for the classic installer, Store, deployment MSIX and an unrelated package. Windows returned the configured IDs. All 24 offline routes used the expected link, including the cases with missing, locked and malformed files. The trial did not install those Slack editions or sign in.
 
 `message` and `thread_ts` in a link of Slack are not documented. Browsers uses them, and so do [other](https://github.com/vacuumlabs/report-bot/blob/master/client/src/routes.js) [programs](https://github.com/langchain-ai/open-swe/blob/main/openswe/threads/summary.py). The desktop program passes every parameter on to its page. It uses `slack://doc?team=…&id=…` for its own canvases. Nobody has yet tried these three with an account.
 
