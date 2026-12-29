@@ -31,6 +31,7 @@ final class Picture: NSObject, NSApplicationDelegate {
     var taken = false
     var required = [String]()
     var lastReport = ""
+    var before = Set<Int>()
 
     init(file: String) {
         self.file = file
@@ -87,6 +88,7 @@ final class Picture: NSObject, NSApplicationDelegate {
                 timeInterval: 0.5, target: self, selector: #selector(save), userInfo: nil, repeats: false)
             RunLoop.main.add(timer, forMode: .common)
             RunLoop.main.add(timer, forMode: .eventTracking)
+            before = Set(ownWindows().map(\.windowNumber))
             let y = NSScreen.main!.frame.maxY - 90
             menu.popUp(positioning: nil, at: NSPoint(x: 180, y: y), in: nil)
             timer.invalidate()
@@ -107,31 +109,44 @@ final class Picture: NSObject, NSApplicationDelegate {
         }
     }
 
+    // With no options AppKit lists only the calling application's visible
+    // windows. An open menu can be absent from orderedWindows.
+    func ownWindows() -> [NSWindow] {
+        let numbers = NSWindow.windowNumbers(options: []) ?? []
+        return numbers.compactMap { NSApp.window(withWindowNumber: $0.intValue) }
+    }
+
     // No menu command is selected and no event is sent to another program.
     @objc func save() {
         defer { menu.cancelTracking() }
         let visible = menu.items.filter { !$0.isHidden && $0.isEnabled }.map(\.title)
         let app = NSApplication.shared
-        let accepts = app.validRequestor(forSendType: .string, returnType: nil) != nil
+        let opened = ownWindows().filter {
+            !before.contains($0.windowNumber) && $0 !== window
+        }
         let report = "Services offered \(visible) for \(required). Active \(app.isActive), "
             + "menu attached \(app.servicesMenu === menu), selection \(text.selectedRange().length), "
-            + "accepts text \(accepts), items \(menu.numberOfItems).\n"
+            + "new frames \(opened.map(\.frame)), menu size \(menu.size).\n"
         if lastReport != report {
             lastReport = report
             FileHandle.standardError.write(Data(report.utf8))
         }
         guard text.selectedRange().length > 0, required.count == 2,
               required.allSatisfy(visible.contains) else { return }
-        let size = menu.size
-        let height = min(Int(NSScreen.main!.frame.height) - 74, Int(size.height.rounded(.up)) + 40)
-        let width = Int(size.width.rounded(.up)) + 40
-        let capture = Process()
-        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-R", "164,74,\(width),\(height)", file]
+        // Cache the actual menu view. A rectangular screen capture would
+        // include other applications and require Screen Recording access.
+        let screen = NSScreen.main!.frame
+        let inside = NSPoint(x: 220, y: screen.maxY - 130)
+        guard let popup = opened.first(where: { $0.frame.contains(inside) }),
+              let view = popup.contentView,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
+        guard image.pixelsWide > 100, image.pixelsHigh > 100,
+              let data = image.representation(using: .png, properties: [:]) else { return }
         do {
-            try capture.run()
-            capture.waitUntilExit()
-            taken = capture.terminationStatus == 0
+            try data.write(to: URL(fileURLWithPath: file))
+            taken = true
         } catch {
             print(error)
         }

@@ -63,7 +63,8 @@ if [[ -n $pictures ]]; then
     # Launch Services. Ask it to scan both languages before opening a menu.
     agent=/System/Library/CoreServices/pbs
     if [[ -x $agent ]]; then
-        "$agent" -update en ru
+        "$agent" -update
+        "$agent" en ru
         "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
     fi
     # Launch Services brings the client to the foreground. An executable
@@ -80,11 +81,13 @@ if [[ -n $pictures ]]; then
             "$installed" "$1" "$file" -NSDebugServices com.stokaro.viareto -AppleLanguages "$2"
         if [[ ! -s $file ]] || ! grep -Fxq "$file" "$log.out"; then
             cat "$log.out" "$log.err" >&2
-            exit 1
+            failed=1
         fi
     }
+    failed=0
     for look in light dark; do
         show en '("en")'
         show ru '("ru-RU", "en")'
     done
+    exit "$failed"
 fi
