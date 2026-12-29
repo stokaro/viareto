@@ -7,16 +7,21 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows'
     throw 'The packaged share test needs a disposable Windows 11 runner.'
 }
 
-# Share windows can have an empty title. Find the test label only inside a
-# Windows share host, then use its action. Never send input to the desktop.
-function Invoke-TestTarget {
+# Windows 11 can put the share surface under Explorer or the sending
+# window. Require one invokable entry for this exact development package.
+# Never send desktop clicks or keys and never pick a neighboring entry.
+function Test-TargetName([string]$title) {
+    $text = ($title -replace '\s+', ' ').Trim()
+    return $text -cin @('Viareto (development)', 'Share with Viareto (development)',
+        'Share using Viareto (development)')
+}
+
+function Invoke-TestTarget([int]$senderId) {
     $root = [Windows.Automation.AutomationElement]::RootElement
     $any = [Windows.Automation.Condition]::TrueCondition
-    $label = 'Viareto (development)'
-    $target = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::NameProperty, $label)
+    $invoke = [Windows.Automation.InvokePattern]::Pattern
     $hosts = @('ShareHost', 'SharePicker', 'ShareExperienceHost', 'ShellExperienceHost',
-        'ShellHost', 'ApplicationFrameHost')
+        'ShellHost', 'ApplicationFrameHost', 'explorer')
     $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
     $seen = @{}
     $end = (Get-Date).AddSeconds(25)
@@ -24,24 +29,31 @@ function Invoke-TestTarget {
         $buttons = @{}
         foreach ($window in $root.FindAll([Windows.Automation.TreeScope]::Children, $any)) {
             try {
-                $hostProcess = Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue
+                $id = $window.Current.ProcessId
+                $hostProcess = Get-Process -Id $id -ErrorAction SilentlyContinue
                 if (!$hostProcess) { continue }
-                if (!$window.Current.IsOffscreen) { $seen[$hostProcess.ProcessName] = $true }
-                if ($hostProcess.ProcessName -notin $hosts) { continue }
-                $entries = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $target)
+                $hostName = $hostProcess.ProcessName
+                if ($id -ne $senderId -and $hostName -notin $hosts) { continue }
+                $entries = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $any)
                 foreach ($entry in $entries) {
-                    # Some XAML lists expose the name on the text inside an
-                    # unnamed button. Stop at any other name or a window.
+                    $name = $entry.Current.Name
+                    if ($name -like '*Viareto*' -or $name -like 'Share*') {
+                        $role = $entry.Current.ControlType.ProgrammaticName
+                        $seen["$hostName/$role"] = $true
+                    }
+                    if (!(Test-TargetName $name)) { continue }
+                    # The label can be inside an unnamed XAML control.
+                    # Never walk past another label or the window.
                     $item = $entry
                     for ($level = 0; $item -and $level -lt 4; $level++) {
                         $control = $item.Current
-                        if ($control.Name -and $control.Name -cne $label) { break }
-                        $seen[$control.ControlType.ProgrammaticName] = $true
+                        if ($control.Name -and !(Test-TargetName $control.Name)) { break }
                         if ($control.ControlType -eq [Windows.Automation.ControlType]::Window) { break }
-                        if ($control.ControlType -in [Windows.Automation.ControlType]::Button,
-                            [Windows.Automation.ControlType]::ListItem) {
+                        $seen["target/$hostName/$($control.ControlType.ProgrammaticName)"] = $true
+                        $action = $null
+                        if ($item.TryGetCurrentPattern($invoke, [ref]$action)) {
                             if (!$control.IsOffscreen -and $control.IsEnabled) {
-                                $buttons[($item.GetRuntimeId() -join '.')] = $item
+                                $buttons[($item.GetRuntimeId() -join '.')] = $action
                             }
                             break
                         }
@@ -54,9 +66,9 @@ function Invoke-TestTarget {
         }
         if ($buttons.Count -gt 1) { throw 'Ambiguous test share target.' }
         if ($buttons.Count -eq 1) {
-            $button = @($buttons.Values)[0]
-            $activate = $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+            $activate = @($buttons.Values)[0]
             $activate.Invoke()
+            Write-Output "Invoked the development target. Observed $($seen.Keys -join ', ')."
             return
         }
         Start-Sleep -Milliseconds 300
@@ -69,7 +81,7 @@ function Send-TestBatch([string]$mode, [string[]]$expected) {
     $source = Start-Process $sender -ArgumentList "share-to-package $mode ""$done""" -PassThru
     try {
         [void]$source.Handle
-        Invoke-TestTarget
+        Invoke-TestTarget $source.Id
         $end = (Get-Date).AddSeconds(20)
         do {
             Start-Sleep -Milliseconds 300
