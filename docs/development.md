@@ -77,6 +77,8 @@ open -a target/bundle/Viareto.app --env VIARETO_DATA_DIR=/tmp/viareto-trial http
 
 The first command signs the bundle for this machine only. The second one starts it with settings of its own and sends it a link, without a change of the default browser. Without `--env` it uses your real settings. A bundle that ran is known to the system and appears among the browsers in System Settings; `lsregister -u` with its path takes it out.
 
+The launch and CLI tests that [register a temporary application](../shared/macos/registered.rs) need a path that Launch Services lists. Keep either Cargo's build directory or a writable checkout outside the system temporary directory. If Cargo's scratch directory is temporary, the tests use a fresh directory under the checkout's `target` and remove it afterward. If both locations are temporary, choose a build directory outside them. The CLI opening test still needs a disposable screen.
+
 `cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker and of the icons in the menu, `--test shell -- time` measures the picker.
 
 `cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing. With `VIARETO_TEST_CONTRAST` set, the pictures show what somebody gets who has asked the system for more contrast.

@@ -68,6 +68,10 @@ const BEHIND: OpenOptions = OpenOptions {
 };
 
 #[cfg(target_os = "macos")]
+#[path = "../../../shared/macos/registered.rs"]
+mod registered;
+
+#[cfg(target_os = "macos")]
 mod on {
     use super::*;
     use std::process::{Command, Stdio};
@@ -244,8 +248,7 @@ mod on {
         if !has_windows() {
             return;
         }
-        // macOS starts an app from a temporary folder but does not list it.
-        let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let folder = registered::folder().unwrap();
         let log = folder.path().join("log");
         let app_log = folder.path().join("app.log");
         let number = std::process::id();
@@ -266,7 +269,9 @@ mod on {
         for bundle in [&starts, &page] {
             run(Command::new(REGISTER).arg("-f").arg(&bundle.0));
         }
-        let app = System::default().app(&id.as_str().into()).unwrap();
+        let app = System::default()
+            .app(&id.as_str().into())
+            .expect("Launch Services lists the registered web app");
         assert!(app.is_web_app);
         let place = Place::app(app);
         let sent = links(&AWKWARD[..2]);
