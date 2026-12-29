@@ -9,13 +9,8 @@ fi
 
 unset VIARETO_DATA_DIR
 app=$1
-program=$app/Contents/MacOS/viareto
-"$program" --version | grep -F 'Viareto '
-# The application must actually have acquired its own container.
-home="$HOME/Library/Containers/com.stokaro.viareto/Data"
-[[ -d $home ]] || { echo "No App Sandbox container" >&2; exit 1; }
-
-# Put the test browser where an application in the sandbox can see its bundle.
+# Register just the installed copy. Launching the executable in the build
+# directory can also register that copy and its embedded Share extension.
 work=$(mktemp -d "/Applications/ViaretoSandbox.XXXXXX")
 data=
 probe_folder=
@@ -39,6 +34,15 @@ cleanup() {
     rm -rf "$work"
 }
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+ditto "$app" "$installed"
+codesign --verify --deep --strict "$installed"
+"$register" -f "$installed"
+program=$installed/Contents/MacOS/viareto
+"$program" --version | grep -F 'Viareto '
+# The application must actually have acquired its own container.
+home="$HOME/Library/Containers/com.stokaro.viareto/Data"
+[[ -d $home ]] || { echo "No App Sandbox container" >&2; exit 1; }
+
 # Use the actual default path. Never take over an existing set of data.
 support="$home/Library/Application Support"
 mkdir -p "$support"
@@ -107,11 +111,8 @@ sleep 1
 diff -u "$work/expected" "$work/links"
 echo "The sandboxed application opened both links once and reported the unavailable profile."
 
-# Install a fresh copy. A direct open starts this bundle once before it
-# receives a share request. Do not select a different default browser.
-ditto "$app" "$installed"
-codesign --verify --deep --strict "$installed"
-"$register" -f "$installed"
+# Open the installed bundle before the first share request without changing
+# the default browser.
 before=https://plain.example/before
 printf '%s\n' "$before" >>"$work/expected"
 open -gj -a "$installed" "$before"
@@ -121,7 +122,10 @@ pluginkit -e use -i com.stokaro.viareto.share
 
 xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx14.0" -warnings-as-errors \
     xtask/src/check-sandbox-share.swift -o "$work/share-check"
-"$work/share-check" "$work"
+if ! "$work/share-check" "$work"; then
+    pluginkit -mAvvv -i com.stokaro.viareto.share >&2 || true
+    exit 1
+fi
 
 # Require the share rule for all three addresses, including the query and
 # fragment of the first one. A duplicate in either browser fails the test.

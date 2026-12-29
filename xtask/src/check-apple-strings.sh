@@ -14,7 +14,25 @@ installed=
 client=
 agent=/System/Library/CoreServices/pbs
 changed=
+original=
+# AppKit prepares the menu's material and text separately. Overriding the
+# window after the menu opens can change the material alone. Use the actual
+# session setting on the disposable Mac, before starting the test editor.
+appearance() {
+    local command
+    case $1 in
+        read) command="get dark mode" ;;
+        true|false) command="set dark mode to $1" ;;
+        *) return 1 ;;
+    esac
+    osascript -e 'with timeout of 8 seconds' \
+        -e "tell application \"System Events\" to tell appearance preferences to $command" \
+        -e 'end timeout'
+}
 clean() {
+    if [[ -n $original ]]; then
+        appearance "$original" >/dev/null || echo "Could not restore the appearance" >&2
+    fi
     if [[ -n $changed ]]; then
         if [[ -s $work/languages ]]; then
             defaults write -g AppleLanguages "$(cat "$work/languages")"
@@ -73,6 +91,9 @@ if [[ -n $pictures ]]; then
     # This branch runs only on the disposable macOS runner. Restore that
     # runner's original language list on every exit.
     defaults read -g AppleLanguages >"$work/languages" 2>/dev/null || : >"$work/languages"
+    state=$(appearance read)
+    [[ $state = true || $state = false ]] || exit 1
+    original=$state
     # Launch Services brings the client to the foreground. An executable
     # run from the CI shell may never get a key window or a first responder.
     pictures=$(cd "$pictures" && pwd -P)
@@ -103,6 +124,10 @@ if [[ -n $pictures ]]; then
             "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
         fi
         for look in light dark; do
+            dark=false
+            if [[ $look = dark ]]; then dark=true; fi
+            appearance "$dark" >/dev/null
+            [[ $(appearance read) = "$dark" ]]
             show "$language" "(\"$language\")"
         done
     done

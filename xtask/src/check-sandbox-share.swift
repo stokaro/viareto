@@ -3,7 +3,7 @@
 import AppKit
 
 enum Failure: Error {
-    case wrongApplication, couldNotQuit, missing(String)
+    case wrongApplication([String]), couldNotQuit, changedInstance(pid_t, pid_t), missing(String)
 }
 
 @MainActor
@@ -28,14 +28,19 @@ struct Trial {
             withBundleIdentifier: "com.stokaro.viareto").filter { !$0.isTerminated }
         guard let app = running.first else { return nil }
         guard running.count == 1, app.bundleURL?.resolvingSymlinksInPath().path == installed.path
-        else { throw Failure.wrongApplication }
+        else {
+            throw Failure.wrongApplication(running.map {
+                "\($0.processIdentifier): \($0.bundleURL?.path ?? "no bundle")"
+            })
+        }
         return app
     }
 
     func stop(_ app: NSRunningApplication) throws {
         guard app.terminate() else { throw Failure.couldNotQuit }
-        try waitFor("the test application to quit") {
-            try instance() == nil ? () : nil
+        try waitFor("the test application to quit") { () -> Void? in
+            guard app.isTerminated else { return nil }
+            return try instance() == nil ? () : nil
         }
     }
 
@@ -73,7 +78,9 @@ struct Trial {
         let cold = try share(["https://one.example/share?x=1&n=2#last"], expecting: 1)
         print("The Share extension launched the sandboxed application.")
         let warm = try share(["https://two.example/share", "https://three.example/share"], expecting: 3)
-        guard warm.processIdentifier == cold.processIdentifier else { throw Failure.wrongApplication }
+        guard warm.processIdentifier == cold.processIdentifier, !cold.isTerminated else {
+            throw Failure.changedInstance(cold.processIdentifier, warm.processIdentifier)
+        }
         try stop(warm)
         print("The same application received the next two links.")
     }
@@ -81,7 +88,16 @@ struct Trial {
 
 @main
 struct Check {
-    @MainActor static func main() throws {
+    @MainActor static func main() {
+        do {
+            try check()
+        } catch {
+            FileHandle.standardError.write(Data("Sandbox Share test failed: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    @MainActor static func check() throws {
         let env = ProcessInfo.processInfo.environment
         guard env["RUNNER_ENVIRONMENT"] == "github-hosted",
               env["RUNNER_OS"] == "macOS", env["VIARETO_TEST_SCREEN"] == "1",
@@ -93,7 +109,7 @@ struct Check {
             .resolvingSymlinksInPath()
         guard work.path.hasPrefix("/Applications/ViaretoSandbox."),
               work.deletingLastPathComponent().path == "/Applications" else {
-            throw Failure.wrongApplication
+            throw Failure.wrongApplication([work.path])
         }
         try Trial(
             installed: work.appendingPathComponent("Viareto.app", isDirectory: true),

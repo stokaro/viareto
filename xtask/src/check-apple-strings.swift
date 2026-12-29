@@ -21,6 +21,38 @@ func check(_ bundle: Bundle, _ table: String, _ language: String) throws -> [Str
     return pairs
 }
 
+// Check the pixels as well as the requested appearance. Sample the margin
+// for the material, then look for contrasting text in the label column.
+// This excludes the icons and keyboard shortcuts. A dark background alone
+// can hide black labels, even on a menu that reports the dark appearance.
+func legible(_ image: NSBitmapImageRep, dark: Bool) -> Bool {
+    let width = image.pixelsWide
+    let height = image.pixelsHigh
+    guard width >= 160, height >= 100 else { return false }
+    func green(_ x: Int, _ y: Int) -> CGFloat? {
+        guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+              color.alphaComponent > 0.5 else { return nil }
+        return color.greenComponent
+    }
+    let samples = (1...9).compactMap { green(width - 6, $0 * height / 10) }.sorted()
+    guard !samples.isEmpty else { return false }
+    let background = samples[samples.count / 2]
+    var rows = 0
+    for y in stride(from: height / 20, to: height / 2, by: 2) {
+        var ink = 0
+        for x in stride(from: width / 5, to: width / 2, by: 2) {
+            guard let value = green(x, y) else { continue }
+            let contrast = dark ? value - background : background - value
+            if contrast > 0.45 { ink += 1 }
+        }
+        if ink >= 4 { rows += 1 }
+    }
+    if (background < 0.5) == dark, rows >= 12 { return true }
+    let message = "Expected dark \(dark), got background \(background), \(rows) text rows.\n"
+    FileHandle.standardError.write(Data(message.utf8))
+    return false
+}
+
 @MainActor
 final class Picture: NSObject, NSApplicationDelegate {
     var window: NSWindow!
@@ -43,7 +75,6 @@ final class Picture: NSObject, NSApplicationDelegate {
     func take(titles: [String]) {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let bar = NSMenu()
         let application = NSMenu()
         let root = NSMenuItem()
@@ -67,7 +98,6 @@ final class Picture: NSObject, NSApplicationDelegate {
             styleMask: [.titled], backing: .buffered, defer: false)
         text = NSTextView(frame: window.contentView!.bounds)
         text.string = "https://links.example/one"
-        window.appearance = app.appearance
         window.contentView = text
         window.initialFirstResponder = text
         window.center()
@@ -83,19 +113,14 @@ final class Picture: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared
         if app.isActive && window.isKeyWindow && window.makeFirstResponder(text) {
             text.selectAll(nil)
-            // A standalone menu can inherit the system's appearance even
-            // when the application uses the other one.
-            menu.appearance = app.appearance
             menu.update()
             // AppKit builds the entries when the menu opens. Inspect them
             // before canceling the menu, while the selection is in effect.
-            let appearance = duringTracking(0.15, #selector(matchWindow))
             let camera = duringTracking(0.75, #selector(save))
             before = Set(ownWindows().map(\.windowNumber))
             let y = NSScreen.main!.frame.maxY - 90
             let location = window.convertPoint(fromScreen: NSPoint(x: 180, y: y))
             menu.popUp(positioning: nil, at: text.convert(location, from: nil), in: text)
-            appearance.invalidate()
             camera.invalidate()
         } else {
             window.makeKeyAndOrderFront(nil)
@@ -138,16 +163,6 @@ final class Picture: NSObject, NSApplicationDelegate {
         return opened.first { $0.frame.contains(inside) }
     }
 
-    // On macOS 26 AppKit may give the pop-up a separate light window even
-    // with a dark menu and a dark editor. Once the client owns the window,
-    // ask AppKit to use the editor's appearance and let it draw another frame.
-    @objc func matchWindow() {
-        guard let popup = menuWindow else { return }
-        popup.appearanceSource = window
-        popup.appearance = window.appearance
-        popup.contentView?.appearance = window.appearance
-    }
-
     // No menu command is selected and no event is sent to another program.
     @objc func save() {
         defer { menu.cancelTracking() }
@@ -172,22 +187,7 @@ final class Picture: NSObject, NSApplicationDelegate {
                 [.boundsIgnoreFraming, .bestResolution])
         else { return }
         let image = NSBitmapImageRep(cgImage: frame)
-        // Sample the material away from the rounded corners. A dark file
-        // must contain a dark menu, even when the runner uses light mode.
-        let samples = (1...9).compactMap { i in
-            image.colorAt(x: frame.width - 6, y: i * frame.height / 10)?
-                .usingColorSpace(.sRGB)
-        }.filter { $0.alphaComponent > 0 }.map { $0.greenComponent }.sorted()
-        guard !samples.isEmpty else { return }
-        let background = samples[samples.count / 2]
-        guard (background < 0.5) == dark else {
-            let mismatch = "Expected dark \(dark), got menu background \(background). "
-                + "Application \(app.effectiveAppearance.name.rawValue), "
-                + "menu \(menu.effectiveAppearance.name.rawValue), "
-                + "window \(popup.effectiveAppearance.name.rawValue).\n"
-            FileHandle.standardError.write(Data(mismatch.utf8))
-            return
-        }
+        guard legible(image, dark: dark) else { return }
         guard let data = image.representation(using: .png, properties: [:]) else { return }
         do {
             try data.write(to: URL(fileURLWithPath: file))

@@ -22,7 +22,7 @@ Beside the pictures is a list for each system, such as `linux-kde.json`: the ver
 
 The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [translation](translation), `apps/viareto/tests/windows.rs` draws the application's settings and rule editor with the same in-memory settings on every platform. `general-en` follows the system language of the test. `general-ru` shows the same settings after choosing Russian. The [layout examples](../docs/translation.md#check-the-layout) show longer text in `general-long` and Arabic labels in `general-rtl`. The names are made up. Never commit a picture with somebody's links, rules or profiles.
 
-The `macos-services` pictures in [translation](translation) show the Services menu that AppKit builds for selected text in a test editor. Viareto supplies the two link commands. The other services and their order depend on the machine. Only the disposable macOS runner registers the test application and switches the language for these pictures.
+The `macos-services` pictures in [translation](translation) show the Services menu that AppKit builds for selected text in a test editor. Viareto supplies the two link commands. The other services and their order depend on the machine. Only the disposable macOS runner registers the test application and switches the language and appearance for these pictures. It restores both on exit. The test checks the menu background and the contrast of its labels.
 
 In the [Slack examples](translation), `slack-apps` shows two test workspaces. In `slack-diagnostics`, Viareto cannot read the list. The pictures show both languages and both appearances on macOS, Windows, GNOME and the Qt shell on Plasma. The test uses no account.
 
