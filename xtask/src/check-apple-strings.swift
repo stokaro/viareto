@@ -70,7 +70,7 @@ final class Picture: NSObject, NSApplicationDelegate {
         window.initialFirstResponder = text
         window.center()
         window.makeKeyAndOrderFront(nil)
-        app.activate()
+        if #available(macOS 14, *) { app.activate() }
         deadline = Date(timeIntervalSinceNow: 15)
         perform(#selector(show), with: nil, afterDelay: 0.25)
     }
@@ -94,7 +94,7 @@ final class Picture: NSObject, NSApplicationDelegate {
             timer.invalidate()
         } else {
             window.makeKeyAndOrderFront(nil)
-            app.activate()
+            if #available(macOS 14, *) { app.activate() }
         }
         if taken {
             print(file)
@@ -133,16 +133,21 @@ final class Picture: NSObject, NSApplicationDelegate {
         }
         guard text.selectedRange().length > 0, required.count == 2,
               required.allSatisfy(visible.contains) else { return }
-        // Cache the actual menu view. A rectangular screen capture would
-        // include other applications and require Screen Recording access.
-        let screen = NSScreen.main!.frame
-        let inside = NSPoint(x: 220, y: screen.maxY - 130)
+        // Like the window tests in platform-macos, photograph the window
+        // owned by this process. AppKit's cached view misses system text and
+        // the material behind the menu. Never read a screen rectangle.
+        let inside = NSPoint(x: 220, y: NSScreen.main!.frame.maxY - 130)
         guard let popup = opened.first(where: { $0.frame.contains(inside) }),
-              let view = popup.contentView,
-              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+              popup.windowNumber > 0,
+              let frame = CGWindowListCreateImage(
+                .null, .optionIncludingWindow, CGWindowID(popup.windowNumber),
+                [.boundsIgnoreFraming, .bestResolution])
         else { return }
-        view.cacheDisplay(in: view.bounds, to: image)
-        guard image.pixelsWide > 100, image.pixelsHigh > 100,
+        let image = NSBitmapImageRep(cgImage: frame)
+        let pixels = [1, 2, 3].compactMap { i in
+            image.colorAt(x: i * frame.width / 4, y: frame.height / 2)
+        }
+        guard pixels.contains(where: { $0.alphaComponent > 0 }),
               let data = image.representation(using: .png, properties: [:]) else { return }
         do {
             try data.write(to: URL(fileURLWithPath: file))

@@ -12,7 +12,16 @@ plist=$host/Info.plist
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 installed=
 client=
+agent=/System/Library/CoreServices/pbs
+changed=
 clean() {
+    if [[ -n $changed ]]; then
+        if [[ -s $work/languages ]]; then
+            defaults write -g AppleLanguages "$(cat "$work/languages")"
+        else
+            defaults delete -g AppleLanguages
+        fi
+    fi
     if [[ -n $client ]]; then
         "$register" -u "$client" || true
     fi
@@ -43,7 +52,7 @@ resources=$app/Contents/Extensions/ViaretoShortcuts.appex/Contents/Resources
 for language in en ru; do
     cp "$resources/$language.lproj/Localizable.strings" "$host/Resources/$language.lproj/"
 done
-xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx14.0" -warnings-as-errors \
+xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" -warnings-as-errors \
     crates/platform-macos/shortcuts/{Actions,Application,Browsers,FocusFilter}.swift \
     xtask/src/check-apple-strings.swift -o "$tool"
 "$tool" "$app" en --check -AppleLanguages '("en")'
@@ -59,14 +68,11 @@ if [[ -n $pictures ]]; then
     installed=$destination
     ditto "$app" "$installed"
     "$register" -f "$installed"
-    # The Services agent loads localizations on demand, independently of
-    # Launch Services. Ask it to scan both languages before opening a menu.
-    agent=/System/Library/CoreServices/pbs
-    if [[ -x $agent ]]; then
-        "$agent" -update
-        "$agent" en ru
-        "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
-    fi
+    # The system Services agent has its own language preference. Changing
+    # just the client leaves applications' commands in the system language.
+    # This branch runs only on the disposable macOS runner. Restore that
+    # runner's original language list on every exit.
+    defaults read -g AppleLanguages >"$work/languages" 2>/dev/null || : >"$work/languages"
     # Launch Services brings the client to the foreground. An executable
     # run from the CI shell may never get a key window or a first responder.
     pictures=$(cd "$pictures" && pwd -P)
@@ -85,9 +91,17 @@ if [[ -n $pictures ]]; then
         fi
     }
     failed=0
-    for look in light dark; do
-        show en '("en")'
-        show ru '("ru-RU", "en")'
+    for language in en ru; do
+        defaults write -g AppleLanguages -array "$language"
+        changed=1
+        if [[ -x $agent ]]; then
+            "$agent" -update
+            "$agent" "$language"
+            "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
+        fi
+        for look in light dark; do
+            show "$language" "(\"$language\")"
+        done
     done
     exit "$failed"
 fi
