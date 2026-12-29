@@ -20,14 +20,19 @@ use super::{Bench, SETTINGS};
 /// from the other window tests counts as the answer of the system panel.
 fn choose(bench: &mut Bench, local: &Path, chosen: &Path) -> SelectedPath {
     bench.probe.finish_launching();
-    assert!(
-        bench
-            .signals
-            .borrow()
-            .iter()
-            .any(|s| matches!(s, Signal::Started)),
-        "AppKit has not finished launching"
-    );
+    // finishLaunching can return before the delegate gets its notification.
+    // Pump the same event loop that will deliver the native panel's reply.
+    let launch = Instant::now() + Duration::from_secs(5);
+    while !bench
+        .signals
+        .borrow()
+        .iter()
+        .any(|s| matches!(s, Signal::Started))
+    {
+        assert!(Instant::now() < launch, "AppKit did not finish launching");
+        bench.probe.work(Duration::from_millis(20));
+    }
+    eprintln!("AppKit delivered its launch notification.");
     bench.restart(|_| {});
     bench.probe.appear();
     bench.open();
