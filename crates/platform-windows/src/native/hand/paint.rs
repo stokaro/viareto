@@ -1,8 +1,12 @@
 //! A successful screen copy can still show nothing but the frame.
 //! The probes run on a worker thread while WinUI and the compositor paint.
 
+fn contrasts(a: &[u8], b: &[u8]) -> bool {
+    (0..3).any(|i| a[i].abs_diff(b[i]) >= 32)
+}
+
 fn edge(pair: &[u8]) -> bool {
-    (0..3).any(|i| pair[i].abs_diff(pair[i + 4]) >= 32)
+    contrasts(pair, &pair[4..])
 }
 
 /// Test the inside of a BGRA image, away from the border and caption
@@ -34,13 +38,10 @@ pub fn painted(bytes: &[u8], stride: usize) -> bool {
 /// can still show the short navigation labels underneath. Both sample titles
 /// fill a line. Look for strokes across the width of each title's own box.
 pub fn long_label(bytes: &[u8], stride: usize, bounds: [i32; 4]) -> bool {
-    let [Ok(left), Ok(top), Ok(right), Ok(bottom)] = bounds.map(usize::try_from) else {
+    let Some([left, top, right, bottom]) = inside(bytes, stride, bounds) else {
         return false;
     };
-    if right > stride / 4 || bottom > bytes.len() / stride || bottom <= top {
-        return false;
-    }
-    let third = right.saturating_sub(left) / 3;
+    let third = (right - left) / 3;
     if third < 3 {
         return false;
     }
@@ -65,9 +66,72 @@ pub fn long_label(bytes: &[u8], stride: usize, bounds: [i32; 4]) -> bool {
     true
 }
 
+/// The three checked browser switches have their thumb on the right and a
+/// filled track on the left. Compare against the row just outside each
+/// control, without assuming the user's accent color. A thin outline or a
+/// thumb on its own does not fill a third of the width over several rows.
+pub fn filled(bytes: &[u8], stride: usize, bounds: [i32; 4]) -> bool {
+    let Some([left, top, right, bottom]) = inside(bytes, stride, bounds) else {
+        return false;
+    };
+    let width = right - left;
+    let margin = width / 8;
+    if width < 12 || left < margin {
+        return false;
+    }
+    let mut filled = 0;
+    for row in bytes[top * stride..bottom * stride].chunks_exact(stride) {
+        let (pixels, _) = row.as_chunks::<4>();
+        let beside = &pixels[left - margin];
+        let first = &pixels[left..left + width / 2];
+        let ink = first
+            .iter()
+            .filter(|&pixel| contrasts(pixel, beside))
+            .count();
+        if ink > width / 3 {
+            filled += 1;
+        }
+    }
+    filled >= ((bottom - top) / 4).max(3)
+}
+
+fn inside(bytes: &[u8], stride: usize, bounds: [i32; 4]) -> Option<[usize; 4]> {
+    let [Ok(left), Ok(top), Ok(right), Ok(bottom)] = bounds.map(usize::try_from) else {
+        return None;
+    };
+    (left < right && top < bottom && right <= stride / 4 && bottom <= bytes.len() / stride)
+        .then_some([left, top, right, bottom])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{long_label, painted};
+    use super::{filled, long_label, painted};
+
+    #[test]
+    fn a_checked_switch_needs_a_filled_track_in_the_picture() {
+        let stride = 80 * 4;
+        for (background, color) in [(0_u8, [16, 105, 78]), (255, [30, 30, 30])] {
+            let mut image = vec![background; stride * 48];
+            let bounds = [10, 8, 62, 40];
+            let draw = |pixels: &mut [u8], from: usize, to: usize| {
+                for row in pixels.chunks_exact_mut(stride).skip(15).take(18) {
+                    let (pixels, _) = row.as_chunks_mut::<4>();
+                    for pixel in &mut pixels[from..to] {
+                        pixel[..3].copy_from_slice(&color);
+                    }
+                }
+            };
+            // The thumb has moved but the rest is just an outline.
+            draw(&mut image, 10, 11);
+            draw(&mut image, 49, 50);
+            draw(&mut image, 34, 46);
+            assert!(!filled(&image, stride, bounds));
+            draw(&mut image, 11, 34);
+            assert!(filled(&image, stride, bounds));
+            assert!(!filled(&image, stride, [0, 0, 52, 32]));
+            assert!(!filled(&image, stride, [10, 8, 62, 52]));
+        }
+    }
 
     #[test]
     fn a_caption_and_a_border_do_not_make_a_window_ready() {

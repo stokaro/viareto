@@ -410,22 +410,29 @@ pub fn frame(window: u64) -> Result<[i32; 4]> {
     Ok([frame.left, frame.top, frame.right, frame.bottom])
 }
 
+/// A detail of the application that has to be visible before a capture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Detail {
+    Title,
+    Switch,
+}
+
 /// Only a written frame becomes a file. A successful screen copy can still
 /// show an empty window or the page behind a popup.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Capture {
     Blank,
-    MissingText,
+    Missing(Detail),
     Written,
 }
 
-/// Check the very bitmap that the encoder will use. Label bounds come from
+/// Check the very bitmap that the encoder will use. Control bounds come from
 /// UI Automation in screen coordinates. Exclude extra space for popovers.
 pub fn picture(
     [left, top, right, bottom]: [i32; 4],
     file: &Path,
     extra: Option<[i32; 2]>,
-    labels: &[[i32; 4]],
+    details: &[(Detail, [i32; 4])],
 ) -> Result<Capture> {
     let (width, height) = (right - left, bottom - top);
     // SAFETY: every handle is given back once, after its last use, and the
@@ -468,7 +475,7 @@ pub fn picture(
             if !paint::painted(&pixels, stride) {
                 return Ok(Capture::Blank);
             }
-            for &[x, y, end, lower] in labels {
+            for &(kind, [x, y, end, lower]) in details {
                 let origin = left + beside;
                 let bounds = [
                     x.saturating_sub(origin),
@@ -476,8 +483,12 @@ pub fn picture(
                     end.saturating_sub(origin),
                     lower.saturating_sub(top),
                 ];
-                if !paint::long_label(&pixels, stride, bounds) {
-                    return Ok(Capture::MissingText);
+                let visible = match kind {
+                    Detail::Title => paint::long_label(&pixels, stride, bounds),
+                    Detail::Switch => paint::filled(&pixels, stride, bounds),
+                };
+                if !visible {
+                    return Ok(Capture::Missing(kind));
                 }
             }
         }
