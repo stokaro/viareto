@@ -14,8 +14,18 @@ installed=
 client=
 agent=/System/Library/CoreServices/pbs
 changed=
+light() {
+    if defaults read -g AppleInterfaceStyle >/dev/null 2>&1; then
+        defaults delete -g AppleInterfaceStyle
+    fi
+}
 clean() {
     if [[ -n $changed ]]; then
+        if [[ -s $work/appearance ]]; then
+            defaults write -g AppleInterfaceStyle -string "$(cat "$work/appearance")"
+        else
+            light
+        fi
         if [[ -s $work/languages ]]; then
             defaults write -g AppleLanguages "$(cat "$work/languages")"
         else
@@ -71,7 +81,8 @@ if [[ -n $pictures ]]; then
     # The system Services agent has its own language preference. Changing
     # just the client leaves applications' commands in the system language.
     # This branch runs only on the disposable macOS runner. Restore that
-    # runner's original language list on every exit.
+    # runner's original language list and appearance on every exit.
+    defaults read -g AppleInterfaceStyle >"$work/appearance" 2>/dev/null || : >"$work/appearance"
     defaults read -g AppleLanguages >"$work/languages" 2>/dev/null || : >"$work/languages"
     # Launch Services brings the client to the foreground. An executable
     # run from the CI shell may never get a key window or a first responder.
@@ -102,7 +113,14 @@ if [[ -n $pictures ]]; then
             "$agent" "$language"
             "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
         fi
+        # The menu uses the system's appearance when its window is created.
+        # Launch a fresh client after each change.
         for look in light dark; do
+            if [[ $look = dark ]]; then
+                defaults write -g AppleInterfaceStyle -string Dark
+            else
+                light
+            fi
             show "$language" "(\"$language\")"
         done
     done

@@ -67,6 +67,7 @@ final class Picture: NSObject, NSApplicationDelegate {
             styleMask: [.titled], backing: .buffered, defer: false)
         text = NSTextView(frame: window.contentView!.bounds)
         text.string = "https://links.example/one"
+        window.appearance = app.appearance
         window.contentView = text
         window.initialFirstResponder = text
         window.center()
@@ -158,7 +159,10 @@ final class Picture: NSObject, NSApplicationDelegate {
         guard !samples.isEmpty else { return }
         let background = samples[samples.count / 2]
         guard (background < 0.5) == dark else {
-            let mismatch = "Expected dark \(dark), got menu background \(background).\n"
+            let mismatch = "Expected dark \(dark), got menu background \(background). "
+                + "Application \(app.effectiveAppearance.name.rawValue), "
+                + "menu \(menu.effectiveAppearance.name.rawValue), "
+                + "window \(popup.effectiveAppearance.name.rawValue).\n"
             FileHandle.standardError.write(Data(mismatch.utf8))
             return
         }
