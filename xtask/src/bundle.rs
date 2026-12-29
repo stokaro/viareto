@@ -347,6 +347,16 @@ mod tests {
     }
 
     #[test]
+    fn only_the_sandboxed_application_keeps_folder_grants() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let scoped = "com.apple.security.files.bookmarks.app-scope";
+        for rights in [APP_RIGHTS, HELPER_RIGHTS, RIGHTS, SHORTCUTS_RIGHTS] {
+            let text = fs::read_to_string(root.join(rights)).unwrap();
+            assert_eq!(text.contains(scoped), rights == APP_RIGHTS, "{rights}");
+        }
+    }
+
+    #[test]
     fn a_version_must_be_a_number() {
         let info = "<string>@VERSION@</string>";
         assert!(filled(info, "dev").is_err());

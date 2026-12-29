@@ -39,6 +39,8 @@ use crate::safari::{self, Goal, Note, Part};
 use crate::store::FileStore;
 use crate::{web_app, workspaces};
 
+#[cfg(feature = "mac-app-sandbox")]
+pub(crate) use ffi::bookmarks;
 use ffi::element::Element;
 pub(super) use ffi::integer;
 pub use ffi::languages;

@@ -217,7 +217,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Zone | How far the clocks of the user are ahead of UTC at a given second, for the schedules of the [modes](modes.md). The core has no data about time zones |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format. It also reads what [an organization](managed-settings.md) has set, from the place that the system has for policies |
-| Folders | Read and replace the file in the folder for [several computers](settings.md#several-computers). Only a worker thread and the CLI use it, because a folder can be slow |
+| Folders, FolderAccess | Read and replace the file in the folder for [several computers](settings.md#several-computers). Keep a local grant where required. Reopen it for a read or exchange and release it afterwards. Only a worker thread and the CLI use this port, because a folder can be slow |
 
 [rules.md](rules.md) has the order of a decision, the matchers and the fallback, and [modes.md](modes.md) says which mode and which browsers are in force.
 

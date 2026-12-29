@@ -264,6 +264,10 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
+#[path = "../../../shared/macos/registered.rs"]
+mod registered;
+
+#[cfg(target_os = "macos")]
 mod platform {
     use super::*;
 
@@ -277,10 +281,7 @@ mod platform {
         );
     }
 
-    /// macOS starts an app from a temporary folder but does not list it.
-    pub fn folder() -> std::io::Result<tempfile::TempDir> {
-        tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))
-    }
+    pub(super) use super::registered::folder;
 
     pub fn install(folder: &Path) -> PathBuf {
         let bundle = folder.join("Fake.app");

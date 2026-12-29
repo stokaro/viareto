@@ -345,6 +345,23 @@ impl Store for FileStore {
 pub struct Shared;
 
 impl Folders for Shared {
+    #[cfg(all(target_os = "macos", feature = "mac-app-sandbox"))]
+    fn remember(
+        &self,
+        folder: &Path,
+    ) -> Result<Option<viareto_core::ports::FolderGrant>, PortError> {
+        crate::macos::bookmarks::remember(folder).map(Some)
+    }
+
+    #[cfg(all(target_os = "macos", feature = "mac-app-sandbox"))]
+    fn reopen(
+        &self,
+        folder: &Path,
+        grant: Option<&viareto_core::ports::FolderGrant>,
+    ) -> Result<Box<dyn viareto_core::ports::FolderAccess + '_>, PortError> {
+        crate::macos::bookmarks::reopen(folder, grant)
+    }
+
     fn read(&self, folder: &Path) -> Result<Option<Vec<u8>>, PortError> {
         let path = folder.join(sync::FILE_NAME);
         match fs::read(&path) {
@@ -589,6 +606,9 @@ mod tests {
         fs::write(home.join("settings.json.damaged-1"), b"").unwrap();
         fs::write(home.join("settings.json.before-1"), b"").unwrap();
         fs::write(home.join("history.json.tmp-1-1"), b"").unwrap();
+        // Both copies can still hold a local folder permission.
+        fs::write(home.join("shared.json.damaged-1"), b"").unwrap();
+        fs::write(home.join("shared.json.tmp-1-1"), b"").unwrap();
         fs::write(home.join("notes.txt"), b"mine").unwrap();
         fs::write(home.join("settings.json.mine"), b"mine").unwrap();
         fs::write(home.join(Record::Browsers.file_name()), b"mine").unwrap();
@@ -611,6 +631,8 @@ mod tests {
             "settings.json.before-1",
             "settings.json.damaged-1",
             "shared.json",
+            "shared.json.damaged-1",
+            "shared.json.tmp-1-1",
             "viareto.lock",
             "waiting.json",
         ];
@@ -628,6 +650,80 @@ mod tests {
         store.remove_all().unwrap();
         assert!(!home.exists());
         assert_eq!(store.remove_all(), Ok(Vec::new()));
+    }
+
+    // The test program has no open panel. Use a fresh folder and the same
+    // executable in a second process to exercise actual bookmark resolution.
+    #[cfg(all(target_os = "macos", feature = "mac-app-sandbox"))]
+    #[test]
+    fn another_process_can_reopen_the_shared_folder() {
+        const NEXT: &str = "VIARETO_TEST_FOLDER_RELOAD";
+        if let Some(place) = std::env::var_os(NEXT) {
+            let store = FileStore::in_folder(place);
+            let (loaded, folder) = sync::peek(&store, &Shared, SystemTime::now())
+                .unwrap()
+                .unwrap();
+            assert!(folder.trouble.is_none());
+            assert!(loaded.settings.links.https);
+            println!("reopened the folder");
+            return;
+        }
+
+        let place = folder();
+        let data = place.path().join("data");
+        let store = FileStore::in_folder(&data);
+        let shared = place.path().join("chosen");
+        fs::create_dir(&shared).unwrap();
+        sync::begin(
+            &store,
+            &Shared,
+            &shared,
+            Platform::Macos,
+            Start::Take,
+            SystemTime::now(),
+        )
+        .unwrap();
+        let here = store.read(Record::Shared).unwrap().unwrap();
+        let there = shared.join(sync::FILE_NAME);
+        let remote = FileStore::in_folder(place.path().join("other"));
+        sync::begin(
+            &remote,
+            &Shared,
+            &shared,
+            Platform::Macos,
+            Start::Take,
+            SystemTime::now(),
+        )
+        .unwrap();
+        let (mut second, _) = SettingsFile::open(remote.clone());
+        second
+            .update(|settings| settings.links.https = true)
+            .unwrap();
+        assert_eq!(
+            sync::exchange(&remote, &Shared, SystemTime::now())
+                .unwrap()
+                .trouble,
+            None
+        );
+        // Only a new read of viareto.json sees that change.
+        assert!(!SettingsFile::open(store.clone()).0.settings().links.https);
+        assert!(there.is_file());
+        let next = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::tests::another_process_can_reopen_the_shared_folder",
+                "--nocapture",
+            ])
+            .env(NEXT, data)
+            .output()
+            .unwrap();
+        assert!(
+            next.status.success(),
+            "{}",
+            String::from_utf8_lossy(&next.stderr)
+        );
+        assert!(String::from_utf8_lossy(&next.stdout).contains("reopened the folder"));
+        assert!(store.read(Record::Shared).unwrap().as_ref() == Some(&here));
     }
 
     #[test]
@@ -672,7 +768,12 @@ mod tests {
         file.update(|settings| settings.links.unwrap = false)
             .unwrap();
         let trouble = exchange(&one).trouble.unwrap();
-        assert!(trouble.starts_with("there is no folder"), "{trouble}");
+        if cfg!(all(target_os = "macos", feature = "mac-app-sandbox")) {
+            // The grant followed the folder away from the chosen path.
+            assert_eq!(trouble, viareto_core::say!("mac-folder-denied"));
+        } else {
+            assert!(trouble.starts_with("there is no folder"), "{trouble}");
+        }
         assert!(!shared.exists());
         fs::rename(&away, &shared).unwrap();
         assert_eq!(exchange(&one).trouble, None);

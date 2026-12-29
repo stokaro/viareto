@@ -17,6 +17,7 @@ mod tests;
 use std::path::{Path as FilePath, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -25,7 +26,7 @@ use document::{Fields, Path};
 use view::{Allowed, View};
 
 use crate::feature::Platform;
-use crate::ports::{Aside, Folders, PortError, Record, Store};
+use crate::ports::{Aside, FolderGrant, Folders, PortError, Record, Store};
 use crate::rules::file;
 use crate::settings::{self, Loaded, SCHEMA_VERSION, Settings};
 use crate::{say, word};
@@ -47,6 +48,8 @@ fn milliseconds(at: SystemTime) -> u64 {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Local {
     pub folder: Folder,
+    // This permission belongs to this copy alone, never to the document.
+    grant: Option<FolderGrant>,
     /// Tells this computer from the others. It is a random number and says
     /// nothing about the computer.
     pub computer: String,
@@ -72,6 +75,9 @@ pub struct Folder {
 #[derive(Deserialize, Serialize)]
 struct Stored {
     folder: PathBuf,
+    // A damaged or unrecognized grant must not cost us our local settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grant: Option<Value>,
     computer: String,
     system: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,6 +103,12 @@ impl Local {
                 path: stored.folder,
                 trouble: stored.trouble,
             },
+            grant: stored
+                .grant
+                .as_ref()
+                .and_then(Value::as_str)
+                .and_then(|text| BASE64_STANDARD.decode(text).ok())
+                .map(FolderGrant),
             computer: stored.computer,
             system: system.ok_or(word!("shared-other-system"))?,
             document,
@@ -110,6 +122,10 @@ impl Local {
         let document = serde_json::from_slice(&self.document.write());
         let stored = Stored {
             folder: self.folder.path.clone(),
+            grant: self
+                .grant
+                .as_ref()
+                .map(|grant| Value::String(BASE64_STANDARD.encode(&grant.0))),
             computer: self.computer.clone(),
             system: self.system.key().to_owned(),
             trouble: self.folder.trouble.clone(),
@@ -288,6 +304,7 @@ pub fn begin(
         };
         let found = folders.read(folder)?;
         let mut local = Local {
+            grant: folders.remember(folder)?,
             folder: Folder {
                 path: folder.to_owned(),
                 trouble: None,
@@ -440,9 +457,35 @@ pub fn peek(
     let Some(local) = local(store)? else {
         return Ok(None);
     };
-    let content = folders.read(&local.folder.path);
+    let content = folders
+        .reopen(&local.folder.path, local.grant.as_ref())
+        .and_then(|_access| folders.read(&local.folder.path));
     let (local, _) = local.meet(&content, &folders.new_computer()?, now);
     Ok(Some((local.settings(), local.folder)))
+}
+
+// Choosing the same path again starts a different exchange. The local
+// computer number is new for each choice, even without a folder grant.
+struct Choice {
+    path: PathBuf,
+    computer: String,
+    grant: Option<FolderGrant>,
+}
+
+impl Choice {
+    fn from_local(local: Local) -> Self {
+        Self {
+            path: local.folder.path,
+            computer: local.computer,
+            grant: local.grant,
+        }
+    }
+
+    fn matches(&self, local: &Local) -> bool {
+        self.path == local.folder.path
+            && self.computer == local.computer
+            && self.grant == local.grant
+    }
 }
 
 /// Brings the file in the folder and what this computer knows together.
@@ -456,21 +499,27 @@ pub fn exchange(
     now: SystemTime,
 ) -> Result<Exchanged, PortError> {
     let mut exchanged = Exchanged::default();
-    let Some(folder) = local(store)?.map(|local| local.folder.path) else {
+    let Some(choice) = local(store)?.map(Choice::from_local) else {
         return Ok(exchanged);
     };
-    let content = folders.read(&folder);
+    // Opening a folder may be slow. Hold its permission through the final
+    // write, but never hold the local settings lock while opening it.
+    let access = folders.reopen(&choice.path, choice.grant.as_ref());
+    let content = match &access {
+        Ok(_) => folders.read(&choice.path),
+        Err(error) => Err(error.clone()),
+    };
     let new_computer = folders.new_computer()?;
     let mut wanted = None;
     let mut work = || {
-        let Some(old) = local(store)?.filter(|local| local.folder.path == folder) else {
+        let Some(old) = local(store)?.filter(|local| choice.matches(local)) else {
             return Ok(());
         };
-        let (new, conflicts) = old.meet(&content, &new_computer, now);
-        if new.folder.trouble.is_none() && !new.is_missing || old.is_missing {
-            let there = content.as_ref().ok().and_then(Option::as_ref);
-            let text = new.document.write();
-            wanted = Some(text).filter(|text| new.folder.trouble.is_none() && Some(text) != there);
+        let (mut new, conflicts) = old.meet(&content, &new_computer, now);
+        if let Ok(ref scope) = access
+            && let Some(fresh) = scope.renewed()
+        {
+            new.grant = Some(fresh.clone());
         }
         exchanged.conflicts = conflicts;
         exchanged.has_news = new.document != old.document;
@@ -478,28 +527,41 @@ pub fn exchange(
         if new != old {
             store.replace(Record::Shared, &new.write())?;
         }
+        if new.folder.trouble.is_none() && (!new.is_missing || old.is_missing) {
+            let there = content.as_ref().ok().and_then(Option::as_ref);
+            let text = new.document.write();
+            if Some(&text) != there {
+                // Both the permission and the computer number can have
+                // changed during the merge. Remember what we just saved.
+                wanted = Some((Choice::from_local(new), text));
+            }
+        }
         Ok(())
     };
     store.exclusive(&mut work)?;
-    if let Some(Err(error)) = wanted.map(|wanted| folders.replace(&folder, &wanted)) {
-        note(store, &folder, error.to_string())?;
-        exchanged.trouble = Some(error.to_string());
+    if let Some((choice, text)) = wanted
+        && let Err(error) = folders.replace(&choice.path, &text)
+    {
+        let problem = error.to_string();
+        if !note(store, &choice, &problem)? {
+            return Ok(Exchanged::default());
+        }
+        exchanged.trouble = Some(problem);
     }
     Ok(exchanged)
 }
 
-/// Writes down why the folder could not be used.
-fn note(
-    store: &(impl Store + ?Sized),
-    folder: &FilePath,
-    trouble: String,
-) -> Result<(), PortError> {
+/// Returns whether the failure still belongs to the current choice.
+fn note(store: &(impl Store + ?Sized), choice: &Choice, trouble: &str) -> Result<bool, PortError> {
+    let mut noted = false;
     let mut work = || {
-        if let Some(mut local) = local(store)?.filter(|local| local.folder.path == folder) {
-            local.folder.trouble = Some(trouble.clone());
+        if let Some(mut local) = local(store)?.filter(|local| choice.matches(local)) {
+            local.folder.trouble = Some(trouble.to_owned());
             store.replace(Record::Shared, &local.write())?;
+            noted = true;
         }
         Ok(())
     };
-    store.exclusive(&mut work)
+    store.exclusive(&mut work)?;
+    Ok(noted)
 }

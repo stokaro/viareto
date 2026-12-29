@@ -346,6 +346,7 @@ pub const PORTS: &[(&str, Covered)] = &[
         Covered::By(&[Check::Settings, Check::BrowserFile, Check::Managed]),
     ),
     ("Folders", Covered::By(&[Check::Folder])),
+    ("FolderAccess", Covered::By(&[Check::Folder])),
     (
         "Surroundings",
         Covered::By(&[Check::Application, Check::Picker]),

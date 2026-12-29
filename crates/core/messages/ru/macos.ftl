@@ -45,6 +45,10 @@ system-not-installed = приложение { $name } не установлен�
 # $path names a file or folder.
 system-not-found = путь { $path } не существует
 
+## Access to the settings folder across launches in the App Sandbox
+mac-folder-remember = Viareto не удалось сохранить разрешение на доступ к этой папке. Выберите папку ещё раз.
+mac-folder-denied = У Viareto нет доступа к этой папке. Проверьте, доступна ли она. Если нужно, отключите общие настройки и выберите папку заново.
+
 ## Default browser
 
 mac-default-ask = macOS принимает запрос только от самого приложения. Используйте его меню

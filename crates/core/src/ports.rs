@@ -940,9 +940,44 @@ pub trait Store {
     fn remove_all(&self) -> Result<Vec<String>, PortError>;
 }
 
+/// An opaque permission for one folder on this computer. Never include it in
+/// the document for other computers, an export or a diagnostic.
+#[derive(Clone, Eq, PartialEq)]
+pub struct FolderGrant(pub Vec<u8>);
+
+impl fmt::Debug for FolderGrant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("FolderGrant(..)")
+    }
+}
+
+/// Keep this alive through the read and any write. Dropping it ends access.
+pub trait FolderAccess {
+    /// A replacement for a stale grant that is still valid.
+    fn renewed(&self) -> Option<&FolderGrant> {
+        None
+    }
+}
+
+impl FolderAccess for () {}
+
 /// The folders for settings that several computers share, see
 /// [`crate::sync`].
 pub trait Folders {
+    /// Keep a grant from the user's choice for the next launch, if needed.
+    fn remember(&self, _folder: &Path) -> Result<Option<FolderGrant>, PortError> {
+        Ok(None)
+    }
+
+    /// Reopen only this folder, without prompting or mounting a volume.
+    fn reopen(
+        &self,
+        _folder: &Path,
+        _grant: Option<&FolderGrant>,
+    ) -> Result<Box<dyn FolderAccess + '_>, PortError> {
+        Ok(Box::new(()))
+    }
+
     /// The content of the file, or `None` when the folder has none. A folder
     /// that is not there is an error.
     fn read(&self, folder: &Path) -> Result<Option<Vec<u8>>, PortError>;
