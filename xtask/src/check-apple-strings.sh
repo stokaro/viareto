@@ -1,6 +1,6 @@
 #!/bin/bash
 # Called at the workspace root with a bundle and, only in Captures, a folder
-# for pictures. Language preferences apply to the helper process alone.
+# for pictures. Plain lookups set preferences only for the test client.
 set -euo pipefail
 
 app=$1
@@ -88,6 +88,9 @@ if [[ -n $pictures ]]; then
         if [[ ! -s $file ]] || ! grep -Fxq "$file" "$log.out"; then
             cat "$log.out" "$log.err" >&2
             failed=1
+        else
+            # xtask adds each reported picture to the manifest.
+            echo "$file"
         fi
     }
     failed=0

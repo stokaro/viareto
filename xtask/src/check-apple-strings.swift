@@ -28,6 +28,7 @@ final class Picture: NSObject, NSApplicationDelegate {
     var deadline = Date.distantFuture
     let menu = NSMenu(title: "Services")
     let file: String
+    var dark: Bool { file.hasSuffix("-dark.png") }
     var taken = false
     var required = [String]()
     var lastReport = ""
@@ -42,7 +43,7 @@ final class Picture: NSObject, NSApplicationDelegate {
     func take(titles: [String]) {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        app.appearance = NSAppearance(named: file.hasSuffix("-dark.png") ? .darkAqua : .aqua)
+        app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let bar = NSMenu()
         let application = NSMenu()
         let root = NSMenuItem()
@@ -81,6 +82,9 @@ final class Picture: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared
         if app.isActive && window.isKeyWindow && window.makeFirstResponder(text) {
             text.selectAll(nil)
+            // A standalone menu can inherit the system's appearance even
+            // when the application uses the other one.
+            menu.appearance = app.appearance
             menu.update()
             // AppKit builds the entries when the menu opens. Inspect them
             // before canceling the menu, while the selection is in effect.
@@ -90,7 +94,8 @@ final class Picture: NSObject, NSApplicationDelegate {
             RunLoop.main.add(timer, forMode: .eventTracking)
             before = Set(ownWindows().map(\.windowNumber))
             let y = NSScreen.main!.frame.maxY - 90
-            menu.popUp(positioning: nil, at: NSPoint(x: 180, y: y), in: nil)
+            let location = window.convertPoint(fromScreen: NSPoint(x: 180, y: y))
+            menu.popUp(positioning: nil, at: text.convert(location, from: nil), in: text)
             timer.invalidate()
         } else {
             window.makeKeyAndOrderFront(nil)
@@ -144,11 +149,20 @@ final class Picture: NSObject, NSApplicationDelegate {
                 [.boundsIgnoreFraming, .bestResolution])
         else { return }
         let image = NSBitmapImageRep(cgImage: frame)
-        let pixels = [1, 2, 3].compactMap { i in
-            image.colorAt(x: i * frame.width / 4, y: frame.height / 2)
+        // Sample the material away from the rounded corners. A dark file
+        // must contain a dark menu, even when the runner uses light mode.
+        let samples = (1...9).compactMap { i in
+            image.colorAt(x: frame.width - 6, y: i * frame.height / 10)?
+                .usingColorSpace(.sRGB)
+        }.filter { $0.alphaComponent > 0 }.map { $0.greenComponent }.sorted()
+        guard !samples.isEmpty else { return }
+        let background = samples[samples.count / 2]
+        guard (background < 0.5) == dark else {
+            let mismatch = "Expected dark \(dark), got menu background \(background).\n"
+            FileHandle.standardError.write(Data(mismatch.utf8))
+            return
         }
-        guard pixels.contains(where: { $0.alphaComponent > 0 }),
-              let data = image.representation(using: .png, properties: [:]) else { return }
+        guard let data = image.representation(using: .png, properties: [:]) else { return }
         do {
             try data.write(to: URL(fileURLWithPath: file))
             taken = true
