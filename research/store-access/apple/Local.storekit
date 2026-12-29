@@ -1,0 +1,31 @@
+{
+  "identifier": "CF68622A",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "1.00",
+      "familyShareable": false,
+      "internalID": "70001",
+      "localizations": [
+        {
+          "description": "Local test data for the one-time purchase experiment.",
+          "displayName": "Test Access",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "org.example.access.localtest",
+      "referenceName": "Local test only",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}
