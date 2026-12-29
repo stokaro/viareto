@@ -59,10 +59,10 @@ use windows::Win32::System::Time::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Shell::{
-    ASSOCF_IS_PROTOCOL, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_PROGID,
-    AssocQueryStringW, FOLDERID_AppsFolder, IShellItem2, KF_FLAG_DONT_VERIFY, SHCNE_ASSOCCHANGED,
-    SHCNF_IDLIST, SHChangeNotify, SHCreateItemFromParsingName, SHCreateItemInKnownFolder,
-    SHLoadIndirectString, SIGDN_NORMALDISPLAY, ShellExecuteW,
+    ASSOCF_IS_PROTOCOL, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
+    ASSOCSTR_PROGID, AssocQueryStringW, FOLDERID_AppsFolder, IShellItem2, KF_FLAG_DONT_VERIFY,
+    SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHCreateItemFromParsingName,
+    SHCreateItemInKnownFolder, SHLoadIndirectString, SIGDN_NORMALDISPLAY, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, FindWindowExW, GA_ROOTOWNER, GW_OWNER, GetAncestor,
@@ -332,6 +332,11 @@ pub fn wait_for_change(key: &windows_registry::Key) -> windows::core::Result<()>
 /// The class that opens links with this scheme, by the user's choice.
 pub fn class_for(scheme: &str) -> Option<String> {
     about_scheme(scheme, ASSOCSTR_PROGID)
+}
+
+/// A packaged handler's app ID identifies its family before the '!'.
+pub fn app_id_for(scheme: &str) -> Option<String> {
+    about_scheme(scheme, ASSOCSTR_APPID)
 }
 
 /// The name of the app that opens links with this scheme. A packaged app has

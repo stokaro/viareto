@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::File;
 use std::io::{BufReader, ErrorKind, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(windows))]
+use std::path::PathBuf;
 
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use viareto_core::target::{ProfilesUnknown, Workspace, Workspaces};
@@ -20,23 +22,27 @@ const MOST: u64 = 64 << 20;
 
 /// The list of the edition that was used last. The app writes the file when
 /// somebody signs in or out.
+#[cfg(not(windows))]
 pub fn newest(folders: impl Iterator<Item = PathBuf>) -> Workspaces {
     let written = |folder: &PathBuf| {
         let about = folder.join("storage").join("root-state.json").metadata();
         about.and_then(|about| about.modified()).ok()
     };
     let last = folders.max_by_key(written);
-    last.map_or(Workspaces::None, |folder| read(&folder))
+    last.map_or(Workspaces::None, |folder| read(&folder, None))
 }
 
-/// Reads the list below a folder with the data of the app.
-fn read(folder: &Path) -> Workspaces {
+/// Only a missing file can mean migration from a previous installation.
+/// An empty list, denied access and a damaged file all belong to this one.
+pub fn read(folder: &Path, fallback: Option<&Path>) -> Workspaces {
     let file = match File::open(folder.join("storage").join("root-state.json")) {
         Ok(file) => file,
         Err(error) => {
             return match error.kind() {
-                // The app writes it when somebody signs in.
-                ErrorKind::NotFound => Workspaces::Known(Vec::new()),
+                ErrorKind::NotFound => fallback.map_or_else(
+                    || Workspaces::Known(Vec::new()),
+                    |previous| read(previous, None),
+                ),
                 ErrorKind::PermissionDenied => Workspaces::Unknown(ProfilesUnknown::NotPermitted),
                 _ => Workspaces::Unknown(ProfilesUnknown::Unreadable),
             };
@@ -180,7 +186,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join("storage")).unwrap();
         fs::write(folder.path().join("storage/root-state.json"), content).unwrap();
-        read(folder.path())
+        read(folder.path(), None)
     }
 
     /// The form of the file, with made-up values. Everything that is not for
@@ -279,7 +285,7 @@ mod tests {
         assert_eq!(state(r#"{"workspaces":{}}"#), Workspaces::Known(Vec::new()));
         // Nobody has signed in yet.
         let folder = tempfile::tempdir().unwrap();
-        assert_eq!(read(folder.path()), Workspaces::Known(Vec::new()));
+        assert_eq!(read(folder.path(), None), Workspaces::Known(Vec::new()));
     }
 
     #[cfg(unix)]
@@ -291,7 +297,7 @@ mod tests {
         fs::create_dir(&storage).unwrap();
         fs::write(storage.join("root-state.json"), STATE).unwrap();
         fs::set_permissions(&storage, fs::Permissions::from_mode(0o000)).unwrap();
-        let found = read(folder.path());
+        let found = read(folder.path(), None);
         fs::set_permissions(&storage, fs::Permissions::from_mode(0o700)).unwrap();
         // The administrator reads everything.
         let is_kept = found == Workspaces::Unknown(ProfilesUnknown::NotPermitted);
